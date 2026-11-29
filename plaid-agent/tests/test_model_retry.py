@@ -170,6 +170,23 @@ def test_a_jobs_call_is_not_tried_again(monkeypatch):
 
 # --- what the person reads --------------------------------------------------------
 
+#: A litellm proxy's refusal of a request past the model's window, as prod's
+#: endpoint words it: a plain bad request to the litellm in the assistant.
+PROXY_TOO_LONG = ('OpenAIException - litellm.ContextWindowExceededError: litellm.BadRequestError: '
+                  'litellm._pre_call_checks: Context Window exceeded for given call. No models have context window '
+                  'large enough for this call.\nModel=hosted_vllm/m, Max Input Tokens=196608, Got=196945')
+
+
+def test_a_proxys_refusal_as_too_long_is_read_as_too_long_and_names_its_window():
+    from plaid_agent.core import agent
+    e = litellm.BadRequestError(PROXY_TOO_LONG, model='fake/m', llm_provider='openai')
+    assert agent.too_long(e) and not agent.passes_again(e)
+    assert model_failure_line(e) == agent.TOO_LONG_LINE
+    assert agent.ended_line(e) == agent.TOO_LONG_LINE
+    assert agent._named_window(str(e)) == 196608
+    assert not agent.too_long(_refusals()['bad request'])
+
+
 def test_the_lines_say_the_service_did_not_answer():
     errors = _errors()
     assert model_failure_line(errors['server']) == 'The model service did not answer.'

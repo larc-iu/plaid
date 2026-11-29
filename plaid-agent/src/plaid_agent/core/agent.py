@@ -933,8 +933,17 @@ TOO_LONG_LINE = 'This conversation is too long for the model. Start a new conver
 
 
 def too_long(e: BaseException) -> bool:
-    """The provider refused the request as longer than the model takes."""
-    return isinstance(e, getattr(litellm, 'ContextWindowExceededError', ()))
+    """The provider refused the request as longer than the model takes.
+
+    litellm tells that refusal from another bad request by the wording, and
+    knows the wording of the model servers, not of a litellm proxy in front
+    of one, whose refusal comes back as a plain bad request. The proxy names
+    litellm's own class for it in its message, and that name is read here
+    (prod, 2026-11-29: a conversation past the window was told the service
+    refused it, at every message)."""
+    if isinstance(e, getattr(litellm, 'ContextWindowExceededError', ())):
+        return True
+    return isinstance(e, getattr(litellm, 'BadRequestError', ())) and 'ContextWindowExceededError' in str(e)
 
 
 # The window a provider's refusal named, per model, for this process: what a
@@ -945,8 +954,10 @@ _learned_lock = threading.Lock()
 
 # How a refusal names the window: llama-server's "the available context size
 # (65536 tokens)", OpenAI's and vLLM's "maximum context length is 8192
-# tokens", Anthropic's "210000 tokens > 200000 maximum".
-_NAMED_WINDOW = (re.compile(r'(?:context (?:size|length|window)|context length)\D{0,30}?(\d[\d,]{2,})', re.I),
+# tokens", Anthropic's "210000 tokens > 200000 maximum", a litellm proxy's
+# "Max Input Tokens=196608, Got=196945".
+_NAMED_WINDOW = (re.compile(r'max input tokens\D{0,3}(\d[\d,]{2,})', re.I),
+                 re.compile(r'(?:context (?:size|length|window)|context length)\D{0,30}?(\d[\d,]{2,})', re.I),
                  re.compile(r'>\s*(\d[\d,]{2,})\s*maximum', re.I))
 
 #: The share of what was known (or sent) taken as the window when a refusal
