@@ -35,6 +35,29 @@ def plain_isolates(request, monkeypatch):
     yield
 
 
+class ReplyCheckOff(Exception):
+    """What the reply check's call raises in a test not marked
+    ``reply_check``."""
+
+
+@pytest.fixture(autouse=True)
+def no_reply_check(request, monkeypatch):
+    """The reply check (``core.agent.check_the_reply``) off, so a test about
+    something else sees the turn's own model calls, steps, rounds and usage
+    and nothing more, and no test can reach a real model through it. Its
+    call fails, which lets every reply through as a failed check does. A
+    test marked ``reply_check`` keeps the real call, with ``litellm`` faked
+    by the test (``test_reply_check.py``)."""
+    if request.node.get_closest_marker('reply_check') is None:
+        from plaid_agent.core import agent
+
+        def off(cfg, kwargs, cancelled):
+            raise ReplyCheckOff('the reply check is off in this test')
+
+        monkeypatch.setattr(agent, '_reply_check_call', off)
+    yield
+
+
 @pytest.fixture
 def fresh_document_cache():
     """An empty parsed-document cache, before and after.
@@ -123,6 +146,7 @@ def both_forms(request, monkeypatch):
 def pytest_configure(config):
     config.addinivalue_line('markers', 'isolates: keep the bidi isolates in plan lines (see plain_isolates)')
     config.addinivalue_line('markers', 'single_form: a both_forms test run in the single form only')
+    config.addinivalue_line('markers', 'reply_check: keep the reply check\'s own call (see no_reply_check)')
     # A pool of two workers on every machine, as small as a CI runner's or
     # smaller, and a checkout that waits a minute at most, so a test that
     # keeps a worker fails where it is, here as on CI, rather than hanging

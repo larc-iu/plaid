@@ -17,7 +17,7 @@ import threading
 from types import SimpleNamespace
 import time
 import traceback
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import litellm
@@ -32,6 +32,7 @@ from .bidi import for_model
 from .conversation import DROPPED, FAILED_TURN, now_iso
 from .filetools import vouches
 from .limits import cuts
+from .prompt import REPLY_CHECK_SCHEMA, REPLY_CHECK_TOOL, reply_check_messages, reply_check_note
 from .rounds import call_record, new_round
 from .tools import Refusal, refused
 from .plan import held_changes, plan_line
@@ -112,6 +113,11 @@ class ModelConfig:
     # (the operator's --reasoning-effort, sent as ``reasoning_effort``).
     # None sends nothing, so the provider's default holds.
     reasoning_effort: Optional[str] = None
+    # Check a chat's reply against the plan the turn holds, with one short
+    # model call of its own (`_run_turn`'s ``check_the_reply``, survey 2026-12-01). On unless the
+    # operator turns it off (--no-reply-check). A job's turns are never
+    # checked: nobody reads their replies.
+    reply_check: bool = True
 
     def describe(self) -> Dict[str, Any]:
         """Which model answers. The base URL stays out, as it does from the
@@ -782,6 +788,82 @@ WRITTEN_CALL_STEP = 'written_call'
 WRITTEN_CALL_LABEL = 'Told the assistant that a tool call written as text did not run'
 
 
+# The reply check. A chat's reply described a plan its turn never staged, or
+# counts the card contradicted, though every tool result ends with the plan
+# line (survey 2026-12-01, section 3). No product code may read the reply's
+# words, so a model does: once a turn, one short call apart from the
+# conversation is given the plan line and the reply (core.prompt) and
+# answers through a forced tool call with one boolean. A reply it finds
+# wrong is sent back once, as a call written as text is. A check that fails
+# in any way lets the reply through: it may never cost the reader a turn.
+#: Seconds the check may take, or the operator's own deadline when shorter.
+#: The reader has watched the reply arrive and waits for this.
+REPLY_CHECK_TIMEOUT_S = 20
+#: The most the check may write. It answers one boolean, and a reasoning
+#: model spends its first tokens thinking (see PING_MAX_TOKENS), so this
+#: leaves it room to think a little and still answer.
+REPLY_CHECK_MAX_TOKENS = 1024
+#: The effort the check asks for when the operator sends one at all
+#: (--reasoning-effort): sent only then, since a provider that was never sent
+#: the word may refuse it, and a refused check checks nothing. An operator's
+#: lower word is kept.
+REPLY_CHECK_EFFORT = 'low'
+_LOWER_EFFORTS = ('none', 'minimal', 'low')
+
+#: The trace's step for a check that found a mismatch, and its line.
+REPLY_CHECK_STEP = 'reply_check'
+REPLY_CHECK_MISMATCH_LABEL = 'Checked the reply against the plan: it did not match'
+#: The step of the note a reply that did not match is sent back with.
+REPLY_MISMATCH_STEP = 'reply_mismatch'
+REPLY_MISMATCH_LABEL = 'Told the assistant that its reply did not match the plan'
+
+
+def reply_check_kwargs(cfg: ModelConfig, plan: str, reply: str) -> Dict[str, Any]:
+    """The check's one call: the model's own provider settings, with no
+    retries, the check's short deadline and small output cap, the lowest
+    effort the operator's configuration allows, and the one tool it must
+    call."""
+    kwargs = _provider_kwargs(cfg)
+    kwargs['timeout'] = min(REPLY_CHECK_TIMEOUT_S, cfg.timeout) if cfg.timeout else REPLY_CHECK_TIMEOUT_S
+    if cfg.reasoning_effort:
+        kwargs['reasoning_effort'] = (cfg.reasoning_effort if cfg.reasoning_effort in _LOWER_EFFORTS
+                                      else REPLY_CHECK_EFFORT)
+    kwargs['max_tokens'] = min(REPLY_CHECK_MAX_TOKENS, cfg.max_tokens) if cfg.max_tokens else REPLY_CHECK_MAX_TOKENS
+    kwargs['messages'] = reply_check_messages(plan, reply)
+    kwargs['tools'] = [REPLY_CHECK_SCHEMA]
+    kwargs['tool_choice'] = {'type': 'function', 'function': {'name': REPLY_CHECK_TOOL}}
+    return kwargs
+
+
+def _reply_check_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+    """The check's call: once, unstreamed, so none of what it writes reaches
+    the reader as the reply, and watched for a stop as every model call is
+    (:func:`_watched`). Tests stand in for it."""
+    return _watched(replace(cfg, stream=False), kwargs, lambda t: None, cancelled)
+
+
+def reply_verdict(resp) -> tuple:
+    """``(matches, arguments)`` of the check's answer: the boolean of its
+    one call and the arguments as the model wrote them. ``matches`` is None
+    when the answer holds no such call or its arguments are not a JSON
+    object with a boolean ``matches``."""
+    choices = getattr(resp, 'choices', None) or []
+    msg = getattr(choices[0], 'message', None) if choices else None
+    for c in getattr(msg, 'tool_calls', None) or []:
+        fn = getattr(c, 'function', None)
+        if getattr(fn, 'name', None) != REPLY_CHECK_TOOL:
+            continue
+        raw = getattr(fn, 'arguments', None)
+        try:
+            args = json.loads(raw or '')
+        except (TypeError, ValueError):
+            return None, raw
+        if isinstance(args, dict) and isinstance(args.get('matches'), bool):
+            return args['matches'], raw
+        return None, raw
+    return None, None
+
+
 def named_args(ws: Any, args: Any) -> Any:
     """``args`` as a step label says them: a document the model named by its
     id named by its name, as the card names it ("in “01a0c39e-…”" read as
@@ -1153,6 +1235,19 @@ class Spend:
         self.received += u['received']
         self.calls += 1
 
+    def add_aside(self, resp) -> None:
+        """A call made beside the conversation (the reply check): added to
+        the total, which is what the turn cost, and never taken as the last
+        call's figure, which says how full the thread is and which this
+        call's small prompt would understate."""
+        u = usage_of(resp)
+        if u is None:
+            self.unreported += 1
+            return
+        self.sent += u['sent']
+        self.received += u['received']
+        self.calls += 1
+
     def add_counted(self, sent: int, received: int) -> None:
         """A failed call the provider reported nothing for, counted here by
         the model's tokenizer: added to the total, which is what the turn
@@ -1294,7 +1389,12 @@ def run_turn(cfg: ModelConfig, kit: Toolkit, ws: Any, system: str, transcript: L
     answer with no tool calls, but for one that writes a call out as text,
     told once a turn as a chat is (with ``ws.written_call_next``), and the
     loop sends no note asking for words (an empty reply, a claimed plan, a
-    call that keeps failing). A chat's turn is unchanged."""
+    call that keeps failing). A chat's turn is unchanged.
+
+    A chat's reply is checked against the plan once a turn by one short
+    model call of its own (``check_the_reply``, unless ``cfg.reply_check``
+    is off), and one the check finds does not match is sent back once with
+    the plan's true state, as a call written as text is."""
     trace: List[Dict[str, Any]] = []
     live: Dict[str, Any] = {'round': None, 'text': '', 'n': 1}
     keeper = getattr(ws, 'rounds', None)
@@ -1408,6 +1508,8 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     spend = Spend()
     # Whether this turn's model was told a call it wrote as text did not run.
     wrote_once = False
+    # Whether this turn's reply was checked against the plan (`check_the_reply`).
+    checked = False
     # The tools whose calls went through, in earlier turns and this one: a
     # reply that writes one out is restating it (REV7-AGENT R7A-1, R8A-5).
     ran: set = went_through(history)
@@ -1415,6 +1517,10 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     # A model call that failed after a plan was staged (`keep_the_plan`): the
     # failure and the text that call had written.
     ended: Dict[str, Any] = {'failure': None, 'partial': None}
+    # The turn's reply is a line of the product's own, which stands in for
+    # words the model never wrote (an empty reply after a plan, a failed
+    # call's line): nothing for the reply check to read.
+    stand_in = {'reply': False}
 
     def keep_the_plan(e: Exception, kwargs: Dict[str, Any]):
         """After a model call failed with ``e``: re-raises it when nothing
@@ -1488,6 +1594,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             # The plan is the substance of this turn and the card shows it,
             # so keep it rather than throw it away with the missing words.
             text = f'({EMPTY_REPLY})'
+            stand_in['reply'] = True
         return text, thinking
 
     def reply_round_of(n: int, thinking: Optional[str], asked_here: Optional[str] = None):
@@ -1596,6 +1703,60 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             on_thinking('')
             return _complete(cfg, {**kwargs, 'messages': messages()}, text_seen, cancelled, on_thinking, on_busy,
                              **ladder)
+
+    def check_the_reply(text: str, n: int) -> Optional[tuple]:
+        """The reply check (:data:`REPLY_CHECK_TIMEOUT_S` and the lines
+        above it): one call apart from the conversation, given the plan line
+        and ``text``. The note to send back as ``(step, label, note)`` when
+        it says the reply does not match, else None, which a check that
+        failed in any way answers too. A stop is still a stop.
+
+        A check that found a mismatch is a step of the trace with a round of its own
+        (``aside``, so it is not taken for the turn's first call), whose one
+        call holds what the check was given and, as its output, what it
+        answered. Its tokens count in the turn's total, never as the last
+        call's figure (`Spend.add_aside`)."""
+        try:
+            plan = plan_line(ws)
+            kwargs = reply_check_kwargs(cfg, plan, text)
+            resp = _reply_check_call(cfg, kwargs, cancelled)
+        except TurnCancelled:
+            raise
+        except Exception as e:  # noqa: BLE001 - a failed check lets the reply through
+            print(f'{cfg.model}: the reply check failed, so the reply goes through as it is')
+            traceback.print_exception(e)
+            return None
+        spend.add_aside(resp)
+        matches, raw = reply_verdict(resp)
+        if matches is None:
+            print(f'{cfg.model}: the reply check gave no verdict, so the reply goes through as it is')
+        if matches is not False:
+            # A reply that passed leaves no step: one on every answer would
+            # be the trace's noise, and what it would hold is the reply.
+            return None
+        rnd = new_round(n, cfg.model)
+        rnd['aside'] = REPLY_CHECK_STEP
+        choices = getattr(resp, 'choices', None) or []
+        msg = getattr(choices[0], 'message', None) if choices else None
+        thinking = _thinking_of(msg) if msg is not None else None
+        if thinking:
+            rnd['thinking'] = thinking
+        said = getattr(msg, 'content', None)
+        if isinstance(said, str) and said.strip():
+            rnd['said'] = said.strip()
+        step_id = f'{REPLY_CHECK_STEP}-{rnd["id"]}'
+        given = json.dumps({'instruction': kwargs['messages'][0]['content'], 'plan': plan, 'reply': text},
+                           ensure_ascii=False)
+        rnd['calls'].append(call_record(step_id, REPLY_CHECK_TOOL, given, raw if isinstance(raw, str) else ''))
+        step = {'id': step_id, 'name': REPLY_CHECK_STEP, 'kind': META, 'label': REPLY_CHECK_MISMATCH_LABEL}
+        if keeper is not None:
+            step['round'] = rnd['id']
+            if thinking:
+                step['thought'] = True
+        trace.append(step)
+        if keeper is not None and not keeper.store(rnd):
+            _unstored(trace, rnd)
+        return REPLY_MISMATCH_STEP, REPLY_MISMATCH_LABEL, reply_check_note(plan)
 
     # A job's line sent with this call (its pace's: decide now, a cut call
     # asked again), kept as the call's round's ``asked`` so the trace shows
@@ -1731,6 +1892,13 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 wrote_once = True
                 back = (WRITTEN_CALL_STEP, WRITTEN_CALL_LABEL,
                         written_call_note(wrote, getattr(ws, 'written_call_next', WRITTEN_CALL_NEXT)))
+            elif (pace is None and cfg.reply_check and not checked and text and ended['failure'] is None
+                  and not stand_in['reply']):
+                # A chat's reply, checked against the plan once a turn, and
+                # sent back the same way when it does not match. Not a line
+                # that stands in for a reply (`keep_the_plan`, an empty one).
+                checked = True
+                back = check_the_reply(text, rounds + 1)
             else:
                 back = None
             if back is not None:

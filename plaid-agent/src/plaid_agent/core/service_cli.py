@@ -47,6 +47,10 @@ class ServiceCli:
         parser.add_argument('--no-stream', action='store_true',
                             help='Do not stream the reply as it is written (for a provider that misbehaves '
                                  'under streaming); the reply then arrives whole')
+        parser.add_argument('--no-reply-check', action='store_true',
+                            help='Do not check a reply against the plan its turn staged. By default one '
+                                 'short extra model call per turn checks it, and a reply that claims changes '
+                                 'the plan does not hold is sent back to the model once')
         parser.add_argument('--service-id', default=None,
                             help=f'Service id (default {self.APP}:assist:<model>). Several assistants can be '
                                  'online on one project as long as their ids differ; the Assistant tab '
@@ -77,6 +81,7 @@ class ServiceCli:
                                stream=not getattr(args, 'no_stream', False), timeout=args.timeout,
                                context_window=getattr(args, 'context_window', None),
                                reasoning_effort=getattr(args, 'reasoning_effort', None),
+                               reply_check=not getattr(args, 'no_reply_check', False),
                                keep_reasoning=os.environ.get(KEEP_REASONING_ENV) == '1')
         self.kit = self.toolkit()
         # A provider quotes the key it refused back in its own error text.
@@ -127,6 +132,8 @@ class ServiceCli:
               + (' (--max-output-tokens).' if args.max_tokens else '.'))
         if self.cfg.reasoning_effort:
             print(f'  Reasoning effort: {self.cfg.reasoning_effort} (--reasoning-effort).')
+        if not self.cfg.reply_check:
+            print('  Reply check: off (--no-reply-check).')
         # The settings in force, for the admin Services tab. Never a key or an
         # address: every member of a project can read a service's extras.
         self.extras['max_output_tokens'] = self.cfg.max_tokens

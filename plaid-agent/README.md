@@ -170,6 +170,12 @@ model as it is.
 `--reasoning-effort LEVEL` is sent with every model call as `reasoning_effort`,
 in the provider's own word for it (for example `low` or `high`). Without it
 the provider's default holds. The job worker takes the same flag.
+Before a chat's reply goes out, one short extra model call checks it against
+the plan the turn staged, and a reply that claims changes the plan does not
+hold, or another number of them, is sent back to the model once. The check has
+its own 20-second deadline and writes at most 1,024 tokens, and a check that
+fails lets the reply through. `--no-reply-check` turns it off. Jobs are never
+checked.
 
 A turn whose request the Plaid server no longer knows (it answers the turn's
 progress updates with 404, as after a restart) is stopped as if the user had

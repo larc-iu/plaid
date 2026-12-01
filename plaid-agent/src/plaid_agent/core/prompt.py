@@ -111,6 +111,73 @@ folded steps they may never open. It answers every question of the turn, with it
 as the last tool result states it: how many {noun} it touches, what it does and anything uncertain, or that \
 nothing is planned.'''
 
+# The reply check (core.agent, ``check_the_reply``). The rule above did not hold:
+# 6 replies in 3 conversations described a plan the turn never staged ("the
+# plan stages 15 lines" with no card) or gave counts the card contradicted
+# (survey 2026-12-01, section 3), though every tool result ended with the
+# plan's state. Product code may never match the reply's words, so the owner
+# chose a check by a model: one short call of its own, apart from the
+# conversation, is given the plan line and the reply and answers through a
+# forced tool call with one boolean. A failed check lets the reply through,
+# so the rules lean to "matches" wherever they are unsure.
+REPLY_CHECK_TOOL = 'reply_matches_plan'
+
+REPLY_CHECK_INSTRUCTION = '''You check one reply an assistant wrote to its user against the true state of the \
+plan of changes the assistant staged in its turn. Staged changes wait on a card for the user to approve, so a \
+reply must not claim changes the card does not hold.
+
+- A reply that says nothing about staged, planned or proposed changes matches.
+- A reply that says changes are staged, planned, proposed or awaiting approval when nothing is staged does not \
+match.
+- A reply whose stated number of changes differs from the plan's does not match.
+- A reply describing changes it suggests the user could ask for, without saying they are staged, matches.
+- When in doubt, the reply matches.
+
+Answer only by calling {tool}.'''
+
+# The two inputs, each as it is: the plan line every tool result ends with
+# (core.plan.plan_line) and the reply whole.
+REPLY_CHECK_INPUT = '''True plan state:
+{plan}
+
+Reply:
+{reply}'''
+
+REPLY_CHECK_SCHEMA = {
+    'type': 'function',
+    'function': {
+        'name': REPLY_CHECK_TOOL,
+        'description': 'Say whether the reply matches the true plan state.',
+        'parameters': {
+            'type': 'object',
+            'properties': {
+                'matches': {'type': 'boolean',
+                            'description': 'true when the reply matches the true plan state, false when it does not'},
+            },
+            'required': ['matches'],
+        },
+    },
+}
+
+# What the model is told when the check says its reply does not match, once a
+# turn. The user reads only the turn's last reply, so a reply written again
+# has to stand on its own.
+REPLY_CHECK_NOTE = '''(system) Your reply does not match the plan of this turn. The plan's true state is: {plan} \
+Either stage the changes now with your tools, or reply again without saying that changes are staged, and with \
+the plan's own number of changes. The user reads only your next reply, so write it whole.'''
+
+
+def reply_check_messages(plan: str, reply: str) -> list:
+    """What the reply check is sent: its instruction, then the plan line and
+    the reply as they are."""
+    return [{'role': 'system', 'content': REPLY_CHECK_INSTRUCTION.replace('{tool}', REPLY_CHECK_TOOL)},
+            {'role': 'user', 'content': REPLY_CHECK_INPUT.replace('{plan}', plan).replace('{reply}', reply)}]
+
+
+def reply_check_note(plan: str) -> str:
+    """What a reply that does not match the plan is sent back with."""
+    return REPLY_CHECK_NOTE.replace('{plan}', plan)
+
 # One whole turn, narrated, with the reply it ends in. The prompt said in four
 # places what a turn must not be and never showed one, where for citations a
 # demonstration was what worked (FABLE-REVIEW 2026-11-12). The calls are told
