@@ -118,9 +118,12 @@ export const review = {
     // Each guess taken is recorded once the write lands, and only a guess the
     // accept writes: one it skips is no answer. Asked before the accept, which
     // changes what the word holds.
-    const taken = this.doc.wordAdoptionsWritten(wordId, adoptions);
+    // Hidden morphemes are neither confirmed nor written: the accept vouches
+    // for what the column shows.
+    const shown = { morphemes: this._morphemesShown() };
+    const taken = this.doc.wordAdoptionsWritten(wordId, adoptions, shown);
     this._recordWhenSaved(
-      this.doc.confirmWordAnalysis(wordId, adoptions),
+      this.doc.confirmWordAnalysis(wordId, adoptions, shown),
       taken.map((a) => this._suggestionEvent('suggestion.adopted', a)).filter(Boolean),
     );
     this._pulseWord(wordId);
@@ -265,7 +268,7 @@ export const review = {
       return true;
     }
     e.target.dataset.suppressCommit = '1';
-    this.doc.discardWordAnalysis(wordId);
+    this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
     if (
       this._advanceToNextWord(e.target, wordId) ||
       this._navAcrossPage(e.target, this._tierOf(e.target), 'next')
@@ -583,7 +586,7 @@ export const review = {
       const wordId = el.closest('[data-word-col]')?.dataset.wordCol;
       if (!wordId) return;
       e.preventDefault();
-      this.doc.discardWordAnalysis(wordId);
+      this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
       return;
     }
     if (isEnter(e)) {

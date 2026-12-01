@@ -467,6 +467,28 @@ describe('same-kind precedent ranks homonyms; an entry may serve both kinds', ()
     });
     expect(linked).toEqual([]);
   });
+  it('with morphemes hidden in Analyze, links the word and no morpheme', () => {
+    const proposals = computeAutoLinkProposals({
+      sentences: sentence([
+        word('w1', 'todos', null, [morph('m1', 'todos')]),
+        word('w2', 'whole', null, [morph('m2', 'todos'), morph('m3', 'se')]),
+      ]),
+      vocabularies: VOCABS,
+      precedent: createTally(),
+      morphemes: false,
+    });
+    expect(proposals).toEqual([
+      { tokenId: 'w1', vocabItemId: 'i-all', form: 'todos', kind: 'word' },
+    ]);
+    // A word whose only morpheme is linked already stays as it is.
+    const linked = computeAutoLinkProposals({
+      sentences: sentence([word('w1', 'se', null, [morph('m1', 'se', { id: 'i-se2' })])]),
+      vocabularies: VOCABS,
+      precedent: createTally(),
+      morphemes: false,
+    });
+    expect(linked).toEqual([]);
+  });
   it('a multi-morpheme word may link the same entry as one of its morphemes', () => {
     const proposals = computeAutoLinkProposals({
       sentences: sentence([word('w1', 'todos', null, [morph('m1', 'todos'), morph('m2', 'se')])]),

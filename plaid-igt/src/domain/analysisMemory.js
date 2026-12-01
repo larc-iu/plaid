@@ -237,12 +237,20 @@ export function resolveAnalysisForForm(form, table) {
 //   segmentation — morpheme breakdown, forms, morphTypes
 //   links        — vocab links (word + morpheme)
 //   fields       — annotation values (word + morpheme)
+//   morphemes    — anything on a morpheme at all. Off where morphemes are
+//                  hidden (morphemesEnabled), so a copy writes nothing that
+//                  cannot be seen.
 // Returns the filtered analysis, or null when nothing copyable remains.
 // With segmentation off, a multi-morpheme analysis can't carry its
 // morpheme-level material onto a single default morpheme — only the
 // word-level parts survive.
 export function filterAnalysis(analysis, copy = {}) {
-  const { segmentation = true, links = true, fields = true } = copy;
+  const {
+    segmentation = true,
+    links = true,
+    fields = true,
+    morphemes: withMorphemes = true,
+  } = copy;
   const strip = (entry) => ({
     ...entry,
     vocabItemId: links ? entry.vocabItemId : null,
@@ -257,7 +265,9 @@ export function filterAnalysis(analysis, copy = {}) {
   };
   const word = strip({ ...analysis.word });
   let morphemes;
-  if (segmentation) {
+  if (!withMorphemes) {
+    morphemes = [];
+  } else if (segmentation) {
     morphemes = analysis.morphemes.map(stripMorpheme);
   } else if (analysis.morphemes.length === 1) {
     // Keep the single morpheme as a carrier for its link/values, but drop the

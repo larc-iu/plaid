@@ -1,11 +1,12 @@
 import { fieldKey } from '@/domain/fieldNames';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { Plus } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
 import { Button } from '@ui/components/ui/button';
 import { Badge } from '@ui/components/ui/badge';
+import { Switch } from '@ui/components/ui/switch';
 import {
   Select,
   SelectTrigger,
@@ -183,6 +184,12 @@ export const FieldsManager = ({
   // of a change of it, async, throwing when refused. Settings mode only.
   tokenizeNewText = true,
   onTokenizeNewTextChange,
+  // "Enable morphemes": the stored value, whether the project's morpheme
+  // fields force it on (morphemesEnabled), and the save of a change of it,
+  // async, throwing when refused. Settings mode with a morpheme layer only.
+  showMorphemes = true,
+  morphemesForced = false,
+  onShowMorphemesChange,
 }) => {
   const [fields, setFields] = useState([]);
   const [ignoredTokens, setIgnoredTokens] = useState(defaultIgnoredTokensSetup);
@@ -233,6 +240,10 @@ export const FieldsManager = ({
   // save is refused. Null: what is saved.
   const [tokenizeChanged, setTokenizeChanged] = useState(null);
   const tokenizeShown = tokenizeChanged ?? tokenizeNewText;
+  // "Enable morphemes" the same way.
+  const [morphemesChanged, setMorphemesChanged] = useState(null);
+  const morphemesShown = morphemesChanged ?? showMorphemes;
+  const morphemesSwitchId = useId();
 
   // Define scope options (morpheme layer is always present)
   const scopeOptions = [
@@ -625,6 +636,18 @@ export const FieldsManager = ({
     }
   };
 
+  const handleShowMorphemesChange = async (next) => {
+    setMorphemesChanged(next);
+    try {
+      await onShowMorphemesChange(next);
+    } catch (error) {
+      if (onError) onError(error);
+      else notifyError(error, t('Not saved'));
+    } finally {
+      setMorphemesChanged(null);
+    }
+  };
+
   const handleIgnoredTokensModeChange = async (mode) => {
     await changeIgnored({ ...shownIgnored, mode });
   };
@@ -867,6 +890,28 @@ export const FieldsManager = ({
             )}
           </datalist>
         </div>
+
+        {onShowMorphemesChange &&
+          (() => {
+            // A morpheme field, saved or just added in the table, holds the
+            // switch on, as morphemesEnabled does everywhere else.
+            const forced = morphemesForced || fields.some((f) => f.scope === 'Morpheme');
+            const why = forced ? t('The project has morpheme fields') : undefined;
+            return (
+              <div className="mt-4 flex items-center gap-3" title={why}>
+                <Switch
+                  id={morphemesSwitchId}
+                  checked={forced || morphemesShown}
+                  disabled={forced}
+                  title={why}
+                  onCheckedChange={handleShowMorphemesChange}
+                />
+                <label htmlFor={morphemesSwitchId} className="text-sm font-medium">
+                  {t('Enable morphemes')}
+                </label>
+              </div>
+            );
+          })()}
 
         {/* Add Field Form */}
         <div className="mt-4 flex flex-col gap-4">

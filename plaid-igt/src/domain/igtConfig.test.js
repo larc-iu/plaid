@@ -31,6 +31,10 @@ import {
   defaultIgnoredTokensSetup,
   ignoredTokensSetup,
   storedIgnoredTokens,
+  readShowMorphemes,
+  SHOW_MORPHEMES_KEY,
+  morphemesEnabled,
+  hasMorphemeFields,
 } from './igtConfig.js';
 import { getIgtLayerInfo } from './layerInfo.js';
 import { refusal } from '../../../plaid-client-js/src/testing.js';
@@ -91,6 +95,42 @@ describe('igtConfig private readers (igt namespace only)', () => {
     expect(readScope(undefined)).toBeNull();
     expect(readInitialized(undefined)).toBe(false);
     expect(readOrthographies(null)).toBeNull();
+  });
+});
+
+describe('readShowMorphemes', () => {
+  it('shows morphemes unless the morpheme layer says false', () => {
+    expect(SHOW_MORPHEMES_KEY).toBe('showInAnalyze');
+    expect(readShowMorphemes(undefined)).toBe(true);
+    expect(readShowMorphemes({})).toBe(true);
+    expect(readShowMorphemes({ igt: { showInAnalyze: true } })).toBe(true);
+    expect(readShowMorphemes({ igt: { showInAnalyze: false } })).toBe(false);
+  });
+
+  it('reads the igt namespace only', () => {
+    expect(readShowMorphemes({ plaid: { showInAnalyze: false } })).toBe(true);
+  });
+});
+
+describe('morphemesEnabled', () => {
+  const off = { igt: { showInAnalyze: false } };
+  const field = (scope) => ({ config: { igt: { scope } } });
+
+  it('needs a morpheme layer', () => {
+    expect(morphemesEnabled(null)).toBe(false);
+    expect(morphemesEnabled(undefined)).toBe(false);
+  });
+
+  it('follows the stored value when there is no morpheme field', () => {
+    expect(morphemesEnabled({ config: {} })).toBe(true);
+    expect(morphemesEnabled({ config: off, spanLayers: [] })).toBe(false);
+  });
+
+  it('is forced on by a morpheme-scope field, whatever is stored', () => {
+    expect(hasMorphemeFields({ spanLayers: [field('Morpheme')] })).toBe(true);
+    expect(morphemesEnabled({ config: off, spanLayers: [field('Morpheme')] })).toBe(true);
+    // A layer under it without a morpheme scope is no morpheme field.
+    expect(morphemesEnabled({ config: off, spanLayers: [field(undefined)] })).toBe(false);
   });
 });
 

@@ -58,8 +58,10 @@ import {
 import {
   IGT_NAMESPACE,
   TOKENIZE_NEW_TEXT_KEY,
+  SHOW_MORPHEMES_KEY,
   findBaselineTextLayer,
   findWordTokenLayer,
+  findMorphemeTokenLayer,
   readScope,
   orthographyKey,
 } from '../../domain/igtConfig.js';
@@ -983,10 +985,16 @@ async function runNativeImportImpl({ client, projectId, archive, onProgress, sho
   const schema = archive.manifest.schema || {};
   // Igt's own settings, fields and rules, only for a project that had them.
   const igt = archiveHasIgt(archive.manifest);
-  const words = findWordTokenLayer(findBaselineTextLayer(project.textLayers || [])?.tokenLayers);
+  const tokenLayers = findBaselineTextLayer(project.textLayers || [])?.tokenLayers;
+  const words = findWordTokenLayer(tokenLayers);
   // "Tokenize new text" is on unless the word layer says false.
   if (igt && schema.tokenizeNewText === false && words) {
     await client.tokenLayers.setConfig(words.id, IGT_NAMESPACE, TOKENIZE_NEW_TEXT_KEY, false);
+  }
+  // Morphemes show in Analyze unless the morpheme layer says false.
+  const morphemes = findMorphemeTokenLayer(tokenLayers);
+  if (igt && schema.showMorphemes === false && morphemes) {
+    await client.tokenLayers.setConfig(morphemes.id, IGT_NAMESPACE, SHOW_MORPHEMES_KEY, false);
   }
   // The ignored-tokens rule exactly as the archive stores it, keys and all.
   const ignored = schema.ignoredTokens;

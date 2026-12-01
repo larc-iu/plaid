@@ -191,8 +191,9 @@ export const analysisCopyMutations = {
   // names the words the analysis came from: asking for it to be spread is
   // endorsing it, so they stop reading as somebody else's guess while their
   // copies read as this person's work. Returns the number of words written
-  // (false on failure).
-  async applyAnalysisToWords(wordTokenIds, analysis, { confirm = [] } = {}) {
+  // (false on failure). `morphemes` false confirms nothing on a morpheme,
+  // for an editor that hides them (the analysis then carries none either).
+  async applyAnalysisToWords(wordTokenIds, analysis, { confirm = [], morphemes = true } = {}) {
     const todo = this._planAnalysisApply(
       (wordTokenIds || []).map((wordTokenId) => ({ wordTokenId, analysis })),
     );
@@ -202,7 +203,7 @@ export const analysisCopyMutations = {
     if (!this._canWrite(label)) return false;
     const plan = this._planAnalysesApply(todo, this.createStamp || {});
     this._showAnalysesApply(plan);
-    const confirmed = this._showConfirm(confirm);
+    const confirmed = this._showConfirm(confirm, { morphemes });
     const ok = await this._queueWrite(label, async () => {
       await this._sendAnalysesApply(plan);
       if (confirmed) {
@@ -692,7 +693,9 @@ export const analysisCopyMutations = {
   // alone, so a mixed word keeps its vouched-for parts; survivors are
   // renumbered so precedence stays gap-free. Ends with a reload (several
   // entity families change at once). No-op (true) when nothing is proposed.
-  async discardWordAnalysis(wordTokenId) {
+  // `morphemes` false leaves every morpheme and what hangs off it alone, for
+  // an editor that hides them: nothing is discarded that cannot be seen.
+  async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
       this.refuse(t('Word not found'));
@@ -710,7 +713,7 @@ export const analysisCopyMutations = {
     };
     collectAttached(token);
     linkIds.push(...this._reviewableMweLinkIdsOf(token));
-    const morphs = [...(token.morphemes || [])].sort(
+    const morphs = [...(morphemes ? token.morphemes || [] : [])].sort(
       (a, b) => (a.precedence ?? 0) - (b.precedence ?? 0),
     );
     const survivors = [];
@@ -811,7 +814,8 @@ export const analysisCopyMutations = {
       .map((p) => p.mwe.linkId);
   },
 
-  _reviewableIdsOf(words) {
+  // `morphemes` false leaves the words' morphemes out.
+  _reviewableIdsOf(words, { morphemes = true } = {}) {
     const spanIds = [];
     const tokenIds = [];
     const linkIds = [];
@@ -825,7 +829,7 @@ export const analysisCopyMutations = {
     for (const token of words) {
       if (!token) continue;
       collect(token);
-      for (const m of token.morphemes || []) collect(m);
+      if (morphemes) for (const m of token.morphemes || []) collect(m);
     }
     return { spanIds, tokenIds, linkIds };
   },
@@ -835,10 +839,10 @@ export const analysisCopyMutations = {
   // copied from stops reading as a guess while its copies read as this
   // person's own work. Answers what `_sendConfirm` sends, or null when there
   // is nothing to confirm.
-  _showConfirm(wordTokenIds) {
+  _showConfirm(wordTokenIds, options) {
     const words = (wordTokenIds || []).map((id) => this.tokenLookup.get(id)).filter(Boolean);
     if (!words.length) return null;
-    const { spanIds, tokenIds, linkIds } = this._reviewableIdsOf(words);
+    const { spanIds, tokenIds, linkIds } = this._reviewableIdsOf(words, options);
     if (!spanIds.length && !tokenIds.length && !linkIds.length) return null;
     const confirm = this.writer.confirmFragment();
     const spanSet = new Set(spanIds);
@@ -887,13 +891,18 @@ export const analysisCopyMutations = {
   // the render and the keypress is skipped rather than written over. A stored
   // EMPTY value is no value (the cell draws empty, with the guess in it, and
   // Enter there writes the guess over it), so the guess goes onto that span.
-  // Each write carries the adoption it came from.
-  _wordAdoptionWrites(token, adoptions) {
+  // Each write carries the adoption it came from. `morphemes` false takes
+  // none whose target is a morpheme.
+  _wordAdoptionWrites(token, adoptions, { morphemes = true } = {}) {
     const writes = [];
     for (const adoption of adoptions) {
       const { targetId, field, value, metadata } = adoption;
       const target =
-        targetId === token.id ? token : (token.morphemes || []).find((m) => m.id === targetId);
+        targetId === token.id
+          ? token
+          : morphemes
+            ? (token.morphemes || []).find((m) => m.id === targetId)
+            : null;
       if (!target || !value) continue;
       const stored = target.annotations?.[field];
       if (stored?.id && (stored.value ?? '') !== '') continue;
@@ -908,15 +917,17 @@ export const analysisCopyMutations = {
 
   // Which of `adoptions` confirmWordAnalysis(wordTokenId, adoptions) would
   // write now: what a caller that reports the answers counts as taken.
-  wordAdoptionsWritten(wordTokenId, adoptions = []) {
+  wordAdoptionsWritten(wordTokenId, adoptions = [], options) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) return [];
-    const writes = this._wordAdoptionWrites(token, adoptions);
+    const writes = this._wordAdoptionWrites(token, adoptions, options);
     const { ids } = this._planMorphemes(writes.map((w) => w.targetId));
     return writes.filter((w, i) => ids[i]).map((w) => w.adoption);
   },
 
-  async confirmWordAnalysis(wordTokenId, adoptions = []) {
+  // `morphemes` false confirms and adopts nothing on a morpheme, for an
+  // editor that hides them: the accept vouches only for what was shown.
+  async confirmWordAnalysis(wordTokenId, adoptions = [], options = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
       this.refuse(t('Word not found'));
@@ -925,10 +936,10 @@ export const analysisCopyMutations = {
     // One writer, one stamp: what it merges does not depend on the entity.
     const confirm = this.writer.confirmFragment();
     const confirmOps = metadataOps(confirm);
-    const { spanIds, tokenIds, linkIds: own } = this._reviewableIdsOf([token]);
+    const { spanIds, tokenIds, linkIds: own } = this._reviewableIdsOf([token], options);
     const linkIds = [...new Set([...own, ...this._reviewableMweLinkIdsOf(token)])];
 
-    const writes = this._wordAdoptionWrites(token, adoptions);
+    const writes = this._wordAdoptionWrites(token, adoptions, options);
 
     if (!spanIds.length && !tokenIds.length && !linkIds.length && !writes.length) return true;
     const label = msg('Failed to accept word analysis');

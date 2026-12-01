@@ -486,7 +486,7 @@ describe('as a verifier over contributed work', () => {
     const e = key(c, 'Backspace', { ctrlKey: true });
     await settle(6);
     expect(e.defaultPrevented).toBe(true);
-    expect(spy).toHaveBeenCalledWith('w-1');
+    expect(spy).toHaveBeenCalledWith('w-1', { morphemes: true });
   });
 });
 
@@ -853,7 +853,7 @@ describe('Ctrl+Backspace on a word', () => {
     const e = key(c, 'Backspace', { ctrlKey: true });
     await settle(6);
     expect(e.defaultPrevented).toBe(true);
-    expect(spy).toHaveBeenCalledWith('w-1');
+    expect(spy).toHaveBeenCalledWith('w-1', { morphemes: true });
   });
 });
 
@@ -1110,7 +1110,7 @@ describe('the whole-word chords in an orthography cell', () => {
     const e = key(c, 'Enter', { ctrlKey: true });
     await settle(6);
     expect(e.defaultPrevented).toBe(true);
-    expect(spy).toHaveBeenCalledWith('w-1', expect.any(Array));
+    expect(spy).toHaveBeenCalledWith('w-1', expect.any(Array), { morphemes: true });
   });
 });
 

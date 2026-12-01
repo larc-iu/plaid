@@ -141,6 +141,32 @@ export const TOKENIZE_NEW_TEXT_KEY = 'tokenizeNewText';
 export const readTokenizeNewText = (config) => readIgt(config, TOKENIZE_NEW_TEXT_KEY) !== false;
 
 /**
+ * The morpheme token layer's config key (under `igt`) for "Enable morphemes":
+ * whether the Analyze tab shows morphemes. On unless it holds `false`, so a
+ * project that never set it shows them. Display only: a project that
+ * annotates whole words hides the rows, and every morpheme stays stored as it
+ * was. `readShowMorphemes` is the stored value, which only the settings
+ * screen and the native archive read. Everything that acts on it asks
+ * `morphemesEnabled`.
+ */
+export const SHOW_MORPHEMES_KEY = 'showInAnalyze';
+export const readShowMorphemes = (config) => readIgt(config, SHOW_MORPHEMES_KEY) !== false;
+
+/** Whether a morpheme token layer has a field at morpheme scope. */
+export const hasMorphemeFields = (morphemeLayer) =>
+  (morphemeLayer?.spanLayers || []).some((l) => readScope(l.config) === 'Morpheme');
+
+/**
+ * Whether morphemes are enabled, given the project's or a document's morpheme
+ * token layer (with its span layers): the layer exists, and either its stored
+ * value is not false or it has a morpheme-scope field. A field at morpheme
+ * scope needs morphemes to be seen, so it forces them on whatever is stored,
+ * and adding one turns them back on with nothing written.
+ */
+export const morphemesEnabled = (morphemeLayer) =>
+  !!morphemeLayer && (readShowMorphemes(morphemeLayer.config) || hasMorphemeFields(morphemeLayer));
+
+/**
  * The ignored-tokens rule a new project starts with: a word made only of
  * punctuation is skipped. `DEFAULT_IGNORED_TOKENS` is the stored shape, the
  * word layer's `config.plaid.ignoredTokens`. `defaultIgnoredTokensSetup()` is the

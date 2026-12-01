@@ -236,6 +236,11 @@ export default {
       kind: 'inherent',
       why: 'A setting on the word layer. An .eaf has no place for it, and the import leaves it on.',
     },
+    'layers.morphemesHidden': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A setting on the morpheme layer. An .eaf has no place for it, and the import leaves morphemes shown.',
+    },
     'layers.fieldSentence': carried,
     'layers.fieldWord': carried,
     'layers.fieldMorpheme': carried,

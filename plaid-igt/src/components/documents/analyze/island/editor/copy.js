@@ -42,6 +42,8 @@ export const copy = {
       wordFields: ctx.wordFields,
       sentFields: ctx.sentFields,
       translationFields: ctx.translationFields,
+      // Hidden morphemes copy as they show: the word as written, unsegmented.
+      ...(ctx.hasMorphemes ? {} : { wordLine: 'surface' }),
     };
     const text = formatSentence(sentence, fields, format);
     const written = await this._writeClipboard(text);

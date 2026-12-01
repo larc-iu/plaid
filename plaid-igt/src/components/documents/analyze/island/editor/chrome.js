@@ -1,7 +1,7 @@
 import { html, svg, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
 import { PROV, PROV_STATES, reviewsAnyone } from '@larc-iu/plaid-client';
-import { readOrthographies, readIgnoredTokens } from '@/domain/igtConfig';
+import { readOrthographies, readIgnoredTokens, morphemesEnabled } from '@/domain/igtConfig';
 import { translationFieldsOf } from '@/domain/sentenceRole';
 import { PRECEDENT_SOURCE, VOCAB_ENTRY_SOURCE } from '@/domain/glossGuess';
 import { bracketPieces } from '@/domain/mwe';
@@ -58,6 +58,13 @@ const NEXT = svg`<path d="m9 18 6-6-6-6" />`;
 const LAST = svg`<path d="m7 18 6-6-6-6" /><path d="M17 6v12" />`;
 
 export const chrome = {
+  // Whether the grid draws morphemes (morphemesEnabled). Off, the grid is
+  // the grid of a project with no morpheme layer, and nothing from here
+  // writes to a morpheme: every write that would is asked this first.
+  _morphemesShown() {
+    return morphemesEnabled(this.doc?.layerInfo?.morphemeTokenLayer);
+  },
+
   _template() {
     const doc = this.doc;
     const info = doc.layerInfo;
@@ -96,9 +103,9 @@ export const chrome = {
       (o) => o.name,
     );
     const wordFields = info.spanLayers.word.map((l) => l.name);
-    const morphFields = info.spanLayers.morpheme.map((l) => l.name);
+    const hasMorphemes = this._morphemesShown();
+    const morphFields = hasMorphemes ? info.spanLayers.morpheme.map((l) => l.name) : [];
     const sentFields = info.spanLayers.sentence.map((l) => l.name);
-    const hasMorphemes = !!info.morphemeTokenLayer;
     const ignoredCfg = readIgnoredTokens(info.primaryTokenLayer.config);
     this._ignoredCfg = ignoredCfg; // the popover trims a new entry's form by it
 

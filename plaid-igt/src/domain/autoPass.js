@@ -66,6 +66,8 @@ const checkpoint = (shouldStop) => {
 //   leave        — words whose links (and their morphemes') the link phase
 //                  keeps, filling only what has none: the ones a copy phase
 //                  run before analyzed (H17-IGT-EDIT-2, H5-5)
+//   morphemes    — false where the project hides morphemes in Analyze
+//                  (morphemesEnabled): both phases write to words only
 // Returns { copied, copiedWordIds, linked, linkCut, unranked, ok, stopped }.
 // `linkCut` says the project's link count was cut at the server's cap, so the
 // link phase linked only forms with one entry, and `unranked` counts the words
@@ -94,6 +96,7 @@ export async function runBuiltinAnalysis(
     onProgress = () => {},
     shouldStop = () => false,
     leave = [],
+    morphemes = true,
   } = {},
 ) {
   let copied = 0;
@@ -103,13 +106,19 @@ export async function runBuiltinAnalysis(
   let unranked = 0;
   try {
     if (copy) {
-      const res = await runCopyPhase(doc, copyContents, onProgress, shouldStop);
+      const res = await runCopyPhase(doc, { ...copyContents, morphemes }, onProgress, shouldStop);
       if (res === false) return { copied, copiedWordIds, linked, ok: false, stopped: false };
       ({ copied, copiedWordIds } = res);
     }
     checkpoint(shouldStop);
     if (link) {
-      const res = await runLinkPhase(doc, onProgress, shouldStop, [...leave, ...copiedWordIds]);
+      const res = await runLinkPhase(
+        doc,
+        onProgress,
+        shouldStop,
+        [...leave, ...copiedWordIds],
+        morphemes,
+      );
       if (res === false) return { copied, copiedWordIds, linked, ok: false, stopped: false };
       ({ linked, cut: linkCut, unranked } = res);
     }
@@ -260,12 +269,12 @@ async function linkPrecedentFor(doc, vocabIds, ignoredCfg) {
 // made before it have landed: the client holds one open operation, and an
 // edit still saving holds one, which this run's would otherwise join.
 // `leave` is the words the copy phase just analyzed, whose links it keeps.
-async function runLinkPhase(doc, onProgress, shouldStop, leave = []) {
+async function runLinkPhase(doc, onProgress, shouldStop, leave = [], morphemes = true) {
   await doc.whenSaved();
   const run = builtinRun(BUILTIN_LINK_PRECEDENT);
   return doc.client.withOperation(
     'Link to the lexicon',
-    () => linkPhase(doc, onProgress, shouldStop, run, leave),
+    () => linkPhase(doc, onProgress, shouldStop, run, leave, morphemes),
     run,
   );
 }
@@ -284,6 +293,7 @@ async function linkPhase(
   shouldStop = () => false,
   run = {},
   leave = [],
+  morphemes = true,
 ) {
   const vocabIds = Object.keys(doc.vocabularies || {});
   if (!vocabIds.length) return { linked: 0, cut: false, unranked: 0 };
@@ -299,6 +309,7 @@ async function linkPhase(
     leave,
     soleOnly: !precedent,
     unranked,
+    morphemes,
   });
   const stamp = { detail: await builtinDetail(BUILTIN_LINK_PRECEDENT), ...run };
   let linked = 0;

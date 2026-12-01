@@ -2244,6 +2244,25 @@ describe('runNativeImport — "Tokenize new text"', () => {
   });
 });
 
+describe('runNativeImport — "Show morphemes in Analyze"', () => {
+  const shown = (client) =>
+    argsOf(client, 'tokenLayers.setConfig').filter((a) => a[2] === 'showInAnalyze');
+
+  it('hides them on the morpheme layer when the archive has them hidden', async () => {
+    const archive = buildArchive();
+    archive.manifest.schema = { ...archive.manifest.schema, showMorphemes: false };
+    const client = stubClient();
+    await runNativeImport({ client, projectId: 'newp', archive });
+    expect(shown(client)).toEqual([['new-ml', 'igt', 'showInAnalyze', false]]);
+  });
+
+  it('leaves them shown when the archive says nothing of it', async () => {
+    const client = stubClient();
+    await runNativeImport({ client, projectId: 'newp', archive: buildArchive() });
+    expect(shown(client)).toEqual([]);
+  });
+});
+
 describe('runNativeImport, the ignored-tokens rule', () => {
   const rules = (client) =>
     argsOf(client, 'tokenLayers.setConfig').filter((a) => a[2] === 'ignoredTokens');

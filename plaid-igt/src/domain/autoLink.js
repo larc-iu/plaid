@@ -222,6 +222,10 @@ function hasForm(items, id, form) {
 // linked, and a form with several is not (REV-CP-3, the owner's option b).
 // Each word or morpheme so left without a link goes into `unranked` (a Set),
 // a word whose only morpheme went in already not again.
+//
+// `morphemes` false (a project that hides them in Analyze, morphemesEnabled)
+// proposes words only, so no link lands where it cannot be seen. A word whose
+// only morpheme is linked already is still left alone.
 export function computeAutoLinkProposals({
   sentences,
   vocabularies,
@@ -230,6 +234,7 @@ export function computeAutoLinkProposals({
   leave = [],
   soleOnly = false,
   unranked = new Set(),
+  morphemes = true,
 }) {
   const left = new Set(leave);
   const tally = soleOnly ? null : precedent;
@@ -257,7 +262,7 @@ export function computeAutoLinkProposals({
   for (const s of sentences || []) {
     for (const t of s.tokens || []) words.push(t);
   }
-  for (const t of words) {
+  for (const t of morphemes ? words : []) {
     for (const m of t.morphemes || []) {
       const form = morphFormOf(m);
       if (form) consider(m, form, KINDS.MORPHEME, left.has(t.id));

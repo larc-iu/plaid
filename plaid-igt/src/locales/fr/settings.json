@@ -302,6 +302,8 @@
   "Token layer: {name}": "Couche de tokens : {name}",
   "Tokenization": "Tokenisation",
   "Tokenize new text": "Tokeniser le nouveau texte",
+  "Enable morphemes": "Activer les morphèmes",
+  "The project has morpheme fields": "Le projet a des champs de morphème",
   "Transcribes and time-aligns audio on the Media tab.": "Transcrit l’audio et l’aligne dans le temps, dans l’onglet Média.",
   "Transcription (ASR)": "Transcription (reconnaissance de la parole)",
   "Translation": "Traduction",

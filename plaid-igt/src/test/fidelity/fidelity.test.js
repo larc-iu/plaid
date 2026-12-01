@@ -536,6 +536,7 @@ const CONFIG_KEYS = {
     'layers.ignoredTokensBlacklist',
   ),
   'tokenLayers igt.tokenizeNewText': covers('layers.tokenizeNewTextOff'),
+  'tokenLayers igt.showInAnalyze': covers('layers.morphemesHidden'),
   'tokenLayers igt.orthographies': covers('layers.orthography'),
   'spanLayers igt.lang': covers('layers.fieldLang'),
   'spanLayers igt.scope': covers(
@@ -576,6 +577,7 @@ const IDENTIFIERS = {
   RESEARCH_KEY: 'research',
   IMPORT_KEY: 'import',
   TOKENIZE_NEW_TEXT_KEY: 'tokenizeNewText',
+  SHOW_MORPHEMES_KEY: 'showInAnalyze',
   LEXICON_FIELD_KEY: 'lexiconField',
   SENTENCE_ROLE_KEY: 'sentenceRole',
 };

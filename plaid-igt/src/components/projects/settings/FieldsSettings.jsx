@@ -15,6 +15,9 @@ import {
   storedIgnoredTokens,
   readTokenizeNewText,
   TOKENIZE_NEW_TEXT_KEY,
+  readShowMorphemes,
+  hasMorphemeFields,
+  SHOW_MORPHEMES_KEY,
   IGT_NAMESPACE,
   parentLayerFor,
 } from '@/domain/igtConfig';
@@ -468,6 +471,30 @@ export const FieldsSettings = ({
       );
     });
 
+  // "Enable morphemes" on the morpheme layer, written over what this page
+  // read, as "Tokenize new text" is. Not offered without a morpheme layer,
+  // which has nothing to show or hide. A morpheme field forces it on
+  // (morphemesEnabled), and nothing is written for that.
+  const morphemeLayer = layersOf(project)?.morpheme ?? null;
+  const showMorphemes = readShowMorphemes(morphemeLayer?.config);
+  const handleShowMorphemesChange = (next) =>
+    inTurn(async () => {
+      const morpheme = layersOf(project)?.morpheme;
+      // i18n-ignore: console only
+      if (!morpheme) throw new Error(notSetUp('No morpheme token layer found in project'));
+      await client.tokenLayers.setConfig(
+        morpheme.id,
+        IGT_NAMESPACE,
+        SHOW_MORPHEMES_KEY,
+        next,
+        undefined,
+        { expected: storedConfig(morpheme, IGT_NAMESPACE, SHOW_MORPHEMES_KEY) },
+      );
+      await Promise.resolve(onProjectUpdate?.()).catch((err) =>
+        console.error('Failed to reload the project:', err),
+      );
+    });
+
   // A refused save or move: say why, and read the project again, so the
   // table shows what the server holds rather than what was asked for.
   const handleError = (error) => {
@@ -498,6 +525,9 @@ export const FieldsSettings = ({
         showTitle={false}
         tokenizeNewText={tokenizeNewText}
         onTokenizeNewTextChange={handleTokenizeNewTextChange}
+        showMorphemes={showMorphemes}
+        morphemesForced={hasMorphemeFields(morphemeLayer)}
+        onShowMorphemesChange={morphemeLayer ? handleShowMorphemesChange : undefined}
       />
     </div>
   );

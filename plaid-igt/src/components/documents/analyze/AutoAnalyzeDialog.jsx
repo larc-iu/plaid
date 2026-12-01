@@ -8,7 +8,7 @@ import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
 import { ServiceMethodRow } from '@ui/components/services/ServiceMethodRow.jsx';
 import { runBuiltinAnalysis } from '@/domain/autoPass';
 import { BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
-import { resolveAutoAnalysis } from '@/domain/igtConfig';
+import { morphemesEnabled, resolveAutoAnalysis } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
@@ -331,6 +331,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           // the slowest built-in step, and the one that used to look stalled.
           onProgress,
           shouldStop: halted,
+          // Hidden morphemes take nothing from a built-in step.
+          morphemes: morphemesEnabled(info.morphemeTokenLayer),
         });
         if (!ok) return; // the domain layer toasted the failure
         if (wasStopped) return halt();
@@ -397,6 +399,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
             leave: copiedWordIds,
             onProgress,
             shouldStop: halted,
+            morphemes: morphemesEnabled(info.morphemeTokenLayer),
           });
           if (!ok) return;
           if (wasStopped) return halt();

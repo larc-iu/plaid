@@ -51,6 +51,7 @@ const items = (s) => vocabs(s).flatMap((v) => v.items);
 const allSpans = (s) => docs(s).flatMap((d) => d.spans.map((sp) => [d, sp]));
 const tagsets = (s) => s.config?.igt?.tagsets || {};
 const wordLayer = (s) => layer(s, 'token:word');
+const morphemeLayer = (s) => layer(s, 'token:morpheme');
 const PROV_KEYS = ['prov', 'provSource', 'provConfirmed', 'provProb', 'provDetail'];
 
 const pruneEmpty = (obj, key) => {
@@ -176,6 +177,14 @@ export const STRIPS = {
   'layers.tokenizeNewTextOff': (s) => {
     const cfg = wordLayer(s)?.config?.igt;
     if (cfg?.tokenizeNewText === false) delete cfg.tokenizeNewText;
+  },
+  'layers.morphemesHidden': (s) => {
+    const config = morphemeLayer(s)?.config;
+    if (config?.igt?.showInAnalyze !== false) return;
+    delete config.igt.showInAnalyze;
+    // The morpheme layer holds nothing else under `igt`, and an import that
+    // writes no setting there makes no `igt` at all.
+    if (Object.keys(config.igt).length === 0) delete config.igt;
   },
   'layers.fieldLang': (s) => {
     for (const l of s.layers) if (l.key.startsWith('span:')) delete l.config?.igt?.lang;

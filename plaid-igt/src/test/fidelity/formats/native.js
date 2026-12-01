@@ -83,6 +83,7 @@ export default {
     'layers.ignoredTokensLetterLike': carried,
     'layers.ignoredTokensBlacklist': carried,
     'layers.tokenizeNewTextOff': carried,
+    'layers.morphemesHidden': carried,
     'layers.fieldSentence': carried,
     'layers.fieldWord': carried,
     'layers.fieldMorpheme': carried,

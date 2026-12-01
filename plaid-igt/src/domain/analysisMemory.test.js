@@ -285,6 +285,17 @@ describe('filterAnalysis', () => {
     expect(nothingLeft).toBe(null);
   });
 
+  it('without morphemes (hidden in Analyze), keeps the word-level parts only', () => {
+    const f = filterAnalysis(full, { morphemes: false });
+    expect(f).toEqual({ word: full.word, morphemes: [] });
+    // A single morpheme is no carrier either: nothing may land on it.
+    const single = {
+      word: { vocabItemId: null, fields: {} },
+      morphemes: [{ form: 'perro', morphType: null, vocabItemId: 'i-perro', fields: {} }],
+    };
+    expect(filterAnalysis(single, { morphemes: false })).toBe(null);
+  });
+
   it('without links, a morpheme holds the type it went by, which the copy writes', () => {
     // A linked clitic stores no type (R2), so an unlinked copy takes its
     // entry's type as its own, or the grid would join it with "-".

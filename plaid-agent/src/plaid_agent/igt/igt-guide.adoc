@@ -1828,6 +1828,11 @@ An import fills all three in, and a new field is given what its name suggests:
 * A field named like an entry field, such as `Gloss` or `POS`, is given that entry field.
 * A sentence field named `Translation`, `Literal Translation` or `Note` is given that role.
 
+**Enable morphemes**, on by default, draws the morpheme rows in the Analyze grid.
+A project that annotates whole words can turn it off, and the grid then shows words and their fields only, for everyone in the project.
+It cannot be turned off while the project has morpheme fields, and adding a morpheme field turns it back on.
+Nothing is deleted: morphemes already made stay, and exports, Bulk Edit and History still show them.
+
 **Tokenize new text**, on by default, splits the text added on the Baseline and Media tabs, and by the assistant, into words.
 
 This section also holds the project's **tagsets** (see <<_tagsets>>) and the **document metadata** fields shown on every document's Details tab.

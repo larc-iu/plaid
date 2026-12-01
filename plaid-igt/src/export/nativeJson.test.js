@@ -942,4 +942,14 @@ describe('buildProjectFile — "Tokenize new text"', () => {
   it('says nothing when it is on', () => {
     expect('tokenizeNewText' in build(buildProject()).schema).toBe(false);
   });
+
+  it('says so when the Analyze tab hides morphemes, and nothing when it shows them', () => {
+    expect('showMorphemes' in build(buildProject()).schema).toBe(false);
+    const project = buildProject();
+    const morphs = project.textLayers[0].tokenLayers.find(
+      (l) => l.config?.plaid?.role === 'morpheme',
+    );
+    morphs.config = { ...morphs.config, igt: { ...morphs.config.igt, showInAnalyze: false } };
+    expect(build(project).schema.showMorphemes).toBe(false);
+  });
 });

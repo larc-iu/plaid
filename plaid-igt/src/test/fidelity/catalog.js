@@ -59,6 +59,7 @@ const allComments = (s) => [
   ...vocabs(s).flatMap((v) => v.comments || []),
 ];
 const wordLayer = (s) => layer(s, 'token:word');
+const morphemeLayer = (s) => layer(s, 'token:morpheme');
 const orthographyNames = (s) =>
   new Set((wordLayer(s)?.config?.igt?.orthographies || []).map((o) => o.name));
 const ignoredConfig = (s) => wordLayer(s)?.config?.plaid?.ignoredTokens ?? null;
@@ -278,6 +279,11 @@ export const FEATURES = [
     key: 'layers.tokenizeNewTextOff',
     what: 'a Baseline save leaves the text it adds without words',
     detect: (s) => (wordLayer(s)?.config?.igt?.tokenizeNewText === false ? 1 : 0),
+  },
+  {
+    key: 'layers.morphemesHidden',
+    what: 'the Analyze tab draws no morphemes',
+    detect: (s) => (morphemeLayer(s)?.config?.igt?.showInAnalyze === false ? 1 : 0),
   },
   {
     key: 'layers.fieldSentence',

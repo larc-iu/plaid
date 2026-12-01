@@ -16,7 +16,7 @@ import {
   precedentForm,
 } from '@/domain/precedent';
 import { leavePrecedent, openPrecedent, precedentBase } from '@/domain/precedentCache';
-import { sameFormUnlinked, sameFormUnanalyzed } from '@/domain/linkEverywhere.js';
+import { sameFormUnlinked } from '@/domain/linkEverywhere.js';
 import { numHtml, tlit } from './shared.js';
 import { keys } from '@/lib/keymap.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
@@ -175,8 +175,7 @@ export const vocabPopover = {
   // onto the words nobody has analyzed, and the morph type when it is opened
   // from a morpheme.
   _spreadPopover(tokenId, formText, kind) {
-    const like =
-      kind === 'mwe' ? null : sameFormUnanalyzed(this.doc.sentences, tokenId, this._ignoredCfg);
+    const like = kind === 'mwe' ? null : this._sameFormUnanalyzed(tokenId);
     const pos = this._popoverPos;
     const posStyle = pos
       ? `position:fixed;left:${pos.left}px;top:${pos.top}px;transform:none;margin-top:0;`
@@ -200,10 +199,15 @@ export const vocabPopover = {
             type="button"
             class="igt-vocab-pop__all"
             data-pop-autofocus
-            title=${t(
-              'Give the {n} unanalyzed “{form}” in this text this word’s morphemes and values',
-              { n: like.ids.length, form: like.word.content },
-            )}
+            title=${this._morphemesShown()
+              ? t(
+                  'Give the {n} unanalyzed “{form}” in this text this word’s morphemes and values',
+                  { n: like.ids.length, form: like.word.content },
+                )
+              : t('Give the {n} unanalyzed “{form}” in this text this word’s values', {
+                  n: like.ids.length,
+                  form: like.word.content,
+                })}
             @click=${(e) => {
               e.stopPropagation();
               this._analyzeEverywhere(tokenId, like, true);
@@ -779,18 +783,21 @@ export const vocabPopover = {
           // The whole word's analysis onto the other words spelled the same
           // that nobody has touched. Offered from the word and from any of
           // its morphemes, once there is an analysis a person stands behind.
-          const like = isMwe
-            ? null
-            : sameFormUnanalyzed(this.doc.sentences, tokenId, this._ignoredCfg);
+          const like = isMwe ? null : this._sameFormUnanalyzed(tokenId);
           if (!like) return nothing;
           const form = like.word.content;
           return html`<button
             type="button"
             class="igt-vocab-pop__all"
-            title=${t(
-              'Give the {n} unanalyzed “{form}” in this text this word’s morphemes, links and values',
-              { n: like.ids.length, form },
-            )}
+            title=${this._morphemesShown()
+              ? t(
+                  'Give the {n} unanalyzed “{form}” in this text this word’s morphemes, links and values',
+                  { n: like.ids.length, form },
+                )
+              : t('Give the {n} unanalyzed “{form}” in this text this word’s links and values', {
+                  n: like.ids.length,
+                  form,
+                })}
             @click=${(e) => {
               e.stopPropagation();
               this._analyzeEverywhere(tokenId, like, true);

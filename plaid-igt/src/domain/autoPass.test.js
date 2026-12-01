@@ -421,3 +421,53 @@ describe('runBuiltinAnalysis: link precedent', () => {
     expect(doc.bulkLinkVocab).not.toHaveBeenCalled();
   });
 });
+
+// A project that hides morphemes in Analyze takes nothing on a morpheme from
+// a built-in step: the copy carries the word's own values only.
+describe('runBuiltinAnalysis: morphemes hidden', () => {
+  const analyzed = {
+    id: 'w-a',
+    content: 'aq',
+    annotations: { POS: { id: 'p', value: 'N', metadata: {} } },
+    morphemes: [
+      {
+        id: 'm-a',
+        annotations: { Gloss: { id: 'g', value: 'water', metadata: {} } },
+        metadata: {},
+      },
+    ],
+  };
+  const doc = () => {
+    const d = makeDoc(0);
+    // Two alike, so the analysis is the form's majority.
+    const again = { ...analyzed, id: 'w-c' };
+    d.sentences = [{ tokens: [analyzed, again, { id: 'w-b', ...unanalyzed('aq') }] }];
+    return d;
+  };
+
+  it('copies the word-level parts and no morpheme', async () => {
+    const d = doc();
+    await runBuiltinAnalysis(d, {
+      copy: true,
+      link: false,
+      copyContents: copyAll,
+      morphemes: false,
+    });
+    expect(d.bulkApplyAnalyses).toHaveBeenCalledTimes(1);
+    const [proposals] = d.bulkApplyAnalyses.mock.calls[0];
+    expect(proposals).toEqual([
+      {
+        wordTokenId: 'w-b',
+        form: 'aq',
+        analysis: { word: { vocabItemId: null, fields: { POS: 'N' } }, morphemes: [] },
+      },
+    ]);
+  });
+
+  it('copies the morphemes too when they are shown', async () => {
+    const d = doc();
+    await runBuiltinAnalysis(d, { copy: true, link: false, copyContents: copyAll });
+    const [proposals] = d.bulkApplyAnalyses.mock.calls[0];
+    expect(proposals[0].analysis.morphemes[0].fields).toEqual({ Gloss: 'water' });
+  });
+});

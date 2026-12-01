@@ -1,7 +1,8 @@
 import { notifyInfo } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { entryForm } from '@larc-iu/plaid-client';
-import { sameFormUnlinked } from '@/domain/linkEverywhere.js';
+import { sameFormUnlinked, sameFormUnanalyzed } from '@/domain/linkEverywhere.js';
+import { filterAnalysis } from '@/domain/analysisMemory.js';
 
 // Linking a token to a lexicon entry: confirm, toggle, create, link every
 // other unlinked form like it, and the hand-off to Auto-analyze.
@@ -79,16 +80,29 @@ export const linking = {
     });
   },
 
+  // sameFormUnanalyzed as far as the grid shows: with morphemes hidden what
+  // spreads is the word's own links and values, and a word with none offers
+  // nothing.
+  _sameFormUnanalyzed(tokenId) {
+    const like = sameFormUnanalyzed(this.doc.sentences, tokenId, this._ignoredCfg);
+    if (!like || this._morphemesShown()) return like;
+    const analysis = filterAnalysis(like.analysis, { morphemes: false });
+    return analysis ? { ...like, analysis } : null;
+  },
+
   // "Analyze every ‹again› in this text like this": the popover's row for the
   // other words spelled the same that nobody has analyzed. `like` is
-  // sameFormUnanalyzed's answer, read when the row was drawn; the mutation
+  // _sameFormUnanalyzed's answer, read when the row was drawn; the mutation
   // checks each word again.
   _analyzeEverywhere(tokenId, like, returnFocus = false) {
     this._closePopover(returnFocus);
     this._runThenFocus({ vocabOpener: tokenId }, () =>
       // The word the analysis came from is confirmed with it: asking for it
-      // to be spread is endorsing it.
-      this.doc.applyAnalysisToWords(like.ids, like.analysis, { confirm: [tokenId] }),
+      // to be spread is endorsing it. Hidden morphemes are not.
+      this.doc.applyAnalysisToWords(like.ids, like.analysis, {
+        confirm: [tokenId],
+        morphemes: this._morphemesShown(),
+      }),
     ).then((count) => {
       if (count) {
         notifyInfo(

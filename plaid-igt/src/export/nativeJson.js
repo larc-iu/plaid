@@ -32,6 +32,7 @@ import {
   readOrthographies,
   readIgnoredTokens,
   readTokenizeNewText,
+  readShowMorphemes,
   readDocumentMetadata,
   IGT_NAMESPACE,
   readVocabFields,
@@ -186,6 +187,8 @@ export function buildProjectFile({
       ignoredTokens: readIgnoredTokens(wordLayer?.config) ?? null,
       // Only when Baseline saves leave new text without words.
       ...(readTokenizeNewText(wordLayer?.config) ? {} : { tokenizeNewText: false }),
+      // Only when the Analyze tab hides morphemes.
+      ...(readShowMorphemes(morphemeLayer?.config) ? {} : { showMorphemes: false }),
       documentMetadata: readDocumentMetadata(project?.config) ?? [],
       autoAnalysis: igtConfig('autoAnalysis'),
       tagsets: igtConfig('tagsets'),
