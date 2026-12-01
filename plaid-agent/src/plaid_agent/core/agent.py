@@ -1590,7 +1590,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             smaller = shrink(history, new)
             if smaller is None:
                 raise
-            print(f'{cfg.model} refused the request as too long; asking again with older tool results dropped')
+            print(f'{cfg.model} refused the request as too long; asking again with older parts dropped')
             history[:] = smaller
             text_seen('')
             on_thinking('')

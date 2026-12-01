@@ -55,6 +55,14 @@ ROW_LIMIT = 100000
 QUERY_ROWS = 1000
 QUERY_SECONDS = 30
 
+# Seconds of computation run_code may spend: over a whole turn's calls, and in
+# any one call. Time a host function spends (a load waiting on the server)
+# counts toward neither. One call has a cap well under the turn's because a
+# single runaway call used to take the whole turn, and every call after it
+# then failed at once (survey 2026-12-01 item 2). core/sandbox.py enforces both.
+CODE_TURN_SECONDS = 600.0
+CODE_CALL_SECONDS = 180.0
+
 #: The longest comment a plan may post, in characters.
 COMMENT_MAX_CHARS = 10000
 
@@ -169,6 +177,17 @@ PIN_SENTENCES_PLAN_MAX = 1000
 # than any window, so this, and not that, is what keeps a long thread
 # sendable.
 TRANSCRIPT_WINDOW_SHARE = 0.8
+
+# An old assistant reply longer than this many characters is cut to its first
+# PRUNED_REPLY_KEPT_CHARS when the transcript is still over its share with
+# every old tool result and tool call's arguments dropped (`prune`, its last
+# stage). One reply in a conversation that died of its window was 17,530
+# characters, and replies were a quarter of what was left. The opening keeps the
+# opening, which is where a reply says what it found. The gap between the two
+# figures is what makes a cut worth its marker, and a reply cut once is never
+# cut again, since it is then shorter than the first figure.
+PRUNED_REPLY_OVER_CHARS = 2000
+PRUNED_REPLY_KEPT_CHARS = 1000
 
 # Changes one plan may make once its rules are expanded (a rule stored as one
 # change counts every change it stands for), asked when a change is staged and

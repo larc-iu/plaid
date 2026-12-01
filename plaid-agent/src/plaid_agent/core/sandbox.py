@@ -21,24 +21,33 @@ run code is never told that it can.
 
 import ast
 import atexit
+import os
 import re
+import signal
 import threading
+import time
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from .limits import GROUP_LIMIT, MAX_RESULT_CHARS, QUERY_ROWS, cuts, forget_cuts, note_cut
+from .limits import (CODE_CALL_SECONDS, CODE_TURN_SECONDS, GROUP_LIMIT, MAX_RESULT_CHARS, QUERY_ROWS, cuts,
+                     forget_cuts, note_cut)
 from .tools import ToolError, kind_of
 
 # Characters of output handed back. Literally every tool result's budget, not
 # a number of its own that happens to match.
 OUTPUT_MAX = MAX_RESULT_CHARS
-# Every run happens in the turn's own worker, so TURN_EXEC_SECONDS is the only
-# interpreter budget there is, and the one the help and the timeout message
-# name. There used to be a second one for a fresh worker per call, which no
-# tool ever asked for.
-WALL_SECONDS = 900.0               # the host-side backstop for one call, host functions included
+# The time limits are CODE_TURN_SECONDS and CODE_CALL_SECONDS (core/limits.py),
+# counted here by the host (`_Clock`, `Session.used`), which is the one count
+# the refusals and the help name. The worker's own duration limit is set to the
+# turn's as a backstop only: it counts the same time less the messages between
+# the processes, so the host's count always reaches the limit first, and a
+# worker replaced after a cut starts its own count over where the host's goes on.
+# WALL_SECONDS is the pool's backstop for one stretch of code between two host
+# calls, after which the pool kills the worker. A cut by the clock comes first.
+WALL_SECONDS = 900.0
 MEMORY_BYTES = 1024 * 1024 * 1024
 MAX_SUSPENSIONS = 500_000          # host calls one run may make: a walk over a large corpus is thousands
-TURN_EXEC_SECONDS = 600.0          # interpreter time over a whole turn's calls, which share one worker
+# How often the clock looks at a running call, in seconds.
+CLOCK_TICK = 0.25
 # What the worker pool is opened with besides its backstop: nothing, so it
 # holds as many workers as the machine has CPUs and a turn that finds them all
 # held waits for one. The test suite bounds both (tests/conftest.py), so a test
@@ -292,10 +301,17 @@ class Session:
     def __init__(self):
         self._cm = None
         self._session = None
+        # Seconds of computation the turn's calls have spent (`_Clock`). It
+        # outlives a worker replaced after a cut, so a cut does not give the
+        # turn a fresh budget.
+        self.used = 0.0
+
+    def left(self) -> float:
+        return CODE_TURN_SECONDS - self.used
 
     def get(self):
         if self._session is None:
-            self._cm = _pool().checkout(limits={'max_duration_secs': TURN_EXEC_SECONDS,
+            self._cm = _pool().checkout(limits={'max_duration_secs': CODE_TURN_SECONDS,
                                                  'max_memory': MEMORY_BYTES,
                                                  'max_suspensions': MAX_SUSPENSIONS})
             self._session = self._cm.__enter__()
@@ -311,12 +327,133 @@ class Session:
                 pass
 
 
+class _Clock:
+    """The computation one run_code call spends: its time on the clock less
+    the time its host functions take, which is the server's and not the
+    code's. A thread stops the worker once the call is past ``allowance``,
+    because the worker can only be stopped from outside: its own duration
+    limit is set once per worker, for the turn, and the pool's timeout
+    restarts at every host call, so neither caps one call."""
+
+    def __init__(self, allowance: float):
+        self.allowance = allowance
+        self.cut = False
+        self._start = time.monotonic()
+        self._host = 0.0
+        self._since: Optional[float] = None  # when the host function running now began
+        self._done = False
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+
+    def _spent(self) -> float:
+        now = time.monotonic()
+        host = self._host + (now - self._since if self._since is not None else 0.0)
+        return now - self._start - host
+
+    def spent(self) -> float:
+        with self._lock:
+            return self._spent()
+
+    def wrap(self, api: Dict[str, Callable]) -> Dict[str, Callable]:
+        def timed(f):
+            def call(*args, **kwargs):
+                with self._lock:
+                    self._since = time.monotonic()
+                try:
+                    return f(*args, **kwargs)
+                finally:
+                    with self._lock:
+                        self._host += time.monotonic() - self._since
+                        self._since = None
+            return call
+        return {name: timed(f) if callable(f) else f for name, f in api.items()}
+
+    def watch(self, pid: Optional[int]) -> None:
+        """Stop the worker ``pid`` once the call is past its allowance. A
+        killed worker is one the pool replaces, and the feed it ran raises."""
+        if not pid:
+            return
+
+        def loop():
+            while not self._wake.wait(CLOCK_TICK):
+                with self._lock:
+                    if self._done:
+                        return
+                    if self._spent() >= self.allowance:
+                        self.cut = True
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except OSError:  # gone already: the feed has failed on its own
+                            pass
+                        return
+        threading.Thread(target=loop, name='run_code clock', daemon=True).start()
+
+    def stop(self) -> None:
+        """The call is over: the worker is no longer the clock's to stop."""
+        with self._lock:
+            self._done = True
+        self._wake.set()
+
+
+def _seconds(n: float) -> str:
+    return f'{n:.0f}' if n >= 10 else f'{n:.1f}'.rstrip('0').rstrip('.')
+
+
+def turn_spent() -> str:
+    """The answer to run_code once the turn's time for code is used up,
+    before any code runs: the bare TimeoutError it used to get after trying
+    told the model nothing, and it went on probing (survey 2026-12-01 item 2)."""
+    return (f'run_code did not run this code: this turn\'s {_seconds(CODE_TURN_SECONDS)} seconds of computation '
+            f'for code are used up. Answer now with what you have, or stage what you have, and say what is left '
+            f'to do. The user\'s next message starts with a fresh {_seconds(CODE_TURN_SECONDS)} seconds.')
+
+
+def _stopped(session: 'Session') -> str:
+    """Why a run that was cut stopped: this call's limit, or the turn's."""
+    if session.left() <= 0:
+        return (f'The code was stopped. This turn\'s {_seconds(CODE_TURN_SECONDS)} seconds of computation for code '
+                f'are used up, so run_code will not run again in this turn. Answer now with what you have, or '
+                f'stage what you have, and say what is left to do.')
+    return (f'The code was stopped. This one call reached its limit of {_seconds(CODE_CALL_SECONDS)} seconds of '
+            f'computation. Do less in each call: fewer sentences or documents at a time, or a narrower query() '
+            f'that does the counting. The names earlier calls made are gone with it, so build again what you '
+            f'need. This turn has {_seconds(session.left())} of its {_seconds(CODE_TURN_SECONDS)} seconds for code '
+            f'left.')
+
+
 _METHOD_MISSING = re.compile(r"AttributeError: '(\w+)' object has no attribute '(\w+)'")
 _BUILTIN_TYPES = {t.__name__: t for t in (str, bytes, list, tuple, dict, set, frozenset, int, float)}
 
 
 #: The errors of code that reads a list as a dict (``items()["all"]``).
 _LIST_MISREAD = ('list indices must be integers', "'list' object has no attribute")
+
+#: The worker's own duration limit, the turn's (`_Clock` says why it is a backstop).
+_TIME_LIMIT = re.compile(r'TimeoutError: time limit exceeded')
+
+# What the sandbox lacks that a model's code reaches for, by the error Monty
+# gives, and what to write instead (survey 2026-12-01 item 2). Each is a
+# hint rather than support because it cannot be added from outside the
+# interpreter: a module, a builtin, an operator on a builtin type, a method of
+# a builtin module.
+_MISSING_MODULE = re.compile(r"No module named '(\w+)'")
+_MODULE_INSTEAD = {
+    'csv': ('There is no csv module: file_rows(name) reads an attached table as dicts, and save_file(name, rows) '
+            'writes a .csv or .tsv from a list of dicts or lists, quoting included.'),
+    'random': ('There is no random module: for a sample, take every n-th item, as xs[::n], or the first ones in '
+               'a fixed order, as sorted(xs)[:k].'),
+}
+# Monty's generators: a generator expression, map(), filter(), zip(),
+# enumerate() and reversed() give a list, a dict's keys() a view, and no
+# function can yield. The hint named only the generator expression and fired
+# only on a list, and the shapes it missed recurred.
+_NOT_ITERATOR = re.compile(r"'\w+' object is not an iterator|object has no attribute '(__next__|send)'")
+_NO_YIELD = 'does not yet support yield'
+_NO_PERCENT = re.compile(r"unsupported operand type\(s\) for %: '(str|bytes)'|'str' object has no attribute '__mod__'")
+_NO_INTROSPECTION = re.compile(r"NameError: name '(globals|locals|vars|dir)' is not defined")
+_SET_COMPARED = re.compile(r"'[<>]=?' not supported between instances of '(set|frozenset|dict_keys|dict_items)'")
+_NO_SUBN = re.compile(r"(module 're'|'re\.Pattern' object) has no attribute 'subn'")
+_UNBOUND_METHOD = re.compile(r"type object '(\w+)' has no attribute '(\w+)'")
 
 
 def _explain(e, shape: str = '', code: str = '', returns: Optional[Dict[str, str]] = None) -> str:
@@ -328,13 +465,35 @@ def _explain(e, shape: str = '', code: str = '', returns: Optional[Dict[str, str
     text = e.display(format='traceback') if hasattr(e, 'display') else str(e)
     text = text.strip()
     if 'ModuleNotFoundError' in text or 'ImportError' in text:
+        m = _MISSING_MODULE.search(text)
+        if m and m.group(1) in _MODULE_INSTEAD:
+            text += '\n' + _MODULE_INSTEAD[m.group(1)]
         text += ('\nThe sandbox has these modules and no others: ' + ', '.join(MODULES)
                  + ', and not every name in each of them. Everything about the project comes through '
                  'documents(), load(), query() and plan().')
-    if "'list' object is not an iterator" in text:
-        text += '\nA generator expression is a list in this sandbox: write next(iter(...)).'
-    if "unsupported operand type(s) for %: 'str'" in text:
-        text += '\nThis sandbox has no % formatting of strings: write an f-string or str.format().'
+    if _NOT_ITERATOR.search(text):
+        text += ('\nIn this sandbox a generator expression, map(), filter(), zip(), enumerate() and reversed() '
+                 'give a list, and next() takes only an iterator: write next(iter(...)) for the first item, '
+                 'next(iter(...), None) where there may be none, or a for loop.')
+    if _NO_YIELD in text:
+        text += '\nThis sandbox has no generators: build a list in the function and return it.'
+    if _NO_PERCENT.search(text):
+        text += ('\nThis sandbox has no % formatting of strings: write an f-string or str.format(), as '
+                 'f"{name}: {n} words" or f"{share:.1%}".')
+    if _NO_INTROSPECTION.search(text):
+        text += ('\nThis sandbox has no globals(), locals(), vars() or dir(). To use a name an earlier call made '
+                 'if it is there: try: tally / except NameError: tally = {}.')
+    if _SET_COMPARED.search(text):
+        text += ('\nSets do not compare with <, <=, > or >= in this sandbox: write a.issubset(b) or '
+                 'a.issuperset(b), and add a != b for a strict one. For a dict\'s keys, set(d).')
+    if _NO_SUBN.search(text):
+        text += ('\nThis sandbox\'s re has no subn: write re.sub(...) for the new text and len(re.findall(...)) '
+                 'for how many matches it replaced.')
+    m = _UNBOUND_METHOD.search(text)
+    if m and m.group(2) in dir(_BUILTIN_TYPES.get(m.group(1), object)):
+        text += (f'\nA method cannot be reached through its type in this sandbox ({m.group(1)}.{m.group(2)}): '
+                 f'call it on the value, as xs.extend(ys) or s.lower(), or pass a lambda, as '
+                 f'map(lambda s: s.lower(), words).')
     # A builtin's method named without a call, as in max(d, key=d.get): Monty
     # can only call one, and says the method is missing (2026-10-12 survey).
     m = _METHOD_MISSING.search(text)
@@ -344,7 +503,7 @@ def _explain(e, shape: str = '', code: str = '', returns: Optional[Dict[str, str
                  'key=lambda k: d[k] rather than key=d.get.')
     if 'unexpected keyword argument' in text and "'default'" in text and 'JSON' in text:
         text += '\njson.dumps takes no default= here: turn each value into a str, number, list or dict first.'
-    if 'NameError' in text:
+    if 'NameError' in text and not _NO_INTROSPECTION.search(text):
         text += ('\nNames last only between run_code calls in one turn. A name made in an earlier turn is '
                  'gone: build it again in this code.')
     if shape and ('KeyError' in text or 'Its keys:' in text):
@@ -377,6 +536,8 @@ def run(code: str, api: Dict[str, Callable], *, session: Session, shape: str = '
                         kind='invalid-argument')
     if not isinstance(code, str):
         raise CodeError('"code" is the Python to run, as one string.', kind='invalid-argument')
+    if session.left() <= 0:
+        raise CodeError(turn_spent(), kind='too-large')
     from pydantic_monty import CollectString
     printed = CollectString(max_bytes=4 * 1024 * 1024)
     try:
@@ -392,17 +553,28 @@ def _run(code: str, api: Dict[str, Callable], session: Session, shape: str, tall
          returns: Optional[Dict[str, str]] = None) -> str:
     from pydantic_monty import MontyCrashedError, MontyRuntimeError, MontySyntaxError, MontyTypingError
     worker, source = session.get(), keyed(code)
+    clock = _Clock(min(CODE_CALL_SECONDS, session.left()))
+    lookup = clock.wrap(api)
+    clock.watch(getattr(worker, 'worker_pid', None))
     try:
         try:
-            value = worker.feed_run(source, external_lookup=dict(api), print_callback=printed)
-        except MontySyntaxError:
-            if source == code:
-                raise
-            # The rewrite is never to cost a program that ran before it: code
-            # Monty cannot read once rewritten (nothing of it has run) runs as
-            # it was written.
-            value = worker.feed_run(code, external_lookup=dict(api), print_callback=printed)
+            try:
+                value = worker.feed_run(source, external_lookup=dict(lookup), print_callback=printed)
+            except MontySyntaxError:
+                if source == code:
+                    raise
+                # The rewrite is never to cost a program that ran before it: code
+                # Monty cannot read once rewritten (nothing of it has run) runs as
+                # it was written.
+                value = worker.feed_run(code, external_lookup=dict(lookup), print_callback=printed)
+        finally:
+            clock.stop()
+            session.used += min(clock.spent(), clock.allowance)
     except MontyRuntimeError as e:
+        if _TIME_LIMIT.search(str(e)):
+            # The worker's own backstop: the turn's time is spent by its count.
+            session.used = max(session.used, CODE_TURN_SECONDS)
+            raise CodeError(_stopped(session) + _partial(printed), kind='too-large')
         raise CodeError(_unkeyed(_explain(e, shape, code, returns)) + _partial(printed))
     except (MontySyntaxError, MontyTypingError) as e:
         # Code that does not parse is the code's fault, said in the parser's
@@ -410,16 +582,13 @@ def _run(code: str, api: Dict[str, Callable], session: Session, shape: str, tall
         raise CodeError('The code could not be read: ' + _explain(e))
     except MontyCrashedError as e:
         session.close()  # the worker is gone; the next call gets a new one, and starts over
-        if getattr(e, 'timed_out', False):
-            # Two limits can end a run and the message used to name only the
-            # larger, which is not the one that trips first.
-            raise CodeError(
-                f'The code was stopped. One turn\'s run_code calls share {TURN_EXEC_SECONDS / 60:.0f} '
-                f'minutes of computation between them, and one call may take {WALL_SECONDS / 60:.0f} '
-                f'minutes including the time its reads wait on the server. Narrow it: fewer documents, '
-                f'or a query() for the counting.' + _partial(printed), kind='too-large')
+        if clock.cut or getattr(e, 'timed_out', False):
+            raise CodeError(_stopped(session) + _partial(printed), kind='too-large')
         raise CodeError('The sandbox stopped while running this code. Try again with less at once.'
                         + _partial(printed), kind='tool-fault')
+    if clock.cut:
+        # Cut as it finished: what it gave stands, and the worker is gone.
+        session.close()
     out = (printed.output or '').rstrip('\n')
     if tally is not None:
         tally.printed = len(out.splitlines())
@@ -474,9 +643,15 @@ What load() returns is dicts and lists, and a key also reads as an attribute: do
 doc["sentences"].
 Print what you want to see; the value of the last expression is returned too. Output is capped at
 {output_max} characters, so summarize in the code rather than printing everything. A turn's run_code
-calls share one budget of {turn_seconds:.0f} seconds of computation between them; loading a document is
-a call to the server and does not count against it, but a walk over a very large corpus is slow, so use
-query() for counting where it can count. Errors come back as text; fix the code and run again.
+calls share one budget of {turn_seconds:.0f} seconds of computation between them, and one call may use
+{call_seconds:.0f} of them. Loading a document is a call to the server and counts against neither, but a
+walk over a very large corpus is slow, so use query() for counting where it can count, and walk a large
+corpus a part per call. Errors come back as text: fix the code and run again.
+Not in this sandbox, and what to write instead: % formatting (an f-string), yield (build a list),
+next() on a generator expression, map() or zip(), which are lists here (next(iter(...), None)),
+globals() (try: name / except NameError:), set comparison with < or <= (a.issubset(b)), re.subn
+(re.sub, and len(re.findall(...)) to count), list.extend(xs, ys) (xs.extend(ys)), csv (file_rows,
+save_file) and random.
 '''
 
 
@@ -495,8 +670,8 @@ def help_text(app_half: str, extra: str = '', ws=None, shape: str = '') -> str:
     turn can give the user (:func:`.filetools.save_help`), and the other
     projects the turn may read, when there are any."""
     from . import filetools
-    out = (HELP.format(modules=', '.join(MODULES), output_max=OUTPUT_MAX, turn_seconds=TURN_EXEC_SECONDS,
-                       query_rows=QUERY_ROWS, group_rows=GROUP_LIMIT,
+    out = (HELP.format(modules=', '.join(MODULES), output_max=OUTPUT_MAX, turn_seconds=CODE_TURN_SECONDS,
+                       call_seconds=CODE_CALL_SECONDS, query_rows=QUERY_ROWS, group_rows=GROUP_LIMIT,
                        shape='{shape}').replace('{shape}\n', shape.strip('\n') + '\n\n' if shape else '')
            + app_half + extra + filetools.save_help(ws))
     reach = getattr(ws, 'reach', None)

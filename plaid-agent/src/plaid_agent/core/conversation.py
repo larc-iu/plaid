@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from plaid_client.http import PlaidAPIError
 
+from .limits import PRUNED_REPLY_KEPT_CHARS, PRUNED_REPLY_OVER_CHARS
 from .plan import changes_of, expand_ops
 from .trace import summarize_steps
 
@@ -69,6 +70,17 @@ LARGE_CAP = 2_000_000
 # too long for the room left rather than the conversation full.
 MESSAGE_ROOM = 16 * 1024
 DROPPED = '[This result was dropped to keep the conversation within its size limit.]'
+#: What an old tool call's arguments become when the transcript is over its
+#: limit with every old tool result dropped (`prune`). It is a JSON object,
+#: since a provider parses every call's arguments and refuses a transcript
+#: where one does not parse. It names no argument any tool takes and says it
+#: is not a call to copy, because a model reads its own earlier calls as
+#: examples of how to call a tool.
+ARGUMENTS_DROPPED = json.dumps(
+    {'dropped': '[The arguments of this earlier call were dropped to keep the conversation within its size '
+                'limit. This is not a way to call the tool.]'})
+#: What ends an old reply cut to its opening (`prune`, `PRUNED_REPLY_KEPT_CHARS`).
+REPLY_CUT = '[The rest of this reply was dropped to keep the conversation within its size limit.]'
 #: The kinds of value stored beside a conversation, under
 #: ``<app>:assistant:<project>:<kind>:<conv>:``: attached and fetched files,
 #: each model call's round and the instructions (core/rounds.py).
@@ -1180,10 +1192,22 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     held to `CONVERSATION_BUDGET` bytes, which is what bounded it when the
     record's own limit was 1MB.
 
-    Three stages, because the budget counts `display` as well as `messages`
-    and only the first stage used to run: a conversation whose weight was in
-    `display` came back still over budget with every tool result destroyed for
-    nothing, and then the save was refused by the server.
+    A transcript still over its limit with every tool result dropped goes on,
+    oldest first, in two more stages: the arguments of old tool calls become
+    :data:`ARGUMENTS_DROPPED`, then an old reply longer than
+    `PRUNED_REPLY_OVER_CHARS` keeps its first `PRUNED_REPLY_KEPT_CHARS` and
+    :data:`REPLY_CUT`. A conversation that died of its window was two thirds
+    the code of its run_code calls, with every result already dropped and
+    nothing left for stage one to take. A call whose result is gone is not
+    worth its code to the model, and the round beside the record keeps both
+    (core/rounds.py). Neither stage touches a user message, the newest turn
+    or the turn of a plan still waiting for a decision (`_whole_from`). A
+    transcript still over after them is sent as it is and refused.
+
+    The last two stages walk `display`, because the budget counts it as well
+    as `messages`: a conversation whose weight was in `display` came back
+    still over budget with every tool result destroyed for nothing, and then
+    the save was refused by the server.
 
     What a stage may take is the question. A tool RESULT is recoverable by
     asking again. A step TRACE is diagnostic, and its output is the `tool`
@@ -1213,6 +1237,20 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
         thinner = {**m, 'content': DROPPED}
         over -= measure(m) - measure(thinner)
         messages.append(thinner)
+    # Still over its limit here, the transcript has no tool result left to drop.
+    if over > 0:
+        whole = _whole_from(messages, conv.get('display') or [])
+        for thinned in (_arguments_dropped, _reply_cut):
+            for i in range(whole):
+                if over <= 0:
+                    break
+                m = messages[i]
+                thinner = thinned(m)
+                if thinner is m:
+                    continue
+                excess -= _bytes(m) - _bytes(thinner)
+                over -= measure(m) - measure(thinner)
+                messages[i] = thinner
     conv = {**conv, 'messages': messages}
     if excess <= 0:
         return conv
@@ -1234,12 +1272,91 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     return {**conv, 'display': display}
 
 
+def _arguments_dropped(m: Any) -> Any:
+    """``m``, an assistant message, with the arguments of its tool calls
+    replaced by :data:`ARGUMENTS_DROPPED`, or ``m`` itself when that saves
+    nothing. Each call keeps its id, type and name, and its answer stays,
+    because a provider refuses a call without its answer and an answer
+    without its call. Arguments already shorter than the stub stay as they
+    are, so the stage never makes a call heavier."""
+    if not isinstance(m, dict) or m.get('role') != 'assistant' or not isinstance(m.get('tool_calls'), list):
+        return m
+    calls = []
+    for c in m['tool_calls']:
+        f = c.get('function') if isinstance(c, dict) else None
+        args = f.get('arguments') if isinstance(f, dict) else None
+        if isinstance(args, str) and len(args) > len(ARGUMENTS_DROPPED):
+            c = {**c, 'function': {**f, 'arguments': ARGUMENTS_DROPPED}}
+        calls.append(c)
+    if all(a is b for a, b in zip(calls, m['tool_calls'])):
+        return m
+    return {**m, 'tool_calls': calls}
+
+
+def _reply_cut(m: Any) -> Any:
+    """``m``, an assistant message, with text past `PRUNED_REPLY_OVER_CHARS`
+    cut to its first `PRUNED_REPLY_KEPT_CHARS` and :data:`REPLY_CUT`, or
+    ``m`` itself. A cut reply is shorter than the first figure, so it is
+    never cut twice."""
+    if not isinstance(m, dict) or m.get('role') != 'assistant':
+        return m
+    content = m.get('content')
+    if not isinstance(content, str) or len(content) <= PRUNED_REPLY_OVER_CHARS:
+        return m
+    return {**m, 'content': f'{content[:PRUNED_REPLY_KEPT_CHARS]}\n\n{REPLY_CUT}'}
+
+
+def _question_at(messages: List[Dict[str, Any]], display: List[Dict[str, Any]], j: int) -> Optional[int]:
+    """Where the user message of display item ``j`` (a question) is in
+    ``messages``, or None when no message carries its text. Counted from the
+    end, as the same words may be asked more than once ("go on"): the item
+    with ``k`` questions of the same text after it is the message with ``k``
+    such messages after it. A question retried after a failure can be on
+    screen once more than in the transcript, and then the count lands on an
+    earlier message, which keeps more whole and never less. With fewer such
+    messages than that, it is the first of them, for the same reason."""
+    text = display[j].get('text') or ''
+    later = sum(1 for d in display[j + 1:] if isinstance(d, dict) and d.get('kind') == 'user'
+                and (d.get('text') or '') == text)
+    found = [i for i, m in enumerate(messages) if _is_message(m, text)]
+    if not found:
+        return None
+    return found[-1 - later] if later < len(found) else found[0]
+
+
+def _whole_from(messages: List[Dict[str, Any]], display: List[Dict[str, Any]]) -> int:
+    """The index in ``messages`` from which `prune` neither drops a call's
+    arguments nor cuts a reply. That is the newest turn, from the user's
+    last question on (as `rewind_for_retry` finds it, else from the last user
+    message), which the model is answering now. It is also the turn whose
+    reply holds a plan still waiting for a decision, since the model states
+    such a plan again from its own calls when the user asks for it."""
+    whole = next((i for i in range(len(messages) - 1, -1, -1)
+                  if isinstance(messages[i], dict) and messages[i].get('role') == 'user'), 0)
+    asked = None
+    for j, d in enumerate(display):
+        if not isinstance(d, dict):
+            continue
+        if d.get('kind') == 'user':
+            asked = j
+        elif d.get('plan') and d.get('status') is None and asked is not None:
+            at = _question_at(messages, display, asked)
+            whole = min(whole, at) if at is not None else whole
+    if asked is not None:
+        at = _question_at(messages, display, asked)
+        whole = min(whole, at) if at is not None else whole
+    return whole
+
+
 def held_transcript(messages: List[Dict[str, Any]],
-                    transcript: Optional[Tuple[int, Callable[[Any], int]]] = None) -> List[Dict[str, Any]]:
+                    transcript: Optional[Tuple[int, Callable[[Any], int]]] = None,
+                    display: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
     """The model transcript held to ``transcript`` (``(limit, measure)``, as
     `prune` takes it), oldest tool results dropped first: what a turn sends,
-    so a record written under another window is not sent whole."""
-    return prune({'messages': list(messages), 'display': []}, sys.maxsize, transcript)['messages']
+    so a record written under another window is not sent whole. ``display``
+    is the record's, which says where the newest turn and a plan still
+    waiting are (`_whole_from`). It is only read."""
+    return prune({'messages': list(messages), 'display': list(display)}, sys.maxsize, transcript)['messages']
 
 
 # --- sending a message again ----------------------------------------------------

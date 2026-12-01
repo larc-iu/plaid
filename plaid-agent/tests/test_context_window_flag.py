@@ -152,6 +152,60 @@ def test_the_transcript_sent_is_held_to_the_window_before_the_first_call(monkeyp
     assert callable(seen['shrink'])
 
 
+def test_a_refused_transcript_whose_weight_is_old_code_is_sent_again_smaller(monkeypatch):
+    """Survey 2026-12-01: a conversation whose every tool result was already
+    dropped, its weight in the code of its run_code calls. Refused as too
+    long, it had nothing more to drop and every later message was refused.
+    Now the old calls' arguments go, and the newest question stays whole."""
+    import json
+    from plaid_agent.core.conversation import (ARGUMENTS_DROPPED, DROPPED, ConversationStore, build_meta,
+                                               user_item)
+    client = FakeClient()
+    store = ConversationStore(client, 'u@x', 'p1', 'igt')
+    code = json.dumps({'code': 'word ' * 10_000})
+    messages, display = [], []
+    for i in range(10):
+        messages += [{'role': 'user', 'content': f'step {i}'},
+                     {'role': 'assistant', 'content': None,
+                      'tool_calls': [{'id': f't{i}', 'type': 'function',
+                                      'function': {'name': 'run_code', 'arguments': code}}]},
+                     {'role': 'tool', 'tool_call_id': f't{i}', 'content': DROPPED},
+                     {'role': 'assistant', 'content': 'Done.'}]
+        display.append(user_item(f'step {i}'))
+    messages.append({'role': 'user', 'content': 'And the next one?'})
+    display.append(user_item('And the next one?'))
+    conv = {'messages': messages, 'display': display}
+    store.save('c1', conv, build_meta(None, 'c1', conv, 'igt:assist:fake', 'fake/model',
+                                      pending={'kind': 'turn', 'request_id': 'r1',
+                                               'service_id': 'igt:assist:fake'}))
+    seen = {}
+
+    def fake_run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text=None):
+        seen['transcript'] = transcript
+        seen['shrink'] = ws.shrink
+        return TurnResult('ok', [{'role': 'assistant', 'content': 'ok'}], [], usage={'sent': 10, 'received': 1})
+    monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
+    svc = _service()
+    svc.cfg = ModelConfig(model=UNKNOWN, context_window=200_000)
+    helper = Helper()
+    svc.process_request(_request(client), helper)
+    assert not helper.errors, helper.errors
+    history = seen['transcript']
+    assert [c['function']['arguments'] for m in history for c in m.get('tool_calls') or []] == [code] * 10, \
+        'it fit the window as it was sent'
+    # The turn's own reads then take most of the window.
+    new = [{'role': 'assistant', 'content': None,
+            'tool_calls': [{'id': 'n1', 'type': 'function', 'function': {'name': 'search', 'arguments': '{}'}}]},
+           {'role': 'tool', 'tool_call_id': 'n1', 'content': 'word ' * 60_000}]
+    smaller = seen['shrink'](history, new)
+    assert smaller is not None
+    args = [c['function']['arguments'] for m in smaller for c in m.get('tool_calls') or []]
+    assert args[0] == ARGUMENTS_DROPPED and args[-1] in (code, ARGUMENTS_DROPPED)
+    assert len(smaller) == len(history)
+    assert smaller[-1] == history[-1], 'the question stays whole'
+    assert [m for m in smaller if m['role'] == 'user'] == [m for m in history if m['role'] == 'user']
+
+
 def test_a_learned_window_is_the_one_the_reply_records(monkeypatch):
     """H13-PANEL-1: the gauge shows the window a refusal named."""
     from plaid_agent.core import agent

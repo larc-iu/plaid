@@ -72,7 +72,8 @@ def test_the_help_names_the_budget_that_actually_applies():
     the help promises. The help used to name a per-call limit that belonged
     to a path no tool took."""
     text = sandbox.help_text('')
-    assert f'{sandbox.TURN_EXEC_SECONDS:.0f} seconds of computation' in text
+    assert f'{sandbox.CODE_TURN_SECONDS:.0f} seconds of computation' in text
+    assert f'{sandbox.CODE_CALL_SECONDS:.0f} of them' in text
     assert not hasattr(sandbox, 'EXEC_SECONDS')
 
 
@@ -106,3 +107,116 @@ def test_an_unknown_name_says_names_last_one_turn(run):
 def test_a_call_with_no_code_says_it_arrived_empty(run, code):
     with pytest.raises(sandbox.CodeError, match='arrived with no code'):
         run(code)
+
+
+# The time limits (survey 2026-12-01 item 2): one call is cut at its own cap,
+# and a turn whose time for code is spent is refused before anything runs.
+# The caps are made tiny here, so nothing waits on the real ones.
+
+LOOP = 'n = 0\nwhile True:\n    n += 1\n'
+
+
+@pytest.fixture
+def tiny(monkeypatch):
+    monkeypatch.setattr(sandbox, 'CLOCK_TICK', 0.02)
+
+    def caps(call, turn):
+        monkeypatch.setattr(sandbox, 'CODE_CALL_SECONDS', call)
+        monkeypatch.setattr(sandbox, 'CODE_TURN_SECONDS', turn)
+    return caps
+
+
+def test_one_call_is_cut_at_its_own_cap_and_says_what_to_do(run, tiny):
+    tiny(0.5, 60.0)
+    with pytest.raises(sandbox.CodeError) as e:
+        run('print("started")\n' + LOOP)
+    text = str(e.value)
+    assert e.value.kind == 'too-large'
+    assert text.startswith('The code was stopped. This one call reached its limit of 0.5 seconds of computation.')
+    assert 'fewer sentences or documents' in text and 'Printed before it stopped:\nstarted' in text
+    # The next call runs, in a new worker: the cut took the names with it.
+    with pytest.raises(sandbox.CodeError, match='NameError'):
+        run('n')
+    assert run('1 + 1') == '=> 2'
+
+
+def test_time_in_a_host_function_does_not_count_against_a_call(run, tiny):
+    import time
+    tiny(0.3, 60.0)
+    assert run('wait()\n"done"', {'wait': lambda: time.sleep(0.8)}) == "=> 'done'"
+
+
+def test_a_spent_turn_refuses_run_code_before_running_it(tiny):
+    tiny(0.4, 0.6)
+    session = sandbox.Session()
+    try:
+        with pytest.raises(sandbox.CodeError) as first:
+            sandbox.run(LOOP, {}, session=session)
+        assert 'This one call reached its limit' in str(first.value)
+        with pytest.raises(sandbox.CodeError) as second:
+            sandbox.run(LOOP, {}, session=session)
+        assert str(second.value).startswith("The code was stopped. This turn's 0.6 seconds of computation for code "
+                                            'are used up')
+        ran = []
+        with pytest.raises(sandbox.CodeError) as third:
+            sandbox.run('note()', {'note': lambda: ran.append(1)}, session=session)
+        assert third.value.kind == 'too-large' and not ran
+        assert str(third.value) == sandbox.turn_spent()
+        assert 'Answer now with what you have, or stage what you have' in str(third.value)
+    finally:
+        session.close()
+
+
+def test_the_workers_own_limit_also_spends_the_turn(monkeypatch):
+    """The worker's duration limit is a backstop that the host's count
+    reaches first. Should it ever trip, the turn reads as spent all the same,
+    rather than as a bare TimeoutError on every later call."""
+    monkeypatch.setattr(sandbox, 'CLOCK_TICK', 1000.0)  # the clock never looks
+    monkeypatch.setattr(sandbox, 'CODE_TURN_SECONDS', 0.5)
+    session = sandbox.Session()
+    try:
+        with pytest.raises(sandbox.CodeError, match="This turn's 0.5 seconds of computation for code are used up"):
+            sandbox.run(LOOP, {}, session=session)
+        with pytest.raises(sandbox.CodeError, match='did not run this code'):
+            sandbox.run('1', {}, session=session)
+    finally:
+        session.close()
+
+
+# What the sandbox lacks, each said with what to write instead.
+
+@pytest.mark.parametrize('code,hint', [
+    ('import csv', 'save_file(name, rows) writes a .csv'),
+    ('from random import choice', 'There is no random module'),
+    ('"x" in globals()', 'try: tally / except NameError'),
+    ('{1} <= {1, 2}', 'a.issubset(b)'),
+    ('{"a": 1}.keys() < {"a", "b"}', 'a.issubset(b)'),
+    ('import re\nre.subn("a", "b", "aa")', 'len(re.findall(...))'),
+    ('import re\nre.compile("a").subn("b", "aa")', 'len(re.findall(...))'),
+    ('xs = []\nlist.extend(xs, [1])', 'xs.extend(ys)'),
+    ('list(map(str.lower, ["A"]))', 'xs.extend(ys)'),
+    ('def g():\n    yield 1\nlist(g())', 'no generators: build a list'),
+    ('next(x for x in [1, 2])', 'next(iter(...), None)'),
+    ('next(map(str, [1]))', 'next(iter(...), None)'),
+    ('next(range(3))', 'next(iter(...), None)'),
+    ('next({"a": 1}.keys())', 'next(iter(...), None)'),
+    ('g = (x for x in [1])\ng.__next__()', 'next(iter(...), None)'),
+    ('fmt = "%5.1f"\nfmt % 2.0', 'write an f-string'),
+    ('"%s and %s" % ("a", "b")', 'write an f-string'),
+])
+def test_a_gap_names_what_to_write_instead(run, code, hint):
+    with pytest.raises(sandbox.CodeError) as e:
+        run(code)
+    assert hint in str(e.value)
+
+
+def test_globals_gets_no_note_about_names_from_an_earlier_turn(run):
+    with pytest.raises(sandbox.CodeError) as e:
+        run('globals()')
+    assert 'earlier turn is gone' not in str(e.value)
+
+
+def test_a_missing_method_on_a_type_of_our_own_gets_no_unbound_hint(run):
+    with pytest.raises(sandbox.CodeError) as e:
+        run('list.nothing_here([])')
+    assert 'through its type' not in str(e.value)

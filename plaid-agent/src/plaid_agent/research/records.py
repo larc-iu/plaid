@@ -17,7 +17,9 @@ What the record does NOT keep, and so no row here can say:
   turn's calls are in its rounds (core/rounds.py), stored beside the record,
   which hold what prune drops from it; a step that names no round is older.
 * a conversation the user deleted, and every value the record was pruned of:
-  old tool results (``DROPPED``), old steps and citations, a settled plan's
+  old tool results (``DROPPED``), the arguments of old tool calls
+  (``ARGUMENTS_DROPPED``, read as not held) and the end of old long replies
+  in the model transcript, old steps and citations, a settled plan's
   ``ops`` (compacted, only ``proposed`` stays, and only on plans staged since
   ``proposed`` was recorded).
 * the record's earlier states. User data is not in the audit log, so only
@@ -31,7 +33,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ..core import agent
-from ..core.conversation import DIED_OUTCOME
+from ..core.conversation import ARGUMENTS_DROPPED, DIED_OUTCOME
 from .pseudo import Pseudonyms, clip
 
 DROPPED = '[This result was dropped to keep the conversation within its size limit.]'
@@ -312,9 +314,11 @@ class Conversations:
         messages = [m for m in conv.get('messages') or [] if isinstance(m, dict)]
         display = [d for d in conv.get('display') or [] if isinstance(d, dict)]
         results = {m.get('tool_call_id'): m.get('content') for m in messages if m.get('role') == 'tool'}
+        # Arguments prune dropped are not held, as a dropped result is not.
         arguments = {c.get('id'): (c.get('function') or {}).get('arguments')
                      for m in messages if m.get('role') == 'assistant'
-                     for c in m.get('tool_calls') or [] if isinstance(c, dict)}
+                     for c in m.get('tool_calls') or [] if isinstance(c, dict)
+                     and (c.get('function') or {}).get('arguments') != ARGUMENTS_DROPPED}
         base = {'conversation_id': conv_id, 'app': app, 'project_id': project_id,
                 'project': self.p.project(project_id), 'user': user}
 

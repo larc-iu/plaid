@@ -258,6 +258,183 @@ def test_a_model_of_unknown_window_keeps_the_old_byte_bound_on_its_transcript():
     assert out['messages'][-1]['content'] == big
 
 
+# --- past the tool results: old calls' arguments, then old long replies --------
+
+def _chars(v):
+    """A stand-in tokenizer: one token a character of the value's JSON."""
+    import json
+    return len(json.dumps(v))
+
+
+def _turn(n, code='x = 1\n' * 600, reply='Found it.', result=DROPPED):
+    """One turn as a chat stores it: the question, a run_code call, its
+    answer and the reply."""
+    import json
+    return [{'role': 'user', 'content': f'question {n}'},
+            {'role': 'assistant', 'content': None,
+             'tool_calls': [{'id': f'c{n}', 'type': 'function',
+                             'function': {'name': 'run_code', 'arguments': json.dumps({'code': code})}}]},
+            {'role': 'tool', 'tool_call_id': f'c{n}', 'content': result},
+            {'role': 'assistant', 'content': reply}]
+
+
+def _turns(n, **kw):
+    messages = [m for i in range(n) for m in _turn(i, **kw)]
+    display = [d for i in range(n) for d in (user_item(f'question {i}'),
+                                             assistant_item('r', None, [], [], '', 'm'))]
+    return {'messages': messages, 'display': display}
+
+
+def _args(m):
+    return [c['function']['arguments'] for c in m.get('tool_calls') or []]
+
+
+def test_old_calls_keep_their_arguments_while_dropping_results_is_enough():
+    conv = _turns(3, result='y' * 5000)
+    limit = _chars(conv['messages']) - 6000
+    out = prune(conv, 10_000_000, (limit, _chars))
+    assert [m['content'] for m in out['messages'] if m['role'] == 'tool'] == [DROPPED, DROPPED, 'y' * 5000]
+    assert [_args(m) for m in out['messages']] == [_args(m) for m in conv['messages']], 'no call was thinned'
+
+
+def test_old_calls_lose_their_arguments_once_every_result_is_gone_oldest_first():
+    import json
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _turns(4, result='y' * 100)
+    code_weight = _chars(conv['messages'][1]) - _chars({**conv['messages'][1], 'tool_calls': []})
+    limit = _chars(conv['messages']) - 4 * 100 - code_weight // 2
+    out = prune(conv, 10_000_000, (limit, _chars))
+    assert all(m['content'] == DROPPED for m in out['messages'] if m['role'] == 'tool'), 'results go first'
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert _args(calls[0]) == [ARGUMENTS_DROPPED], 'the oldest call goes first'
+    assert _args(calls[1]) == _args(conv['messages'][5]), 'one stub was enough'
+    # The stub is JSON a provider parses, and the call keeps its id, type and
+    # name, and its answer right after it.
+    assert isinstance(json.loads(ARGUMENTS_DROPPED), dict)
+    stubbed = calls[0]['tool_calls'][0]
+    assert (stubbed['id'], stubbed['type'], stubbed['function']['name']) == ('c0', 'function', 'run_code')
+    assert out['messages'][2] == {'role': 'tool', 'tool_call_id': 'c0', 'content': DROPPED}
+    assert len(out['messages']) == len(conv['messages'])
+    assert sum(_chars(m) for m in out['messages']) <= limit
+
+
+def test_the_newest_turn_and_every_user_message_stay_whole():
+    conv = _turns(3, reply='r' * 5000)
+    out = prune(conv, 10_000_000, (10, _chars))   # nothing can make it fit
+    newest = conv['messages'][8:]
+    assert out['messages'][8:] == [newest[0], newest[1], {**newest[2], 'content': DROPPED}, newest[3]], \
+        'only its result, as stage one always took'
+    assert [m for m in out['messages'] if m['role'] == 'user'] == [m for m in conv['messages'] if m['role'] == 'user']
+    # A transcript that cannot fit is left over its limit, to be refused.
+    assert sum(_chars(m) for m in out['messages']) > 10
+
+
+def test_old_long_replies_are_cut_last_and_once():
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED, REPLY_CUT
+    from plaid_agent.core.limits import PRUNED_REPLY_KEPT_CHARS, PRUNED_REPLY_OVER_CHARS
+
+    assert PRUNED_REPLY_KEPT_CHARS + len(REPLY_CUT) + 2 < PRUNED_REPLY_OVER_CHARS, 'a cut reply is never cut again'
+    long_reply = 'Head of the reply. ' + 'r' * 6000
+    conv = _turns(4, reply=long_reply)
+    conv['messages'][7] = {**conv['messages'][7], 'content': 'short'}
+    floor = sum(_chars(m) for m in prune(conv, 10_000_000, (1, _chars))['messages'])
+    stubbed_only = [_arguments_stub(m) for m in conv['messages'][:12]] + conv['messages'][12:]
+    limit = sum(_chars(m) for m in stubbed_only) - 3000
+    out = prune(conv, 10_000_000, (limit, _chars))
+    replies = [m['content'] for m in out['messages'] if m['role'] == 'assistant' and m.get('content')]
+    assert replies[0] == f'{long_reply[:PRUNED_REPLY_KEPT_CHARS]}\n\n{REPLY_CUT}', 'the oldest long reply goes first'
+    assert replies[1] == 'short', 'a short reply is never cut'
+    assert replies[2] == long_reply, 'one cut was enough'
+    assert replies[3] == long_reply, 'the newest turn stays whole'
+    assert all(_args(m) == [ARGUMENTS_DROPPED] for m in out['messages'][:12] if m.get('tool_calls')), \
+        'every old call lost its arguments before a reply was cut'
+    # Pruned again, a cut reply stays as it is.
+    again = prune(out, 10_000_000, (1, _chars))
+    assert [m['content'] for m in again['messages'] if m['role'] == 'assistant' and m.get('content')][0] == replies[0]
+    assert sum(_chars(m) for m in again['messages']) == floor
+
+
+def _arguments_stub(m):
+    from plaid_agent.core.conversation import _arguments_dropped
+    return _arguments_dropped(m)
+
+
+def test_a_conversation_heavy_with_run_code_now_fits():
+    """The survey's dead conversation (2026-12-01): 82 run_code calls averaging
+    3,700 characters, every result already dropped, a quarter of the rest in
+    replies. Prune had nothing left to take and every later message was
+    refused. Its calls' code now goes, and it fits."""
+    code = 'rows = query("x")\n' * 205   # about 3,700 characters
+    conv = _turns(82, code=code, reply='Here is what I found. ' * 70)
+    before = _chars(conv['messages'])
+    limit = int(before * 0.6)
+    out = prune(conv, 10_000_000, (limit, _chars))
+    assert sum(_chars(m) for m in out['messages']) <= limit
+    assert out['messages'][-4:] == conv['messages'][-4:], 'the newest turn stays whole'
+    assert [m for m in out['messages'] if m['role'] == 'user'] == [m for m in conv['messages'] if m['role'] == 'user']
+
+
+def test_the_turn_of_a_plan_still_waiting_keeps_its_calls():
+    """The model states a plan still waiting again from its own calls, so the
+    turn that staged it is left whole like the newest one."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _turns(4)
+    conv['display'][3] = {**conv['display'][3], 'plan': {'id': 'p1', 'ops': []}, 'status': None}
+    out = prune(conv, 10_000_000, (1, _chars))
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert _args(calls[0]) == [ARGUMENTS_DROPPED]
+    assert [_args(m) for m in calls[1:]] == [_args(m) for m in conv['messages'] if m.get('tool_calls')][1:], \
+        'from the waiting plan\'s question on, nothing is thinned'
+    # Settled, the plan's turn is thinned like any other.
+    conv['display'][3] = {**conv['display'][3], 'status': 'applied'}
+    out = prune(conv, 10_000_000, (1, _chars))
+    assert [_args(m) for m in out['messages'] if m.get('tool_calls')][:3] == [[ARGUMENTS_DROPPED]] * 3
+
+
+def test_a_question_asked_again_is_found_from_the_end():
+    """The same words asked twice ("go on"): the newest turn starts at the
+    later one."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _turns(3)
+    for i in (0, 2):
+        conv['messages'][4 * i] = {'role': 'user', 'content': 'go on'}
+        conv['display'][2 * i] = user_item('go on')
+    out = prune(conv, 10_000_000, (1, _chars))
+    assert [_args(m) for m in out['messages'] if m.get('tool_calls')][:2] == [[ARGUMENTS_DROPPED]] * 2
+    assert out['messages'][9] == conv['messages'][9]
+
+
+def test_a_failed_turns_kept_steps_are_thinned_before_its_retry():
+    """Retry asks the question again after the steps a failed turn kept, up
+    to 15,000 characters of code a try. Those steps are older than the
+    question asked again, so they go like any old call."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED, FAILED_TURN
+
+    conv = _turns(2)
+    q = conv['messages'][4]
+    failed = [{**m, FAILED_TURN: True} for m in conv['messages'][5:7]] + [
+        {'role': 'user', 'content': '(note) Your turn ended here without a reply.', FAILED_TURN: True}]
+    conv['messages'] = conv['messages'][:5] + failed + [q]
+    conv['display'] = conv['display'][:3] + [error_item('The model service refused the request.', 'model'),
+                                             user_item('question 1')]
+    out = prune(conv, 10_000_000, (1, _chars))
+    assert [_args(m) for m in out['messages'] if m.get('tool_calls')] == [[ARGUMENTS_DROPPED]] * 2
+    assert out['messages'][-1] == q
+
+
+def test_a_model_of_unknown_window_thins_old_calls_by_bytes_too():
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _turns(3, code='x' * (CONVERSATION_BUDGET // 2))
+    out = prune(conv, 100_000_000)
+    assert conversation_bytes({'messages': out['messages']}) <= CONVERSATION_BUDGET
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert _args(calls[0]) == [ARGUMENTS_DROPPED] and _args(calls[2]) == _args(conv['messages'][9])
+
+
 def test_a_new_plan_replaces_every_plan_still_waiting_and_no_other():
     """Luke's ruling (2026-10-05). Eline's thread had two approvable cards over
     overlapping changes after the model restaged its plan without Q. A settled

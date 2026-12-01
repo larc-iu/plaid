@@ -205,12 +205,14 @@ class Turn:
             if budget is None:
                 return None
             limit, measure = budget
-            held = held_transcript(history, (limit - sum(measure(m) for m in new), measure))
+            held = held_transcript(history, (limit - sum(measure(m) for m in new), measure), conv['display'])
             return held if held != history else None
         # Held to the window before it is sent, not only when the turn is
         # written: a record written under another model's window, or before
-        # its window was known, was sent whole once and refused.
-        transcript = held_transcript(transcript, self.transcript_budget(model, overhead))
+        # its window was known, was sent whole once and refused. The display
+        # says where this turn's question and a plan still waiting are, which
+        # stay whole.
+        transcript = held_transcript(transcript, self.transcript_budget(model, overhead), conv['display'])
         ws.shrink = shrink
         try:
             turn = run_turn(self.cfg, self.kit, ws, system,
