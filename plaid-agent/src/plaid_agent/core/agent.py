@@ -815,9 +815,10 @@ REPLY_CHECK_EFFORT = 'low'
 _LOWER_EFFORTS = ('none', 'minimal', 'low')
 
 #: The step of the note a reply that did not match is sent back with. Its
-#: call holds what the check was given and, as its output, the note: a step
-#: and a round of the check's own made a turn whose first call was the reply
-#: open on a round with no question in it (REV-REPLY M1).
+#: call holds what the check was given and, as its output, what the check
+#: answered then the note, with the check's reasoning beside them: a step and
+#: a round of the check's own made a turn whose first call was the reply open
+#: on a round with no question in it (REV-REPLY M1).
 REPLY_MISMATCH_STEP = 'reply_mismatch'
 REPLY_MISMATCH_LABEL = 'Told the assistant that its reply did not match the plan'
 
@@ -1148,7 +1149,9 @@ def _joined_calls(first: Dict[str, Any], then: Dict[str, Any]) -> Dict[str, Any]
     """Two model calls that one round stands for (an empty answer and the
     call that asked for the reply): sent when the first was, the waits of
     both, and the counts of both added up when both were reported, since a
-    count of one of them would pass for the round's."""
+    count of one of them would pass for the round's. The same holds for each
+    count: a reasoning count only one of them names is left out, since a
+    known count and an unknown one add up to no count."""
     out: Dict[str, Any] = {}
     if 'began' in first or 'began' in then:
         out['began'] = first.get('began') or then.get('began')
@@ -1823,8 +1826,11 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         """The reply check (:data:`REPLY_CHECK_TIMEOUT_S` and the lines
         above it): one call apart from the conversation, given the plan line
         and ``text``. When it says the reply does not match, ``(step, label,
-        note, given)``: the note to send back and, as ``given``, what the
-        check was given, which the note's step keeps as its call's input.
+        note, given, output, kept)``: the note to send back, and what the
+        note's step keeps as its call. ``given`` is what the check was given,
+        the call's input. ``output`` is what the check answered then the
+        note, and ``kept`` the check's reasoning and any text it wrote: model
+        output, which is kept as all of it is (ruling D1, REV2-CORE S1).
         Else None, which a check that failed in any way answers too.
 
         A stop while the check is under way lets the reply through as well:
@@ -1852,7 +1858,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                     traceback.print_exc()
             return None
         spend.add_aside(resp)
-        matches, _raw = reply_verdict(resp)
+        matches, raw = reply_verdict(resp)
         if matches is None:
             print(f'{cfg.model}: the reply check gave no verdict, so the reply goes through as it is')
         if matches is not False:
@@ -1861,7 +1867,17 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             return None
         given = json.dumps({'instruction': kwargs['messages'][0]['content'], 'plan': plan, 'reply': text},
                            ensure_ascii=False)
-        return REPLY_MISMATCH_STEP, REPLY_MISMATCH_LABEL, reply_check_note(plan), given
+        note = reply_check_note(plan)
+        choices = getattr(resp, 'choices', None) or []
+        msg = getattr(choices[0], 'message', None) if choices else None
+        kept: Dict[str, str] = {}
+        thinking = _thinking_of(msg) if msg is not None else None
+        if thinking:
+            kept['thinking'] = thinking
+        said = getattr(msg, 'content', None)
+        if isinstance(said, str) and said.strip():
+            kept['said'] = said.strip()
+        return REPLY_MISMATCH_STEP, REPLY_MISMATCH_LABEL, note, given, f'{raw}\n\n{note}', kept
 
     # A job's line sent with this call (its pace's: decide now, a cut call
     # asked again), kept as the call's round's ``asked`` so the trace shows
@@ -2006,8 +2022,8 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 return done(text, rnd['id'] if kept else None, bool(kept and thinking))
             if wrote:
                 wrote_once = True
-                back = (WRITTEN_CALL_STEP, WRITTEN_CALL_LABEL,
-                        written_call_note(wrote, getattr(ws, 'written_call_next', WRITTEN_CALL_NEXT)), '{}')
+                note = written_call_note(wrote, getattr(ws, 'written_call_next', WRITTEN_CALL_NEXT))
+                back = (WRITTEN_CALL_STEP, WRITTEN_CALL_LABEL, note, '{}', note, {})
             elif (pace is None and cfg.reply_check and not checked and text and ended['failure'] is None
                   and not stand_in['reply'] and rounds + 1 < cfg.max_steps):
                 # A chat's reply, checked against the plan once a turn, and
@@ -2017,15 +2033,22 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 # model could not act on a note sent back with no tools.
                 checked = True
                 back = check_the_reply(text)
+                if back is not None and cancelled():
+                    # A stop that landed as the check answered: the reply
+                    # goes through, as with a stop while it was under way.
+                    print(f'{cfg.model}: stopped as the reply check answered, so the reply goes through as it is')
+                    back = None
                 if back is not None:
                     sent_back = text
             else:
                 back = None
             if back is not None:
-                step_name, label, note, given = back
+                step_name, label, note, given, output, kept = back
                 rnd['said'] = text
                 step_id = f'{step_name}-{rnd["id"]}'
-                rnd['calls'].append(call_record(step_id, step_name, given, note))
+                # The check's reasoning and text beside its call's input and
+                # output, the round's own reasoning being the reply's.
+                rnd['calls'].append({**call_record(step_id, step_name, given, output), **kept})
                 step = {'id': step_id, 'name': step_name, 'kind': META, 'label': label, 'said': text}
                 if keeper is not None:
                     step['round'] = rnd['id']

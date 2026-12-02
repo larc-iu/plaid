@@ -1193,7 +1193,7 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     record's own limit was 1MB.
 
     A transcript still over its limit with every tool result dropped goes on,
-    as does a record still over its budget, oldest first, in two more stages: the arguments of old tool calls become
+    oldest first, in two more stages: the arguments of old tool calls become
     :data:`ARGUMENTS_DROPPED`, then an old reply longer than
     `PRUNED_REPLY_OVER_CHARS` keeps its first `PRUNED_REPLY_KEPT_CHARS` and
     :data:`REPLY_CUT`. A conversation that died of its window was two thirds
@@ -1207,7 +1207,9 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     The last two stages walk `display`, because the budget counts it as well
     as `messages`: a conversation whose weight was in `display` came back
     still over budget with every tool result destroyed for nothing, and then
-    the save was refused by the server.
+    the save was refused by the server. A record still over its budget after
+    them, and only then, has the arguments and reply stages run for its bytes
+    alone: what the model remembers goes after what only the panel shows.
 
     What a stage may take is the question. A tool RESULT is recoverable by
     asking again. A step TRACE is diagnostic, and its output is the `tool`
@@ -1237,16 +1239,18 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
         thinner = {**m, 'content': DROPPED}
         over -= measure(m) - measure(thinner)
         messages.append(thinner)
-    # Still over here, the transcript has no tool result left to drop. The
-    # record over its own byte budget goes on too: its weight may be old code
-    # alone, and the server would refuse its save (REV-PRUNE S5).
-    if over > 0 or excess > 0:
-        whole = _kept_whole(messages, conv.get('display') or [])
+    # The arguments and reply stages, oldest first, until ``enough``.
+    held: List[Tuple[int, int]] = []
+
+    def thin(enough: Callable[[], bool]) -> None:
+        nonlocal excess, over
+        if not held:
+            held.extend(_kept_whole(messages, conv.get('display') or []))
         for thinned in (_arguments_dropped, _reply_cut):
             for i in range(len(messages)):
-                if over <= 0 and excess <= 0:
-                    break
-                if any(start <= i < end for start, end in whole):
+                if enough():
+                    return
+                if any(start <= i < end for start, end in held):
                     continue
                 m = messages[i]
                 thinner = thinned(m)
@@ -1255,9 +1259,12 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
                 excess -= _bytes(m) - _bytes(thinner)
                 over -= measure(m) - measure(thinner)
                 messages[i] = thinner
-    conv = {**conv, 'messages': messages}
+
+    # Still over here, the transcript has no tool result left to drop.
+    if over > 0:
+        thin(lambda: over <= 0)
     if excess <= 0:
-        return conv
+        return {**conv, 'messages': messages}
 
     # Stages two and three walk `display` oldest first and leave the last item
     # whole, because that is the reply on screen.
@@ -1273,7 +1280,14 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
             display[i] = {**item, key: []}
         if excess <= 0:
             break
-    return {**conv, 'display': display}
+    # A record still over its byte budget with nothing left in `display` to
+    # take: the model's old code and long replies go last, since the server
+    # would refuse the save (REV-PRUNE S5). Not before the display stages: a
+    # record over its cap is mostly `display`, and a step trace is diagnostic
+    # where a reply cut is something the model forgets (REV2-CORE M1).
+    if excess > 0:
+        thin(lambda: excess <= 0)
+    return {**conv, 'messages': messages, 'display': display}
 
 
 def _arguments_dropped(m: Any) -> Any:

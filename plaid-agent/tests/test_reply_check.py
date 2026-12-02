@@ -411,9 +411,40 @@ def test_the_check_is_kept_in_the_reply_round_whose_first_step_holds_the_questio
     given = json.loads(call['arguments'])
     assert given == {'instruction': REPLY_CHECK_INSTRUCTION.replace('{tool}', REPLY_CHECK_TOOL),
                      'plan': '[Plan of this turn: nothing staged.]', 'reply': CLAIM}
-    assert call['result'] == reply_check_note('[Plan of this turn: nothing staged.]')
+    # What the check answered, then the note, and its reasoning beside them:
+    # model output is kept, as all of it is (REV2-CORE S1). The round's own
+    # reasoning stays the reply's.
+    assert call['result'] == '{"matches": false}\n\n' + reply_check_note('[Plan of this turn: nothing staged.]')
+    assert call['thinking'] == 'Nothing is staged.' and 'thinking' not in first
     # One stored round a call: none of the check's own.
     assert [r['n'] for r in ws.rounds.kept] == sorted({r['n'] for r in ws.rounds.kept})
+
+
+def test_the_checks_own_text_is_kept_with_its_call(monkeypatch):
+    ws, kit, _plan, _read = APPS['igt']()
+    ws.rounds = _Keeper()
+    fake = Litellm([_reply(text=CLAIM), _reply(text=PLAIN)], [verdict(False, content='Nothing is on the card.')])
+    out = _turn(monkeypatch, ws, kit, fake)
+    [call] = next(r for r in ws.rounds.kept if r['id'] == out.steps[0]['round'])['calls']
+    assert call['said'] == 'Nothing is on the card.' and 'thinking' not in call
+
+
+def test_a_stop_landing_as_the_check_answers_lets_the_reply_through(monkeypatch):
+    """A stop seen only once the check has said "does not match": the reply
+    goes through, as with a stop while the check is under way (REV2-CORE N3)."""
+    ws, kit, _plan, _read = APPS['igt']()
+    stop = {'now': False}
+
+    class Stopping(Litellm):
+        def __call__(self, **kwargs):
+            if kwargs.get('tool_choice') not in (None, 'auto'):
+                stop['now'] = True
+            return super().__call__(**kwargs)
+
+    monkeypatch.setattr(agent, 'STOP_POLL_S', 60.0)  # the check's own wait never sees it
+    fake = Stopping([_reply(text=CLAIM)], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake, cancelled=lambda: stop['now'])
+    assert out.text == CLAIM and out.steps == [] and len(fake.sent) == 1 and len(fake.checked) == 1
 
 
 def test_a_written_call_note_keeps_an_empty_input(monkeypatch):

@@ -261,7 +261,8 @@ def test_a_call_cut_as_its_code_raises_leaves_a_live_worker_and_says_the_names_w
     _cut_as_it_ends(monkeypatch)
     with pytest.raises(sandbox.CodeError) as e:
         run('x = 1\nraise ValueError("boom")')
-    assert 'ValueError: boom' in str(e.value) and str(e.value).endswith(sandbox.CUT_AS_IT_ENDED)
+    assert 'ValueError: boom' in str(e.value) and str(e.value).endswith(sandbox.CUT_AS_IT_FAILED)
+    assert 'stands' not in str(e.value), 'nothing it gave stands after an error'
     assert run('1 + 1') == '=> 2', 'the next call gets a new worker, not the dead one'
 
 

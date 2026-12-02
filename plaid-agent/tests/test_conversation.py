@@ -427,6 +427,52 @@ def test_a_record_over_its_byte_budget_thins_old_calls_with_the_transcript_under
     assert _args(calls[-1]) == _args(conv['messages'][-3]), 'the newest turn stays whole'
 
 
+def _with_steps(conv, steps):
+    conv['display'] = [{**d, 'steps': list(steps)} if d.get('kind') == 'assistant' else d for d in conv['display']]
+    return conv
+
+
+HEAVY_STEPS = [{'id': f's{k}', 'name': 'read', 'label': 'Read', 'said': 'z' * 2000} for k in range(25)]
+
+
+def test_a_record_over_its_byte_budget_drops_old_steps_before_what_the_model_remembers():
+    """The transcript fits its window and the record is over its byte budget
+    by less than one old step list: the steps go, and no call or reply of
+    the model's is thinned (REV2-CORE M1)."""
+    import json
+    long_reply = 'word ' * 800
+    conv = _with_steps(_turns(6, code='x = 1\n' * 600, reply=long_reply), HEAVY_STEPS)
+    budget = conversation_bytes(conv) - len(json.dumps(HEAVY_STEPS)) // 2
+    out = prune(conv, budget, (10 ** 9, _chars))
+    assert conversation_bytes(out) <= budget
+    assert out['messages'] == conv['messages'], 'the transcript is as it was'
+    assert out['display'][1]['steps'] == [] and out['display'][3]['steps'] == HEAVY_STEPS
+
+
+def test_a_record_still_over_with_every_old_step_gone_thins_old_calls_last():
+    """The display stages cannot bring the record under its byte budget: then
+    the model's old code goes, after every old step list (REV2-CORE M1)."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _with_steps(_turns(6, code='x = 1\n' * 6000), HEAVY_STEPS[:2])
+    size = conversation_bytes(conv)
+    out = prune(conv, size // 2, (10 ** 9, _chars))
+    assert conversation_bytes(out) <= size // 2
+    assert all(d['steps'] == [] for d in out['display'][:-1] if d.get('kind') == 'assistant')
+    assert _args([m for m in out['messages'] if m.get('tool_calls')][0]) == [ARGUMENTS_DROPPED]
+
+
+def test_a_transcript_over_its_limit_thins_old_calls_and_keeps_the_steps():
+    """Over the model's window with the record under its byte budget: the
+    transcript stages run, and the display is left as it was."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _with_steps(_turns(4), HEAVY_STEPS[:2])
+    out = prune(conv, 10 ** 9, (1, _chars))
+    assert out['display'] == conv['display']
+    assert _args([m for m in out['messages'] if m.get('tool_calls')][0]) == [ARGUMENTS_DROPPED]
+
+
 def test_a_question_asked_again_is_found_from_the_end():
     """The same words asked twice ("go on"): the newest turn starts at the
     later one."""

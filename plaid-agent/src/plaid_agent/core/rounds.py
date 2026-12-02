@@ -67,7 +67,9 @@ def new_round(n: int, model: Optional[str], asked: Optional[str] = None,
     ``usage``, the provider's own counts (``sent``, ``received``, and
     ``reasoning`` when it names them). Each is kept only when known, so that
     ``at - began`` is the model's time and the gap from the round before is
-    the tools', where the stored rounds once left it to a guess."""
+    the tools', where the stored rounds once left it to a guess. After a
+    reply the reply check sent back, that gap is the check's call instead,
+    which no round times (core.agent, ``check_the_reply``)."""
     out: Dict[str, Any] = {'id': uuid7(), 'n': n, 'at': now_iso(), 'model': model, 'calls': []}
     if asked is not None:
         out['asked'] = asked

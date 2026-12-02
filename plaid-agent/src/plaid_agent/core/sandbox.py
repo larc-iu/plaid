@@ -627,9 +627,14 @@ CUT_AS_IT_ENDED = ('The code reached its time limit as it ended. What it gave st
                    'code made, in this call and earlier ones, are gone: build again what the next call needs.')
 
 
+#: The same after an error, where nothing the code gave stands but the error.
+CUT_AS_IT_FAILED = ('The code also reached its time limit as it ended, so the names this turn\'s code made, in this '
+                    'call and earlier ones, are gone: build again what the next call needs.')
+
+
 def _after(clock: '_Clock') -> str:
-    """:data:`CUT_AS_IT_ENDED` after an error, when the clock cut the call."""
-    return f'\n\n{CUT_AS_IT_ENDED}' if clock.cut else ''
+    """:data:`CUT_AS_IT_FAILED` after an error, when the clock cut the call."""
+    return f'\n\n{CUT_AS_IT_FAILED}' if clock.cut else ''
 
 
 def _partial(printed) -> str:
