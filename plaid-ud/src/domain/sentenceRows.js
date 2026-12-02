@@ -2,6 +2,7 @@ import { cpLength, cpSlicer } from '@larc-iu/plaid-client';
 // By its real path: the `node --test` suite has no `@ui` alias.
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 import { formOf } from './newUdWord.js';
+import { sameData } from '../utils/sameData.js';
 
 // The annotation grid's row model: the sentence > word > morpheme hierarchy,
 // with every annotation span already attached to its morpheme.
@@ -238,6 +239,42 @@ export function buildSentenceRows(body, layerInfo) {
 
   return rows;
 }
+
+/**
+ * `next`, the rows of a new reading of the document, with every row equal to
+ * the one of the same sentence in `prev` replaced by `prev`'s. In a row that
+ * changed, each of its lists (its words, its relations, its lemma spans) equal
+ * to `prev`'s is `prev`'s, and so is every word equal to the one at its place
+ * in `prev`'s row. The rows are built anew on each change to the document's
+ * data, and the grid is memoized on their identity: kept, a sentence an edit
+ * did not touch is not drawn again, and in the sentence it did, only what the
+ * edit changed is. `prev` itself when nothing changed.
+ */
+export function shareRows(prev, next) {
+  const before = new Map(prev.map((row) => [row.id, row]));
+  let same = prev.length === next.length;
+  const rows = next.map((row, i) => {
+    const old = before.get(row.id);
+    const kept = old ? shareRow(old, row) : row;
+    if (kept !== prev[i]) same = false;
+    return kept;
+  });
+  return same ? prev : rows;
+}
+
+const shareRow = (old, row) => {
+  if (sameData(old, row)) return old;
+  const out = {};
+  for (const key of Object.keys(row)) {
+    out[key] = sameData(old[key], row[key]) ? old[key] : row[key];
+  }
+  if (out.tokens !== old.tokens) {
+    out.tokens = row.tokens.map((entry, i) =>
+      sameData(old.tokens[i], entry) ? old.tokens[i] : entry,
+    );
+  }
+  return out;
+};
 
 // What the Annotate tab says over a past state with no rows: a state from
 // before the UD set-up has tokens but no UD words layer to show them on.

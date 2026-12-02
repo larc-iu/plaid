@@ -31,7 +31,7 @@ import { readMetadataFields } from '../../domain/udConfig.js';
 import { makeValidators } from '../../utils/udVocabMode.js';
 import { buildAnchorIndex, anchorCaption } from '../../domain/commentAnchors.js';
 import { precedentKey } from '../../domain/precedent.js';
-import { historicalEmptyNotice } from '../../domain/sentenceRows.js';
+import { historicalEmptyNotice, shareRows } from '../../domain/sentenceRows.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { t } from '@ui/lib/i18n.js';
@@ -142,8 +142,15 @@ export const AnnotationEditor = () => {
 
   const layerInfo = shown?.layerInfo;
   // Keyed on the rows, not the instance: a ConlluDocument mutates in place and
-  // keeps its identity, and only its getters change.
-  const processedSentences = useMemo(() => shown?.sentences || [], [shown?.sentences]);
+  // keeps its identity, and only its getters change. The document builds every
+  // row anew on each change to its data, so the rows are shared with the last
+  // ones drawn (`shareRows`): a sentence an edit did not touch keeps its row,
+  // and its memoized subtree is not drawn again.
+  const drawnRows = useRef([]);
+  const processedSentences = useMemo(() => {
+    drawnRows.current = shareRows(drawnRows.current, shown?.sentences || []);
+    return drawnRows.current;
+  }, [shown?.sentences]);
 
   // One page of sentences in the DOM. Everything a sentence is addressed by
   // stays GLOBAL to the document — its number, its tab order, what the
