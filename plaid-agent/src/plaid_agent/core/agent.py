@@ -33,7 +33,7 @@ from .conversation import DROPPED, FAILED_TURN, now_iso
 from .filetools import vouches
 from .limits import cuts
 from .prompt import REPLY_CHECK_SCHEMA, REPLY_CHECK_TOOL, reply_check_messages, reply_check_note
-from .rounds import call_record, new_round
+from .rounds import CALL_FIELDS, call_record, new_round
 from .tools import Refusal, refused
 from .plan import held_changes, plan_line
 from .trace import META, META_TOOLS, PLAN, Tracer, again_label, summarize_steps, trace_step
@@ -308,7 +308,8 @@ def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S) -> None:
 def _complete(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], None],
               cancelled: Callable[[], bool] = lambda: False,
               on_thinking: Callable[[str], None] = lambda t: None,
-              on_busy: Callable[[bool], None] = lambda waiting: None, timeout_retries: int = TIMEOUT_RETRIES):
+              on_busy: Callable[[bool], None] = lambda waiting: None, timeout_retries: int = TIMEOUT_RETRIES,
+              on_try: Callable[[], None] = lambda: None):
     """One model call, tried again as the model services try theirs
     (``plaid_client.workflows.llm.retrying``).
 
@@ -322,7 +323,9 @@ def _complete(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str],
     waits, before every retry and during the wait, and a stop ends the call
     with :class:`TurnCancelled` at once. ``on_thinking`` receives the
     reasoning the provider streams beside the text (``reasoning_content``),
-    as ``on_text`` receives the text."""
+    as ``on_text`` receives the text. ``on_try()`` runs as each try after
+    the first begins, once the wait before it is over, so a caller can tell
+    the waits and failed tries from the try that answered."""
     def wait(delay: float) -> None:
         end = time.monotonic() + delay
         while True:
@@ -336,6 +339,7 @@ def _complete(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str],
     def again() -> None:
         on_text('')
         on_thinking('')
+        on_try()
 
     return retrying(lambda: _watched(cfg, kwargs, on_text, cancelled, on_thinking), model=cfg.model,
                     timeout=cfg.timeout, sleep=wait, on_retry=again, litellm=litellm, on_busy=on_busy,
@@ -1124,6 +1128,38 @@ def usage_of(resp) -> Optional[Dict[str, int]]:
     return {'sent': sent, 'received': received if isinstance(received, int) else 0}
 
 
+def call_usage(resp) -> Optional[Dict[str, int]]:
+    """One call's counts as its round keeps them: `usage_of`'s, plus
+    ``reasoning``, the tokens of thinking among those received, when the
+    provider names them (the OpenAI field ``completion_tokens_details``).
+    None when the provider said nothing. A separate figure from the turn's
+    `Spend`, whose ``{sent, received}`` the gauge reads and keeps its shape."""
+    u = usage_of(resp)
+    if u is None:
+        return None
+    details = getattr(getattr(resp, 'usage', None), 'completion_tokens_details', None)
+    reasoning = getattr(details, 'reasoning_tokens', None)
+    if isinstance(reasoning, int) and not isinstance(reasoning, bool):
+        u = {**u, 'reasoning': reasoning}
+    return u
+
+
+def _joined_calls(first: Dict[str, Any], then: Dict[str, Any]) -> Dict[str, Any]:
+    """Two model calls that one round stands for (an empty answer and the
+    call that asked for the reply): sent when the first was, the waits of
+    both, and the counts of both added up when both were reported, since a
+    count of one of them would pass for the round's."""
+    out: Dict[str, Any] = {}
+    if 'began' in first or 'began' in then:
+        out['began'] = first.get('began') or then.get('began')
+    if 'waited' in first or 'waited' in then:
+        out['waited'] = round(first.get('waited', 0) + then.get('waited', 0), 1)
+    a, b = first.get('usage'), then.get('usage')
+    if a and b:
+        out['usage'] = {k: a[k] + b[k] for k in a if k in b}
+    return out
+
+
 def token_counter(model: str) -> Callable[[Any], int]:
     """A function giving the tokens a message, a string or any JSON value
     costs this model, by litellm's tokenizer for it (a common one for a model
@@ -1396,7 +1432,9 @@ def run_turn(cfg: ModelConfig, kit: Toolkit, ws: Any, system: str, transcript: L
     is off), and one the check finds does not match is sent back once with
     the plan's true state, as a call written as text is."""
     trace: List[Dict[str, Any]] = []
-    live: Dict[str, Any] = {'round': None, 'text': '', 'n': 1}
+    # ``call``: what the round of the model call last asked says of it
+    # (`_run_turn`'s ``ask``), which a turn that fails or is stopped keeps.
+    live: Dict[str, Any] = {'round': None, 'text': '', 'n': 1, 'call': {}}
     keeper = getattr(ws, 'rounds', None)
     if keeper is not None:
         keeper.follow(trace)
@@ -1422,7 +1460,8 @@ def run_turn(cfg: ModelConfig, kit: Toolkit, ws: Any, system: str, transcript: L
         cut_at = getattr(e, 'cut_at', None) if pace is not None and isinstance(e, TurnFailed) else None
         if keeper is not None and (thought or cut_at):
             n = live['n']
-            kept = new_round(n, cfg.model, _asked(_clean_transcript(transcript)) if n == 1 else None)
+            kept = new_round(n, cfg.model, _asked(_clean_transcript(transcript)) if n == 1 else None,
+                             live['call'])
             if cut_at:
                 kept['cut_at_tokens'] = cut_at
             if thought:
@@ -1638,15 +1677,20 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             stand_in['reply'] = True
         return text, thinking
 
-    def reply_round_of(n: int, thinking: Optional[str], asked_here: Optional[str] = None):
+    def reply_round_of(n: int, thinking: Optional[str], asked_here: Optional[str] = None,
+                       call: Optional[Dict[str, Any]] = None, at: Optional[str] = None):
         """The reply's own round, stored when it holds something the steps'
         rounds do not: the question as received (a turn that called no tool)
         or the reasoning. ``(round id, holds reasoning)``, or ``(None,
-        False)`` when there is nothing to store or it was not stored."""
+        False)`` when there is nothing to store or it was not stored.
+        ``call`` is what the round says of its model call, by default the
+        one last asked, and ``at`` when that call returned, by default now."""
         said = ended['partial']
         if keeper is None or (asked_here is None and not thinking and not said):
             return None, False
-        rnd = new_round(n, cfg.model, asked_here)
+        rnd = new_round(n, cfg.model, asked_here, live['call'] if call is None else call)
+        if at is not None:
+            rnd['at'] = at
         if thinking:
             rnd['thinking'] = thinking
         if said:
@@ -1667,27 +1711,56 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         (:data:`RETRY_LABEL`), and the provider's own words go to the
         operator's log only. A second failure ends the turn as before. A
         job's calls are not asked again here: its pieces and planning have
-        their own rules (`core.job.Pace`)."""
+        their own rules (`core.job.Pace`).
+
+        What the call's round says of it goes in ``live['call']``, a new
+        dict each call, filled as it is known, so a call that fails or is
+        stopped has it too (`new_round`'s ``call``). Every try after the
+        first passes through here or through `asked_once`, so this is the
+        one place that sees both when the call was sent and when the try
+        that answered began."""
+        call: Dict[str, Any] = {'began': now_iso()}
+        live['call'] = call
+        start = time.monotonic()
+        tried: Dict[str, Optional[float]] = {'at': None}
+
+        def try_again() -> None:
+            tried['at'] = time.monotonic()
+
+        def counted(resp):
+            # Before `unless_capped`, so a call cut at its limit keeps them.
+            u = call_usage(resp)
+            if u is not None:
+                call['usage'] = u
+            return resp
+
         try:
-            return unless_capped(asked_once(kwargs, messages), kwargs.get('max_tokens'))
-        except TurnCancelled:
-            raise
-        except Exception as e:
-            if pace is not None or not any(m.get('role') == 'tool' for m in new) or not passes_again(e):
+            try:
+                return unless_capped(counted(asked_once(kwargs, messages, on_try=try_again)),
+                                     kwargs.get('max_tokens'))
+            except TurnCancelled:
                 raise
-            print(f'{cfg.model}: a model call failed after tools ran in the turn; asking once more')
-            traceback.print_exception(e)
-        # Asked again outside the first failure's except block, so a second
-        # failure carries no context of the first and reads as itself: a
-        # timeout's context made a refused key after it read as a timeout
-        # (REV-SVA-4). A timeout has had its two windows: this try is one
-        # window more, not a second ladder of two (REV-SVA-3). A busy or
-        # down provider keeps its waits, as slots free when others' calls end.
-        trace.append({'id': f'{RETRY_STEP}-{len(trace) + 1}', 'name': RETRY_STEP, 'kind': META,
-                      'label': RETRY_LABEL})
-        on_progress(shown['pct'], RETRY_PROGRESS)
-        return unless_capped(asked_once({**kwargs, 'messages': messages()}, messages, timeout_retries=0),
-                             kwargs.get('max_tokens'))
+            except Exception as e:
+                if pace is not None or not any(m.get('role') == 'tool' for m in new) or not passes_again(e):
+                    raise
+                print(f'{cfg.model}: a model call failed after tools ran in the turn; asking once more')
+                traceback.print_exception(e)
+            # Asked again outside the first failure's except block, so a second
+            # failure carries no context of the first and reads as itself: a
+            # timeout's context made a refused key after it read as a timeout
+            # (REV-SVA-4). A timeout has had its two windows: this try is one
+            # window more, not a second ladder of two (REV-SVA-3). A busy or
+            # down provider keeps its waits, as slots free when others' calls end.
+            trace.append({'id': f'{RETRY_STEP}-{len(trace) + 1}', 'name': RETRY_STEP, 'kind': META,
+                          'label': RETRY_LABEL})
+            on_progress(shown['pct'], RETRY_PROGRESS)
+            try_again()
+            return unless_capped(counted(asked_once({**kwargs, 'messages': messages()}, messages,
+                                                    timeout_retries=0, on_try=try_again)),
+                                 kwargs.get('max_tokens'))
+        finally:
+            if tried['at'] is not None:
+                call['waited'] = round(tried['at'] - start, 1)
 
     def unless_capped(resp, limit: Optional[int] = None):
         """``resp``, unless the model was still writing when the call
@@ -1723,7 +1796,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     def asked_once(kwargs: Dict[str, Any], messages: Callable[[], List[Dict[str, Any]]], **ladder):
         """One model call. Refused as too long, it is asked once more on a
         transcript `shrink` cut to the window the refusal named. ``ladder``
-        goes to :func:`_complete` (``timeout_retries``)."""
+        goes to :func:`_complete` (``timeout_retries``, ``on_try``)."""
         text_seen('')
         on_thinking('')
         try:
@@ -1742,6 +1815,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             history[:] = smaller
             text_seen('')
             on_thinking('')
+            ladder.get('on_try', lambda: None)()
             return _complete(cfg, {**kwargs, 'messages': messages()}, text_seen, cancelled, on_thinking, on_busy,
                              **ladder)
 
@@ -1854,7 +1928,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                     except Exception:  # noqa: BLE001 - a count is never a reason to lose the piece
                         traceback.print_exc()
                 if keeper is not None:
-                    kept = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now)
+                    kept = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now, live['call'])
                     kept['cut_at_tokens'] = cut_at
                     if thought:
                         kept['thinking'] = thought
@@ -1873,7 +1947,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             partial = ended['partial']
             kept_round = None
             if keeper is not None and (thought or partial or (pace is not None and cut_at)):
-                kept = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now)
+                kept = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now, live['call'])
                 if pace is not None and cut_at:
                     kept['cut_at_tokens'] = cut_at
                 if thought:
@@ -1891,7 +1965,8 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             thoughts[id(d)] = thinking
         new.append(d)
         calls = d.get('tool_calls') or []
-        rnd = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now)
+        asked_call = live['call']
+        rnd = new_round(rounds + 1, cfg.model, asked if rounds == 0 else told_now, asked_call)
         if thinking:
             rnd['thinking'] = thinking
         if not calls:
@@ -1903,6 +1978,13 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 text, more = ask_for_the_reply(kwargs, '(system) Your last message was empty. '
                                                        'Reply now with your answer to the user.', instead)
                 thinking = _joined(thinking, more)
+                # One round stands for both calls, as it holds the reasoning
+                # of both: it returned when the second did, and says what
+                # the two took together.
+                asked_call = _joined_calls(asked_call, live['call'])
+                for k in CALL_FIELDS:
+                    rnd.pop(k, None)
+                rnd.update(at=now_iso(), **asked_call)
             # A tool call written out as text, which did not run: once a
             # turn, the model is told and gets its tools back, in a chat and
             # in a job alike (REV-DF4-2: a job's planner that wrote plan_work
@@ -1964,8 +2046,10 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 continue
             # The reply's own round holds something only on a turn that
             # called no tool (the question as received) or when the model
-            # reasoned. Its text is the reply.
-            reply_round, thought = reply_round_of(rounds + 1, thinking, asked if rounds == 0 else None)
+            # reasoned. Its text is the reply. It returned when its call did,
+            # before the reply check, whose time is not the model's answer.
+            reply_round, thought = reply_round_of(rounds + 1, thinking, asked if rounds == 0 else None, asked_call,
+                                                  rnd['at'])
             return done(text, reply_round, thought)
         # The text written beside the calls is the round's, and goes on its
         # first step: it is no longer the call under way's.

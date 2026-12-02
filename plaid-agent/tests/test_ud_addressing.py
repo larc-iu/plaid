@@ -208,7 +208,7 @@ def test_a_stub_models_turn_reads_why_and_stops_asking(ws, monkeypatch):
         _reply(text='Approve the split first, then I will tag the new words.'),
     ])
     monkeypatch.setattr(agent, '_complete',
-                        lambda cfg, kwargs, on_text, cancelled=None, on_thinking=None, on_busy=None: next(script))
+                        lambda cfg, kwargs, on_text, cancelled=None, on_thinking=None, on_busy=None, **kw: next(script))
     kit = AssistantService().toolkit()
     out = agent.run_turn(agent.ModelConfig(model='stub'), kit, ws, 'system', [{'role': 'user', 'content': 'x'}])
     results = [m['content'] for m in out.messages if m.get('role') == 'tool']

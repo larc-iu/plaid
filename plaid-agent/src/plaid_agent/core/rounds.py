@@ -52,11 +52,28 @@ def prompt_prefix(app: str, project_id: str, conv_id: str) -> str:
     return f'{app}:assistant:{project_id}:{PROMPT}:{conv_id}:'
 
 
-def new_round(n: int, model: Optional[str], asked: Optional[str] = None) -> Dict[str, Any]:
-    """A round as the loop starts it, once its model call has returned."""
+#: What a round says of its model call's timing and counts (`new_round`).
+CALL_FIELDS = ('began', 'waited', 'usage')
+
+
+def new_round(n: int, model: Optional[str], asked: Optional[str] = None,
+              call: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """A round as the loop starts it, once its model call has returned
+    (``at``, or when it failed or was stopped).
+
+    ``call`` is what the loop knew of that call: ``began``, when it was sent
+    (as ``at`` is written), ``waited``, the seconds before the try that
+    answered spent waiting for a busy model or on tries that failed, and
+    ``usage``, the provider's own counts (``sent``, ``received``, and
+    ``reasoning`` when it names them). Each is kept only when known, so that
+    ``at - began`` is the model's time and the gap from the round before is
+    the tools', where the stored rounds once left it to a guess."""
     out: Dict[str, Any] = {'id': uuid7(), 'n': n, 'at': now_iso(), 'model': model, 'calls': []}
     if asked is not None:
         out['asked'] = asked
+    for k in CALL_FIELDS:
+        if (call or {}).get(k) is not None:
+            out[k] = call[k]
     return out
 
 

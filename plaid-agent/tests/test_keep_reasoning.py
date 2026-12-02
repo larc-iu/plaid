@@ -28,7 +28,7 @@ def _turn(monkeypatch, keep):
                    _reply(text='Planned.', thought='Now I reply.')])
     sent = []
 
-    def complete(cfg, kwargs, on_text, cancelled=None, on_thinking=None, on_busy=None):
+    def complete(cfg, kwargs, on_text, cancelled=None, on_thinking=None, on_busy=None, **kw):
         sent.append([dict(m) for m in kwargs['messages']])
         return next(script)
 
