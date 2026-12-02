@@ -608,7 +608,9 @@ export const grid = {
     const canLink = hasVocabs && !this.readOnly;
     const openerClick = (e) => {
       e.stopPropagation();
-      open ? this._closePopover() : this._openPopover(id, kind, e.currentTarget);
+      open
+        ? this._closePopover(false, { only: true })
+        : this._openPopover(id, kind, e.currentTarget);
     };
     let opener = nothing;
     if (vocabItem) {

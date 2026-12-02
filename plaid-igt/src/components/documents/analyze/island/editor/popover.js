@@ -49,6 +49,16 @@ export const popover = {
   // live comment stream. Every path that takes a popover down comes through
   // here: closing it, replacing it with another, and going read-only.
   _resetPopover() {
+    // The sentence the popover leaves is drawn without it by the next render
+    // of the popover (_renderPopover).
+    // Where it is drawn, which a split or merge of its sentence made
+    // elsewhere can have moved since it opened.
+    if (this._popover) {
+      (this._popoverLeft ||= []).push(
+        this._sentenceOf(this._popEl()) ?? this._popoverSentence ?? null,
+      );
+    }
+    this._popoverSentence = null;
     this._releaseCommentLive?.();
     this._releaseCommentLive = null;
     this._popover = null;
@@ -64,15 +74,40 @@ export const popover = {
     this._popoverReturnId = null;
   },
 
+  // The sentence a popover's opener is in, null for an opener in none.
+  _sentenceOf(anchorEl) {
+    return anchorEl?.closest?.('[data-sentence-id]')?.dataset.sentenceId ?? null;
+  },
+
+  // Draw a change that only the popover shows: its opening, its closing, a
+  // row highlighted, a search typed. Only the sentence it is in, and any a
+  // popover left since the last render, are worked out again. A popover in
+  // no sentence draws everything.
+  _renderPopover() {
+    const ids = [...(this._popoverLeft || [])];
+    if (this._popover) {
+      // The sentence it is drawn in and the one its opener is in now, the
+      // same but after its word moved to another sentence.
+      const drawn = this._sentenceOf(this._popEl());
+      if (drawn) ids.push(drawn);
+      ids.push(
+        this._sentenceOf(this._openerEl(this._popoverReturnId)) ?? this._popoverSentence ?? null,
+      );
+    }
+    this._popoverLeft = null;
+    this._render(true, ids.length && ids.every(Boolean) ? ids : null);
+  },
+
   _openPopover(tokenId, kind, anchorEl) {
     this._resetPopover();
     this._popover = { tokenId, kind, variant: 'vocab' };
+    this._popoverSentence = this._sentenceOf(anchorEl);
     this._popoverActiveIndex = null; // the render picks the best-ranked row
     this._popoverVocabId = null; // re-default to the linked item's vocab each open
     this._popoverReturnId = `vocab:${tokenId}`;
     this._popoverPos = this._computePopoverPos(anchorEl, undefined, this._popWidth('vocab'));
     this._ensurePrecedent();
-    this._render(true);
+    this._renderPopover();
     this._focusPopover();
     this._refreshVocabularies({ forPopover: true });
   },
@@ -135,7 +170,7 @@ export const popover = {
     if (total <= 0) return;
     const cur = this._popoverActiveIndex ?? 0;
     this._popoverActiveIndex = Math.max(0, Math.min(total - 1, cur + delta));
-    this._render(true);
+    this._renderPopover();
     // lit-html reuses the search node across this render, so focus is retained;
     // keep the active row visible.
     const active = this._popEl()?.querySelector('.is-active');
@@ -181,11 +216,16 @@ export const popover = {
   // returnFocus: send focus back to the opener (for keyboard-driven closes —
   // Escape / Enter-select). Mouse/scroll/outside-click closes must NOT, or they
   // would steal focus from wherever the user clicked.
-  _closePopover(returnFocus = false) {
+  //
+  // `only`: the caller changed nothing but the popover, so only its sentence
+  // is drawn again (_renderPopover). A close that follows other changes draws
+  // everything.
+  _closePopover(returnFocus = false, { only = false } = {}) {
     if (!this._popover) return;
     const returnId = this._popoverReturnId;
     this._resetPopover();
-    this._render(true);
+    if (only) this._renderPopover();
+    else this._render(true);
     if (returnFocus && returnId != null) {
       const opener = this._openerEl(returnId);
       if (opener) {

@@ -1,5 +1,6 @@
 import { html, svg, nothing } from 'lit-html';
 import { repeat } from 'lit-html/directives/repeat.js';
+import { guard } from 'lit-html/directives/guard.js';
 import { PROV, PROV_STATES, reviewsAnyone } from '@larc-iu/plaid-client';
 import { readOrthographies, readIgnoredTokens, morphemesEnabled } from '@/domain/igtConfig';
 import { translationFieldsOf } from '@/domain/sentenceRole';
@@ -175,7 +176,12 @@ export const chrome = {
       ${repeat(
         pageSentences,
         (s) => s.id,
-        (s, i) => this._sentence(s, pageStart + i, ctx),
+        // A sentence is worked out again only when everything is drawn or a
+        // render names it (IgtEditor.js _render).
+        (s, i) =>
+          guard([this._drawnAll, this._drawnOne?.get(s.id) || 0], () =>
+            this._sentence(s, pageStart + i, ctx),
+          ),
       )}
       ${pageCount > 1 ? this._pager(sentences.length, pageCount, 'bottom') : nothing}
       ${this._rowMenu ? this._rowMenuPanel(ctx) : nothing}

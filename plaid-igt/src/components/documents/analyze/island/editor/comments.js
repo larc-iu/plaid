@@ -52,7 +52,7 @@ export const comments = {
         aria-label=${title}
         @click=${(e) => {
           e.stopPropagation();
-          if (open) this._closePopover();
+          if (open) this._closePopover(false, { only: true });
           else this._openCommentPopover(entityType, entityId, e.currentTarget);
         }}
       >
@@ -75,7 +75,7 @@ export const comments = {
   },
 
   _openCommentPopover(entityType, entityId, anchorEl) {
-    this._closePopover();
+    this._closePopover(false, { only: true });
     // Live updates for as long as a thread is on screen — see
     // CommentStore.watchLive for why this is not held for the whole session.
     this._releaseCommentLive = this.comments?.watchLive?.() ?? null;
@@ -87,6 +87,7 @@ export const comments = {
       entityId,
     };
     this._popoverReturnId = `comment:${entityId}`;
+    this._popoverSentence = this._sentenceOf(anchorEl);
     // An edit in progress is kept for its comment, and this thread opens on
     // the one kept for it, if any.
     this._cmtStashEdit();
@@ -96,7 +97,7 @@ export const comments = {
     this._cmtResumeEdit(resumed ?? null);
     this._cmtSyncUnsaved();
     this._popoverPos = this._computePopoverPos(anchorEl, 300, this._popWidth('comment'));
-    this._render(true);
+    this._renderPopover();
     // Into the box to type in, or onto Close for someone who can only read:
     // the badge that opened it is behind the popover, and focus left on the
     // page made a comment start with a click.
@@ -267,7 +268,7 @@ export const comments = {
           // Escape closes the popover, not the cell edit behind it.
           if (e.key === 'Escape') {
             e.stopPropagation();
-            this._closePopover(true);
+            this._closePopover(true, { only: true });
             return;
           }
           // Every other key belongs to what is being typed. The grid's own
@@ -285,7 +286,7 @@ export const comments = {
             type="button"
             title=${t('Close')}
             aria-label=${t('Close comments')}
-            @click=${() => this._closePopover(true)}
+            @click=${() => this._closePopover(true, { only: true })}
           >
             ×
           </button>
@@ -302,13 +303,13 @@ export const comments = {
             startEdit: (c) => {
               this._cmtStashEdit();
               this._cmtResumeEdit(c);
-              this._render(true);
+              this._renderPopover();
             },
             cancelEdit: () => {
               this._cmtEditingId = null;
               this._cmtEditDraft = '';
               this._cmtSyncUnsaved();
-              this._render(true);
+              this._renderPopover();
             },
             changeEdit: (v) => {
               this._cmtEditDraft = v;
@@ -325,7 +326,7 @@ export const comments = {
               this._cmtEditDraft = '';
               this._cmtSending = (this._cmtSending || 0) + 1;
               this._cmtSyncUnsaved();
-              this._render(true);
+              this._renderPopover();
               const ok = await store.edit(id, draft);
               this._cmtSending -= 1;
               const here =
@@ -333,7 +334,7 @@ export const comments = {
               if (!ok && here && !this._cmtEditingId && !this._destroyed) {
                 this._cmtEditingId = id;
                 this._cmtEditDraft = draft;
-                this._render(true);
+                this._renderPopover();
               }
               this._cmtSyncUnsaved();
             },
@@ -358,7 +359,7 @@ export const comments = {
               const fallbacks = this._cmtFallbacks(entityId);
               this._cmtSending = (this._cmtSending || 0) + 1;
               this._cmtSetDraft(entityId, '');
-              this._render(true);
+              this._renderPopover();
               const created = await store.post(
                 entityType,
                 entityId,
@@ -368,7 +369,7 @@ export const comments = {
               this._cmtSending -= 1;
               if (!created && !this._destroyed) {
                 this._cmtSetDraft(entityId, withReturnedDraft(draft, this._cmtDraftFor(entityId)));
-                this._render(true);
+                this._renderPopover();
                 this._cmtWatchAnchor(entityId, fallbacks);
               }
               this._cmtSyncUnsaved();

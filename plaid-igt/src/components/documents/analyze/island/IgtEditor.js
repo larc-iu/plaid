@@ -208,7 +208,7 @@ export class IgtEditor {
     // it: a governed cell opens its list on the focus that click's mousedown
     // gave, and the click itself then closed it again.
     this._onDocClick = (e) => {
-      this._closePopover();
+      this._closePopover(false, { only: true });
       this._closeCopyMenu();
       this._closeRowMenu();
       if (!this._alts || e?.target?.dataset?.cellKey !== this._alts.cellKey) this._closeAlts();
@@ -569,11 +569,24 @@ export class IgtEditor {
     return (await saving) !== false;
   }
 
-  _render(force = false) {
+  // `scope` is the ids of the only sentences whose drawing changed, and the
+  // others are then not worked out again (chrome.js keeps each sentence's
+  // last drawing behind a guard). Only a caller that changed nothing but what
+  // those sentences show may pass it: the popover's own renders do
+  // (popover.js _renderPopover). Without it, and whenever the document's data
+  // changed, every sentence is drawn again.
+  _render(force = false, scope = null) {
     if (this._destroyed) return;
     const dataChanged = this.doc.dataVersion !== this._lastDataVersion;
     if (!force && !dataChanged) return;
     this._lastDataVersion = this.doc.dataVersion;
+    if (dataChanged || !scope) {
+      this._drawnAll = (this._drawnAll || 0) + 1;
+      this._popoverLeft = null;
+    } else {
+      this._drawnOne ||= new Map();
+      for (const id of scope) this._drawnOne.set(id, (this._drawnOne.get(id) || 0) + 1);
+    }
     // Fresh alternatives memo for this pass (see _alternatives).
     this._altsMemo = new Map();
     // Defensively clear any stale suppress-commit flags so a sticky flag can't
@@ -610,7 +623,8 @@ export class IgtEditor {
     // Size sentence textareas to their content (uncontrolledValue may have just
     // written a programmatic value, e.g. on load / reload). All the reads
     // happen between the two rounds of writes, so the page lays out twice
-    // rather than once per textarea.
+    // rather than once per textarea. A render of a popover alone wrote none.
+    if (scope && !dataChanged) return;
     const areas = [...this.container.querySelectorAll('textarea.igt-field--sentence')];
     for (const el of areas) el.style.height = 'auto';
     const heights = areas.map((el) => Math.min(el.scrollHeight, 200));

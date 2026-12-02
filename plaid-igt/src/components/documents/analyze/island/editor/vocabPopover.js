@@ -190,7 +190,7 @@ export const vocabPopover = {
       @keydown=${(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
-          this._closePopover(true);
+          this._closePopover(true, { only: true });
         }
       }}
     >
@@ -508,7 +508,7 @@ export const vocabPopover = {
       );
       if (e.key === 'Escape') {
         e.preventDefault();
-        this._closePopover(true);
+        this._closePopover(true, { only: true });
       } else if (!bound && e.key === 'ArrowDown') {
         e.preventDefault();
         this._movePopoverActive(1, total);
@@ -531,7 +531,7 @@ export const vocabPopover = {
     const selectVocab = (id) => {
       this._popoverVocabId = id;
       this._popoverActiveIndex = null; // another lexicon, another best row
-      this._render(true);
+      this._renderPopover();
       // The search box holds the keys (typing, the arrows, Enter), so a tab
       // chosen by click or by key hands focus back to it.
       this._focusPopover();
@@ -590,7 +590,7 @@ export const vocabPopover = {
           @input=${(e) => {
             this._popoverSearch = e.target.value;
             this._popoverActiveIndex = null; // re-pick the best-ranked row
-            this._render(true);
+            this._renderPopover();
           }}
           @keydown=${onSearchKey}
         />
@@ -704,7 +704,7 @@ export const vocabPopover = {
                   .value=${live(this._popoverCreateEdit)}
                   @input=${(e) => {
                     this._popoverCreateEdit = e.target.value;
-                    this._render(true);
+                    this._renderPopover();
                   }}
                   @keydown=${onCreateEditKey}
                 />${numHtml(newFormSub, 'igt-vocab-pop')} ${createExtras}
@@ -717,7 +717,7 @@ export const vocabPopover = {
                   const idx = limited.length;
                   if (this._popoverActiveIndex !== idx) {
                     this._popoverActiveIndex = idx;
-                    this._render(true);
+                    this._renderPopover();
                   }
                 }}
                 title=${t('Click to edit the form before creating · double-click to create as is')}
@@ -738,7 +738,7 @@ export const vocabPopover = {
               if (!this._pointerMoved(e)) return;
               if (this._popoverActiveIndex !== idx) {
                 this._popoverActiveIndex = idx;
-                this._render(true);
+                this._renderPopover();
               }
             }}
             @click=${(e) => {
@@ -902,7 +902,7 @@ export const vocabPopover = {
         if (!this._pointerMoved(e)) return;
         if (this._popoverActiveIndex !== i) {
           this._popoverActiveIndex = i;
-          this._render(true);
+          this._renderPopover();
         }
       }}
       @click=${(e) => {
@@ -1067,7 +1067,7 @@ export const vocabPopover = {
           @change=${(e) => {
             e.stopPropagation();
             this._popoverCreateType = e.target.value || null;
-            this._render(true);
+            this._renderPopover();
             this.container.querySelector('.igt-vocab-pop__create-input')?.focus();
           }}
         >

@@ -259,6 +259,9 @@ export const mwe = {
   async _toggleMwe(item, isLinked, returnFocus = false) {
     const open = this._openMwe();
     const tokens = this._mweTargetIds();
+    // The selection goes before the close, whose render then draws the words
+    // without it: a link refused before anything changed draws nothing more.
+    if (!open && tokens.length >= 2) this._mweSel = null;
     this._closePopover(returnFocus);
     if (open) {
       await this._runThenFocus({ mweOf: tokens[0] }, () =>
@@ -267,7 +270,6 @@ export const mwe = {
       return;
     }
     if (tokens.length < 2) return;
-    this._mweSel = null;
     await this._runThenFocus({ mweOf: tokens[0] }, () => this.doc.linkMwe(tokens, item.id));
   },
 
@@ -284,10 +286,12 @@ export const mwe = {
   async _createMwe(vocabId, form, returnFocus = false) {
     const open = this._openMwe();
     const tokens = this._mweTargetIds();
+    const linking = Boolean(form) && tokens.length >= 2;
+    // Before the close, as in _toggleMwe.
+    const metadata = linking ? { morphType: this._mweTypeFor(tokens) } : null;
+    if (linking) this._mweSel = null;
     this._closePopover(returnFocus);
-    if (!form || tokens.length < 2) return;
-    const metadata = { morphType: this._mweTypeFor(tokens) };
-    this._mweSel = null;
+    if (!linking) return;
     await this._runThenFocus({ mweOf: tokens[0] }, () =>
       this.doc.createAndLinkMwe(tokens, vocabId, form, metadata, open?.linkId ?? null),
     );
