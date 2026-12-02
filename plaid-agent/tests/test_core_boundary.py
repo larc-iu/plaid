@@ -334,3 +334,26 @@ def test_a_turn_counts_every_model_call_as_well_as_the_last():
     s.add(Silent())
     assert s.usage()['total'] == {'sent': 4500, 'received': 370, 'calls': 3, 'partial': True}
     assert s.usage()['sent'] == 2000, 'the last REPORTED call stays the fullness figure'
+
+
+def test_a_turn_whose_own_calls_reported_nothing_keeps_what_was_counted():
+    """REV-REPLY N4: the reply check's counts, or a failed call counted by
+    the tokenizer, were dropped when none of the turn's own calls reported
+    any. The total stays, with no fullness figure beside it."""
+    from plaid_agent.core.agent import Spend
+
+    class Silent:
+        usage = None
+
+    class Check:
+        class usage:
+            prompt_tokens = 60
+            completion_tokens = 4
+
+    s = Spend()
+    s.add(Silent())
+    assert s.usage() is None
+    s.add_aside(Check())
+    assert s.usage() == {'total': {'sent': 60, 'received': 4, 'calls': 1, 'partial': True}}
+    s.add_counted(500, 10)
+    assert s.usage() == {'total': {'sent': 560, 'received': 14, 'calls': 2, 'partial': True}}

@@ -1297,12 +1297,18 @@ class Spend:
         self.calls += 1
 
     def usage(self) -> Optional[Dict[str, Any]]:
-        if self.last is None:
+        """``{sent, received, total}``: the last call of the conversation's
+        own that its provider reported, and every call counted. A turn whose
+        own calls reported nothing while another was counted (the reply
+        check, or a failed call counted by the tokenizer) has the ``total``
+        alone, since what it cost is known and how full the thread is is not
+        (REV-REPLY N4). None when nothing was counted."""
+        if self.calls == 0:
             return None
         total: Dict[str, Any] = {'sent': self.sent, 'received': self.received, 'calls': self.calls}
         if self.unreported:
             total['partial'] = True
-        return {**self.last, 'total': total}
+        return {**(self.last or {}), 'total': total}
 
 
 def turn_trace(e: BaseException):

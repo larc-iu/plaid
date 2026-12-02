@@ -113,6 +113,17 @@ def test_a_reply_that_matches_goes_through_with_one_extra_call_counted(monkeypat
     assert not any(m['role'] == 'user' for m in out.messages)
 
 
+def test_the_checks_tokens_count_when_the_turns_own_calls_report_none(monkeypatch):
+    """REV-REPLY N4: the check's counts were dropped from the record when
+    the turn's own calls reported nothing. The total keeps them, marked
+    partial, and no fullness figure is made up."""
+    ws, kit, plan, read = APPS['igt']()
+    fake = Litellm([_reply(read), _reply(text=PLAIN)], [verdict(True, sent=60, received=4)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN
+    assert out.usage == {'total': {'sent': 60, 'received': 4, 'calls': 1, 'partial': True}}
+
+
 def test_the_check_is_given_the_exact_plan_line_and_the_reply(monkeypatch):
     ws, kit, plan, _read = APPS['igt']()
     fake = Litellm([_reply(plan), _reply(text=CLAIM)], [verdict(True)])
