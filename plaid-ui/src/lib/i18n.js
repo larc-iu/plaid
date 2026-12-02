@@ -58,8 +58,14 @@ i18next.use(ICU).init({
   keySeparator: false,
   nsSeparator: false,
   resources: {},
-  // A message that does not parse shows as written rather than throwing.
-  i18nFormat: { parseErrorHandler: (_err, key) => key },
+  i18nFormat: {
+    // A message with no catalog entry, which is every message in English,
+    // keeps its compiled form too. The plugin otherwise compiles it again on
+    // each call, and a redraw of Analyze makes thousands.
+    memoizeFallback: true,
+    // A message that does not parse shows as written rather than throwing.
+    parseErrorHandler: (_err, key) => key,
+  },
 });
 
 /** The message in the interface's language, its values filled in. */
