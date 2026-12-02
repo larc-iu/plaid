@@ -11,7 +11,12 @@ answers through a forced tool call with one boolean.
   in the turn's total, never as the last call's figure.
 - A reply that does not match is sent back once with the plan's true state,
   as a call written as text is, and the turn ends with the next reply.
-- A check that fails in any way lets the reply through. A stop is a stop.
+- A check that fails in any way lets the reply through, and so does a stop
+  while it is under way: the reply was whole.
+- A reply with no step left after it is not checked: the model could not act
+  on the note.
+- The call after a send-back that fails or comes back empty, with nothing
+  planned, leaves the reply that was sent back as the turn's.
 - Never in a job, and off with --no-reply-check.
 
 The suite's other tests run with the check off (conftest ``no_reply_check``).
@@ -26,8 +31,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from plaid_agent.core import agent, service_cli
-from plaid_agent.core.agent import (META, REPLY_CHECK_MAX_TOKENS, REPLY_CHECK_MISMATCH_LABEL,
-                                    REPLY_CHECK_STEP, REPLY_CHECK_TIMEOUT_S,
+from plaid_agent.core.agent import (META, REPLY_CHECK_MAX_TOKENS, REPLY_CHECK_TIMEOUT_S,
                                     REPLY_MISMATCH_LABEL, REPLY_MISMATCH_STEP, ModelConfig, TurnCancelled)
 from plaid_agent.core.plan import plan_line
 from plaid_agent.core.prompt import (REPLY_CHECK_INSTRUCTION, REPLY_CHECK_SCHEMA, REPLY_CHECK_TOOL,
@@ -161,9 +165,9 @@ def test_a_reply_that_does_not_match_is_sent_back_and_the_model_stages(monkeypat
     # The first reply and the note stay in the transcript.
     assert {'role': 'assistant', 'content': CLAIM} in out.messages
     assert {'role': 'user', 'content': note} in out.messages
-    assert [s['name'] for s in out.steps] == [read[0], REPLY_CHECK_STEP, REPLY_MISMATCH_STEP, plan[0]]
-    check, back = out.steps[1], out.steps[2]
-    assert check['label'] == REPLY_CHECK_MISMATCH_LABEL
+    # One step for the check and its note, in the reply's own round.
+    assert [s['name'] for s in out.steps] == [read[0], REPLY_MISMATCH_STEP, plan[0]]
+    back = out.steps[1]
     assert back['kind'] == META and back['label'] == REPLY_MISMATCH_LABEL and back['said'] == CLAIM
 
 
@@ -183,15 +187,39 @@ def test_a_reply_written_again_ends_the_turn_and_is_checked_once_only(monkeypatc
     out = _turn(monkeypatch, ws, kit, fake)
     assert out.text == again and not ws.ops
     assert len(fake.checked) == 1 and len(fake.sent) == 2
-    assert [s['name'] for s in out.steps] == [REPLY_CHECK_STEP, REPLY_MISMATCH_STEP]
+    assert [s['name'] for s in out.steps] == [REPLY_MISMATCH_STEP]
 
 
-def test_the_step_budget_holds_after_a_mismatch(monkeypatch):
+def _no_user_twice(messages):
+    roles = [m['role'] for m in messages]
+    return all(not (a == b == 'user') for a, b in zip(roles, roles[1:]))
+
+
+def test_a_reply_with_no_step_left_after_it_is_not_checked(monkeypatch):
+    """A note sent back with the budget spent would come with no tools,
+    and could not be acted on: the reply goes through (REV-REPLY S1)."""
     ws, kit, _plan, _read = APPS['igt']()
-    fake = Litellm([_reply(text=CLAIM), _reply(text='What I found.')], [verdict(False)])
+    fake = Litellm([_reply(text=CLAIM)], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake, cfg=ModelConfig(model='stub', stream=False, max_steps=1))
+    assert out.text == CLAIM and fake.checked == [] and len(fake.sent) == 1
+
+
+def test_a_note_sent_back_at_the_budget_is_joined_by_the_budget_line_not_followed(monkeypatch):
+    """A call written as text, told at the last step: the budget's line
+    joins the note in one user message, since some chat templates refuse two
+    in a row (REV-REPLY S1)."""
+    ws, kit, plan, _read = APPS['igt']()
+    name, _args = plan
+    fake = Litellm([_reply(text=f'{name}(document="x")'), _reply(text='What I found.')])
     out = _turn(monkeypatch, ws, kit, fake, cfg=ModelConfig(model='stub', stream=False, max_steps=1))
     assert out.text == 'What I found.\n\n' + agent.STEP_LIMIT_STOP
-    assert 'tools' not in fake.sent[1], 'the budget is spent: the reply is asked for without tools'
+    sent = fake.sent[1]['messages']
+    assert 'tools' not in fake.sent[1] and _no_user_twice(sent)
+    assert sent[-1]['content'].startswith('(system) Your reply wrote a ')
+    assert sent[-1]['content'].endswith('\n\n(system) You have used the tool budget for this turn. Reply now with '
+                                        'what you found and what remains to do.')
+    # The budget's line never enters the transcript, the note does as it was.
+    assert out.messages[-2]['content'] == sent[-1]['content'].split('\n\n(system) You have used')[0]
 
 
 def _errors():
@@ -236,7 +264,7 @@ def test_a_check_with_no_verdict_lets_the_reply_through(monkeypatch, answer):
     assert out.steps == []
 
 
-def test_a_stop_during_the_check_is_a_stop(monkeypatch):
+def test_a_stop_as_the_reply_arrives_lets_it_through_unchecked(monkeypatch):
     ws, kit, _plan, _read = APPS['igt']()
     stop = {'now': False}
 
@@ -247,9 +275,37 @@ def test_a_stop_during_the_check_is_a_stop(monkeypatch):
             return out
 
     fake = Stopping([_reply(text=CLAIM)], [verdict(False)])
-    with pytest.raises(TurnCancelled):
-        _turn(monkeypatch, ws, kit, fake, cancelled=lambda: stop['now'])
+    out = _turn(monkeypatch, ws, kit, fake, cancelled=lambda: stop['now'])
+    assert out.text == CLAIM and out.steps == []
     assert fake.checked == [], 'the check is not sent once the turn is stopped'
+
+
+@pytest.mark.parametrize('stream', [False, True], ids=['unstreamed', 'streamed'])
+def test_a_stop_while_the_check_is_under_way_lets_the_whole_reply_through(monkeypatch, stream):
+    """The reply was whole when the check began, and a stop asks for the
+    turn to end now, which it does with that reply (REV-REPLY S2)."""
+    import time
+    from test_agent import _real_chunk
+    monkeypatch.setattr(agent, 'STREAM_INTERVAL_S', 0)
+    monkeypatch.setattr(agent, 'STOP_POLL_S', 0.05)
+    ws, kit, _plan, _read = APPS['igt']()
+    stop = {'now': False}
+
+    class Stopping(Litellm):
+        def __call__(self, **kwargs):
+            if kwargs.get('tool_choice') not in (None, 'auto'):
+                stop['now'] = True
+                time.sleep(0.3)
+            return super().__call__(**kwargs)
+
+    reply = iter([_real_chunk(content=CLAIM)]) if stream else _reply(text=CLAIM)
+    seen = []
+    fake = Stopping([reply], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake, cfg=ModelConfig(model='stub', stream=stream),
+                cancelled=lambda: stop['now'], on_text=seen.append)
+    assert out.text == CLAIM and out.steps == [] and len(fake.sent) == 1
+    if stream:
+        assert seen[-1] == CLAIM, 'the reader watched it arrive'
 
 
 def test_the_checks_words_never_reach_the_reader(monkeypatch):
@@ -335,36 +391,137 @@ class _Keeper:
         return True
 
 
-def test_the_check_is_kept_as_a_round_of_its_own(monkeypatch):
+def test_the_check_is_kept_in_the_reply_round_whose_first_step_holds_the_question(monkeypatch):
+    """A turn whose first call was the reply: its one step's round is the
+    turn's first, with the question as received, and its call holds what the
+    check was given and the note sent back. The panel reads the question and
+    the instructions from the first step's round (REV-REPLY M1)."""
     ws, kit, _plan, _read = APPS['igt']()
     ws.rounds = _Keeper()
     fake = Litellm([_reply(text=CLAIM), _reply(text=PLAIN)], [verdict(False, thinking='Nothing is staged.')])
     out = _turn(monkeypatch, ws, kit, fake)
-    check = next(s for s in out.steps if s['name'] == REPLY_CHECK_STEP)
-    rnd = next(r for r in ws.rounds.kept if r['id'] == check['round'])
-    assert rnd['aside'] == REPLY_CHECK_STEP and rnd['thinking'] == 'Nothing is staged.' and check['thought']
-    [call] = rnd['calls']
-    assert call['id'] == check['id'] and call['name'] == REPLY_CHECK_TOOL
+    assert out.text == PLAIN
+    [back] = out.steps
+    assert back['name'] == REPLY_MISMATCH_STEP and back['said'] == CLAIM
+    first = next(r for r in ws.rounds.kept if r['id'] == back['round'])
+    assert first['n'] == 1 and first['asked'] == 'x' and first['said'] == CLAIM
+    assert 'aside' not in first
+    [call] = first['calls']
+    assert call['id'] == back['id'] and call['name'] == REPLY_MISMATCH_STEP
     given = json.loads(call['arguments'])
     assert given == {'instruction': REPLY_CHECK_INSTRUCTION.replace('{tool}', REPLY_CHECK_TOOL),
                      'plan': '[Plan of this turn: nothing staged.]', 'reply': CLAIM}
-    assert call['result'] == '{"matches": false}'
-    # The reply sent back is in its own round, with the note as sent.
-    back = next(s for s in out.steps if s['name'] == REPLY_MISMATCH_STEP)
-    replied = next(r for r in ws.rounds.kept if r['id'] == back['round'])
-    assert replied['said'] == CLAIM and replied['calls'][0]['result'] == reply_check_note(
-        '[Plan of this turn: nothing staged.]')
+    assert call['result'] == reply_check_note('[Plan of this turn: nothing staged.]')
+    # One stored round a call: none of the check's own.
+    assert [r['n'] for r in ws.rounds.kept] == sorted({r['n'] for r in ws.rounds.kept})
 
 
-def test_an_aside_round_is_not_given_the_turns_prompt():
-    from fixtures import FakeClient
-    from plaid_agent.core.conversation import ConversationStore
-    from plaid_agent.core.rounds import RoundKeeper, new_round, round_prefix
-    client = FakeClient()
-    keeper = RoundKeeper(ConversationStore(client, 'u@x', 'p1', 'igt'), 'c1', system='system', tools=[])
-    own, aside = new_round(1, 'm'), new_round(1, 'm')
-    aside['aside'] = REPLY_CHECK_STEP
-    assert keeper.store(own) and keeper.store(aside)
-    under = round_prefix('igt', 'p1', 'c1')
-    stored = {e['value']['id']: e['value'] for (_u, k), e in client.user_data.store.items() if k.startswith(under)}
-    assert stored[own['id']].get('prompt') and not stored[aside['id']].get('prompt')
+def test_a_written_call_note_keeps_an_empty_input(monkeypatch):
+    """The other note sent back keeps its call's input as it was."""
+    ws, kit, plan, _read = APPS['igt']()
+    ws.rounds = _Keeper()
+    name, _args = plan
+    fake = Litellm([_reply(text=f'{name}(document="x")'), _reply(text=PLAIN)])
+    out = _turn(monkeypatch, ws, kit, fake, cfg=ModelConfig(model='stub', stream=False, reply_check=False))
+    [back] = out.steps
+    [call] = next(r for r in ws.rounds.kept if r['id'] == back['round'])['calls']
+    assert call['arguments'] == '{}'
+
+
+def test_an_empty_reply_after_a_send_back_is_asked_for_in_one_user_message(monkeypatch):
+    """The note and the line asking for the reply go as one user message
+    (REV-REPLY S1), and a reply then written again ends the turn."""
+    ws, kit, _plan, _read = APPS['igt']()
+    fake = Litellm([_reply(text=CLAIM), _reply(text=''), _reply(text=PLAIN)], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN
+    sent = fake.sent[2]['messages']
+    assert _no_user_twice(sent)
+    assert sent[-1]['content'] == (reply_check_note('[Plan of this turn: nothing staged.]')
+                                   + '\n\n(system) Your last message was empty. Reply now with your answer to '
+                                   'the user.')
+
+
+def test_a_send_back_answered_by_nothing_twice_leaves_the_reply_sent_back(monkeypatch):
+    """Asked twice after the note and nothing came: the turn ends with the
+    reply that was sent back, not as a failed turn (REV-REPLY S3)."""
+    ws, kit, _plan, _read = APPS['igt']()
+    fake = Litellm([_reply(text=CLAIM), _reply(text=''), _reply(text='')], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == CLAIM and out.failure is None
+    # The transcript ends in the reply, as a turn's does: the note left it.
+    assert out.messages[-1] == {'role': 'assistant', 'content': CLAIM}
+    assert not any(m['role'] == 'user' for m in out.messages)
+    assert [s['name'] for s in out.steps] == [REPLY_MISMATCH_STEP]
+
+
+@pytest.mark.parametrize('where', ['next call', 'asked again'])
+def test_a_failed_call_after_a_send_back_leaves_the_reply_sent_back(monkeypatch, where):
+    """A good answer the check was wrong about is not made a failed turn by
+    the call after it (REV-REPLY S3)."""
+    ws, kit, _plan, _read = APPS['igt']()
+    err = litellm.BadRequestError('bad', model='x', llm_provider='openai')
+    main = [_reply(text=CLAIM), err] if where == 'next call' else [_reply(text=CLAIM), _reply(text=''), err]
+    fake = Litellm(main, [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == CLAIM and out.failure is None
+    assert out.messages[-1] == {'role': 'assistant', 'content': CLAIM}
+
+
+def test_a_failed_call_after_a_send_back_with_a_plan_staged_keeps_the_plan(monkeypatch):
+    ws, kit, plan, _read = APPS['igt']()
+    err = litellm.BadRequestError('bad', model='x', llm_provider='openai')
+    fake = Litellm([_reply(plan), _reply(text=CLAIM), err], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.failure is err and out.text.startswith('(') and ws.ops
+
+
+def test_a_stop_after_a_send_back_is_a_stop(monkeypatch):
+    ws, kit, _plan, _read = APPS['igt']()
+    fake = Litellm([_reply(text=CLAIM), TurnCancelled()], [verdict(False)])
+    with pytest.raises(TurnCancelled):
+        _turn(monkeypatch, ws, kit, fake)
+
+
+def test_a_reply_asked_for_after_an_empty_one_is_checked(monkeypatch):
+    ws, kit, _plan, _read = APPS['igt']()
+    fake = Litellm([_reply(text=''), _reply(text=CLAIM), _reply(text=PLAIN)], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN and len(fake.checked) == 1 and fake.checked[0]['messages'][1]['content'].endswith(CLAIM)
+    assert _no_user_twice(fake.sent[2]['messages'])
+
+
+def test_the_instruction_has_rules_for_a_waiting_plan_and_a_job_card():
+    """Read by the rules for this turn's changes, a true reply about a plan
+    still waiting from an earlier message, or about a job, could be judged
+    wrong (REV-REPLY S4)."""
+    assert ('- A reply that says a plan from an earlier message still waits for approval matches when the plan '
+            'state says such a plan still waits on its card.') in REPLY_CHECK_INSTRUCTION
+    assert ('- When the plan state is a job card, a reply describing that job matches, whatever numbers it '
+            'gives.') in REPLY_CHECK_INSTRUCTION
+
+
+def test_the_check_is_given_a_waiting_plans_line_and_a_job_cards(monkeypatch):
+    ws, kit, _plan, _read = APPS['igt']()
+    ws.waiting = {'count': 114, 'summary': 'gloss the verbs', 'rows': []}
+    fake = Litellm([_reply(text='The plan of 114 changes still waits for your approval.')], [verdict(True)])
+    _turn(monkeypatch, ws, kit, fake)
+    assert 'nothing staged. The plan of 114 changes' in fake.checked[0]['messages'][1]['content']
+    ws, kit, _plan, _read = APPS['igt']()
+    ws.job_card = {'summary': 'glosses 340 sentences'}
+    fake = Litellm([_reply(text='The job glosses 340 sentences.')], [verdict(True)])
+    _turn(monkeypatch, ws, kit, fake)
+    assert 'True plan state:\n[Plan of this turn: a job card, glosses 340 sentences.]' in \
+        fake.checked[0]['messages'][1]['content']
+
+
+def test_a_check_that_timed_out_counts_its_prompt(monkeypatch):
+    """The provider took the prompt, so it counts in the turn's total as a
+    failed turn call does (REV-REPLY N1)."""
+    ws, kit, _plan, _read = APPS['igt']()
+    monkeypatch.setattr(agent, '_sent_tokens', lambda model, kwargs, *a: 77)
+    fake = Litellm([_with_usage(_reply(text=PLAIN), 1000, 20)],
+                   [litellm.Timeout('t', model='x', llm_provider='openai')])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN
+    assert out.usage['total'] == {'sent': 1077, 'received': 20, 'calls': 2}

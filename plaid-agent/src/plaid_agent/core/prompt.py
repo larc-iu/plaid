@@ -119,7 +119,10 @@ nothing is planned.'''
 # chose a check by a model: one short call of its own, apart from the
 # conversation, is given the plan line and the reply and answers through a
 # forced tool call with one boolean. A failed check lets the reply through,
-# so the rules lean to "matches" wherever they are unsure.
+# so the rules lean to "matches" wherever they are unsure. A plan still waiting
+# from an earlier message and a job card have rules of their own: read by the
+# rules for this turn's changes, a true reply about either could be judged
+# wrong, and the note then asks the model to stage beside them (REV-REPLY S4).
 REPLY_CHECK_TOOL = 'reply_matches_plan'
 
 REPLY_CHECK_INSTRUCTION = '''You check one reply an assistant wrote to its user against the true state of the \
@@ -129,6 +132,9 @@ reply must not claim changes the card does not hold.
 - A reply that says nothing about staged, planned or proposed changes matches.
 - A reply that says changes are staged, planned, proposed or awaiting approval when nothing is staged does not \
 match.
+- A reply that says a plan from an earlier message still waits for approval matches when the plan state says \
+such a plan still waits on its card.
+- When the plan state is a job card, a reply describing that job matches, whatever numbers it gives.
 - A reply whose stated number of changes differs from the plan's does not match.
 - A reply describing changes it suggests the user could ask for, without saying they are staged, matches.
 - When in doubt, the reply matches.

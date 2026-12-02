@@ -1193,7 +1193,7 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     record's own limit was 1MB.
 
     A transcript still over its limit with every tool result dropped goes on,
-    oldest first, in two more stages: the arguments of old tool calls become
+    as does a record still over its budget, oldest first, in two more stages: the arguments of old tool calls become
     :data:`ARGUMENTS_DROPPED`, then an old reply longer than
     `PRUNED_REPLY_OVER_CHARS` keeps its first `PRUNED_REPLY_KEPT_CHARS` and
     :data:`REPLY_CUT`. A conversation that died of its window was two thirds
@@ -1201,7 +1201,7 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
     nothing left for stage one to take. A call whose result is gone is not
     worth its code to the model, and the round beside the record keeps both
     (core/rounds.py). Neither stage touches a user message, the newest turn
-    or the turn of a plan still waiting for a decision (`_whole_from`). A
+    or the turn of a plan still waiting for a decision (`_kept_whole`). A
     transcript still over after them is sent as it is and refused.
 
     The last two stages walk `display`, because the budget counts it as well
@@ -1237,13 +1237,17 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
         thinner = {**m, 'content': DROPPED}
         over -= measure(m) - measure(thinner)
         messages.append(thinner)
-    # Still over its limit here, the transcript has no tool result left to drop.
-    if over > 0:
-        whole = _whole_from(messages, conv.get('display') or [])
+    # Still over here, the transcript has no tool result left to drop. The
+    # record over its own byte budget goes on too: its weight may be old code
+    # alone, and the server would refuse its save (REV-PRUNE S5).
+    if over > 0 or excess > 0:
+        whole = _kept_whole(messages, conv.get('display') or [])
         for thinned in (_arguments_dropped, _reply_cut):
-            for i in range(whole):
-                if over <= 0:
+            for i in range(len(messages)):
+                if over <= 0 and excess <= 0:
                     break
+                if any(start <= i < end for start, end in whole):
+                    continue
                 m = messages[i]
                 thinner = thinned(m)
                 if thinner is m:
@@ -1324,15 +1328,24 @@ def _question_at(messages: List[Dict[str, Any]], display: List[Dict[str, Any]], 
     return found[-1 - later] if later < len(found) else found[0]
 
 
-def _whole_from(messages: List[Dict[str, Any]], display: List[Dict[str, Any]]) -> int:
-    """The index in ``messages`` from which `prune` neither drops a call's
-    arguments nor cuts a reply. That is the newest turn, from the user's
-    last question on (as `rewind_for_retry` finds it, else from the last user
-    message), which the model is answering now. It is also the turn whose
-    reply holds a plan still waiting for a decision, since the model states
-    such a plan again from its own calls when the user asks for it."""
-    whole = next((i for i in range(len(messages) - 1, -1, -1)
-                  if isinstance(messages[i], dict) and messages[i].get('role') == 'user'), 0)
+def _kept_whole(messages: List[Dict[str, Any]], display: List[Dict[str, Any]]) -> List[Tuple[int, int]]:
+    """The ranges ``[start, end)`` of ``messages`` in which `prune` neither
+    drops a call's arguments nor cuts a reply. One is the newest turn, from
+    the user's last question on (as `rewind_for_retry` finds it, else from
+    the last user message), which the model is answering now. Another is
+    each turn whose reply holds a plan still waiting for a decision, from its
+    question to the next one, since the model states such a plan again from
+    its own calls when the user asks for it. A range, not everything from the
+    plan on: a plan left on its card while the user asked twenty more
+    questions kept all of them whole, and the transcript stayed over its
+    limit (REV-PRUNE S1)."""
+    newest = next((i for i in range(len(messages) - 1, -1, -1)
+                   if isinstance(messages[i], dict) and messages[i].get('role') == 'user'), 0)
+    questions = [j for j, d in enumerate(display) if isinstance(d, dict) and d.get('kind') == 'user']
+    if questions:
+        at = _question_at(messages, display, questions[-1])
+        newest = min(newest, at) if at is not None else newest
+    kept = [(newest, len(messages))]
     asked = None
     for j, d in enumerate(display):
         if not isinstance(d, dict):
@@ -1341,11 +1354,14 @@ def _whole_from(messages: List[Dict[str, Any]], display: List[Dict[str, Any]]) -
             asked = j
         elif d.get('plan') and d.get('status') is None and asked is not None:
             at = _question_at(messages, display, asked)
-            whole = min(whole, at) if at is not None else whole
-    if asked is not None:
-        at = _question_at(messages, display, asked)
-        whole = min(whole, at) if at is not None else whole
-    return whole
+            if at is None:
+                continue
+            later = next((k for k in questions if k > asked), None)
+            end = _question_at(messages, display, later) if later is not None else None
+            # A next question not found, or found before this one, keeps the
+            # rest whole: more whole, never less.
+            kept.append((at, end if end is not None and end > at else len(messages)))
+    return kept
 
 
 def held_transcript(messages: List[Dict[str, Any]],
@@ -1355,7 +1371,7 @@ def held_transcript(messages: List[Dict[str, Any]],
     `prune` takes it), oldest tool results dropped first: what a turn sends,
     so a record written under another window is not sent whole. ``display``
     is the record's, which says where the newest turn and a plan still
-    waiting are (`_whole_from`). It is only read."""
+    waiting are (`_kept_whole`). It is only read."""
     return prune({'messages': list(messages), 'display': list(display)}, sys.maxsize, transcript)['messages']
 
 

@@ -810,10 +810,10 @@ REPLY_CHECK_MAX_TOKENS = 1024
 REPLY_CHECK_EFFORT = 'low'
 _LOWER_EFFORTS = ('none', 'minimal', 'low')
 
-#: The trace's step for a check that found a mismatch, and its line.
-REPLY_CHECK_STEP = 'reply_check'
-REPLY_CHECK_MISMATCH_LABEL = 'Checked the reply against the plan: it did not match'
-#: The step of the note a reply that did not match is sent back with.
+#: The step of the note a reply that did not match is sent back with. Its
+#: call holds what the check was given and, as its output, the note: a step
+#: and a round of the check's own made a turn whose first call was the reply
+#: open on a round with no question in it (REV-REPLY M1).
 REPLY_MISMATCH_STEP = 'reply_mismatch'
 REPLY_MISMATCH_LABEL = 'Told the assistant that its reply did not match the plan'
 
@@ -1510,6 +1510,9 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     wrote_once = False
     # Whether this turn's reply was checked against the plan (`check_the_reply`).
     checked = False
+    # The reply the check sent back, until the call after it has answered:
+    # the turn's reply should that call fail or come back empty.
+    sent_back: Optional[str] = None
     # The tools whose calls went through, in earlier turns and this one: a
     # reply that writes one out is restating it (REV7-AGENT R7A-1, R8A-5).
     ran: set = went_through(history)
@@ -1522,7 +1525,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     # call's line): nothing for the reply check to read.
     stand_in = {'reply': False}
 
-    def keep_the_plan(e: Exception, kwargs: Dict[str, Any]):
+    def keep_the_plan(e: Exception, kwargs: Dict[str, Any], instead: Optional[str] = None):
         """After a model call failed with ``e``: re-raises it when nothing
         is planned. The plan is the substance of this turn, as for an empty
         reply: a failure of any model call after it was staged does not lose
@@ -1531,11 +1534,22 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         text the call wrote stays on the turn (``partial``), and its tokens
         count in the turn's usage: as the provider reported them, else as
         the model's tokenizer counts what was sent and written.
-        ``(reply, reasoning of the failed call)``."""
-        if not _holds_work(ws):
+        ``(reply, reasoning of the failed call)``.
+
+        ``instead`` is the reply the check sent back when this call was the
+        one after it. With nothing planned, that reply is the turn's rather
+        than the failure: it was whole, the reader watched it arrive, and a
+        check that was wrong would otherwise turn a good answer into a
+        failed turn (REV-REPLY S3)."""
+        held = _holds_work(ws)
+        if not held and instead is None:
             raise e
         line = failure_line(e)
-        print(f'{cfg.model}: a model call after a staged plan failed, and the plan is kept: {line}')
+        if held:
+            print(f'{cfg.model}: a model call after a staged plan failed, and the plan is kept: {line}')
+        else:
+            print(f'{cfg.model}: the model call after a reply was sent back failed, and that reply is the '
+                  f'turn\'s: {line}')
         traceback.print_exception(e)
         partial = live['text']
         thought = clean_reasoning(keeper.thinking) if keeper is not None else None
@@ -1548,9 +1562,19 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                                   token_counter(cfg.model)(_joined(thought, partial) or ''))
             except Exception:  # noqa: BLE001 - a count is never a reason to lose the plan
                 traceback.print_exc()
-        ended.update(failure=e, partial=partial or None)
         live['text'] = ''
+        if not held:
+            return reply_sent_back(instead), None
+        ended.update(failure=e, partial=partial or None)
         return f'({line})', thought
+
+    def reply_sent_back(reply: str) -> str:
+        """``reply``, the one the check sent back, as the turn's reply: the
+        note after it leaves the transcript, which then ends in the reply as
+        a turn's does, and the trace's step keeps the note."""
+        if new and new[-1].get('role') == 'user':
+            new.pop()
+        return reply
 
     def failure_line(e: BaseException) -> str:
         """The line a turn that failed with ``e`` is recorded with."""
@@ -1562,21 +1586,32 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         return TurnResult(text, new, trace, spend.usage(), reply_round, thought,
                           failure=ended['failure'], partial=ended['partial'])
 
-    def ask_for_the_reply(kwargs: Dict[str, Any], nudge: str):
+    def nudged(nudge: str) -> List[Dict[str, Any]]:
+        """The transcript with ``nudge`` after it. After a note sent back
+        (a reply that did not match, a call written as text) the transcript
+        already ends in a user message, and the nudge joins it with a blank
+        line: some chat templates refuse two user messages in a row
+        (REV-REPLY S1)."""
+        msgs = [{'role': 'system', 'content': system}] + history + sent(new)
+        last = msgs[-1]
+        if last.get('role') == 'user' and isinstance(last.get('content'), str):
+            return msgs[:-1] + [{**last, 'content': f'{last["content"]}\n\n{nudge}'}]
+        return msgs + [{'role': 'user', 'content': nudge}]
+
+    def ask_for_the_reply(kwargs: Dict[str, Any], nudge: str, instead: Optional[str] = None):
         """One more call, without tools, when the model owes the user words.
-        ``(text, reasoning)``."""
-        kwargs = {**kwargs, 'messages': [{'role': 'system', 'content': system}] + history + sent(new)
-                  + [{'role': 'user', 'content': nudge}]}
+        ``(text, reasoning)``. ``instead`` is as `keep_the_plan` takes it,
+        and is the turn's reply too when this call comes back empty."""
+        kwargs = {**kwargs, 'messages': nudged(nudge)}
         kwargs.pop('tools', None)
         kwargs.pop('tool_choice', None)
         live['n'] = rounds + 1
         try:
-            resp = ask(kwargs, lambda: [{'role': 'system', 'content': system}] + history + sent(new)
-                       + [{'role': 'user', 'content': nudge}])
+            resp = ask(kwargs, lambda: nudged(nudge))
         except TurnCancelled:
             raise
         except Exception as e:  # noqa: BLE001 - a provider failure, a timeout, a cut reply
-            return keep_the_plan(e, kwargs)
+            return keep_the_plan(e, kwargs, instead)
         spend.add(resp)
         choice = resp.choices[0]
         thinking = _thinking_of(choice.message)
@@ -1587,6 +1622,12 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         new.append(d)  # the nudge itself never enters the saved transcript
         text = (d.get('content') or '').strip()
         if not text:
+            if instead is not None and not _holds_work(ws):
+                # The call after a reply was sent back came back empty twice:
+                # that reply is the turn's, as when the call fails.
+                print(f'{cfg.model}: no reply came after a reply was sent back, and that reply is the turn\'s')
+                new.pop()
+                return reply_sent_back(instead), thinking
             if not _holds_work(ws):
                 # Asked twice and nothing came back, and nothing was planned:
                 # a failed turn, which the reader can retry, not an answer.
@@ -1704,59 +1745,49 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             return _complete(cfg, {**kwargs, 'messages': messages()}, text_seen, cancelled, on_thinking, on_busy,
                              **ladder)
 
-    def check_the_reply(text: str, n: int) -> Optional[tuple]:
+    def check_the_reply(text: str) -> Optional[tuple]:
         """The reply check (:data:`REPLY_CHECK_TIMEOUT_S` and the lines
         above it): one call apart from the conversation, given the plan line
-        and ``text``. The note to send back as ``(step, label, note)`` when
-        it says the reply does not match, else None, which a check that
-        failed in any way answers too. A stop is still a stop.
+        and ``text``. When it says the reply does not match, ``(step, label,
+        note, given)``: the note to send back and, as ``given``, what the
+        check was given, which the note's step keeps as its call's input.
+        Else None, which a check that failed in any way answers too.
 
-        A check that found a mismatch is a step of the trace with a round of its own
-        (``aside``, so it is not taken for the turn's first call), whose one
-        call holds what the check was given and, as its output, what it
-        answered. Its tokens count in the turn's total, never as the last
-        call's figure (`Spend.add_aside`)."""
+        A stop while the check is under way lets the reply through as well:
+        the reply was whole when the check began, and a stop asks for the
+        turn to end now, which the reply does (REV-REPLY S2). Its tokens
+        count in the turn's total, never as the last call's figure
+        (`Spend.add_aside`)."""
+        kwargs = None
         try:
             plan = plan_line(ws)
             kwargs = reply_check_kwargs(cfg, plan, text)
             resp = _reply_check_call(cfg, kwargs, cancelled)
         except TurnCancelled:
-            raise
+            print(f'{cfg.model}: stopped during the reply check, so the reply goes through as it is')
+            return None
         except Exception as e:  # noqa: BLE001 - a failed check lets the reply through
             print(f'{cfg.model}: the reply check failed, so the reply goes through as it is')
             traceback.print_exception(e)
+            if kwargs is not None and isinstance(e, litellm.Timeout):
+                # The provider took the prompt and worked on it, so it counts
+                # as a failed turn call does, by the tokenizer (REV-REPLY N1).
+                try:
+                    spend.add_counted(_sent_tokens(cfg.model, kwargs) or 0, 0)
+                except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
+                    traceback.print_exc()
             return None
         spend.add_aside(resp)
-        matches, raw = reply_verdict(resp)
+        matches, _raw = reply_verdict(resp)
         if matches is None:
             print(f'{cfg.model}: the reply check gave no verdict, so the reply goes through as it is')
         if matches is not False:
             # A reply that passed leaves no step: one on every answer would
             # be the trace's noise, and what it would hold is the reply.
             return None
-        rnd = new_round(n, cfg.model)
-        rnd['aside'] = REPLY_CHECK_STEP
-        choices = getattr(resp, 'choices', None) or []
-        msg = getattr(choices[0], 'message', None) if choices else None
-        thinking = _thinking_of(msg) if msg is not None else None
-        if thinking:
-            rnd['thinking'] = thinking
-        said = getattr(msg, 'content', None)
-        if isinstance(said, str) and said.strip():
-            rnd['said'] = said.strip()
-        step_id = f'{REPLY_CHECK_STEP}-{rnd["id"]}'
         given = json.dumps({'instruction': kwargs['messages'][0]['content'], 'plan': plan, 'reply': text},
                            ensure_ascii=False)
-        rnd['calls'].append(call_record(step_id, REPLY_CHECK_TOOL, given, raw if isinstance(raw, str) else ''))
-        step = {'id': step_id, 'name': REPLY_CHECK_STEP, 'kind': META, 'label': REPLY_CHECK_MISMATCH_LABEL}
-        if keeper is not None:
-            step['round'] = rnd['id']
-            if thinking:
-                step['thought'] = True
-        trace.append(step)
-        if keeper is not None and not keeper.store(rnd):
-            _unstored(trace, rnd)
-        return REPLY_MISMATCH_STEP, REPLY_MISMATCH_LABEL, reply_check_note(plan)
+        return REPLY_MISMATCH_STEP, REPLY_MISMATCH_LABEL, reply_check_note(plan), given
 
     # A job's line sent with this call (its pace's: decide now, a cut call
     # asked again), kept as the call's round's ``asked`` so the trace shows
@@ -1798,6 +1829,9 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 kwargs.pop('tool_choice', None)
                 pace.sending(kwargs)
         live['n'] = rounds + 1
+        # The reply the check sent back, should this call (the one after it)
+        # fail or come back empty with nothing planned (`keep_the_plan`).
+        instead, sent_back = sent_back, None
         try:
             resp = ask(kwargs, lambda: [{'role': 'system', 'content': system}] + history + sent(new))
         except TurnCancelled:
@@ -1835,7 +1869,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 continue
             # What the failed call wrote and reasoned, which the reader saw
             # stream, is kept in a round of its own, as a failed turn's is.
-            reply, thought = keep_the_plan(e, kwargs)
+            reply, thought = keep_the_plan(e, kwargs, instead)
             partial = ended['partial']
             kept_round = None
             if keeper is not None and (thought or partial or (pace is not None and cut_at)):
@@ -1867,7 +1901,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 # reasoning only). Ask once, without tools, for the reply.
                 new.pop()
                 text, more = ask_for_the_reply(kwargs, '(system) Your last message was empty. '
-                                                       'Reply now with your answer to the user.')
+                                                       'Reply now with your answer to the user.', instead)
                 thinking = _joined(thinking, more)
             # A tool call written out as text, which did not run: once a
             # turn, the model is told and gets its tools back, in a chat and
@@ -1891,21 +1925,25 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             if wrote:
                 wrote_once = True
                 back = (WRITTEN_CALL_STEP, WRITTEN_CALL_LABEL,
-                        written_call_note(wrote, getattr(ws, 'written_call_next', WRITTEN_CALL_NEXT)))
+                        written_call_note(wrote, getattr(ws, 'written_call_next', WRITTEN_CALL_NEXT)), '{}')
             elif (pace is None and cfg.reply_check and not checked and text and ended['failure'] is None
-                  and not stand_in['reply']):
+                  and not stand_in['reply'] and rounds + 1 < cfg.max_steps):
                 # A chat's reply, checked against the plan once a turn, and
                 # sent back the same way when it does not match. Not a line
-                # that stands in for a reply (`keep_the_plan`, an empty one).
+                # that stands in for a reply (`keep_the_plan`, an empty one),
+                # and not a reply with no step left after it, since the
+                # model could not act on a note sent back with no tools.
                 checked = True
-                back = check_the_reply(text, rounds + 1)
+                back = check_the_reply(text)
+                if back is not None:
+                    sent_back = text
             else:
                 back = None
             if back is not None:
-                step_name, label, note = back
+                step_name, label, note, given = back
                 rnd['said'] = text
                 step_id = f'{step_name}-{rnd["id"]}'
-                rnd['calls'].append(call_record(step_id, step_name, '{}', note))
+                rnd['calls'].append(call_record(step_id, step_name, given, note))
                 step = {'id': step_id, 'name': step_name, 'kind': META, 'label': label, 'said': text}
                 if keeper is not None:
                     step['round'] = rnd['id']

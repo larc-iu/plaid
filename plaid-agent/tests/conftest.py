@@ -35,25 +35,29 @@ def plain_isolates(request, monkeypatch):
     yield
 
 
-class ReplyCheckOff(Exception):
-    """What the reply check's call raises in a test not marked
-    ``reply_check``."""
-
-
 @pytest.fixture(autouse=True)
 def no_reply_check(request, monkeypatch):
     """The reply check (``core.agent.check_the_reply``) off, so a test about
     something else sees the turn's own model calls, steps, rounds and usage
-    and nothing more, and no test can reach a real model through it. Its
-    call fails, which lets every reply through as a failed check does. A
-    test marked ``reply_check`` keeps the real call, with ``litellm`` faked
-    by the test (``test_reply_check.py``)."""
+    and nothing more, and no test can reach a real model through it. A model
+    config is made with the check off unless the test says otherwise, as
+    --no-reply-check makes it, so no check is made and nothing is printed
+    for one: a failing call printed a traceback on every turn of the suite.
+    A config that turns it on all the same gets a call that fails. A test
+    marked ``reply_check`` keeps the real call, with ``litellm`` faked by the
+    test (``test_reply_check.py``)."""
     if request.node.get_closest_marker('reply_check') is None:
         from plaid_agent.core import agent
+        made = agent.ModelConfig.__init__
+
+        def off_by_default(self, *args, **kwargs):
+            kwargs.setdefault('reply_check', False)
+            made(self, *args, **kwargs)
 
         def off(cfg, kwargs, cancelled):
-            raise ReplyCheckOff('the reply check is off in this test')
+            raise AssertionError('the reply check is off in this test')
 
+        monkeypatch.setattr(agent.ModelConfig, '__init__', off_by_default)
         monkeypatch.setattr(agent, '_reply_check_call', off)
     yield
 

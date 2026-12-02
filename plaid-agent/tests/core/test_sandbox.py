@@ -220,3 +220,55 @@ def test_a_missing_method_on_a_type_of_our_own_gets_no_unbound_hint(run):
     with pytest.raises(sandbox.CodeError) as e:
         run('list.nothing_here([])')
     assert 'through its type' not in str(e.value)
+
+
+@pytest.mark.parametrize('code', ['str.maketrans("a", "b")', 'int.from_bytes(b"\\x01", "big")',
+                                  'float.fromhex("0x1p0")', 'x = {}\nx.send(1)'])
+def test_a_static_or_class_method_and_a_dicts_send_get_no_hint_to_call_on_the_value(run, code):
+    """A static or class method is missing from the value too, so the hint
+    to call it there sent the model to code that failed again. A dict has no
+    send, which says nothing of generators (REV-PRUNE S4)."""
+    with pytest.raises(sandbox.CodeError) as e:
+        run(code)
+    assert 'through its type' not in str(e.value) and 'next(iter(...)' not in str(e.value)
+
+
+# The clock killing the worker just after the code ended: the feed has come
+# back, and the clock's stop finds the call already cut. Once, for the first
+# call only.
+
+def _cut_as_it_ends(monkeypatch):
+    import os
+    import signal
+    pids = []
+    watch, stop = sandbox._Clock.watch, sandbox._Clock.stop
+
+    def watched(self, pid):
+        pids.append(pid)
+        return watch(self, pid)
+
+    def stopped(self):
+        with self._lock:
+            if not self._done and len(pids) == 1 and pids[0]:
+                self.cut = True
+                os.kill(pids[0], signal.SIGKILL)
+        return stop(self)
+    monkeypatch.setattr(sandbox._Clock, 'watch', watched)
+    monkeypatch.setattr(sandbox._Clock, 'stop', stopped)
+
+
+def test_a_call_cut_as_its_code_raises_leaves_a_live_worker_and_says_the_names_went(run, monkeypatch):
+    _cut_as_it_ends(monkeypatch)
+    with pytest.raises(sandbox.CodeError) as e:
+        run('x = 1\nraise ValueError("boom")')
+    assert 'ValueError: boom' in str(e.value) and str(e.value).endswith(sandbox.CUT_AS_IT_ENDED)
+    assert run('1 + 1') == '=> 2', 'the next call gets a new worker, not the dead one'
+
+
+def test_a_call_cut_as_its_code_returns_keeps_its_output_and_says_the_names_went(run, monkeypatch):
+    _cut_as_it_ends(monkeypatch)
+    out = run('tally = {"a": 1}\nprint("built")')
+    assert out == f'{sandbox.CUT_AS_IT_ENDED}\n\nbuilt'
+    with pytest.raises(sandbox.CodeError, match='NameError'):
+        run('tally')
+    assert run('1 + 1') == '=> 2'

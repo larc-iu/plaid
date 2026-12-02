@@ -202,9 +202,7 @@ class RoundKeeper:
         s = self.store_
         value = {**rnd, 'conversation_id': self.conv_id}
         try:
-            # A call beside the turn's own (``aside``, the reply check) was
-            # given other instructions, which its call keeps.
-            if rnd.get('n') == 1 and self.system is not None and not rnd.get('aside'):
+            if rnd.get('n') == 1 and self.system is not None:
                 value['prompt'] = self._keep_prompt()
             value = fit(value, value_budget(s.client))
             _patiently(lambda: s.client.user_data.put(s.user_id, self.key(rnd['id']), value), self.cancelled)

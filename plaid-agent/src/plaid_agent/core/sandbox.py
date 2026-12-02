@@ -447,13 +447,30 @@ _MODULE_INSTEAD = {
 # enumerate() and reversed() give a list, a dict's keys() a view, and no
 # function can yield. The hint named only the generator expression and fired
 # only on a list, and the shapes it missed recurred.
-_NOT_ITERATOR = re.compile(r"'\w+' object is not an iterator|object has no attribute '(__next__|send)'")
+# Only a list's missing send is a generator's: any other value's is not.
+_NOT_ITERATOR = re.compile(r"'\w+' object is not an iterator|object has no attribute '__next__'"
+                           r"|'list' object has no attribute 'send'")
 _NO_YIELD = 'does not yet support yield'
 _NO_PERCENT = re.compile(r"unsupported operand type\(s\) for %: '(str|bytes)'|'str' object has no attribute '__mod__'")
 _NO_INTROSPECTION = re.compile(r"NameError: name '(globals|locals|vars|dir)' is not defined")
 _SET_COMPARED = re.compile(r"'[<>]=?' not supported between instances of '(set|frozenset|dict_keys|dict_items)'")
 _NO_SUBN = re.compile(r"(module 're'|'re\.Pattern' object) has no attribute 'subn'")
 _UNBOUND_METHOD = re.compile(r"type object '(\w+)' has no attribute '(\w+)'")
+
+
+def _instance_method(type_name: str, name: str) -> bool:
+    """Whether ``name`` is a method that a value of the builtin type
+    ``type_name`` is called with, as str.lower is. A static or class method
+    (str.maketrans, int.from_bytes, dict.fromkeys) is missing from the value
+    in this sandbox too, so the hint to call it on the value sent the model
+    to code that failed again (REV-PRUNE S4)."""
+    t = _BUILTIN_TYPES.get(type_name)
+    return t is not None and isinstance(vars(t).get(name), _METHOD_DESCRIPTOR)
+
+
+#: What a builtin type holds for a method of its values (str.lower), and not
+#: for a static or class method.
+_METHOD_DESCRIPTOR = type(str.lower)
 
 
 def _explain(e, shape: str = '', code: str = '', returns: Optional[Dict[str, str]] = None) -> str:
@@ -490,7 +507,7 @@ def _explain(e, shape: str = '', code: str = '', returns: Optional[Dict[str, str
         text += ('\nThis sandbox\'s re has no subn: write re.sub(...) for the new text and len(re.findall(...)) '
                  'for how many matches it replaced.')
     m = _UNBOUND_METHOD.search(text)
-    if m and m.group(2) in dir(_BUILTIN_TYPES.get(m.group(1), object)):
+    if m and _instance_method(m.group(1), m.group(2)):
         text += (f'\nA method cannot be reached through its type in this sandbox ({m.group(1)}.{m.group(2)}): '
                  f'call it on the value, as xs.extend(ys) or s.lower(), or pass a lambda, as '
                  f'map(lambda s: s.lower(), words).')
@@ -570,33 +587,49 @@ def _run(code: str, api: Dict[str, Callable], session: Session, shape: str, tall
         finally:
             clock.stop()
             session.used += min(clock.spent(), clock.allowance)
+            if clock.cut:
+                # The clock killed the worker as the code ended, after the
+                # feed came back: on every way out the session lets it go, so
+                # the next call gets a new one, not a dead one (REV-PRUNE S2).
+                session.close()
     except MontyRuntimeError as e:
         if _TIME_LIMIT.search(str(e)):
             # The worker's own backstop: the turn's time is spent by its count.
             session.used = max(session.used, CODE_TURN_SECONDS)
             raise CodeError(_stopped(session) + _partial(printed), kind='too-large')
-        raise CodeError(_unkeyed(_explain(e, shape, code, returns)) + _partial(printed))
+        raise CodeError(_unkeyed(_explain(e, shape, code, returns)) + _partial(printed) + _after(clock))
     except (MontySyntaxError, MontyTypingError) as e:
         # Code that does not parse is the code's fault, said in the parser's
         # words. It used to fall through to "a fault in the tool".
-        raise CodeError('The code could not be read: ' + _explain(e))
+        raise CodeError('The code could not be read: ' + _explain(e) + _after(clock))
     except MontyCrashedError as e:
         session.close()  # the worker is gone; the next call gets a new one, and starts over
         if clock.cut or getattr(e, 'timed_out', False):
             raise CodeError(_stopped(session) + _partial(printed), kind='too-large')
         raise CodeError('The sandbox stopped while running this code. Try again with less at once.'
                         + _partial(printed), kind='tool-fault')
-    if clock.cut:
-        # Cut as it finished: what it gave stands, and the worker is gone.
-        session.close()
     out = (printed.output or '').rstrip('\n')
     if tally is not None:
         tally.printed = len(out.splitlines())
     if value is not None:
         out = (out + '\n' if out and not out.endswith('\n') else out) + f'=> {value!r}'
     if not out.strip():
-        return 'The code ran and printed nothing, and its last line had no value. Print what you want to see.'
-    return out
+        out = 'The code ran and printed nothing, and its last line had no value. Print what you want to see.'
+    # First, so a long output cut to its cap (`run`) keeps it.
+    return f'{CUT_AS_IT_ENDED}\n\n{out}' if clock.cut else out
+
+
+#: What a call the clock cut as it ended says with what it gave: that stands,
+#: and the worker went with every name the turn's code made. Without it the
+#: model read a clean run, and its next call's NameError said the name was from
+#: an earlier turn (REV-PRUNE S3).
+CUT_AS_IT_ENDED = ('The code reached its time limit as it ended. What it gave stands, but the names this turn\'s '
+                   'code made, in this call and earlier ones, are gone: build again what the next call needs.')
+
+
+def _after(clock: '_Clock') -> str:
+    """:data:`CUT_AS_IT_ENDED` after an error, when the clock cut the call."""
+    return f'\n\n{CUT_AS_IT_ENDED}' if clock.cut else ''
 
 
 def _partial(printed) -> str:

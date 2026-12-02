@@ -377,20 +377,54 @@ def test_a_conversation_heavy_with_run_code_now_fits():
 
 def test_the_turn_of_a_plan_still_waiting_keeps_its_calls():
     """The model states a plan still waiting again from its own calls, so the
-    turn that staged it is left whole like the newest one."""
+    turn that staged it is left whole like the newest one. Only that turn:
+    the turns asked after it thin as any other (REV-PRUNE S1)."""
     from plaid_agent.core.conversation import ARGUMENTS_DROPPED
 
     conv = _turns(4)
     conv['display'][3] = {**conv['display'][3], 'plan': {'id': 'p1', 'ops': []}, 'status': None}
     out = prune(conv, 10_000_000, (1, _chars))
     calls = [m for m in out['messages'] if m.get('tool_calls')]
-    assert _args(calls[0]) == [ARGUMENTS_DROPPED]
-    assert [_args(m) for m in calls[1:]] == [_args(m) for m in conv['messages'] if m.get('tool_calls')][1:], \
-        'from the waiting plan\'s question on, nothing is thinned'
+    was = [_args(m) for m in conv['messages'] if m.get('tool_calls')]
+    assert [_args(m) for m in calls] == [[ARGUMENTS_DROPPED], was[1], [ARGUMENTS_DROPPED], was[3]], \
+        'the waiting plan\'s turn and the newest stay whole, the turns between them do not'
     # Settled, the plan's turn is thinned like any other.
     conv['display'][3] = {**conv['display'][3], 'status': 'applied'}
     out = prune(conv, 10_000_000, (1, _chars))
     assert [_args(m) for m in out['messages'] if m.get('tool_calls')][:3] == [[ARGUMENTS_DROPPED]] * 3
+
+
+def test_a_plan_left_waiting_early_does_not_keep_every_later_turn_whole():
+    """A plan staged in turn 1 and left on its card while the user asked 19
+    more questions: the transcript still comes under a limit it reaches with
+    no plan waiting, and turn 1 keeps its call (REV-PRUNE S1)."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    floor = sum(_chars(m) for m in prune(_turns(21), 10_000_000, (1, _chars))['messages'])
+    limit = floor + 1000 + _chars(_turn(1)[1])
+    conv = _turns(21)
+    conv['display'][3] = {**conv['display'][3], 'plan': {'id': 'p1', 'ops': []}, 'status': None}
+    out = prune(conv, 10_000_000, (limit, _chars))
+    assert sum(_chars(m) for m in out['messages']) <= limit
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert _args(calls[1]) == _args(conv['messages'][5]), 'the waiting plan\'s turn stays whole'
+    assert _args(calls[2]) == [ARGUMENTS_DROPPED], 'a turn after it thins'
+    assert _args(calls[-1]) == _args(conv['messages'][-3]), 'the newest turn stays whole'
+
+
+def test_a_record_over_its_byte_budget_thins_old_calls_with_the_transcript_under_its_limit():
+    """The transcript fits the model's window, but the stored record is over
+    the byte budget its server allows: old code goes all the same, so the
+    save is not refused (REV-PRUNE S5)."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED
+
+    conv = _turns(6, code='x = 1\n' * 6000)
+    size = conversation_bytes(conv)
+    out = prune(conv, size // 2, (10 ** 9, _chars))
+    assert conversation_bytes(out) <= size // 2
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert _args(calls[0]) == [ARGUMENTS_DROPPED]
+    assert _args(calls[-1]) == _args(conv['messages'][-3]), 'the newest turn stays whole'
 
 
 def test_a_question_asked_again_is_found_from_the_end():
