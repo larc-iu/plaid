@@ -5,6 +5,7 @@ import { readOrthographies, readIgnoredTokens, morphemesEnabled } from '@/domain
 import { translationFieldsOf } from '@/domain/sentenceRole';
 import { PRECEDENT_SOURCE, VOCAB_ENTRY_SOURCE } from '@/domain/glossGuess';
 import { bracketPieces } from '@/domain/mwe';
+import { shownWordLink } from '@/domain/wordLink.js';
 import { humanizeError } from '@/utils/feedback';
 import { provConfidence, provTitle, tlit } from './shared.js';
 import { keys } from '@/lib/keymap.js';
@@ -60,9 +61,24 @@ const LAST = svg`<path d="m7 18 6-6-6-6" /><path d="M17 6v12" />`;
 export const chrome = {
   // Whether the grid draws morphemes (morphemesEnabled). Off, the grid is
   // the grid of a project with no morpheme layer, and nothing from here
-  // writes to a morpheme: every write that would is asked this first.
+  // writes to a morpheme a person cannot see: every write that would is
+  // asked this first. The one morpheme write left is to the link a word's
+  // chip shows from its only morpheme (_wordLink), which is seen.
   _morphemesShown() {
     return morphemesEnabled(this.doc?.layerInfo?.morphemeTokenLayer);
+  },
+
+  // The link a word's chip shows and the token it sits on (shownWordLink).
+  _wordLink(word) {
+    return shownWordLink(word, this._morphemesShown());
+  },
+
+  // The token a link action from a chip writes to: for a word's chip, the
+  // token its shown link sits on (_wordLink), for any other chip its own.
+  // The chip, its focus and its popover keep the word's id.
+  _linkTokenOf(tokenId) {
+    const word = this.doc?.tokenLookup?.get(tokenId);
+    return word ? this._wordLink(word).tokenId : tokenId;
   },
 
   _template() {

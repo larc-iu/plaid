@@ -249,6 +249,7 @@
   "Words in this multi-word expression": "Mots de cette expression polylexicale",
   "Words inside deleted text are removed with their annotations.": "Les mots dans le texte supprimé sont retirés avec leurs annotations.",
   "Words split at spaces and punctuation": "Mots coupés aux espaces et à la ponctuation",
+  "Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.": "Les mots qui ont une analyse incontestée ailleurs dans le projet la reçoivent par copie : liens et valeurs de champ. Seuls les mots sans aucune analyse sont modifiés.",
   "Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.": "Les mots qui ont une analyse incontestée ailleurs dans le projet la reçoivent par copie : segmentation, liens et valeurs de champ. Seuls les mots sans aucune analyse sont modifiés.",
   "Words, morphemes, and their annotations are unchanged.": "Les mots, les morphèmes et leurs annotations ne changent pas.",
   "a person’s": "d’une personne",

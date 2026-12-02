@@ -16,6 +16,7 @@
     "plaid-igt/src/domain/vocabDictionary.js",
     "plaid-igt/src/domain/vocabFields.js",
     "plaid-igt/src/domain/vocabLookup.js",
+    "plaid-igt/src/domain/wordLink.js",
     "plaid-igt/src/domain/zeroMorph.js",
     "plaid-ui/src/domain/collation.js",
     "plaid-ui/src/domain/glossCase.js",

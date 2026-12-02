@@ -129,6 +129,8 @@ describe('Auto-analyze with morphemes off', () => {
       '3. Link to the lexicon',
     ]);
     expect(view.container.textContent).toContain('Links words to lexicon entries.');
+    expect(view.container.textContent).toContain('get it copied: links and field values.');
+    expect(view.container.textContent).not.toContain('segmentation');
     await run(view);
     expect(lockSteps).toEqual(['Copy previous analyses', 'Link to the lexicon']);
     expect(runBuiltinAnalysis).toHaveBeenCalledTimes(2);
@@ -179,6 +181,9 @@ describe('Auto-analyze with morphemes on', () => {
       '3. Propose segmentation and glosses',
       '4. Link to the lexicon',
     ]);
+    expect(view.container.textContent).toContain(
+      'get it copied: segmentation, links, and field values.',
+    );
     await run(view);
     expect(runBuiltinAnalysis.mock.calls[0][1]).toMatchObject({ copy: true, morphemes: true });
     expect(runBuiltinAnalysis.mock.calls[1][1]).toMatchObject({ link: true, morphemes: true });

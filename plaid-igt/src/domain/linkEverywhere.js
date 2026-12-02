@@ -6,6 +6,7 @@
 
 import { morphFormOf } from './igtExport.js';
 import { extractAnalysis, isUnanalyzedWord } from './analysisMemory.js';
+import { shownWordLink } from './wordLink.js';
 
 /**
  * @param {Array} sentences  the derived sentences (doc.sentences)
@@ -23,8 +24,11 @@ export function sameFormUnlinked(sentences, kind, form, exceptId) {
   for (const s of sentences || []) {
     for (const t of s.tokens || []) {
       if (kind === 'word') {
-        const takenBelow = oneMorph(t) && !!t.morphemes[0].vocabItem;
-        if (t.id !== exceptId && !t.vocabItem && !takenBelow && t.content === form) out.push(t.id);
+        // Linked at the word or at its only morpheme: the link the word chip
+        // shows when morphemes are hidden (shownWordLink), so a word that
+        // reads as linked is never taken.
+        const linked = !!shownWordLink(t, false).vocabItem;
+        if (t.id !== exceptId && !linked && t.content === form) out.push(t.id);
         continue;
       }
       const takenAbove = oneMorph(t) && !!t.vocabItem;

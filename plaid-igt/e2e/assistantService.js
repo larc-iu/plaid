@@ -173,6 +173,9 @@ export async function startIgtAssistant({ token, projectId, serviceId, script = 
       'e2e',
       '--service-id',
       serviceId,
+      // The script answers a turn's calls in order, and the reply check is a
+      // call of its own that would take the next reply.
+      '--no-reply-check',
     ],
     { cwd: dir, env: { ...process.env, PYTHONPATH }, stdio: ['ignore', 'pipe', 'pipe'] },
   );

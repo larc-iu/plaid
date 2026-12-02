@@ -125,6 +125,9 @@ export const grid = {
     const selected = this._selectedWordIds().has(token.id);
     const gathering = this._canLinkMwe() && (!!this._mweSel || !!this._openMwe());
     const brackets = this._mweBrackets(token, sctx);
+    // With morphemes hidden, the link the word's only morpheme carries shows
+    // here (_wordLink), for the chip and for the guess from its entry.
+    const wordLink = this._wordLink(token).vocabItem;
     return html`
       <div class="igt-token-col" data-word-col=${token.id}>
         <div
@@ -142,7 +145,7 @@ export const grid = {
         >
           ${this._vocabFace(this._respellFace(token) ?? token.content, {
             id: token.id,
-            vocabItem: token.vocabItem,
+            vocabItem: wordLink,
             formText: token.content,
             kind: 'word',
             // Anchored to the FORM, not to the cell: a column is as wide as the
@@ -216,7 +219,7 @@ export const grid = {
                     this._precedentForm(token.content, KINDS.WORD),
                     name,
                     {
-                      vocabItem: token.vocabItem,
+                      vocabItem: wordLink,
                       lexiconField: this._lexiconFieldOf('word', name),
                     },
                   ) ?? null,
@@ -228,7 +231,7 @@ export const grid = {
                     kind: KINDS.WORD,
                     form: this._precedentForm(token.content, KINDS.WORD),
                     field: name,
-                    vocabItem: token.vocabItem,
+                    vocabItem: wordLink,
                     lexiconField: this._lexiconFieldOf('word', name),
                     span: token.annotations?.[name],
                     tagset: this._tagsetFor('word', name),

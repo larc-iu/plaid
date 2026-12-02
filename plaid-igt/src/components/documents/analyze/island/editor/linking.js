@@ -65,7 +65,7 @@ export const linking = {
   _linkAll(tokenId, formText, item, others, returnFocus = false, count = others.length + 1) {
     this._closePopover(returnFocus);
     this._runThenFocus({ vocabOpener: tokenId }, () =>
-      this.doc.linkVocabMany([tokenId, ...others], item.id),
+      this.doc.linkVocabMany([this._linkTokenOf(tokenId), ...others], item.id),
     ).then((ok) => {
       if (ok) {
         notifyInfo(
@@ -116,18 +116,22 @@ export const linking = {
   _confirmLink(tokenId, returnFocus = false) {
     this._closePopover(returnFocus);
     this._pulseLink(tokenId);
-    this._runThenFocus({ vocabOpener: tokenId }, () => this.doc.confirmVocabLink(tokenId));
+    this._runThenFocus({ vocabOpener: tokenId }, () =>
+      this.doc.confirmVocabLink(this._linkTokenOf(tokenId)),
+    );
   },
 
   // (The old _suggestMorphemeGloss "copy a gloss on link" write is gone: the
   // gloss-guess system shows the same suggestion as a placeholder in the cell
   // itself, and only writes it — with provenance — when the user confirms.)
   // A word's or an expression's link. A morpheme's goes through the pair
-  // picker (pairPicker.js).
+  // picker (pairPicker.js). A word's link is written where it shows from
+  // (_linkTokenOf), so a relink replaces it and never adds a second.
   _toggleVocab(tokenId, item, isLinked, returnFocus = false) {
     this._closePopover(returnFocus);
+    const target = this._linkTokenOf(tokenId);
     return this._runThenFocus({ vocabOpener: tokenId }, () =>
-      isLinked ? this.doc.unlinkVocab(tokenId) : this.doc.linkVocab(tokenId, item.id),
+      isLinked ? this.doc.unlinkVocab(target) : this.doc.linkVocab(target, item.id),
     );
   },
 
@@ -250,7 +254,7 @@ export const linking = {
     this._closePopover(returnFocus);
     if (!form) return;
     const ok = await this._runThenFocus({ vocabOpener: tokenId }, () =>
-      this.doc.createAndLinkVocabItem(tokenId, vocabId, form, metadata, {
+      this.doc.createAndLinkVocabItem(this._linkTokenOf(tokenId), vocabId, form, metadata, {
         alsoLink: all?.ids ?? [],
       }),
     );

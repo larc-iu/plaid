@@ -28,6 +28,7 @@ import {
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { isUnanalyzedWord, extractAnalysis, analysisSignature } from '../analysisMemory.js';
 import { isVirtualMorphemeId } from '../virtualMorpheme.js';
+import { shownWordLink } from '../wordLink.js';
 import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
@@ -694,7 +695,9 @@ export const analysisCopyMutations = {
   // renumbered so precedence stays gap-free. Ends with a reload (several
   // entity families change at once). No-op (true) when nothing is proposed.
   // `morphemes` false leaves every morpheme and what hangs off it alone, for
-  // an editor that hides them: nothing is discarded that cannot be seen.
+  // an editor that hides them: nothing is discarded that cannot be seen. The
+  // one exception is the link the word's chip shows from its only morpheme
+  // (shownWordLink), which is seen.
   async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
@@ -713,6 +716,12 @@ export const analysisCopyMutations = {
     };
     collectAttached(token);
     linkIds.push(...this._reviewableMweLinkIdsOf(token));
+    // Hidden, the link the word's chip shows from its only morpheme goes
+    // with the word's own (shownWordLink), and nothing else of the morpheme.
+    const shown = shownWordLink(token, morphemes);
+    if (shown.tokenId !== token.id && this.reviewableState(shown.vocabItem?.prov)) {
+      linkIds.push(shown.vocabItem.linkId);
+    }
     const morphs = [...(morphemes ? token.morphemes || [] : [])].sort(
       (a, b) => (a.precedence ?? 0) - (b.precedence ?? 0),
     );
@@ -814,11 +823,18 @@ export const analysisCopyMutations = {
       .map((p) => p.mwe.linkId);
   },
 
-  // `morphemes` false leaves the words' morphemes out.
+  // `morphemes` false leaves the words' morphemes out, all but the link a
+  // word's chip shows from its only morpheme (shownWordLink).
   _reviewableIdsOf(words, { morphemes = true } = {}) {
     const spanIds = [];
     const tokenIds = [];
     const linkIds = [];
+    const collectShownLink = (word) => {
+      const shown = shownWordLink(word, false);
+      if (shown.tokenId !== word.id && this.reviewableState(shown.vocabItem?.prov)) {
+        linkIds.push(shown.vocabItem.linkId);
+      }
+    };
     const collect = (tok) => {
       if (this.reviewableState(tok.vocabItem?.prov)) linkIds.push(tok.vocabItem.linkId);
       for (const span of Object.values(tok.annotations || {})) {
@@ -830,6 +846,7 @@ export const analysisCopyMutations = {
       if (!token) continue;
       collect(token);
       if (morphemes) for (const m of token.morphemes || []) collect(m);
+      else collectShownLink(token);
     }
     return { spanIds, tokenIds, linkIds };
   },

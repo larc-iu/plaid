@@ -596,12 +596,16 @@ export const review = {
       // removal is its own announcement: the chip is simply gone.
       this._pulseLink(tokenId);
       this._reviewLink(() =>
-        mweLinkId ? this.doc.confirmMweLink(mweLinkId) : this.doc.confirmVocabLink(tokenId),
+        mweLinkId
+          ? this.doc.confirmMweLink(mweLinkId)
+          : this.doc.confirmVocabLink(this._linkTokenOf(tokenId)),
       );
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault();
       this._reviewLink(() =>
-        mweLinkId ? this.doc.unlinkMwe(mweLinkId) : this.doc.unlinkVocab(tokenId),
+        mweLinkId
+          ? this.doc.unlinkMwe(mweLinkId)
+          : this.doc.unlinkVocab(this._linkTokenOf(tokenId)),
       );
     }
   },

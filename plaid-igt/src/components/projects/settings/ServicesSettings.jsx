@@ -38,23 +38,19 @@ const SPOTS = [
   {
     key: TASKS.TRANSLATE,
     label: msg('Translation'),
-    description: msg('Proposes a free translation for each sentence (Auto-analyze, step 1).'),
+    description: msg('Proposes a free translation for each sentence (Auto-analyze).'),
     builtins: [],
   },
   {
     key: TASKS.ANALYZE,
     label: msg('Analysis (segmentation + glosses)'),
-    description: msg(
-      'Proposes morpheme segmentation and glosses for words (Auto-analyze, step 3).',
-    ),
+    description: msg('Proposes morpheme segmentation and glosses for words (Auto-analyze).'),
     builtins: [],
   },
   {
     key: TASKS.LINK_VOCAB,
     label: msg('Auto-link vocabulary'),
-    description: msg(
-      'Proposes vocabulary links for unlinked words/morphemes (Auto-analyze, step 4).',
-    ),
+    description: msg('Proposes vocabulary links for unlinked words/morphemes (Auto-analyze).'),
     builtins: [{ name: BUILTIN_LINK_PRECEDENT, label: msg('Follow precedent and unique matches') }],
   },
 ];
@@ -96,7 +92,7 @@ function CopyOptions({ draft, onChange }) {
         <CardTitle>{t('Copy previous analyses')}</CardTitle>
         <CardDescription>
           {t(
-            'Copies the analysis a word is given most often onto identical words with none (Auto-analyze, step 2).',
+            'Copies the analysis a word is given most often onto identical words with none (Auto-analyze).',
           )}
         </CardDescription>
       </CardHeader>

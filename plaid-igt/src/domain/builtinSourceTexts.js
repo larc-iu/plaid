@@ -33,6 +33,7 @@ import s32 from './mutations/spans.js?raw';
 import s33 from './mutations/equalsRule.js?raw';
 import s34 from './writeLabel.js?raw';
 import s35 from '@ui/lib/i18n.js?raw';
+import s36 from './wordLink.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s24,
@@ -54,6 +55,7 @@ export const SOURCE_TEXTS = {
   'plaid-igt/src/domain/vocabDictionary.js': s15,
   'plaid-igt/src/domain/vocabFields.js': s16,
   'plaid-igt/src/domain/vocabLookup.js': s17,
+  'plaid-igt/src/domain/wordLink.js': s36,
   'plaid-igt/src/domain/writeLabel.js': s34,
   'plaid-igt/src/domain/zeroMorph.js': s18,
   'plaid-ui/src/domain/collation.js': s19,

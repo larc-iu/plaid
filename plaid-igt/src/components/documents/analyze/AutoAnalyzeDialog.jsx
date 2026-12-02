@@ -535,9 +535,15 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         label={t('Copy previous analyses')}
         on={steps.copy}
         onToggle={toggleStep}
-        hint={t(
-          'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
-        )}
+        hint={
+          morphemes
+            ? t(
+                'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
+              )
+            : t(
+                'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
+              )
+        }
       />
 
       {morphemes && (
