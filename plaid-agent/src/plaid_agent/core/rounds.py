@@ -91,44 +91,33 @@ def call_record(call_id: str, name: str, arguments: str, result: str, cut: bool 
 
 
 def fit(rnd: Dict[str, Any], budget: int) -> Dict[str, Any]:
-    """``rnd`` held to ``budget`` stored bytes: the reasoning is cut from its
-    middle first, then the longest results, each with a line saying how much
-    went, and the round says it was ``fitted``. A round under the budget is
-    returned as it is."""
+    """``rnd`` held to ``budget`` stored bytes, each cut from its middle with a
+    line saying how much went, in stages, longest first within each: the
+    reasoning (the round's and any a call keeps of its own, such as the reply
+    check's), then the results, then the text written beside the calls (the
+    round's and a call's own), then the arguments. What only the panel shows
+    goes before what the model was sent or wrote for the user. The round says
+    it was ``fitted``. A round under the budget is returned as it is."""
     over = _bytes(rnd) - budget
     if over <= 0:
         return rnd
     out = {**rnd}
-    thinking = rnd.get('thinking')
-    if isinstance(thinking, str) and _bytes(thinking) > 200:
-        out['thinking'] = _middle_cut(thinking, over)
-        over -= _bytes(thinking) - _bytes(out['thinking'])
     calls = [dict(c) for c in rnd.get('calls') or []]
-    for c in sorted(calls, key=lambda c: -_bytes(c.get('result') or '')):
-        if over <= 0:
-            break
-        text = c.get('result') or ''
-        size = _bytes(text)
-        if size <= 200:
-            continue
-        c['result'] = _middle_cut(text, over)
-        over -= size - _bytes(c['result'])
-    # Then the text written beside the calls and the arguments, longest
-    # first: a round whose text or code alone passes the budget is kept cut
-    # rather than refused (H13-TRACE).
-    said = out.get('said')
-    if over > 0 and isinstance(said, str) and _bytes(said) > 200:
-        out['said'] = _middle_cut(said, over)
-        over -= _bytes(said) - _bytes(out['said'])
-    for c in sorted(calls, key=lambda c: -_bytes(c.get('arguments') or '')):
-        if over <= 0:
-            break
-        text = c.get('arguments') or ''
-        size = _bytes(text)
-        if size <= 200:
-            continue
-        c['arguments'] = _middle_cut(text, over)
-        over -= size - _bytes(c['arguments'])
+    # A round whose text or code alone passes the budget is kept cut rather
+    # than refused (H13-TRACE), and so is one whose call keeps a long
+    # reasoning of its own.
+    for key in ('thinking', 'result', 'said', 'arguments'):
+        holders = ([out] if key in ('thinking', 'said') else []) + calls
+        texts = [h for h in holders if isinstance(h.get(key), str)]
+        for h in sorted(texts, key=lambda h: -_bytes(h[key])):
+            if over <= 0:
+                break
+            text = h[key]
+            size = _bytes(text)
+            if size <= 200:
+                continue
+            h[key] = _middle_cut(text, over)
+            over -= size - _bytes(h[key])
     out.update(calls=calls, fitted=True)
     if over > 0 and out.get('asked'):
         out['asked'] = out['asked'][:max(0, len(out['asked']) - over)]

@@ -499,6 +499,32 @@ def test_a_round_over_the_cap_cuts_the_reasoning_first():
     assert out['calls'][0]['result'] == 'x' * 3000
 
 
+def test_a_calls_own_reasoning_and_text_are_cut_as_the_rounds_are():
+    """A call may keep reasoning and text of its own (the reply check's, on
+    the mismatch step). Its reasoning goes first, with the round's, before
+    any result, and its text with the round's text, before any arguments."""
+    from plaid_agent.core.conversation import _bytes
+    check = {'id': 'c1', 'name': 'reply_mismatch', 'arguments': '{"plan": "' + 'a' * 1000 + '"}',
+             'result': 'r' * 1000, 'chars': 1000, 'thinking': 'y' * 6000, 'said': 's' * 1000}
+    rnd = {'id': 'r', 'n': 2, 'said': 'Reply.', 'calls': [check]}
+    out = fit(rnd, 3500)
+    assert _bytes(out) <= 3500 and out['fitted'] is True
+    [c] = out['calls']
+    assert 'characters cut to fit the store' in c['thinking']
+    assert c['result'] == 'r' * 1000 and c['said'] == 's' * 1000 and c['arguments'] == check['arguments']
+    # Over by more than the reasoning holds: results go next, then the text,
+    # and the arguments last.
+    out = fit({**rnd, 'calls': [{**check, 'said': 's' * 6000}]}, 2500)
+    [c] = out['calls']
+    assert _bytes(out) <= 2500
+    assert 'characters cut to fit the store' in c['said']
+    assert c['arguments'] == check['arguments']
+    # A call that holds no text of its own is left as it is.
+    assert 'said' not in fit({**rnd, 'thinking': 'y' * 6000,
+                              'calls': [{'id': 'c', 'name': 's', 'arguments': '{}', 'result': 'ok', 'chars': 2}]},
+                             3000)['calls'][0]
+
+
 # --- hunt round 13 ------------------------------------------------------------------
 
 
