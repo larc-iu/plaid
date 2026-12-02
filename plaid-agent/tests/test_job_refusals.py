@@ -134,7 +134,7 @@ def test_the_chat_reads_the_same_refusals_as_before():
     """The chat's wording keeps its step, as it was."""
     _, said = _said(SCENARIOS['retype then analyse'], job=False)
     assert any('Plan this once the retype is applied. Only word field values can be planned on its words in this '
-               'plan (set_field, by the numbers the retype listed).' in x for x in said), said
+               'plan (set_field, by the references the retype listed).' in x for x in said), said
     _, said = _said(SCENARIOS['split then retype'], job=False)
     assert any('Retype it once the split is applied.' in x for x in said), said
 

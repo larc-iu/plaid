@@ -125,8 +125,8 @@ def test_the_class_map(shape, annotation, order):
     pair = (shape, annotation)
     if pair == ('retype', 'set_field word') and order == 'shape first':
         # s1.w2 is "gam" as read and the new "∅" once retyped: the bare
-        # number is refused, asking for the form (REV-DAY-S-4).
-        assert said[-1].startswith('Error:') and 'Add the form to say which you mean: s1.w2 "∅".' in said[-1]
+        # number is refused, offering both words with their forms (REV-DAY-S-4).
+        assert said[-1].startswith('Error:') and 'For "∅" send s1.w2 "∅". For "gam" send s1.w3 "gam".' in said[-1]
         return
     if pair in RENUMBERED and order == 'annotation first':
         assert said[-1].startswith('Error:') and 'renumbers s1' in said[-1], (pair, order, said)
@@ -155,11 +155,11 @@ def test_the_class_map(shape, annotation, order):
 def test_the_retype_lists_the_words_it_plans_and_refs_name_them():
     w = ws()
     out = call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': 'Ali-di ∅ gam akuna.'})
-    assert out.endswith('s1 once retyped: w1 "Ali-di", w2 "∅" (new), w3 "gam", '
-                        'w4 "akuna". In this plan s1.wN names these words.')
+    assert out.endswith('s1 once retyped: s1.w1 "Ali-di", s1.w2 "∅" (new), s1.w3 "gam", '
+                        's1.w4 "akuna". In this plan, name these words with their forms, as listed.')
     # past the planned count, and a form that is not the word there
     assert call_tool(w, 'set_field', {'document': 'd1', 'refs': ['s1.w5'], 'field': 'Gloss', 'value': 'x'}) \
-        .startswith('Error: s1.w5: s1 once retyped: w1')
+        .startswith('Error: s1.w5: s1 once retyped: s1.w1')
     assert 'is "gam" once retyped, not "akuna"' in call_tool(
         w, 'set_field', {'document': 'd1', 'refs': ['s1.w3 "akuna"'], 'field': 'Gloss', 'value': 'x'})
     # a word by its form, and the sentence's own values, as ever
@@ -345,8 +345,8 @@ def test_a_deleted_word_and_a_value_on_its_neighbour():
     _Server(c, [(0, 6, 'w-1'), (7, 12, 'w-3'), (12, 13, 'w-p')])
     w = fake_ws(c)
     out = call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': 'Ali-di akuna.'})
-    assert out.endswith('s1 once retyped: w1 "Ali-di", w2 "akuna". In this plan s1.wN '
-                        'names these words.')
+    assert out.endswith('s1 once retyped: s1.w1 "Ali-di", s1.w2 "akuna". In this plan, name these words '
+                        'with their forms, as listed.')
     call_tool(w, 'set_field', {'document': 'd1', 'refs': ['s1.w2 "akuna"'], 'field': 'Gloss', 'value': 'see'})
     _approve(w, c)
     [batch] = c.batches
@@ -735,5 +735,5 @@ def test_a_bare_number_of_a_retyped_sentence_that_names_another_word_as_read_is_
         assert not str(out).startswith('Error'), out
         return
     n = ref[-1]
-    assert str(out).startswith('Error') and f's1.w{n} is ' in out and 'once retyped' in out and 'Add the form' in out, out
+    assert str(out).startswith('Error') and f's1.w{n} is ' in out and 'once retyped' in out and ' send ' in out, out
     assert not any(o.get('kind') == 'set_span' for o in w.ops)

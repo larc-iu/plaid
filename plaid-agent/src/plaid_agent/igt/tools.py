@@ -39,7 +39,7 @@ from .fit import form_key
 from .lexview import morph_type
 from .workspace import Workspace, _need, _refs, _sentence_of, _words_of
 from .vocab import morph_type_of
-from .retyped import old_value, planned_ref, planned_value, renumbered, resolve_in
+from .retyped import TwoReadings, old_value, planned_ref, planned_value, renumbered, resolve_in
 
 
 # --- write tools (plan only) ---------------------------------------------------
@@ -89,6 +89,11 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
     kept: List[str] = []
     took: List[str] = []
     already: List[str] = []
+    # References that name one word as read and another once retyped: left
+    # out of every field, the rest staged, and all of them named in one
+    # answer (GUARD-DESIGN option B). Refusing the whole call at the first
+    # cost one conversation a round per sentence.
+    unsure: Dict[str, TwoReadings] = {}
     edits = 0
     with ws.staging():
         for f, val in pairs:
@@ -100,6 +105,12 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
                 # A word of a sentence the plan retypes is one of the sentence
                 # as PLANNED, and its value is written once the retype is.
                 planned = planned_ref(ws, doc, ref, f'{ws.doc_label(doc.id)} {ref}')
+                if isinstance(planned, TwoReadings):
+                    if f.scope != 'Word':
+                        raise ToolError(f'{ref} is a word, and {f.name} is a {f.scope.lower()} field',
+                                        kind='invalid-argument')
+                    unsure[ref] = planned
+                    continue
                 if planned is not None:
                     _stage_planned(ws, doc, ref, f, val, planned, staged, dropped, took)
                     continue
@@ -148,6 +159,8 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
                        for op in mine):
                     continue
                 staged.append(span_op(ws, doc, ref, what, f, obj.id, old, val))
+        if unsure and len(unsure) == len(refs):
+            raise ToolError(_unsure_said(unsure, len(refs)) + ' Nothing was planned.', kind='conflict')
         ws.add_ops(staged)
         ws.take_back(dropped)
         # A keep staged, taken back or superseded by a value named on the
@@ -155,14 +168,28 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
         from .bulk import sync_rules
         sync_rules(ws)
     n = len([op for op in staged if not is_keep(op)]) + edits
+    # Led by what was left out, so the model reads it before the count of
+    # what was planned and stages only those again.
+    lead = _unsure_said(unsure, len(refs)) + ' ' if unsure else ''
+    rest = len(refs) - len(unsure)
+    others = f' on the other {rest} reference{"s" if rest != 1 else ""}' if unsure else ''
     if not (n or kept or took):
+        if unsure:
+            ws.step_label = f'Planned nothing. {_unsure_line(unsure)}'
         if already:
-            return (f'Nothing to change: the plan already keeps {", ".join(already)} out of the corpus-wide '
-                    'change.')
+            return (f'{lead}Nothing to change{others}: the plan already keeps {", ".join(already)} out of the '
+                    'corpus-wide change.')
+        if unsure:
+            held = held_changes(ws)
+            return (f'{lead}Nothing to change{others}: each value named there already holds what was given. '
+                    f'The plan now holds {held} change{"s" if held != 1 else ""}.' + ws.superseded_note())
         return 'Nothing to change: every value named already holds what was given.' + ws.superseded_note()
     said, line = [], []
+    if lead:
+        said.append(lead.strip())
+        line.append(_unsure_line(unsure))
     if n:
-        said.append(ws.planned_note(n))
+        said.append(ws.planned_note(n, f'{n} change{"s" if n != 1 else ""}{others}' if unsure else None))
     if kept:
         said.append(f'Kept {", ".join(kept)}: the corpus-wide change in the plan leaves '
                     f'{"it" if len(kept) == 1 else "them"} out, and approval writes nothing to '
@@ -178,6 +205,25 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
         held = held_changes(ws)
         said.append(f'The plan now holds {held} change{"s" if held != 1 else ""}.')
     return ' '.join(said)
+
+
+def _unsure_said(unsure: Dict[str, TwoReadings], total: int) -> str:
+    """What set_field says of the references it left out because each names
+    one word as read and another once retyped: how many of the call's, and
+    each with both words and the reference that names each alone."""
+    k = len(unsure)
+    said = ' '.join(u.said for u in unsure.values())
+    if total == 1:
+        return f'Not planned, in a sentence this plan retypes: {said}'
+    what = 'which names' if k == 1 else 'each naming'
+    of = f'the {k} references' if k == total else f'{k} of {total} references'
+    return (f'Not planned: {of}, {what} one word as read and another once retyped in a sentence this plan '
+            f'retypes. {said}')
+
+
+def _unsure_line(unsure: Dict[str, TwoReadings]) -> str:
+    """The step's line for the references left out (``_unsure_said``)."""
+    return f'Not planned: {", ".join(unsure)} (one word as read, another once retyped)'
 
 
 def _stage_planned(ws: Workspace, doc, ref: str, f, val: str, planned, staged, dropped, took) -> None:
@@ -245,7 +291,11 @@ def _scope_of(doc, ref: str) -> str:
     a planned analysis need not exist yet, so the shape of the reference
     decides, and resolving it is left to the caller."""
     r = read_ref(ref, 'wm')
-    if r is None or r.by_form:
+    if r is not None and r.by_form:
+        # Only a word is named by its form, and one a planned retype makes
+        # is not in the sentence as read to resolve.
+        return 'Word'
+    if r is None:
         obj = resolve(doc, ref)
         return 'Sentence' if isinstance(obj, Sentence) else 'Word' if isinstance(obj, Word) else 'Morpheme'
     _wi, mi = r.parts

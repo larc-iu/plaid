@@ -101,8 +101,8 @@ def test_a_new_word_typed_in_and_glossed_gets_the_gloss_and_the_persons_word_kee
         said = _chat(writer, email, s, [
             ('retype_sentence', {'ref': 's2', 'text': 'sa na ∅ pa ma.'}),
             ('set_field', {'refs': ['s2.w3 "∅"'], 'field': 'Gloss', 'value': 'he'})])
-        assert said[0].endswith('s2 once retyped: w1 "sa", w2 "na", w3 "∅" (new), w4 "pa", w5 "ma". In this '
-                                'plan s2.wN names these words.')
+        assert said[0].endswith('s2 once retyped: s2.w1 "sa", s2.w2 "na", s2.w3 "∅" (new), s2.w4 "pa", s2.w5 "ma". '
+                                'In this plan, name these words with their forms, as listed.')
         words, translation = _glosses(admin, s)
         assert words == [('sa', 'S'), ('na', 'N'), ('∅', 'he'), ('pa', 'P'), ('ma', 'M')]
         assert translation == 'Second.'
@@ -133,7 +133,8 @@ def test_a_word_typed_out_and_its_neighbour_glossed():
         said = _chat(writer, email, s, [
             ('retype_sentence', {'ref': 's2', 'text': 'sa na ma.'}),
             ('set_field', {'refs': ['s2.w3 "ma"'], 'field': 'Gloss', 'value': 'M2'})])
-        assert said[0].endswith('s2 once retyped: w1 "sa", w2 "na", w3 "ma". In this plan s2.wN names these words.')
+        assert said[0].endswith('s2 once retyped: s2.w1 "sa", s2.w2 "na", s2.w3 "ma". In this plan, name these '
+                                'words with their forms, as listed.')
         words, _t = _glosses(admin, s)
         assert words == [('sa', 'S'), ('na', 'N'), ('ma', 'M2')]
     finally:
@@ -275,8 +276,8 @@ def test_a_retype_that_joins_two_words_keeps_both_and_numbers_them():
         said = _chat(writer, email, s, [
             ('retype_sentence', {'ref': 's2', 'text': 'sa napa ma.'}),
             ('set_field', {'refs': ['s2.w3'], 'field': 'Gloss', 'value': 'P2'})])
-        assert said[0].endswith('s2 once retyped: w1 "sa", w2 "na", w3 "pa", w4 "ma". In this plan s2.wN names '
-                                'these words.')
+        assert said[0].endswith('s2 once retyped: s2.w1 "sa", s2.w2 "na", s2.w3 "pa", s2.w4 "ma". In this plan, name '
+                                'these words with their forms, as listed.')
         words, _t = _glosses(admin, s)
         assert words == [('sa', 'S'), ('na', 'N'), ('pa', 'P2'), ('ma', 'M')]
     finally:
@@ -292,8 +293,8 @@ def test_right_to_left_text():
         said = _chat(writer, email, s, [
             ('retype_sentence', {'ref': 's1', 'text': 'שלום עולם ∅ טוב.'}),
             ('set_field', {'refs': ['s1.w3 "∅"'], 'field': 'Gloss', 'value': 'it'})])
-        assert said[0].endswith('s1 once retyped: w1 "שלום", w2 "עולם", w3 "∅" (new), w4 "טוב". In this plan '
-                                's1.wN names these words.')
+        assert said[0].endswith('s1 once retyped: s1.w1 "שלום", s1.w2 "עולם", s1.w3 "∅" (new), s1.w4 "טוב". In '
+                                'this plan, name these words with their forms, as listed.')
         words, translation = _glosses(admin, s, 1)
         assert words == [('שלום', 'peace'), ('עולם', 'world'), ('∅', 'it'), ('טוב', 'good')]
         assert translation == 'Hello.'

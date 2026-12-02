@@ -204,7 +204,7 @@ In every piece, set_field and link_entry also take items (`src/plaid_agent/igt/i
 PLAN: set a field's value on words, morphemes, or sentences (the references must match the field's scope). Empty value clears it. One value on every occurrence of a form, in one call: set_field_for_form. A substitution inside every value of a field: replace_in_field.
 
 - `document` (string, required): Document id or exact name (see project_overview).
-- `refs` (array of string): Positional references, e.g. ["s3.w2", "s3.w4"]. Words are sN.wN, morphemes sN.wN.mN, sentences sN.
+- `refs` (array of string): Positional references, e.g. ["s3.w2", "s3.w4"]. Words are sN.wN, morphemes sN.wN.mN, sentences sN. In a sentence the plan retypes, give each word with its form, as the retype lists it.
 - `field` (string)
 - `value` (string)
 - `values` (object of string): Field name to value, in place of field and value, each set on the refs of its scope. A value of its own on each ref: items.

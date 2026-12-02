@@ -83,6 +83,11 @@ _FIELDS = {'type': 'array', 'items': {'type': 'string'},
 
 _REFS = {'type': 'array', 'items': {'type': 'string'},
          'description': 'Positional references, e.g. ["s3.w2", "s3.w4"]. Words are sN.wN, morphemes sN.wN.mN, sentences sN.'}
+# A bare word number in a sentence the plan retypes may name one word as
+# read and another once retyped, and is then left out (retyped.TwoReadings):
+# said once here, where the values go, to make the listed form the habit.
+_FIELD_REFS = {**_REFS, 'description': _REFS['description'] + ' In a sentence the plan retypes, give each word '
+               'with its form, as the retype lists it.'}
 # The baseline is the user's own transcription. Said where a tool rewrites
 # it, where the prompt said it on every call of every turn and these tools
 # were called once in 182 recorded runs (FABLE-REVIEW 2026-11-12).
@@ -162,7 +167,7 @@ TOOLS = [
         'PLAN: set a field\'s value on words, morphemes, or sentences (the references must match the field\'s '
         'scope). Empty value clears it. One value on every occurrence of a form, in one call: set_field_for_form. A substitution inside every '
         'value of a field: replace_in_field.',
-        {'document': _DOC, 'refs': _REFS, 'field': {'type': 'string'}, 'value': {'type': 'string'},
+        {'document': _DOC, 'refs': _FIELD_REFS, 'field': {'type': 'string'}, 'value': {'type': 'string'},
          'values': {'type': 'object', 'additionalProperties': {'type': 'string'},
                     'description': 'Field name to value, in place of field and value, each set on the refs of its '
                                    'scope. A value of its own on each ref takes one call per ref.'}},

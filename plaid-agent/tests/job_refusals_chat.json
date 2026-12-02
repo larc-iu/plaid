@@ -54,25 +54,25 @@
   "Error: Text 1 s1: a respelling is planned at 18-24 in the same text, after this point; plan the respellings in a separate plan (or discard_plan)"
  ],
  "retype then analyse": [
-  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: w1 \"Ali-di\", w2 \"∅\" (new), w3 \"gam\", w4 \"akuna\". In this plan s1.wN names these words.",
+  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: s1.w1 \"Ali-di\", s1.w2 \"∅\" (new), s1.w3 \"gam\", s1.w4 \"akuna\". In this plan, name these words with their forms, as listed.",
   "Error: s1 not staged: words has 4 items, s1 has 3 words.\n  w1 Ali-di | Ali-di Ali-ERG\n  w2 gam | ∅ 3SG\n  w3 akuna | gam fish\n  (no word) | akuna see",
-  "Error: Text 1 s1.w2 \"∅\": s1 is retyped in this plan, so its words are renumbered when it is applied. Plan this once the retype is applied. Only word field values can be planned on its words in this plan (set_field, by the numbers the retype listed).",
-  "Error: Text 1 s1.w2.m1: s1 is retyped in this plan, so its words are renumbered when it is applied. Plan this once the retype is applied. Only word field values can be planned on its words in this plan (set_field, by the numbers the retype listed)."
+  "Error: Text 1 s1.w2 \"∅\": s1 is retyped in this plan, so its words are renumbered when it is applied. Plan this once the retype is applied. Only word field values can be planned on its words in this plan (set_field, by the references the retype listed).",
+  "Error: Text 1 s1.w2.m1: s1 is retyped in this plan, so its words are renumbered when it is applied. Plan this once the retype is applied. Only word field values can be planned on its words in this plan (set_field, by the references the retype listed)."
  ],
  "retype then comment on a word": [
-  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: w1 \"Ali-di\", w2 \"∅\" (new), w3 \"gam\", w4 \"akuna\". In this plan s1.wN names these words.",
+  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: s1.w1 \"Ali-di\", s1.w2 \"∅\" (new), s1.w3 \"gam\", s1.w4 \"akuna\". In this plan, name these words with their forms, as listed.",
   "Error: Text 1 s1.w3 \"akuna\": this plan rewrites the text over a word it also comments on, and the rewrite may take the word the comment is anchored to. discard_plan to start over, or plan the two in separate turns."
  ],
  "retype then delete the sentence": [
-  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: w1 \"Ali-di\", w2 \"∅\" (new), w3 \"gam\", w4 \"akuna\". In this plan s1.wN names these words.",
+  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: s1.w1 \"Ali-di\", s1.w2 \"∅\" (new), s1.w3 \"gam\", s1.w4 \"akuna\". In this plan, name these words with their forms, as listed.",
   "Error: Text 1 s1: this plan already retypes this sentence. Plan one of them, or discard_plan to start over"
  ],
  "retype then rule": [
-  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: w1 \"Ali-di\", w2 \"∅\" (new), w3 \"gam\", w4 \"akuna\". In this plan s1.wN names these words.",
+  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: s1.w1 \"Ali-di\", s1.w2 \"∅\" (new), s1.w3 \"gam\", s1.w4 \"akuna\". In this plan, name these words with their forms, as listed.",
   "Error: set_field_for_form would change s1.w2 \"gam\" in Text 1 s1, a sentence this plan retypes. Plan it once the retype is applied."
  ],
  "retype then split": [
-  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: w1 \"Ali-di\", w2 \"∅\" (new), w3 \"gam\", w4 \"akuna\". In this plan s1.wN names these words.",
+  "Planned 1 change (nothing is written until the user approves; the plan now holds 1 change). Describe the plan to the user in your reply. s1 once retyped: s1.w1 \"Ali-di\", s1.w2 \"∅\" (new), s1.w3 \"gam\", s1.w4 \"akuna\". In this plan, name these words with their forms, as listed.",
   "Error: Text 1 s1: this plan retypes s1, and a split reads its words as they are now. Split it once the retype is applied."
  ],
  "rule then retype": [

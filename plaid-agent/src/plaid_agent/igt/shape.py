@@ -688,7 +688,7 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     ws._gone_at = -1
     note = ws.planned_note(1)
     if planned is not None:
-        return f'{note}{gone_words(s, planned)} {listing(s.index, planned)}'
+        return f'{note}{gone_words(s, planned)} {listing(s, planned)}'
     return f'{note} Its words cannot be numbered before it is applied: ' + next_step(
         ws, 'plan values on them once the retype is applied.',
         'no value can be planned on them in this piece: they are offered for filling straight after.')
