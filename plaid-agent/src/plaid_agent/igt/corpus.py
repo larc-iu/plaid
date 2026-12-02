@@ -35,6 +35,13 @@ RENDER_DOC_BUDGET = 8
 MORPHEMES_OFF_READ = MORPHEMES_OFF + ' Read words by their forms and word fields instead.'
 
 
+def not_shown_said(n: int) -> str:
+    """The links of an entry that sit on morphemes the grid does not draw
+    with morphemes off, counted wherever an entry's links are: a read that
+    shows what a person sees, and a delete or a merge that takes them all."""
+    return f'{n} of them on morphemes not shown while morphemes are off'
+
+
 #: Any type an entry holds of its own: a non-empty string.
 ANY_TYPE = {'regex': '.+'}
 

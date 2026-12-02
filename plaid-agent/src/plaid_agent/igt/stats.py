@@ -8,7 +8,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 
-from .corpus import MORPHEMES_OFF_READ
+from .corpus import MORPHEMES_OFF_READ, not_shown_said
 from .project import (IgtDoc, Word, render_word, segmentation, word_ref)
 from ..core.tools import ToolError, name_key, truncate
 from .lexview import entry_line
@@ -439,8 +439,9 @@ def t_check_lexicon(ws: Workspace, lexicon: Optional[str] = None, section: Optio
         fld = lex_gloss.get(item_vocab.get(it['id']))
         return str((it.get('metadata') or {}).get(fld) or '').strip() if fld else ''
     from .queries import q_lexicon_usage
-    uses, use_docs, corpus_gloss, gloss_items, stale, stale_docs = q_lexicon_usage(ws, vocabs, items)
+    uses, use_docs, corpus_gloss, gloss_items, stale, stale_docs, not_shown = q_lexicon_usage(ws, vocabs, items)
     lines = [f'Lexicon check: {len(items)} entries in {", ".join(v["name"] for v in vocabs)}, {sum(uses.values())} links'
+             + (f' ({not_shown_said(not_shown)})' if not_shown else '')
              + (f'; section "{only}"' if only else '; each section capped, ask for one section for the full list') + '.']
 
     def listing(title, forms, noun='entries'):

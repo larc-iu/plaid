@@ -648,10 +648,14 @@ def _entry_in_full(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
 
 def _links(words: int, morphs: int, hidden: bool = False) -> str:
     """The links counted, words and morphemes, or with morphemes off
-    (``hidden``) the words alone, whose shown links are all there are
+    (``hidden``) the words whose links are shown, and the links on
+    morphemes not shown counted apart when there are any
     (``queries.q_entry_usage``)."""
     said = f'{words} word{"s" if words != 1 else ""}'
-    return said if hidden else f'{said} and {morphs} morpheme{"s" if morphs != 1 else ""}'
+    if not hidden:
+        return f'{said} and {morphs} morpheme{"s" if morphs != 1 else ""}'
+    return said + (f', and from {morphs} morpheme{"s" if morphs != 1 else ""} not shown while morphemes are off'
+                   if morphs else '')
 
 
 def _entry_usage(ws: Workspace, item_id: str, examples: int):

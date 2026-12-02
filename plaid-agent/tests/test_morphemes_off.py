@@ -465,8 +465,12 @@ SHOWS_MORPHEMES = ('seg=', 'types=', 'mlinks=', 'morpheme', 'segment', 'slot', '
 
 
 def shows_morphemes(text):
+    """What of :data:`SHOWS_MORPHEMES` ``text`` holds, less the two things a
+    read may say of morphemes: that they are off, and a count of links on
+    morphemes not shown."""
     import re
-    low = text.replace(MORPHEMES_OFF_SAID, '').casefold()
+    low = re.sub(r'morphemes? not shown while morphemes are off', '',
+                 text.replace(MORPHEMES_OFF_SAID, '')).casefold()
     return [m for m in SHOWS_MORPHEMES if m in low] + re.findall(r's\d+\.w\d+\.m\d+|\bm\d+:', low)
 
 
@@ -558,14 +562,55 @@ def test_lexicon_reads_count_the_links_words_show():
     w = ws_stored()
     gam = str(call_tool(w, 'lexicon_entry', {'entry_form': 'gam#1'}))
     assert 'Linked from 1 word.' in gam and 's1.w2 gam | link=gam#1~' in gam and not shows_morphemes(gam), gam
-    # -di is linked from two hidden morphemes only.
+    # -di is linked from two hidden morphemes only: counted, never shown.
     di = str(call_tool(w, 'lexicon_entry', {'entry_form': '-di'}))
-    assert 'Linked from 0 words.' in di and 'Examples' not in di, di
+    assert 'Linked from 0 words, and from 2 morphemes not shown while morphemes are off.' in di, di
+    assert 'Examples' not in di and not shows_morphemes(di), di
     assert 'Linked from 0 words and 2 morphemes.' in str(call_tool(ws_stored(None), 'lexicon_entry',
                                                                    {'entry_form': '-di'}))
-    check = str(call_tool(w, 'check_lexicon', {}))
-    assert ', 2 links;' in check and 'entries never linked from a text: -di' in check, check
-    assert ', 4 links;' in str(call_tool(ws_stored(None), 'check_lexicon', {}))
+
+
+def test_an_entry_hidden_morphemes_link_to_is_in_use():
+    """-di is linked from two hidden morphemes only: check_lexicon counts
+    every stored link, so it is never called unused (a delete of it would
+    take links nobody sees), and says how many are not shown."""
+    check = str(call_tool(ws_stored(), 'check_lexicon', {}))
+    assert ('4 entries in Lexicon, 4 links (2 of them on morphemes not shown while morphemes are off);'
+            in check), check
+    assert '1 entries never linked from a text: gam' in check, check
+    on = str(call_tool(ws_stored(None), 'check_lexicon', {}))
+    assert ', 4 links;' in on and '1 entries never linked from a text: gam' in on, on
+
+
+def test_a_delete_or_merge_of_an_entry_counts_the_links_not_shown():
+    """The card and the answer count every link the change takes, and say
+    how many are on morphemes not shown."""
+    hidden = '2 of them on morphemes not shown while morphemes are off'
+    w = ws_stored()
+    out = str(call_tool(w, 'delete_entry', {'entry_form': '-di'}))
+    assert out.endswith(f' 2 link(s) would be removed, {hidden}.'), out
+    assert [o['label'] for o in w.ops] == [f'Delete entry "-di" (ERG) (2 links removed, {hidden})']
+    w = ws_stored()
+    out = str(call_tool(w, 'merge_entries', {'keep_form': 'Ali', 'remove_form': '-di'}))
+    assert f' 2 link(s) will move. The entry has 2 link(s), {hidden}.' in out, out
+    assert w.ops[0]['label'] == f'Merge entry "-di" (ERG) into "Ali" (Ali): move 2 links, {hidden}, delete the former'
+    # A link a word shows is no hidden one.
+    w = ws_stored()
+    call_tool(w, 'delete_entry', {'entry_form': 'gam#1'})
+    assert w.ops[0]['label'] == 'Delete entry "gam#1" (fish) (1 link removed)', w.ops[0]['label']
+    # With morphemes on nothing is said of them.
+    on = ws_stored(None)
+    assert str(call_tool(on, 'delete_entry', {'entry_form': '-di'})).endswith(' 2 link(s) would be removed.')
+    assert on.ops[0]['label'] == 'Delete entry "-di" (ERG) (2 links removed)'
+
+
+def test_a_plan_tools_condition_on_a_morpheme_gets_the_line_of_a_change():
+    out = call_tool(ws_stored(), 'set_field_for_form', {'form': 'gam', 'field': 'Gloss', 'value': 'x',
+                                                        'where': {'morpheme': 'gam'}})
+    assert refused(out) and 'Read words' not in str(out), out
+    out = call_tool(ws_stored(), 'replace_in_field', {'field': 'Gloss', 'pattern': 'Ali', 'replacement': 'A',
+                                                      'where': {'type': 'suffix'}})
+    assert refused(out) and 'Read words' not in str(out), out
 
 
 def test_check_consistency_counts_the_shown_link():

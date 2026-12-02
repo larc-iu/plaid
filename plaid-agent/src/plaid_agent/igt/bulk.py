@@ -1707,6 +1707,17 @@ def _links_to(ws: Workspace, item_id: str) -> List[Dict[str, Any]]:
     return q_entry_links(ws, item_id)
 
 
+def _not_shown(ws: Workspace, item_id: str) -> str:
+    """With morphemes off, how many of an entry's links a delete or a
+    merge takes sit on morphemes the grid does not draw, said after the
+    count so the person approving sees the real number
+    (``corpus.not_shown_said``), or ''."""
+    from .corpus import not_shown_said
+    from .queries import q_not_shown_links
+    n = q_not_shown_links(ws, item_id)
+    return f', {not_shown_said(n)}' if n else ''
+
+
 def _ref_repair_ops(ws: Workspace, view, planner, *args) -> List[Dict[str, Any]]:
     """The metadata changes a delete or a merge drags behind it inside the
     lexicon: an entry's senses are freed or moved to the survivor, and a
@@ -1805,6 +1816,7 @@ def t_merge_entries(ws: Workspace, keep_form: Optional[str] = None, remove_form:
     # leave the links that earlier merge moved on an entry being deleted.
     _refuse_removing_survivor(ws, remove, 'be merged away')
     links = _links_to(ws, remove['id'])
+    hidden = _not_shown(ws, remove['id'])
     view = ws.view_of_item(remove['id'])
     # An untyped survivor takes the type the removed entry goes by (its
     # repair below), and where the two differ the removed entry's morphemes go
@@ -1821,7 +1833,7 @@ def t_merge_entries(ws: Workspace, keep_form: Optional[str] = None, remove_form:
         ws.add_op({'kind': 'merge_entries', 'keep_id': keep['id'], 'remove_id': remove['id'], 'links': links,
                    **_senses_read(ws, remove['id']),
                    'label': f'Merge entry {_name(view, remove)} into {_name(view, keep)}: '
-                            f'{move_phrase(len(links))}, delete the former{differs_says}'})
+                            f'{move_phrase(len(links))}{hidden}, delete the former{differs_says}'})
         refs = _repairs_of(remove['id'], _ref_repair_ops(ws, view, plan_merge_refs, keep['id'], [remove['id']]))
         ws.add_ops(refs)
     # Less any link another change in the plan takes (plan.settle_merges),
@@ -1829,6 +1841,8 @@ def t_merge_entries(ws: Workspace, keep_form: Optional[str] = None, remove_form:
     moving = next((len(op['links']) for op in settle_merges(ws.ops)[0] if op.get('kind') == 'merge_entries'
                    and (op['keep_id'], op['remove_id']) == (keep['id'], remove['id'])), len(links))
     note = ws.planned_note(1 + len(refs)) + f' {moving} link(s) will move.'
+    if hidden:
+        note += f' The entry has {len(links)} link(s){hidden}.'
     note += (f' {len(refs)} entr{"y" if len(refs) == 1 else "ies"} repointed at the survivor.' if refs else '')
     return note + (' The two go by different morph types: the removed entry\'s morphemes will go by the '
                    'survivor\'s.' if differs else '')
@@ -1841,6 +1855,7 @@ def t_delete_entry(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
     it = _existing(ws, entry_form, lexicon, entry_id, entry_gloss, 'be deleted')
     _refuse_removing_survivor(ws, it, 'be deleted')
     links = _links_to(ws, it['id'])
+    hidden = _not_shown(ws, it['id'])
     view = ws.view_of_item(it['id'])
     # Each morpheme it is linked to keeps the type the entry goes by, its
     # own else its headword's (ruling Q1).
@@ -1852,10 +1867,10 @@ def t_delete_entry(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
                    **_senses_read(ws, it['id']), **_refs_read(ws, it['id']),
                    'name': _name(view, it),
                    'label': f'Delete entry {_name(view, it)} '
-                            f'({len(links)} link{"s" if len(links) != 1 else ""} removed)'})
+                            f'({len(links)} link{"s" if len(links) != 1 else ""} removed{hidden})'})
         refs = _repairs_of(it['id'], _ref_repair_ops(ws, view, plan_delete_refs, [it['id']]))
         ws.add_ops(refs)
-    note = ws.planned_note(1 + len(refs)) + f' {len(links)} link(s) would be removed.'
+    note = ws.planned_note(1 + len(refs)) + f' {len(links)} link(s) would be removed{hidden}.'
     return note + (f' {len(refs)} entr{"y" if len(refs) == 1 else "ies"} freed or cleared.' if refs else '')
 
 
