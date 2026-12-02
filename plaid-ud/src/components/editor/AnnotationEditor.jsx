@@ -32,6 +32,7 @@ import { makeValidators } from '../../utils/udVocabMode.js';
 import { buildAnchorIndex, anchorCaption } from '../../domain/commentAnchors.js';
 import { precedentKey } from '../../domain/precedent.js';
 import { historicalEmptyNotice, shareRows } from '../../domain/sentenceRows.js';
+import { sameData } from '../../utils/sameData.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { t } from '@ui/lib/i18n.js';
@@ -278,7 +279,22 @@ export const AnnotationEditor = () => {
   // What a closed vocabulary refuses, built once per layerInfo version so a
   // memoized cell subtree does not churn. Open vocabularies yield a validator
   // that always allows, which is the normal case.
-  const validators = useMemo(() => makeValidators(layerInfo), [layerInfo]);
+  // The vocabularies are read from the layers' configs anew on every change to
+  // the document's data too, and every cell reads them from the session, so
+  // the last reading is kept while the new one is equal to it: an edit that
+  // leaves the configs alone leaves the session alone.
+  const drawnVocabulary = useRef(null);
+  const vocabulary = useMemo(() => {
+    const next = {
+      vocab: layerInfo?.vocab,
+      modes: layerInfo?.modes,
+      colors: layerInfo?.colors,
+      descriptions: layerInfo?.descriptions,
+    };
+    if (!sameData(drawnVocabulary.current, next)) drawnVocabulary.current = next;
+    return drawnVocabulary.current;
+  }, [layerInfo]);
+  const validators = useMemo(() => makeValidators(vocabulary), [vocabulary]);
 
   // What this project has said before about a word like this one (Alt+Down).
   // One query per (field, key), cached until the document is written to.
@@ -412,9 +428,9 @@ export const AnnotationEditor = () => {
       comments: isViewingHistorical ? null : comments,
       canComment,
       canDeleteAnyComment,
-      vocab: layerInfo?.vocab,
-      colors: layerInfo?.colors,
-      descriptions: layerInfo?.descriptions,
+      vocab: vocabulary.vocab,
+      colors: vocabulary.colors,
+      descriptions: vocabulary.descriptions,
       validators,
       sentenceFields,
       visibleFields,
@@ -453,7 +469,7 @@ export const AnnotationEditor = () => {
       comments,
       canComment,
       canDeleteAnyComment,
-      layerInfo,
+      vocabulary,
       validators,
       sentenceFields,
       visibleFields,
