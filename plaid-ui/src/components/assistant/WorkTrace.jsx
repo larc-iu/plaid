@@ -192,10 +192,23 @@ const InputBlock = ({ call, exported }) => {
   return lines ? <Block heading={t('Input')} text={lines} exported={exported} /> : null;
 };
 
-// One call's input and output, once its round is read.
+// One call's input and output, once its round is read. A call that was a
+// model call of its own keeps that model's reasoning (`thinking`) and text
+// (`said`), drawn between the two as a round's are.
 const CallDetail = ({ call, exported }) => (
   <div className="mb-1 ml-4 flex min-w-0 flex-col">
     <InputBlock call={call} exported={exported} />
+    {call.thinking &&
+      (exported ? (
+        <Details label={t('Thinking')}>
+          <ThinkingText text={call.thinking} />
+        </Details>
+      ) : (
+        <Disclosure label={t('Thinking')}>
+          <ThinkingText text={call.thinking} />
+        </Disclosure>
+      ))}
+    {call.said && <Said text={call.said} />}
     <Block
       heading={t('Output')}
       text={call.result ?? ''}

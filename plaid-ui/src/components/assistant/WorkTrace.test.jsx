@@ -462,6 +462,58 @@ describe('what a step shows, round 13', () => {
   });
 });
 
+// A call that was a model call of its own (the reply check) keeps that
+// model's reasoning and text on the call, drawn as a round's are.
+describe("a call's own reasoning and text", () => {
+  const CHECKED = {
+    id: 'r1',
+    n: 2,
+    calls: [
+      {
+        id: 'k1',
+        name: 'some_check',
+        arguments: JSON.stringify({ plan: 'Plan line', reply: 'Reply text' }),
+        result: '{"matches": false}\n\nNote sent back.',
+        thinking: 'The reply names no change.',
+        said: 'It does **not** match.',
+      },
+    ],
+  };
+  const step = { id: 'k1', name: 'some_check', kind: 'meta', label: 'Checked', round: 'r1' };
+
+  it('draws them between the input and the output, the reasoning closed', async () => {
+    const { rounds } = reader({ r1: CHECKED });
+    const view = await renderComponent(<TraceSteps steps={[step]} rounds={rounds} />);
+    await view.step(() => byText(view.container, 'button', 'Checked').click());
+    const thinking = byText(view.container, 'button', 'Thinking');
+    expect(thinking.getAttribute('aria-expanded')).toBe('false');
+    expect(view.container.textContent).not.toContain('The reply names no change.');
+    await view.step(() => thinking.click());
+    const body = view.container.textContent;
+    expect(body).toContain('The reply names no change.');
+    // The text as Markdown, as the text between calls is.
+    expect(view.container.querySelector('strong')?.textContent).toBe('not');
+    expect(body.indexOf('Plan line')).toBeLessThan(body.indexOf('The reply names no change.'));
+    expect(body.indexOf('The reply names no change.')).toBeLessThan(body.indexOf('It does'));
+    expect(body.indexOf('It does')).toBeLessThan(body.indexOf('Note sent back.'));
+    await view.unmount();
+  });
+
+  it('draws a call without them as before', async () => {
+    const { thinking: _t, said: _s, ...plain } = CHECKED.calls[0];
+    const { rounds } = reader({ r1: { ...CHECKED, calls: [plain] } });
+    const view = await renderComponent(<TraceSteps steps={[step]} rounds={rounds} />);
+    await view.step(() => byText(view.container, 'button', 'Checked').click());
+    expect(texts(view.container, 'button')).toEqual(['Checked', 'Copy', 'Copy']);
+    expect(view.container.textContent).not.toContain('Thinking');
+    expect(texts(view.container, 'pre')).toEqual([
+      'plan: Plan line\nreply: Reply text',
+      '{"matches": false}\n\nNote sent back.',
+    ]);
+    await view.unmount();
+  });
+});
+
 // While a round runs with no step and no text yet, the trace says the model is
 // working on it and for how long, where the next step will appear (survey
 // 2026-11-17, item 3).

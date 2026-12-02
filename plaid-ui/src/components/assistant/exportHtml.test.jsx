@@ -384,6 +384,57 @@ describe('the web page export', () => {
     expect(left.results).toBeGreaterThan(0);
   });
 
+  it("draws a call's own reasoning and text under its step, as the panel does", async () => {
+    const round = {
+      id: 'rk',
+      n: 2,
+      calls: [
+        {
+          id: 'k1',
+          name: 'some_check',
+          arguments: '{"plan": "Plan line"}',
+          result: 'Note sent back.',
+          thinking: 'The reply names no change.',
+          said: 'It does not match.',
+        },
+      ],
+    };
+    const checked = {
+      id: 'ck',
+      messages: [],
+      display: [
+        { kind: 'user', text: 'Go.' },
+        {
+          kind: 'assistant',
+          text: 'Done.',
+          stepsSummary: '1 step',
+          steps: [{ id: 'k1', name: 'some_check', label: 'Checked', round: 'rk' }],
+        },
+      ],
+    };
+    const listed = {
+      ...store,
+      client: {
+        userData: {
+          ...store.client.userData,
+          list: async (_user, { prefix }) => [{ key: `${prefix}rk`, value: round }],
+        },
+      },
+    };
+    const doc = parse(
+      await conversationToHtml(checked, {}, { projectId: HOME, adapter, store: listed }),
+    );
+    const step = [...doc.querySelectorAll('details')].find(
+      (d) => d.querySelector('summary').textContent === 'Checked',
+    );
+    const thinking = [...step.querySelectorAll('details')].find(
+      (d) => d.querySelector('summary').textContent === 'Thinking',
+    );
+    expect(thinking.textContent).toContain('The reply names no change.');
+    expect(step.textContent).toContain('It does not match.');
+    expect(step.textContent).toContain('Note sent back.');
+  });
+
   it('names a made table it does not show', async () => {
     const big = {
       ...conv,
@@ -466,6 +517,49 @@ describe('its parts', () => {
     expect(leftOutLine(left, [])).toBe(
       'Not included: 1 tool input and output, 1 Thinking section. 1 long Thinking section is shortened.',
     );
+  });
+
+  it("carries a call's own reasoning under the budget and its text, never a closed project's", () => {
+    const call = (id, thinking) => ({
+      id,
+      arguments: '{}',
+      result: 'r',
+      thinking,
+      said: `Said in ${id}.`,
+    });
+    const stored = new Map([
+      ['a1', { id: 'a1', calls: [call('s1', 'Check home.'), call('s2', 'y'.repeat(5000))] }],
+      ['a3', { id: 'a3', calls: [call('s3', 'Check secret.')] }],
+      ['a5', { id: 'a5', calls: [{ id: 's5', arguments: '{}', result: 'r' }] }],
+    ]);
+    const step = (id, round) => ({ id, name: 'check', label: 'Checked', round });
+    const many = {
+      display: [
+        { kind: 'user', text: 'q' },
+        {
+          kind: 'assistant',
+          text: 'a',
+          steps: [step('s1', 'a1'), step('s2', 'a1'), step('s5', 'a5')],
+        },
+        { kind: 'user', text: 'q', projects: [{ id: CLOSED, name: 'Secret corpus' }] },
+        { kind: 'assistant', text: 'b', steps: [step('s3', 'a3')] },
+      ],
+    };
+    const { rounds, left } = prepareExport(many, {
+      projectId: HOME,
+      readable: new Set([HOME]),
+      stored,
+    });
+    const [one, two] = rounds.peek('a1').calls;
+    expect(one.thinking).toBe('Check home.');
+    expect(one.said).toBe('Said in s1.');
+    expect(two.thinking).toHaveLength(4002);
+    expect(rounds.peek('a5').calls[0]).not.toHaveProperty('thinking');
+    expect(rounds.peek('a5').calls[0]).not.toHaveProperty('said');
+    const [secret] = rounds.peek('a3').calls;
+    expect(secret).not.toHaveProperty('thinking');
+    expect(secret).not.toHaveProperty('said');
+    expect(left).toMatchObject({ inputs: 1, thinking: 1, thinkingShortened: 1 });
   });
 
   it("leaves out every turn's inputs, outputs and reasoning when the conversation's own project is gone", () => {

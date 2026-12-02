@@ -59,14 +59,16 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
     return { ...rest, calls: [] };
   };
   // `closed`: the call's input is left out too, since it can name the
-  // project and what was looked for in it.
-  const callOut = (s, text, closed = false) => {
+  // project and what was looked for in it. A call's own reasoning and text
+  // (a model call of its own) are only what `kept` lets in.
+  const callOut = (s, text, closed = false, kept = {}) => {
     const r = shownRound(s.round);
-    const call = (stored.get(s.round)?.calls || []).find((c) => c.id === s.id);
+    const found = (stored.get(s.round)?.calls || []).find((c) => c.id === s.id);
+    const { thinking: _thought, said: _said, ...call } = found;
     const input = closed ? { arguments: '{}' } : {};
     r.calls = [
       ...r.calls,
-      { ...call, ...input, result: text, cut: text === call.result ? call.cut : false },
+      { ...call, ...input, ...kept, result: text, cut: text === call.result ? call.cut : false },
     ];
     shown.set(s.round, r);
     results.set(s.id, text);
@@ -83,6 +85,20 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
     thinkingShortened: 0,
   };
   let budget = TOOL_OUTPUT_TOTAL;
+  // Reasoning as the page holds it: cut short when long, and left out, as
+  // null, past the total.
+  const reasoning = (whole) => {
+    let text = String(whole);
+    const long = text.length > TOOL_OUTPUT_CHARS;
+    if (long) text = `${text.slice(0, TOOL_OUTPUT_CHARS)}\n…`;
+    if (text.length > budget) {
+      left.thinking += 1;
+      return null;
+    }
+    if (long) left.thinkingShortened += 1;
+    budget -= text.length;
+    return text;
+  };
   const closedAt = homeOpen
     ? closedTurns(conv?.display, opens)
     : new Set(
@@ -108,18 +124,22 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
       if (closed) {
         callOut(s, t(NOT_INCLUDED), true);
         left.inputs += 1;
+        if (call.thinking) left.thinking += 1;
         continue;
       }
       const long = text.length > TOOL_OUTPUT_CHARS;
       if (long) text = `${text.slice(0, TOOL_OUTPUT_CHARS)}\n…`;
       if (text.length > budget) {
-        callOut(s, t(NOT_INCLUDED));
+        text = t(NOT_INCLUDED);
         left.results += 1;
-        continue;
+      } else {
+        if (long) left.shortened += 1;
+        budget -= text.length;
       }
-      if (long) left.shortened += 1;
-      budget -= text.length;
-      callOut(s, text);
+      const kept = call.said ? { said: call.said } : {};
+      const thought = call.thinking ? reasoning(call.thinking) : null;
+      if (thought) kept.thinking = thought;
+      callOut(s, text, false, kept);
     }
     // The model's reasoning, by round: on a round's first step, and the
     // reply's.
@@ -134,16 +154,8 @@ export const prepareExport = (conv, { projectId, readable, stored = new Map() })
         left.thinking += 1;
         continue;
       }
-      let text = String(whole);
-      const long = text.length > TOOL_OUTPUT_CHARS;
-      if (long) text = `${text.slice(0, TOOL_OUTPUT_CHARS)}\n…`;
-      if (text.length > budget) {
-        left.thinking += 1;
-        continue;
-      }
-      if (long) left.thinkingShortened += 1;
-      budget -= text.length;
-      shown.set(id, { ...shownRound(id), thinking: text });
+      const text = reasoning(whole);
+      if (text !== null) shown.set(id, { ...shownRound(id), thinking: text });
     }
     return out;
   });
