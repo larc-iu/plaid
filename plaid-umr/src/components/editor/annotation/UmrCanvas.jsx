@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SentenceBlock } from './SentenceBlock.jsx';
 import { CrossLinks } from './CrossLinks.jsx';
@@ -59,6 +67,32 @@ const focusElement = (el) => {
     requestAnimationFrame(check);
   };
   requestAnimationFrame(check);
+};
+
+// The node whose cross-sentence relations are drawn, as a value with
+// subscribers: `get`, `set` (which tells them only when it changes) and
+// `subscribe`.
+const activeStore = () => {
+  let id = null;
+  const listeners = new Set();
+  return {
+    get: () => id,
+    set: (next) => {
+      if (next === id) return;
+      id = next;
+      listeners.forEach((listener) => listener());
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+};
+
+// The cross-sentence lines of the active node, drawn again when it changes.
+const ActiveCrossLinks = ({ active, ...props }) => {
+  const activeId = useSyncExternalStore(active.subscribe, active.get);
+  return <CrossLinks {...props} activeId={activeId} />;
 };
 
 // The document as a column of sentence blocks, one page at a time. Reads the
@@ -269,14 +303,22 @@ export const UmrCanvas = ({
   // of its nodes is active, and at most two are at once (one hovered, one
   // holding focus): the one that became active last wins, so hover is seen
   // over focus, and focus is seen again once the pointer leaves.
+  //
+  // Kept in a store the cross-sentence lines read, not in the canvas's
+  // state: a hover or a focus is seen by those lines and by the block it is
+  // in, and as state here it drew the canvas, its run row and its pagers
+  // again on every one.
   const activesRef = useRef(new Map());
-  const [activeId, setActiveId] = useState(null);
-  const onActive = useCallback((index, id) => {
-    const actives = activesRef.current;
-    actives.delete(index);
-    if (id) actives.set(index, id);
-    setActiveId([...actives.values()].pop() || null);
-  }, []);
+  const active = useMemo(() => activeStore(), []);
+  const onActive = useCallback(
+    (index, id) => {
+      const actives = activesRef.current;
+      actives.delete(index);
+      if (id) actives.set(index, id);
+      active.set([...actives.values()].pop() || null);
+    },
+    [active],
+  );
 
   // Turning the page from the bottom of the list leaves the reader at the
   // bottom of a page they have not read yet, so that pager takes them back
@@ -302,10 +344,10 @@ export const UmrCanvas = ({
   }
   return (
     <div className="umr-canvas-list" ref={listTopRef}>
-      <CrossLinks
+      <ActiveCrossLinks
+        active={active}
         listRef={listTopRef}
         graph={graph}
-        activeId={activeId}
         version={doc.dataVersion}
       />
       {top(<RunBarPager {...paged} onPage={setPage} />)}
