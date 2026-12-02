@@ -278,23 +278,31 @@ def project_brief(project: IgtProject) -> str:
 
 #: What a prompt on a project with morphemes off is not told, each with what
 #: it is told instead: the tools that segment are not offered there
-#: (toolkit.tools_for), so their bullets would spend the window on calls
-#: that are refused. The turn's worked example stays as it is.
-MORPHEMES_OFF_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
-                      ('set_field_for_form, replace_in_field, set_analysis_for_form, respell_all',
-                       'set_field_for_form, replace_in_field, respell_all'),
-                      ('replace_in_field, set_field_for_form, set_analysis_for_form, respell_all, confirm',
-                       'replace_in_field, set_field_for_form, respell_all, confirm'),
-                      (' set_analysis_for_form stages a change at every occurrence: those in your piece\'s document '
-                       'are applied, the others listed as proposed changes.', ''))
+#: (toolkit.tools_for), so a bullet or a worked example naming them would
+#: send the model to a call that is refused. The chat's cuts, then a job
+#: piece's of a document or of all the documents (a piece in sentences of
+#: such a project never segments, and its prompt names none of them). Each
+#: cut's text is checked present below, so a prompt edit that moves one
+#: fails at import, never silently cuts nothing.
+_WORD_TURN_DID = 'then staged their glosses with set_field and their links with link_entry'
+MORPHEMES_OFF_CHAT_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
+                           ('set_field_for_form, replace_in_field, set_analysis_for_form, respell_all',
+                            'set_field_for_form, replace_in_field, respell_all'),
+                           ('replace_in_field, set_field_for_form, set_analysis_for_form, respell_all, confirm',
+                            'replace_in_field, set_field_for_form, respell_all, confirm'),
+                           ('then staged one analyze_sentence call per sentence', _WORD_TURN_DID),
+                           ('Sentences 1 to 5 are segmented and glossed', 'Sentences 1 to 5 are glossed'))
+assert all(said in SYSTEM for said, _ in MORPHEMES_OFF_CHAT_CUTS)
 
 
-def without_morphemes(out: str, project: IgtProject) -> str:
-    """``out`` less what it says of segmenting (:data:`MORPHEMES_OFF_CUTS`)
-    when the project has morphemes off, else ``out`` as it is."""
+def without_morphemes(out: str, project: IgtProject, cuts=MORPHEMES_OFF_CHAT_CUTS) -> str:
+    """``out`` less what it says of segmenting (``cuts``) when the project
+    has morphemes off, else ``out`` as it is. Each cut's text must be in
+    ``out``: one that is not is a prompt that moved under it."""
     if not project.morphemes_hidden:
         return out
-    for said, instead in MORPHEMES_OFF_CUTS:
+    for said, instead in cuts:
+        assert said in out, said
         out = out.replace(said, instead)
     return out
 
@@ -424,6 +432,20 @@ _JOB = {
 #: chat's template, the person's paragraphs put the job's way. Empty holes
 #: leave no blank line.
 JOB_SYSTEM = re.sub(r'\n{2,}(?=- |\Z)', '\n', shared.filled(_SYSTEM, _JOB)).rstrip('\n') + '\n'
+
+#: A job piece's cuts with morphemes off (:data:`MORPHEMES_OFF_CHAT_CUTS`), its
+#: worked piece told at word level.
+_WORD_JOB_EXAMPLE_DID = (
+    'The message showed s4 and s5 as context and s6 and s7 as your piece, and the instructions said to gloss '
+    'the words nobody glossed and to translate empty translations. It showed that people glossed "leo" '
+    '\'today\' twice. Nothing settled "naku", so you read the concordance of "naku" and saw it before verbs '
+    'glossed \'come\' in four sentences. You set the gloss of s6.w1 and of s6.w3 as people have it with '
+    'set_field, and set the translation of s7. You left w2 of s7, a name you could not place.')
+MORPHEMES_OFF_JOB_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
+                          (' set_analysis_for_form stages a change at every occurrence: those in your piece\'s '
+                           'document are applied, the others listed as proposed changes.', ''),
+                          (_JOB_EXAMPLE_DID, _WORD_JOB_EXAMPLE_DID))
+assert all(said in JOB_SYSTEM for said, _ in MORPHEMES_OFF_JOB_CUTS)
 
 
 def _sentences_system(read_first: str, did: str, note: str, one_value: str = _ONE_VALUE,
@@ -602,7 +624,9 @@ def build_job_prompt(project: IgtProject, sentences: bool = False, edits_text: b
             # A piece in sentences is told of no project-wide tool at all.
             assert said in out or sentences, said
             out = out.replace(said, instead)
-    out = with_items_line(without_morphemes(out, project), project, sentences, targets)
+    if not sentences:
+        out = without_morphemes(out, project, MORPHEMES_OFF_JOB_CUTS)
+    out = with_items_line(out, project, sentences, targets)
     # A piece in sentences is not offered run_code (toolkit.sentences_piece_tools).
     return out + JOB_CODE + JOB_TABLES if sandbox.available() is None and not sentences else out
 

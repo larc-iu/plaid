@@ -8,7 +8,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 
-from .project import (IgtDoc, Word, render_word, segmentation, word_ref)
+from .project import (MORPHEMES_OFF, IgtDoc, Word, render_word, segmentation, word_ref)
 from ..core.tools import ToolError, name_key, truncate
 from .lexview import entry_line
 from .workspace import Workspace
@@ -321,6 +321,8 @@ def t_worklist(ws: Workspace, kind: str = 'unglossed', field: Optional[str] = No
     lvl = (level or '').lower() or ('morpheme' if (project.morpheme_layer_id and not project.morphemes_hidden
                                                  and kind in ('unlinked', 'unglossed')
                                                  and (f is None or f.scope == 'Morpheme')) else 'word')
+    if lvl == 'morpheme' and project.morphemes_hidden:
+        raise ToolError(MORPHEMES_OFF, kind='not-allowed')
     if f and f.scope == 'Word':
         lvl = 'word'
     if f and f.scope == 'Sentence':

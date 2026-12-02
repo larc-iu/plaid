@@ -632,6 +632,39 @@ TOOLS, WRITE_TOOLS, tools_for, call_tool = toolkit.build(
 MORPHEME_TOOLS = ('set_analysis', 'analyze_sentence', 'set_morpheme', 'set_analysis_for_form')
 _all_tools_for = tools_for
 
+#: How a tool offered with morphemes off is worded instead, where its
+#: description speaks of morphemes: each would invite a sN.wN.mN reference
+#: that is refused there. Each text is checked present below, so an edit
+#: that moves one fails at import, never silently words nothing.
+MORPHEMES_OFF_WORDING = {
+    'link_entry': (('PLAN: link words or morphemes to a lexicon entry', 'PLAN: link words to a lexicon entry'),
+                   (' For a word whose analysis this plan changes (set_analysis, set_analysis_for_form), sN.wN.mN '
+                    'is a morpheme of the PLANNED analysis, so segmenting a word and linking its new morphemes is one '
+                    'plan. If that analysis changes again, a link to a morpheme it no longer has at that place is '
+                    'dropped.', '')),
+    'unlink_entry': (('the own lexicon link of words or morphemes', 'the own lexicon link of words'),
+                     (' For a word whose analysis this plan changes, sN.wN.mN is a morpheme of the PLANNED analysis, '
+                      'as in link_entry.', '')),
+    'confirm': (('refs: sentences, words, or morphemes (a sentence covers its words)',
+                 'refs: sentences or words (a sentence covers its words)'),),
+    'split_word': ((' The word\'s morpheme analysis is deleted (re-analyse both parts after); its values and link '
+                    'stay on the left part.', ' Its values and link stay on the left part.'),),
+    'merge_words': ((' Their morpheme analyses are deleted; word values', ' Word values'),),
+}
+assert all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']['description']
+           for name, cuts in MORPHEMES_OFF_WORDING.items() for said, _ in cuts)
+
+
+def _worded_without_morphemes(t: Dict[str, Any]) -> Dict[str, Any]:
+    """``t`` as offered with morphemes off (:data:`MORPHEMES_OFF_WORDING`)."""
+    cuts = MORPHEMES_OFF_WORDING.get(t['function']['name'])
+    if not cuts:
+        return t
+    said = t['function']['description']
+    for old, new in cuts:
+        said = said.replace(old, new)
+    return {**t, 'function': {**t['function'], 'description': said}}
+
 
 def tools_for(ws) -> List[Dict[str, Any]]:
     """The tools a turn on this workspace may call: the kit's, less
@@ -641,7 +674,8 @@ def tools_for(ws) -> List[Dict[str, Any]]:
     offered = _all_tools_for(ws)
     if not ws.project.morphemes_hidden:
         return offered
-    return _offered_only([t for t in offered if t['function']['name'] not in MORPHEME_TOOLS])
+    return _offered_only([_worded_without_morphemes(t) for t in offered
+                          if t['function']['name'] not in MORPHEME_TOOLS])
 
 
 #: The search tool as the chat offers it: a plan's ``search`` takes its arguments (SF).

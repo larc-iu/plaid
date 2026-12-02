@@ -42,7 +42,7 @@ from ..core.history import doc_label
 from ..core.job import blank_sums, blank_text, field_counts, fields_text
 from ..core.record_ops import _names_nothing
 from ..core.tools import ToolError, truncate
-from .targets import gone_ids, gone_text, said_setup
+from .targets import MORPHEMES_OFF_PLAN, MORPHEMES_OFF_REASON, gone_ids, gone_text, off_ids, said_setup
 
 #: How much of a job's instructions, and of its summary, a turn's summary
 #: quotes. read_job with the job gives them whole.
@@ -271,6 +271,10 @@ def plan_line(report: Dict[str, Any]) -> Optional[str]:
         # planning, by the plan's ``why`` (REV-DF4-2), as the page says it.
         if plan.get('why') == 'no-plan':
             return 'Planning ended with no plan. Nothing was written.'
+        if plan.get('why') == MORPHEMES_OFF_REASON:
+            # Its only fill was segmentation, which the project's settings
+            # turn off: nothing deleted, said as such.
+            return MORPHEMES_OFF_PLAN
         if plan.get('why') == 'setup-gone':
             # Its setup's targets are all gone, named as the card named them
             # (REV-SU-B-3).
@@ -359,7 +363,7 @@ def summary(job: Dict[str, Any], note_chars: Optional[int] = JOB_SUMMARY_NOTE_CH
         count = len(job.get('documents') or [])
     lines.append(f'Documents: {count:,}.')
     lines.append(_quoted('Instructions as sent', job.get('instructions') or '', note_chars))
-    setup = said_setup(job.get('setup'), gone_ids((report or {}).get('plan')))
+    setup = said_setup(job.get('setup'), gone_ids((report or {}).get('plan')), off_ids((report or {}).get('plan')))
     if setup:
         # What the person's setup conversation bound the job to (BRIEF-SU).
         lines.append(setup)

@@ -251,6 +251,10 @@ class Setup:
     #: owner's R3): its targets are filled only on words, and sentences, the
     #: job's own text edits added (RPF-A7)
     only_new: bool = False
+    #: the card's fills left out because the project's settings turn
+    #: morphemes off (segmentation), apart from ``gone``: nothing was
+    #: deleted, and turning morphemes back on brings them back
+    off: Tuple[Dict[str, str], ...] = ()
 
     @property
     def ids(self) -> Tuple[str, ...]:
@@ -258,8 +262,9 @@ class Setup:
 
     @property
     def all_gone(self) -> bool:
-        """Whether it named targets and the project has none of them now."""
-        return bool(self.gone) and not self.targets
+        """Whether it named targets and the project has none of them now,
+        gone or turned off."""
+        return bool(self.gone or self.off) and not self.targets
 
     @property
     def line(self) -> str:
@@ -288,34 +293,53 @@ def setup_of(project: IgtProject, setup) -> Optional[Setup]:
     fills = setup['fills']
     targets = of_ids(project, [f['id'] for f in fills])
     have = {t.id for t in targets}
-    gone = tuple({'id': f['id'], 'name': f['name']} for f in fills if f['id'] not in have)
+    # Segmentation is left out while the project turns morphemes off, which
+    # is no field deleted: said apart (``off``).
+    off_ids = {SEGMENTATION} if project.morphemes_hidden else set()
+    gone = tuple({'id': f['id'], 'name': f['name']} for f in fills if f['id'] not in have and f['id'] not in off_ids)
+    off = tuple({'id': f['id'], 'name': f['name']} for f in fills if f['id'] in off_ids)
     return Setup(tuple(targets), setup.get('text') is True, gone, tuple(shown_names(project, targets)),
-                 only_new=setup.get('onlynew') is True)
+                 only_new=setup.get('onlynew') is True, off=off)
 
 
-def _names(names: Iterable[str], deleted: Iterable[int] = ()) -> str:
-    deleted = set(deleted)
-    quoted = [f'"{n}"' + (' (deleted)' if i in deleted else '') for i, n in enumerate(names)]
+#: The plan row's ``why`` of a job whose setup named only segmentation in a
+#: project whose settings now turn morphemes off, and how it is said: its
+#: own reason, never "gone" or "deleted", since nothing was.
+MORPHEMES_OFF_REASON = 'morphemes-off'
+MORPHEMES_OFF_PLAN = ("Morphemes are turned off in this project's settings, so this job's segmentation was not done. "
+                      'Nothing was written.')
+
+#: How a fill left out because morphemes are turned off is marked.
+OFF_MARK = ' (morphemes are turned off in this project\'s settings)'
+
+
+def _names(names: Iterable[str], deleted: Iterable[int] = (), off: Iterable[int] = ()) -> str:
+    deleted, off = set(deleted), set(off)
+    quoted = [f'"{n}"' + (' (deleted)' if i in deleted else OFF_MARK if i in off else '')
+              for i, n in enumerate(names)]
     return quoted[0] if len(quoted) == 1 else ', '.join(quoted[:-1]) + ' and ' + quoted[-1]
 
 
-def setup_fills(names: List[str], deleted: Iterable[int] = (), only_new: bool = False) -> str:
+def setup_fills(names: List[str], deleted: Iterable[int] = (), only_new: bool = False, off: Iterable[int] = ()) -> str:
     """What a job was set up to fill, as a clause: ``fill only "Case"``,
     ``fill nothing``, those at the places ``deleted`` marked ``"Case"
-    (deleted)``, ``fill only "Word class", only on the words it adds`` for
-    a setup of the card's "Fills only the words this job adds"."""
+    (deleted)`` and those at ``off`` marked :data:`OFF_MARK`, ``fill only
+    "Word class", only on the words it adds`` for a setup of the card's
+    "Fills only the words this job adds"."""
     if not names:
         return 'fill nothing'
-    return f'fill only {_names(names, deleted)}' + (', only on the words it adds' if only_new else '')
+    return f'fill only {_names(names, deleted, off)}' + (', only on the words it adds' if only_new else '')
 
 
-def setup_line(names: List[str], text: bool, deleted: Iterable[int] = (), only_new: bool = False) -> str:
+def setup_line(names: List[str], text: bool, deleted: Iterable[int] = (), only_new: bool = False,
+               off: Iterable[int] = ()) -> str:
     """The one fixed line said of a job's setup, ``names`` the targets it
     may fill and ``text`` whether it may edit the text: to the planning
     context (the targets the project still has), in read_job and to the
     final context (the names the person saw on the card, each the plan
-    found gone marked, ``deleted`` their places)."""
-    return f'This job was set up to {setup_fills(names, deleted, only_new)}. ' + (
+    found gone marked, ``deleted`` their places, and each left out because
+    morphemes are turned off marked so, ``off`` theirs)."""
+    return f'This job was set up to {setup_fills(names, deleted, only_new, off)}. ' + (
         'It may edit the text.' if text else 'It may not edit the text.')
 
 
@@ -326,19 +350,28 @@ def gone_ids(plan) -> List[str]:
     return [str(g.get('id')) for g in gone if isinstance(g, dict)] if isinstance(gone, list) else []
 
 
-def said_setup(setup, gone: Iterable[str] = ()) -> Optional[str]:
+def off_ids(plan) -> List[str]:
+    """The ids of the setup's fills a job's plan row left out because
+    morphemes are turned off (its ``off``), or none."""
+    off = plan.get('off') if isinstance(plan, dict) else None
+    return [str(g.get('id')) for g in off if isinstance(g, dict)] if isinstance(off, list) else []
+
+
+def said_setup(setup, gone: Iterable[str] = (), off: Iterable[str] = ()) -> Optional[str]:
     """:func:`setup_line` of a job's ``setup`` as core holds it, by the
     names on the card, each whose id is among ``gone`` (:func:`gone_ids`)
-    marked deleted, or None for a job with none."""
+    marked deleted and among ``off`` (:func:`off_ids`) marked turned off,
+    or None for a job with none."""
     if not isinstance(setup, dict):
         return None
     if not readable(setup):
         return UNREAD_LINE
-    gone = set(gone)
+    gone, off = set(gone), set(off)
     fills = setup['fills']
     # An empty name (an API caller's) reads as the id, as on the page (REV-SUFIX-5).
     return setup_line([f['name'] or f['id'] for f in fills], setup['text'],
-                      [i for i, f in enumerate(fills) if f['id'] in gone], only_new=setup.get('onlynew') is True)
+                      [i for i, f in enumerate(fills) if f['id'] in gone], only_new=setup.get('onlynew') is True,
+                      off=[i for i, f in enumerate(fills) if f['id'] in off])
 
 
 #: What read_job and the final context say of a setup :func:`readable` refuses.

@@ -85,6 +85,21 @@ class Corpus(BaseCorpus):
         vs = {'doc': {'var': f'?xd{tag}'}, 'begin': {'var': f'?xb{tag}'}, 'end': {'var': f'?xe{tag}'}}
         return [['token', mvar, {'layer': self.M, **vs}], ['token', wvar, {'layer': self.W, **vs}]]
 
+    def sole_in_word(self, mvar: str, wvar: str, tag: str = 's') -> List[list]:
+        """A stored morpheme ``mvar`` that is the only one of word ``wvar``:
+        where a word with no link of its own shows its morpheme's link with
+        morphemes off (``project.shown_link_holder``)."""
+        vs = {'doc': {'var': f'?xd{tag}'}, 'begin': {'var': f'?xb{tag}'}, 'end': {'var': f'?xe{tag}'}}
+        tok = lambda v: ['token', v, {'layer': self.M, **vs}]  # noqa: E731
+        return self.in_word(mvar, wvar, tag) + [
+            ['not', tok(f'?sa{tag}'), tok(f'?sb{tag}'), ['precedes', f'?sa{tag}', f'?sb{tag}']]]
+
+    def shows_link(self, wvar: str, tag: str = 'sl') -> list:
+        """Word ``wvar`` shows a link with morphemes off: its own, or the
+        one its only morpheme holds (``project.shown_link_holder``)."""
+        return ['or', [['vocab-link', wvar, f'?v{tag}']],
+                [*self.sole_in_word(f'?m{tag}', wvar, tag), ['vocab-link', f'?m{tag}', f'?mv{tag}']]]
+
     def bare_word(self, var: str = '?w', **c) -> List[list]:
         """A word token ``var`` nobody has segmented: no morpheme token at
         its extent. The editor shows it one morpheme all the same, the whole

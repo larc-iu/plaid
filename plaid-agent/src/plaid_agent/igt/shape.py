@@ -24,7 +24,8 @@ from ..core.loss import count_delete_loss, loss_note, other_layers_crossing
 from ..core.plan import held_changes, labelled
 from ..core.tools import ToolError, next_step
 from .plan import reshaped_subjects, written_before_merge
-from .project import Link, Sentence, Span, Word, plain_ref, planned_word_count, resolve, split_sentences, word_ref
+from .project import (Link, Morpheme, Sentence, Span, Word, plain_ref, planned_word_count, resolve, shown_link_holder,
+                      split_sentences, word_ref)
 from .retyped import (NO_EXACT_LISTED, PLANNED, gone_words, later, listing, note_listing, other_listings,
                       planned_words, reaches, refuse_cut_listed_otherwise, refuse_retype_under_rule, renumbered,
                       renumbered_cut, resolve_in, restage_on_retype, retype_effects, retype_of, trimmed, word_gaps)
@@ -294,8 +295,12 @@ def t_split_word(ws: Workspace, document: str, ref: str, at) -> str:
     left, right = w.surface[:end], w.surface[cut:]
     morphs = [m.id for m in w.morphemes]
     note = ''
-    if w.morphemes and (len(w.morphemes) > 1 or w.morphemes[0].fields or w.morphemes[0].link
-                        or (w.morphemes[0].metadata or {}).get('form')):
+    if ws.project.morphemes_hidden:
+        # Morphemes off: its analysis is not seen, but the link the word
+        # shows from its only morpheme is, and goes with it.
+        note = _shown_links_dropped([w])
+    elif w.morphemes and (len(w.morphemes) > 1 or w.morphemes[0].fields or w.morphemes[0].link
+                          or (w.morphemes[0].metadata or {}).get('form')):
         note = f' (its {len(w.morphemes)}-morpheme analysis is deleted)'
     if w.fields or w.link:
         note += ' (word values and link go to the left part)'
@@ -306,6 +311,18 @@ def t_split_word(ws: Workspace, document: str, ref: str, at) -> str:
                'token_at': {'begin': w.begin, 'end': w.end}, 'morpheme_ids': morphs,
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}', f'split into {qv(left)} + {qv(right)}{note}')})
     return ws.planned_note(1)
+
+
+def _shown_links_dropped(words) -> str:
+    """What a split or a merge says, with morphemes off, of the links its
+    words show from their only morpheme (``shown_link_holder``), which go
+    with the morphemes it deletes: " (its link "gam" goes)", or ''."""
+    links = [h.link for h in map(shown_link_holder, words) if isinstance(h, Morpheme)]
+    if not links:
+        return ''
+    names = ', '.join(qv(l.form) for l in links)
+    return f' (the link{"s" if len(links) != 1 else ""} {names} shown on {"it" if len(words) == 1 else "these words"} ' \
+           f'go{"es" if len(links) == 1 else ""})'
 
 
 def t_merge_words(ws: Workspace, document: str, refs) -> str:
@@ -344,7 +361,9 @@ def t_merge_words(ws: Workspace, document: str, refs) -> str:
     morphs = [m.id for w in words for m in w.morphemes]
     analysed = sum(1 for w in words if len(w.morphemes) > 1 or any(m.fields or m.link for m in w.morphemes))
     note = ''
-    if analysed:
+    if ws.project.morphemes_hidden:
+        note += _shown_links_dropped(words)
+    elif analysed:
         note += f' ({analysed} morpheme analys{"es" if analysed != 1 else "is"} deleted)'
     comb = _combined_values(spans, ws.project)
     if comb:

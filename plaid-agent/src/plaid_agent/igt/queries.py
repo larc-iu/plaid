@@ -598,7 +598,19 @@ def q_worklist(ws: Workspace, kind: str, f, lvl: str, user: Optional[str] = None
             for wid, value, doc, _n in c.group([c.word('?w'), link, ['link-token', '?l', '?w'], unconfirmed_link],
                                                ['?w', '?w.value', '?w.doc']):
                 ids[wid] = (value, wid if refs else doc)
-            if c.M:
+            if c.M and c.p.morphemes_hidden:
+                # With morphemes off only what a word shows of its morphemes
+                # awaits review: the link its only morpheme holds for a word
+                # with none of its own, and that morpheme's own mark, which
+                # confirm takes with it (tools._review_pieces).
+                holder = c.sole_in_word('?m', '?w') + [['vocab-link', '?m', '?hv'],
+                                                       ['not', ['vocab-link', '?w', '?wv']]]
+                for where in (holder + [c.morph('?m', metadata=stamp),
+                                        ['not', ['token', '?m', {'metadata': {'provConfirmed': True}}]]],
+                              holder + [link, ['link-token', '?l', '?m'], unconfirmed_link]):
+                    for wid, value, doc, _n in c.group(where, ['?w', '?w.value', '?w.doc']):
+                        ids[wid] = (value, wid if refs else doc)
+            elif c.M:
                 for wid, value, doc, _n in c.group(c.in_word('?m', '?w') + [c.morph('?m', metadata=stamp),
                                                     ['not', ['token', '?m', {'metadata': {'provConfirmed': True}}]]],
                                                    ['?w', '?w.value', '?w.doc']):
@@ -618,7 +630,10 @@ def q_worklist(ws: Workspace, kind: str, f, lvl: str, user: Optional[str] = None
             by_doc.append((value, doc, 1))
     elif lvl == 'word':
         if kind == 'unlinked':
-            where = [c.word('?w'), ['not', ['vocab-link', '?w', '?v']]]
+            # With morphemes off a word shows its only morpheme's link as its
+            # own, so a word showing one is linked (project.shown_link_holder).
+            where = [c.word('?w'), ['not', c.shows_link('?w')] if c.p.morphemes_hidden
+                     else ['not', ['vocab-link', '?w', '?v']]]
         else:
             where = [c.word('?w'), ['not', c.span('?s', f.layer_id, value=FILLED), ['covers', '?s', '?w']]]
         counts = c.word_tally(where, '?w')

@@ -2938,7 +2938,8 @@ class IgtRunner:
             # ends with no plan, never planning freely (BRIEF-SU), and says
             # so by a why of its own (REV-SU-B-3).
             tries = 0 if setup is not None and (setup.all_gone or setup.unread) else 2
-            why = None if tries else SETUP_UNREAD_REASON if setup.unread else SETUP_GONE_REASON
+            why = (None if tries else SETUP_UNREAD_REASON if setup.unread
+                   else tg.MORPHEMES_OFF_REASON if setup.off and not setup.gone else SETUP_GONE_REASON)
             # A planning that ends in a model fault (a StretchFailed of kind
             # output or repeating) is planned once more in a fresh context
             # (REV-DF4-2). A budget spent or a context too long is no plan,
@@ -2963,11 +2964,14 @@ class IgtRunner:
                 # The setup's targets the project no longer has, by the
                 # names the person saw, for the page and read_job.
                 self.plan_pending['gone'] = list(setup.gone)
+            if setup is not None and setup.off:
+                # Those left out because morphemes are turned off, apart.
+                self.plan_pending['off'] = list(setup.off)
             # What the job page shows first of what the job did: the plan,
             # as the page words it (CONTRACT, added by LV).
             self.plan_summary = self.summary_row(0, {
                 'plan': {**{k: self.plan_pending.get(k) for k in ('by', 'why', 'pieces', 'only_empty', 'edits_text',
-                                                                  'gone', 'search')
+                                                                  'gone', 'off', 'search')
                             if self.plan_pending.get(k) is not None},
                          **self.fills_named(job, self.plan_pending), **self.documents_named(job, self.plan_pending)},
                 'steps': self.steps_now, 'ended_at': self.now_iso()})
@@ -3008,7 +3012,8 @@ class IgtRunner:
             if (job.rows.get(d) or {}).get('state') not in ROW_FINAL + ('not-reached',):
                 job.update_row(d, state='not-reached')
         why = made.get('why')
-        return why if why in (NO_PLAN_REASON, SETUP_GONE_REASON, SETUP_UNREAD_REASON) else PLANNING_FAILED_REASON
+        return why if why in (NO_PLAN_REASON, SETUP_GONE_REASON, SETUP_UNREAD_REASON,
+                              tg.MORPHEMES_OFF_REASON) else PLANNING_FAILED_REASON
 
     def plan_kept(self, plan: Dict[str, Any]) -> Dict[str, Any]:
         """The plan as its decision row holds it: the documents it names
@@ -6981,7 +6986,8 @@ class IgtRunner:
         project = self.project()
         job.set(message='Writing the report.')
         message = summary_message(report, tg.said_setup(getattr(job, 'setup', None),
-                                                        tg.gone_ids(report.get('plan'))))
+                                                        tg.gone_ids(report.get('plan')),
+                                                        tg.off_ids(report.get('plan'))))
         while True:
             job.check()
             ws = JobWorkspace(job.client(), project, mode=JobWorkspace.PLAN)

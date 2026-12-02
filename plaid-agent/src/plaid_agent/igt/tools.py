@@ -873,7 +873,9 @@ def t_respell(ws: Workspace, document: str, ref: str, new_text: str, morpheme_fo
             kept.append(m.form)
     ws.add_ops(staged)
     note = ws.planned_note(len(staged))
-    if kept:
+    # With morphemes off the kept forms are not seen and the tools that
+    # respell them are not offered: nothing to say of them.
+    if kept and not ws.project.morphemes_hidden:
         note += (f' Morpheme forms {", ".join(kept)} are kept as they are; use set_analysis to respell them, '
                  'or respell_all with a pattern to carry the change into morpheme forms.')
     return note
@@ -1530,12 +1532,18 @@ def _review_pieces(obj, f=None, into=None, project=None) -> Dict[str, list]:
         if project is not None and project.morphemes_hidden:
             # With morphemes off a word's morphemes are not seen, so they are
             # not vouched for, as the app's accept leaves them: only the link
-            # the word shows from its only morpheme is (shown_link_holder).
+            # the word shows from its only morpheme is (shown_link_holder),
+            # and that morpheme's own provenance, which the link vouches for
+            # (plaid-igt's _reviewableIdsOf).
             holder = shown_link_holder(obj)
-            if holder is not obj and f is None and needs_review(holder.link.metadata):
-                out['link_ids'].append(holder.link.id)
-                _note_contributed(out, holder.link.id, holder.link.metadata)
-                out['on'][holder.link.id] = holder.id
+            if holder is not obj and f is None:
+                if needs_review(holder.link.metadata):
+                    out['link_ids'].append(holder.link.id)
+                    _note_contributed(out, holder.link.id, holder.link.metadata)
+                    out['on'][holder.link.id] = holder.id
+                if needs_review(holder.metadata):
+                    out['token_ids'].append(holder.id)
+                    _note_contributed(out, holder.id, holder.metadata)
             return out
         for m in obj.morphemes:
             _review_pieces(m, f, out, project)
@@ -1710,11 +1718,15 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
                 if is_machine(m.metadata):
                     reset_first = m.id
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
-        # With morphemes off, a reset alone discards nothing a person sees.
-        if not (link_ids or span_ids or morpheme_ids or (reset_first and not ws.project.morphemes_hidden)):
+        if not (link_ids or span_ids or morpheme_ids or reset_first):
             continue
         bits = _pieces_label({'span_ids': span_ids, 'link_ids': link_ids, 'token_ids': []})
-        if morpheme_ids or (reset_first and not ws.project.morphemes_hidden):
+        if ws.project.morphemes_hidden:
+            # The morpheme under the link the word shows, reset as the app's
+            # discard resets it: named as hidden, since nobody sees it.
+            if reset_first:
+                bits = (bits + ', ' if bits else '') + 'the machine mark on its hidden morpheme'
+        elif morpheme_ids or reset_first:
             bits = (bits + ', ' if bits else '') + 'the segmentation'
         staged.append({'kind': 'discard_analysis', 'word_id': w.id, 'link_ids': link_ids, 'span_ids': span_ids,
                        'morpheme_ids': morpheme_ids, 'reset_first_id': reset_first, 'renumber': renumber,

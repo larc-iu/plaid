@@ -233,3 +233,203 @@ def test_harmonize_rewrites_nothing():
     out = runner(job).harmonize(job)
     assert out == {'changed': [], 'left': []}
     assert not [c for c in client.calls[before:] if c[0].startswith(('spans', 'tokens', 'batch'))]
+
+
+# --- REV3-AGENT ----------------------------------------------------------------------
+
+MACHINE = {'prov': 'inferred', 'provSource': 'svc'}
+
+
+def stamped(link_machine=True, m2_machine=True, m1b_machine=False):
+    """``off_document`` with gam's only morpheme m-2 machine-made when
+    ``m2_machine``, its link machine-made or a person's, and Ali-di's
+    hidden -di machine-made when ``m1b_machine``."""
+    raw = off_document()
+    morph = raw['text_layers'][0]['token_layers'][2]
+    for t in morph['tokens']:
+        if (t['id'] == 'm-2' and m2_machine) or (t['id'] == 'm-1b' and m1b_machine):
+            t['metadata'] = {**(t.get('metadata') or {}), **MACHINE}
+    for l in morph['vocabs'][0]['vocab_links']:
+        if l['id'] == 'l-gam':
+            l['metadata'] = dict(MACHINE) if link_machine else {}
+    return raw
+
+
+def ws_of(raw):
+    return fake_ws(FakeClient(project=off_project(), documents={'d1': raw}))
+
+
+def test_confirm_takes_the_shown_link_and_its_morphemes_own_mark():
+    """S1: as the app's accept (_reviewableIdsOf with morphemes off)."""
+    w = ws_of(stamped())
+    call_tool(w, 'confirm', {'document': 'd1', 'refs': ['s1.w2']})
+    [op] = w.ops
+    assert op['link_ids'] == ['l-gam'] and op['token_ids'] == ['m-2']
+    # The link a person's, its morpheme machine-made: the morpheme alone.
+    w = ws_of(stamped(link_machine=False))
+    call_tool(w, 'confirm', {'document': 'd1', 'refs': ['s1.w2']})
+    [op] = w.ops
+    assert op['link_ids'] == [] and op['token_ids'] == ['m-2']
+
+
+def test_worklist_unverified_agrees_with_confirm():
+    """S1: a hidden morpheme's mark is not listed (Ali-di's -di), the mark
+    under a shown link is, and confirm takes what worklist lists."""
+    w = ws_of(stamped(link_machine=False, m1b_machine=True))
+    out = str(call_tool(w, 'worklist', {'kind': 'unverified', 'document': 'd1'}))
+    assert 'gam' in out and 'ali' not in out.lower(), out
+    w = ws_of(stamped(link_machine=False, m2_machine=False, m1b_machine=True))
+    out = str(call_tool(w, 'worklist', {'kind': 'unverified', 'document': 'd1'}))
+    assert 'gam' not in out and 'ali' not in out.lower(), out
+    assert str(call_tool(w, 'confirm', {'document': 'd1', 'refs': ['s1.w1', 's1.w2']})).startswith('Nothing')
+
+
+def test_discard_resets_the_shown_links_machine_morpheme_as_the_app_does():
+    """N3: the link a person's, its morpheme machine-made: the app's
+    discard resets the morpheme (analysisCopy.js discardWordAnalysis)."""
+    w = ws_of(stamped(link_machine=False))
+    call_tool(w, 'discard_analysis', {'document': 'd1', 'refs': ['s1.w2']})
+    [op] = w.ops
+    assert op['reset_first_id'] == 'm-2' and op['link_ids'] == [] and op['morpheme_ids'] == []
+    assert 'segmentation' not in op['label'] and 'hidden morpheme' in op['label']
+
+
+def test_worklist_unlinked_counts_the_shown_link():
+    """S2: gam shows its morpheme's link, so it is linked."""
+    w = ws()
+    out = str(call_tool(w, 'worklist', {'kind': 'unlinked', 'document': 'd1'}))
+    assert '\takuna\t' in out and '\tgam\t' not in out, out
+    on = str(call_tool(ws(None), 'worklist', {'kind': 'unlinked', 'document': 'd1', 'level': 'word'}))
+    assert '\tgam\t' in on, on
+
+
+def test_worklist_by_morpheme_is_refused():
+    """S5."""
+    assert refused(call_tool(ws(), 'worklist', {'kind': 'unlinked', 'level': 'morpheme'}))
+
+
+def test_the_code_view_draws_words_as_the_grid_does():
+    """S2: the shown link is the word's, and no morpheme is listed."""
+    from plaid_agent.igt.sandbox import api, view
+    w = ws()
+    doc = view(w.doc('d1'), w.project)
+    w1, w2, w3 = doc['sentences'][0]['words'][:3]
+    assert (w1['link'], w2['link'], w2['link_id'], w3['link']) == ('Ali', 'gam', 'vi-gam', None)
+    assert all(x['morphemes'] == [] for x in (w1, w2, w3))
+    # What code's load() hands it.
+    loaded = api(w)['load']('d1')
+    assert loaded['sentences'][0]['words'][1]['link'] == 'gam'
+    on = ws(None)
+    assert view(on.doc('d1'), on.project)['sentences'][0]['words'][1]['link'] is None
+
+
+def test_respell_names_no_tool_that_is_not_offered():
+    """S3: Ali-di's hidden forms are kept, and nothing is said of them."""
+    out = str(call_tool(ws(), 'respell', {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Aly-di'}))
+    assert not refused(out) and 'set_analysis' not in out and 'Morpheme forms' not in out, out
+
+
+def _every_prompt(project):
+    from plaid_agent.igt.prompt import build_findings_prompt, build_plan_prompt, build_summary_prompt
+    out = [build_system_prompt(project), build_system_prompt(project, web=True), build_plan_prompt(project),
+           build_summary_prompt(project), build_findings_prompt(project)]
+    targets = tg.fillable(project)
+    for sentences in (False, True):
+        for edits in (False, True):
+            for findings in (False, True):
+                out.append(build_job_prompt(project, sentences=sentences, edits_text=edits, findings=findings,
+                                            targets=targets))
+    for t in targets:
+        out.append(build_job_prompt(project, sentences=True, targets=[t]))
+    return out
+
+
+def test_no_dropped_tool_is_named_in_any_prompt_or_description():
+    """S3, S5: every prompt variant and every tool description offered with
+    morphemes off, the chat's, a piece's and the planning context's."""
+    from plaid_agent.igt.toolkit import job_plan_tools, job_piece_tools
+    w = ws()
+    for text in _every_prompt(w.project):
+        assert not [n for n in MORPHEME_TOOLS if n in text], [n for n in MORPHEME_TOOLS if n in text]
+    tools = list(tools_for(w)) + list(job_piece_tools(w)) + list(job_plan_tools(w))
+    import json
+    for t in tools:
+        said = json.dumps(t['function'], ensure_ascii=False)
+        assert not [n for n in MORPHEME_TOOLS if n in said], (t['function']['name'], said)
+    descs = {t['function']['name']: t['function']['description'] for t in tools_for(w)}
+    assert descs['link_entry'].startswith('PLAN: link words to a lexicon entry') and 'morpheme' not in descs['link_entry']
+    assert 'morpheme' not in descs['confirm'] and 'morpheme' not in descs['split_word']
+    # The worked examples, at word level.
+    assert 'then staged their glosses with set_field and their links with link_entry' in build_system_prompt(w.project)
+    assert 'You set the gloss of s6.w1 and of s6.w3' in build_job_prompt(w.project)
+
+
+def test_with_morphemes_on_every_cut_finds_its_text():
+    """S3: a cut whose text moved fails, never silently cuts nothing."""
+    from plaid_agent.igt.prompt import MORPHEMES_OFF_CHAT_CUTS, MORPHEMES_OFF_JOB_CUTS
+    on = ws(None).project
+    assert all(said in build_system_prompt(on) for said, _ in MORPHEMES_OFF_CHAT_CUTS)
+    assert all(said in build_job_prompt(on) for said, _ in MORPHEMES_OFF_JOB_CUTS)
+    from plaid_agent.igt.prompt import without_morphemes
+    with pytest.raises(AssertionError):
+        without_morphemes('a prompt that moved', ws().project)
+
+
+def test_a_job_card_naming_segmentation_says_morphemes_are_off():
+    """S4: never "deleted" or "gone"."""
+    from plaid_agent.igt import jobread
+    p = ws().project
+    seg = {'fills': [{'id': tg.SEGMENTATION, 'name': 'segmentation'}], 'text': False}
+    setup = tg.setup_of(p, seg)
+    assert setup.targets == () and setup.gone == () and setup.all_gone
+    assert setup.off == ({'id': tg.SEGMENTATION, 'name': 'segmentation'},)
+    said = tg.said_setup(seg, off=[tg.SEGMENTATION])
+    assert said == ('This job was set up to fill only "segmentation" (morphemes are turned off in this project\'s '
+                    'settings). It may not edit the text.'), said
+    plan = {'by': 'none', 'why': tg.MORPHEMES_OFF_REASON, 'off': seg['fills']}
+    assert jobread.plan_line({'plan': plan}) == ("Morphemes are turned off in this project's settings, so this job's "
+                                                 'segmentation was not done. Nothing was written.')
+    # With other fills, the rest is filled and segmentation said apart.
+    mixed = {'fills': [{'id': tg.SEGMENTATION, 'name': 'segmentation'}, {'id': GLOSS, 'name': 'Gloss'}],
+             'text': False}
+    setup = tg.setup_of(p, mixed)
+    assert [t.id for t in setup.targets] == [GLOSS] and setup.gone == () and not setup.all_gone
+
+
+def test_a_job_set_up_only_to_segment_ends_with_its_own_reason(monkeypatch):
+    """S4, through the worker: its reason and plan row, and read_job."""
+    from job_fixtures import JobClient
+    from test_job_fields import role_document, role_project
+    from test_job_setup import INSIDE, _planned, _written
+    from plaid_agent.core.job import run_job
+    from plaid_agent.igt import jobread
+    from job_fixtures import runner
+    p = role_project()
+    morph = p['text_layers'][0]['token_layers'][2]
+    morph['span_layers'] = []
+    morph['config'] = {**morph['config'], 'igt': {'showInAnalyze': False}}
+    client = JobClient({'d1': role_document()}, project=p)
+    seg = {'fills': [{'id': tg.SEGMENTATION, 'name': 'segmentation'}], 'text': False}
+    job, model = _planned(client, seg, [INSIDE], monkeypatch)
+    finished = run_job(job, runner(job))
+    assert finished['state'] == 'failed' and finished['reason'] == tg.MORPHEMES_OFF_REASON, finished
+    plan = finished['report']['plan']
+    assert plan['why'] == tg.MORPHEMES_OFF_REASON and plan['off'] == seg['fills'] and 'gone' not in plan
+    assert model.calls == [] and not _written(client)
+    said = jobread.summary({'id': job.id, 'state': 'failed', 'reason': tg.MORPHEMES_OFF_REASON, 'instructions': 'x',
+                            'documents': [], 'setup': seg, 'report': finished['report']})
+    assert tg.MORPHEMES_OFF_PLAN in said and 'deleted' not in said and 'gone' not in said, said
+
+
+def test_split_and_merge_say_the_shown_link_goes():
+    """N1: gam's link sits on its only morpheme, which a split or a merge
+    deletes."""
+    w = ws()
+    call_tool(w, 'split_word', {'document': 'd1', 'ref': 's1.w2', 'at': 'ga'})
+    [op] = w.ops
+    assert op['label'].endswith('(the link "gam" shown on it goes)'), op['label']
+    assert 'morpheme' not in op['label']
+    w = ws()
+    call_tool(w, 'merge_words', {'document': 'd1', 'refs': ['s1.w2', 's1.w3']})
+    [op] = [o for o in w.ops if o['kind'] == 'merge_words']
+    assert '(the link "gam" shown on these words goes)' in op['label'] and 'morpheme' not in op['label'], op['label']

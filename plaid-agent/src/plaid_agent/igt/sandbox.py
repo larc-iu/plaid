@@ -15,7 +15,7 @@ from plaid_client.provenance import PROVENANCE_KEYS, prov_state
 from ..core import filetools, sandbox
 from ..core.tools import ToolError
 from .lexview import LexView
-from .project import IgtDoc, word_ref
+from .project import IgtDoc, IgtProject, shown_link_holder, word_ref
 from .targets import unsegmented
 from .vocab import PARENT_KEY, RESERVED_ITEM_KEYS, item_ref_fields, morph_type_of, ref_ids
 from .workspace import Workspace
@@ -116,13 +116,20 @@ def _review(fields) -> Dict[str, str]:
     return {name: prov_state(sp.metadata) for name, sp in fields.items() if sp.value}
 
 
-def view(doc: IgtDoc) -> Dict[str, Any]:
+def view(doc: IgtDoc, project: Optional[IgtProject] = None) -> Dict[str, Any]:
+    """A document as plain data. With morphemes off in ``project`` a word
+    is drawn as the Analyze grid draws it (``project._hidden_morphemes_word``):
+    no morphemes, and its link the one its chip shows
+    (``shown_link_holder``), so code reading ``link`` never calls a word the
+    person sees linked unlinked."""
+    hidden = project is not None and project.morphemes_hidden
     sentences = []
     for s in doc.sentences:
         words = []
         for w in s.words:
             morphemes = []
-            for m in w.morphemes:
+            link = shown_link_holder(w).link if hidden else w.link
+            for m in ([] if hidden else w.morphemes):
                 morphemes.append({
                     'ref': f'{word_ref(s, w)}.m{m.index}', 'form': m.form, 'type': m.goes_by,
                     'fields': {name: sp.value or '' for name, sp in m.fields.items()},
@@ -132,8 +139,8 @@ def view(doc: IgtDoc) -> Dict[str, Any]:
                 'ref': word_ref(s, w), 'surface': w.surface,
                 'orthographies': dict(w.orthographies or {}),
                 'fields': {name: sp.value or '' for name, sp in w.fields.items()},
-                'link': w.link.form if w.link else None,
-                'link_id': w.link.item_id if w.link else None,
+                'link': link.form if link else None,
+                'link_id': link.item_id if link else None,
                 'mwes': [l.form for l in (w.mwes or [])],
                 'review': _review(w.fields),
                 # THE rule of what is segmented (the walk's, Left blank's):
@@ -305,7 +312,9 @@ def api(ws: Workspace) -> Dict[str, Callable]:
     from ..core.query import display as _display
     from .query import _layer_index
     from .toolkit import WRITE_TOOLS, call_tool
-    out = {**sandbox.api(ws, view, call_tool, WRITE_TOOLS, _layer_index, _display),
+    # The view reads the project too (morphemes off), each workspace's own.
+    out = {**sandbox.api(ws, lambda doc: view(doc, ws.project), call_tool, WRITE_TOOLS, _layer_index, _display,
+                         view_of=lambda w: (lambda doc: view(doc, w.project))),
            'lexicon': lexicon_api(ws), 'recording': recording_api(ws)}
     if getattr(ws, 'tables', None) is not None and getattr(ws, 'mode', None) == 'piece':
         out['table'] = table_api(ws)
