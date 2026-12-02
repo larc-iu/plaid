@@ -676,6 +676,22 @@ MORPHEMES_OFF_WORDING = {
     'sequence_search': (('conditions on its form, morphemes, morph type, or field values',
                          'conditions on its form or field values'),
                         ('A name a word field and a morpheme field share matches either. ', '')),
+    # The writes still offered.
+    'set_field': (("on words, morphemes, or sentences (the references", "on words or sentences (the references"),),
+    'set_field_for_form': (('every occurrence of a form: a morpheme form for a morpheme field, a word form for a word '
+                            'field (e.g. Gloss (Morpheme) = "OBL" on every morpheme "ди").',
+                            'every occurrence of a word form (e.g. Gloss = "fish" on every word "gam").'),),
+    'replace_in_field': ((' field="morpheme form" rewrites stored morpheme forms instead of a field.', ''),),
+    'respell': (('(its analysis, glosses, and links are kept; a lone morpheme form spelt like the word follows it '
+                 'unless morpheme_forms=false)', '(its glosses and links are kept)'),),
+    'respell_all': (("keeping each word's analysis, glosses, and links. The same replacement is carried into the "
+                     "stored morpheme forms of those words (morpheme_forms=false to leave them).",
+                     "keeping each word's glosses and links."),),
+    'add_comment': (('a sentence, a word, a morpheme, or, with field', 'a sentence, a word, or, with field'),),
+    'discard_analysis': (('(their machine links, values, and morphemes)', '(their machine links and values)'),),
+    'delete_entry': (('the words and morphemes stay, unlinked', 'the words stay, unlinked'),),
+    'retype_sentence': (('keeps its analysis (gloss, morphemes, links)', 'keeps its analysis (glosses, links)'),),
+    'guidelines': (('how this project glosses, segments and translates', 'how this project glosses and translates'),),
 }
 assert all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']['description']
            for name, cuts in MORPHEMES_OFF_WORDING.items() for said, _ in cuts)
@@ -697,7 +713,18 @@ MORPHEMES_OFF_ARGS = {
     'read_sentences': {'fields': ((' "segmentation" (seg= and types=), "links" (link=, mwe=, mlinks=).',
                                    ' "links" (link=, mwe=).'),)},
     'comments': {'ref': (('sN, sN.wN, or sN.wN.mN.', 'sN or sN.wN.'),)},
+    'add_comment': {'ref': (('sN, sN.wN, or sN.wN.mN.', 'sN or sN.wN.'),)},
+    # Carrying a respelling into the stored morpheme forms is left to its
+    # default, as the app's Bulk Edit carries it.
+    'respell': {'morpheme_forms': None},
+    'respell_all': {'morpheme_forms': None},
 }
+
+#: What every description and argument description offered with morphemes
+#: off says instead, wherever it says it (the references many tools share).
+#: Each is checked present in some tool below.
+MORPHEMES_OFF_EVERYWHERE = (('Words are sN.wN, morphemes sN.wN.mN, sentences sN.', 'Words are sN.wN, sentences sN.'),)
+assert all(any(said in json.dumps(t, ensure_ascii=False) for t in TOOLS) for said, _ in MORPHEMES_OFF_EVERYWHERE)
 assert all(cuts is None or all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']
                                 ['parameters']['properties'][arg]['description'] for said, _ in cuts)
            for name, args in MORPHEMES_OFF_ARGS.items() for arg, cuts in args.items())
@@ -708,6 +735,7 @@ assert all(arg in next(t for t in TOOLS if t['function']['name'] == name)['funct
 def _worded_without_morphemes(t: Dict[str, Any]) -> Dict[str, Any]:
     """``t`` as offered with morphemes off (:data:`MORPHEMES_OFF_WORDING`,
     :data:`MORPHEMES_OFF_ARGS`)."""
+    t = _everywhere_without_morphemes(t)
     name = t['function']['name']
     cuts = MORPHEMES_OFF_WORDING.get(name)
     args = MORPHEMES_OFF_ARGS.get(name)
@@ -732,6 +760,24 @@ def _worded_without_morphemes(t: Dict[str, Any]) -> Dict[str, Any]:
         function['parameters'] = {**params, 'properties': props,
                                   'required': [r for r in params.get('required') or () if r in props]}
     return {**t, 'function': function}
+
+
+def _everywhere_without_morphemes(x: Any) -> Any:
+    """``x`` (a tool, or any part of one) with every description worded as
+    :data:`MORPHEMES_OFF_EVERYWHERE` has it."""
+    if isinstance(x, dict):
+        out = {}
+        for k, v in x.items():
+            if k == 'description' and isinstance(v, str):
+                for said, instead in MORPHEMES_OFF_EVERYWHERE:
+                    v = v.replace(said, instead)
+                out[k] = v
+            else:
+                out[k] = _everywhere_without_morphemes(v)
+        return out
+    if isinstance(x, list):
+        return [_everywhere_without_morphemes(v) for v in x]
+    return x
 
 
 def tools_for(ws) -> List[Dict[str, Any]]:
@@ -1157,7 +1203,7 @@ def job_piece_tools(ws, plan_only: bool = False) -> list:
         tools = [_without_check_first(t) for t in tools if t['function']['name'] in allowed]
     # Every piece's descriptions name only tools it is offered (REV-DF-D-18).
     # set_field and link_entry take many items in one call (BRIEF SP item 2).
-    tools = [with_items(_worded_for(ws, t)) for t in _offered_only(tools)]
+    tools = [with_items(_worded_for(ws, t), not ws.project.morphemes_hidden) for t in _offered_only(tools)]
     if plan_only:
         tools = [t for t in tools if t['function']['name'] in WRITE_TOOLS]
     return tools
@@ -1325,12 +1371,26 @@ def job_plan_tools(ws, plan_only: bool = False) -> list:
     """The schemas the planning context offers: the assistant's reads and
     code (no tool that stages a change), and plan_work, analyses_of without
     :data:`CHECK_FIRST`. Once told to decide, plan_work alone."""
+    plan_work = _plan_work_for(ws)
     if plan_only:
-        return [PLAN_WORK]
+        return [plan_work]
     reads = [_without_check_first(t) for t in tools_for(ws) if t['function']['name'] not in WRITE_TOOLS
              and t['function']['name'] not in JOB_LEFT_OUT + PLAN_LEFT_OUT]
     # Its descriptions name only tools it is offered (REV-DF-D-18).
-    return _offered_only(reads + [PLAN_WORK])
+    return _offered_only(reads + [plan_work])
+
+
+#: What plan_work says of what a job fills with morphemes off, where a job
+#: fills no segmentation (targets.fillable).
+PLAN_WORK_MORPHEMES_OFF = ('(segmentation, a field, an orthography)', '(a field, an orthography)')
+assert PLAN_WORK_MORPHEMES_OFF[0] in PLAN_WORK['function']['description']
+
+
+def _plan_work_for(ws) -> Dict[str, Any]:
+    if not ws.project.morphemes_hidden:
+        return PLAN_WORK
+    said = PLAN_WORK['function']['description'].replace(*PLAN_WORK_MORPHEMES_OFF)
+    return {**PLAN_WORK, 'function': {**PLAN_WORK['function'], 'description': said}}
 
 
 def job_plan_call(ws, name: str, args: Dict[str, Any]) -> str:

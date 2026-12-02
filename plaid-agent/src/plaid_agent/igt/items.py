@@ -63,19 +63,29 @@ ONE_CALL_PER_REF = 'A value of its own on each ref takes one call per ref.'
 PER_REF_ITEMS = 'A value of its own on each ref: items.'
 
 
-def with_items(t: Dict[str, Any]) -> Dict[str, Any]:
+#: The example of link_entry's items as a project with morphemes off is
+#: offered it, which names no morpheme.
+ITEMS_MORPHEMES_OFF = ('"s1.w2.m1"', '"s1.w2"')
+assert ITEMS_MORPHEMES_OFF[0] in ITEMS_SCHEMA['link_entry']['description']
+
+
+def with_items(t: Dict[str, Any], morphemes: bool = True) -> Dict[str, Any]:
     """``t``'s schema as a job's piece is offered it: with ``items`` where
-    the tool takes them, ``refs`` then no longer required."""
+    the tool takes them, ``refs`` then no longer required. ``morphemes``
+    False: the project has them off, and no example names one."""
     name = t['function']['name']
     if name not in ITEMS_SCHEMA:
         return t
+    items = ITEMS_SCHEMA[name]
+    if not morphemes:
+        items = {**items, 'description': items['description'].replace(*ITEMS_MORPHEMES_OFF)}
     params = t['function']['parameters']
     properties = dict(params['properties'])
     if 'values' in properties:
         said = properties['values'].get('description') or ''
         assert ONE_CALL_PER_REF in said, said
         properties['values'] = {**properties['values'], 'description': said.replace(ONE_CALL_PER_REF, PER_REF_ITEMS)}
-    params = {**params, 'properties': {**properties, 'items': ITEMS_SCHEMA[name]},
+    params = {**params, 'properties': {**properties, 'items': items},
               'required': [r for r in params.get('required') or [] if r != 'refs']}
     return {**t, 'function': {**t['function'], 'parameters': params}}
 

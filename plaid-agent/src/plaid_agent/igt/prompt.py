@@ -221,6 +221,8 @@ _CODE_READS = (' Before that, read_sentences reads chosen sentences of several d
                'on it and on read_document keeps only the fields the question needs.')
 CODE = shared.code_section(triggers=_CODE_TRIGGERS, outright=_CODE_OUTRIGHT, functions=', lexicon()',
                            reads=_CODE_READS)
+#: The code sections' cut with morphemes off (``without_morphemes``).
+MORPHEMES_OFF_CODE_CUTS = ((_CODE_TRIGGERS, 'two fields at once, a condition on a word and the words around it'),)
 
 WEB = webtools.prompt(
     'what a gloss abbreviation conventionally means, how a construction is described in related '
@@ -285,7 +287,30 @@ def project_brief(project: IgtProject) -> str:
 #: cut's text is checked present below, so a prompt edit that moves one
 #: fails at import, never silently cuts nothing.
 _WORD_TURN_DID = 'then staged their glosses with set_field and their links with link_entry'
-MORPHEMES_OFF_CHAT_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
+#: The cuts every prompt built on the chat's template takes: what IGT is,
+#: and how things are addressed.
+_MORPHEMES_OFF_COMMON = (
+    ('documents of a language under study, segmented into sentences and words, with words split into morphemes, '
+     'glosses and other annotation fields at the word, morpheme, and sentence level, alternative orthographies, and '
+     'a lexicon (vocabulary) of entries that words and morphemes link to.',
+     'documents of a language under study, divided into sentences and words, with glosses and other annotation '
+     'fields at the word and sentence level, alternative orthographies, and a lexicon (vocabulary) of entries that '
+     'words link to.'),
+    ('sN.wN (word), sN.wN.mN (morpheme), always together', 'sN.wN (word), always together'))
+_READ_FIRST_OFF = ('capitalization, morph types, orthography', 'capitalization, orthography')
+MORPHEMES_OFF_CHAT_CUTS = _MORPHEMES_OFF_COMMON + (
+                           _READ_FIRST_OFF,
+                           ('names a word or morpheme by its place', 'names a word by its place'),
+                           ("sN.wN.mN for a morpheme's field, sN.wN for a word's.", "sN.wN for a word's field, sN for "
+                            "a sentence's."),
+                           ('segmenting and glossing, marking every noun phrase', 'glossing, marking every noun phrase'),
+                           (_CITE_REFS, '<cite doc="Text 1" ref="s3"/> for a sentence, ref="s3.w2" for a word, and a '
+                            'comma-separated list for several words in one sentence, ref="s3.w2,w5" (each item may '
+                            'leave off what it shares with the one before it).'),
+                           ('The dative suffix is what marks the relative noun:\n\n<cite doc="Text 1" '
+                            'ref="s32.w2.m3"/>', 'The particle ka is what marks the relative noun:\n\n<cite '
+                            'doc="Text 1" ref="s32.w2"/>'),
+                           (_ONE_VALUE, _ONE_VALUE_FIELDS),
                            ('set_field_for_form, replace_in_field, set_analysis_for_form, respell_all',
                             'set_field_for_form, replace_in_field, respell_all'),
                            ('replace_in_field, set_field_for_form, set_analysis_for_form, respell_all, confirm',
@@ -325,7 +350,7 @@ def build_system_prompt(project: IgtProject, web: bool = False) -> str:
     out = out.replace('{guidelines}', guidelines_section(project.guidelines))
     out = without_morphemes(out, project)
     out = out + WEB if web else out
-    return out + CODE if sandbox.available() is None else out
+    return out + without_morphemes(CODE, project, MORPHEMES_OFF_CODE_CUTS) if sandbox.available() is None else out
 
 
 # --- the unattended job's prompts -----------------------------------------------
@@ -441,7 +466,9 @@ _WORD_JOB_EXAMPLE_DID = (
     '\'today\' twice. Nothing settled "naku", so you read the concordance of "naku" and saw it before verbs '
     'glossed \'come\' in four sentences. You set the gloss of s6.w1 and of s6.w3 as people have it with '
     'set_field, and set the translation of s7. You left w2 of s7, a name you could not place.')
-MORPHEMES_OFF_JOB_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
+MORPHEMES_OFF_JOB_CUTS = _MORPHEMES_OFF_COMMON + (
+                          _READ_FIRST_OFF,
+                          (_ONE_VALUE, _ONE_VALUE_FIELDS),
                           (' set_analysis_for_form stages a change at every occurrence: those in your piece\'s '
                            'document are applied, the others listed as proposed changes.', ''),
                           (_JOB_EXAMPLE_DID, _WORD_JOB_EXAMPLE_DID))
@@ -479,6 +506,12 @@ JOB_ORTHOGRAPHY_SYSTEM = _sentences_system(_JOB_ORTHOGRAPHY_READ_FIRST, _JOB_ORT
                                           _JOB_ORTHOGRAPHY_EXAMPLE_NOTE, _ONE_VALUE_FIELDS, evidence=False)
 JOB_NOTHING_SYSTEM = _sentences_system(_JOB_NOTHING_READ_FIRST, _JOB_NOTHING_EXAMPLE_DID, _JOB_NOTHING_EXAMPLE_NOTE,
                                        _ONE_VALUE_FIELDS, evidence=False)
+#: The fields piece's evidence line with morphemes off, where no field is a
+#: morpheme's.
+_FIELDS_READ_FIRST_OFF = ('on other words or morphemes of the same forms', 'on other words of the same forms')
+assert _FIELDS_READ_FIRST_OFF[0] in JOB_FIELDS_SYSTEM
+assert all(said in t for said, _ in _MORPHEMES_OFF_COMMON
+           for t in (JOB_FIELDS_SYSTEM, JOB_SENTENCE_FIELDS_SYSTEM, JOB_ORTHOGRAPHY_SYSTEM, JOB_NOTHING_SYSTEM))
 
 
 #: What a piece in sentences that fills an orthography is told in place of
@@ -626,9 +659,14 @@ def build_job_prompt(project: IgtProject, sentences: bool = False, edits_text: b
             out = out.replace(said, instead)
     if not sentences:
         out = without_morphemes(out, project, MORPHEMES_OFF_JOB_CUTS)
+    else:
+        out = without_morphemes(out, project, _MORPHEMES_OFF_COMMON + (
+            (_FIELDS_READ_FIRST_OFF,) if template is JOB_FIELDS_SYSTEM else ()))
     out = with_items_line(out, project, sentences, targets)
     # A piece in sentences is not offered run_code (toolkit.sentences_piece_tools).
-    return out + JOB_CODE + JOB_TABLES if sandbox.available() is None and not sentences else out
+    if sandbox.available() is None and not sentences:
+        return out + without_morphemes(JOB_CODE, project, MORPHEMES_OFF_CODE_CUTS) + JOB_TABLES
+    return out
 
 
 #: What a piece's code is told of ``table()``, only where code runs.
@@ -682,10 +720,26 @@ PLAN_SYSTEM = shared.filled(_PLAN_SYSTEM, {
 JOB_PLAN_NOW = shared.JOB_PLAN_NOW
 
 
+#: The planning context's cuts with morphemes off, where a job fills no
+#: segmentation (targets.fillable).
+MORPHEMES_OFF_PLAN_CUTS = (
+    ('sentences split into words, words into morphemes, with glosses and other fields at each level, a free '
+     'translation per sentence, and a lexicon of entries that morphemes link to.',
+     'sentences split into words, with glosses and other fields on words and sentences, a free translation per '
+     'sentence, and a lexicon of entries that words link to.'),
+    ('(and to segment, link and add entries when the job fills those)', '(and to link and add entries when the job '
+     'fills those)'),
+    ('a word, morpheme or sentence field, and segmentation when words are to be cut into morphemes.',
+     'a word or sentence field.'))
+assert all(said in PLAN_SYSTEM for said, _ in MORPHEMES_OFF_PLAN_CUTS)
+
+
 def build_plan_prompt(project: IgtProject) -> str:
     """The planning context's system prompt on ``project``."""
-    out = _filled(PLAN_SYSTEM, project)
-    return out + PLAN_CODE if sandbox.available() is None else out
+    out = without_morphemes(_filled(PLAN_SYSTEM, project), project, MORPHEMES_OFF_PLAN_CUTS)
+    if sandbox.available() is None:
+        return out + without_morphemes(PLAN_CODE, project, MORPHEMES_OFF_CODE_CUTS)
+    return out
 
 
 _SUMMARY_SYSTEM = '''{summary_contract}

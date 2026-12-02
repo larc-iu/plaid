@@ -43,7 +43,27 @@ def _shape(ws: Workspace) -> str:
     m, w = project.gloss_field('Morpheme'), project.gloss_field('Word')
     example = (f'm["fields"].get({json.dumps(m.name)})' if m
                else f'w["fields"].get({json.dumps(w.name)})' if w else 'w["fields"].get("Gloss")')
-    return IGT_SHAPE.replace('{example}', example).replace('{fields}', project.field_list())
+    out = IGT_SHAPE.replace('{example}', example).replace('{fields}', project.field_list())
+    return _without_morphemes(out, project, SHAPE_MORPHEMES_OFF)
+
+
+#: What the short shape says instead with morphemes off, where view() lists
+#: no morpheme (each text is checked present below, as the prompt's cuts are).
+SHAPE_MORPHEMES_OFF = (
+    ('"link", "segmented", "morphemes", ...}', '"link", ...}'),
+    ('  m = w["morphemes"][0]         # {"ref": "s3.w2.m1", "form", "type", "fields", "link", "review"}\n'
+     '  # an unsegmented word still lists one morpheme, its whole form: test w["segmented"], not the list\n', ''))
+assert all(said in IGT_SHAPE for said, _ in SHAPE_MORPHEMES_OFF)
+
+
+def _without_morphemes(out: str, project: IgtProject, cuts) -> str:
+    """``out`` with ``cuts`` made when ``project`` has morphemes off."""
+    if not project.morphemes_hidden:
+        return out
+    for said, instead in cuts:
+        assert said in out, said
+        out = out.replace(said, instead)
+    return out
 
 # What lexicon() returns, in the help and in the answer to code that reads it
 # as a dict (twice on the bench: lexicon()["entries"]).
@@ -340,5 +360,36 @@ def _lexicon_help(ws: Workspace) -> str:
     return IGT_HELP.replace('{lexicon_returns}', LEXICON_RETURNS).replace('{pos}', json.dumps(pos)).replace('{entry_fields}', listed)
 
 
+#: The help's first example with morphemes off: the same tally over words.
+_WORD_EXAMPLE = ('  # Every word form glossed two different ways, with counts\n'
+                 '  from collections import defaultdict\n'
+                 '  glosses = defaultdict(lambda: defaultdict(int))\n'
+                 '  for d in documents():\n'
+                 '      for s in load(d["id"])["sentences"]:\n'
+                 '          for w in s["words"]:\n'
+                 '              g = w["fields"].get("Gloss")\n'
+                 '              if g:\n'
+                 '                  glosses[w["surface"]][g] += 1\n'
+                 '  print({f: dict(g) for f, g in glosses.items() if len(g) > 1})\n')
+
+#: What the help says instead with morphemes off: no morpheme in the shape
+#: or the examples, and a link counted on words.
+HELP_MORPHEMES_OFF = (
+    (' "segmented": true|false,\n         "morphemes": [{"ref": "s3.w2.m1", "form": "...", "type": "stem"|"prefix"|'
+     '"suffix"|..., "fields": {...},\n                        "link": "<headword>" or None, "link_id": ..., '
+     '"review": {...}}, ...]}, ...]}, ...]}', '}, ...]}, ...]}'),
+    ('; a name shared by a word field and a\n  morpheme field is written "Gloss (Word)" and "Gloss (Morpheme)")', ')'),
+    (' "segmented" says whether the word is\n  segmented into morphemes: an unsegmented word still lists one '
+     'morpheme, its whole form.', ''),
+    ('"links" the words and morphemes linked to the entry itself (not its senses). A word\'s or morpheme\'s\n  '
+     '"link_id"', '"links" the words linked to the entry itself (not its senses). A word\'s\n  "link_id"'),
+    (IGT_HELP[IGT_HELP.index('  # Every morpheme form'):IGT_HELP.index('  # Words with a gloss')], _WORD_EXAMPLE + '\n'),
+    ('w["fields"].get("Gloss (Word)") and not w["link"]', 'w["fields"].get("Gloss") and not w["link"]'),
+    ('{"layer": "Gloss (Morpheme)"}', '{"layer": "Gloss"}'),
+    ('field="Gloss (Word)", value="fish"', 'field="Gloss", value="fish"'))
+assert all(said in IGT_HELP for said, _ in HELP_MORPHEMES_OFF)
+
+
 def t_code_help(ws: Workspace) -> str:
-    return sandbox.help_text(_lexicon_help(ws), filetools.code_help(ws), ws, _shape(ws))
+    app_half = _without_morphemes(_lexicon_help(ws), ws.project, HELP_MORPHEMES_OFF)
+    return sandbox.help_text(app_half, filetools.code_help(ws), ws, _shape(ws))

@@ -7,6 +7,7 @@ draw words as the grid does, and a job fills no segmentation. The rule is
 igtConfig.js's ``morphemesEnabled``, word for word."""
 
 import copy
+import re
 
 import pytest
 
@@ -362,6 +363,49 @@ def test_no_dropped_tool_is_named_in_any_prompt_or_description():
     # The worked examples, at word level.
     assert 'then staged their glosses with set_field and their links with link_entry' in build_system_prompt(w.project)
     assert 'You set the gloss of s6.w1 and of s6.w3' in build_job_prompt(w.project)
+
+
+#: What may still be said of morphemes or segments with morphemes off: the
+#: line saying they are off and the refusal naming it, the fixture's
+#: guideline (a person's text), a lexicon entry's type (the lexicon shows it
+#: whatever the setting), an entry address's segments, and a recording's
+#: time segments.
+_SAID_ANYWAY = (MORPHEMES_OFF_SAID, MORPHEMES_OFF, 'Loanwords are **not** segmented.', 'form, morph type, and',
+                'type is the morph type', '"type" the morph type', 'One segment is a headword', '"segments"',
+                'the segments inside it', 'the one segment around it')
+_MORPHEME_WORDS = re.compile(r'morph|segment|\bmN\b|\.m\d|\.m[,"\]]|\bm\d,', re.I)
+
+
+def _morpheme_words(text):
+    for said in _SAID_ANYWAY:
+        text = text.replace(said, '')
+    return sorted({text[max(0, m.start() - 60):m.end() + 60] for m in _MORPHEME_WORDS.finditer(text)})
+
+
+def test_nothing_offered_with_morphemes_off_speaks_of_morphemes():
+    """Every prompt variant, every tool and argument description a chat, a
+    piece (in sentences or not, editing the text or not) or the planning
+    context is offered, and the code help, say nothing of morphemes or
+    segmenting beyond the line that says they are off. A new text that does
+    fails here, wherever it is added."""
+    import json
+    from plaid_agent.igt.toolkit import job_plan_tools, job_piece_tools
+    w = ws()
+    texts = {f'prompt {i}': p for i, p in enumerate(_every_prompt(w.project))}
+    tools = {f'chat {t["function"]["name"]}': t for t in tools_for(w)}
+    tools.update({f'plan {t["function"]["name"]}': t for t in job_plan_tools(w)})
+    for edits in (False, True):
+        for fills in ((), tg.fillable(w.project)):
+            w.edits_text, w.in_sentences, w.fills = edits, bool(fills), list(fills)
+            tools.update({f'piece {edits} {bool(fills)} {t["function"]["name"]}': t for t in job_piece_tools(w)})
+    w.edits_text, w.in_sentences, w.fills = False, False, []
+    texts.update({k: json.dumps(t['function'], ensure_ascii=False) for k, t in tools.items()})
+    texts['code_help'] = str(call_tool(w, 'code_help', {}))
+    found = {k: _morpheme_words(v) for k, v in texts.items()}
+    assert not {k: v for k, v in found.items() if v}, {k: v for k, v in found.items() if v}
+    # The same texts with morphemes on do speak of them: the scan reads them.
+    on = ws(None)
+    assert _morpheme_words(build_system_prompt(on.project)) and _morpheme_words(str(call_tool(on, 'code_help', {})))
 
 
 def test_with_morphemes_on_every_cut_finds_its_text():
