@@ -2462,6 +2462,7 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
     (REV-RR-2)."""
     from plaid_client import gaps_to_ops
     from .project import find_layer
+    _refuse_values_off_their_words(op, values)
     doc_id, text_id, new = op['document_id'], op.get('text_id'), op['new']
     if not text_id:
         _seed_text(client, project, doc_id, new, new_id)
@@ -2542,6 +2543,26 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
     new_id.once(send, whole=True)
 
 
+def _refuse_values_off_their_words(op: Dict[str, Any], values) -> None:
+    """Each value planned on the retyped sentence against the word it was
+    staged on, in the op's own planned words and before anything is
+    written: its number in range, and the word there the one it names (the
+    same id, or both a word the retype makes). A value whose number and word
+    disagree refuses the whole edit, so nothing is written (REV2-GUARD S2).
+    Once the edit is written, the sentence is checked word by word against
+    the same list (:func:`_planned_spans`), which pins each id there."""
+    planned = op.get('planned_words') or []
+    nfc = lambda t: unicodedata.normalize('NFC', t or '')  # noqa: E731
+    for v in values:
+        p = v[PLANNED]
+        k = p.get('index') or 0
+        if (not 1 <= k <= len(planned) or planned[k - 1]['word_id'] != p.get('word_id')
+                or nfc(planned[k - 1]['surface']) != nfc(p.get('surface'))):
+            raise ValueRefusal(f'a value planned on {qv(p.get("surface") or "")} of the retyped sentence '
+                               f'"{op["new"][:40]}" does not name the word at its place in the retype, so nothing of '
+                               'the retype was written', kind='conflict')
+
+
 def _planned_spans(project, op: Dict[str, Any], raw, values, new_id, stamps: Stamps) -> Dict[str, list]:
     """The writes of the word values planned on the sentence ``op`` retyped
     (``values``), read against the document as the edit left it (``raw``):
@@ -2561,15 +2582,6 @@ def _planned_spans(project, op: Dict[str, Any], raw, values, new_id, stamps: Sta
         raise ValueRefusal(f'the retyped sentence "{op["new"][:40]}" reads as the words {now or "(none)"}, not as '
                            'planned, so the values planned on its words were not written', kind='conflict')
     out: Dict[str, list] = {'delete': [], 'update': [], 'create': []}
-    # Each value against the word it was staged on, not only its number: a
-    # value whose number and word disagree is refused before any is written.
-    for v in values:
-        p = v[PLANNED]
-        if not 1 <= (p.get('index') or 0) <= len(words) or (
-                p.get('word_id') and words[p['index'] - 1].id != p['word_id']):
-            raise ValueRefusal(f'a value planned on {qv(p.get("surface") or "")} of the retyped sentence '
-                               f'"{op["new"][:40]}" no longer names that word, so the values planned on its words '
-                               'were not written', kind='conflict')
     for v in values:
         w = words[v[PLANNED]['index'] - 1]
         f = project.field_by_layer(v['layer_id'])

@@ -221,6 +221,10 @@ class Workspace(BaseWorkspace):
         self.item_patches: Dict[str, dict] = {}
         self._patch_version = 0
         self.new_entries: Dict[str, dict] = {}  # key -> {form, vocab_id, metadata}
+        # sentence id -> every listing of its words a retype's answer showed
+        # this turn, which stay in the model's context whatever the plan
+        # does after (``retyped.shown_listings``).
+        self.shown_listings: Dict[str, List[List[dict]]] = {}
         # Whether a read this turn printed the format legend (``render``).
         self.legend_shown = False
         # (has a recording, its length) by document, read once a turn

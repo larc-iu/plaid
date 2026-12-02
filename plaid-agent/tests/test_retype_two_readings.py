@@ -143,17 +143,25 @@ class Oracle:
             return None
         return hits[0] if hits else None
 
+    @staticmethod
+    def same(a, b, shape):
+        """Whether two numberings' words ``(id, form)`` are one word: the
+        same id, or, for words a retype makes (no id, nothing to them but a
+        form and a place), both made and named by a reference that carries
+        their form, which both have since both were picked by it."""
+        if a[0] is not None or b[0] is not None:
+            return a[0] == b[0]
+        return shape[2] is not None and same(a[1], b[1])
+
     def exact(self, shape):
         """The latest listing's word number when every other numbering
-        names that same word or none, else None. A word with no id (one a
-        retype makes) is the same word only in the latest listing."""
+        names that same word or none, else None."""
         k = self.once_retyped(shape)
         if k is None:
             return None
-        wid = self.planned[k - 1][0]
         for words in [self.old] + self.earlier:
             for j in self.pick(words, shape):
-                if words[j - 1][0] is None or words[j - 1][0] != wid:
+                if not self.same(words[j - 1], self.planned[k - 1], shape):
                     return None
         return k
 
@@ -254,6 +262,8 @@ def check_listing(old, new, planned):
 def check_references(w, old, planned, earlier, out, rng, tally, fields=('Gloss',)):
     """Every reference shape, alone and in one call together, against the
     oracle, and every listed and offered reference sent back."""
+    # A listing shown again word for word is the same numbering, not another.
+    earlier = [e for e in earlier if e != planned]
     oracle = Oracle([f'w-1-{i}' for i in range(1, len(old) + 1)], old, planned, earlier)
     base = w.snapshot()
 
@@ -283,6 +293,19 @@ def check_references(w, old, planned, earlier, out, rng, tally, fields=('Gloss',
             assert not got.startswith('Error'), (old, planned, earlier, ref, got)
             [v] = planned_values(w)
             assert v[1] == k and v[2] == (planned[k - 1]['word_id'] or ''), (old, planned, ref, v)
+            if not v[2]:
+                # On a new word: no word as read is named, and every word
+                # named in another listing is a new word of its form, named
+                # by a reference that carries that form.
+                tally['new'] += 1
+                assert not Oracle.pick(list(oracle.old), shape), (ref, planned)
+                there = [e[j - 1] for e in earlier for j in Oracle.pick([(x['word_id'], x['surface']) for x in e],
+                                                                        shape)]
+                assert all(x['word_id'] is None for x in there), (ref, planned, earlier)
+                if there:
+                    assert shape[2] is not None and all(same(x['surface'], shape[2]) for x in there), (ref, there)
+                    assert same(shape[2], planned[k - 1]['surface'])
+                    tally['new across listings'] = tally.get('new across listings', 0) + 1
             continue
         assert got.startswith('Error') and not planned_values(w), (old, planned, earlier, ref, got)
         if there is None:
@@ -322,7 +345,8 @@ def test_no_value_is_ever_staged_on_a_word_one_numbering_does_not_give():
     word, and the retype says where it moved. A sentence read before
     another person changed it takes no reference at all."""
     rng = random.Random(20261202)
-    tally = {'staged': 0, 'refused': 0, 'partial': 0, 'second': 0, 'moved': 0, 'stale': 0}
+    tally = {'staged': 0, 'refused': 0, 'partial': 0, 'second': 0, 'moved': 0, 'stale': 0, 'new': 0,
+             'discarded': 0, 'taken back': 0}
     for _ in range(260):
         old = [rng.choice(SYLLABLES) for _ in range(rng.randint(1, 5))]
         new = mutate(rng, old)
@@ -351,6 +375,38 @@ def test_no_value_is_ever_staged_on_a_word_one_numbering_does_not_give():
                 check_listing(old, again, planned2)
                 check_references(w2, old, planned2, [planned], out2, rng, tally)
 
+        # discard_plan, then another retype: the first listing is still in
+        # the model's context, and still asked (REV2-GUARD M1).
+        if again != old and again != new:
+            w5 = ws_of([old])
+            say(w5, 'retype_sentence', ref='s1', text=text)
+            assert not call_tool(w5, 'discard_plan', {}).startswith('Error')
+            out5 = say(w5, 'retype_sentence', ref='s1', text=' '.join(again) + '.')
+            planned5 = next(o for o in w5.ops if o.get('kind') == 'edit_text')['planned_words']
+            if not out5.startswith('Error') and planned5 is not None:
+                tally['discarded'] += 1
+                check_references(w5, old, planned5, [planned], out5, rng, tally)
+
+        # discard_plan and no retype after: a word named into the sentence
+        # as read must name the same word in the listing still in context.
+        w6 = ws_of([old])
+        say(w6, 'retype_sentence', ref='s1', text=text)
+        call_tool(w6, 'discard_plan', {})
+        read = [{'surface': f, 'word_id': f'w-1-{i}'} for i, f in enumerate(old, start=1)]
+        oracle6 = Oracle([x['word_id'] for x in read], old, read, [planned])
+        for shape in every_shape(old, planned):
+            if oracle6.once_retyped(shape) is None:
+                continue
+            got = say(w6, 'set_field', refs=[text_of(shape)], field='Gloss', value='V')
+            held = [o for o in w6.ops if o.get('kind') == 'set_span']
+            k6 = oracle6.exact(shape)
+            if k6 is None:
+                assert got.startswith('Error') and not held, (old, new, text_of(shape), got)
+            else:
+                assert [o['token_id'] for o in held] == [f'w-1-{k6}'], (old, new, text_of(shape), got)
+            tally['taken back'] += 1
+            call_tool(w6, 'discard_plan', {})
+
         # A value staged by its number as read, then the retype: it stays on
         # its word, or the retype is refused when it takes that word.
         k = rng.randint(1, len(old))
@@ -363,7 +419,7 @@ def test_no_value_is_ever_staged_on_a_word_one_numbering_does_not_give():
         else:
             [v] = planned_values(w3)
             assert v[2] == f'w-1-{k}', (old, new, k, v)
-            assert (f'Gloss planned on s1.w{k} is now on s1.w{v[1]} ' in out3) == (v[1] != k), out3
+            assert (f'Gloss planned on s1.w{k} "{old[k - 1]}" as read is now on s1.w{v[1]} ' in out3) == (v[1] != k), out3
             tally['moved'] += v[1] != k
 
         # Read before another person changed the sentence: every reference
@@ -376,7 +432,7 @@ def test_no_value_is_ever_staged_on_a_word_one_numbering_does_not_give():
             got = say(w4, 'set_field', refs=[text_of(shape)], field='Gloss', value='V')
             assert 'have changed since this conversation read them' in got and not planned_values(w4), got
             tally['stale'] += 1
-        assert 'have changed since' in say(w4, 'retype_sentence', ref='s1', text='∅ ' + text)
+        assert 'has changed since this conversation read it' in say(w4, 'retype_sentence', ref='s1', text='∅ ' + text)
     # The generator reaches every outcome.
     assert all(n > 20 for n in tally.values()), tally
 
@@ -624,10 +680,13 @@ def test_a_reference_into_a_retyped_sentence_read_before_another_persons_edit_is
 
 def test_a_retype_of_a_sentence_read_before_another_persons_edit_is_refused():
     """The new text is typed against the words read: another person's word
-    would be typed over unseen."""
+    would be typed over unseen. The refusal fits a retype, which names no
+    word (REV2-GUARD S1)."""
     w = ws_of([['x', 'a', 'b', 'c']])
     stale(w)
-    assert say(w, 'retype_sentence', ref='s1', text='a ∅ b c.') == MOVED_WORDS.format(ref='s1')
+    assert say(w, 'retype_sentence', ref='s1', text='a ∅ b c.') == (
+        'Error: "Text 1" s1: s1 has changed since this conversation read it. Read s1 again with read_document, then '
+        'retype it.')
     assert not w.ops
 
 
@@ -642,12 +701,13 @@ def test_a_second_retype_keeps_the_first_listing_as_a_numbering():
     assert out.endswith('s1 once retyped: s1.w1 "a", s1.w2 "∅" (new), s1.w3 "b", s1.w4 "c". In this plan, name '
                         'these words with their forms, as listed.'), out
     got = say(w, 'set_field', refs=['s1.w1'], field='Gloss', value='he')
-    assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w1 is "∅" as an earlier retype in this '
-                   'plan listed it and "a" once retyped. For "a" send s1.w1 "a". "∅" as an earlier retype in this plan '
-                   'listed it is not a word of the sentence this retype keeps, so no value can be planned on it. '
+    assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w1 is "∅" as an earlier retype listed it '
+                   'and "a" once retyped. For "a" send s1.w1 "a". "∅" as an earlier retype listed it was a new word '
+                   'of that retype, and this retype makes no new "∅" there, so no value can be planned on it. '
                    'Nothing was planned.'), got
     assert not planned_values(w)
-    assert say(w, 'set_field', refs=['s1.w1 "a"', 's1.w3 "b"'], field='Gloss', value='x').startswith('Planned 2 changes')
+    assert say(w, 'set_field', refs=['s1.w1 "a"', 's1.w3 "b"'], field='Gloss', value='x').startswith(
+        'Planned 2 changes')
     assert [v[1:3] for v in planned_values(w)] == [(1, 'w-1-1'), (3, 'w-1-2')]
 
 
@@ -655,47 +715,129 @@ def test_a_third_retype_keeps_both_earlier_listings():
     w = ws_of([['a', 'b', 'c']])
     for text in ('∅ a b c.', 'a ∅ b c.', 'a b ∅ c.'):
         say(w, 'retype_sentence', ref='s1', text=text)
-    [edit] = [o for o in w.ops if o.get('kind') == 'edit_text']
-    assert [[p['surface'] for p in e] for e in edit['earlier_planned_words']] == [['∅', 'a', 'b', 'c'],
-                                                                                 ['a', '∅', 'b', 'c']]
+    assert [[p['surface'] for p in e] for e in w.shown_listings['s-1']] == [
+        ['∅', 'a', 'b', 'c'], ['a', '∅', 'b', 'c'], ['a', 'b', '∅', 'c']]
     # w2 is "a" by the first, "∅" by the second and "b" now.
     assert 'Not planned' in say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
 
 
+def test_a_new_word_two_retypes_make_takes_a_value_by_its_form():
+    """REV2-GUARD M2: a zero typed in front, then the sentence retyped again
+    to fix a spelling. The zero is a new word in both listings, at w1: no id
+    says it is the same word, its form and place do. With its form it takes
+    the value, a bare number is told to carry the form, and the listing
+    offers it."""
+    w = ws_of([['ali', 'gam', 'akuna']])
+    say(w, 'retype_sentence', ref='s1', text='∅ ali gam akuna.')
+    out = say(w, 'retype_sentence', ref='s1', text='∅ ali gam akunna.')
+    assert out.endswith('s1 once retyped: s1.w1 "∅" (new), s1.w2 "ali", s1.w3 "gam", s1.w4 "akunna". In this plan, '
+                        'name these words with their forms, as listed.'), out
+    got = say(w, 'set_field', refs=['s1.w1'], field='Gloss', value='he')
+    assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w1 is "ali" as read and "∅" once '
+                   'retyped. For "∅" send s1.w1 "∅". For "ali" send s1.w2 "ali". Nothing was planned.'), got
+    for ref in ('s1.w1 "∅"', 's1."∅"', 's1."∅"#1'):
+        w2 = ws_of([['ali', 'gam', 'akuna']])
+        say(w2, 'retype_sentence', ref='s1', text='∅ ali gam akuna.')
+        say(w2, 'retype_sentence', ref='s1', text='∅ ali gam akunna.')
+        assert say(w2, 'set_field', refs=[ref], field='Gloss', value='he').startswith('Planned 1 change'), ref
+        assert [v[1:3] for v in planned_values(w2)] == [(1, '')], ref
+
+
+def test_a_bare_number_on_a_new_word_two_retypes_list_is_told_to_carry_its_form():
+    """Past the count as read, so only the listings number it: both give a
+    new zero there."""
+    w = ws_of([['ali', 'gam']])
+    say(w, 'retype_sentence', ref='s1', text='ali gam ∅.')
+    say(w, 'retype_sentence', ref='s1', text='alli gam ∅.')
+    got = say(w, 'set_field', refs=['s1.w3'], field='Gloss', value='he')
+    assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w3 is "∅" once retyped, a new word, and '
+                   'an earlier retype also listed a new "∅" there: only its form says they are the same word. For '
+                   '"∅" send s1.w3 "∅". Nothing was planned.'), got
+
+
+def test_a_word_with_no_exact_reference_says_what_to_do_instead():
+    """No reference names it alone: the listing and the refusal say a value
+    waits for the plan to be applied, and a job's piece that it cannot take
+    one there."""
+    w = ws_of([['a', 'b']])
+    out = say(w, 'retype_sentence', ref='s1', text='A a b.')
+    assert 'w1 "A" (new) (no exact reference in this plan)' in out, out
+    assert out.endswith('A word listed with no exact reference takes a value once this plan is applied.'), out
+    got = say(w, 'set_field', refs=['s1.w1 "A"'], field='Gloss', value='x')
+    assert got.endswith('No reference names the word once retyped alone in this plan. Plan its value once this plan '
+                        'is applied. For the word as read send s1.w2 "a". Nothing was planned.'), got
+
+
+def test_after_discard_plan_the_listings_shown_are_still_asked():
+    """REV2-GUARD M1: s1 "a b c" retyped "∅ a b c" (listing: w2 "a", w3 "b",
+    w4 "c"), discard_plan, then retyped "a b c ∅". Bare s1.w2, s1.w3 and s1.w4
+    were staged on "b", "c" and the zero, the first listing still in the
+    model's context. Now each is refused, and with no retype after the
+    discard a bare number into the sentence is held to the listing too."""
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    call_tool(w, 'discard_plan', {})
+    say(w, 'retype_sentence', ref='s1', text='a b c ∅.')
+    for ref in ('s1.w2', 's1.w3', 's1.w4'):
+        assert say(w, 'set_field', refs=[ref], field='Gloss', value='x').startswith('Error: Not planned'), ref
+    assert not planned_values(w)
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    call_tool(w, 'discard_plan', {})
+    got = say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
+    assert got == ('Error: Text 1 s1.w2: s1.w2 is "b" as read, but a retype this turn listed s1 with "a" there, and '
+                   'that retype is not in the plan. For "b" as read send s1.w2 "b".'), got
+    assert say(w, 'set_field', refs=['s1.w2 "b"'], field='Gloss', value='x').startswith('Planned 1 change')
+    assert [o['token_id'] for o in w.ops] == ['w-1-2']
+
+
 def test_a_value_staged_before_the_retype_is_said_to_move_with_its_word():
     """REV-GUARD S1: set_field s1.w1 then a retype typing a zero in front.
-    The value stays on "a", now w2, and the answer says so, so a model that
-    meant the zero sees it."""
+    The value stays on "a", now w2, and the answer says so, its old place
+    with its form and numbering, so a model that meant the zero sees it."""
     w = ws_of([['a', 'b', 'c']])
     say(w, 'set_field', refs=['s1.w1'], field='Gloss', value='he')
     out = say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
-    assert ('Values planned earlier stay on their words: Gloss planned on s1.w1 is now on s1.w2 "a". s1 once '
-            'retyped: ') in out, out
+    assert ('Values planned earlier stay on their words: Gloss planned on s1.w1 "a" as read is now on s1.w2 "a". '
+            's1 once retyped: ') in out, out
     assert [v[1:3] for v in planned_values(w)] == [(2, 'w-1-1')]
+    # After a second retype, the old place is the earlier listing's.
+    out = say(w, 'retype_sentence', ref='s1', text='∅ ∅ a b c.')
+    assert 'Gloss planned on s1.w2 "a" as an earlier retype listed it is now on s1.w3 "a"' in out, out
     # A value whose number does not change is not said.
     w = ws_of([['a', 'b', 'c']])
     say(w, 'set_field', refs=['s1.w1'], field='Gloss', value='he')
     assert 'Values planned earlier' not in say(w, 'retype_sentence', ref='s1', text='a b ∅ c.')
 
 
-def test_retyping_a_sentence_back_to_its_text_says_the_retype_stays():
+def test_retyping_a_sentence_back_to_its_text_takes_the_retype_back():
     """REV-GUARD N5: the answer was "Planned 0 changes" while the plan kept
-    the earlier retype. Taking it back would leave its listing in the
-    model's context with nothing to check a number against, so it is
-    refused and says what holds."""
+    the earlier retype. It is taken back now, its listing still asked. With
+    values on its words by its numbering it stays, and the answer says
+    why."""
     w = ws_of([['a', 'b', 'c']])
     say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
     got = say(w, 'retype_sentence', ref='s1', text='a b c.')
-    assert got == ('Error: Text 1 s1: this is the text s1 has now, and this plan already retypes it as "∅ a b c.", '
-                   'which stays in the plan. To keep the text as it is, discard_plan and plan again.'), got
-    assert [o['kind'] for o in w.ops] == ['edit_text']
+    assert got == 'Took back the planned retype of s1: it keeps its text. The plan now holds 0 changes.', got
+    assert not w.ops
+    assert say(w, 'set_field', refs=['s1.w1'], field='Gloss', value='x').startswith('Error: Text 1 s1.w1: s1.w1 is')
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    say(w, 'set_field', refs=['s1.w1 "∅"'], field='Gloss', value='he')
+    got = say(w, 'retype_sentence', ref='s1', text='a b c.')
+    assert got == ('Error: Text 1 s1: this is the text s1 has now, and this plan retypes it as "∅ a b c." with values '
+                   'on its words as that retype numbers them (Text 1 s1.w1 "∅" (new): Gloss = "he"), so the retype '
+                   'stays in the plan. To keep the text as it is, discard_plan drops the whole plan, then plan again '
+                   'without the retype.'), got
+    assert len(w.ops) == 2
     # with no retype planned, the same text is no change, as before
     assert say(ws_of([['a', 'b', 'c']]), 'retype_sentence', ref='s1', text='a b c.').startswith('Planned 0 changes')
 
 
-def test_the_executor_refuses_a_value_whose_number_and_word_disagree():
-    """REV-GUARD N1: the value is written on the word at its number only
-    when that is the word it was staged on."""
+def test_the_executor_refuses_a_value_whose_number_and_word_disagree_before_writing_anything():
+    """REV-GUARD N1, REV2-GUARD S2: the value is checked against the word
+    it was staged on in the retype's own planned words before the text edit
+    is sent, so a disagreement writes nothing, the edit included."""
     import copy
     from fixtures import FakeClient as FC, fake_ws as fws
     from test_retype_word_refs import INSERTED, _Server, _glossed
@@ -704,11 +846,14 @@ def test_the_executor_refuses_a_value_whose_number_and_word_disagree():
     from plaid_agent.core.tools import ValueRefusal
     c = FC(documents={'d1': _glossed()})
     _Server(c, INSERTED)
+    body = c._documents['d1']['text_layers'][0]['text']['body']
     w = fws(c)
     call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': 'Ali-di ∅ gam akuna.'})
     call_tool(w, 'set_field', {'document': 'd1', 'refs': ['s1.w3 "gam"'], 'field': 'Gloss', 'value': 'fish!'})
     ops, _notes = normalize_ops(copy.deepcopy(w.ops))
     ops[1]['planned_word']['index'] = 4  # "akuna", while its word is "gam"
-    with pytest.raises((ValueRefusal, PlanError), match='no longer names that word'):
+    with pytest.raises((ValueRefusal, PlanError), match='does not name the word at its place in the retype'):
         execute_plan(c, ops, source='s', label='l', project=load_project(c, 'p1'))
-    assert not c.batches
+    assert not c.writes and not c.batches
+    assert c._documents['d1']['text_layers'][0]['text']['body'] == body
+
