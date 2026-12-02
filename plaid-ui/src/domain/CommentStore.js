@@ -675,7 +675,14 @@ export class CommentStore {
         : await this._client.comments.list(this._projectId, { documentId: this._documentId });
       const pending = [...this._byId.values()].filter(isPending);
       if (this._writes.queued > pending.length) return;
-      this._index([...all, ...pending]);
+      // Nothing was said meanwhile, the usual case: no subscriber is told,
+      // since an editor draws its whole document again when it is.
+      const next = [...all, ...pending];
+      const same =
+        next.length === this._byId.size &&
+        next.every((c) => JSON.stringify(this._byId.get(c.id)) === JSON.stringify(c));
+      if (same) return;
+      this._index(next);
       this._emit();
       this._authorsPromise = this._resolveAuthors();
     } catch (err) {

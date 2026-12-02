@@ -68,8 +68,39 @@ i18next.use(ICU).init({
   },
 });
 
+// Each message's compiled form in the language in use, by its English. t()
+// formats with it directly: a redraw of Analyze asks for a few labels per
+// cell, thousands in all, and i18next's own lookup on every call was a
+// quarter of the redraw. Null is a message that does not parse.
+const compiled = new Map();
+i18next.on('languageChanged', () => compiled.clear());
+i18next.store.on('added', () => compiled.clear());
+
+const formatted = (key, values) => {
+  if (typeof key !== 'string') return i18next.t(key, values);
+  let format = compiled.get(key);
+  if (format === undefined) {
+    const lng = i18next.language;
+    const pattern = i18next.getResource(lng, NAMESPACE, key) ?? key;
+    try {
+      // Tags are text here, as in i18next. tx() is the one that renders them.
+      format = new IntlMessageFormat(pattern, lng, undefined, { ignoreTag: true });
+    } catch {
+      format = null;
+    }
+    compiled.set(key, format);
+  }
+  // A message that does not parse, or lacks a value, shows as written.
+  if (!format) return key;
+  try {
+    return format.format(values);
+  } catch {
+    return key;
+  }
+};
+
 /** The message in the interface's language, its values filled in. */
-export const t = (message, values) => i18next.t(message, values);
+export const t = (message, values) => formatted(message, values);
 
 /**
  * A message whose English word means two things that another language says
@@ -81,8 +112,8 @@ export const t = (message, values) => i18next.t(message, values);
 export const tc = (sense, message, values) => {
   const key = `${message} [${sense}]`;
   return i18next.getResource(i18next.language, NAMESPACE, key) === undefined
-    ? i18next.t(message, values)
-    : i18next.t(key, values);
+    ? formatted(message, values)
+    : formatted(key, values);
 };
 
 /** Marks a message held in a module-level constant. See the note above. */
