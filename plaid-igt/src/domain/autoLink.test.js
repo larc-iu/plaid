@@ -515,6 +515,36 @@ describe('same-kind precedent ranks homonyms; an entry may serve both kinds', ()
       ['w3', 'i-prec'],
     ]);
   });
+  // REV2-LINKS SHOULD-3: the skip above is for a morpheme that is the word
+  // over again. A stored sole morpheme of another form under a linked word
+  // (a root under a word-list entry) is proposed a link as any morpheme is.
+  it("proposes a link for a linked word's only morpheme of another form", () => {
+    const proposals = computeAutoLinkProposals({
+      sentences: sentence([word('w1', 'todoss', { id: 'i-word' }, [morph('m1', 'todos')])]),
+      vocabularies: VOCABS,
+      precedent: createTally(),
+    });
+    expect(proposals.map((p) => [p.tokenId, p.vocabItemId])).toEqual([['m1', 'i-all']]);
+  });
+  // REV2-LINKS SHOULD-2: hidden, the link a word's chip shows from its only
+  // stored morpheme is reconsidered where it sits, as it is with morphemes
+  // shown. A stale machine one is replaced there, no word link is added
+  // beside it, and a person's is left alone.
+  it('with morphemes hidden, refreshes a stale machine link shown from the only morpheme', () => {
+    const stale = { id: 'i-prec', prov: 'machine', provSource: AUTO_LINK_SOURCE };
+    const sentences = sentence([
+      word('w1', 'todos', null, [morph('m1', 'todos', stale)]),
+      word('w2', 'todos', null, [morph('m2', 'todos', { id: 'i-prec' })]),
+      // Two morphemes keep their links hidden, and nothing is proposed on them.
+      word('w3', 'todosse', null, [morph('m3', 'todos', stale), morph('m4', 'se')]),
+    ]);
+    const args = { sentences, vocabularies: VOCABS, precedent: createTally() };
+    const hidden = computeAutoLinkProposals({ ...args, morphemes: false });
+    expect(hidden.map((p) => [p.tokenId, p.vocabItemId])).toEqual([['m1', 'i-all']]);
+    // The same proposal for that morpheme as with morphemes shown.
+    const shown = computeAutoLinkProposals(args);
+    expect(shown.find((p) => p.tokenId === 'm1')).toEqual(hidden[0]);
+  });
   it('a multi-morpheme word may link the same entry as one of its morphemes', () => {
     const proposals = computeAutoLinkProposals({
       sentences: sentence([word('w1', 'todos', null, [morph('m1', 'todos'), morph('m2', 'se')])]),

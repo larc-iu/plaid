@@ -697,7 +697,8 @@ export const analysisCopyMutations = {
   // `morphemes` false leaves every morpheme and what hangs off it alone, for
   // an editor that hides them: nothing is discarded that cannot be seen. The
   // one exception is the link the word's chip shows from its only morpheme
-  // (shownWordLink), which is seen.
+  // (shownWordLink), which is seen: it goes, and the morpheme that holds it is
+  // reset as this discard resets a first morpheme with morphemes shown.
   async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
@@ -717,10 +718,13 @@ export const analysisCopyMutations = {
     collectAttached(token);
     linkIds.push(...this._reviewableMweLinkIdsOf(token));
     // Hidden, the link the word's chip shows from its only morpheme goes
-    // with the word's own (shownWordLink), and nothing else of the morpheme.
+    // with the word's own (shownWordLink), and the morpheme holding it is
+    // reset as a proposed first morpheme is with morphemes shown. Its spans
+    // stay: they are not shown.
     const shown = shownWordLink(token, morphemes);
-    if (shown.tokenId !== token.id && this.reviewableState(shown.vocabItem?.prov)) {
-      linkIds.push(shown.vocabItem.linkId);
+    if (shown.tokenId !== token.id) {
+      if (this.reviewableState(shown.vocabItem?.prov)) linkIds.push(shown.vocabItem.linkId);
+      if (this.reviewable(token.morphemes[0].metadata)) resetFirst = shown.tokenId;
     }
     const morphs = [...(morphemes ? token.morphemes || [] : [])].sort(
       (a, b) => (a.precedence ?? 0) - (b.precedence ?? 0),
@@ -824,16 +828,17 @@ export const analysisCopyMutations = {
   },
 
   // `morphemes` false leaves the words' morphemes out, all but the link a
-  // word's chip shows from its only morpheme (shownWordLink).
+  // word's chip shows from its only morpheme (shownWordLink) and that
+  // morpheme's own provenance, which the link vouches for.
   _reviewableIdsOf(words, { morphemes = true } = {}) {
     const spanIds = [];
     const tokenIds = [];
     const linkIds = [];
     const collectShownLink = (word) => {
       const shown = shownWordLink(word, false);
-      if (shown.tokenId !== word.id && this.reviewableState(shown.vocabItem?.prov)) {
-        linkIds.push(shown.vocabItem.linkId);
-      }
+      if (shown.tokenId === word.id) return;
+      if (this.reviewableState(shown.vocabItem?.prov)) linkIds.push(shown.vocabItem.linkId);
+      if (this.reviewable(word.morphemes[0].metadata)) tokenIds.push(shown.tokenId);
     };
     const collect = (tok) => {
       if (this.reviewableState(tok.vocabItem?.prov)) linkIds.push(tok.vocabItem.linkId);

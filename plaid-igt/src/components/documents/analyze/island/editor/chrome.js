@@ -62,8 +62,10 @@ export const chrome = {
   // Whether the grid draws morphemes (morphemesEnabled). Off, the grid is
   // the grid of a project with no morpheme layer, and nothing from here
   // writes to a morpheme a person cannot see: every write that would is
-  // asked this first. The one morpheme write left is to the link a word's
-  // chip shows from its only morpheme (_wordLink), which is seen.
+  // asked this first. What is left is the link a word's chip shows from its
+  // only morpheme (_wordLink), which is seen, and with it that morpheme's
+  // provenance (an accept or a discard of the link reviews the morpheme too)
+  // and the entry's type a link or an unlink caches on it (R2).
   _morphemesShown() {
     return morphemesEnabled(this.doc?.layerInfo?.morphemeTokenLayer);
   },

@@ -34,8 +34,9 @@ let editor;
 
 // "kai kai": w-1's only morpheme m-1 is linked to kai (by a machine when
 // `machine`), w-2 has no morpheme stored and no link. `links` replaces the
-// default links, `morphemes` the stored morphemes.
-function mount({ hidden = true, machine = false, links, morphemes } = {}) {
+// default links, `morphemes` the stored morphemes, `wordGloss` gives w-1 a
+// Gloss value.
+function mount({ hidden = true, machine = false, links, morphemes, wordGloss } = {}) {
   const raw = buildRawDoc({
     body: 'kai kai',
     morphFields: [],
@@ -51,7 +52,27 @@ function mount({ hidden = true, machine = false, links, morphemes } = {}) {
   });
   const morphLayer = raw.textLayers[0].tokenLayers.find((tl) => tl.id === 'morphL');
   if (hidden) morphLayer.config = { ...morphLayer.config, igt: { showInAnalyze: false } };
-  const client = makeFakeClient();
+  if (wordGloss) {
+    const wordLayer = raw.textLayers[0].tokenLayers.find((tl) => tl.id === 'wordL');
+    wordLayer.spanLayers[0].spans.push({ id: 'sp-1', tokens: ['w-1'], value: wordGloss });
+  }
+  const vocabularies = {
+    v1: {
+      id: 'v1',
+      name: 'Lex',
+      items: ITEMS,
+      vocabLinks: links ?? [
+        {
+          id: 'l-1',
+          tokens: ['m-1'],
+          vocabItem: { id: 'i-kai', layer: 'v1', form: 'kai' },
+          metadata: machine ? MACHINE : {},
+        },
+      ],
+    },
+  };
+  // The vocabulary read answers as stored, for a reload after a refusal.
+  const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });
   client.query = async () => ({ results: [] });
   const doc = makeIgtDoc({
     raw,
@@ -61,21 +82,7 @@ function mount({ hidden = true, machine = false, links, morphemes } = {}) {
       config: { plaid: {} },
       maintainers: ['lead@x.com'],
     },
-    vocabularies: {
-      v1: {
-        id: 'v1',
-        name: 'Lex',
-        items: ITEMS,
-        vocabLinks: links ?? [
-          {
-            id: 'l-1',
-            tokens: ['m-1'],
-            vocabItem: { id: 'i-kai', layer: 'v1', form: 'kai' },
-            metadata: machine ? MACHINE : {},
-          },
-        ],
-      },
-    },
+    vocabularies,
     client,
   });
   client.documents.get = async () => doc.raw;
@@ -244,6 +251,116 @@ describe('morphemes off: a word shows its only morpheme’s link', () => {
     });
     expect(chip('w-1').textContent.trim()).toBe('link');
     expect(editor._linkTokenOf('w-1')).toBe('w-1');
+  });
+});
+
+// The auto-link makes a word's sole morpheme in the same batch as its link and
+// stamps both machine (pending.js). Hidden, the chip's link vouches for that
+// morpheme: accept confirms it and discard resets it, as with morphemes shown,
+// so nothing is left to review when they come back (REV2-LINKS SHOULD-1).
+describe('morphemes off: the shown link’s morpheme is reviewed with it', () => {
+  const machineMorph = () => [
+    { id: 'm-1', text: 'text-1', begin: 0, end: 3, precedence: 1, metadata: { ...MACHINE } },
+  ];
+  const m1 = (doc) => doc.layerInfo.morphemeTokenLayer.tokens.find((m) => m.id === 'm-1');
+
+  it('Ctrl+Enter on the word confirms the morpheme as well as its link', async () => {
+    const { doc } = mount({ machine: true, morphemes: machineMorph() });
+    const c = cell('wa:w-1:Gloss');
+    c.focus();
+    key(c, 'Enter', { ctrlKey: true });
+    await settle(6);
+    expect(doc.vocabularies.v1.vocabLinks[0].metadata.provConfirmed).toBe(true);
+    expect(m1(doc).metadata.provConfirmed).toBe(true);
+    expect(doc.reviewable(m1(doc).metadata)).toBe(false);
+  });
+
+  it('Enter on the chip, and the popover’s accept, confirm the morpheme too', async () => {
+    let { doc } = mount({ machine: true, morphemes: machineMorph() });
+    chip('w-1').focus();
+    key(chip('w-1'), 'Enter');
+    await settle(6);
+    expect(doc.vocabularies.v1.vocabLinks[0].metadata.provConfirmed).toBe(true);
+    expect(m1(doc).metadata.provConfirmed).toBe(true);
+
+    editor.destroy();
+    host.remove();
+    ({ doc } = mount({ machine: true, morphemes: machineMorph() }));
+    editor._confirmLink('w-1');
+    await settle(6);
+    expect(doc.vocabularies.v1.vocabLinks[0].metadata.provConfirmed).toBe(true);
+    expect(m1(doc).metadata.provConfirmed).toBe(true);
+  });
+
+  it('Ctrl+Backspace on the word resets the morpheme as a discard does with morphemes on', async () => {
+    const { doc } = mount({ machine: true, morphemes: machineMorph() });
+    const c = cell('wa:w-1:Gloss');
+    c.focus();
+    key(c, 'Backspace', { ctrlKey: true });
+    await settle(6);
+    expect(links(doc)).toEqual([]);
+    expect(m1(doc).metadata).toEqual({});
+
+    editor.destroy();
+    host.remove();
+    const shown = mount({ hidden: false, machine: true, morphemes: machineMorph() });
+    await shown.doc.discardWordAnalysis('w-1', { morphemes: true });
+    await settle(6);
+    expect(m1(shown.doc).metadata).toEqual({});
+  });
+
+  it('a person’s morpheme under a machine link is left as it is', async () => {
+    const { doc } = mount({ machine: true });
+    await doc.discardWordAnalysis('w-1', { morphemes: false });
+    await settle(6);
+    expect(links(doc)).toEqual([]);
+    expect(m1(doc).metadata).toEqual({});
+  });
+});
+
+// REV2-LINKS MUST-1: "Analyze every ‹kai› like this" carries the shown link,
+// as a word link on the other words.
+describe('morphemes off: “Analyze every” carries the shown link', () => {
+  it('gives the other words the link as their own, with the word’s values', async () => {
+    const { doc } = mount({ wordGloss: 'go' });
+    const like = editor._sameFormUnanalyzed('w-1');
+    expect(like.analysis).toEqual({
+      word: { vocabItemId: 'i-kai', fields: { Gloss: 'go' } },
+      morphemes: [],
+    });
+    await editor._analyzeEverywhere('w-1', like);
+    await settle(8);
+    expect(links(doc).sort()).toEqual([
+      ['m-1', 'i-kai'],
+      ['w-2', 'i-kai'],
+    ]);
+    expect(w(doc, 1).annotations.Gloss.value).toBe('go');
+  });
+
+  it('is offered when the shown link is all the word holds', () => {
+    mount();
+    expect(editor._sameFormUnanalyzed('w-1')?.analysis.word.vocabItemId).toBe('i-kai');
+  });
+});
+
+describe('morphemes off: a refused write on the shown link', () => {
+  it('a refused relink puts the shown link back', async () => {
+    const { doc, client } = mount();
+    const real = client.batched.bind(client);
+    let once = true;
+    client.batched = async (...a) => {
+      if (once) {
+        once = false;
+        throw Object.assign(new Error('HTTP 409'), { status: 409, responseData: {} });
+      }
+      return real(...a);
+    };
+    const pending = editor._toggleVocab('w-1', item('i-kei'), false);
+    expect(chip('w-1').textContent.trim()).toBe('kei');
+    await pending;
+    await settle(10);
+    expect(links(doc)).toEqual([['m-1', 'i-kai']]);
+    expect(chip('w-1').textContent.trim()).toBe('kai');
   });
 });
 

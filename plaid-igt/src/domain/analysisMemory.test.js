@@ -288,12 +288,33 @@ describe('filterAnalysis', () => {
   it('without morphemes (hidden in Analyze), keeps the word-level parts only', () => {
     const f = filterAnalysis(full, { morphemes: false });
     expect(f).toEqual({ word: full.word, morphemes: [] });
-    // A single morpheme is no carrier either: nothing may land on it.
+    // A single morpheme is no carrier either: nothing may land on it. Its
+    // link is the one the word's chip shows (wordLink.js), so it travels as
+    // the word's link, and the row is offered on it alone (REV2-LINKS MUST-1).
     const single = {
       word: { vocabItemId: null, fields: {} },
-      morphemes: [{ form: 'perro', morphType: null, vocabItemId: 'i-perro', fields: {} }],
+      morphemes: [{ form: 'perro', morphType: 'root', vocabItemId: 'i-perro', fields: {} }],
     };
-    expect(filterAnalysis(single, { morphemes: false })).toBe(null);
+    expect(filterAnalysis(single, { morphemes: false })).toEqual({
+      word: { vocabItemId: 'i-perro', fields: {} },
+      morphemes: [],
+    });
+    // Without links, nothing is left to copy.
+    expect(filterAnalysis(single, { morphemes: false, links: false })).toBe(null);
+    // Shown, the link stays on the morpheme.
+    expect(filterAnalysis(single).word.vocabItemId).toBe(null);
+    // The word's own link wins, as on the chip.
+    const both = { ...single, word: { vocabItemId: 'i-word', fields: {} } };
+    expect(filterAnalysis(both, { morphemes: false }).word.vocabItemId).toBe('i-word');
+    // Two morphemes keep their links hidden: none is lifted.
+    const two = {
+      word: { vocabItemId: null, fields: { Gloss: 'dogs' } },
+      morphemes: [
+        { form: 'perro', morphType: null, vocabItemId: 'i-perro', fields: {} },
+        { form: 's', morphType: null, vocabItemId: null, fields: {} },
+      ],
+    };
+    expect(filterAnalysis(two, { morphemes: false }).word.vocabItemId).toBe(null);
   });
 
   it('without links, a morpheme holds the type it went by, which the copy writes', () => {

@@ -81,8 +81,9 @@ export const linking = {
   },
 
   // sameFormUnanalyzed as far as the grid shows: with morphemes hidden what
-  // spreads is the word's own links and values, and a word with none offers
-  // nothing.
+  // spreads is the word's own links and values, the link its chip shows from
+  // its only morpheme among them (as a word link, filterAnalysis), and a word
+  // with none of these offers nothing.
   _sameFormUnanalyzed(tokenId) {
     const like = sameFormUnanalyzed(this.doc.sentences, tokenId, this._ignoredCfg);
     if (!like || this._morphemesShown()) return like;
@@ -116,9 +117,16 @@ export const linking = {
   _confirmLink(tokenId, returnFocus = false) {
     this._closePopover(returnFocus);
     this._pulseLink(tokenId);
-    this._runThenFocus({ vocabOpener: tokenId }, () =>
-      this.doc.confirmVocabLink(this._linkTokenOf(tokenId)),
-    );
+    this._runThenFocus({ vocabOpener: tokenId }, () => this._acceptChipLink(tokenId));
+  },
+
+  // Accept the link a chip shows. A word's chip showing its only morpheme's
+  // link (_linkTokenOf names the morpheme) vouches for that morpheme too, as
+  // the same accept would with morphemes shown, so nothing is left to review
+  // on the word when they come back.
+  _acceptChipLink(tokenId) {
+    const target = this._linkTokenOf(tokenId);
+    return this.doc.confirmVocabLink(target, { withToken: target !== tokenId });
   },
 
   // (The old _suggestMorphemeGloss "copy a gloss on link" write is gone: the

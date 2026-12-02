@@ -49,6 +49,7 @@ import { lexiconView } from './vocabDictionary.js';
 import { trimIgnoredEdges, isTokenIgnored } from './igtConfig.js';
 import { isBoundType } from './affixMarkers.js';
 import { isZeroMorph } from './zeroMorph.js';
+import { shownWordLink } from './wordLink.js';
 import { KINDS, SLOT_LINK, precedentCounts, pickMajority } from './precedent.js';
 import { isMweType, isContiguous, joinMweForm } from './mwe.js';
 
@@ -225,8 +226,14 @@ function hasForm(items, id, form) {
 //
 // `morphemes` false (a project that hides them in Analyze, morphemesEnabled)
 // proposes words only, so no link lands where it cannot be seen. A word whose
-// only morpheme is linked already is still left alone. Either way, a linked
-// word's only morpheme is never proposed a link.
+// only stored morpheme is linked shows that link on its chip (wordLink.js):
+// it is reconsidered where it sits, as it would be with morphemes shown, so
+// a stale machine link there is replaced and no word link is added beside it.
+//
+// Either way, a linked word's only morpheme is not proposed a link when it is
+// virtual or spelled as the word, where a second chip would repeat the first.
+// A stored one of another form (a root under a word-list entry, suppletion)
+// is proposed one as any morpheme is.
 export function computeAutoLinkProposals({
   sentences,
   vocabularies,
@@ -265,14 +272,24 @@ export function computeAutoLinkProposals({
   }
   for (const t of morphemes ? words : []) {
     const ms = t.morphemes || [];
-    // The mirror of the word rule below: a word that carries a link takes its
-    // only morpheme's place, so the morpheme gets none. A word linked while
-    // morphemes were hidden keeps one chip when they come back.
-    if (ms.length === 1 && t.vocabItem) continue;
+    // The mirror of the word rule below: a word that carries a link takes the
+    // place of its only morpheme when that morpheme is the word over again,
+    // so the morpheme gets none. A word linked while morphemes were hidden
+    // keeps one chip when they come back.
+    const same = ms.length === 1 && (ms[0].virtual || morphFormOf(ms[0]) === t.content);
+    if (same && t.vocabItem) continue;
     for (const m of ms) {
       const form = morphFormOf(m);
       if (form) consider(m, form, KINDS.MORPHEME, left.has(t.id));
     }
+  }
+  // Hidden: the link a word's chip shows from its only stored morpheme.
+  for (const t of morphemes ? [] : words) {
+    const shown = shownWordLink(t, false);
+    if (shown.tokenId === t.id) continue;
+    const m = t.morphemes[0];
+    const form = morphFormOf(m);
+    if (form) consider(m, form, KINDS.MORPHEME, left.has(t.id));
   }
   const proposedMorphs = new Set(proposals.map((p) => p.tokenId));
   for (const t of words) {

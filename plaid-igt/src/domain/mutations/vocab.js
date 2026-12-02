@@ -232,24 +232,38 @@ export const vocabMutations = {
   // Confirm-on-touch for a proposed link: merge the writer's confirm stamp
   // (provConfirmed for a verifier; a contributor's vouching is itself a
   // contribution) so it renders (and queries) accordingly. No-op when there
-  // is nothing for this writer to confirm.
-  async confirmVocabLink(tokenId) {
+  // is nothing for this writer to confirm. `withToken` confirms the linked
+  // token's own provenance in the same write: a word's chip that shows its
+  // only morpheme's link with morphemes hidden (wordLink.js) vouches for that
+  // morpheme too, as an accept of the word does with morphemes shown.
+  async confirmVocabLink(tokenId, { withToken = false } = {}) {
     const { link, vocabId } = findPriorLink(this._vocabularies, tokenId);
     if (!link || !vocabId) return false;
     const confirm = this.confirmStamp(link.metadata);
-    if (!confirm) return false;
+    const token = withToken
+      ? (this.layerInfo.morphemeTokenLayer?.tokens || []).find((tok) => tok.id === tokenId)
+      : null;
+    const tokenConfirm =
+      token && this.reviewable(token.metadata) ? this.confirmStamp(token.metadata) : null;
+    if (!confirm && !tokenConfirm) return false;
     const label = msg('Failed to accept link');
     if (!this._canWrite(label)) return false;
     this._applyRawPatch((next, info, vocabs) => {
       const l = (vocabs[vocabId]?.vocabLinks || []).find((x) => x.id === link.id);
-      if (l) l.metadata = mergeMetadata(l.metadata, confirm);
+      if (l && confirm) l.metadata = mergeMetadata(l.metadata, confirm);
+      const m = tokenConfirm
+        ? (info.morphemeTokenLayer?.tokens || []).find((tok) => tok.id === tokenId)
+        : null;
+      if (m) m.metadata = mergeMetadata(m.metadata, tokenConfirm);
     });
-    return this._queueWrite(
-      label,
-      () => this._client.vocabLinks.patchMetadata(settledId(link.id), metadataOps(confirm)),
-      undefined,
-      { kind: 'review' },
-    );
+    const send = !tokenConfirm
+      ? () => this._client.vocabLinks.patchMetadata(settledId(link.id), metadataOps(confirm))
+      : () =>
+          this._client.batched((b) => {
+            if (confirm) b.vocabLinks.patchMetadata(settledId(link.id), metadataOps(confirm));
+            b.tokens.patchMetadata(settledId(tokenId), metadataOps(tokenConfirm));
+          });
+    return this._queueWrite(label, send, undefined, { kind: 'review' });
   },
 
   // Link a vocab item to a token (word or morpheme). If a prior single-token

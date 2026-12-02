@@ -28,3 +28,22 @@ export function shownWordLink(word, morphemesShown) {
   if (!m || m.virtual || !m.vocabItem) return own;
   return { tokenId: m.id, vocabItem: m.vocabItem };
 }
+
+/**
+ * The same rule over a copyable analysis (analysisMemory.js's extractAnalysis
+ * shape), for a copy made with morphemes hidden: an analysis whose word has no
+ * link and whose only morpheme has one carries that link as the word's. The
+ * copy then gives other words the link their chip would show, as a word link,
+ * which is where a link made with morphemes hidden goes.
+ *
+ * @param {{word: object, morphemes: object[]}} analysis
+ * @returns {{word: object, morphemes: object[]}}  the analysis, with the
+ *   shown link on its word (the same object when there is none to lift)
+ */
+export function liftShownLink(analysis) {
+  const ms = analysis?.morphemes || [];
+  if (!analysis || analysis.word?.vocabItemId || ms.length !== 1 || !ms[0].vocabItemId) {
+    return analysis;
+  }
+  return { ...analysis, word: { ...analysis.word, vocabItemId: ms[0].vocabItemId } };
+}

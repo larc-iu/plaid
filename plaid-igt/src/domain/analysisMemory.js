@@ -24,6 +24,7 @@ import { provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { isTokenIgnored } from './igtConfig.js';
 import { pickMajority } from './precedent.js';
 import { equalsRecords, EQUALS_BEFORE_KEY } from './mutations/equalsRule.js';
+import { liftShownLink } from './wordLink.js';
 
 const recordsOf = (metadata) => {
   const r = equalsRecords(metadata);
@@ -239,7 +240,8 @@ export function resolveAnalysisForForm(form, table) {
 //   fields       — annotation values (word + morpheme)
 //   morphemes    — anything on a morpheme at all. Off where morphemes are
 //                  hidden (morphemesEnabled), so a copy writes nothing that
-//                  cannot be seen.
+//                  cannot be seen. The link a word's chip then shows from
+//                  its only morpheme is copied as the word's link.
 // Returns the filtered analysis, or null when nothing copyable remains.
 // With segmentation off, a multi-morpheme analysis can't carry its
 // morpheme-level material onto a single default morpheme — only the
@@ -263,7 +265,9 @@ export function filterAnalysis(analysis, copy = {}) {
     const type = entry.goesBy ?? entry.morphType ?? null;
     return { ...strip(entry), morphType: type, goesBy: type };
   };
-  const word = strip({ ...analysis.word });
+  // Hidden, the link the word's chip shows from its only morpheme travels as
+  // the word's link (liftShownLink), since the morphemes stay behind.
+  const word = strip({ ...(withMorphemes ? analysis : liftShownLink(analysis)).word });
   let morphemes;
   if (!withMorphemes) {
     morphemes = [];

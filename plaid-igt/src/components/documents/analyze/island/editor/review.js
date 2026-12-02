@@ -596,9 +596,7 @@ export const review = {
       // removal is its own announcement: the chip is simply gone.
       this._pulseLink(tokenId);
       this._reviewLink(() =>
-        mweLinkId
-          ? this.doc.confirmMweLink(mweLinkId)
-          : this.doc.confirmVocabLink(this._linkTokenOf(tokenId)),
+        mweLinkId ? this.doc.confirmMweLink(mweLinkId) : this._acceptChipLink(tokenId),
       );
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault();

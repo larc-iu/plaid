@@ -464,6 +464,35 @@ describe('runBuiltinAnalysis: morphemes hidden', () => {
     ]);
   });
 
+  // REV2-LINKS MUST-1: the link a word's chip shows from its only stored
+  // morpheme is copied as a word link, even where it is all the word holds.
+  it('copies the link shown from the only morpheme as a word link', async () => {
+    const d = makeDoc(0);
+    const linked = {
+      id: 'w-a',
+      content: 'aq',
+      annotations: {},
+      morphemes: [{ id: 'm-a', annotations: {}, metadata: {}, vocabItem: { id: 'i-aq' } }],
+    };
+    d.sentences = [
+      { tokens: [linked, { ...linked, id: 'w-c' }, { id: 'w-b', ...unanalyzed('aq') }] },
+    ];
+    await runBuiltinAnalysis(d, {
+      copy: true,
+      link: false,
+      copyContents: copyAll,
+      morphemes: false,
+    });
+    const [proposals] = d.bulkApplyAnalyses.mock.calls[0];
+    expect(proposals).toEqual([
+      {
+        wordTokenId: 'w-b',
+        form: 'aq',
+        analysis: { word: { vocabItemId: 'i-aq', fields: {} }, morphemes: [] },
+      },
+    ]);
+  });
+
   it('copies the morphemes too when they are shown', async () => {
     const d = doc();
     await runBuiltinAnalysis(d, { copy: true, link: false, copyContents: copyAll });
