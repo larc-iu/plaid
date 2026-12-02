@@ -18,7 +18,7 @@ from ..core.bidi import plain_quote
 from ..core.java_regex import compile_local
 from ..core.corpus import Corpus as BaseCorpus
 from ..core.limits import ROW_LIMIT
-from .project import is_token_ignored
+from .project import MORPHEMES_OFF, is_token_ignored
 from ..core.tools import ToolError
 from .workspace import Workspace
 
@@ -27,6 +27,12 @@ LABEL_DOC_BUDGET = 10      # documents a bulk tool may load just to write positi
 # higher: a hit there is one KWIC line, where one here is a block of aligned
 # lines, so more documents fit in the same answer.
 RENDER_DOC_BUDGET = 8
+
+
+#: What a read of morphemes alone answers with morphemes off (a morpheme
+#: search, frequency list, sequence condition or worklist level): the one
+#: line every refusal of morphemes gives, and what a read takes instead.
+MORPHEMES_OFF_READ = MORPHEMES_OFF + ' Read words by their forms and word fields instead.'
 
 
 #: Any type an entry holds of its own: a non-empty string.
@@ -99,6 +105,15 @@ class Corpus(BaseCorpus):
         one its only morpheme holds (``project.shown_link_holder``)."""
         return ['or', [['vocab-link', wvar, f'?v{tag}']],
                 [*self.sole_in_word(f'?m{tag}', wvar, tag), ['vocab-link', f'?m{tag}', f'?mv{tag}']]]
+
+    def shown_link(self, wvar: str, ivar: str, tag: str = 'sk') -> list:
+        """Word ``wvar`` shows a link to the entry ``ivar`` with morphemes
+        off: its own, or for a word with none of its own the one its only
+        morpheme holds (``project.shown_link_holder``). A hidden morpheme's
+        link is not one."""
+        return ['or', [['vocab-link', wvar, ivar]],
+                [*self.sole_in_word(f'?m{tag}', wvar, tag), ['vocab-link', f'?m{tag}', ivar],
+                 ['not', ['vocab-link', wvar, f'?wv{tag}']]]]
 
     def bare_word(self, var: str = '?w', **c) -> List[list]:
         """A word token ``var`` nobody has segmented: no morpheme token at
@@ -296,10 +311,16 @@ class Corpus(BaseCorpus):
 class Unanalyzed:
     """Clauses for a word token ``var`` with no analysis at all: no link, no
     span on any layer, and no morpheme within it that has a form, a type, a
-    span, or a link, nor two morphemes (``stats._analyzed`` negated)."""
+    span, or a link, nor two morphemes (``stats._analyzed`` negated). With
+    morphemes off a word is what the grid shows of it: no value and no link
+    its chip shows (``Corpus.shows_link``), whatever its hidden morphemes
+    hold."""
 
     @staticmethod
     def clauses(c: Corpus, var: str = '?w') -> List[Any]:
+        if c.p.morphemes_hidden:
+            return [['not', c.shows_link(var, 'ua')],
+                    ['not', ['span', '?us', {'layer': '?usl'}], ['covers', '?us', var]]]
         out = [['not', ['vocab-link', var, '?uv']],
                ['not', ['span', '?us', {'layer': '?usl'}], ['covers', '?us', var]]]
         if c.M:

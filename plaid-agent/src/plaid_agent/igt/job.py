@@ -4941,7 +4941,11 @@ class IgtRunner:
         columns = filled_columns(project, kinds)
         names = ['forms'] + [n for n, _f in columns]
         taken = [examples[i] for i in similar.pick(pool, queries, skip=skip)]
-        taken = [{**x, 'words': [{**a, 'word': {named[lid]: v for lid, v in a['word_ids'].items() if lid in named}}
+        # With morphemes off a word is its surface, as the grid draws it: no
+        # morpheme of it is shown (similar.word_item).
+        bare = {'morphemes': []} if project.morphemes_hidden else {}
+        taken = [{**x, 'words': [{**a, **bare,
+                                  'word': {named[lid]: v for lid, v in a['word_ids'].items() if lid in named}}
                                  for a in x['words']]} for x in taken]
         return similar.block(taken, [f.name for _n, f in columns],
                              None if names == ITEM_COLUMNS or not columns else names,

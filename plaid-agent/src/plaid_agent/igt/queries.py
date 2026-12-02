@@ -27,7 +27,7 @@ from ..core import rules
 from ..core.limits import RENDER_BUDGET, ROW_LIMIT
 from ..core.plan import labelled
 from ..core.tools import ToolError
-from .corpus import Corpus, RENDER_DOC_BUDGET, Unanalyzed, review_stamps
+from .corpus import MORPHEMES_OFF_READ, Corpus, RENDER_DOC_BUDGET, Unanalyzed, review_stamps
 from .project import is_token_ignored, virtual_morpheme_id
 from .workspace import Workspace
 
@@ -268,7 +268,8 @@ def q_empty_hint(ws: Workspace, pattern: str, where_l: str, field, regex: bool, 
     # Not here, but maybe as a form: one count where it most likely is.
     spec = rx(pattern, regex=regex, whole=whole, case_sensitive=case_sensitive)
     if where_l == 'baseline' or (field is not None and field.scope == 'Morpheme'):
-        other = 'morpheme' if c.M else None
+        # With morphemes off no morpheme form is offered (MORPHEMES_OFF_READ).
+        other = 'morpheme' if c.M and not c.p.morphemes_hidden else None
     else:
         other = 'baseline'
     if other == 'morpheme':
@@ -707,8 +708,8 @@ def q_corpus_numbers(ws: Workspace, per_doc: bool):
         r['forms'] = len(tally)
         r['hapax'] = sum(1 for n in tally.values() if n == 1)
         r['ttr'] = (r['forms'] / r['words']) if r['words'] else 0.0
-    # morphemes
-    if c.M:
+    # morphemes, none with morphemes off, as the grid draws none
+    if c.M and not p.morphemes_hidden:
         mforms: Dict[str, Counter] = defaultdict(Counter)
         group = ['?m.doc', '?m.metadata.form', '?m.value'] if per_doc else ['?m.metadata.form', '?m.value']
         # A formless morpheme beside others is a gap, not a form (shown_morph).
@@ -740,8 +741,12 @@ def q_corpus_numbers(ws: Workspace, per_doc: bool):
     # linked words
     if p.vocabs:
         linked: Dict[str, set] = defaultdict(set)
-        for where in ([c.word('?w'), ['vocab-link', '?w', '?v']],
-                      *([c.in_word('?m', '?w') + [['vocab-link', '?m', '?v']]] if c.M else [])):
+        # With morphemes off a word is linked by the link its chip shows, as
+        # worklist counts it (Corpus.shows_link), never by a hidden one.
+        ways = ([[c.word('?w'), c.shows_link('?w')]] if p.morphemes_hidden else
+                [[c.word('?w'), ['vocab-link', '?w', '?v']],
+                 *([c.in_word('?m', '?w') + [['vocab-link', '?m', '?v']]] if c.M else [])])
+        for where in ways:
             for wid, value, doc, _n in c.group(where, ['?w', '?w.value', '?w.doc']):
                 if not c.ignored(value):
                     linked[key(doc)].add(wid)
@@ -978,9 +983,10 @@ def _value_refs(ws: Workspace, where: List[Any], var: str, value: str, morpheme:
 
 def _with_value(c: Corpus, var: str, spec: Dict[str, Any], morpheme: bool) -> List[Any]:
     """``var`` (a word, or a morpheme) holds ``spec`` in some field. A word
-    also holds what any of its morphemes holds."""
+    also holds what any of its morphemes holds, but with morphemes off,
+    where the grid draws none."""
     own = [['span', '?vs', {'layer': '?vl', 'value': spec}], ['covers', '?vs', var]]
-    if morpheme or not c.M:
+    if morpheme or not c.M or c.p.morphemes_hidden:
         return own
     inner = c.in_word('?vm', var, 'v') + [['span', '?vs2', {'layer': '?vl2', 'value': spec}], ['covers', '?vs2', '?vm']]
     return [['or', own, inner]]
@@ -1015,6 +1021,10 @@ def q_analyses_of(ws: Workspace, form: str, found: List[int], value: Optional[st
     p = c.p
     spec = rx(form, whole=True)
     vspec = rx(value, whole=True, case_sensitive=True) if value else None
+    # With morphemes off the word is all the grid draws: no segmentation, no
+    # morpheme field, no morpheme link and no morpheme of the form, and its
+    # link the one its chip shows (project.shown_link_holder).
+    hidden = p.morphemes_hidden
     item_form: Dict[str, str] = {}
     for v in p.vocabs:
         for it in ws.lexicon(v):
@@ -1050,7 +1060,7 @@ def q_analyses_of(ws: Workspace, form: str, found: List[int], value: Optional[st
             line = _tally_line(f.name, per_field.get(f.name, {}).items())
             if line:
                 lines.append(line)
-        if c.M:
+        if c.M and not hidden:
             slots: Dict[int, Counter] = defaultdict(Counter)
             for prec, mform, mvalue, mtype, k in c.typed_group(word + c.in_word('?m', '?w'),
                                                               ['?m.precedence', '?m.metadata.form', '?m.value']):
@@ -1079,11 +1089,18 @@ def q_analyses_of(ws: Workspace, form: str, found: List[int], value: Optional[st
             own_links = [['link-token', '?l', '?w'], ['link-item', '?l', '?v'],
                    ['not', ['link-token', '?l', '?w2'], ['precedes*', '?w', '?w2']],
                    ['not', ['link-token', '?l', '?w2'], ['precedes*', '?w2', '?w']]]
-            line = _tally_line('Links', ((iid, k) for iid, k in c.group(word + own_links, ['?v'])),
-                               lambda iid: item_form.get(iid, iid))
+            links: Counter = Counter()
+            for iid, k in c.group(word + own_links, ['?v']):
+                links[iid] += k
+            if hidden:
+                for iid, k in c.group(word + c.sole_in_word('?m', '?w') + [['vocab-link', '?m', '?v'],
+                                                                           ['not', ['vocab-link', '?w', '?wv']]],
+                                      ['?v']):
+                    links[iid] += k
+            line = _tally_line('Links', links.items(), lambda iid: item_form.get(iid, iid))
             if line:
                 lines.append(line)
-            if c.M:
+            if c.M and not hidden:
                 line = _tally_line('Morpheme links', ((f'm{prec}:{item_form.get(iid, iid)}', k) for prec, iid, k in
                                                       c.group(word + c.in_word('?m', '?w') + [['vocab-link', '?m', '?v']], ['?m.precedence', '?v'])))
                 if line:
@@ -1093,7 +1110,7 @@ def q_analyses_of(ws: Workspace, form: str, found: List[int], value: Optional[st
         if value:
             lines.extend(_value_refs(ws, word + _with_value(c, '?w', vspec, False), '?w', value, False))
     # the morpheme
-    if c.M:
+    if c.M and not hidden:
         morph = _pinned(c, c.morph_form_clauses('?m', spec) + c.in_word('?m', '?w'), '?m',
                         c.in_word('?m', '?w'))
         n = c.count(morph, ['?m']) if morph else 0
@@ -1185,13 +1202,20 @@ def q_consistency(ws: Workspace, f):
             ref = f'{c.tag(doc.id)}{word_ref(s, w)}' + (f'.m{m.index}' if m else '')
             out.append(fmt(ref, m or w, row))
         return out
-    where = covered + [['!=', '?s.value', ''], ['not', ['vocab-link', '?u', '?v']]]
+    # With morphemes off a word is linked by the link its chip shows
+    # (project.shown_link_holder), as every other read counts it. Such a
+    # project has no morpheme field.
+    hidden = c.p.morphemes_hidden
+    linked = c.shows_link('?u') if hidden else ['vocab-link', '?u', '?v']
+    where = covered + [['!=', '?s.value', ''], ['not', linked]]
     n = c.count(where, ['?u'])
     unlinked = (n, examples(where, ['?u', '?s'], lambda ref, u, row: f'{ref} {u.form if f.scope == "Morpheme" else u.surface} ({row[1].get("value")})') if n else [])
-    where = [unit, ['vocab-link', '?u', '?v'], ['not', c.span('?s', f.layer_id, value=FILLED), ['covers', '?s', '?u']]]
+    where = [unit, linked, ['not', c.span('?s', f.layer_id, value=FILLED), ['covers', '?s', '?u']]]
     n = c.count(where, ['?u'])
+    from .project import shown_link_holder
     from .reads import linked_form
-    linked_empty = (n, examples(where, ['?u'], lambda ref, u, row: f'{ref} {u.form if f.scope == "Morpheme" else u.surface} → {linked_form(u, c.ws.link_name)}') if n else [])
+    holder = (lambda u: shown_link_holder(u) if f.scope == 'Word' else u) if hidden else (lambda u: u)
+    linked_empty = (n, examples(where, ['?u'], lambda ref, u, row: f'{ref} {u.form if f.scope == "Morpheme" else u.surface} → {linked_form(holder(u), c.ws.link_name)}') if n else [])
     return values, by_form, unlinked, linked_empty
 
 
@@ -1212,13 +1236,22 @@ def q_lexicon_usage(ws: Workspace, vocabs: List[dict], items: Dict[str, dict]):
     gloss_items: Dict[str, set] = defaultdict(set)
     stale: Counter = Counter()
     stale_docs: Dict[tuple, str] = {}
-    levels = [('?t', c.word('?t'), gw, ['?t.value'])]
-    if c.M:
-        levels.append(('?t', c.morph('?t'), gm, ['?t.metadata.form', '?t.value']))
+    # Each level: what holds the link, the gloss field read on it, and the
+    # token that field covers. With morphemes off a link is the one a
+    # word's chip shows (project.shown_link_holder): its own, or its only
+    # morpheme's for a word with none, read with the word's gloss. A
+    # hidden morpheme's link is not counted.
+    hidden = p.morphemes_hidden
+    sole = c.sole_in_word('?t', '?ws', 'lu') + [['not', ['vocab-link', '?ws', '?wsv']]] if hidden else []
+    levels = [([c.word('?t')], gw, '?t')]
+    if hidden:
+        levels.append(([c.morph('?t')] + sole, gw, '?ws'))
+    elif c.M:
+        levels.append(([c.morph('?t')], gm, '?t'))
     for v in vocabs:
         base = [['vocab', '?v', {'layer': v['id']}], ['vocab-link', '?t', '?v']]
-        for var, tok, gloss_field, form_keys in levels:
-            where = base + [tok]
+        for tok, gloss_field, glossed in levels:
+            where = base + tok
             for iid, n in c.group(where, ['?v']):
                 if iid in items:
                     uses[iid] += n
@@ -1226,7 +1259,8 @@ def q_lexicon_usage(ws: Workspace, vocabs: List[dict], items: Dict[str, dict]):
                 if iid in items:
                     use_docs[iid].add(doc)
             if gloss_field:
-                for iid, value, n in c.group(where + [c.span('?s', gloss_field.layer_id), ['covers', '?s', '?t']], ['?v', '?s.value']):
+                for iid, value, n in c.group(where + [c.span('?s', gloss_field.layer_id), ['covers', '?s', glossed]],
+                                             ['?v', '?s.value']):
                     if iid in items and value not in (None, ''):
                         corpus_gloss[iid][value] += n
                         gloss_items[value].add(iid)
@@ -1239,7 +1273,13 @@ def q_lexicon_usage(ws: Workspace, vocabs: List[dict], items: Dict[str, dict]):
                                                        ['?v', '?l', '?t.value', '?t.begin', '?t.doc']):
             if iid in items and value is not None and not c.ignored(value):
                 per_link.setdefault(lid, (iid, [], doc))[1].append((begin, value))
-        if c.M:
+        if hidden:
+            # The form a shown link is seen on is its word's.
+            for iid, lid, value, begin, doc, _n in c.group(item_links + [c.morph('?t')] + sole,
+                                                           ['?v', '?l', '?ws.value', '?ws.begin', '?t.doc']):
+                if iid in items and value is not None and not c.ignored(value):
+                    per_link.setdefault(lid, (iid, [], doc))[1].append((begin, value))
+        elif c.M:
             for iid, lid, form, value, doc, _n in c.group(item_links + [c.morph('?t')],
                                                           ['?v', '?l', '?t.metadata.form', '?t.value', '?t.doc']):
                 raw = form if form not in (None, '') else (value or '')
@@ -1333,6 +1373,9 @@ def word_condition(c: Corpus, cond: Dict[str, Any], wvar: str, tag: str, regex: 
         k = (key or '').lower()
         if k in ('form', 'word', 'baseline'):
             cons['value'] = spec
+        elif k in ('morpheme', 'type') and p.morphemes_hidden:
+            # A word is what the grid draws: no morpheme to hold it to.
+            raise ToolError(MORPHEMES_OFF_READ, kind='not-allowed')
         elif k == 'morpheme':
             extra += c.morph_form_clauses(f'?m{tag}f', spec) + c.in_word(f'?m{tag}f', wvar, f'{tag}f')
         elif k == 'type':
@@ -1414,7 +1457,8 @@ def _condition_field(p, key: str):
         if 'names several' in str(e):
             raise
         fields = [f.name for f in p.fields.values() if f.scope != 'Sentence']
-        raise ToolError(f'No condition key "{key}". A condition takes ' + ', '.join(f'"{k}"' for k in SEQUENCE_KEYS)
+        keys = ('form',) if p.morphemes_hidden else SEQUENCE_KEYS
+        raise ToolError(f'No condition key "{key}". A condition takes ' + ', '.join(f'"{k}"' for k in keys)
                         + (', or a field: ' + ', '.join(f'"{f}"' for f in fields) if fields else '')
                         + '. regex is a flag on the call (regex=true), not a key.', kind='invalid-argument') from None
 
@@ -1427,13 +1471,21 @@ def q_entry_usage(ws: Workspace, item_id: str, examples: int):
     expression is one link over two or more of them."""
     from .project import render_word, word_ref
     c = ws.corpus
-    where = [['vocab', '?v', {}], ['=', '?v.id', item_id], ['vocab-link', '?t', '?v']]
+    entry = [['vocab', '?v', {}], ['=', '?v.id', item_id]]
+    where = entry + [['vocab-link', '?t', '?v']]
     word_links = morph_links = 0
-    for layer, n in c.group(where, ['?t.layer']):
-        if layer == c.W:
-            word_links += n
-        elif layer == c.M:
-            morph_links += n
+    if c.p.morphemes_hidden:
+        # With morphemes off a link is the one a word's chip shows
+        # (Corpus.shown_link), counted as the word's. A hidden morpheme's
+        # link is neither counted nor an example.
+        where = entry + [c.word('?t'), c.shown_link('?t', '?v')]
+        word_links = c.count(where, ['?t'])
+    else:
+        for layer, n in c.group(where, ['?t.layer']):
+            if layer == c.W:
+                word_links += n
+            elif layer == c.M:
+                morph_links += n
     mwes = sum(1 for _l, n in c.group([['link', '?l', {'item': item_id}], ['link-token', '?l', '?t']], ['?l']) if n >= 2)
     exs = []
     if examples:

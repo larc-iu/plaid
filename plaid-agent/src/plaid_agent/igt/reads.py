@@ -165,6 +165,14 @@ def _where(ws: Workspace, where: Optional[str], default: str, kinds) -> str:
     return next((k for k in kinds if low in WHERE_WORDS[k]), name)
 
 
+def _refuse_hidden(ws: Workspace, where_l: str) -> None:
+    """A read of morpheme forms, refused with morphemes off: the grid draws
+    no morpheme (``corpus.MORPHEMES_OFF_READ``)."""
+    from .corpus import MORPHEMES_OFF_READ
+    if where_l == 'morpheme' and ws.project.morphemes_hidden:
+        raise ToolError(MORPHEMES_OFF_READ, kind='not-allowed')
+
+
 def _field_or_where(ws: Workspace, name: str, kinds):
     """The field ``name`` names, or a refusal that offers the other kinds of
     ``where`` beside the fields."""
@@ -185,6 +193,7 @@ def t_search(ws: Workspace, pattern: str = '', where: str = 'baseline', document
     limit = clamp_limit(limit, *READ_LIMITS['search'])
     where_name = _where(ws, where, 'baseline', ('baseline', 'morpheme', 'lexicon'))
     where_l = where_name.lower()
+    _refuse_hidden(ws, where_l)
     out: List[str] = []
     total = 0
     # The step says where this search looked, as resolved here (REV-SVA-6).
@@ -244,6 +253,7 @@ def search_where(ws: Workspace, pattern: str, where: Optional[str], regex: bool,
     _matcher(pattern, bool(regex), bool(case_sensitive))
     where_name = _where(ws, where, 'baseline', ('baseline', 'morpheme', 'lexicon'))
     where_l = where_name.lower()
+    _refuse_hidden(ws, where_l)
     if where_l in ('baseline', 'morpheme', 'lexicon'):
         return where_l, [None]
     alike = ws.project.fields_sharing_name(where_name)
@@ -370,19 +380,23 @@ def _bracket_line(w: Word, hit: Morpheme, field: Optional[str]) -> str:
 CONCORDANCE_LIMIT = 30
 
 
-def t_concordance(ws: Workspace, pattern: str, where: str = 'morpheme', document: Optional[str] = None,
+def t_concordance(ws: Workspace, pattern: str, where: Optional[str] = None, document: Optional[str] = None,
                   regex: bool = False, limit: int = CONCORDANCE_LIMIT, case_sensitive: bool = False) -> str:
     """Every occurrence of a morpheme form, word form, or field value with
     its aligned context: the containing word's segmentation and morpheme
     glosses (hit in brackets) and the neighbouring words, plus a tally of the
     distinct word patterns the hit occurs in. Built for morphotactic
     questions (what precedes/follows X, does X vary by context). The
-    occurrences are listed under their sentence, which is printed once."""
+    occurrences are listed under their sentence, which is printed once.
+    With morphemes off it reads word forms by default, refuses morpheme
+    forms, and draws each word as the grid does, with no segmentation."""
     if not pattern:
         raise ToolError('Give a pattern.', kind='invalid-argument')
     limit = clamp_limit(limit, CONCORDANCE_LIMIT, 300)
-    where = _where(ws, where, 'morpheme', ('baseline', 'morpheme'))
+    hidden = ws.project.morphemes_hidden
+    where = _where(ws, where, 'baseline' if hidden else 'morpheme', ('baseline', 'morpheme'))
     where_l = where.lower()
+    _refuse_hidden(ws, where_l)
     field = None
     if where_l not in ('baseline', 'morpheme'):
         field = _field_or_where(ws, where, ('baseline', 'morpheme'))
@@ -411,7 +425,7 @@ def t_concordance(ws: Workspace, pattern: str, where: str = 'morpheme', document
         wi = w.index - 1
         prev = s.words[wi - 1].surface if wi > 0 else '#'
         nxt = s.words[wi + 1].surface if wi + 1 < len(s.words) else '#'
-        seg = _bracket_line(w, hit, None) if w.morphemes else w.surface
+        seg = _bracket_line(w, hit, None) if w.morphemes and not hidden else w.surface
         glosses = ' | '.join(f'{f}={_bracket_line(w, hit, f)}' for f in mfields
                              if any(f in m.fields for m in w.morphemes))
         pattern_key = seg if hit is None else f'{seg}' + (f'  {glosses}' if glosses else '')
@@ -420,7 +434,8 @@ def t_concordance(ws: Workspace, pattern: str, where: str = 'morpheme', document
                         if f.name in w.fields and w.fields[f.name].value != '')
         rendered.append(((doc.id, s.id), f'  {ws.corpus.tag(doc.id)}[s{s.index}] {s.text}',
                          f'    {word_ref(s, w)}{f".m{hit.index}" if hit is not None else ""} {prev} [{w.surface}] '
-                         f'{nxt} | seg={seg}' + (f' | {glosses}' if glosses else '') + (f' | {wf}' if wf else '')))
+                         f'{nxt}' + ('' if hidden else f' | seg={seg}') + (f' | {glosses}' if glosses else '')
+                         + (f' | {wf}' if wf else '')))
     # The tallies first, then as many occurrences as the answer holds, each
     # sentence printed once above its occurrences.
     tallies = []
@@ -460,9 +475,11 @@ def t_concordance(ws: Workspace, pattern: str, where: str = 'morpheme', document
              + (f' The ones shown come from the first {docs_shown} document{"s" if docs_shown != 1 else ""} '
                 f'with hits. Name a document to see its own.' if cut else ''),
              *tallies,
-             'Word patterns (hit in [brackets]), by frequency' + (f', among the {len(hits)} shown' if total > len(hits) else '') + ':',
+             ('Words' if hidden else 'Word patterns (hit in [brackets])') + ', by frequency'
+             + (f', among the {len(hits)} shown' if total > len(hits) else '') + ':',
              *pattern_lines,
-             'Occurrences, under their sentence (previous [word] next | segmentation | morpheme fields):',
+             'Occurrences, under their sentence ' + ('(previous [word] next | word fields):' if hidden else
+                                                     '(previous [word] next | segmentation | morpheme fields):'),
              *occurrences]
     if shown < len(rendered):
         lines.append(f'  ... stopped at {shown} of the {len(rendered)} asked for, the most one answer holds: name a '
@@ -617,10 +634,11 @@ def _entry_in_full(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
         word_links += sum(t[0] for t in by_sense.values())
         morph_links += sum(t[1] for t in by_sense.values())
         mwes += sum(t[2] for t in by_sense.values())
-    lines.append(f'Linked from {_links(word_links, morph_links)}'
+    hidden = ws.project.morphemes_hidden
+    lines.append(f'Linked from {_links(word_links, morph_links, hidden)}'
                  + (f' ({mwes} multi-word expression{"s" if mwes != 1 else ""})' if mwes else '')
                  + (f', counting its senses. The {"sense" if view.is_sense(target["id"]) else "headword"} '
-                    f'itself: {_links(own_w, own_m)}' if by_sense else '')
+                    f'itself: {_links(own_w, own_m, hidden)}' if by_sense else '')
                  + '.')
     if exs:
         lines.append('Examples:')
@@ -628,8 +646,12 @@ def _entry_in_full(ws: Workspace, entry_form: Optional[str] = None, lexicon: Opt
     return truncate('\n'.join(lines))
 
 
-def _links(words: int, morphs: int) -> str:
-    return f'{words} word{"s" if words != 1 else ""} and {morphs} morpheme{"s" if morphs != 1 else ""}'
+def _links(words: int, morphs: int, hidden: bool = False) -> str:
+    """The links counted, words and morphemes, or with morphemes off
+    (``hidden``) the words alone, whose shown links are all there are
+    (``queries.q_entry_usage``)."""
+    said = f'{words} word{"s" if words != 1 else ""}'
+    return said if hidden else f'{said} and {morphs} morpheme{"s" if morphs != 1 else ""}'
 
 
 def _entry_usage(ws: Workspace, item_id: str, examples: int):
@@ -651,7 +673,8 @@ def _dictionary_lines(ws: Workspace, view: LexView, target: dict,
         for c in senses:
             n = (by_sense or {}).get(c['id'])
             sub = ' with the senses under it' if n is not None and view.tree.senses_of(c['id']) else ''
-            tail = f' (linked from {_links(n[0], n[1])}{sub})' if n is not None else ''
+            tail = (f' (linked from {_links(n[0], n[1], ws.project.morphemes_hidden)}{sub})' if n is not None
+                    else '')
             out.append(f'  {view.number(c["id"])} {entry_line(c, view)}{tail}')
     back = [r for r in references_to(view.items, view.fields, target['id'])]
     if back:

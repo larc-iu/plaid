@@ -650,20 +650,88 @@ MORPHEMES_OFF_WORDING = {
     'split_word': ((' The word\'s morpheme analysis is deleted (re-analyse both parts after); its values and link '
                     'stay on the left part.', ' Its values and link stay on the left part.'),),
     'merge_words': ((' Their morpheme analyses are deleted; word values', ' Word values'),),
+    # The reads, which draw words as the grid does and refuse a read of
+    # morphemes alone.
+    'project_overview': (('by scope (Word / Morpheme / Sentence)', 'by scope (Word / Sentence)'),),
+    'read_document': (('one line per word with its segmentation, glosses, word fields, orthographies, and lexicon '
+                       'links', 'one line per word with its fields, orthographies, and lexicon link'),),
+    'search': (('Find words, morphemes, field values, or lexicon entries', 'Find words, field values, or lexicon '
+                'entries'),),
+    'concordance': (('Every occurrence of a morpheme form (default), word form, or field value',
+                     'Every occurrence of a word form (default) or a word field\'s value'),
+                    ('the word\'s segmentation and morpheme glosses with the hit in [brackets], the neighbouring '
+                     'words, and a tally of the distinct word patterns the hit appears in. Use this for morphotactic '
+                     'and distributional questions', 'the word\'s fields and the neighbouring words, with tallies of '
+                     'its forms and neighbours. Use this for distributional questions')),
+    'analyses_of': (('How a form has been analyzed so far, as a word (segmentation, glosses, links) and as a morpheme '
+                     '(type, glosses, link, position in the word)', 'How a word form has been analyzed so far (its '
+                     'fields and links)'),),
+    'lexicon_entry': (('how many words and morphemes link to it', 'how many words link to it'),),
+    'corpus_stats': (('type/token ratio, morphemes, the share', 'type/token ratio, the share'),),
+    'frequency_list': (('for wordforms (default), morpheme forms, or a field\'s values.',
+                        'for wordforms (default) or a field\'s values.'),),
+    'worklist': (('(no value in `field`, default the first morpheme field)', '(no value in `field`)'),),
+    'check_integrity': (('Data-shape report: segmentations that do not add up to the word, duplicate',
+                         'Data-shape report: duplicate'),),
+    'sequence_search': (('conditions on its form, morphemes, morph type, or field values',
+                         'conditions on its form or field values'),
+                        ('A name a word field and a morpheme field share matches either. ', '')),
 }
 assert all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']['description']
            for name, cuts in MORPHEMES_OFF_WORDING.items() for said, _ in cuts)
 
+#: How an argument of a tool offered with morphemes off is described
+#: instead, where it offers morphemes: a pair of texts each, or None for an
+#: argument that takes nothing else and is not offered. Each text is checked
+#: present below, as :data:`MORPHEMES_OFF_WORDING`'s are.
+MORPHEMES_OFF_ARGS = {
+    'search': {'where': (('"baseline" (word forms, default), "morpheme" (morpheme forms), "lexicon" (entries)',
+                          '"baseline" (word forms, default), "lexicon" (entries)'),)},
+    'concordance': {'where': (('"morpheme" (default), "baseline" (word forms), or a Word/Morpheme field name.',
+                               '"baseline" (word forms, default), or a word field\'s name.'),)},
+    'frequency_list': {'what': (('"wordform" (default), "morpheme", or a field name.',
+                                 '"wordform" (default), or a field name.'),)},
+    'worklist': {'level': None},
+    'read_document': {'fields': ((' "segmentation" (seg= and types=), "links" (link=, mwe=, mlinks=).',
+                                  ' "links" (link=, mwe=).'),)},
+    'read_sentences': {'fields': ((' "segmentation" (seg= and types=), "links" (link=, mwe=, mlinks=).',
+                                   ' "links" (link=, mwe=).'),)},
+    'comments': {'ref': (('sN, sN.wN, or sN.wN.mN.', 'sN or sN.wN.'),)},
+}
+assert all(cuts is None or all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']
+                                ['parameters']['properties'][arg]['description'] for said, _ in cuts)
+           for name, args in MORPHEMES_OFF_ARGS.items() for arg, cuts in args.items())
+assert all(arg in next(t for t in TOOLS if t['function']['name'] == name)['function']['parameters']['properties']
+           for name, args in MORPHEMES_OFF_ARGS.items() for arg in args)
+
 
 def _worded_without_morphemes(t: Dict[str, Any]) -> Dict[str, Any]:
-    """``t`` as offered with morphemes off (:data:`MORPHEMES_OFF_WORDING`)."""
-    cuts = MORPHEMES_OFF_WORDING.get(t['function']['name'])
-    if not cuts:
+    """``t`` as offered with morphemes off (:data:`MORPHEMES_OFF_WORDING`,
+    :data:`MORPHEMES_OFF_ARGS`)."""
+    name = t['function']['name']
+    cuts = MORPHEMES_OFF_WORDING.get(name)
+    args = MORPHEMES_OFF_ARGS.get(name)
+    if not cuts and not args:
         return t
     said = t['function']['description']
-    for old, new in cuts:
+    for old, new in cuts or ():
         said = said.replace(old, new)
-    return {**t, 'function': {**t['function'], 'description': said}}
+    function = {**t['function'], 'description': said}
+    if args:
+        params = t['function']['parameters']
+        props = {}
+        for arg, spec in params['properties'].items():
+            if arg in args and args[arg] is None:
+                continue
+            if arg in args:
+                text = spec['description']
+                for old, new in args[arg]:
+                    text = text.replace(old, new)
+                spec = {**spec, 'description': text}
+            props[arg] = spec
+        function['parameters'] = {**params, 'properties': props,
+                                  'required': [r for r in params.get('required') or () if r in props]}
+    return {**t, 'function': function}
 
 
 def tools_for(ws) -> List[Dict[str, Any]]:

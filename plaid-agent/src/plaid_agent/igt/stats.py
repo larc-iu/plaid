@@ -8,7 +8,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 
-from .project import (MORPHEMES_OFF, IgtDoc, Word, render_word, segmentation, word_ref)
+from .corpus import MORPHEMES_OFF_READ
+from .project import (IgtDoc, Word, render_word, segmentation, word_ref)
 from ..core.tools import ToolError, name_key, truncate
 from .lexview import entry_line
 from .workspace import Workspace
@@ -93,7 +94,7 @@ def t_corpus_stats(ws: Workspace, document: Optional[str] = None, by: Optional[s
         if by is None:
             whole = q_corpus_numbers(ws, per_doc=False)
             # One document is loaded whole, so its longest words can be named.
-            if held:
+            if held and not project.morphemes_hidden:
                 whole['longest'] = sorted((w for s in ws.doc(held).sentences for w in s.words),
                                           key=lambda w: -len(w.morphemes))[:3]
         else:
@@ -112,10 +113,12 @@ def t_corpus_stats(ws: Workspace, document: Optional[str] = None, by: Optional[s
 
     def describe(n: Dict[str, Any], docs_n: int, head: str, ids=None):
         lines.append(head)
+        # With morphemes off the grid draws none, so none are counted.
+        morphemes = '' if project.morphemes_hidden else (
+            f', {n["morphemes"]} morphemes ({n["morpheme_forms"]} distinct'
+            + (f', {n["morpheme_hapax"]} hapax' if 'morpheme_hapax' in n else '') + ')')
         lines.append(f'  {docs_n} document{"s" if docs_n != 1 else ""}, {n["sentences"]} sentences, {n["words"]} words '
-                     f'({n["forms"]} distinct forms, {n["hapax"]} hapax, type/token {n["ttr"]:.2f}), '
-                     f'{n["morphemes"]} morphemes ({n["morpheme_forms"]} distinct'
-                     + (f', {n["morpheme_hapax"]} hapax' if 'morpheme_hapax' in n else '') + ')')
+                     f'({n["forms"]} distinct forms, {n["hapax"]} hapax, type/token {n["ttr"]:.2f})' + morphemes)
         lines.append(f'  Words with any analysis: {_pct(n["analyzed"], n["words"])}'
                      + (f'; linked to the lexicon: {_pct(n["linked"], n["words"])}' if project.vocabs else ''))
         cov = []
@@ -225,6 +228,8 @@ def t_frequency_list(ws: Workspace, what: str = 'wordform', document: Optional[s
     limit = clamp_limit(limit, *READ_LIMITS['frequency_list'])
     min_count = read_int(min_count, 'min_count', 1, minimum=1)
     what_l = (what or 'wordform').lower()
+    if what_l == 'morpheme' and ws.project.morphemes_hidden:
+        raise ToolError(MORPHEMES_OFF_READ, kind='not-allowed')
     field = None
     if what_l not in ('wordform', 'word', 'morpheme'):
         field = ws.project.field(what)
@@ -322,7 +327,7 @@ def t_worklist(ws: Workspace, kind: str = 'unglossed', field: Optional[str] = No
                                                  and kind in ('unlinked', 'unglossed')
                                                  and (f is None or f.scope == 'Morpheme')) else 'word')
     if lvl == 'morpheme' and project.morphemes_hidden:
-        raise ToolError(MORPHEMES_OFF, kind='not-allowed')
+        raise ToolError(MORPHEMES_OFF_READ, kind='not-allowed')
     if f and f.scope == 'Word':
         lvl = 'word'
     if f and f.scope == 'Sentence':
@@ -578,8 +583,10 @@ APOSTROPHES = "'’ʼ‘`´ʻ"
 def t_check_integrity(ws: Workspace, document: Optional[str] = None) -> str:
     """Data-shape problems: segmentations that do not add up to the word,
     duplicate sentences, empty sentences, non-NFC text, mixed apostrophe
-    characters, and the inventory of unusual characters in the baseline."""
+    characters, and the inventory of unusual characters in the baseline.
+    With morphemes off no segmentation is read: the grid draws none."""
     docs = _docs(ws, document)
+    segmented = not ws.project.morphemes_hidden
     ws.note_read(len(docs), 'document')
     mismatch: List[str] = []
     mismatch_n = 0
@@ -606,7 +613,7 @@ def t_check_integrity(ws: Workspace, document: Optional[str] = None) -> str:
             if not s.words:
                 empty.append(f'{tag}s{s.index}')
             dups[s.text.strip().casefold()].append(f'{tag}s{s.index}')
-            for w in s.words:
+            for w in (s.words if segmented else ()):
                 if any(m.form == '' for m in w.morphemes):
                     formless_n += 1
                     if len(formless) < 15:
@@ -619,9 +626,10 @@ def t_check_integrity(ws: Workspace, document: Optional[str] = None) -> str:
                         if len(mismatch) < 25:
                             mismatch.append(f'{tag}{word_ref(s, w)} {w.surface} ≠ {segmentation(w)}')
     lines = [f'Integrity check over {len(docs)} document{"s" if len(docs) != 1 else ""}.']
-    lines.append(f'{formless_n} words with a morpheme that has no form (shown as ?)' + (': ' + '; '.join(formless) + (' …' if formless_n > len(formless) else '') if formless else '.'))
-    lines.append(f'{mismatch_n} words whose morpheme forms do not add up to the surface (allomorphy or a slip)'
-                 + (': ' + '; '.join(mismatch) + (' …' if mismatch_n > len(mismatch) else '') if mismatch else '.'))
+    if segmented:
+        lines.append(f'{formless_n} words with a morpheme that has no form (shown as ?)' + (': ' + '; '.join(formless) + (' …' if formless_n > len(formless) else '') if formless else '.'))
+        lines.append(f'{mismatch_n} words whose morpheme forms do not add up to the surface (allomorphy or a slip)'
+                     + (': ' + '; '.join(mismatch) + (' …' if mismatch_n > len(mismatch) else '') if mismatch else '.'))
     dd = {k: v for k, v in dups.items() if len(v) > 1 and k}
     lines.append(f'{len(dd)} sentences occurring more than once' + (': ' + '; '.join(f'{k[:40]} ({", ".join(v[:4])})' for k, v in list(dd.items())[:15]) if dd else '.'))
     lines.append(f'{len(empty)} sentences with no words' + (': ' + ', '.join(empty[:20]) if empty else '.'))

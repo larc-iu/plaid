@@ -433,3 +433,260 @@ def test_split_and_merge_say_the_shown_link_goes():
     call_tool(w, 'merge_words', {'document': 'd1', 'refs': ['s1.w2', 's1.w3']})
     [op] = [o for o in w.ops if o['kind'] == 'merge_words']
     assert '(the link "gam" shown on these words goes)' in op['label'] and 'morpheme' not in op['label'], op['label']
+
+
+# --- the reads (REV3-AGENT S5) --------------------------------------------------------
+# Every read draws a word as the grid does with morphemes off: its word
+# fields and the link its chip shows, and no segmentation, morpheme form,
+# type, field or link. A read of morphemes alone is refused.
+
+def stored():
+    """``off_document`` with more the grid does not draw: Gam-ar (s2.w1)
+    keeps its hidden segmentation Gam=ar with its first morpheme stored as
+    "kam", which no word is spelled, and its -ar linked to the entry -di.
+    gam (s1.w2) shows its only morpheme's link, Ali-di (s1.w1) its own."""
+    raw = off_document()
+    morph = raw['text_layers'][0]['token_layers'][2]
+    for t in morph['tokens']:
+        if t['id'] == 'm-4a':
+            t['metadata'] = {**t['metadata'], 'form': 'kam'}
+    morph['vocabs'][0]['vocab_links'].append(
+        {'id': 'l-ar', 'vocab_item': {'id': 'vi-erg', 'form': '-di'}, 'tokens': ['m-4b']})
+    return raw
+
+
+def ws_stored(stored_off=False):
+    return fake_ws(FakeClient(project=off_project(stored_off), documents={'d1': stored()}))
+
+
+#: What no read may show with morphemes off: a segmentation, a morpheme
+#: field or link, a morpheme reference, a slot, a hidden morpheme form.
+SHOWS_MORPHEMES = ('seg=', 'types=', 'mlinks=', 'morpheme', 'segment', 'slot', 'kam')
+
+
+def shows_morphemes(text):
+    import re
+    low = text.replace(MORPHEMES_OFF_SAID, '').casefold()
+    return [m for m in SHOWS_MORPHEMES if m in low] + re.findall(r's\d+\.w\d+\.m\d+|\bm\d+:', low)
+
+
+def test_analyses_of_draws_the_word_alone():
+    w = ws_stored()
+    ali = str(call_tool(w, 'analyses_of', {'form': 'Ali-di'}))
+    assert 'Links: Ali (1)' in ali and not shows_morphemes(ali), ali
+    # gam's link is the one its chip shows.
+    gam = str(call_tool(w, 'analyses_of', {'form': 'gam'}))
+    assert 'Links: gam#1 (1)' in gam and not shows_morphemes(gam), gam
+    # A form only a hidden morpheme holds is no word's.
+    kam = str(call_tool(w, 'analyses_of', {'form': 'kam'}))
+    assert kam == 'Word "kam": no occurrences.', kam
+    on = str(call_tool(ws_stored(None), 'analyses_of', {'form': 'Ali-di'}))
+    assert 'Segmentation by slot' in on and 'Morpheme links' in on and 'Morpheme "Ali-di"' in on
+
+
+@pytest.mark.parametrize('name,args', [
+    ('search', {'pattern': 'kam', 'where': 'morpheme'}),
+    ('search', {'pattern': 'kam', 'where': 'morphemes'}),
+    ('concordance', {'pattern': 'kam', 'where': 'morpheme'}),
+    ('frequency_list', {'what': 'morpheme'}),
+    ('frequency_list', {'where': {'morpheme': 'kam'}}),
+    ('frequency_list', {'where': {'type': 'enclitic'}}),
+    ('sequence_search', {'sequence': [{'morpheme': 'kam'}]}),
+    ('sequence_search', {'sequence': [{'form': 'Ali-di'}, {'type': 'stem'}]}),
+    ('worklist', {'kind': 'unlinked', 'level': 'morpheme'}),
+])
+def test_a_read_of_morphemes_alone_is_refused(name, args):
+    out = call_tool(ws_stored(), name, args)
+    assert refused(out) and 'Read words by their forms and word fields instead.' in str(out), out
+    # With morphemes on it reads them.
+    assert not isinstance(call_tool(ws_stored(None), name, args), Refusal)
+
+
+def test_a_plans_search_of_morphemes_is_refused():
+    from plaid_agent.core.tools import ToolError
+    from plaid_agent.igt.toolkit import plan_search
+    with pytest.raises(ToolError, match='morphemes turned off'):
+        plan_search(ws_stored(), {'pattern': 'kam', 'where': 'morpheme'}, ['d1'])
+
+
+def test_an_empty_search_names_no_morpheme_form():
+    """"kam" is only a hidden morpheme's form: with morphemes on the empty
+    search points at it, off it does not."""
+    off = str(call_tool(ws_stored(), 'search', {'pattern': 'kam'}))
+    assert off == 'No hits in word forms.', off
+    on = str(call_tool(ws_stored(None), 'search', {'pattern': 'kam'}))
+    assert 'where="morpheme"' in on, on
+
+
+def test_concordance_reads_word_forms():
+    w = ws_stored()
+    out = str(call_tool(w, 'concordance', {'pattern': 'Gam-ar'}))
+    assert out.startswith('1 occurrence of "Gam-ar" in baseline.') and not shows_morphemes(out), out
+    assert 's2.w1 # [Gam-ar] #' in out
+    on = str(call_tool(ws_stored(None), 'concordance', {'pattern': 'Gam-ar', 'where': 'baseline'}))
+    assert 'seg=kam-ar' in on, on
+    # Its default is the morpheme with them on.
+    assert 'in morpheme' in str(call_tool(ws_stored(None), 'concordance', {'pattern': 'kam'}))
+
+
+def _pct(text, label):
+    import re
+    return re.search(label + r': (\d+)%', text).group(1)
+
+
+def test_counts_agree_with_what_the_reads_show():
+    """Gam-ar's hidden segmentation and its hidden morpheme link do not
+    make it analysed or linked, gam's shown link does: corpus_stats says
+    what worklist lists."""
+    w = ws_stored()
+    stats = str(call_tool(w, 'corpus_stats', {}))
+    assert not shows_morphemes(stats), stats
+    unlinked = str(call_tool(w, 'worklist', {'kind': 'unlinked', 'document': 'd1'}))
+    unanalyzed = str(call_tool(w, 'worklist', {'kind': 'unanalyzed', 'document': 'd1'}))
+    assert unlinked.startswith('2 words not linked') and '\tgam-ar\t' in unlinked, unlinked
+    assert unanalyzed.startswith('2 words with no analysis') and '\tgam-ar\t' in unanalyzed, unanalyzed
+    # 4 words, 2 of them each way.
+    assert _pct(stats, 'linked to the lexicon') == '50' and _pct(stats, 'Words with any analysis') == '50', stats
+    table = str(call_tool(w, 'corpus_stats', {'by': 'document'}))
+    assert table.splitlines()[1].split('\t')[3:5] == ['50%', '50%'], table
+    on = str(call_tool(ws_stored(None), 'corpus_stats', {}))
+    assert _pct(on, 'linked to the lexicon') == '75' and _pct(on, 'Words with any analysis') == '75', on
+    assert '5 morphemes' in on
+
+
+def test_lexicon_reads_count_the_links_words_show():
+    w = ws_stored()
+    gam = str(call_tool(w, 'lexicon_entry', {'entry_form': 'gam#1'}))
+    assert 'Linked from 1 word.' in gam and 's1.w2 gam | link=gam#1~' in gam and not shows_morphemes(gam), gam
+    # -di is linked from two hidden morphemes only.
+    di = str(call_tool(w, 'lexicon_entry', {'entry_form': '-di'}))
+    assert 'Linked from 0 words.' in di and 'Examples' not in di, di
+    assert 'Linked from 0 words and 2 morphemes.' in str(call_tool(ws_stored(None), 'lexicon_entry',
+                                                                   {'entry_form': '-di'}))
+    check = str(call_tool(w, 'check_lexicon', {}))
+    assert ', 2 links;' in check and 'entries never linked from a text: -di' in check, check
+    assert ', 4 links;' in str(call_tool(ws_stored(None), 'check_lexicon', {}))
+
+
+def test_check_consistency_counts_the_shown_link():
+    out = str(call_tool(ws_stored(), 'check_consistency', {'field': 'Gloss'}))
+    assert '1 linked but with no Gloss value: s1.w2 gam → gam#1' in out, out
+
+
+def test_check_integrity_reads_no_segmentation():
+    out = str(call_tool(ws_stored(), 'check_integrity', {}))
+    assert not shows_morphemes(out), out
+    on = str(call_tool(ws_stored(None), 'check_integrity', {}))
+    assert 'do not add up to the surface' in on and 's2.w1 Gam-ar ≠ kam-ar' in on, on
+
+
+#: The reads the walk below does not call, each for its reason: the app's
+#: manual and the two tools' own, the plan, jobs, and the raw engine and code,
+#: whose view of a document is test_the_code_view_draws_words_as_the_grid_does's.
+NOT_WALKED = ('app_guide', 'code_help', 'query_help', 'discard_plan', 'plan_status', 'propose_job', 'read_job',
+              'query', 'run_code')
+
+WALK = {
+    'project_overview': {}, 'list_documents': {}, 'read_document': {'document': 'd1'},
+    'read_sentences': {'items': [{'document': 'd1', 'sentences': ['s1', 's2']}]},
+    'search': {'pattern': 'a'}, 'read_lexicon': {}, 'concordance': {'pattern': 'gam'},
+    'analyses_of': {'forms': ['Ali-di', 'gam', 'akuna', 'Gam-ar', 'di']},
+    'lexicon_entry': {'entry_form': '-di'}, 'check_consistency': {'field': 'Gloss'},
+    'recent_changes': {}, 'comments': {'document': 'd1'}, 'corpus_stats': {'document': 'd1'},
+    'frequency_list': {}, 'worklist': {'kind': 'unverified', 'document': 'd1'}, 'check_lexicon': {},
+    'check_integrity': {}, 'sequence_search': {'sequence': [{'form': 'gam'}, {'form': 'akuna'}]},
+}
+
+
+def test_no_read_shows_a_morpheme():
+    """Every read offered with morphemes off, on a document holding hidden
+    segmentations, types and morpheme links: none of it in any answer. The
+    walk covers every read offered (a new one fails here until it is
+    walked), and with morphemes on the same calls show them."""
+    from plaid_agent.igt.toolkit import WRITE_TOOLS
+    w = ws_stored()
+    reads = {t['function']['name'] for t in tools_for(w)} - set(WRITE_TOOLS) - set(NOT_WALKED)
+    assert reads == set(WALK), reads ^ set(WALK)
+    for name, args in WALK.items():
+        out = call_tool(w, name, args)
+        assert not isinstance(out, Refusal), (name, out)
+        assert not shows_morphemes(str(out)), (name, shows_morphemes(str(out)), str(out))
+    on = ws_stored(None)
+    said = '\n'.join(str(call_tool(on, name, args)) for name, args in WALK.items())
+    assert all(m in said.casefold() for m in ('seg=', 'types=', 'mlinks=', 'kam', 'slot')), said
+
+
+def test_the_reads_are_described_without_morphemes():
+    """Each read's description and argument offered with morphemes off is
+    worded for words, its morpheme option dropped, and each replaced text is
+    what the tool says with morphemes on, so a cut whose text moved fails."""
+    import json
+    from plaid_agent.igt.toolkit import MORPHEMES_OFF_ARGS, MORPHEMES_OFF_WORDING
+    on = {t['function']['name']: t['function'] for t in tools_for(ws_stored(None))}
+    off = {t['function']['name']: t['function'] for t in tools_for(ws_stored())}
+    for name, cuts in MORPHEMES_OFF_WORDING.items():
+        if name in off:
+            assert all(said in on[name]['description'] and said not in off[name]['description']
+                       for said, _ in cuts), name
+    for name, args in MORPHEMES_OFF_ARGS.items():
+        for arg, cuts in args.items():
+            assert arg in on[name]['parameters']['properties'], (name, arg)
+            if cuts is None:
+                assert arg not in off[name]['parameters']['properties'], (name, arg)
+                continue
+            assert all(said in on[name]['parameters']['properties'][arg]['description']
+                       and said not in off[name]['parameters']['properties'][arg]['description']
+                       for said, _ in cuts), (name, arg)
+    reads = ('project_overview', 'read_document', 'read_sentences', 'search', 'concordance', 'analyses_of',
+             'corpus_stats', 'frequency_list', 'worklist', 'check_integrity', 'sequence_search', 'comments',
+             'check_consistency', 'list_documents')
+    for name in reads:
+        said = json.dumps(off[name], ensure_ascii=False).casefold()
+        assert 'morph' not in said and 'segment' not in said and '.mn' not in said, (name, said)
+    assert 'how many words link to it' in off['lexicon_entry']['description']
+
+
+# --- a job's evidence and similar sentences -------------------------------------------
+
+def _job_project_off():
+    from job_fixtures import fields_project
+    p = fields_project()
+    morph = p['text_layers'][0]['token_layers'][2]
+    morph['span_layers'] = []
+    morph['config'] = {**morph['config'], 'igt': {'showInAnalyze': False}}
+    return p
+
+
+def test_a_job_piece_is_shown_words_as_the_grid_draws_them(monkeypatch):
+    """A job that fills the word field Role: its piece's document, its
+    evidence and its similar sentences show no segmentation of the
+    segmented words around it, where with morphemes on the similar
+    sentences do ("gam-di")."""
+    from job_fixtures import ROLE, JobClient, Model, document, reply, runner, start, use, with_values
+    from plaid_agent.core.job import run_job
+    from plaid_agent.igt import evidence, similar
+
+    def asked(project):
+        people = with_values(document('P', 'Other', [
+            {'words': [('gamdi', [('gam', 'fish'), ('di', 'ERG')], 'human'), ('ka', [('ka', 'eat')], 'human')],
+             'translation': ('The fish ate.', 'human')}]), [(ROLE, 'P-s1w1', 'animate', 'human')])
+        piece = document('A', 'Doc A', [{'words': [('gamdi', [('gam', 'fish'), ('di', 'ERG')], 'human'),
+                                                   ('zo', [('zo', 'y')], 'human')]}])
+        client = JobClient({'A': piece, 'P': people}, project=project)
+        job = start(client, id='JM', documents=['A'], fills=(ROLE,))
+        model = use(monkeypatch, Model(lambda a, n, kwargs: reply('Done.')))
+        run_job(job, runner(job))
+        # The piece's message up to the starter's instructions, which are
+        # the fixture's words.
+        return next(c['asked'] for c in model.calls if c['n'] == 1).split('\n\nInstructions from', 1)[0]
+    from job_fixtures import fields_project
+    off = asked(_job_project_off())
+    head = 'Role on other words of these forms'
+    assert similar.HEAD in off and head in off, off
+    block = off.split(similar.HEAD, 1)[1]
+    assert 'Words: ["gamdi", "ka"]' in block, block
+    assert '- "gamdi": people: animate (1)' in off, off
+    assert not shows_morphemes(off) and 'gam-di' not in off and 'ERG' not in off, off
+    assert evidence.ANALYSED_HEAD not in off
+    on = asked(fields_project())
+    assert 'Words: ["gam-di", "ka"]' in on, on
