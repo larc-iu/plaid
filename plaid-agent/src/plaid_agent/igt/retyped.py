@@ -37,6 +37,10 @@ from .project import Morpheme, Word, resolve, split_sentences
 
 #: The key of a value planned on a word of a retyped sentence.
 PLANNED = 'planned_word'
+#: The key, on a retype, of the planned words of each earlier retype of the
+#: same sentence in this plan that it replaced, oldest first: numberings the
+#: model was shown and may still use (:func:`is_exact`).
+EARLIER = 'earlier_planned_words'
 
 RENUMBERED = ('{where}: s{n} is retyped in this plan, so its words are renumbered when it is applied. {advice} '
               'Only word field values can be planned on its words in this plan (set_field, by the references the '
@@ -333,18 +337,18 @@ def planned_words(project, body: str, words, begin: int, old: str, text: str,
             if not is_token_ignored(text[lo:hi], cfg)]
 
 
-def listing(s, planned: List[Dict[str, Any]]) -> str:
+def listing(s, planned: List[Dict[str, Any]], earlier=()) -> str:
     """The planned words of sentence ``s`` as the retype's answer lists
     them: each as a reference ready to copy, the one :func:`exact_ref`
     finds, so each listed reference stages on the word it lists. A word no
     reference names exactly is listed by its number alone, which a value
-    cannot be planned by."""
+    cannot be planned by. ``earlier`` as :func:`is_exact` takes it."""
     n = s.index
     if not planned:
         return f's{n} has no words once retyped.'
 
     def one(k: int, p: Dict[str, Any]) -> str:
-        ref = exact_ref(s, planned, k)
+        ref = exact_ref(s, planned, k, earlier)
         new = ' (new)' if p['word_id'] is None else ''
         if ref is None:
             return f'w{k} {qv(p["surface"])}{new} (no exact reference in this plan)'
@@ -355,16 +359,21 @@ def listing(s, planned: List[Dict[str, Any]]) -> str:
             + '. In this plan, name these words with their forms, as listed.')
 
 
-# --- which word a reference names, as read and once retyped ----------------------------
+# --- which word a reference names, in each numbering the model was shown ---------------
 #
-# Once a plan retypes a sentence, two numberings of it are in the model's
-# context: the read and the retype's listing. A reference names a word in
-# each (or none). Where the two are the same word, or only the numbering
-# once retyped has one, the reference is exact and its value is staged on
-# that word. Where they are two words, nothing in the reference says which
-# the model meant (REV-DAY-S-4 meant the one as read, a later conversation
-# the one once retyped), so it is never staged: the answer names both, each
-# with a reference that is exact, for the model to choose.
+# Once a plan retypes a sentence, several numberings of it are in the model's
+# context: the read, the retype's listing, and the listing of every earlier
+# retype of the same sentence in this plan, which a later retype replaced
+# (REV-GUARD M2). A reference names a word in each (or none). Where every
+# numbering that has a word for it gives the same word, the reference is
+# exact and its value is staged on that word. Where two give different words,
+# nothing in the reference says which the model meant (REV-DAY-S-4 meant the
+# one as read, a later conversation the one once retyped), so it is never
+# staged: the answer names each, with a reference that is exact, for the
+# model to choose.
+#
+# A word an earlier retype made has no id to compare, so a reference that
+# names one in an earlier listing is never exact.
 
 
 def as_read(s, r) -> List[Any]:
@@ -385,7 +394,7 @@ def as_read(s, r) -> List[Any]:
 
 
 def once_retyped(planned: List[Dict[str, Any]], r) -> Optional[int]:
-    """The number of the planned word reference ``r`` names once retyped
+    """The number of the planned word reference ``r`` names in ``planned``
     (the same reading :func:`planned_ref` refuses when it finds none), or
     None."""
     if r.by_form:
@@ -399,65 +408,111 @@ def once_retyped(planned: List[Dict[str, Any]], r) -> Optional[int]:
     return wi if not r.form or same_form(r.form, planned[wi - 1]['surface']) else None
 
 
-def is_exact(s, entry: Dict[str, Any], r) -> bool:
+def listed_before(earlier, r) -> List[Tuple[int, Dict[str, Any]]]:
+    """``(number, word)`` of every word reference ``r`` may name in each
+    listing of ``earlier`` (the planned words of the retypes of the sentence
+    this plan replaced), as :func:`as_read` reads the sentence: a form there
+    twice may name either."""
+    out = []
+    for listed in earlier:
+        if r.by_form:
+            ks = [k for k, p in enumerate(listed, start=1) if same_form(r.form, p['surface'])]
+            if r.nth is not None:
+                ks = ks[r.nth - 1:r.nth] if r.nth >= 1 else []
+        else:
+            wi = r.parts[0]
+            ks = [wi] if wi is not None and 1 <= wi <= len(listed) and (
+                not r.form or same_form(r.form, listed[wi - 1]['surface'])) else []
+        out += [(k, listed[k - 1]) for k in ks]
+    return out
+
+
+def is_exact(s, entry: Dict[str, Any], r, earlier=()) -> bool:
     """Whether ``r``, which names ``entry`` once retyped, names no other
-    word as read: every word it may name as read is that word."""
-    return all(w.id == entry['word_id'] for w in as_read(s, r))
+    word in any numbering the model was shown: every word it may name as
+    read is that word, and so is every word it names in an earlier
+    listing of this plan (``earlier``), which must be a word the sentence
+    has, since a word an earlier retype made has no id to compare."""
+    wid = entry['word_id']
+    return (all(w.id == wid for w in as_read(s, r))
+            and all(p['word_id'] is not None and p['word_id'] == wid for _k, p in listed_before(earlier, r)))
 
 
-def exact_ref(s, planned: List[Dict[str, Any]], k: int) -> Optional[str]:
+def exact_ref(s, planned: List[Dict[str, Any]], k: int, earlier=()) -> Optional[str]:
     """A reference that names planned word ``k`` of sentence ``s`` and no
-    other word as read, for an answer to offer: its number with its form,
-    else its form alone, else its form with its occurrence. None when none
-    of them is exact, which happens only when words spelled alike move
-    past each other."""
+    other word in any numbering (:func:`is_exact`), for an answer to offer:
+    its number with its form, else its form alone, else its form with its
+    occurrence. None when none of them is exact, which happens when words
+    spelled alike move past each other, or the word is one an earlier
+    retype's listing numbered otherwise."""
     n, form = s.index, planned[k - 1]['surface']
     nth = sum(1 for p in planned[:k] if same_form(form, p['surface']))
     for ref in (f's{n}.w{k} "{form}"', f's{n}."{form}"', f's{n}."{form}"#{nth}'):
         r = read_ref(ref, 'wm')
-        if r is not None and r.parts[1] is None and once_retyped(planned, r) == k and is_exact(s, planned[k - 1], r):
+        if (r is not None and r.parts[1] is None and once_retyped(planned, r) == k
+                and is_exact(s, planned[k - 1], r, earlier)):
             return ref
     return None
 
 
 class TwoReadings:
-    """A reference into a sentence the plan retypes that names one word as
-    read and another once retyped (:func:`planned_ref`). Never staged:
-    ``said`` names both words, each with an exact reference to send."""
+    """A reference into a sentence the plan retypes that names one word in
+    one numbering the model was shown and another word in another
+    (:func:`planned_ref`). Never staged: ``said`` names each word, each with
+    an exact reference to send."""
 
     def __init__(self, ref: str, sentence_id: str, said: str):
         self.ref, self.sentence_id, self.said = ref, sentence_id, said
 
 
-def two_readings(s, planned: List[Dict[str, Any]], ref: str, r, k: int) -> str:
+#: How a reading is named in an answer.
+AS_READ, BEFORE, NOW = 'as read', 'as an earlier retype in this plan listed it', 'once retyped'
+
+
+def two_readings(s, planned: List[Dict[str, Any]], ref: str, r, k: int, earlier=()) -> str:
     """What the answer says of ``ref`` (read as ``r``), which names planned
-    word ``k`` once retyped and another word as read: both words, and for
-    each the reference that names it alone. A word as read that the retype
-    takes away is said to go, since no value can be planned on it."""
+    word ``k`` once retyped and another word in another numbering: each
+    word, and for each the reference that names it alone. A word the retype
+    takes away, or one an earlier retype made, is said to have none, since
+    no value can be planned on it."""
     n = s.index
     entry = planned[k - 1]
-    read = [w for w in as_read(s, r) if w.id != entry['word_id']]
-    forms = [entry['surface']] + [w.surface for w in read]
-    # Two words spelled alike are told apart by which reading gives them.
+    wid = entry['word_id']
+    # (the reading, its word's id, its form, its number in that reading)
+    others = [(AS_READ, w.id, w.surface, w.index) for w in as_read(s, r) if w.id != wid]
+    for at, p in listed_before(earlier, r):
+        if p['word_id'] is None or p['word_id'] != wid:
+            got = (BEFORE, p['word_id'], p['surface'], at)
+            if got not in others:
+                others.append(got)
+    forms = [entry['surface']] + [f for _r, _i, f, _n in others]
+    # Words spelled alike are told apart by which reading gives them.
     apart = not any(same_form(a, b) for i, a in enumerate(forms) for b in forms[i + 1:])
+    last = ', and ' if len(others) > 1 else ' and '
     if r.by_form:
-        was = ' or '.join(f's{n}.w{w.index} {qv(w.surface)}' for w in read)
-        head = f'{ref} is {was} as read and s{n}.w{k} {qv(entry["surface"])} once retyped'
+        was = ', '.join(f's{n}.w{at} {qv(f)} {how}' for how, _i, f, at in others)
+        head = f'{ref} is {was}{last}s{n}.w{k} {qv(entry["surface"])} once retyped'
     elif apart:
-        head = f'{ref} is {qv(read[0].surface)} as read and {qv(entry["surface"])} once retyped'
+        was = ', '.join(f'{qv(f)} {how}' for how, _i, f, _at in others)
+        head = f'{ref} is {was}{last}{qv(entry["surface"])} once retyped'
     else:
-        head = f'{ref} is one word {qv(read[0].surface)} as read and another once retyped'
+        was = ', '.join(f'one word {qv(f)} {how}' for how, _i, f, _at in others)
+        head = f'{ref} is {was}{last}another once retyped'
 
-    def offer(name: str, at: Optional[int], gone: str) -> str:
+    def offer(name: str, at: Optional[int], why: str) -> str:
         if at is None:
-            return f'{gone[0].upper()}{gone[1:]} goes in this retype, so no value can be planned on it.'
-        got = exact_ref(s, planned, at)
+            return f'{name[0].upper()}{name[1:]} {why}, so no value can be planned on it.'
+        got = exact_ref(s, planned, at, earlier)
         return f'For {name} send {got}.' if got is not None else f'No reference names {name} alone in this plan.'
     offers = [offer(qv(entry['surface']) if apart else 'the word once retyped', k, '')]
-    for w in read:
-        at = next((i for i, p in enumerate(planned, start=1) if p['word_id'] == w.id), None)
-        name = qv(w.surface) if apart else ('the word as read' if len(read) == 1 else f'the word s{n}.w{w.index} as read')
-        offers.append(offer(name, at, f'{name} as read' if apart else name))
+    for how, i, f, at in others:
+        mine = next((j for j, p in enumerate(planned, start=1) if i is not None and p['word_id'] == i), None)
+        if apart:
+            name = qv(f) if mine is not None else f'{qv(f)} {how}'
+        else:
+            name = f'the word {how}' if len(others) == 1 else f'the word s{n}.w{at} {how}'
+        why = 'goes in this retype' if how == AS_READ else 'is not a word of the sentence this retype keeps'
+        offers.append(offer(name, mine, why))
     return f'{head}. {" ".join(offers)}'
 
 
@@ -522,24 +577,31 @@ def planned_ref(ws, doc, ref: str, where: str):
         return None
     if mi is not None:
         raise renumbered_refusal(where, s)
+    # The model's numbering as read must be the sentence's now, as for any
+    # reference by number (``resolve_in``): another person's edit since the
+    # read would make "as read" here a numbering it never saw (REV-GUARD
+    # M1). A reference by form is asked too, since which word it names as
+    # read is decided against the words now as well.
+    ws.refuse_moved_sentence(doc, r.sentence, ref)
     planned = edit.get('planned_words')
     if planned is None:
         raise unnumbered_refusal(where, s)
+    earlier = edit.get(EARLIER) or []
     if r.by_form:
         from .project import _word_by_form
         shown = SimpleNamespace(index=s.index, words=[SimpleNamespace(surface=p['surface'], index=i)
                                                       for i, p in enumerate(planned, start=1)])
         wi = _word_by_form(shown, ref, r).index
     if not 1 <= wi <= len(planned):
-        raise ToolError(f'{ref}: {listing(s, planned)}', kind='not-found')
+        raise ToolError(f'{ref}: {listing(s, planned, earlier)}', kind='not-found')
     if r.form and not same_form(r.form, planned[wi - 1]['surface']):
         raise ToolError(f'{ref}: s{s.index}.w{wi} is {qv(planned[wi - 1]["surface"])} once retyped, not '
-                        f'{qv(r.form)}. {listing(s, planned)}', kind='not-found')
-    if not is_exact(s, planned[wi - 1], r):
-        # A reference naming one word as read and another once retyped: the
-        # model may mean either (REV-DAY-S-4, a value by the number as read
-        # landed on the new word), so neither is chosen for it.
-        return TwoReadings(ref, s.id, two_readings(s, planned, ref, r, wi))
+                        f'{qv(r.form)}. {listing(s, planned, earlier)}', kind='not-found')
+    if not is_exact(s, planned[wi - 1], r, earlier):
+        # A reference naming one word in one numbering and another in
+        # another: the model may mean either (REV-DAY-S-4, a value by the
+        # number as read landed on the new word), so none is chosen for it.
+        return TwoReadings(ref, s.id, two_readings(s, planned, ref, r, wi, earlier))
     return s, wi, planned[wi - 1], edit
 
 

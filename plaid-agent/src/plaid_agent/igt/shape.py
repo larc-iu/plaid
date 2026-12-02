@@ -25,8 +25,9 @@ from ..core.plan import labelled
 from ..core.tools import ToolError, next_step
 from .plan import reshaped_subjects, written_before_merge
 from .project import Link, Sentence, Span, Word, plain_ref, planned_word_count, resolve, split_sentences, word_ref
-from .retyped import (gone_words, listing, planned_words, reaches, refuse_retype_under_rule, renumbered,
-                      renumbered_cut, resolve_in, restage_on_retype, retype_effects, trimmed, word_gaps)
+from .retyped import (EARLIER, PLANNED, gone_words, listing, planned_words, reaches, refuse_retype_under_rule,
+                      renumbered, renumbered_cut, resolve_in, restage_on_retype, retype_effects, retype_of, trimmed,
+                      word_gaps)
 from .tools import (reshape_guards, refuse_comment_and_text_edit, refuse_shape_and_analysis,
                     refuse_shape_and_respell, refuse_text_in_deleted_sentence)
 from .workspace import Workspace, _need, _refs
@@ -644,7 +645,13 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     doc = ws.doc(document)
     reshape_guards(ws, doc)
     s = _need(resolve(doc, ref), Sentence, ref)
+    # Its words too: the new text is typed against the words the model read,
+    # and another person's edit since then would be typed over unseen, and
+    # the words it numbers as read would not be the ones it read (REV-GUARD
+    # M1). The sentence first, so a number another sentence has now is said
+    # as that.
     ws.refuse_moved_sentence(doc, s.index, ref, words=False)
+    ws.refuse_moved_sentence(doc, s.index, ref)
     if not (text or '').strip():
         raise ToolError('text must not be empty (delete_sentence deletes a sentence)', kind='invalid-argument')
     text = _clean_text(text)
@@ -654,7 +661,16 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     while e > b and doc.body[e - 1].isspace():
         e -= 1
     old = doc.body[b:e]
+    prev = retype_of(ws.ops, s.id)
     if old == text:
+        if prev is not None:
+            # Taking the earlier retype back would leave its listing in the
+            # model's context with nothing in the plan to check a number
+            # against it, so the plan is left as it is and the answer says so.
+            raise ToolError(f'{ws.doc_label(doc.id)} {ref}: this is the text s{s.index} has now, and this plan '
+                            f'already retypes it as {qv(prev.get("new") or "")}, which stays in the plan.',
+                            kind='conflict', advice='To keep the text as it is, discard_plan and plan again.',
+                            sentence_id=s.id)
         return ws.planned_note(0)
     # The word ids, not the sentence's: a retype may respell or remove any
     # word of the sentence, and the analysis guard compares word ids. Handed a
@@ -675,6 +691,10 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     op = {'kind': 'edit_text', 'document_id': doc.id, 'text_id': doc.text_id, 'sentence_id': s.id,
           'begin': b, 'end': e, 'old': old, 'new': text,
           'word_ids': word_ids, 'morpheme_ids': morpheme_ids, 'planned_words': planned,
+          # The numberings an earlier retype of the sentence listed, which
+          # this one replaces in the plan but not in the model's context.
+          **({EARLIER: list(prev.get(EARLIER) or []) + ([prev['planned_words']] if prev.get('planned_words')
+                                                        is not None else [])} if prev is not None else {}),
           'words_added': added, 'tokens_changed': changed,
           **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
                      f'retype {qv(old[:40] + ("…" if len(old) > 40 else ""))} → '
@@ -682,13 +702,30 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
                      + f' ({_retype_effects(ws, s, b, old, text, extents, doc.body)})')}
     moved = restage_on_retype(ws, doc, s, op, f'{ws.doc_label(doc.id)} {ref}')
     refuse_retype_under_rule(ws, op, f'{ws.doc_label(doc.id)} {ref}', s.index)
+    # Each value planned earlier on a word of the sentence follows its word,
+    # and where that word's number changes the answer says so: a model that
+    # meant the number of the text it was about to type sees where the value
+    # is (REV-GUARD S1).
+    shifted = []
+    for i, value in moved:
+        was = ws.ops[i]
+        p = was.get(PLANNED)
+        before = p.get('index') if p is not None else next(
+            (w.index for w in s.words if w.id == was.get('token_id')), None)
+        after = value[PLANNED]['index']
+        if before != after:
+            f = ws.project.field_by_layer(value.get('layer_id'))
+            shifted.append(f'{f.name if f else "the value"} planned on s{s.index}.w{before} is now on '
+                           f's{s.index}.w{after} {qv(value[PLANNED]["surface"])}')
     ws.add_op(op)
     for i, value in moved:
         ws.ops[i] = value
     ws._gone_at = -1
     note = ws.planned_note(1)
+    if shifted:
+        note += f' Values planned earlier stay on their words: {", ".join(shifted)}.'
     if planned is not None:
-        return f'{note}{gone_words(s, planned)} {listing(s, planned)}'
+        return f'{note}{gone_words(s, planned)} {listing(s, planned, op.get(EARLIER) or [])}'
     return f'{note} Its words cannot be numbered before it is applied: ' + next_step(
         ws, 'plan values on them once the retype is applied.',
         'no value can be planned on them in this piece: they are offered for filling straight after.')

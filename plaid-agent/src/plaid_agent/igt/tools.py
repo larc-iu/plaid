@@ -209,21 +209,21 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
 
 def _unsure_said(unsure: Dict[str, TwoReadings], total: int) -> str:
     """What set_field says of the references it left out because each names
-    one word as read and another once retyped: how many of the call's, and
-    each with both words and the reference that names each alone."""
+    different words in the numberings of its sentence the model was shown
+    (as read, each retype's listing): how many of the call's, and each with
+    its words and the reference that names each alone."""
     k = len(unsure)
     said = ' '.join(u.said for u in unsure.values())
     if total == 1:
         return f'Not planned, in a sentence this plan retypes: {said}'
     what = 'which names' if k == 1 else 'each naming'
     of = f'the {k} references' if k == total else f'{k} of {total} references'
-    return (f'Not planned: {of}, {what} one word as read and another once retyped in a sentence this plan '
-            f'retypes. {said}')
+    return f'Not planned: {of}, {what} different words in the numberings of a sentence this plan retypes. {said}'
 
 
 def _unsure_line(unsure: Dict[str, TwoReadings]) -> str:
     """The step's line for the references left out (``_unsure_said``)."""
-    return f'Not planned: {", ".join(unsure)} (one word as read, another once retyped)'
+    return f'Not planned: {", ".join(unsure)} (different words in different numberings)'
 
 
 def _stage_planned(ws: Workspace, doc, ref: str, f, val: str, planned, staged, dropped, took) -> None:
