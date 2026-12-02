@@ -108,6 +108,12 @@ describe('the Plan line', () => {
     expect(planParts({ by: 'none', reason: 'failed' })).toHaveLength(1);
   });
 
+  it('says that morphemes are turned off when that is why planning kept no plan', () => {
+    expect(
+      planParts({ by: 'none', why: 'morphemes-off', off: [{ name: 'segmentation' }] }),
+    ).toEqual(['Morphemes are turned off in this project’s settings. Nothing was written.']);
+  });
+
   // S2-2: a one-step plan over some of the job's documents never says "all".
   it('says how many documents a one-step plan named when it named fewer than all', () => {
     expect(planParts({ pieces: 'selection', documentsNamed: 2, fillsNames: ['Gloss'] })).toEqual([

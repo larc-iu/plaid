@@ -263,6 +263,7 @@
   "{done, number} of {n, number}": "{done, number} sur {n, number}",
   "{done, number} of {n, number} matching": "{done, number} sur {n, number} correspondantes",
   "{done, number}, changed {changed, number}": "{done, number}, dont {changed, number} {changed, plural, one {modifié} other {modifiés}}",
+  "Morphemes are turned off in this project’s settings.": "Les morphèmes sont désactivés dans les paramètres de ce projet.",
   "{ended} Nothing was written.": "{ended} Rien n’a été écrit.",
   "{entry}<muted>, beside an existing entry of this form</muted>": "{entry}<muted>, à côté d’une entrée existante de cette forme</muted>",
   "{hours} h": "{hours} h",

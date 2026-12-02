@@ -46,7 +46,13 @@ export const planParts = (plan) => {
   // Planning ended with no plan: the job ended writing nothing (REV-DF3-2),
   // worded by why it ended (REV-DF4-2).
   if (plan.by === 'none') {
-    return [t('{ended} Nothing was written.', { ended: planEndedText(plan) })];
+    // The one ending that is this app's own: the job was set up to segment,
+    // and the project has since turned morphemes off (Settings, Annotation).
+    const ended =
+      plan.why === 'morphemes-off'
+        ? t('Morphemes are turned off in this project’s settings.')
+        : planEndedText(plan);
+    return [t('{ended} Nothing was written.', { ended })];
   }
   const parts = [];
   let head = PIECES_TEXT[plan.pieces] ? t(PIECES_TEXT[plan.pieces]) : plan.pieces;
