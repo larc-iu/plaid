@@ -225,7 +225,8 @@ function hasForm(items, id, form) {
 //
 // `morphemes` false (a project that hides them in Analyze, morphemesEnabled)
 // proposes words only, so no link lands where it cannot be seen. A word whose
-// only morpheme is linked already is still left alone.
+// only morpheme is linked already is still left alone. Either way, a linked
+// word's only morpheme is never proposed a link.
 export function computeAutoLinkProposals({
   sentences,
   vocabularies,
@@ -263,7 +264,12 @@ export function computeAutoLinkProposals({
     for (const t of s.tokens || []) words.push(t);
   }
   for (const t of morphemes ? words : []) {
-    for (const m of t.morphemes || []) {
+    const ms = t.morphemes || [];
+    // The mirror of the word rule below: a word that carries a link takes its
+    // only morpheme's place, so the morpheme gets none. A word linked while
+    // morphemes were hidden keeps one chip when they come back.
+    if (ms.length === 1 && t.vocabItem) continue;
+    for (const m of ms) {
       const form = morphFormOf(m);
       if (form) consider(m, form, KINDS.MORPHEME, left.has(t.id));
     }

@@ -1110,6 +1110,13 @@ export const FieldsManager = ({
                   { n: pendingDelete.count, strong: (c) => <strong>{c}</strong> },
                 ))}
         </p>
+        {/* The last morpheme field held the switch on (morphemesEnabled). */}
+        {onShowMorphemesChange &&
+          !morphemesShown &&
+          pendingDelete?.scope === 'Morpheme' &&
+          fields.filter((f) => f.scope === 'Morpheme').length === 1 && (
+            <p>{t('Enable morphemes is off, so Analyze will no longer show morphemes.')}</p>
+          )}
       </ConfirmDeleteDialog>
     </div>
   );

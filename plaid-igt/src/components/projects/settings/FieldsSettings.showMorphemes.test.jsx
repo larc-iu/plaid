@@ -77,7 +77,7 @@ const isOn = (el) => el.getAttribute('aria-checked') === 'true';
 
 afterEach(() => vi.clearAllMocks());
 
-describe('Settings > Fields > Show morphemes in Analyze', () => {
+describe('Settings > Fields > Enable morphemes', () => {
   it('is a switch, on by default, under the fields table', async () => {
     const view = await renderComponent(
       <FieldsSettings project={project()} projectId="p1" client={fakeClient()} />,
@@ -209,6 +209,53 @@ describe('Settings > Fields > Show morphemes in Analyze', () => {
     expect(onShowMorphemesChange).toHaveBeenCalledWith(false);
     expect(isOn(toggle(view.container))).toBe(false);
     await view.step(async () => land());
+    await view.unmount();
+  });
+
+  // REV-MORPH NOTE-5: the last morpheme field held the switch on. With the
+  // stored value off, its delete confirm says Analyze will hide morphemes.
+  it('says so when deleting the last morpheme field while the switch is off', async () => {
+    const mountWith = async ({ showMorphemes, fields }) => {
+      const view = await renderComponent(
+        <FieldsManager
+          initialData={{ fields }}
+          onSaveChanges={vi.fn(async () => {})}
+          projectId="p1"
+          showMorphemes={showMorphemes}
+          onShowMorphemesChange={vi.fn(async () => {})}
+          onCountFieldUsage={async () => 0}
+        />,
+      );
+      await view.step(async () => {});
+      const remove = all(view.container, 'button').find(
+        (b) => b.getAttribute('aria-label') === 'Remove Morpheme Gloss',
+      );
+      await view.step(async () => {
+        remove.click();
+        await settle();
+      });
+      return view;
+    };
+    const clause = 'Enable morphemes is off, so Analyze will no longer show morphemes.';
+    const gloss = { name: 'Gloss', scope: 'Morpheme', isCustom: true };
+    const pos = { name: 'POS', scope: 'Word', isCustom: false };
+
+    let view = await mountWith({ showMorphemes: false, fields: [pos, gloss] });
+    expect(document.body.textContent).toContain('Delete field “Gloss”?');
+    expect(document.body.textContent).toContain(clause);
+    await view.unmount();
+
+    // Another morpheme field still holds the switch on.
+    const lemma = { name: 'Lemma', scope: 'Morpheme', isCustom: true };
+    view = await mountWith({ showMorphemes: false, fields: [pos, gloss, lemma] });
+    expect(document.body.textContent).toContain('Delete field “Gloss”?');
+    expect(document.body.textContent).not.toContain(clause);
+    await view.unmount();
+
+    // The switch is on, so nothing is hidden.
+    view = await mountWith({ showMorphemes: true, fields: [pos, gloss] });
+    expect(document.body.textContent).toContain('Delete field “Gloss”?');
+    expect(document.body.textContent).not.toContain(clause);
     await view.unmount();
   });
 

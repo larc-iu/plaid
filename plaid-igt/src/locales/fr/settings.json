@@ -303,6 +303,7 @@
   "Tokenization": "Tokenisation",
   "Tokenize new text": "Tokeniser le nouveau texte",
   "Enable morphemes": "Activer les morphèmes",
+  "Enable morphemes is off, so Analyze will no longer show morphemes.": "« Activer les morphèmes » est désactivé : l’onglet Analyser n’affichera donc plus les morphèmes.",
   "The project has morpheme fields": "Le projet a des champs de morphème",
   "Transcribes and time-aligns audio on the Media tab.": "Transcrit l’audio et l’aligne dans le temps, dans l’onglet Média.",
   "Transcription (ASR)": "Transcription (reconnaissance de la parole)",

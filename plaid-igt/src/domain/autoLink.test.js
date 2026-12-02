@@ -489,6 +489,32 @@ describe('same-kind precedent ranks homonyms; an entry may serve both kinds', ()
     });
     expect(linked).toEqual([]);
   });
+  // REV-MORPH SHOULD-1: words linked while morphemes were hidden. With them
+  // back on, a linked word's only morpheme (virtual or stored) is not
+  // proposed a link, so the word keeps one chip.
+  it("does not propose a link for a linked word's only morpheme", () => {
+    const proposals = computeAutoLinkProposals({
+      sentences: sentence([
+        word('w1', 'todos', { id: 'i-all' }, [
+          { id: 'virtual:w1', content: 'todos', metadata: {}, vocabItem: null },
+        ]),
+        word('w2', 'todos', { id: 'i-all' }, [morph('m2', 'todos')]),
+        // A word that carries a machine link is refreshed on the word.
+        word('w3', 'prec', { id: 'i-all', prov: 'machine', provSource: AUTO_LINK_SOURCE }, [
+          morph('m3', 'prec'),
+        ]),
+        // A word with several morphemes links its morphemes as before.
+        word('w4', 'todosse', { id: 'i-all' }, [morph('m4', 'todos'), morph('m5', 'se')]),
+      ]),
+      vocabularies: VOCABS,
+      precedent: createTally(),
+    });
+    expect(proposals.map((p) => [p.tokenId, p.vocabItemId])).toEqual([
+      ['m4', 'i-all'],
+      ['m5', 'i-se1'],
+      ['w3', 'i-prec'],
+    ]);
+  });
   it('a multi-morpheme word may link the same entry as one of its morphemes', () => {
     const proposals = computeAutoLinkProposals({
       sentences: sentence([word('w1', 'todos', null, [morph('m1', 'todos'), morph('m2', 'se')])]),

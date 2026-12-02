@@ -60,6 +60,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const stopRef = useRef(false);
 
   const autoCfg = resolveAutoAnalysis(project?.config);
+  // With morphemes off (Settings, Annotation, Enable morphemes), nothing here
+  // writes a morpheme: the built-in steps are told so, the step whose task is
+  // to segment is not offered, and a linking service is not named the
+  // morpheme layer.
+  const morphemes = morphemesEnabled(doc?.layerInfo?.morphemeTokenLayer);
   const hasVocabs = Object.keys(doc?.vocabularies || {}).length > 0;
 
   // What a service's field parameters are chosen from, so none names a field
@@ -134,7 +139,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   };
 
   const translateOn = steps.translate && !!translateSpot.service;
-  const analyzeOn = steps.analyze && !!analyzeSpot.service;
+  const analyzeOn = morphemes && steps.analyze && !!analyzeSpot.service;
   const linkOn = steps.link && hasVocabs;
   const nothingToRun = !translateOn && !steps.copy && !analyzeOn && !linkOn;
 
@@ -256,6 +261,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       morphemeTokenLayerId: info.morphemeTokenLayer?.id,
       sentenceTokenLayerId: info.sentenceTokenLayer?.id,
     };
+    // A linking service may link what it is named, so with morphemes off it
+    // is not named the morpheme layer. The translate step keeps it: its
+    // service reads glosses there for context and writes only sentences.
+    const { morphemeTokenLayerId: _morphemeLayer, ...wordIdentifiers } = identifiers;
+    const linkIdentifiers = morphemes ? identifiers : wordIdentifiers;
     // A stopped step ends the RUN, not just the step: the person asked for it
     // to stop, so the steps after it must not quietly go ahead. The request
     // hook has already said so, hence no toast of our own.
@@ -332,7 +342,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           onProgress,
           shouldStop: halted,
           // Hidden morphemes take nothing from a built-in step.
-          morphemes: morphemesEnabled(info.morphemeTokenLayer),
+          morphemes,
         });
         if (!ok) return; // the domain layer toasted the failure
         if (wasStopped) return halt();
@@ -399,24 +409,31 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
             leave: copiedWordIds,
             onProgress,
             shouldStop: halted,
-            morphemes: morphemesEnabled(info.morphemeTokenLayer),
+            morphemes,
           });
           if (!ok) return;
           if (wasStopped) return halt();
           if (linked) {
             parts.push(
-              t('linked {n, plural, one {# word/morpheme} other {# words/morphemes}}', {
-                n: linked,
-              }),
+              morphemes
+                ? t('linked {n, plural, one {# word/morpheme} other {# words/morphemes}}', {
+                    n: linked,
+                  })
+                : t('linked {n, plural, one {# word} other {# words}}', { n: linked }),
             );
             wrote = true;
           }
           if (unranked) {
             parts.push(
-              t(
-                'did not link {n, plural, one {# word/morpheme} other {# words/morphemes}} whose form has several entries: too many links in the project to count',
-                { n: unranked },
-              ),
+              morphemes
+                ? t(
+                    'did not link {n, plural, one {# word/morpheme} other {# words/morphemes}} whose form has several entries: too many links in the project to count',
+                    { n: unranked },
+                  )
+                : t(
+                    'did not link {n, plural, one {# word} other {# words}} whose form has several entries: too many links in the project to count',
+                    { n: unranked },
+                  ),
             );
           }
         } else {
@@ -428,7 +445,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
             service.serviceId,
             {
               ...linkSpot.params.coerced(),
-              ...identifiers,
+              ...linkIdentifiers,
               vocabIds: Object.keys(doc.vocabularies || {}),
             },
             {
@@ -523,36 +540,40 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         )}
       />
 
-      <Step
-        n={3}
-        stepKey="analyze"
-        label={t('Propose segmentation and glosses')}
-        on={analyzeOn}
-        disabled={!analyzeSpot.service}
-        onToggle={toggleStep}
-        hint={
-          serviceHint(analyzeSpot, t('No analysis service is online.')) ??
-          t(
-            'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
-          )
-        }
-      >
-        {steps.analyze && analyzeSpot.service && <ServiceMethodRow spot={analyzeSpot} />}
-      </Step>
+      {morphemes && (
+        <Step
+          n={3}
+          stepKey="analyze"
+          label={t('Propose segmentation and glosses')}
+          on={analyzeOn}
+          disabled={!analyzeSpot.service}
+          onToggle={toggleStep}
+          hint={
+            serviceHint(analyzeSpot, t('No analysis service is online.')) ??
+            t(
+              'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+            )
+          }
+        >
+          {steps.analyze && analyzeSpot.service && <ServiceMethodRow spot={analyzeSpot} />}
+        </Step>
+      )}
 
       <Step
-        n={4}
+        n={morphemes ? 4 : 3}
         stepKey="link"
         label={t('Link to the lexicon')}
         on={linkOn}
         disabled={!hasVocabs}
         onToggle={toggleStep}
         hint={
-          hasVocabs
-            ? t(
-                'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
-              )
-            : t('This project has no lexicon.')
+          !hasVocabs
+            ? t('This project has no lexicon.')
+            : morphemes
+              ? t(
+                  'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
+                )
+              : t('Links words to lexicon entries. Replaces only its own unconfirmed links.')
         }
       >
         {steps.link && hasVocabs && <ServiceMethodRow spot={linkSpot} />}

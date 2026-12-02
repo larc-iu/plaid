@@ -2244,7 +2244,7 @@ describe('runNativeImport — "Tokenize new text"', () => {
   });
 });
 
-describe('runNativeImport — "Show morphemes in Analyze"', () => {
+describe('runNativeImport — "Enable morphemes"', () => {
   const shown = (client) =>
     argsOf(client, 'tokenLayers.setConfig').filter((a) => a[2] === 'showInAnalyze');
 
