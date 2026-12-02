@@ -155,6 +155,11 @@ NOT_ADDED = 'not-added'
 #: what was not done (REV-DF-S-4, REV-DF3-5).
 #: An analysis of a word in a sentence its own plan retypes (RPF3-B).
 RETYPED = 'retyped'
+#: A value set_field left out because its word reference names one word in
+#: one numbering of a sentence the plan retypes and another word in another
+#: (``retyped.TwoReadings``), and that no later call of the piece staged on
+#: either word (``JobWorkspace.leave_unsure``).
+AMBIGUOUS = 'ambiguous'
 #: The tools whose ``retyped`` refusal a piece after the text edit may take
 #: up: they fill a word's analysis or values (REV-RPF3-1).
 FILLING_TOOLS = frozenset({'set_analysis', 'analyze_sentence', 'set_field', 'set_morpheme'})
@@ -165,7 +170,8 @@ FILL_REF = re.compile(r'^s(\d+)(?:\.w(\d+)(?:-w?(\d+))?(?:\.m\d+)?)?(?:\s+"([^"]
 OUTSIDE = 'outside'
 #: A change in a sentence the checks skipped as too long for a job (S8-1).
 TOO_LONG = 'too-long'
-LEFT_CODES = ('text', 'shape', 'entry-new', 'entry-gone', 'expression', 'not-added', RETYPED, OUTSIDE, TOO_LONG)
+LEFT_CODES = ('text', 'shape', 'entry-new', 'entry-gone', 'expression', 'not-added', RETYPED, AMBIGUOUS, OUTSIDE,
+              TOO_LONG)
 #: What a refusal the job could not follow left (``JobWorkspace.leave_it``).
 REFUSED_FORM = ' refused '
 TABLE_FORM = ' table '
@@ -1690,6 +1696,42 @@ class JobWorkspace(Workspace):
         if entry not in self.left_by_refusal:
             self.left_by_refusal.append(entry)
         return f'{fact}{"" if fact.endswith((".", "!", "?")) else "."} {JOB_LEAVE_IT}'
+
+    def leave_unsure(self, unsure, field, value: str) -> None:
+        """``field`` = ``value``, which set_field left out at ``unsure`` (a
+        ``retyped.TwoReadings``): kept for the report, unless the piece
+        after the text edit takes it up (as :meth:`leave_it` decides for
+        ``retyped``). Whether a later call of the piece staged that value on
+        one of the words it may name is asked at the end (:meth:`left`)."""
+        if self.edits_text and self.fills_what_follows(unsure.sentence_id):
+            return
+        entry = {'sentence_id': unsure.sentence_id,
+                 'what': f'{field.name} on {unsure.ref}, which names different words in the numberings of a '
+                         'sentence this job retypes',
+                 'code': AMBIGUOUS, 'layer_id': field.layer_id, 'value': value, 'words': list(unsure.words)}
+        if entry not in self.left_by_refusal:
+            self.left_by_refusal.append(entry)
+
+    def left(self) -> List[Dict[str, Any]]:
+        """What the piece's refusals left (``left_by_refusal``), less each
+        value left out as ambiguous that a later call staged as it was given,
+        in the same field, on one of the words its reference may name: the
+        reference an answer offered, sent again. Another value staged there
+        is another value, and leaves it listed."""
+        from .retyped import PLANNED
+
+        def staged(e: Dict[str, Any]) -> bool:
+            for op in self.ops:
+                at = op.get(PLANNED)
+                if op.get('kind') != 'set_span' or op.get('layer_id') != e['layer_id'] or not isinstance(at, dict) \
+                        or at.get('sentence_id') != e['sentence_id'] or (op.get('value') or '') != e['value']:
+                    continue
+                for w in e['words']:
+                    if (w['word_id'] is not None and at.get('word_id') == w['word_id']) or \
+                            (w['word_id'] is None and at.get('word_id') is None and at.get('index') == w['index']):
+                        return True
+            return False
+        return [e for e in self.left_by_refusal if e.get('code') != AMBIGUOUS or not staged(e)]
 
     def fills_what_follows(self, sentence_id: Optional[str]) -> bool:
         """Whether the tool call being refused (``calling``, set as each call
@@ -6104,7 +6146,7 @@ class IgtRunner:
 
     def record_refusals(self, ws: JobWorkspace, document_id: Optional[str],
                         entries: Optional[List[Dict[str, Any]]] = None) -> None:
-        """Keep what the piece's refusals left (``ws.left_by_refusal``, or
+        """Keep what the piece's refusals left (``ws.left()``, or
         ``entries`` of the same shape) among the job's decisions, each once,
         by the document holding its sentence (the piece's, when it names
         none), so the report lists it (``refused``, REV-DAY-SURFACE point 2)."""
@@ -6121,11 +6163,11 @@ class IgtRunner:
     def refused_of(ws: JobWorkspace, document_id: Optional[str],
                    entries: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
         """What the piece's refusals left (``entries``, else
-        ``ws.left_by_refusal``), each ``{document, sentence_id, sentence,
+        ``ws.left()``), each ``{document, sentence_id, sentence,
         what, code}``, by the document holding its sentence (the piece's,
         when it names none)."""
         out = []
-        for e in (ws.left_by_refusal if entries is None else entries):
+        for e in (ws.left() if entries is None else entries):
             d, where = document_id, None
             for doc in ws._docs.values():
                 s = doc.find(e['sentence_id']) if e.get('sentence_id') else None

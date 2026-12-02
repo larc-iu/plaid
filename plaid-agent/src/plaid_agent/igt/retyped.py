@@ -570,10 +570,13 @@ class TwoReadings:
     """A reference into a sentence the plan retypes that names one word in
     one numbering the model was shown and another word in another
     (:func:`planned_ref`). Never staged: ``said`` names each word, each with
-    an exact reference to send."""
+    an exact reference to send. ``words`` are the planned words it may
+    name, each ``{word_id, index}`` (a new word by its planned number), so a
+    job can tell whether a later call staged a value on one of them."""
 
-    def __init__(self, ref: str, sentence_id: str, said: str):
+    def __init__(self, ref: str, sentence_id: str, said: str, words: Optional[List[Dict[str, Any]]] = None):
         self.ref, self.sentence_id, self.said = ref, sentence_id, said
+        self.words = words or []
 
 
 #: How a reading is named in an answer.
@@ -727,7 +730,11 @@ def planned_ref(ws, doc, ref: str, where: str):
         # A reference naming one word in one numbering and another in
         # another: the model may mean either (REV-DAY-S-4, a value by the
         # number as read landed on the new word), so none is chosen for it.
-        return TwoReadings(ref, s.id, two_readings(s, planned, ref, r, wi, earlier, later(ws, NO_EXACT_LATER)))
+        named = {w.id for w in as_read(s, r)} | {p['word_id'] for _k, p in listed_before(earlier, r) if p['word_id']}
+        words = [{'word_id': p['word_id'], 'index': k} for k, p in enumerate(planned, start=1)
+                 if k == wi or (p['word_id'] is not None and p['word_id'] in named)]
+        return TwoReadings(ref, s.id, two_readings(s, planned, ref, r, wi, earlier, later(ws, NO_EXACT_LATER)),
+                           words)
     return s, wi, planned[wi - 1], edit
 
 

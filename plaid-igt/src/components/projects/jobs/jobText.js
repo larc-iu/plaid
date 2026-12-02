@@ -838,6 +838,9 @@ const REFUSED_TEXT = {
   'not-added': msg('Value on a word or sentence the job did not add'),
   // An analysis of a word in a sentence the piece's own plan retyped (RPF3-B).
   retyped: msg('Analysis of a word in a sentence the job retyped'),
+  // A value whose word number names one word as read and another once the
+  // job's retype is applied, which the job left out rather than guess.
+  ambiguous: msg('Value on a word number that names two words in a sentence the job retyped'),
   // A change outside the piece's own sentences (RP3-2), a text edit too
   // under onlynew (REV-RPF3B-5). Named by where, as it was never made
   // (REV-RPF3B-10).

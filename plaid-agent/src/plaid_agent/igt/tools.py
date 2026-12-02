@@ -11,7 +11,7 @@ respelling cannot overlap another) live here.
 
 import copy
 import unicodedata
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from plaid_client.constraints import value_set_allows
 from plaid_client.provenance import prov_state, is_machine, needs_review, CONTRIBUTED_STATE
@@ -96,6 +96,8 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
     # answer (GUARD-DESIGN option B). Refusing the whole call at the first
     # cost one conversation a round per sentence.
     unsure: Dict[str, TwoReadings] = {}
+    # Each field and value each of them was left out of, for a job's report.
+    unsure_fields: List[Tuple[TwoReadings, Any, str]] = []
     edits = 0
     with ws.staging():
         for f, val in pairs:
@@ -112,6 +114,7 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
                         raise ToolError(f'{ref} is a word, and {f.name} is a {f.scope.lower()} field',
                                         kind='invalid-argument')
                     unsure[ref] = planned
+                    unsure_fields.append((planned, f, val))
                     continue
                 if planned is not None:
                     _stage_planned(ws, doc, ref, f, val, planned, staged, dropped, took)
@@ -161,6 +164,12 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
                        for op in mine):
                     continue
                 staged.append(span_op(ws, doc, ref, what, f, obj.id, old, val))
+        leave_unsure = getattr(ws, 'leave_unsure', None)
+        if leave_unsure is not None:
+            # A job has no later turn to send them in: what it reports at
+            # its end names each one no later call of the piece staged.
+            for u, f, val in unsure_fields:
+                leave_unsure(u, f, val)
         if unsure and len(unsure) == len(refs):
             raise ToolError(_unsure_said(unsure, len(refs)) + ' Nothing was planned.', kind='conflict')
         ws.add_ops(staged)

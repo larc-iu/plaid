@@ -593,8 +593,8 @@ def job_ws():
 
 def test_a_jobs_items_refuse_each_ambiguous_item_with_both_words():
     """Each item is its own call: an ambiguous one is refused with both
-    words, the others staged, and nothing is left as refused for the report,
-    since the piece can send it again with a reference the answer gives."""
+    words, the others staged, and the one left out is kept for the report
+    (REV-GUARD S2), by its sentence, field and reference."""
     from plaid_agent.igt.items import stage_items
     from plaid_agent.igt import toolkit
     w = job_ws()
@@ -606,7 +606,42 @@ def test_a_jobs_items_refuse_each_ambiguous_item_with_both_words():
     assert lines[1] == ('Refused: item 2 s1.w2: Not planned, in a sentence this plan retypes: s1.w2 is "ta" as read '
                         'and "∅" once retyped. For "∅" send s1.w2 "∅". For "ta" send s1.w3 "ta". Nothing was '
                         'planned.'), got
-    assert not w.left_by_refusal
+    assert [(e['sentence_id'], e['code'], e['what']) for e in w.left()] == [
+        ('s-1', 'ambiguous', 'Gloss on s1.w2, which names different words in the numberings of a sentence this job '
+                             'retypes')], w.left()
+
+
+def test_a_job_reports_each_reference_left_out_until_a_later_call_stages_one_of_its_words():
+    """The report names every value set_field left out as ambiguous, once per
+    field, by its document and sentence: plain data the job page labels by its
+    code. A later call of the piece that stages the field on a word the
+    reference may name takes it off the list. A value in another field does
+    not."""
+    from plaid_agent.igt.job import IgtRunner
+    w = job_ws()
+    got = say(w, 'set_field', refs=['s1.w1', 's1.w2', 's1.w3'], values={'Gloss': 'X', 'POS': 'N'})
+    assert got.startswith('Not planned: 2 of 3 references'), got
+    left = IgtRunner.refused_of(w, 'd1')
+    assert [(e['document'], e['sentence'], e['code'], e['what'].split(',')[0]) for e in left] == [
+        ('d1', 's1', 'ambiguous', 'Gloss on s1.w2'), ('d1', 's1', 'ambiguous', 'Gloss on s1.w3'),
+        ('d1', 's1', 'ambiguous', 'POS on s1.w2'), ('d1', 's1', 'ambiguous', 'POS on s1.w3')], left
+    # The offer for "∅", the new word s1.w2 may name, sent with the value
+    # left out, in Gloss only.
+    assert 'Error' not in say(w, 'set_field', refs=['s1.w2 "∅"'], field='Gloss', value='X')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3', 'POS on s1.w2', 'POS on s1.w3']
+    # Another value on a word it may name is another value.
+    assert 'Error' not in say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='V')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3', 'POS on s1.w2', 'POS on s1.w3']
+    # "ta", the word s1.w2 named as read and s1.w3 names once retyped, given
+    # the POS left out: both POS entries go.
+    assert 'Error' not in say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3']
+
+
+def test_a_chat_keeps_nothing_for_a_report():
+    w = mixed()
+    say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='X')
+    assert not hasattr(w, 'left_by_refusal')
 
 
 def test_a_jobs_set_field_with_refs_says_staged():

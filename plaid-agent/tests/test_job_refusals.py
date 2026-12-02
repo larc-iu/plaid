@@ -224,8 +224,20 @@ def test_what_a_refusal_left_says_what_kind_of_refusal_it_was(scenario):
     w, _ = _said(SCENARIOS[scenario])
     assert w.left_by_refusal and {e['code'] for e in w.left_by_refusal} == {CODES.get(scenario, 'text')}, \
         w.left_by_refusal
-    assert set(LEFT_CODES) == {'text', 'shape', 'entry-new', 'entry-gone', 'expression', 'not-added', 'retyped', 'outside',
-                               'too-long'}
+    assert set(LEFT_CODES) == {'text', 'shape', 'entry-new', 'entry-gone', 'expression', 'not-added', 'retyped',
+                               'ambiguous', 'outside', 'too-long'}
+
+
+def test_the_job_page_labels_every_code():
+    """Each code a refusal leaves has its own label on the job page
+    (plaid-igt jobText.js ``REFUSED_TEXT``), not the bare "Refused"."""
+    from pathlib import Path
+    from plaid_agent.igt.job import LEFT_CODES
+    js = (Path(__file__).resolve().parents[2] / 'plaid-igt/src/components/projects/jobs/jobText.js').read_text()
+    table = js[js.index('const REFUSED_TEXT = {'):]
+    table = table[:table.index('};')]
+    missing = [c for c in LEFT_CODES if f"{c}:" not in table and f"'{c}':" not in table]
+    assert not missing, missing
 
 
 def test_leave_it_keeps_its_docstring_and_takes_any_code():

@@ -224,6 +224,7 @@
   "Undo job": "Annuler la tâche",
   "Undone by {who}, {time}.": "Annulée par {who}, {time}.",
   "Undone.": "Annulée.",
+  "Value on a word number that names two words in a sentence the job retyped": "Valeur sur un numéro de mot qui désigne deux mots dans une phrase que la tâche a retapée",
   "Value on a word or sentence the job did not add": "Valeur sur un mot ou une phrase que la tâche n’a pas ajouté",
   "Values not in the setup": "Valeurs hors de la configuration",
   "Values set in each field": "Valeurs fixées dans chaque champ",
