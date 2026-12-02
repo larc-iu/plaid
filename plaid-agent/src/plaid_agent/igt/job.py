@@ -6536,6 +6536,13 @@ class IgtRunner:
         # what an earlier run of it wrote stays in the report (REV-J-B3 B3-6).
         earlier = (self.harmonize_done or {}).get('changed') or []
         project = self.project()
+        if project.morphemes_hidden:
+            # Harmonize makes the job's analyses of a form agree, and what it
+            # compares is the morphemes (``harmonized_part``), which with
+            # morphemes off the job wrote none of and nobody sees. A rewrite
+            # would segment, which such a project refuses: nothing to do.
+            self.harmonize_done = with_earlier(earlier, self.harmonize_report([], [], set(), {}, project))
+            return self.harmonize_done
         client = job.client()
         self.read_people(project)
         people = self.people

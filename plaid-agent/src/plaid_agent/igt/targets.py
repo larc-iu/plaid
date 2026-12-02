@@ -98,11 +98,14 @@ def _target(project: IgtProject, f: Field) -> Target:
 
 def fillable(project: IgtProject) -> List[Target]:
     """Everything a job on ``project`` can fill, in the order the planning
-    message lists it: segmentation (when the project has a morpheme layer),
-    then the fields by level, word, morpheme and sentence, then the
-    orthographies (word level, kept as ``orthography:<name>``)."""
+    message lists it: segmentation (when the project has a morpheme layer
+    and its settings do not turn morphemes off, so a job never segments
+    what nobody can see), then the fields by level, word, morpheme and
+    sentence, then the orthographies (word level, kept as
+    ``orthography:<name>``). A plan that names segmentation in such a
+    project keeps none of it (:func:`of_ids`)."""
     out = []
-    if project.morpheme_layer_id:
+    if project.morpheme_layer_id and not project.morphemes_hidden:
         out.append(Target(SEGMENTATION, SEGMENTATION, 'Word', None, bool(project.vocabs)))
     for scope in SCOPES:
         out += [_target(project, f) for f in project.fields_by_scope(scope)]

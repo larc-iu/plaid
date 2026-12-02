@@ -88,6 +88,8 @@ def t_replace_in_field(ws: Workspace, field: str, pattern: str, replacement: str
     words that meet one word's conditions, as sequence_search takes them
     (:func:`condition_of`), still one rule (survey item 4)."""
     forms = _names_morpheme_forms(ws, field)
+    if forms:
+        ws.refuse_hidden_morphemes()
     cond = condition_of(where)
     if not forms:
         replacement = unmark(replacement, 'replacement')
@@ -1562,6 +1564,7 @@ def t_set_analysis_for_form(ws: Workspace, form: str, morphemes: list, document:
     from .queries import q_analysis_targets, _docs_of
     if not ws.project.morpheme_layer_id:
         raise ToolError('This project has no morpheme layer.', kind='not-found')
+    ws.refuse_hidden_morphemes()
     out = parse_analysis(ws, morphemes)
     misfit = surface_misfit(form, [m['form'] for m in out], ws.project.ignored_cfg)
     if misfit:

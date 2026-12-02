@@ -625,6 +625,25 @@ TOOLS, WRITE_TOOLS, tools_for, call_tool = toolkit.build(
     # A plan tool's actions that only read, open to a Reader (REV-SVB-R2-2).
     read_actions={'tagsets': ('check',)})
 
+#: The tools that do nothing but segment words or change a morpheme, which a
+#: project with morphemes off is not offered: every call of theirs would be
+#: refused there (``project.MORPHEMES_OFF``), and their schemas cost the
+#: model's window.
+MORPHEME_TOOLS = ('set_analysis', 'analyze_sentence', 'set_morpheme', 'set_analysis_for_form')
+_all_tools_for = tools_for
+
+
+def tools_for(ws) -> List[Dict[str, Any]]:
+    """The tools a turn on this workspace may call: the kit's, less
+    :data:`MORPHEME_TOOLS` where the project has morphemes off, and then
+    every description less what names one of them (:func:`_offered_only`).
+    A project with morphemes on is offered the kit's table as it is."""
+    offered = _all_tools_for(ws)
+    if not ws.project.morphemes_hidden:
+        return offered
+    return _offered_only([t for t in offered if t['function']['name'] not in MORPHEME_TOOLS])
+
+
 #: The search tool as the chat offers it: a plan's ``search`` takes its arguments (SF).
 SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 

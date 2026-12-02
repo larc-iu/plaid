@@ -679,7 +679,8 @@ def refuse_listed_otherwise(ws, doc, ref: str, r, obj) -> None:
     listings = shown_listings(ws, s.id)
     if not listings or retype_of(ws.ops, s.id) is not None:
         return
-    if r.parts[1] is not None:
+    morpheme = r.parts[1] is not None
+    if morpheme:
         # A morpheme is named by its word's number, whatever form is beside.
         from ..core.refs import Ref
         r = Ref(r.sentence, (r.parts[0], None))
@@ -688,12 +689,88 @@ def refuse_listed_otherwise(ws, doc, ref: str, r, obj) -> None:
     if all(same_word(entry, p, r) for _k, p in listed_before(listings, r)):
         return
     there = ', '.join(sorted({qv(p['surface']) for _k, p in listed_before(listings, r) if not same_word(entry, p, r)}))
-    got = exact_ref(s, read, w.index, listings) if r.parts[1] is None else None
-    instead = (f'For {qv(w.surface)} as read send {got}.' if got is not None
-               else f'No reference names {qv(w.surface)} alone in this turn: plan it in a later turn.')
-    raise ToolError(f'{ws.doc_label(doc.id)} {ref}: s{s.index}.w{w.index} is {qv(w.surface)} as read, but a retype '
-                    f'this turn listed s{s.index} with {there} there, and that retype is not in the plan. {instead}',
-                    kind='conflict', sentence_id=s.id)
+    head = (f'{ws.doc_label(doc.id)} {ref}: s{s.index}.w{w.index} is {qv(w.surface)} as read, but a retype this turn '
+            f'listed s{s.index} with {there} there, and that retype is not in the plan.')
+    # A word may be named with its form, which says which. A morpheme is
+    # named under its word's number alone, so nothing names it in this turn.
+    got = None if morpheme else exact_ref(s, read, w.index, listings)
+    if got is not None:
+        raise ToolError(f'{head} For {qv(w.surface)} as read send {got}.', kind='conflict', sentence_id=s.id)
+    alone = (f'A morpheme is named by its word\'s number alone, so no morpheme of {qv(w.surface)} can be named in '
+             'this turn.'
+             if morpheme else f'No reference names {qv(w.surface)} alone in this turn.')
+    raise ToolError(f'{head} {alone}', kind='conflict', advice=NUMBER_LATER, sentence_id=s.id)
+
+
+def listed_otherwise(ws, s, w) -> List[str]:
+    """The forms the listings of sentence ``s`` this turn showed give at word
+    ``w``'s number where they give another word, quoted, for a tool that names
+    a word by its number alone and takes no form beside it (split_sentence's
+    ``before_word``, analyze_sentence's items). The rule of
+    :func:`refuse_listed_otherwise` for a bare number: [] when no listing
+    was shown, when the plan holds a retype of ``s`` (whose own guards
+    refuse such a tool), or when every listing gives ``w`` or no word there."""
+    if getattr(ws, 'restaging', False):
+        return []
+    listings = shown_listings(ws, s.id)
+    if not listings or retype_of(ws.ops, s.id) is not None:
+        return []
+    from ..core.refs import Ref
+    r = Ref(s.index, (w.index, None))
+    entry = {'surface': w.surface, 'word_id': w.id}
+    return sorted({qv(p['surface']) for _k, p in listed_before(listings, r) if not same_word(entry, p, r)})
+
+
+#: What to send in place of a number a tool takes alone, when a listing of
+#: the sentence shown this turn numbers its words otherwise: a later turn for
+#: a chat, where only the sentence as read is numbered, and for a job's piece
+#: the closing line (``core.tools.advised``).
+NUMBER_LATER = 'Do it in a later turn, where only the sentence as read is numbered.'
+
+
+def refuse_cut_listed_otherwise(ws, doc, s, w, n: int, where: str) -> None:
+    """split_sentence's ``before_word`` ``n`` (word ``w`` of ``s`` as read)
+    refused where a retype this turn listed ``s`` with another word at that
+    number and is not in the plan (discard_plan dropped it): the model may
+    have counted by that listing, and before_word takes no form to say which
+    (REV2-GUARD's rule for every numbering shown)."""
+    there = listed_otherwise(ws, s, w)
+    if not there:
+        return
+    raise ToolError(f'{where}: before_word {n} is w{n} {qv(w.surface)} as read, but a retype this turn listed '
+                    f's{s.index} with {", ".join(there)} there, and that retype is not in the plan. before_word takes '
+                    'a number alone, so it cannot say which.', kind='conflict', code='text', advice=NUMBER_LATER,
+                    sentence_id=s.id)
+
+
+def run_listed_otherwise(ws, doc, s, words) -> Optional[Tuple[str, bool]]:
+    """What analyze_sentence says of ``words`` of ``s`` (those its items
+    write), named by number alone, when a retype this turn listed ``s`` with
+    other words at some of those numbers and is not in the plan: each such
+    word, what the listing gives there, and the reference set_analysis takes
+    to name it alone (:func:`exact_ref`), else that none does, with True when
+    one has none (its next step is :data:`NUMBER_LATER`). None when every
+    number names the same word in every numbering shown."""
+    off = [(w, there) for w in words for there in [listed_otherwise(ws, s, w)] if there]
+    if not off:
+        return None
+    listings = shown_listings(ws, s.id)
+    read = [{'surface': x.surface, 'word_id': x.id} for x in s.words]
+    said, sends, none = [], [], []
+    for w, there in off:
+        said.append(f'w{w.index} is {qv(w.surface)} as read and {", ".join(there)} there.')
+        got = exact_ref(s, read, w.index, listings)
+        if got is not None:
+            sends.append(got)
+        else:
+            none.append(qv(w.surface))
+    out = (f'a retype this turn listed s{s.index} with other words at these numbers, and that retype is not in the '
+           f'plan. {" ".join(said)} analyze_sentence names words by number alone, so it cannot say which.')
+    if sends:
+        out += f' Segment such a word with set_analysis, naming it with its form: {", ".join(sends)}.'
+    if none:
+        out += f' No reference names {", ".join(none)} alone in this turn.'
+    return out, bool(none)
 
 
 def planned_token(s, entry: Dict[str, Any]) -> str:

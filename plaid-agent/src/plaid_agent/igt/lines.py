@@ -37,7 +37,7 @@ from ..core.tools import ToolError, advised
 from .fit import collation_key, fits, nfc, spelled
 from .lexicon import _create_entry
 from .project import IgtDoc, IgtProject
-from .retyped import renumbering
+from .retyped import NUMBER_LATER, renumbering, run_listed_otherwise
 from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, surface_misfit, t_link_entry, word_analysis_op
 from .vocab import ROLE_GLOSS
 from .workspace import Workspace
@@ -220,6 +220,7 @@ def t_analyze_sentence(ws: Workspace, document: Optional[str] = None, sentences:
         return HELP.replace(_OTHER_FIELDS, '') if piece == COLUMNS else piece_help(piece)
     if not ws.project.morpheme_layer_id:
         raise ToolError('This project has no morpheme layer.', kind='not-found')
+    ws.refuse_hidden_morphemes()
     if not document:
         raise ToolError('Give document.', kind='invalid-argument')
     if not isinstance(sentences, list) or not sentences:
@@ -501,6 +502,12 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
         raise _Refused(f'{label} not staged: every word is _.')
     if '.w' not in label:
         _refuse_renumbered(ws, label, s, [w for w, p in zip(words, parsed) if p is not None], 'this sentence')
+    # Each word it writes is named by its number alone, which must name it in
+    # every numbering of the sentence this turn showed: a retype's listing
+    # dropped from the plan numbers it too (REV2-GUARD M1).
+    off = run_listed_otherwise(ws, doc, s, [w for w, p in zip(words, parsed) if p is not None])
+    if off is not None:
+        raise _Refused(advised(ws, f'{label} not staged: {off[0]}', NUMBER_LATER if off[1] else None, s.id, 'text'))
     fields = {name: f for name, f in columns if f is not None}
     g = fields.get('gloss')
     notes: List[str] = []

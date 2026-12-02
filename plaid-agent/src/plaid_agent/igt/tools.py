@@ -33,13 +33,15 @@ from ..core.tools import ADVICE, ToolError, kind_of, next_step
 from .plan import (ANALYSIS, KIND, MORPHEME_KEY, MORPHEME_WRITERS, TEXT_SHAPE, WORD_SHAPE, analysed_morphemes,
                    reshaped_subjects)
 from .targets import holds_nothing  # noqa: F401 - the keep rule's, one rule with targets.unsegmented
-from .project import (IgtDoc, Sentence, Word, Morpheme, Link, MARKERS, parse_ref, resolve, mwe_ref,
-                      join_morphemes, joiner, plain_ref, planned_word_count, segmentation, split_sentences, word_ref)
+from .project import (IgtDoc, Sentence, Word, Morpheme, Link, MARKERS, MORPHEMES_OFF, parse_ref, resolve, mwe_ref,
+                      join_morphemes, joiner, plain_ref, planned_word_count, segmentation, shown_link_holder,
+                      split_sentences, word_ref)
 from .fit import form_key
 from .lexview import morph_type
 from .workspace import Workspace, _need, _refs, _sentence_of, _words_of
 from .vocab import morph_type_of
-from .retyped import TwoReadings, old_value, planned_ref, planned_value, renumbered, resolve_in
+from .retyped import (TwoReadings, old_value, planned_ref, planned_value, refuse_listed_otherwise, renumbered,
+                      resolve_in)
 
 
 # --- write tools (plan only) ---------------------------------------------------
@@ -456,6 +458,7 @@ def word_analysis_op(ws: Workspace, doc: IgtDoc, ref: str, parsed: List[Dict[str
     the same ops."""
     if not ws.project.morpheme_layer_id:
         raise ToolError('This project has no morpheme layer.', kind='not-found')
+    ws.refuse_hidden_morphemes()
     reshape_guards(ws, doc)
     r = str(ref or '').strip()
     w = _need(resolve_in(ws, doc, r), Word, r)
@@ -1041,10 +1044,13 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
             raise ToolError(f'{ref} is part of a multi-word expression planned in this turn; a word keeps its own '
                             f'link inside one{ADVICE}', kind='conflict',
                             code='expression', advice=', so discard_plan first if you meant to replace it')
-        if isinstance(obj, Morpheme):
-            linking.append((ref, obj.id))
-        if kind == 'existing' and obj.link and obj.link.item_id == target['id']:
-            back.append((ref, ws.op_target({'kind': 'link', 'token_id': obj.id})))
+        # The token the link is written on: the item named, or with
+        # morphemes off the one a word's link shows from (_link_holder).
+        holder = _link_holder(ws, obj, ref)
+        if isinstance(holder, Morpheme):
+            linking.append((ref, holder.id))
+        if kind == 'existing' and holder.link and holder.link.item_id == target['id']:
+            back.append((ref, ws.op_target({'kind': 'link', 'token_id': holder.id})))
             continue
         what = obj.surface if isinstance(obj, Word) else obj.form
         if not isinstance(obj, Word) and _bare_form(what) != _bare_form(form):
@@ -1052,15 +1058,16 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
         if isinstance(obj, Word) and obj.mwes:
             inside.append(f'{ref} stays inside ' + ', '.join(f'"{l.form}"' for l in obj.mwes))
         untype = {}
-        if isinstance(obj, Morpheme) and link_untypes(obj, entry_typed):
+        if isinstance(holder, Morpheme) and link_untypes(holder, entry_typed):
             untype = {'untype': True, **({'untype_record': True}
-                                         if (obj.metadata or {}).get(EQUALS_TYPE_KEY) is not None else {})}
-        staged.append({'kind': 'link', 'token_id': obj.id, **untype,
+                                         if (holder.metadata or {}).get(EQUALS_TYPE_KEY) is not None else {})}
+        staged.append({'kind': 'link', 'token_id': holder.id, **untype,
                        'item_id': target['id'] if kind == 'existing' else None, **_borrowed_lexicon(ws, kind, target),
                        'new_entry_key': target if kind == 'new' else None,
-                       'existing_link_id': obj.link.id if obj.link else None, 'entry_form': form,
+                       'existing_link_id': holder.link.id if holder.link else None, 'entry_form': form,
                        **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(what)}',
-                                  'link ' + (f'{qv(_linked(ws, obj.link))} → ' if obj.link else '') + qv(shown))})
+                                  'link ' + (f'{qv(_linked(ws, holder.link))} → ' if holder.link else '')
+                                  + qv(shown))})
     typed = {mid: ref for ref, mid in linking}
     types = [op for op in ws.ops if op.get('kind') == 'set_morph_type' and op.get('morpheme_id') in typed]
     with ws.staging():
@@ -1080,6 +1087,20 @@ def t_link_entry(ws: Workspace, document: str, refs, entry_form: Optional[str] =
         note += (f' {", ".join(unlike)} {"is" if len(unlike) == 1 else "are"} not spelled as the entry '
                  f'{qv(shown)}: check that it is the entry meant.')
     return note
+
+
+def _link_holder(ws: Workspace, obj, ref: str):
+    """The token a link or an unlink of ``obj`` writes to. With morphemes
+    on, ``obj`` itself. With them off, a morpheme is refused, since nobody
+    can see one, and a word is the token its link shows from
+    (``shown_link_holder``): its only morpheme when that holds the word's
+    link, so a relink replaces that link and never adds a second beside
+    it, as the app's word chip does."""
+    if not ws.project.morphemes_hidden:
+        return obj
+    if isinstance(obj, Morpheme):
+        raise ToolError(f'{ref}: {MORPHEMES_OFF}', kind='not-allowed')
+    return shown_link_holder(obj) if isinstance(obj, Word) else obj
 
 
 def _bare_form(form: Optional[str]) -> str:
@@ -1143,6 +1164,10 @@ def _planned_place(ws: Workspace, doc: IgtDoc, ref: str) -> Optional[_Place]:
                         f'morpheme{"s" if len(chain) != 1 else ""} (the planned analysis is the one '
                         f'sN.wN.mN names while it is in the plan)', kind='not-found')
     renumbered(ws, doc, ref, w)
+    # Named by its word's number, which resolve_in holds to every numbering
+    # of the sentence this turn showed: so is a morpheme of a planned
+    # analysis, which is found here and not there.
+    refuse_listed_otherwise(ws, doc, ref, r, w)
     # A form written beside the number is a check, here as in `resolve`.
     given = r.form
     if given and not same_form(given, chain[mi - 1].get('form'), MARKERS):
@@ -1295,7 +1320,8 @@ def t_unlink_entry(ws: Workspace, document: str, refs) -> str:
         obj = resolve_in(ws, doc, ref)
         if isinstance(obj, Sentence):
             continue
-        if not obj.link:
+        holder = _link_holder(ws, obj, ref)
+        if not holder.link:
             if isinstance(obj, Word) and obj.mwes:
                 s = _sentence_of(doc, obj)
                 only_mwe.append(f'{ref} has no link of its own; it is a member of the multi-word expression '
@@ -1303,9 +1329,10 @@ def t_unlink_entry(ws: Workspace, document: str, refs) -> str:
             continue
         what = obj.surface if isinstance(obj, Word) else obj.form
         # The morpheme keeps the type its entry gave it (ruling Q1).
-        keep = {'keep_type': obj.entry_type} if isinstance(obj, Morpheme) and obj.entry_type else {}
-        staged.append({'kind': 'unlink', 'link_id': obj.link.id, 'token_id_hint': obj.id, **keep,
-                       **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(what)}', f'unlink {qv(_linked(ws, obj.link))}')})
+        keep = {'keep_type': holder.entry_type} if isinstance(holder, Morpheme) and holder.entry_type else {}
+        staged.append({'kind': 'unlink', 'link_id': holder.link.id, 'token_id_hint': holder.id, **keep,
+                       **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(what)}',
+                                  f'unlink {qv(_linked(ws, holder.link))}')})
     if only_mwe and not staged and not planned:
         raise ToolError('; '.join(only_mwe), kind='not-found')
     from .shape import restage_merges
@@ -1500,6 +1527,16 @@ def _review_pieces(obj, f=None, into=None, project=None) -> Dict[str, list]:
             out['token_ids'].append(obj.id)
             _note_contributed(out, obj.id, obj.metadata)
     if isinstance(obj, Word):
+        if project is not None and project.morphemes_hidden:
+            # With morphemes off a word's morphemes are not seen, so they are
+            # not vouched for, as the app's accept leaves them: only the link
+            # the word shows from its only morpheme is (shown_link_holder).
+            holder = shown_link_holder(obj)
+            if holder is not obj and f is None and needs_review(holder.link.metadata):
+                out['link_ids'].append(holder.link.id)
+                _note_contributed(out, holder.link.id, holder.link.metadata)
+                out['on'][holder.link.id] = holder.id
+            return out
         for m in obj.morphemes:
             _review_pieces(m, f, out, project)
     return out
@@ -1581,6 +1618,8 @@ def t_confirm(ws: Workspace, document: Optional[str] = None, refs=None, field: O
         doc = ws.doc(document)
         for ref in refs:
             obj = resolve_in(ws, doc, ref)
+            if isinstance(obj, Morpheme) and ws.project.morphemes_hidden:
+                raise ToolError(f'{ref}: {MORPHEMES_OFF}', kind='not-allowed')
             pieces = _review_pieces(obj, f, project=ws.project)
             mine = pieces.pop('left')
             left.extend(mine)
@@ -1650,19 +1689,32 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
             span_ids.extend(sp.id for sp in t.fields.values() if is_machine(sp.metadata))
         attached(w)
         survivors = []
-        for i, m in enumerate(w.morphemes):
-            if is_machine(m.metadata) and i > 0:
-                morpheme_ids.append(m.id)  # spans and links cascade with the token
-                continue
-            survivors.append(m)
-            attached(m)
-            if is_machine(m.metadata):
-                reset_first = m.id
+        if ws.project.morphemes_hidden:
+            # As the app's discard with morphemes off: the word's own work,
+            # and the link it shows from its only morpheme, whose morpheme is
+            # reset as a proposed first morpheme is. No other morpheme is
+            # touched, since nobody sees it.
+            holder = shown_link_holder(w)
+            if holder is not w:
+                if is_machine(holder.link.metadata):
+                    link_ids.append(holder.link.id)
+                if is_machine(holder.metadata):
+                    reset_first = holder.id
+        else:
+            for i, m in enumerate(w.morphemes):
+                if is_machine(m.metadata) and i > 0:
+                    morpheme_ids.append(m.id)  # spans and links cascade with the token
+                    continue
+                survivors.append(m)
+                attached(m)
+                if is_machine(m.metadata):
+                    reset_first = m.id
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
-        if not (link_ids or span_ids or morpheme_ids or reset_first):
+        # With morphemes off, a reset alone discards nothing a person sees.
+        if not (link_ids or span_ids or morpheme_ids or (reset_first and not ws.project.morphemes_hidden)):
             continue
         bits = _pieces_label({'span_ids': span_ids, 'link_ids': link_ids, 'token_ids': []})
-        if morpheme_ids or reset_first:
+        if morpheme_ids or (reset_first and not ws.project.morphemes_hidden):
             bits = (bits + ', ' if bits else '') + 'the segmentation'
         staged.append({'kind': 'discard_analysis', 'word_id': w.id, 'link_ids': link_ids, 'span_ids': span_ids,
                        'morpheme_ids': morpheme_ids, 'reset_first_id': reset_first, 'renumber': renumber,
@@ -1688,6 +1740,7 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
                    type: Optional[str] = None) -> str:
     """PLAN: change one morpheme's form and/or type in place, keeping the
     chain and every value on it (set_analysis replaces the whole chain)."""
+    ws.refuse_hidden_morphemes()
     doc = ws.doc(document)
     ref = (ref or '').strip()
     if form is None and type is None:

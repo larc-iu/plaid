@@ -84,8 +84,8 @@ def tagset_rules(tagset: Optional[dict]) -> List[dict]:
         return []
     return [{'type': 'value-set', 'values': [t['value'] for t in tagset.get('values') or []],
              'delimiters': tagset.get('delimiters') or '', 'parts': 'all'}]
-from .project import (BAD_REF, FORMAT_LEGEND, MARKERS, IgtProject, IgtDoc, Morpheme, Sentence, Word, VIRTUAL_PREFIX,
-                      is_virtual,
+from .project import (BAD_REF, MARKERS, MORPHEMES_OFF, IgtProject, IgtDoc, Morpheme, Sentence, Word,
+                      VIRTUAL_PREFIX, format_legend, is_virtual, shown_link_holder,
                       load_document, read_view, render_document, resolve)
 from .lexview import FLEX_MORPH_TYPES, LexView, _dict_hits, entry_line
 from .tagsets import SETTINGS_APART, SETTINGS_APART_NEXT
@@ -422,7 +422,7 @@ class Workspace(BaseWorkspace):
                               ref_name=self.corpus.ref_name(doc.id), budget=budget, shown_out=shown_out,
                               legend=legend, view=view, recording=recording, name=self.link_name,
                               **({'max_sentences': max_sentences} if max_sentences else {}))
-        self.legend_shown = self.legend_shown or FORMAT_LEGEND in out
+        self.legend_shown = self.legend_shown or format_legend(self.project) in out
         return out
 
     # --- what a comment sits on ------------------------------------------
@@ -1143,6 +1143,7 @@ class Workspace(BaseWorkspace):
 
     def guard_op(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
         super().guard_op(op, replacing=replacing)
+        self.guard_hidden_morphemes(op)
         self.guard_morpheme_change(op, replacing=replacing)
         # Tagset changes are settings, which the app writes with the user's
         # own session when they approve, so they are a plan of their own.
@@ -1325,6 +1326,38 @@ class Workspace(BaseWorkspace):
             self.ops[:] = keep
             self._gone_at = -1
             yield
+
+    def refuse_hidden_morphemes(self) -> None:
+        """Refuse a tool that only segments or changes morphemes, before it
+        reads anything, where the project has morphemes off."""
+        if self.project.morphemes_hidden:
+            raise ToolError(MORPHEMES_OFF, kind='not-allowed')
+
+    def guard_hidden_morphemes(self, op: Dict[str, Any]) -> None:
+        """With morphemes off, nothing the plan holds writes a morpheme a
+        person cannot see: no analysis, no type, no form of one morpheme, no
+        value or link on a morpheme. The one link a morpheme may take or lose
+        is the one its word shows (``shown_link_holder``), which a link or an
+        unlink of the word writes where it sits, as the app's word chip does.
+        A respelling carried into a morpheme's form (no ``restamp``) keeps
+        hidden data spelling the word, as the app's own respell does, so it
+        stays. The tools refuse first: this is every other way in (code's
+        plan(), a rule)."""
+        if not self.project.morphemes_hidden:
+            return
+        kind = op.get('kind')
+        if (kind in ('set_analysis', 'set_morph_type') or (kind == 'set_morpheme_form' and op.get('restamp'))
+                or (kind == 'link' and op.get('analysis_word_id'))):
+            raise ToolError(MORPHEMES_OFF, kind='not-allowed')
+        token = {'link': op.get('token_id'), 'unlink': op.get('token_id_hint'),
+                 'set_span': op.get('token_id')}.get(kind)
+        if token is None:
+            return
+        if is_virtual(token):
+            raise ToolError(MORPHEMES_OFF, kind='not-allowed')
+        hit = _found(self, token)
+        if hit is not None and hit[2] is not None and (kind == 'set_span' or shown_link_holder(hit[1]) is not hit[2]):
+            raise ToolError(MORPHEMES_OFF, kind='not-allowed')
 
     def guard_morpheme_change(self, op: Dict[str, Any], replacing: Optional[int] = None) -> None:
         """A value, form or type for a stored morpheme a planned analysis

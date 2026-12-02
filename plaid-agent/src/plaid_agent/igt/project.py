@@ -163,6 +163,17 @@ class IgtProject:
     # The project's role lists as read with it (maintainers, writers,
     # readers), which are the rights over its own lexicons too.
     roles: Dict[str, List[str]] = dataclasses.field(default_factory=dict)
+    # "Enable morphemes" as the app reads it (:func:`morphemes_enabled`). Off,
+    # the Analyze grid draws no morpheme, so nothing the assistant plans may
+    # write one a person would approve and never see (``morphemes_hidden``).
+    morphemes_shown: bool = True
+
+    @property
+    def morphemes_hidden(self) -> bool:
+        """The project has morphemes and its settings turn them off. A
+        project with no morpheme layer has its own refusals ("no morpheme
+        layer"), so it is not this."""
+        return bool(self.morpheme_layer_id) and not self.morphemes_shown
 
     def field(self, name: str) -> Field:
         """Case-insensitive field lookup by display name, falling back to the
@@ -370,7 +381,48 @@ def load_project(client, project_id: str) -> IgtProject:
         guidelines=guidelines,
         alignment_layer_id=aligned['id'] if aligned else None,
         roles={k: list(p.get(k) or []) for k in ('maintainers', 'writers', 'readers')},
+        morphemes_shown=morphemes_enabled(morph),
     )
+
+
+#: The morpheme token layer's config key (under ``igt``) for "Enable
+#: morphemes", igtConfig.js's SHOW_MORPHEMES_KEY.
+SHOW_MORPHEMES_KEY = 'showInAnalyze'
+
+
+def morphemes_enabled(morph_layer: Optional[dict]) -> bool:
+    """Whether morphemes are enabled, by igtConfig.js's ``morphemesEnabled``
+    word for word: the layer exists, and either its stored value is not
+    false or it has a morpheme-scope field, which needs morphemes to be seen
+    and so forces them on whatever is stored."""
+    if not morph_layer:
+        return False
+    return (read_igt(morph_layer.get('config'), SHOW_MORPHEMES_KEY) is not False
+            or any(read_scope(sl.get('config')) == 'Morpheme' for sl in morph_layer.get('span_layers') or []))
+
+
+#: What the project's shape says of a project with morphemes off, in the
+#: prompt and the overview: one sentence, so the model plans for words.
+MORPHEMES_OFF_SAID = ('Morphemes are turned off in this project\'s settings: words are not segmented, and fields and '
+                      'links go on whole words.')
+
+#: What every change that would write a morpheme answers in a project with
+#: morphemes off, and what works instead. One line, the same everywhere.
+MORPHEMES_OFF = ('This project has morphemes turned off in its settings, so nothing can segment a word or change a '
+                 'morpheme. Use word fields, and link the whole word (sN.wN).')
+
+
+def shown_link_holder(w: 'Word'):
+    """The token whose link a word shows with morphemes off, and which a
+    link or unlink of the word writes to: plaid-igt's ``shownWordLink``.
+    The app's auto-link puts a word's link on its only morpheme, so with
+    morphemes off a word with no link of its own and exactly one stored
+    morpheme carrying a link shows that link, and acts on it where it sits.
+    Every other word is its own holder."""
+    if w.link is not None or len(w.morphemes) != 1:
+        return w
+    m = w.morphemes[0]
+    return m if not m.virtual and m.link is not None else w
 
 
 def _vocab_entry(v: dict, project_id: str) -> dict:
@@ -966,6 +1018,8 @@ def render_word(w: Word, project: IgtProject, sentence_index: Optional[int] = No
     takes it back ("me#2" where several entries are spelled "me", see
     ``IgtWorkspace.link_name``)."""
     parts = [f'w{w.index} {w.surface}']
+    if project.morphemes_hidden:
+        return _hidden_morphemes_word(w, project, parts, sentence_index, view, name)
     seg = segmentation(w)
     if analyzed(w) and (view is None or view.segmentation):
         types = [m.goes_by for m in w.morphemes if m.goes_by]
@@ -992,6 +1046,31 @@ def render_word(w: Word, project: IgtProject, sentence_index: Optional[int] = No
     mlinks = [f'm{m.index}:{_mark(name(m.link), m.link.metadata)}' for m in w.morphemes if m.link]
     if mlinks:
         parts.append('mlinks=' + ' '.join(mlinks))
+    return ' | '.join(parts)
+
+
+def _hidden_morphemes_word(w: Word, project: IgtProject, parts: List[str], sentence_index: Optional[int],
+                           view: Optional[View], name: Callable[['Link'], str]) -> str:
+    """A word's line with morphemes off, as the Analyze grid draws the word:
+    its fields, orthographies and links, and no segmentation or morpheme
+    link, which nobody there can see. The link it shows is the one its
+    chip shows (:func:`shown_link_holder`), which is where a link or an
+    unlink of the word writes. Such a project has no morpheme field."""
+    for f in project.fields_by_scope('Word'):
+        sp = w.fields.get(f.name) if view is None or view.shows(f) else None
+        if sp and sp.value != '':
+            parts.append(f'{f.name}={_mark(sp.value, sp.metadata)}')
+    for o, v in w.orthographies.items():
+        if view is None or o in view.orthographies:
+            parts.append(f'{o}={v}')
+    if view is not None and not view.links:
+        return ' | '.join(parts)
+    link = shown_link_holder(w).link
+    if link:
+        parts.append(f'link={_mark(name(link), link.metadata)}')
+    for l in w.mwes:
+        si = sentence_index if sentence_index is not None else (l.members[0][0] if l.members else 0)
+        parts.append(f'mwe={_mark(name(l), l.metadata)} ({mwe_ref(l, si)})')
     return ' | '.join(parts)
 
 
@@ -1023,6 +1102,20 @@ FORMAT_LEGEND = ('Format: [sN] baseline sentence; then sentence fields; then one
                  'by those words | mlinks=per-morpheme entries. A trailing ~ marks a value, link, or '
                  'segmentation that is machine-made and not yet confirmed, a trailing ^ one entered by a '
                  'contributor and not yet reviewed.')
+
+#: The legend of a project with morphemes off, whose lines hold no
+#: segmentation, morpheme field or morpheme link (``_hidden_morphemes_word``).
+FORMAT_LEGEND_WORDS = ('Format: [sN] baseline sentence, then sentence fields, then one line per word: '
+                       'wN surface | <word field>=value | <orthography>=value | link=lexicon entry | '
+                       'mwe=entry (w2+w3): a multi-word expression, one lexicon link shared by those words. A '
+                       'trailing ~ marks a value or link that is machine-made and not yet confirmed, a trailing ^ '
+                       'one entered by a contributor and not yet reviewed.')
+
+
+def format_legend(project: IgtProject) -> str:
+    """The legend a read of ``project`` prints once a turn."""
+    return FORMAT_LEGEND_WORDS if project.morphemes_hidden else FORMAT_LEGEND
+
 
 #: What a later read in the turn says in place of the legend, which cost
 #: about a kilobyte of every read and left room for three sentences a call
@@ -1067,7 +1160,7 @@ def render_document(doc: IgtDoc, project: IgtProject, start: int = 1, end: Optio
         wanted = list(range(start, end + 1))
     rendered: List[str] = []
     done: List[int] = []
-    format_lines = [FORMAT_LEGEND if legend else FORMAT_AS_BEFORE] if legend is not None else []
+    format_lines = [format_legend(project) if legend else FORMAT_AS_BEFORE] if legend is not None else []
     if view is not None:
         format_lines.append(view.line())
     used = len(head) + sum(len(x) + 1 for x in format_lines) + 250  # the showing line and the trailing note
@@ -1187,6 +1280,8 @@ def render_overview(project: IgtProject, documents: List[dict], fill: Optional[D
             lines.append(f'{scope} fields: ' + ', '.join(f.name + _filled(f, scope, fill) for f in fs))
     if not project.morpheme_layer_id:
         lines.append('No morpheme layer: words cannot be segmented in this project.')
+    elif project.morphemes_hidden:
+        lines.append(MORPHEMES_OFF_SAID)
     defaults = [f'{scope.lower()}: {f.name}' for scope in SCOPES for f in [project.gloss_field(scope)] if f]
     if defaults and len(project.fields) > len(defaults):
         lines.append('Treated as the gloss where a tool takes no field= (' + ', '.join(defaults) + ')')

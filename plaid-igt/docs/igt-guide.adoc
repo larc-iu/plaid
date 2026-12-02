@@ -1832,6 +1832,7 @@ An import fills all three in, and a new field is given what its name suggests:
 A project that annotates whole words can turn it off, and the grid then shows words and their fields only, for everyone in the project.
 It cannot be turned off while the project has morpheme fields, and adding a morpheme field turns it back on.
 Nothing is deleted: morphemes already made stay, and exports, Bulk Edit and History still show them.
+With morphemes off, a word whose only morpheme is linked shows that link on the word.
 
 **Tokenize new text**, on by default, splits the text added on the Baseline and Media tabs, and by the assistant, into words.
 

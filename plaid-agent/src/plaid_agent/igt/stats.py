@@ -317,7 +317,9 @@ def t_worklist(ws: Workspace, kind: str = 'unglossed', field: Optional[str] = No
             f = project.gloss_field('Morpheme') or project.gloss_field('Word')
             if not f:
                 raise ToolError('No word or morpheme field to check; name one with field=', kind='not-found')
-    lvl = (level or '').lower() or ('morpheme' if (project.morpheme_layer_id and kind in ('unlinked', 'unglossed')
+    # With morphemes off, words are what is linked: the default is the word.
+    lvl = (level or '').lower() or ('morpheme' if (project.morpheme_layer_id and not project.morphemes_hidden
+                                                 and kind in ('unlinked', 'unglossed')
                                                  and (f is None or f.scope == 'Morpheme')) else 'word')
     if f and f.scope == 'Word':
         lvl = 'word'

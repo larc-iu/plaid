@@ -12,7 +12,8 @@ from typing import Optional
 from ..core import prompt as shared, sandbox, webtools
 from ..core.guidelines import section as guidelines_section
 from ..core.limits import OVERVIEW_DOCS
-from .project import ORTHOGRAPHIES_NOTE, TAGSET_LEAD, TAGSET_MORE, IgtProject, SCOPES, lexicon_label, tagset_lines
+from .project import (MORPHEMES_OFF_SAID, ORTHOGRAPHIES_NOTE, TAGSET_LEAD, TAGSET_MORE, IgtProject, SCOPES,
+                      lexicon_label, tagset_lines)
 
 # Values of one tagset shown in the system prompt. Project_overview lists the rest.
 PROMPT_TAGSET_VALUES = 120
@@ -261,6 +262,8 @@ def shape_lines(project: IgtProject, max_tagset_values: int = PROMPT_TAGSET_VALU
             lines.append(f'- {scope} fields: ' + ', '.join(f.name for f in fs))
     if not project.morpheme_layer_id:
         lines.append('- No morpheme layer (words cannot be segmented here).')
+    elif project.morphemes_hidden:
+        lines.append('- ' + MORPHEMES_OFF_SAID)
     for i, line in enumerate(tagset_lines(project, max_values=max_tagset_values, lead=tagset_lead, more=tagset_more)):
         lines.append(('- ' if i == 0 else '') + line)
     lines.append('- Orthographies: ' + (', '.join(project.orthographies) or 'none'))
@@ -271,6 +274,29 @@ def shape_lines(project: IgtProject, max_tagset_values: int = PROMPT_TAGSET_VALU
 def project_brief(project: IgtProject) -> str:
     """Another project's shape, for a turn that may read it."""
     return '\n'.join(shape_lines(project, BRIEF_TAGSET_VALUES))
+
+
+#: What a prompt on a project with morphemes off is not told, each with what
+#: it is told instead: the tools that segment are not offered there
+#: (toolkit.tools_for), so their bullets would spend the window on calls
+#: that are refused. The turn's worked example stays as it is.
+MORPHEMES_OFF_CUTS = ((_ONE_VALUE, _ONE_VALUE_FIELDS),
+                      ('set_field_for_form, replace_in_field, set_analysis_for_form, respell_all',
+                       'set_field_for_form, replace_in_field, respell_all'),
+                      ('replace_in_field, set_field_for_form, set_analysis_for_form, respell_all, confirm',
+                       'replace_in_field, set_field_for_form, respell_all, confirm'),
+                      (' set_analysis_for_form stages a change at every occurrence: those in your piece\'s document '
+                       'are applied, the others listed as proposed changes.', ''))
+
+
+def without_morphemes(out: str, project: IgtProject) -> str:
+    """``out`` less what it says of segmenting (:data:`MORPHEMES_OFF_CUTS`)
+    when the project has morphemes off, else ``out`` as it is."""
+    if not project.morphemes_hidden:
+        return out
+    for said, instead in MORPHEMES_OFF_CUTS:
+        out = out.replace(said, instead)
+    return out
 
 
 def build_system_prompt(project: IgtProject, web: bool = False) -> str:
@@ -289,6 +315,7 @@ def build_system_prompt(project: IgtProject, web: bool = False) -> str:
     # names above: a guideline body is prose someone typed, and prose has
     # braces in it.
     out = out.replace('{guidelines}', guidelines_section(project.guidelines))
+    out = without_morphemes(out, project)
     out = out + WEB if web else out
     return out + CODE if sandbox.available() is None else out
 
@@ -575,7 +602,7 @@ def build_job_prompt(project: IgtProject, sentences: bool = False, edits_text: b
             # A piece in sentences is told of no project-wide tool at all.
             assert said in out or sentences, said
             out = out.replace(said, instead)
-    out = with_items_line(out, project, sentences, targets)
+    out = with_items_line(without_morphemes(out, project), project, sentences, targets)
     # A piece in sentences is not offered run_code (toolkit.sentences_piece_tools).
     return out + JOB_CODE + JOB_TABLES if sandbox.available() is None and not sentences else out
 

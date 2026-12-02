@@ -857,3 +857,104 @@ def test_the_executor_refuses_a_value_whose_number_and_word_disagree_before_writ
     assert not c.writes and not c.batches
     assert c._documents['d1']['text_layers'][0]['text']['body'] == body
 
+
+
+# --- tools that take a word number alone ---------------------------------------------------
+# split_sentence's before_word, analyze_sentence's items (by place in a
+# sentence or a run) and a morpheme of a planned analysis (sN.wN.mN, found
+# by its word's number outside resolve_in) take no form beside a number, so
+# each is held to every numbering this turn showed: refused where a listing
+# not in the plan gives another word at that number, and refused in a
+# sentence the plan retypes, as before.
+
+def discarded(text, words=('a', 'b', 'c')):
+    """s1 as ``words``, retyped as ``text``, then discard_plan: the listing
+    stays in the model's context, the plan holds nothing."""
+    w = ws_of([list(words)])
+    say(w, 'retype_sentence', ref='s1', text=text)
+    call_tool(w, 'discard_plan', {})
+    assert not w.ops
+    return w
+
+
+def test_split_before_a_number_a_dropped_listing_gives_another_word_is_refused():
+    w = discarded('a b x c.')
+    got = say(w, 'split_sentence', ref='s1', before_word=3)
+    assert got == ('Error: Text 1 s1: before_word 3 is w3 "c" as read, but a retype this turn listed s1 with "x" '
+                   'there, and that retype is not in the plan. before_word takes a number alone, so it cannot say '
+                   'which. Do it in a later turn, where only the sentence as read is numbered.'), got
+    assert not w.ops
+    # w2 is "b" in both numberings: split there.
+    assert say(w, 'split_sentence', ref='s1', before_word=2).startswith('Planned 1 change')
+    assert w.ops[0]['position'] == w.doc('d1').sentences[0].words[1].begin
+
+
+def test_split_in_a_sentence_the_plan_retypes_is_refused():
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    got = say(w, 'split_sentence', ref='s1', before_word=2)
+    assert 'this plan retypes s1' in got and 'Split it once the retype is applied.' in got, got
+    assert [o['kind'] for o in w.ops] == ['edit_text']
+
+
+def test_analyze_sentence_by_numbers_a_dropped_listing_gives_otherwise_is_refused_whole():
+    w = discarded('∅ a b c.')
+    got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['a x', 'b y', 'c z']}])
+    assert got == ('Error: s1 not staged: a retype this turn listed s1 with other words at these numbers, and that '
+                   'retype is not in the plan. w1 is "a" as read and "∅" there. w2 is "b" as read and "a" there. w3 '
+                   'is "c" as read and "b" there. analyze_sentence names words by number alone, so it cannot say '
+                   'which. Segment such a word with set_analysis, naming it with its form: s1.w1 "a", s1.w2 "b", '
+                   's1.w3 "c".'), got
+    assert not w.ops
+    # A run is held to it the same way.
+    got = say(w, 'analyze_sentence', sentences=[{'ref': 's1.w2-w3', 'words': ['b y', 'c z']}])
+    assert got.startswith('Error: s1.w2-w3 not staged: a retype this turn listed s1'), got
+    # The form named, set_analysis stages on the word as read.
+    assert say(w, 'set_analysis', ref='s1.w2 "b"', morphemes=[{'form': 'b'}]).startswith(('Planned', 'Nothing'))
+
+
+def test_analyze_sentence_writes_the_words_every_numbering_agrees_on():
+    w = discarded('a b x c.')
+    got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['a-i x-y', 'b-j y-z', '_']}])
+    assert not got.startswith('Error'), got
+    assert {o['word_id'] for o in w.ops if o['kind'] == 'set_analysis'} == {'w-1-1', 'w-1-2'}
+    # w3 is "c" as read and the new "x" in the listing: refused.
+    w = discarded('a b x c.')
+    got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['_', '_', 'c-k z-q']}])
+    assert got.startswith('Error: s1 not staged: a retype this turn listed s1') and 'w3 is "c" as read and "x"' in got
+    assert not w.ops
+
+
+def test_analyze_sentence_in_a_sentence_the_plan_retypes_is_refused():
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['a x', 'b y', 'c z']}])
+    assert got.startswith('Error: s1 not staged: s1.w1 is in a sentence retyped in this plan'), got
+    assert [o['kind'] for o in w.ops] == ['edit_text']
+
+
+@pytest.mark.parametrize('tool,args', [
+    ('set_field', {'refs': ['s1.w2.m1'], 'field': 'Morph Gloss', 'value': 'q'}),
+    ('set_morpheme', {'ref': 's1.w2.m2', 'type': 'suffix'}),
+    ('link_entry', {'refs': ['s1.w2.m1'], 'entry_form': 'Ali'}),
+    ('unlink_entry', {'refs': ['s1.w2.m1']}),
+])
+def test_a_morpheme_of_a_planned_analysis_is_held_to_a_dropped_listing(tool, args):
+    """The analysis planned on "b" by its form, then a morpheme named under
+    the bare number w2, which the dropped listing gives to "a"."""
+    w = discarded('∅ a b c.')
+    assert say(w, 'set_analysis', ref='s1.w2 "b"', morphemes=[{'form': 'b'}, {'form': 'x'}]).startswith('Planned')
+    before = [dict(o) for o in w.ops]
+    got = say(w, tool, **args)
+    assert got.startswith('Error: Text 1 s1.w2.m'), got
+    assert ('s1.w2 is "b" as read, but a retype this turn listed s1 with "a" there, and that retype is not in the '
+            'plan. A morpheme is named by its word\'s number alone, so no morpheme of "b" can be named in this turn. '
+            'Do it in a later turn, where only the sentence as read is numbered.') in got, got
+    assert w.ops == before
+
+
+def test_a_morpheme_of_a_planned_analysis_every_numbering_agrees_on_is_staged():
+    w = discarded('a b x c.')
+    assert say(w, 'set_analysis', ref='s1.w2', morphemes=[{'form': 'b'}, {'form': 'x'}]).startswith('Planned')
+    got = say(w, 'set_morpheme', ref='s1.w2.m2', type='suffix')
+    assert got.startswith('Planned'), got
