@@ -118,11 +118,22 @@ MAX_SENTENCES_PER_READ = 40
 
 # Sentences the conversation keeps a print of (``BaseWorkspace.reads_kept``),
 # in one map on its newest reply, for a later turn to tell whether a number
-# read then still names the same word or sentence. About 22 bytes each in the
-# record as stored (a print of thirteen characters under its number): 5,000
-# fill about 110 KB, against core's 5 MB default for a record. Past it a
+# read then still names the same word or sentence. About 31 bytes each in the
+# record as stored (an app's print, 22 characters in the one that keeps one,
+# under its number):
+# 5,000 fill about 155 KB, against core's 5 MB default for a record. Past it a
 # sentence keeps no print and its numbers are not checked (REV-SVB-5).
 READ_PRINTS_MAX = 5000
+
+# Numberings of a sentence's words other than the one a read prints, that an
+# app's answers showed the model and the conversation keeps
+# (``BaseWorkspace.numberings_kept``), oldest first. Each holds its words' ids
+# and forms, about 1.6 KB for a sentence of thirty words, so 200 fill at most
+# about 330 KB against core's 5 MB default for a record. Past it the oldest
+# go: it is the one way a numbering still in the model's transcript stops being
+# asked, and a conversation that shows the model 200 numberings it has not
+# applied is not one we have seen.
+NUMBERINGS_KEPT_MAX = 200
 
 # Documents the project overview names. The rest are in list_documents, which
 # pages and filters, and the overview says so.

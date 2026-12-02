@@ -33,6 +33,7 @@ from plaid_client.workflows.igt.word_breaks import is_js_space, is_kept_out
 from ..core.bidi import qv
 from ..core.refs import read_ref, same_form
 from ..core.tools import ToolError
+from ..core.workspace import WORDS, print_part
 from .project import Morpheme, Word, resolve, split_sentences
 
 #: The key of a value planned on a word of a retyped sentence.
@@ -376,14 +377,15 @@ def listing(s, planned: List[Dict[str, Any]], earlier=(), then: str = NO_EXACT_L
 #
 # Once a plan retypes a sentence, several numberings of it are in the model's
 # context: the read, the retype's listing, and the listing of every other
-# retype of the sentence this turn showed, whether a later retype replaced it
-# or discard_plan dropped it (REV-GUARD M2, REV2-GUARD M1). A reference names
-# a word in each (or none). Where every numbering that has a word for it gives
-# the same word, the reference is exact and its value is staged on that word.
-# Where two give different words, nothing in the reference says which the
-# model meant (REV-DAY-S-4 meant the one as read, a later conversation the one
-# once retyped), so it is never staged: the answer names each, with a
-# reference that is exact, for the model to choose.
+# retype of the sentence the conversation showed, whether a later retype
+# replaced it, discard_plan dropped it (REV-GUARD M2, REV2-GUARD M1), or it was
+# shown in an earlier turn whose plan was discarded, replaced or still waits.
+# A reference names a word in each (or none). Where every numbering that has a
+# word for it gives the same word, the reference is exact and its value is
+# staged on that word. Where two give different words, nothing in the
+# reference says which the model meant (REV-DAY-S-4 meant the one as read, a
+# later conversation the one once retyped), so it is never staged: the answer
+# names each, with a reference that is exact, for the model to choose.
 #
 # The same word is the same id. A word a retype makes has no id, and nothing
 # but its form and its place: two listings' new words are the same word when
@@ -391,27 +393,92 @@ def listing(s, planned: List[Dict[str, Any]], earlier=(), then: str = NO_EXACT_L
 # gives a new word of it there (REV2-GUARD M2). A bare number never names a
 # new word another listing also numbers, since the form is what says it is
 # the same.
+#
+# A listing is kept with the words part of the print of the sentence it was
+# made from (``words_print``, ``print_part``), and one an earlier turn showed
+# is asked only while the sentence's words part is that. Only the words part,
+# since a listing numbers words and never morphemes: a gloss or segmentation
+# in the sentence leaves it asked (REV4 S1). Once a retype is applied its
+# words are new and the listing no longer numbers them. Showing a listing
+# also counts as reading the sentence as it is then (:func:`note_listing`),
+# so after the retype is applied the moved-sentence guard asks for one read
+# before a word is named by number, whether or not the words came out as
+# listed (REV4 S3). This turn's listings are always asked, since no plan of
+# this turn has been applied.
 
 
-def shown_listings(ws, sentence_id: Optional[str]) -> List[List[Dict[str, Any]]]:
-    """Every listing of sentence ``sentence_id``'s planned words this turn
-    showed, oldest first. Kept on the workspace, apart from the plan, so a
-    later retype, discard_plan or a rolled back call leaves them, as they
-    stay in the model's context."""
-    return list(ws.shown_listings.get(sentence_id) or [])
+def _as_planned(words) -> List[Dict[str, Any]]:
+    """A listing as kept on the reply (``[word id or None, form]`` each) in
+    the shape a plan's ``planned_words`` has."""
+    return [{'surface': form, 'word_id': wid} for wid, form in words]
 
 
-def note_listing(ws, sentence_id: str, planned: List[Dict[str, Any]]) -> None:
-    """Keep ``planned`` as a listing of the sentence this turn showed."""
-    got = ws.shown_listings.setdefault(sentence_id, [])
-    if planned not in got:
-        got.append([dict(p) for p in planned])
+def shown_listings(ws, s) -> List[List[Dict[str, Any]]]:
+    """Every listing of sentence ``s``'s planned words the conversation
+    showed, oldest first: an earlier turn's while ``s`` is as it was listed
+    from, then this turn's. Kept apart from the plan, so a later retype,
+    discard_plan, a rolled back call or a plan another turn staged leaves
+    them, as they stay in the model's context."""
+    out: List[List[Dict[str, Any]]] = []
+    before = [e for e in ws.numberings_before if e['sentence'] == s.id]
+    if before:
+        now = print_part(ws.words_print(s), WORDS)
+        out = [_as_planned(e['words']) for e in before if e['print'] == now]
+    for e in ws.shown_listings.get(s.id) or []:
+        if e['words'] not in out:
+            out.append(e['words'])
+    return out
 
 
-def other_listings(ws, sentence_id: Optional[str], planned) -> List[List[Dict[str, Any]]]:
-    """The listings of the sentence shown this turn other than ``planned``
-    (the plan's own, whose numbering is the one a value is staged by)."""
-    return [x for x in shown_listings(ws, sentence_id) if x != planned]
+def note_listing(ws, doc, s, planned: List[Dict[str, Any]]) -> None:
+    """Keep ``planned`` as a listing of sentence ``s`` of ``doc`` this turn
+    showed, with the words part of the print of ``s`` it was made from. The
+    sentence as it is now is also kept as read this turn: a model that counts its words by
+    the listing has no other numbering of them once the retype is applied,
+    and the words may come out otherwise than listed, so a later turn's
+    number into it is refused until it is read again (REV4 S3)."""
+    ws.note_numbered(doc, [s.index])
+    got = ws.shown_listings.setdefault(s.id, [])
+    if all(e['words'] != planned for e in got):
+        got.append({'print': print_part(ws.words_print(s), WORDS), 'words': [dict(p) for p in planned]})
+
+
+def other_listings(ws, s, planned) -> List[List[Dict[str, Any]]]:
+    """The listings of sentence ``s`` the conversation showed other than
+    ``planned`` (the plan's own, whose numbering is the one a value is
+    staged by)."""
+    return [x for x in shown_listings(ws, s) if x != planned]
+
+
+def _loaded_sentence(ws, sentence_id: str):
+    """Sentence ``sentence_id`` in a document this turn loaded, or None."""
+    for doc in ws._docs.values():
+        hit = doc.find(sentence_id)
+        if hit is not None and hit[1] is None:
+            return hit[0]
+    return None
+
+
+def kept_listings(ws) -> List[Dict[str, Any]]:
+    """What the reply keeps of the listings the conversation showed
+    (``BaseWorkspace.numberings_kept``), oldest first: the earlier turns',
+    then this turn's, each ``{sentence, print, words: [[word id or None,
+    form], ...]}``. A list, never a map keyed by id: the client recases the
+    keys of a stored value (a hyphen comes back an underscore). An earlier
+    listing of a sentence this turn loaded whose print is no longer the
+    sentence's goes, since it is never asked again (a retype of the sentence
+    was applied). One of a sentence not loaded stays as it is. Past
+    :data:`NUMBERINGS_KEPT_MAX` listings the oldest go."""
+    from ..core.limits import NUMBERINGS_KEPT_MAX
+    now = [{'sentence': sid, 'print': e['print'], 'words': [[p['word_id'], p['surface']] for p in e['words']]}
+           for sid, got in ws.shown_listings.items() for e in got]
+    out = []
+    for e in ws.numberings_before:
+        s = _loaded_sentence(ws, e['sentence'])
+        if (s is None or print_part(ws.words_print(s), WORDS) == e['print']) and e not in now and e not in out:
+            out.append(e)
+    out += now
+    return out[max(0, len(out) - NUMBERINGS_KEPT_MAX):]
 
 
 def as_read(s, r) -> List[Any]:
@@ -448,7 +515,7 @@ def once_retyped(planned: List[Dict[str, Any]], r) -> Optional[int]:
 
 def listed_before(earlier, r) -> List[Tuple[int, Dict[str, Any]]]:
     """``(number, word)`` of every word reference ``r`` may name in each
-    listing of ``earlier`` (other listings of the sentence this turn
+    listing of ``earlier`` (other listings of the sentence the conversation
     showed), as :func:`as_read` reads the sentence: a form there twice may
     name either."""
     out = []
@@ -644,7 +711,7 @@ def planned_ref(ws, doc, ref: str, where: str):
     planned = edit.get('planned_words')
     if planned is None:
         raise unnumbered_refusal(where, s)
-    earlier = other_listings(ws, s.id, planned)
+    earlier = other_listings(ws, s, planned)
     then = later(ws, NO_EXACT_LISTED)
     if r.by_form:
         from .project import _word_by_form
@@ -666,8 +733,9 @@ def planned_ref(ws, doc, ref: str, where: str):
 
 def refuse_listed_otherwise(ws, doc, ref: str, r, obj) -> None:
     """A word (or a morpheme, by its word's number) of a sentence the plan
-    does not retype, named where a retype this turn listed the sentence's
-    words otherwise (discard_plan dropped it, REV2-GUARD M1): refused unless
+    does not retype, named where a retype the conversation showed listed the
+    sentence's words otherwise (discard_plan dropped it, REV2-GUARD M1, or an
+    earlier turn's plan was discarded, replaced or still waits): refused unless
     every listing gives the same word, as :func:`is_exact` asks of a
     retyped sentence. The words as read are the plan's numbering here."""
     if getattr(ws, 'restaging', False):
@@ -676,7 +744,7 @@ def refuse_listed_otherwise(ws, doc, ref: str, r, obj) -> None:
     if hit is None or hit[1] is None:
         return
     s, w = hit[0], hit[1]
-    listings = shown_listings(ws, s.id)
+    listings = shown_listings(ws, s)
     if not listings or retype_of(ws.ops, s.id) is not None:
         return
     morpheme = r.parts[1] is not None
@@ -689,30 +757,30 @@ def refuse_listed_otherwise(ws, doc, ref: str, r, obj) -> None:
     if all(same_word(entry, p, r) for _k, p in listed_before(listings, r)):
         return
     there = ', '.join(sorted({qv(p['surface']) for _k, p in listed_before(listings, r) if not same_word(entry, p, r)}))
-    head = (f'{ws.doc_label(doc.id)} {ref}: s{s.index}.w{w.index} is {qv(w.surface)} as read, but a retype this turn '
-            f'listed s{s.index} with {there} there, and that retype is not in the plan.')
+    head = (f'{ws.doc_label(doc.id)} {ref}: s{s.index}.w{w.index} is {qv(w.surface)} as read, but an earlier retype '
+            f'listed s{s.index} with {there} there, and that retype is not in this turn\'s plan.')
     # A word may be named with its form, which says which. A morpheme is
-    # named under its word's number alone, so nothing names it in this turn.
+    # named under its word's number alone, so nothing names it while the
+    # listing is asked, which is until the sentence's words change.
     got = None if morpheme else exact_ref(s, read, w.index, listings)
     if got is not None:
         raise ToolError(f'{head} For {qv(w.surface)} as read send {got}.', kind='conflict', sentence_id=s.id)
-    alone = (f'A morpheme is named by its word\'s number alone, so no morpheme of {qv(w.surface)} can be named in '
-             'this turn.'
-             if morpheme else f'No reference names {qv(w.surface)} alone in this turn.')
-    raise ToolError(f'{head} {alone}', kind='conflict', advice=NUMBER_LATER, sentence_id=s.id)
+    alone = ('A morpheme is named by its word\'s number alone, so it cannot say which.'
+             if morpheme else f'No reference names {qv(w.surface)} alone in every numbering shown.')
+    raise ToolError(f'{head} {alone}', kind='conflict', advice=numbered_otherwise(s), sentence_id=s.id)
 
 
 def listed_otherwise(ws, s, w) -> List[str]:
-    """The forms the listings of sentence ``s`` this turn showed give at word
-    ``w``'s number where they give another word, quoted, for a tool that names
-    a word by its number alone and takes no form beside it (split_sentence's
+    """The forms the listings of sentence ``s`` the conversation showed give
+    at word ``w``'s number where they give another word, quoted, for a tool
+    that names a word by its number alone and takes no form beside it (split_sentence's
     ``before_word``, analyze_sentence's items). The rule of
     :func:`refuse_listed_otherwise` for a bare number: [] when no listing
     was shown, when the plan holds a retype of ``s`` (whose own guards
     refuse such a tool), or when every listing gives ``w`` or no word there."""
     if getattr(ws, 'restaging', False):
         return []
-    listings = shown_listings(ws, s.id)
+    listings = shown_listings(ws, s)
     if not listings or retype_of(ws.ops, s.id) is not None:
         return []
     from ..core.refs import Ref
@@ -721,40 +789,50 @@ def listed_otherwise(ws, s, w) -> List[str]:
     return sorted({qv(p['surface']) for _k, p in listed_before(listings, r) if not same_word(entry, p, r)})
 
 
-#: What to send in place of a number a tool takes alone, when a listing of
-#: the sentence shown this turn numbers its words otherwise: a later turn for
-#: a chat, where only the sentence as read is numbered, and for a job's piece
-#: the closing line (``core.tools.advised``).
-NUMBER_LATER = 'Do it in a later turn, where only the sentence as read is numbered.'
+def numbered_otherwise(s) -> str:
+    """What a chat's model is told to do when a change in sentence ``s``
+    can be named only by a number that a listing the conversation showed
+    gives to another word (a morpheme, before_word, analyze_sentence's
+    words, or a word no reference names alone). It cannot do it: a listing
+    is asked in every later turn while the sentence's words are as listed
+    from, and a later read does not set it aside, since the listing is still
+    in the model's context (REV4 S4). So it tells the person, who can. Not a
+    new conversation of its own, which a model cannot open. A job's piece
+    reads its closing line instead (``core.tools.advised``)."""
+    return (f'This conversation cannot make this change in s{s.index}, since an earlier retype numbered its words '
+            'otherwise and that numbering is still in your context. Tell the user so: they can make it by hand, or '
+            'in a new conversation. Discarding that retype\'s plan does not change this.')
 
 
 def refuse_cut_listed_otherwise(ws, doc, s, w, n: int, where: str) -> None:
     """split_sentence's ``before_word`` ``n`` (word ``w`` of ``s`` as read)
-    refused where a retype this turn listed ``s`` with another word at that
-    number and is not in the plan (discard_plan dropped it): the model may
-    have counted by that listing, and before_word takes no form to say which
-    (REV2-GUARD's rule for every numbering shown)."""
+    refused where a retype the conversation showed listed ``s`` with another
+    word at that number and is not in the plan (discard_plan dropped it, or
+    an earlier turn's plan holds it): the model may have counted by that
+    listing, and before_word takes no form to say which (REV2-GUARD's rule
+    for every numbering shown)."""
     there = listed_otherwise(ws, s, w)
     if not there:
         return
-    raise ToolError(f'{where}: before_word {n} is w{n} {qv(w.surface)} as read, but a retype this turn listed '
-                    f's{s.index} with {", ".join(there)} there, and that retype is not in the plan. before_word takes '
-                    'a number alone, so it cannot say which.', kind='conflict', code='text', advice=NUMBER_LATER,
-                    sentence_id=s.id)
+    raise ToolError(f'{where}: before_word {n} is w{n} {qv(w.surface)} as read, but an earlier retype listed '
+                    f's{s.index} with {", ".join(there)} there, and that retype is not in this turn\'s plan. '
+                    'before_word takes a number alone, so it cannot say which.', kind='conflict', code='text',
+                    advice=numbered_otherwise(s), sentence_id=s.id)
 
 
 def run_listed_otherwise(ws, doc, s, words) -> Optional[Tuple[str, bool]]:
     """What analyze_sentence says of ``words`` of ``s`` (those its items
-    write), named by number alone, when a retype this turn listed ``s`` with
-    other words at some of those numbers and is not in the plan: each such
+    write), named by number alone, when a retype the conversation showed
+    listed ``s`` with other words at some of those numbers and is not in the
+    plan: each such
     word, what the listing gives there, and the reference set_analysis takes
     to name it alone (:func:`exact_ref`), else that none does, with True when
-    one has none (its next step is :data:`NUMBER_LATER`). None when every
+    one has none (its next step is :func:`numbered_otherwise`). None when every
     number names the same word in every numbering shown."""
     off = [(w, there) for w in words for there in [listed_otherwise(ws, s, w)] if there]
     if not off:
         return None
-    listings = shown_listings(ws, s.id)
+    listings = shown_listings(ws, s)
     read = [{'surface': x.surface, 'word_id': x.id} for x in s.words]
     said, sends, none = [], [], []
     for w, there in off:
@@ -764,12 +842,12 @@ def run_listed_otherwise(ws, doc, s, words) -> Optional[Tuple[str, bool]]:
             sends.append(got)
         else:
             none.append(qv(w.surface))
-    out = (f'a retype this turn listed s{s.index} with other words at these numbers, and that retype is not in the '
-           f'plan. {" ".join(said)} analyze_sentence names words by number alone, so it cannot say which.')
+    out = (f'an earlier retype listed s{s.index} with other words at these numbers, and that retype is not in this '
+           f'turn\'s plan. {" ".join(said)} analyze_sentence names words by number alone, so it cannot say which.')
     if sends:
         out += f' Segment such a word with set_analysis, naming it with its form: {", ".join(sends)}.'
     if none:
-        out += f' No reference names {", ".join(none)} alone in this turn.'
+        out += f' No reference names {", ".join(none)} alone in every numbering shown.'
     return out, bool(none)
 
 
@@ -1079,7 +1157,9 @@ def resolve_in(ws, doc, ref: str, renumber: bool = True):
             # A sentence by its number: it must still be the one read.
             ws.refuse_moved_sentence(doc, r.sentence, ref, words=False)
         elif not r.form or r.parts[1] is not None:
-            ws.refuse_moved_sentence(doc, r.sentence, ref)
+            # A morpheme is named by its number within its word too, which
+            # the word's segmentation as read gives.
+            ws.refuse_moved_sentence(doc, r.sentence, ref, parts=r.parts[1] is not None)
     try:
         obj = resolve(doc, ref)
     except ValueError:

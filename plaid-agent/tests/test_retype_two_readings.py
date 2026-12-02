@@ -25,6 +25,7 @@ from fixtures import GLOSS, MORPH_LAYER, SENT_LAYER, WORD_LAYER, FakeClient, doc
 
 from plaid_agent.core.bidi import for_model
 from plaid_agent.core.tools import Refusal
+from plaid_agent.igt.retyped import shown_listings
 from plaid_agent.igt.toolkit import call_tool
 
 POS = 'sl-pos'
@@ -426,8 +427,7 @@ def test_no_value_is_ever_staged_on_a_word_one_numbering_does_not_give():
         # into it is refused, the retype first of all.
         w4 = ws_of([old])
         say(w4, 'retype_sentence', ref='s1', text=text)
-        w4.read_before = {'d1': {'1': w4.words_print(w4.doc('d1').sentences[0])[:5] + 'stale000'}}
-        w4.planning = True
+        stale(w4)
         for shape in rng.sample(every_shape(old, planned), 3):
             got = say(w4, 'set_field', refs=[text_of(shape)], field='Gloss', value='V')
             assert 'have changed since this conversation read them' in got and not planned_values(w4), got
@@ -655,9 +655,19 @@ def test_the_recorded_shape_takes_two_calls_where_it_took_one_per_sentence():
 
 def stale(w):
     """The conversation read s1 before another person changed it: its print
-    as read is not the sentence's now."""
-    w.read_before = {'d1': {'1': w.words_print(w.doc('d1').sentences[0])[:5] + 'stale000'}}
+    as read is not the sentence's now. Set after the retype, which a stale
+    read would refuse first, so the read the retype's listing counts as
+    (``retyped.note_listing``, REV4 S3) is taken back with it."""
+    w.read_before = {'d1': {'1': w.words_print(w.doc('d1').sentences[0])[:5] + 'stale000:stale000'}}
+    w.read_now = {}
     w.planning = True
+
+
+#: What a chat's model is told when a change in s1 can be named only by a
+#: number an earlier listing gives to another word (REV4 S4).
+NUMBERED_OTHERWISE = ('This conversation cannot make this change in s1, since an earlier retype numbered its words '
+                      'otherwise and that numbering is still in your context. Tell the user so: they can make it by '
+                      'hand, or in a new conversation. Discarding that retype\'s plan does not change this.')
 
 
 MOVED_WORDS = ('Error: "Text 1" {ref}: the words of s1 have changed since this conversation read them. Read s1 '
@@ -715,7 +725,7 @@ def test_a_third_retype_keeps_both_earlier_listings():
     w = ws_of([['a', 'b', 'c']])
     for text in ('∅ a b c.', 'a ∅ b c.', 'a b ∅ c.'):
         say(w, 'retype_sentence', ref='s1', text=text)
-    assert [[p['surface'] for p in e] for e in w.shown_listings['s-1']] == [
+    assert [[p['surface'] for p in e] for e in shown_listings(w, w.doc('d1').sentences[0])] == [
         ['∅', 'a', 'b', 'c'], ['a', '∅', 'b', 'c'], ['a', 'b', '∅', 'c']]
     # w2 is "a" by the first, "∅" by the second and "b" now.
     assert 'Not planned' in say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
@@ -785,8 +795,8 @@ def test_after_discard_plan_the_listings_shown_are_still_asked():
     say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
     call_tool(w, 'discard_plan', {})
     got = say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
-    assert got == ('Error: Text 1 s1.w2: s1.w2 is "b" as read, but a retype this turn listed s1 with "a" there, and '
-                   'that retype is not in the plan. For "b" as read send s1.w2 "b".'), got
+    assert got == ('Error: Text 1 s1.w2: s1.w2 is "b" as read, but an earlier retype listed s1 with "a" there, and '
+                   'that retype is not in this turn\'s plan. For "b" as read send s1.w2 "b".'), got
     assert say(w, 'set_field', refs=['s1.w2 "b"'], field='Gloss', value='x').startswith('Planned 1 change')
     assert [o['token_id'] for o in w.ops] == ['w-1-2']
 
@@ -863,7 +873,7 @@ def test_the_executor_refuses_a_value_whose_number_and_word_disagree_before_writ
 # split_sentence's before_word, analyze_sentence's items (by place in a
 # sentence or a run) and a morpheme of a planned analysis (sN.wN.mN, found
 # by its word's number outside resolve_in) take no form beside a number, so
-# each is held to every numbering this turn showed: refused where a listing
+# each is held to every numbering the conversation showed: refused where a listing
 # not in the plan gives another word at that number, and refused in a
 # sentence the plan retypes, as before.
 
@@ -880,9 +890,9 @@ def discarded(text, words=('a', 'b', 'c')):
 def test_split_before_a_number_a_dropped_listing_gives_another_word_is_refused():
     w = discarded('a b x c.')
     got = say(w, 'split_sentence', ref='s1', before_word=3)
-    assert got == ('Error: Text 1 s1: before_word 3 is w3 "c" as read, but a retype this turn listed s1 with "x" '
-                   'there, and that retype is not in the plan. before_word takes a number alone, so it cannot say '
-                   'which. Do it in a later turn, where only the sentence as read is numbered.'), got
+    assert got == ('Error: Text 1 s1: before_word 3 is w3 "c" as read, but an earlier retype listed s1 with "x" '
+                   'there, and that retype is not in this turn\'s plan. before_word takes a number alone, so it cannot '
+                   'say which. ' + NUMBERED_OTHERWISE), got
     assert not w.ops
     # w2 is "b" in both numberings: split there.
     assert say(w, 'split_sentence', ref='s1', before_word=2).startswith('Planned 1 change')
@@ -900,15 +910,15 @@ def test_split_in_a_sentence_the_plan_retypes_is_refused():
 def test_analyze_sentence_by_numbers_a_dropped_listing_gives_otherwise_is_refused_whole():
     w = discarded('∅ a b c.')
     got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['a x', 'b y', 'c z']}])
-    assert got == ('Error: s1 not staged: a retype this turn listed s1 with other words at these numbers, and that '
-                   'retype is not in the plan. w1 is "a" as read and "∅" there. w2 is "b" as read and "a" there. w3 '
-                   'is "c" as read and "b" there. analyze_sentence names words by number alone, so it cannot say '
-                   'which. Segment such a word with set_analysis, naming it with its form: s1.w1 "a", s1.w2 "b", '
-                   's1.w3 "c".'), got
+    assert got == ('Error: s1 not staged: an earlier retype listed s1 with other words at these numbers, and that '
+                   'retype is not in this turn\'s plan. w1 is "a" as read and "∅" there. w2 is "b" as read and "a" '
+                   'there. w3 is "c" as read and "b" there. analyze_sentence names words by number alone, so it '
+                   'cannot say which. Segment such a word with set_analysis, naming it with its form: s1.w1 "a", '
+                   's1.w2 "b", s1.w3 "c".'), got
     assert not w.ops
     # A run is held to it the same way.
     got = say(w, 'analyze_sentence', sentences=[{'ref': 's1.w2-w3', 'words': ['b y', 'c z']}])
-    assert got.startswith('Error: s1.w2-w3 not staged: a retype this turn listed s1'), got
+    assert got.startswith('Error: s1.w2-w3 not staged: an earlier retype listed s1'), got
     # The form named, set_analysis stages on the word as read.
     assert say(w, 'set_analysis', ref='s1.w2 "b"', morphemes=[{'form': 'b'}]).startswith(('Planned', 'Nothing'))
 
@@ -921,7 +931,7 @@ def test_analyze_sentence_writes_the_words_every_numbering_agrees_on():
     # w3 is "c" as read and the new "x" in the listing: refused.
     w = discarded('a b x c.')
     got = say(w, 'analyze_sentence', sentences=[{'ref': 's1', 'words': ['_', '_', 'c-k z-q']}])
-    assert got.startswith('Error: s1 not staged: a retype this turn listed s1') and 'w3 is "c" as read and "x"' in got
+    assert got.startswith('Error: s1 not staged: an earlier retype listed s1') and 'w3 is "c" as read and "x"' in got
     assert not w.ops
 
 
@@ -947,9 +957,9 @@ def test_a_morpheme_of_a_planned_analysis_is_held_to_a_dropped_listing(tool, arg
     before = [dict(o) for o in w.ops]
     got = say(w, tool, **args)
     assert got.startswith('Error: Text 1 s1.w2.m'), got
-    assert ('s1.w2 is "b" as read, but a retype this turn listed s1 with "a" there, and that retype is not in the '
-            'plan. A morpheme is named by its word\'s number alone, so no morpheme of "b" can be named in this turn. '
-            'Do it in a later turn, where only the sentence as read is numbered.') in got, got
+    assert ('s1.w2 is "b" as read, but an earlier retype listed s1 with "a" there, and that retype is not in this '
+            'turn\'s plan. A morpheme is named by its word\'s number alone, so it cannot say which. '
+            + NUMBERED_OTHERWISE) in got, got
     assert w.ops == before
 
 

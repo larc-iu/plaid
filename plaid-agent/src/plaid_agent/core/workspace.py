@@ -124,6 +124,16 @@ def _unquoted(text: str) -> str:
 CARD = 'card'
 
 
+#: How much of a sentence's print (``BaseWorkspace.words_print``) a reference
+#: is held to: which sentence it is, then its words, then their parts.
+SENTENCE, WORDS, PARTS = 1, 2, 3
+
+
+def print_part(printed: Optional[str], level: int) -> Optional[str]:
+    """The first ``level`` parts of a sentence's print, or None."""
+    return None if printed is None else ':'.join(printed.split(':')[:level])
+
+
 class BaseWorkspace:
     """What one turn holds while its tools run.
 
@@ -207,6 +217,12 @@ class BaseWorkspace:
         #: number as text -> the print of its words. Set by the service. Empty
         #: outside a conversation (a job's piece, a script).
         self.read_before: Dict[str, Dict[str, str]] = {}
+        #: The other numberings of sentences' words the conversation's earlier
+        #: replies showed the model, as the app kept them
+        #: (:meth:`numberings_kept`, ``conversation.earlier_numberings``).
+        #: Set by the service, read by the app alone. Empty outside a
+        #: conversation.
+        self.numberings_before: List[Any] = []
         #: The same for this turn (:meth:`note_numbered`), kept on its reply.
         self.read_now: Dict[str, Dict[int, str]] = {}
         #: What run_code's load() read this turn, the same way: it holds for
@@ -534,11 +550,15 @@ class BaseWorkspace:
     # --- numbers read in an earlier turn ------------------------------------
 
     def words_print(self, sentence) -> Optional[str]:
-        """A short print of a sentence, ``<which sentence>:<its words>``. The
-        first part changes when another sentence takes its number, the second
-        when a word is added, removed, joined, split, retyped or segmented
-        again. None where the app names no word by its number, and then no
-        number is checked."""
+        """A short print of a sentence, ``<which sentence>:<its words>:<their
+        parts>``. The first part changes when another sentence takes its
+        number, the second when a word is added, removed, joined, split or
+        retyped, the third when the parts a word is split into change. A
+        reference is held to as much of it as it names by number
+        (:func:`print_part`): a word's number to the first two, a part's
+        number within its word to all three, so a change to a word's parts
+        never refuses a word's number. None where the app names no word by
+        its number, and then no number is checked."""
         return None
 
     def reads_kept(self) -> Dict[str, Dict[str, str]]:
@@ -579,13 +599,28 @@ class BaseWorkspace:
             left -= 1
         return out
 
-    def refuse_moved_sentence(self, doc, n: int, ref: str, words: bool = True) -> None:
+    def numberings_kept(self) -> List[Any]:
+        """What the newest reply keeps (``numberings`` on the item) of the
+        numberings of sentences' words, other than a read's, that this
+        conversation's answers showed the model: an app that shows one (a
+        change's answer listing a sentence's words as they will be once it is
+        applied) holds a later turn's word numbers to it as it holds this
+        turn's, since its text stays in the transcript the model reads. A
+        list only the app reads, restored into :attr:`numberings_before`, the
+        earlier replies' with this turn's, at most
+        :data:`NUMBERINGS_KEPT_MAX` numberings. A list and never a map keyed
+        by an id, since the client recases a stored value's keys. Empty here:
+        an app that shows none keeps none."""
+        return []
+
+    def refuse_moved_sentence(self, doc, n: int, ref: str, words: bool = True, parts: bool = False) -> None:
         """Refuse a staging call naming sentence ``n`` (1-based) of ``doc``
         by its number, ``ref`` as given, when it is not as this conversation
-        last read it (2026-11-17 survey): with ``words``, a word or a part of one
-        of it is named by number and its words must be as read; without, the
-        sentence alone is named and the number must still name the sentence
-        read (REV-SVB-12). A sentence read again in this turn
+        last read it (2026-11-17 survey): with ``words``, a word of it is
+        named by number and its words must be as read; with ``parts`` too, a
+        part of a word is named by its number within the word, and the word's
+        parts must be as read as well; without either, the sentence alone is
+        named and the number must still name the sentence read (REV-SVB-12). A sentence read again in this turn
         (:meth:`note_numbered`) and a sentence never read are not asked. The
         refusal names the sentences of the document that have changed since
         they were read, so one read puts them right."""
@@ -596,8 +631,10 @@ class BaseWorkspace:
         if str(n) not in before or n in now:
             return
 
+        level = PARTS if parts else WORDS if words else SENTENCE
+
         def part(printed: Optional[str]) -> Optional[str]:
-            return printed if words or printed is None else printed.split(':', 1)[0]
+            return print_part(printed, level)
 
         def moved(k: int) -> bool:
             if k in now:
@@ -620,7 +657,8 @@ class BaseWorkspace:
         one = len(names) == 1
         where = f'{plain_quote(doc.name or "")} {ref}'
         if words:
-            raise ToolError(f'{where}: the words of {listed} have changed since this conversation read them. Read '
+            what = f'the words of {listed}, or their parts,' if parts else f'the words of {listed}'
+            raise ToolError(f'{where}: {what} have changed since this conversation read them. Read '
                             f'{listed if one else "them"} again with read_document and name {"its" if one else "their"} '
                             'words by the numbers it shows now.', kind='conflict')
         raise ToolError(f'{where}: {listed} now name{"s another sentence" if one else " other sentences"} than when '

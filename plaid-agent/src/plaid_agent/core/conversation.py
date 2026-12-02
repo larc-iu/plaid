@@ -543,20 +543,41 @@ def assistant_item(text: str, plan: Optional[Dict[str, Any]], citations: List[Di
     return item
 
 
+def stored_reads(read: Dict[str, Dict[str, str]]) -> List[List[Any]]:
+    """``BaseWorkspace.reads_kept`` as an item stores it (``read``):
+    ``[[document id, {sentence number as text: print}], ...]``. A list and
+    not a map keyed by document id, because the client recases the keys of a
+    stored value on the way back (``a-b`` is read as ``a_b``), and a
+    document's id has hyphens: keyed by it, no read was ever found again."""
+    return [[doc_id, prints] for doc_id, prints in read.items()]
+
+
 def earlier_reads(display: List[Dict[str, Any]]) -> Dict[str, Dict[str, str]]:
     """What the conversation's turns showed the model of each sentence,
     the newest read of each: document id -> sentence number (as text) -> the
-    print of its words (``read`` on an item, ``BaseWorkspace.reads_kept``).
+    print of its words (``read`` on an item, :func:`stored_reads`).
     A reply's, and a failed turn's, whose tool results stay in the model
     transcript (`agent.failed_turn_messages`). A stopped turn leaves its tool
     results out, and its item carries no ``read``."""
     out: Dict[str, Dict[str, str]] = {}
     for d in display or []:
-        if isinstance(d, dict) and isinstance(d.get('read'), dict):
-            for doc_id, prints in d['read'].items():
-                if isinstance(prints, dict):
-                    out.setdefault(doc_id, {}).update(prints)
+        if isinstance(d, dict) and isinstance(d.get('read'), list):
+            for doc_id, prints in d['read']:
+                out.setdefault(doc_id, {}).update(prints)
     return out
+
+
+def earlier_numberings(display: List[Dict[str, Any]]) -> List[Any]:
+    """The other numberings of sentences' words the conversation's turns
+    showed the model, as the newest item that keeps any holds them
+    (``numberings`` on an item, ``BaseWorkspace.numberings_kept``): each
+    turn's list holds the earlier ones', so the newest is the whole. A reply's
+    and a failed turn's, as for :func:`earlier_reads`. Empty when no item
+    has one."""
+    for d in reversed(display or []):
+        if isinstance(d, dict) and isinstance(d.get('numberings'), list):
+            return d['numberings']
+    return []
 
 
 #: Why a turn ended without an answer, as its error item records it
@@ -1026,6 +1047,15 @@ def turn_ending(base: Dict[str, Any], asked: List[Dict[str, Any]], item: Dict[st
             # read (BaseWorkspace.reads_kept), so the older ones' go.
             earlier = [{k: v for k, v in d.items() if k != 'read'} if isinstance(d, dict) and 'read' in d else d
                        for d in earlier]
+        if item.get('numberings'):
+            # The same for the numberings it showed (BaseWorkspace.numberings_kept).
+            # `prune` never takes them: they stay while the answer that showed
+            # one is in the model transcript, and also after pruning took that
+            # answer out, when the model no longer sees it. That is kept on
+            # purpose: a numbering only ever refuses a reference, and the one
+            # fixed rule needs no knowing which tool result showed which.
+            earlier = [{k: v for k, v in d.items() if k != 'numberings'}
+                       if isinstance(d, dict) and 'numberings' in d else d for d in earlier]
         held = stored['messages']
         notes = held[len(known):] if held[:len(known)] == known else []
         return fit({'messages': list(asked) + notes + list(added), 'display': earlier + kept + [item]})

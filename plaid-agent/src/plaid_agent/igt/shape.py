@@ -746,9 +746,9 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     if shifted:
         note += f' Values planned earlier stay on their words: {", ".join(shifted)}.'
     if planned is not None:
-        said = listing(s, planned, other_listings(ws, s.id, planned), later(ws, NO_EXACT_LISTED))
+        said = listing(s, planned, other_listings(ws, s, planned), later(ws, NO_EXACT_LISTED))
         # Shown now, it stays in the model's context whatever the plan does.
-        note_listing(ws, s.id, planned)
+        note_listing(ws, doc, s, planned)
         return f'{note}{gone_words(s, planned)} {said}'
     return f'{note} Its words cannot be numbered before it is applied: ' + next_step(
         ws, 'plan values on them once the retype is applied.',

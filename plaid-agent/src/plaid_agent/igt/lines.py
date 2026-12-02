@@ -37,7 +37,7 @@ from ..core.tools import ToolError, advised
 from .fit import collation_key, fits, nfc, spelled
 from .lexicon import _create_entry
 from .project import IgtDoc, IgtProject
-from .retyped import NUMBER_LATER, renumbering, run_listed_otherwise
+from .retyped import numbered_otherwise, renumbering, run_listed_otherwise
 from .tools import ANALYSIS_OF, FITTED_TO, NEW_ENTRY, confirm_hint, entries_note, held_chain, parse_analysis, surface_misfit, t_link_entry, word_analysis_op
 from .vocab import ROLE_GLOSS
 from .workspace import Workspace
@@ -503,11 +503,12 @@ def _stage_sentence(ws: Workspace, doc: IgtDoc, item: Dict[str, Any], new_entrie
     if '.w' not in label:
         _refuse_renumbered(ws, label, s, [w for w, p in zip(words, parsed) if p is not None], 'this sentence')
     # Each word it writes is named by its number alone, which must name it in
-    # every numbering of the sentence this turn showed: a retype's listing
+    # every numbering of the sentence the conversation showed: a retype's listing
     # dropped from the plan numbers it too (REV2-GUARD M1).
     off = run_listed_otherwise(ws, doc, s, [w for w, p in zip(words, parsed) if p is not None])
     if off is not None:
-        raise _Refused(advised(ws, f'{label} not staged: {off[0]}', NUMBER_LATER if off[1] else None, s.id, 'text'))
+        raise _Refused(advised(ws, f'{label} not staged: {off[0]}', numbered_otherwise(s) if off[1] else None,
+                                s.id, 'text'))
     fields = {name: f for name, f in columns if f is not None}
     g = fields.get('gloss')
     notes: List[str] = []

@@ -21,6 +21,29 @@ from plaid_agent.core.conversation import ConversationStore, build_meta, earlier
 from plaid_agent.igt.toolkit import call_tool
 from test_service_flow import Helper, _request, _service
 
+#: Core's ids are UUIDs, with hyphens, which the client recases on the way
+#: back when one is the key of a stored map: a read kept keyed by document id
+#: was never found again (REV4 claim A). Every conversation here runs on a
+#: document and a first sentence with ids of that shape, so a guard that
+#: stores one as a key fails here.
+DOC_ID = '0193c1f2-7a3b-7c4d-8e5f-0123456789ab'
+S1_ID = '0193c1f2-7a3b-7c4d-8e5f-00000000a001'
+
+
+def uuid_document():
+    """The fixture's document with a UUID-shaped id and first sentence id."""
+    raw = copy.deepcopy(document_raw())
+    raw['id'] = DOC_ID
+    for tk in raw['text_layers'][0]['token_layers']:
+        for t in tk['tokens']:
+            if t['id'] == 's-1':
+                t['id'] = S1_ID
+        for sl in tk.get('span_layers') or []:
+            for sp in sl.get('spans') or []:
+                sp['tokens'] = [S1_ID if t == 's-1' else t for t in sp['tokens']]
+    return raw
+
+
 MOVED = ('"Text 1" s1.w2: the words of s1 have changed since this conversation read them. Read s1 again with '
          'read_document and name its words by the numbers it shows now.')
 
@@ -51,7 +74,7 @@ class Conversation:
 
     def __init__(self, monkeypatch):
         self.monkeypatch = monkeypatch
-        self.docs = {'d1': document_raw()}
+        self.docs = {DOC_ID: uuid_document()}
         self.client = FakeClient(documents=self.docs)
         self.store = ConversationStore(self.client, 'u@x', 'p1', 'igt')
         self.n = 0
@@ -85,7 +108,7 @@ class Conversation:
 
     def edit(self, change):
         """A person's edit between two turns."""
-        self.docs['d1'] = change(self.docs['d1'])
+        self.docs[DOC_ID] = change(self.docs[DOC_ID])
 
     def last_item(self):
         return self.store.load('c1')[0]['display'][-1]
@@ -105,7 +128,7 @@ def _gloss(ref, value='x'):
 def test_a_sentence_a_person_changed_since_the_last_read_is_refused_by_number(monkeypatch):
     c = Conversation(monkeypatch)
     c.turn(READ_S1)
-    assert set(c.last_item()['read']['d1']) == {'1'}
+    assert set(dict(c.last_item()['read'])[DOC_ID]) == {'1'}
     c.edit(_insert_word)
     out, = c.turn(_gloss('s1.w2'))
     assert out == f'Error: {MOVED}'
@@ -208,9 +231,9 @@ def test_a_workspace_outside_a_conversation_never_refuses():
 
 
 def test_earlier_reads_take_the_newest_turn():
-    display = [user_item('a'), {'kind': 'assistant', 'read': {'d1': {'1': 'aaaa', '2': 'bbbb'}}},
-               {'kind': 'error', 'read': {'d1': {'1': 'zzzz'}}},
-               {'kind': 'assistant', 'read': {'d1': {'1': 'cccc'}, 'd2': {'4': 'dddd'}}}]
+    display = [user_item('a'), {'kind': 'assistant', 'read': [['d1', {'1': 'aaaa', '2': 'bbbb'}]]},
+               {'kind': 'error', 'read': [['d1', {'1': 'zzzz'}]]},
+               {'kind': 'assistant', 'read': [['d1', {'1': 'cccc'}], ['d2', {'4': 'dddd'}]]}]
     assert earlier_reads(display) == {'d1': {'1': 'cccc', '2': 'bbbb'}, 'd2': {'4': 'dddd'}}
 
 
@@ -221,7 +244,8 @@ def test_the_newest_reply_holds_the_one_map_of_what_the_conversation_read(monkey
     c.turn(READ_S1)
     c.turn(('read_document', {'document': 'Text 1', 'sentences': [2]}))
     display = c.store.load('c1')[0]['display']
-    assert [set((d.get('read') or {}).get('d1', ())) for d in display if d['kind'] == 'assistant'] == [set(), {'1', '2'}]
+    assert [set(dict(d.get('read') or []).get(DOC_ID, ())) for d in display if d['kind'] == 'assistant'] == [
+        set(), {'1', '2'}]
 
     def one_sentence(raw):
         raw = copy.deepcopy(raw)
@@ -233,7 +257,7 @@ def test_the_newest_reply_holds_the_one_map_of_what_the_conversation_read(monkey
         return raw
     c.edit(one_sentence)
     c.turn(_gloss('s1.w2'))
-    assert set(c.last_item()['read']['d1']) == {'1'}
+    assert set(dict(c.last_item()['read'])[DOC_ID]) == {'1'}
 
 
 def test_past_the_cap_a_sentence_has_no_print_and_is_not_checked(monkeypatch):
@@ -246,7 +270,7 @@ def test_past_the_cap_a_sentence_has_no_print_and_is_not_checked(monkeypatch):
     # This turn reads s2 then s1 by code: only one fits, and the older print
     # of s1 is not kept beside it.
     c.turn(('read_document', {'document': 'Text 1', 'sentences': [2]}), CODE_REFS)
-    assert c.last_item()['read'] == {'d1': {'2': c.last_item()['read']['d1']['2']}}
+    assert c.last_item()['read'] == [[DOC_ID, {'2': dict(c.last_item()['read'])[DOC_ID]['2']}]]
     c.edit(lambda raw: _insert_word(raw, at=0, form='na', wid='w-0'))
     out, = c.turn(_gloss('s1.w2'))
     assert out.startswith('Planned'), out
@@ -307,7 +331,7 @@ def test_numbers_code_printed_in_an_earlier_turn_are_held_to_the_sentence_as_loa
     c = Conversation(monkeypatch)
     out, = c.turn(CODE_REFS)
     assert "('s1.w2', 'gam')" in out, out
-    assert set(c.last_item()['read']['d1']) == {'1', '2'}
+    assert set(dict(c.last_item()['read'])[DOC_ID]) == {'1', '2'}
     c.edit(_insert_word)
     out, = c.turn(_gloss('s1.w2'))
     assert out == f'Error: {MOVED}'
@@ -335,7 +359,7 @@ def test_a_query_row_in_another_sentence_lets_no_remembered_number_through(monke
     from plaid_agent.igt.query import _ref_index
 
     def fake_query(ws, query=None, limit=None, **_):
-        return 'row: ' + _ref_index(ws, ['d1']).get('w-4', '?') + ' Gam-ar'
+        return 'row: ' + _ref_index(ws, [DOC_ID]).get('w-4', '?') + ' Gam-ar'
     monkeypatch.setitem(tk._IMPL, 'query', fake_query)
     c = Conversation(monkeypatch)
     c.turn(READ_S1)

@@ -23,8 +23,9 @@ from .agent import (TurnCancelled, TurnFailed, turn_reply_round, turn_trace, con
 from .files import Attachments, FileKeeper
 from .garble import seed
 from .guidelines import in_context as guidelines_in_context
-from .conversation import (CONNECTION_LOST_LINE, assistant_item, earlier_reads, error_item, held_transcript,
-                           proposed_changes, prune, record_budget, turn_ending)
+from .conversation import (CONNECTION_LOST_LINE, assistant_item, earlier_numberings, earlier_reads, error_item,
+                           held_transcript, proposed_changes, prune, record_budget, stored_reads,
+                           turn_ending)
 from .rounds import RoundKeeper
 from .plan import outcome_unknown, waiting_plan
 from .web import session_for
@@ -143,6 +144,9 @@ class Turn:
                 # What the earlier replies showed the model of each sentence,
                 # which a number it read then is held to when it stages.
                 ws.read_before = earlier_reads(conv['display'])
+                # And the other numberings of sentences' words they showed it,
+                # which its numbers are held to as well (the app's to read).
+                ws.numberings_before = earlier_numberings(conv['display'])
                 transcript = filetools.stamp(transcript, ws.files.named((last_user or {}).get('files') or []),
                                              ws.FILE_ROUTES)
                 # The other projects the user added to the conversation, read from their
@@ -266,9 +270,7 @@ class Turn:
             # Its tool results stay for the next message, so what it read of
             # each sentence stays too, for the numbers read there to be held
             # to it (REV-SVB-13, `earlier_reads`).
-            read = ws.reads_kept()
-            if read:
-                item['read'] = read
+            keep_numbers(ws, item)
             self._write(store, conv_id, turn_ending(conv, transcript, item, kept, fit=fit),
                         request_id, model)
             response_helper.error(line)
@@ -307,9 +309,7 @@ class Turn:
             # The job the turn drafted, for the user to start from its card.
             item['job'] = {**card, 'status': None}
         item['elapsed_ms'] = int((time.monotonic() - started) * 1000)
-        read = ws.reads_kept()
-        if read:
-            item['read'] = read
+        keep_numbers(ws, item)
         if ws.keeper.refs:
             # The files this turn stored, which later turns read as the
             # conversation's own.
@@ -395,6 +395,25 @@ class Turn:
             return str(e)
         line = ended_line(e, self.cfg.timeout, kept) if ended else model_failure_line(e, self.cfg.timeout)
         return line or f'The assistant could not answer: {requester_message(e, secrets=self.REQUEST_SECRETS)}'
+
+
+def keep_numbers(ws, item: Dict[str, Any]) -> None:
+    """Put on ``item`` what the turn's numbers are held to in a later turn:
+    what it read of each sentence (``read``, `stored_reads`) and the other
+    numberings it showed (``numberings``). Each is kept apart and a failure
+    of either is logged and leaves its key off, as if the turn had kept
+    none (REV4 N4): the item is the turn's answer or its error line, which
+    must be written whatever these do. Then the older item's copy stays in
+    the record (`turn_ending` drops it only for a newer one) and the next
+    turn is held to that."""
+    for key, kept in (('read', lambda: stored_reads(ws.reads_kept())), ('numberings', ws.numberings_kept)):
+        try:
+            got = kept()
+        except Exception:  # noqa: BLE001 - the answer or the error line must still be written
+            traceback.print_exc()
+            continue
+        if got:
+            item[key] = got
 
 
 def _held(response_helper):

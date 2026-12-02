@@ -1167,7 +1167,7 @@ def _planned_place(ws: Workspace, doc: IgtDoc, ref: str) -> Optional[_Place]:
                         f'sN.wN.mN names while it is in the plan)', kind='not-found')
     renumbered(ws, doc, ref, w)
     # Named by its word's number, which resolve_in holds to every numbering
-    # of the sentence this turn showed: so is a morpheme of a planned
+    # of the sentence the conversation showed: so is a morpheme of a planned
     # analysis, which is found here and not there.
     refuse_listed_otherwise(ws, doc, ref, r, w)
     # A form written beside the number is a check, here as in `resolve`.

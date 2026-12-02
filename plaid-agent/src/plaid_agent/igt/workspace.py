@@ -222,9 +222,11 @@ class Workspace(BaseWorkspace):
         self._patch_version = 0
         self.new_entries: Dict[str, dict] = {}  # key -> {form, vocab_id, metadata}
         # sentence id -> every listing of its words a retype's answer showed
-        # this turn, which stay in the model's context whatever the plan
-        # does after (``retyped.shown_listings``).
-        self.shown_listings: Dict[str, List[List[dict]]] = {}
+        # this turn, each with the print of the sentence it was made from,
+        # which stay in the model's context whatever the plan does after
+        # (``retyped.shown_listings``). The reply keeps them for later turns
+        # (``numberings_kept``).
+        self.shown_listings: Dict[str, List[dict]] = {}
         # Whether a read this turn printed the format legend (``render``).
         self.legend_shown = False
         # (has a recording, its length) by document, read once a turn
@@ -383,17 +385,25 @@ class Workspace(BaseWorkspace):
         return found
 
     def words_print(self, sentence) -> Optional[str]:
-        """The sentence's id and its words in order, each its token, its
-        text and its morphemes' tokens in order: a word typed in, deleted,
-        joined, split, retyped or segmented again, or another sentence in its
-        place, changes it, and a value on a word or a morpheme does not
-        (``BaseWorkspace.refuse_moved_sentence``). An unsegmented word's
-        morpheme is named from its word, so it moves nothing. Four hex digits
-        of the sentence's id, then eight of the rest: it tells an edit from
-        none, and one is kept per sentence read."""
+        """Three parts (``BaseWorkspace.words_print``): four hex digits of the
+        sentence's id, eight of its id and its words in order (each its token
+        and its text), and eight of each word's morphemes' forms in order. A
+        word typed in, deleted, joined, split or retyped, or another sentence
+        in its place, changes the words part. A word segmented again changes
+        the morphemes part alone, so it refuses a morpheme's number and never
+        a word's. A value on a word or a morpheme changes neither, and nor
+        does the token core makes for an unsegmented word's morpheme when a
+        value is first written on it: that morpheme's form is the word's
+        either way. 22 characters, one kept per sentence read."""
         return (fingerprint(sentence.id)[:4] + ':'
-                + fingerprint([sentence.id, [[w.id, w.surface, [m.id for m in w.morphemes]]
-                                             for w in sentence.words]])[:8])
+                + fingerprint([sentence.id, [[w.id, w.surface] for w in sentence.words]])[:8] + ':'
+                + fingerprint([[m.form for m in w.morphemes] for w in sentence.words])[:8])
+
+    def numberings_kept(self) -> List[Any]:
+        """The listings of sentences' words the conversation's retypes showed
+        (``retyped.kept_listings``), held to in a later turn as in this one."""
+        from .retyped import kept_listings
+        return kept_listings(self)
 
     def doc_tag(self, doc, show: bool = True) -> str:
         """The ``"<document>" `` prefix on a printed reference: the document's
