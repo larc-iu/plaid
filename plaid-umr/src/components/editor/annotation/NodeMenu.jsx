@@ -1,3 +1,4 @@
+import React from 'react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +19,18 @@ import { t } from '@ui/lib/i18n.js';
 // is `nodeMenuItems.js`. The key beside a move is the one that makes it in
 // this sentence's `direction` (siblingMoves.js). `labels` replaces a row's
 // label for this node, as the take-all row names its count.
-export function NodeMenu({ at, direction, disabled, labels, onAction, onClose, onClosed }) {
+//
+// Memoized: the block draws again for every hover and focus, and a closed
+// menu has nothing new to show then.
+export const NodeMenu = React.memo(function NodeMenu({
+  at,
+  direction,
+  disabled,
+  labels,
+  onAction,
+  onClose,
+  onClosed,
+}) {
   return (
     <DropdownMenu open={!!at} onOpenChange={(open) => !open && onClose()}>
       <DropdownMenuTrigger asChild>
@@ -75,4 +87,4 @@ export function NodeMenu({ at, direction, disabled, labels, onAction, onClose, o
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

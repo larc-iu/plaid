@@ -16,6 +16,20 @@ const sameMap = (a, b, keys) => {
   return true;
 };
 
+// The ref callback that keeps `id`'s element in `elements`, made once per id
+// and kept in `fns`.
+const refFor = (fns, elements, id) => {
+  let fn = fns.get(id);
+  if (!fn) {
+    fn = (el) => {
+      if (el) elements.set(id, el);
+      else elements.delete(id);
+    };
+    fns.set(id, fn);
+  }
+  return fn;
+};
+
 export const useCanvasMeasure = (measureKey) => {
   const canvasRef = useRef(null);
   const wordRefs = useRef(new Map());
@@ -23,20 +37,14 @@ export const useCanvasMeasure = (measureKey) => {
   const [columns, setColumns] = useState(() => new Map());
   const [sizes, setSizes] = useState(() => new Map());
 
-  const wordRef = useCallback(
-    (id) => (el) => {
-      if (el) wordRefs.current.set(id, el);
-      else wordRefs.current.delete(id);
-    },
-    [],
-  );
-  const nodeRef = useCallback(
-    (id) => (el) => {
-      if (el) nodeRefs.current.set(id, el);
-      else nodeRefs.current.delete(id);
-    },
-    [],
-  );
+  // The ref callback for one word or node, the same function each time it is
+  // asked for. A new one on every render made React detach and attach every
+  // ref of the block, and made every memoized node render again for a change
+  // that was not its own.
+  const wordRefFns = useRef(new Map());
+  const nodeRefFns = useRef(new Map());
+  const wordRef = useCallback((id) => refFor(wordRefFns.current, wordRefs.current, id), []);
+  const nodeRef = useCallback((id) => refFor(nodeRefFns.current, nodeRefs.current, id), []);
 
   const measure = useCallback(() => {
     const canvas = canvasRef.current;

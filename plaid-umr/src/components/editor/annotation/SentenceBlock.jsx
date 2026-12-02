@@ -527,13 +527,24 @@ export const SentenceBlock = React.memo(function SentenceBlock({
     [sentence],
   );
 
-  const chainOf = (node) => {
-    if (node.chain == null) return null;
-    const chain = doc?.graph?.chains?.[node.chain];
-    return chain
-      ? { index: chain.index, color: chainColor(chain.index), size: chain.nodes.length }
-      : null;
-  };
+  // The chain chip of each node, as one object per node for as long as the
+  // chains stay as they are, so a memoized node is not drawn again for a new
+  // but equal one.
+  const chains = doc?.graph?.chains;
+  const chainByNode = useMemo(() => {
+    const map = new Map();
+    sentence.nodes.forEach((node) => {
+      const chain = node.chain == null ? null : chains?.[node.chain];
+      if (chain) {
+        map.set(node.id, {
+          index: chain.index,
+          color: chainColor(chain.index),
+          size: chain.nodes.length,
+        });
+      }
+    });
+    return map;
+  }, [sentence, chains]);
   const onChainClick = (index, nodeId) => {
     const chain = doc.graph.chains[index];
     if (!chain) return;
@@ -1667,6 +1678,97 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       }[mode.kind]
     : null;
 
+  // Once the menu has gone: whatever it opened takes focus, and failing that
+  // the node the block last focused, so a mode's Escape and the next shortcut
+  // reach the block.
+  const menuClosed = () =>
+    requestAnimationFrame(() => {
+      // The inline editor is in place, the attribute picker is portaled out
+      // of the canvas (it would be clipped there), so they are looked for in
+      // different places. Focusing the node instead would dismiss the picker
+      // as an interaction outside it.
+      const input = canvasRef.current?.querySelector('.umr-inline-editor input');
+      const picker = document.querySelector('.umr-attr-popover');
+      if (input) input.focus();
+      else if (picker) focusValue(picker);
+      else if (focusTargetRef.current) focusNode(focusTargetRef.current);
+      else sectionRef.current?.focus({ preventScroll: true });
+    });
+  // A document tag clicked on a node: its relation, to change or delete.
+  const docTagClick = (nodeId, tr) =>
+    askDocRole(
+      {
+        tripleId: tr.id,
+        role: tr.rel,
+        group: tr.group,
+        ends: { source: tr.source, target: tr.target },
+      },
+      positionBelow(nodeId),
+    );
+
+  // What the nodes, the word row and the menu are handed to call, the same
+  // functions for the life of the block, each calling the one this render
+  // made. Every node, the row and the menu are memoized, and functions made
+  // anew on each render drew all of them again for a hover, a focus or a
+  // step of a drag that changed one node.
+  const latest = useRef(null);
+  latest.current = {
+    clickNode,
+    openMenu,
+    runAction,
+    onChainClick,
+    clickWord,
+    doubleClickWord,
+    menuClosed,
+    docTagClick,
+    startDrag,
+    menu,
+  };
+  const handlers = useMemo(
+    () => ({
+      clickNode: (id) => latest.current.clickNode(id),
+      openMenu: (id, x, y) => latest.current.openMenu(id, x, y),
+      runAction: (action, id) => latest.current.runAction(action, id),
+      onChainClick: (index, nodeId) => latest.current.onChainClick(index, nodeId),
+      clickWord: (wordId) => latest.current.clickWord(wordId),
+      doubleClickWord: (wordId) => latest.current.doubleClickWord(wordId),
+      menuAction: (action) => latest.current.runAction(action, latest.current.menu.id),
+      menuClose: () => setMenu(null),
+      menuClosed: () => latest.current.menuClosed(),
+    }),
+    [setMenu],
+  );
+  // The same for what one node's grip and tags call, made once per node.
+  const nodeHandlers = useRef(new Map());
+  const handlersOf = (nodeId) => {
+    let made = nodeHandlers.current.get(nodeId);
+    if (!made) {
+      made = {
+        grip: (e) => latest.current.startDrag('edge', { sourceId: nodeId }, e),
+        docTag: (tr) => latest.current.docTagClick(nodeId, tr),
+      };
+      nodeHandlers.current.set(nodeId, made);
+    }
+    return made;
+  };
+
+  // The comment toggle, the same element while what it shows is the same:
+  // it draws a popover's worth of parts, and nothing of the graph reaches it.
+  const commentToggle = useMemo(
+    () =>
+      comments ? (
+        <SentenceComments
+          store={comments}
+          sentenceId={sentence.tokenId}
+          anchorLabel={commentAnchorLabel}
+          canWrite={canComment}
+          canDeleteAny={canDeleteAnyComment}
+          className="umr-comment-toggle"
+        />
+      ) : null,
+    [comments, sentence.tokenId, commentAnchorLabel, canComment, canDeleteAnyComment],
+  );
+
   return (
     <section
       ref={sectionRef}
@@ -1787,16 +1889,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
           )}
           {/* Comments are about the sentence, not the graph, so a reader sees
               the thread too (and a writer can start one) whatever the mode. */}
-          {comments && (
-            <SentenceComments
-              store={comments}
-              sentenceId={sentence.tokenId}
-              anchorLabel={commentAnchorLabel}
-              canWrite={canComment}
-              canDeleteAny={canDeleteAnyComment}
-              className="umr-comment-toggle"
-            />
-          )}
+          {commentToggle}
         </span>
         {problems.length > 0 && (
           <button
@@ -2082,35 +2175,20 @@ export const SentenceBlock = React.memo(function SentenceBlock({
                   (mode.nodeId !== node.id || mode.kind === 'reentrancy')
                 }
                 onFocus={takeFocus}
-                onClick={clickNode}
-                onGripPointerDown={
-                  readOnly ? null : (e) => startDrag('edge', { sourceId: node.id }, e)
-                }
+                onClick={handlers.clickNode}
+                onGripPointerDown={readOnly ? null : handlersOf(node.id).grip}
                 // The mouse paths for what a key does. They are off during a
                 // mode, when a click on a node means "this one" instead.
-                onMenu={readOnly || mode ? null : openMenu}
-                onAction={readOnly || mode ? null : runAction}
+                onMenu={readOnly || mode ? null : handlers.openMenu}
+                onAction={readOnly || mode ? null : handlers.runAction}
                 tabIndex={i === 0 ? 0 : -1}
                 readOnly={readOnly}
                 problems={problemsByNode.get(node.id)}
                 parent={parentWords(treeEdgeInto(node.id), nodesById)}
-                chain={chainOf(node)}
-                onChainClick={onChainClick}
+                chain={chainByNode.get(node.id) || null}
+                onChainClick={handlers.onChainClick}
                 docTags={docTagsByNode.get(node.id)}
-                onDocTagClick={
-                  readOnly
-                    ? undefined
-                    : (tr) =>
-                        askDocRole(
-                          {
-                            tripleId: tr.id,
-                            role: tr.rel,
-                            group: tr.group,
-                            ends: { source: tr.source, target: tr.target },
-                          },
-                          positionBelow(node.id),
-                        )
-                }
+                onDocTagClick={readOnly ? undefined : handlersOf(node.id).docTag}
               />
             ))}
             {measured &&
@@ -2168,26 +2246,9 @@ export const SentenceBlock = React.memo(function SentenceBlock({
               direction={direction}
               disabled={menuDisabled}
               labels={menuLabels}
-              onAction={(action) => runAction(action, menu.id)}
-              onClose={() => setMenu(null)}
-              // Once the menu has gone: whatever it opened takes focus, and
-              // failing that the node the block last focused, so a mode's
-              // Escape and the next shortcut reach the block.
-              onClosed={() =>
-                requestAnimationFrame(() => {
-                  // The inline editor is in place, the attribute picker is
-                  // portaled out of the canvas (it would be clipped there),
-                  // so they are looked for in different places. Focusing the
-                  // node instead would dismiss the picker as an interaction
-                  // outside it.
-                  const input = canvasRef.current?.querySelector('.umr-inline-editor input');
-                  const picker = document.querySelector('.umr-attr-popover');
-                  if (input) input.focus();
-                  else if (picker) focusValue(picker);
-                  else if (focusTargetRef.current) focusNode(focusTargetRef.current);
-                  else sectionRef.current?.focus({ preventScroll: true });
-                })
-              }
+              onAction={handlers.menuAction}
+              onClose={handlers.menuClose}
+              onClosed={handlers.menuClosed}
             />
             {editor?.kind === 'attrs' && nodesById.has(editor.nodeId) && (
               <AttributePopover
@@ -2277,8 +2338,8 @@ export const SentenceBlock = React.memo(function SentenceBlock({
             highlightedWordIds={litWords}
             dropWordId={overWordId}
             direction={direction}
-            onWordClick={readOnly ? null : clickWord}
-            onWordDoubleClick={readOnly ? null : doubleClickWord}
+            onWordClick={readOnly ? null : handlers.clickWord}
+            onWordDoubleClick={readOnly ? null : handlers.doubleClickWord}
             pickingWords={mode?.kind === 'anchor' || mode?.kind === 'child'}
           />
         </div>
