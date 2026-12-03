@@ -15,7 +15,7 @@
 // there directly.
 
 import { anchorExcerpt, documentAnchor, quoted } from '@ui/domain/commentAnchors';
-import { t } from '@ui/lib/i18n.js';
+import { language, t } from '@ui/lib/i18n.js';
 
 /**
  * The anchor index for one document: its own thread, and one per sentence.
@@ -27,7 +27,7 @@ import { t } from '@ui/lib/i18n.js';
  * `order` is the position for text-order sorting: the document first, then each
  * sentence in turn.
  */
-export function buildAnchorIndex(doc) {
+export function buildAnchorIndex(doc, kept = keptAnchors) {
   const index = new Map();
   if (!doc) return index;
 
@@ -36,21 +36,38 @@ export function buildAnchorIndex(doc) {
   // A sentence is anchored by its sentence TOKEN. The editor's `?sent=` deep
   // link names the sentence by its NUMBER, counting from one, so that is the
   // jump. A token id there found no block and the jump went nowhere.
+  const lang = language();
   (doc.sentences || []).forEach((sentence, offset) => {
     if (!sentence?.tokenId) return;
-    const number = sentence.index ?? offset + 1;
-    const excerpt = anchorExcerpt(sentence.text);
-    index.set(sentence.tokenId, {
-      kind: 'sentence',
-      label: t('Sentence {n}', { n: sentence.number ?? number }),
-      detail: quoted(excerpt),
-      excerpt,
-      sentenceIndex: number,
-      sentenceId: sentence.tokenId,
-      jumpId: String(number),
-      order: [number],
-    });
+    // A sentence an edit left as it was is the same object
+    // (keepUnchangedSentences), and its anchor the one worked out before.
+    const known = kept?.get(sentence);
+    if (known && known.offset === offset && known.lang === lang) {
+      index.set(sentence.tokenId, known.anchor);
+      return;
+    }
+    const anchor = sentenceAnchor(sentence, offset);
+    kept?.set(sentence, { offset, lang, anchor });
+    index.set(sentence.tokenId, anchor);
   });
 
   return index;
+}
+
+// Each sentence's anchor, by the sentence, while the sentence is kept.
+const keptAnchors = new WeakMap();
+
+function sentenceAnchor(sentence, offset) {
+  const number = sentence.index ?? offset + 1;
+  const excerpt = anchorExcerpt(sentence.text);
+  return {
+    kind: 'sentence',
+    label: t('Sentence {n}', { n: sentence.number ?? number }),
+    detail: quoted(excerpt),
+    excerpt,
+    sentenceIndex: number,
+    sentenceId: sentence.tokenId,
+    jumpId: String(number),
+    order: [number],
+  };
 }

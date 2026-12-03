@@ -16,7 +16,7 @@
 // anchor.
 
 import { anchorExcerpt, documentAnchor, quoted } from '@ui/domain/commentAnchors';
-import { t } from '@ui/lib/i18n.js';
+import { language, t } from '@ui/lib/i18n.js';
 
 export { anchorCaption } from '@ui/domain/commentAnchors';
 
@@ -31,27 +31,44 @@ export { anchorCaption } from '@ui/domain/commentAnchors';
  * `order` is the position for text-order sorting: the document first, then each
  * sentence in turn.
  */
-export function buildAnchorIndex(doc) {
+export function buildAnchorIndex(doc, kept = keptAnchors) {
   const index = new Map();
   if (!doc) return index;
 
   index.set(doc.id, documentAnchor(doc));
 
+  const lang = language();
   (doc.sentences || []).forEach((sentence, index_) => {
-    const sentId = sentence.sentenceToken?.metadata?.sent_id;
-    const position = t('Sentence {n}', { n: index_ + 1 });
-    const excerpt = anchorExcerpt(sentence.text);
-    index.set(sentence.id, {
-      kind: 'sentence',
-      label: sentId ? String(sentId) : position,
-      detail: sentId ? `${position} · ${quoted(excerpt)}` : quoted(excerpt),
-      excerpt,
-      sentenceIndex: index_,
-      sentenceId: sentence.id,
-      jumpId: sentence.id,
-      order: [index_],
-    });
+    // A row an edit left as it was is the same object (keptSentenceRows), and
+    // its anchor is the one worked out for it at the same place before.
+    const known = kept?.get(sentence);
+    if (known && known.index_ === index_ && known.lang === lang) {
+      index.set(sentence.id, known.anchor);
+      return;
+    }
+    const anchor = sentenceAnchor(sentence, index_);
+    kept?.set(sentence, { index_, lang, anchor });
+    index.set(sentence.id, anchor);
   });
 
   return index;
+}
+
+// Each row's anchor, by the row, while the row is kept.
+const keptAnchors = new WeakMap();
+
+function sentenceAnchor(sentence, index_) {
+  const sentId = sentence.sentenceToken?.metadata?.sent_id;
+  const position = t('Sentence {n}', { n: index_ + 1 });
+  const excerpt = anchorExcerpt(sentence.text);
+  return {
+    kind: 'sentence',
+    label: sentId ? String(sentId) : position,
+    detail: sentId ? `${position} · ${quoted(excerpt)}` : quoted(excerpt),
+    excerpt,
+    sentenceIndex: index_,
+    sentenceId: sentence.id,
+    jumpId: sentence.id,
+    order: [index_],
+  };
 }
