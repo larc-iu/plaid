@@ -123,6 +123,24 @@ describe('AnnotationEditor', () => {
     expect([...new Set(state.renders)].sort()).toEqual(['s1', 's2', 's3']);
   });
 
+  it('draws again only the sentence an edit changed', async () => {
+    const view = await renderComponent(editor());
+    state.renders = [];
+    doc.change((d) => {
+      d.lemmas.t2 = 'changed';
+    });
+    await view.rerender(editor());
+    expect(state.renders).toEqual(['s2']);
+  });
+
+  it('draws nothing again for a new version that changed nothing it shows', async () => {
+    const view = await renderComponent(editor());
+    state.renders = [];
+    doc.change(() => {});
+    await view.rerender(editor());
+    expect(state.renders).toEqual([]);
+  });
+
   it('takes a direction the document changed to into every row', async () => {
     const view = await renderComponent(editor());
     expect(all(view.container, '.sentence-scroll').map((el) => el.dir)).toEqual([

@@ -75,3 +75,63 @@ test('a sentence added or taken away is a new list, and the others are kept', ()
   assert.deepEqual(removed, [prev[1]]);
   assert.equal(removed[0], prev[1]);
 });
+
+test('a pending id that settles to the server’s is a change, and only its word is new', () => {
+  const pending = (id) => ({
+    ...entry(id, 'x'),
+    lemma: { id: 'pending-1', value: 'x', metadata: {} },
+  });
+  const prev = [row('s1', [entry('a', 'x'), pending('b')])];
+  const settled = [
+    row('s1', [
+      entry('a', 'x'),
+      { ...entry('b', 'x'), lemma: { id: 'srv-1', value: 'x', metadata: {} } },
+    ]),
+  ];
+  const out = shareRows(prev, settled);
+  assert.notEqual(out[0], prev[0]);
+  assert.equal(out[0].tokens[0], prev[0].tokens[0]);
+  assert.equal(out[0].tokens[1].lemma.id, 'srv-1');
+});
+
+test('sentences in a new order keep their rows, in the new order', () => {
+  const prev = [row('s1', [entry('a', 'x')]), row('s2', [entry('b', 'y')])];
+  const out = shareRows(prev, [row('s2', [entry('b', 'y')]), row('s1', [entry('a', 'x')])]);
+  assert.notEqual(out, prev);
+  assert.equal(out[0], prev[1]);
+  assert.equal(out[1], prev[0]);
+});
+
+test('a row that gains a word is new, its list of words is new, and its old word is kept', () => {
+  const prev = [row('s1', [entry('a', 'x')])];
+  const out = shareRows(prev, [row('s1', [entry('a', 'x'), entry('b', 'y')])]);
+  assert.notEqual(out[0], prev[0]);
+  assert.notEqual(out[0].tokens, prev[0].tokens);
+  assert.equal(out[0].tokens.length, 2);
+  assert.equal(out[0].tokens[0], prev[0].tokens[0]);
+  const fewer = shareRows(out, [row('s1', [entry('a', 'x')])]);
+  assert.equal(fewer[0].tokens.length, 1);
+  assert.equal(fewer[0].tokens[0], prev[0].tokens[0]);
+});
+
+test('a change to a relation alone keeps the row’s words and makes its relations new', () => {
+  const prev = [
+    row(
+      's1',
+      [entry('a', 'x'), entry('b', 'y')],
+      [{ id: 'r', source: 'l-a', target: 'l-b', value: 'nsubj' }],
+    ),
+  ];
+  const next = [
+    row(
+      's1',
+      [entry('a', 'x'), entry('b', 'y')],
+      [{ id: 'r', source: 'l-a', target: 'l-b', value: 'obj' }],
+    ),
+  ];
+  const out = shareRows(prev, next);
+  assert.notEqual(out[0], prev[0]);
+  assert.equal(out[0].tokens, prev[0].tokens);
+  assert.notEqual(out[0].relations, prev[0].relations);
+  assert.equal(out[0].relations[0].value, 'obj');
+});
