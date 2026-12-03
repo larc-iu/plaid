@@ -1302,7 +1302,9 @@ class Spend:
         own calls reported nothing while another was counted (the reply
         check, or a failed call counted by the tokenizer) has the ``total``
         alone, since what it cost is known and how full the thread is is not
-        (REV-REPLY N4). None when nothing was counted."""
+        (REV-REPLY N4). ``partial`` only when a call reported nothing, which
+        the total then leaves out: a call counted by the tokenizer is in it.
+        None when nothing was counted."""
         if self.calls == 0:
             return None
         total: Dict[str, Any] = {'sent': self.sent, 'received': self.received, 'calls': self.calls}

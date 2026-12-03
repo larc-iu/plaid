@@ -357,3 +357,10 @@ def test_a_turn_whose_own_calls_reported_nothing_keeps_what_was_counted():
     assert s.usage() == {'total': {'sent': 60, 'received': 4, 'calls': 1, 'partial': True}}
     s.add_counted(500, 10)
     assert s.usage() == {'total': {'sent': 560, 'received': 14, 'calls': 2, 'partial': True}}
+    # REV-ASSIST F10: ``partial`` says a call reported nothing and is not in
+    # the total. A failed call the tokenizer counted is in it, so a turn
+    # whose only counted call is that one has a whole total, with no
+    # fullness figure beside it.
+    s = Spend()
+    s.add_counted(500, 10)
+    assert s.usage() == {'total': {'sent': 500, 'received': 10, 'calls': 1}}
