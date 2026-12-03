@@ -40,7 +40,7 @@ describe('createdIdsOf', () => {
         // What the edit makes, minted before its patch as every write mints.
         const fresh = Array.from({ length: rng.int(3) }, () => newId());
         known.push(...fresh);
-        const op = rng.int(8);
+        const op = rng.int(9);
         const pick = (list) => list[rng.int(list.length)];
         const layers = layersOf(raw);
         const at = rng.int(layers.length);
@@ -64,7 +64,14 @@ describe('createdIdsOf', () => {
               spans: fresh.slice(1).map((id) => ({ id })),
             });
           } else if (op === 6 && fresh.length) layer.text = { id: fresh[0], body: 'x' };
-          else for (const id of fresh) list.push({ id, value: 'new' });
+          else if (op === 7 && fresh.length >= 2 && layer.vocabs?.length) {
+            // A link made to a new entry, both under ids just minted.
+            layer.vocabs[0].vocabLinks.push({
+              id: fresh[0],
+              tokens: [],
+              vocabItem: { id: fresh[1] },
+            });
+          } else for (const id of fresh) list.push({ id, value: 'new' });
         });
         // Ids answered by the server: under the same id, under one of its own,
         // or under one the document already holds.

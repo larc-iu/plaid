@@ -352,43 +352,43 @@ function holdsSettled(raw, id) {
 }
 
 // Whether `node`, an entity, or one under it as `entityIdsOf` walks them,
-// has the id `id` as it is written.
+// has the id `id` as it is written. A list of layers (under a key ending in
+// `Layers`) is walked, since a patch makes a new one whenever anything under
+// it changes. Any other list of entities (a layer's rows) is read once in
+// its life (`idsUnder`).
 function holdsId(node, id) {
   if (node.id === id) return true;
-  for (const value of Object.values(node)) {
+  for (const key of Object.keys(node)) {
+    const value = node[key];
     if (isEntity(value)) {
       if (holdsId(value, id)) return true;
     } else if (Array.isArray(value) && value.length > 0) {
-      const ids = listIds(value);
-      if (ids === NOT_ENTITIES) continue;
-      if (ids ? ids.has(id) : value.some((child) => holdsId(child, id))) return true;
+      if (key.endsWith('Layers')) {
+        if (isEntityList(value) && value.some((child) => holdsId(child, id))) return true;
+      } else if (idsUnder(value)?.has(id)) return true;
     }
   }
   return false;
 }
 
-// What `listIds` answers for a list that is not a list of entities.
-const NOT_ENTITIES = false;
 const idsOfList = new WeakMap();
 
-// For a list of entities none of which holds another (a layer's tokens,
-// spans or relations), the ids written on them, kept per list. Null for a
-// list of entities that hold others (a list of layers), walked each time:
-// those lists are few and short, and a new one comes with every patch.
-// NOT_ENTITIES for any other list.
-function listIds(list) {
+// Every id `entityIdsOf` reads under `list`, as written, kept per list. Null
+// for a list that is not a list of entities.
+function idsUnder(list) {
   let ids = idsOfList.get(list);
   if (ids === undefined) {
-    if (!isEntityList(list)) ids = NOT_ENTITIES;
-    else {
+    ids = null;
+    if (isEntityList(list)) {
       ids = new Set();
-      for (const child of list) {
-        if (Object.values(child).some((v) => isEntity(v) || isEntityList(v))) {
-          ids = null;
-          break;
+      const visit = (node) => {
+        ids.add(node.id);
+        for (const value of Object.values(node)) {
+          if (isEntity(value)) visit(value);
+          else if (isEntityList(value)) value.forEach(visit);
         }
-        ids.add(child.id);
-      }
+      };
+      list.forEach(visit);
     }
     idsOfList.set(list, ids);
   }

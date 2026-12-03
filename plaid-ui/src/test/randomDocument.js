@@ -88,7 +88,23 @@ export function randomDocument(rng, { size = 30, prefix = 'd' } = {}) {
     }
     return {
       constraints: {},
-      vocabs: [],
+      // A vocabulary's links to these tokens, each naming its entry, as a
+      // deep read nests them.
+      vocabs: rng.chance(0.5)
+        ? [
+            {
+              id: id('v'),
+              name: 'Lexicon',
+              vocabLinks: tokens
+                .filter(() => rng.chance(0.3))
+                .map((t) => ({
+                  id: id('vl'),
+                  tokens: [t.id],
+                  vocabItem: { id: id('vi'), form: 'f' },
+                })),
+            },
+          ]
+        : [],
       config: { plaid: { role: `role-${depth}` } },
       tokens,
       name: `Tokens ${depth}`,
