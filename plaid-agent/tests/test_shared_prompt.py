@@ -141,10 +141,25 @@ def test_staging_now_and_working_in_stretches_agree():
     leaves the rest of a long request for the user to ask for: the one says
     the other is its exception (REV-PB-C, S5)."""
     for app, text in _built().items():
-        stage = next(x for x in text.splitlines() if x.startswith('- Once the request is clear, STAGE'))
-        assert stage.endswith('The one exception is the rest of a request done in stretches (WORK IN '
-                              'STRETCHES), which waits until the user asks you to go on in a later message.'), app
+        stage = next(x for x in text.splitlines()
+                     if x.startswith('- Once the user asks for a change and the request is clear, STAGE'))
+        assert ('The one exception is the rest of a request done in stretches (WORK IN '
+                'STRETCHES), which waits until the user asks you to go on in a later message.') in stage, app
         assert text.index(stage) < text.index('- WORK IN STRETCHES.'), app
+
+
+def test_a_how_do_i_question_is_answered_not_staged():
+    """Asked "how do I split my text into sentences?" of a text that was one
+    long sentence, a model staged the whole split itself and thought for
+    minutes, where two lines of the guide were the answer (prod 2026-12-03).
+    The rule to stage rather than ask is about a change the user asked for,
+    and says so beside it. IGT, which has a guide, names it."""
+    for app, text in _built().items():
+        stage = next(x for x in text.splitlines() if ', STAGE the changes' in x)
+        assert stage.endswith('A question about HOW to do something ("how do I ...?") asks for the steps, not '
+                              'for the change: answer it in a few lines' + (', from what app_guide says' if app == 'igt'
+                                                                            else '')
+                              + ', offer in one line to do it for them, and stage nothing.'), (app, stage)
 
 
 def test_every_prompt_says_to_plan_what_was_asked_and_offer_the_rest():

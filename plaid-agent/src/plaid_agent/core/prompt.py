@@ -46,10 +46,16 @@ one where they point, or nothing says where (no sentence named), ask which one, 
 references, and plan nothing. Where values differ only by convention (dots, spaces, underscores, case), ask \
 which form is the convention. Change them all only where the user said all.'''
 
-STAGE_NOW = '''- Once the request is clear, STAGE the changes with the plan tools in this turn. The staged plan is \
-what the user confirms, with Approve and Discard on its card, so stage first rather than asking in chat, and \
-stage now what you would otherwise promise for a later step. The one exception is the rest of a request done \
-in stretches (WORK IN STRETCHES), which waits until the user asks you to go on in a later message.'''
+# Asked "how do I split my text into sentences?" of a text that was one long
+# sentence, a model staged the whole split itself and thought for minutes,
+# where two lines of the guide were the answer (prod 2026-12-03): "stage
+# first rather than asking" read as "do it rather than say how".
+STAGE_NOW = '''- Once the user asks for a change and the request is clear, STAGE the changes with the plan tools in \
+this turn. The staged plan is what the user confirms, with Approve and Discard on its card, so stage first rather \
+than asking in chat, and stage now what you would otherwise promise for a later step. The one exception is the \
+rest of a request done in stretches (WORK IN STRETCHES), which waits until the user asks you to go on in a later \
+message. A question about HOW to do something ("how do I ...?") asks for the steps, not for the change: answer it \
+in a few lines{guide}, offer in one line to do it for them, and stage nothing.'''
 
 # Asked to rename a value, a model also changed an entry and drafted a
 # guideline, and asked to fill 49 values, it also staged 49 links: the card is
@@ -280,10 +286,13 @@ def find_first(subject: str, one: str) -> str:
     return FIND_FIRST.replace('{subject}', subject).replace('{one}', one)
 
 
-def stage_now() -> str:
+def stage_now(guide: str = '') -> str:
     """Stage the changes in the turn that decided on them, rather than
-    promising them for a later turn there will not be one of."""
-    return STAGE_NOW
+    promising them for a later turn there will not be one of, and answer a
+    question about how to do something with the steps. ``guide`` is where
+    the app's steps are read, as a phrase after "in a few lines" naming the
+    app's guide tool, or '' where the app has no guide."""
+    return STAGE_NOW.replace('{guide}', guide)
 
 
 def plan_what_was_asked() -> str:

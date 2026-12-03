@@ -186,7 +186,7 @@ _CHAT = {
     'project_wide': _PROJECT_WIDE,
     'lexicon_tree': _LEXICON_TREE,
     'find_first': shared.find_first(_FIND_SUBJECT, '"the word ka", "the second word"'),
-    'stage_now': shared.stage_now(),
+    'stage_now': shared.stage_now(', from what app_guide says'),
     'plan_what_was_asked': shared.plan_what_was_asked(),
     'user_values': shared.user_values(_USER_VALUE_KINDS),
     'one_value': _ONE_VALUE,
