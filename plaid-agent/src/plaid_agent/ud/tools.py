@@ -218,16 +218,19 @@ def listed_otherwise_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int,
     where a listing of its words once a reshape runs, which the conversation
     showed and this plan no longer holds (discarded, replaced, or an earlier
     message's plan still waiting), gives another word that number: the model
-    may count by either. None when every listing gives the word there now,
-    or when this plan reshapes ``s`` (:func:`renumbered_refusal` asks)."""
-    if _after_plan(ws, doc, s):
-        return None
+    may count by either. A number must name one word in every listing
+    shown, as IGT asks of a retyped sentence (``retyped.is_exact``), so
+    these are asked whether or not this plan reshapes ``s``. This plan's own
+    listing is left to :func:`renumbered_refusal`. None when every listing
+    gives the word there now."""
     word = s.word(index)
     if word is None:
         return None
     key = word_key(word)
-    there = [w for listing in ws.listings_of(s) for w in [listing[index - 1] if index <= len(listing) else None]
-             if w is None or w[0] != key]
+    after = _after_plan(ws, doc, s)
+    own = [[word_key(w), f] for f, w in after] if after else None
+    there = [w for listing in ws.listings_of(s) if listing != own
+             for w in [listing[index - 1] if index <= len(listing) else None] if w is None or w[0] != key]
     if not there:
         return None
     others = sorted({qv(clip(w[1])) for w in there if w is not None})

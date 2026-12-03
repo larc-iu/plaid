@@ -248,3 +248,19 @@ def test_a_plain_old_root_head_is_held_too(monkeypatch):
     out, = c.turn(('set_head', {'document': 'Viaje', 'ref': 's1."mar"', 'head': 0, 'deprel': 'root',
                                 'old_root_head': 4, 'old_root_deprel': 'dep'}))
     assert out == f'Error: {MOVED}', out
+
+
+def test_an_earlier_listing_holds_a_bare_number_when_this_plan_reshapes_the_sentence_again(monkeypatch):
+    """F2: turn 1's listing (Vamos al mar .) still waits on its card. Turn 2
+    reshapes "mar" in s1, and a bare s1.w3, "el" as read and "mar" in that
+    listing, went on "el". A number must name one word in every listing."""
+    c = Conversation(monkeypatch)
+    c.turn(READ_S1, ('set_words', {'document': 'Viaje', 'ref': 's1.w2-3', 'forms': ['al']}), _lemma('s1.w4'))
+    reshape, bare = c.turn(('set_words', {'document': 'Viaje', 'ref': 's1.w4 "mar"', 'forms': ['ma', 'r']}),
+                           _lemma('s1.w3'))
+    assert reshape.startswith('Planned'), reshape
+    assert bare.startswith('Error: s1.w3 is "el" now, but a listing of s1') and 'gave "mar" there' in bare, bare
+    # This plan's own listing is renumbered_refusal's: w1 names Vamos in all.
+    ok, = c.turn(('set_words', {'document': 'Viaje', 'ref': 's1.w4 "mar"', 'forms': ['ma', 'r']}),
+                 _lemma('s1.w1'))[1:]
+    assert ok.startswith('Planned'), ok
