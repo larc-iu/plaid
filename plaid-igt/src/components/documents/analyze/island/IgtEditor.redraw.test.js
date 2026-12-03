@@ -417,6 +417,34 @@ describe('what draws every sentence after a data change', () => {
   });
 });
 
+describe('a value a closed list refuses as the grid turns read-only', () => {
+  it('is not put back into the read-only cell, which shows what is stored through later renders', async () => {
+    const tagset = { mode: 'closed', values: [{ value: 'N' }] };
+    const store = new CommentStore({ client: {}, documentId: 'doc-1', currentUserId: 'me' });
+    store._loaded = true;
+    mount({
+      comments: store,
+      config: { igt: { tagsets: { pos: tagset } } },
+      setup: (raw) => {
+        spanLayer(raw, 'wsl-0').config.igt.tagset = 'pos';
+      },
+    });
+    await settle(6);
+    const el = cell('wa:w-1:POS');
+    el.focus();
+    el.value = 'zz';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    // Leaving the cell refuses "zz", which puts it back and focus with it, a
+    // moment later, by then into a grid that is read-only.
+    editor.setReadOnly(true);
+    await settle(6);
+    expect(cell('wa:w-1:POS').value).toBe('');
+    store._byEntity.set('w-9', [{ id: 'c-1', entityId: 'w-9', authorId: 'me', body: 'hm' }]);
+    store._emit();
+    expect(cell('wa:w-1:POS').value).toBe('');
+  });
+});
+
 describe('a multi-word expression’s popover', () => {
   // While it is open, a click on a word of any sentence starts a selection
   // there (mwe.js _toggleMweWord), so every sentence's words show they take

@@ -552,6 +552,9 @@ export const cells = {
       // A page turn waiting on this leave stays put (_navAcrossPage).
       this._refusedLeave = el;
       queueMicrotask(() => {
+        // A grid gone read-only meanwhile (the leave was its blur) takes no
+        // edit, and its cells show what is stored.
+        if (this.readOnly) return;
         el.focus();
         el.value = next;
         el.dataset.orig = orig;
