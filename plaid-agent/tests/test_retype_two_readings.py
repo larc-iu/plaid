@@ -1027,3 +1027,24 @@ def test_a_later_call_naming_a_value_its_word_holds_already_clears_the_entry():
     assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
     say(w, 'set_field', refs=['s1.w3 "ta"'], field='Gloss', value='g1-2')
     assert w.left() == []
+
+
+def test_a_reference_left_out_is_kept_when_a_word_it_may_mean_holds_a_value_the_next_piece_will_not_fill():
+    """REV-ASSIST F8: after a text edit a job takes the sentence again and
+    fills what is empty (RPF3-B), so a refusal that only fills empty words is
+    not listed. s1.w2 is "∅", new and empty, once retyped, and "ta", which
+    holds a gloss, as read. Judged by "∅" alone it was not listed, and a
+    value meant for "ta" was lost with no line in the report."""
+    from plaid_agent.igt import targets as tg
+    w = job_ws()
+    w.fills = [t for t in tg.fillable(w.project) if t.name == 'Gloss']
+    args = {'document': 'd1', 'refs': ['s1.w2'], 'field': 'Gloss', 'value': 'X'}
+    w.calling = ('set_field', args)
+    say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='X')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
+    # A reference whose every word is new or empty is the next piece's.
+    w = job_ws()
+    w.fills = [t for t in tg.fillable(w.project) if t.name == 'POS']
+    w.calling = ('set_field', {**args, 'field': 'POS'})
+    say(w, 'set_field', refs=['s1.w2'], field='POS', value='N')
+    assert w.left() == []

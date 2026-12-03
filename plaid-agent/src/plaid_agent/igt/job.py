@@ -1708,10 +1708,14 @@ class JobWorkspace(Workspace):
     def leave_unsure(self, unsure, field, value: str) -> None:
         """``field`` = ``value``, which set_field left out at ``unsure`` (a
         ``retyped.TwoReadings``): kept for the report, unless the piece
-        after the text edit takes it up (as :meth:`leave_it` decides for
-        ``retyped``). Whether a later call of the piece staged that value on
-        one of the words it may name is asked at the end (:meth:`left`)."""
-        if self.edits_text and self.fills_what_follows(unsure.sentence_id):
+        after the text edit takes it up, which it does only when EVERY word
+        the reference may name is one it will be shown as empty
+        (:meth:`next_piece_fills`): judged by the word once retyped alone, a
+        value meant for a filled word as read was lost with no line in the
+        report (REV-ASSIST F8). Whether a later call of the piece staged that
+        value on one of the words it may name is asked at the end
+        (:meth:`left`)."""
+        if self.next_piece_fills(unsure):
             return
         entry = {'sentence_id': unsure.sentence_id,
                  'what': f'{field.name} on {unsure.ref}, which names different words in the numberings of a '
@@ -1720,6 +1724,29 @@ class JobWorkspace(Workspace):
                  'call': self.value_calls}
         if entry not in self.left_by_refusal:
             self.left_by_refusal.append(entry)
+
+    def next_piece_fills(self, unsure) -> bool:
+        """Whether the piece after this one's text edit fills every word
+        ``unsure`` (a ``retyped.TwoReadings``) may name: each a word the
+        retype adds, or one empty of every word-level target the plan fills
+        (THE rule, :func:`targets.empty_in_word`), and under ``onlynew`` only
+        words the retype adds, as :meth:`fills_what_follows` rules for one
+        reading."""
+        level = tg.word_level(self.fills or ())
+        if not self.edits_text or not level:
+            return False
+        s = next((x for d in self._docs.values() for x in d.sentences if x.id == unsure.sentence_id), None)
+        if s is None:
+            return False
+        words = {w.id: w for w in s.words}
+        for c in unsure.words:
+            if c['word_id'] is None:
+                continue
+            w = words.get(c['word_id'])
+            if self.only_new is not None or w is None or \
+                    {t.id for t in tg.empty_in_word(w, level)} != {t.id for t in level}:
+                return False
+        return True
 
     def begin_value_call(self) -> None:
         """A set_field call begins (:meth:`left`)."""
