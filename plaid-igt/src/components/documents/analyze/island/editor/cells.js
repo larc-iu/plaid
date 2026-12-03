@@ -345,6 +345,25 @@ export const cells = {
   // nearest row across the band boundary. Focusing the target blurs the
   // current input, which commits it. Returns true if it moved.
   _navMove(current, dir) {
+    const { best, ax } = this._navTarget(current, dir);
+    const vertical = dir === 'down' || dir === 'up';
+    // Off the page's last or first cell of the row: the next or previous
+    // page, on the same row's first or last cell (H2-2).
+    if (!best && !vertical) return this._navAcrossPage(current, this._tierOf(current), dir);
+    if (!best) return false;
+    this._navAnchor = vertical ? { el: best, x: ax } : null;
+    best.focus();
+    try {
+      best.select();
+    } catch {
+      /* not selectable */
+    }
+    return true;
+  },
+
+  // The cell _navMove moves to from `current` in `dir` (null for none), and
+  // the column a vertical run keeps.
+  _navTarget(current, dir) {
     const cr = current.getBoundingClientRect();
     const cx = cr.left + cr.width / 2;
     const cy = cr.top + cr.height / 2;
@@ -356,7 +375,6 @@ export const cells = {
     const ahead = (ex) => sign * (ex - cx);
     const rowTol = 12; // same-row band
     const colTol = 64; // same-column band
-    const fields = this._navFields();
     const tier = this._tierOf(current);
     const vertical = dir === 'down' || dir === 'up';
 
@@ -378,7 +396,24 @@ export const cells = {
     const inBand = (r, ex) =>
       (r.right > cr.left + 1 && r.left < cr.right - 1) || Math.abs(ex - ax) <= colTol;
 
-    const pick = (score) => {
+    // The page's fields a sentence at a time, the cell's own sentence first
+    // and then outward in the direction of the move. Sentences stack, each
+    // wholly below the one before it with its padding between, so a cell of a
+    // nearer sentence always beats every cell of a farther one in each pass
+    // below: the first sentence holding a candidate holds the winner, and the
+    // rest are never measured. Measuring every cell of the page was most of
+    // the cost of a Tab or an arrow (a layout read per cell).
+    const groups = this._navGroups(current);
+    const step = dir === 'prev' || dir === 'up' ? -1 : 1;
+    const firstOf = (find) => {
+      for (let k = groups.at; k >= 0 && k < groups.count; k += step) {
+        const found = find(groups.fields(k));
+        if (found) return found;
+      }
+      return null;
+    };
+
+    const pick = (fields, score) => {
       let best = null;
       let bestScore = Infinity;
       for (const el of fields) {
@@ -398,7 +433,7 @@ export const cells = {
     // let a far row with a well-aligned cell beat the row directly above or
     // below, which is what makes a vertical run unpredictable. `banded`
     // false is the fallback for a column with nothing left in it.
-    const pickRow = (banded) => {
+    const pickRow = (fields, banded) => {
       const cands = [];
       for (const el of fields) {
         if (el === current) continue;
@@ -419,9 +454,10 @@ export const cells = {
     };
 
     // Pass 1: strictly within the current screen row / column band.
+    // A cell of another sentence is never on the cell's screen row.
     let best = vertical
-      ? pickRow(true)
-      : pick((el, ex, ey) => {
+      ? firstOf((fields) => pickRow(fields, true))
+      : pick(groups.fields(groups.at), (el, ex, ey) => {
           if (Math.abs(ey - cy) > rowTol) return null;
           const d = ahead(ex);
           if (dir === 'next') return d > 1 ? d : null;
@@ -432,30 +468,46 @@ export const cells = {
     if (!best && !vertical) {
       // Same tier in a following/preceding band: nearest row in that
       // direction, then the leftmost (next) / rightmost (prev) cell in it.
-      best = pick((el, ex, ey) => {
-        if (this._tierOf(el) !== tier) return null;
-        // Within the next band, the cell EARLIEST in reading order wins; within
-        // the previous band, the latest. `sign * ex` orders them either way,
-        // and the band term is four orders of magnitude larger, so it decides
-        // first whatever the x coordinates are.
-        if (dir === 'next') return ey > cy + rowTol ? (ey - cy) * 10000 + sign * ex : null;
-        return ey < cy - rowTol ? (cy - ey) * 10000 + (10000 - sign * ex) : null;
-      });
+      best = firstOf((fields) =>
+        pick(fields, (el, ex, ey) => {
+          if (this._tierOf(el) !== tier) return null;
+          // Within the next band, the cell EARLIEST in reading order wins;
+          // within the previous band, the latest. `sign * ex` orders them
+          // either way, and the band term is four orders of magnitude larger,
+          // so it decides first whatever the x coordinates are.
+          if (dir === 'next') return ey > cy + rowTol ? (ey - cy) * 10000 + sign * ex : null;
+          return ey < cy - rowTol ? (cy - ey) * 10000 + (10000 - sign * ex) : null;
+        }),
+      );
     }
-    if (!best && vertical) best = pickRow(false);
+    if (!best && vertical) best = firstOf((fields) => pickRow(fields, false));
+    return { best, ax };
+  },
 
-    // Off the page's last or first cell of the row: the next or previous
-    // page, on the same row's first or last cell (H2-2).
-    if (!best && !vertical) return this._navAcrossPage(current, tier, dir);
-    if (!best) return false;
-    this._navAnchor = vertical ? { el: best, x: ax } : null;
-    best.focus();
-    try {
-      best.select();
-    } catch {
-      /* not selectable */
+  // The page's fields (_navFields) by sentence: how many sentences, which
+  // one holds `current`, and the fields of the k-th, read when first asked
+  // for. A cell outside any sentence sees one group of every field.
+  _navGroups(current) {
+    const own = current.closest('.igt-sentence');
+    if (!own || !this.container.contains(own)) {
+      const all = this._navFields();
+      return { count: 1, at: 0, fields: () => all };
     }
-    return true;
+    const sentences = [...this.container.querySelectorAll('.igt-sentence')];
+    const read = new Map();
+    return {
+      count: sentences.length,
+      at: sentences.indexOf(own),
+      fields: (k) => {
+        if (!read.has(k)) {
+          read.set(
+            k,
+            [...sentences[k].querySelectorAll('.igt-field')].filter((el) => !el.disabled),
+          );
+        }
+        return read.get(k);
+      },
+    };
   },
 
   // Turn to the next ('next') or previous page, when there is one, and focus
