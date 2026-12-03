@@ -604,3 +604,20 @@ def test_a_record_over_its_byte_budget_by_its_steps_is_brought_under_it_whatever
     for budget in range(size - weight - 5, size - weight + 5):
         out = prune(conv, budget, (10 ** 9, _chars))
         assert conversation_bytes(out) <= budget, budget
+
+
+def test_the_newest_turn_is_kept_whole_from_its_question_when_a_note_follows_its_calls():
+    """A failed turn's kept steps end in a note, a user message after the
+    question: the newest turn still starts at the question, so its call is
+    kept whole when the record is saved, and older ones thin first."""
+    from plaid_agent.core.conversation import ARGUMENTS_DROPPED, FAILED_TURN
+
+    conv = _turns(3)
+    failed = [{**m, FAILED_TURN: True} for m in conv['messages'][9:11]] + [
+        {'role': 'user', 'content': '(note) Your turn ended here without a reply.', FAILED_TURN: True}]
+    conv['messages'] = conv['messages'][:9] + failed
+    conv['display'] = conv['display'][:5] + [error_item('The model service refused the request.', 'model')]
+    out = prune(conv, 10_000_000, (1, _chars))
+    calls = [m for m in out['messages'] if m.get('tool_calls')]
+    assert [_args(m) for m in calls[:2]] == [[ARGUMENTS_DROPPED]] * 2
+    assert _args(calls[2]) == _args(conv['messages'][9])

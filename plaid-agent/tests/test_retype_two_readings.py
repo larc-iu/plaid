@@ -1070,3 +1070,16 @@ def test_a_word_two_earlier_listings_give_alike_is_named_once():
     assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w2 is "b" as read, "a" as an earlier '
                    'retype listed it, and "∅" once retyped. For "∅" send s1.w2 "∅". For "b" send s1.w4 "b". For "a" '
                    'send s1.w3 "a". Nothing was planned.'), got
+
+
+def test_a_morpheme_named_with_its_form_is_held_to_a_dropped_listing_all_the_same():
+    """The form beside a morpheme's number is the morpheme's, never its
+    word's, so it says nothing of which word the number names: the
+    morpheme is refused as one named by its word's number alone."""
+    w = discarded('∅ a b c.')
+    assert say(w, 'set_analysis', ref='s1.w2 "b"', morphemes=[{'form': 'b'}, {'form': 'x'}]).startswith('Planned')
+    before = [dict(o) for o in w.ops]
+    got = say(w, 'set_field', refs=['s1.w2.m1 "b"'], field='Morph Gloss', value='q')
+    assert got.startswith('Error: Text 1 s1.w2.m1'), got
+    assert 'A morpheme is named by its word\'s number alone, so it cannot say which.' in got, got
+    assert w.ops == before
