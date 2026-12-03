@@ -22,7 +22,7 @@ import {
   RENAMED_RELATIONS,
 } from './inventory.js';
 import { nfc, treeEdges } from './penman.js';
-import { t } from '../../../../plaid-ui/src/lib/i18n.js';
+import { language, t } from '../../../../plaid-ui/src/lib/i18n.js';
 
 const OP = /^:op([1-9][0-9]*)$/;
 // ASCII as validate.py's document-level check reads it (validate.py:406): a
@@ -1347,6 +1347,59 @@ export function validateSentence(sentence, options = {}) {
   return findings;
 }
 
+// The state the sentences before hand a sentence's checks (the variables
+// they defined, and the kinds coreference has given nodes so far), as
+// stand-ins that write down every question the checks ask of it with its
+// answer, and every kind they set, in order, in `asked`.
+function asking(previousVars, kinds, asked) {
+  const kindsOf = (on) => ({
+    has: (v) => {
+      const answer = kinds[on].has(v);
+      asked.push({ op: 'has', on, v, answer });
+      return answer;
+    },
+    get: (v) => {
+      const answer = kinds[on].get(v);
+      asked.push({ op: 'get', on, v, answer });
+      return answer;
+    },
+    set: (v, value) => {
+      asked.push({ op: 'set', on, v, answer: value });
+      kinds[on].set(v, value);
+    },
+  });
+  return {
+    previousVars: {
+      has: (v) => {
+        const answer = previousVars.has(v);
+        asked.push({ op: 'has', on: 'previous', v, answer });
+        return answer;
+      },
+    },
+    kinds: { event: kindsOf('event'), entity: kindsOf('entity') },
+  };
+}
+
+// Whether the questions a sentence's checks asked last time get the same
+// answers from the state the sentences before hand it now, the kinds it set
+// itself on the way counted, as they were then. If so its findings are the
+// same, and the kinds it set are set now as they were.
+function replays(asked, previousVars, kinds) {
+  const set = { event: new Map(), entity: new Map() };
+  const sameKind = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  for (const { op, on, v, answer } of asked) {
+    if (op === 'set') {
+      set[on].set(v, answer);
+      continue;
+    }
+    const from = on === 'previous' ? previousVars : set[on].has(v) ? set[on] : kinds[on];
+    if (op === 'has' ? from.has(v) !== answer : !sameKind(from.get(v), answer)) return false;
+  }
+  set.event.forEach((value, v) => kinds.event.set(v, value));
+  set.entity.forEach((value, v) => kinds.entity.set(v, value));
+  return true;
+}
+
 /**
  * Check a whole document: every sentence in order, each one seeing the
  * variables the earlier ones defined, so that a cross-sentence reference and
@@ -1358,18 +1411,46 @@ export function validateSentence(sentence, options = {}) {
  * (`temporal-mismatch`) over what follows from all of them together, as
  * validate.py infers it.
  *
+ * `kept`, a WeakMap, keeps each sentence's findings by the sentence object
+ * with the questions its checks asked of the sentences before it (`asking`),
+ * and hands them back for the same object while those questions get the same
+ * answers (`replays`), so a document checked again after an edit checks again
+ * only the sentences the edit changed and those whose answers it changed. The
+ * sentence objects must not change once checked. The checks over the whole
+ * document (coreference clusters, temporal contradictions) run in full.
+ *
  * @param {Array<object>} sentences
- * @param {object} [options] as validateSentence, plus nothing else
+ * @param {object} [options] as validateSentence, plus `kept`
  * @returns {Array<{level, code, message, var?, sentence: number}>}
  */
-export function validateDocument(sentences, options = {}) {
+export function validateDocument(sentences, { kept = null, ...options } = {}) {
   const findings = [];
   const previousVars = new Set();
   const kinds = { event: new Map(), entity: new Map() };
+  // What a sentence's findings were read under besides the sentence and what
+  // it asked of the ones before it: the options and the language the
+  // messages are in.
+  const context = kept ? `${language()}\u0000${JSON.stringify(options)}` : null;
   (sentences ?? []).forEach((sentence, i) => {
-    validateSentence(sentence, { ...options, previousVars, kinds }).forEach((finding) => {
-      findings.push({ ...finding, sentence: sentence.index ?? i + 1 });
-    });
+    const index = sentence.index ?? i + 1;
+    const hit = kept?.get(sentence);
+    if (
+      hit &&
+      hit.context === context &&
+      hit.index === index &&
+      replays(hit.asked, previousVars, kinds)
+    ) {
+      findings.push(...hit.findings);
+    } else {
+      const asked = kept ? [] : null;
+      const state = kept ? asking(previousVars, kinds, asked) : { previousVars, kinds };
+      const own = validateSentence(sentence, { ...options, ...state }).map((finding) => ({
+        ...finding,
+        sentence: index,
+      }));
+      if (kept) kept.set(sentence, { context, index, asked, findings: own });
+      findings.push(...own);
+    }
     for (const variable of sentence.graph?.nodes.keys() ?? []) previousVars.add(variable);
     if (sentence.docGraph?.var) previousVars.add(sentence.docGraph.var);
   });

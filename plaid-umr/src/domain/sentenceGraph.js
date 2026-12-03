@@ -115,12 +115,13 @@ export const isRecordToken = (token) => {
 // text where that is not the words, its gloss lines, its other metadata
 // lines, a graph kept as text and the relations held on it), as the sentence
 // object's fields. `recordToken` is the record's token, null for a sentence
-// that records nothing (one made in Plaid).
-function recordFields(holder, sentence, slice) {
+// that records nothing (one made in Plaid). A `text` of null is the words',
+// read from the body when the sentence is made (buildDocumentGraph).
+function recordFields(holder) {
   const meta = umrMeta(holder);
   return {
     recordToken: holder ? holder.id : null,
-    text: meta.text || slice(sentence.begin, sentence.end).replace(/\n+$/, ''),
+    text: meta.text || null,
     // What an import stored, and (once the words are known) the lines the
     // mapping resolves them and the layers into (`ilg`).
     storedIlg: meta.ilg || [],
@@ -209,7 +210,7 @@ export function numberedByFile(sentences) {
 // must be the one the record's own sentence went by: its stored `snt` in a
 // document numbered by its file, and in any other both its position and its
 // stored `snt`, which an insertion before it since the import would part.
-function recordsFollowTheirGraphs(sentences, slice, tokensById) {
+function recordsFollowTheirGraphs(sentences, tokensById) {
   const byFile = numberedByFile(sentences);
   sentences.forEach((s, i) => {
     if (!s.recordToken || s.nodes.length) return;
@@ -221,29 +222,211 @@ function recordsFollowTheirGraphs(sentences, slice, tokensById) {
     if (number === null || number === to.index) return;
     const stored = String(number) === String(s.snt);
     if (!(byFile ? stored : stored && number === s.index)) return;
-    Object.assign(to, recordFields(tokensById.get(s.recordToken), to, slice));
+    Object.assign(to, recordFields(tokensById.get(s.recordToken)));
     const [next = null, ...rest] = s.otherRecords;
-    Object.assign(s, recordFields(next && tokensById.get(next), s, slice));
+    Object.assign(s, recordFields(next && tokensById.get(next)));
     s.otherRecords = rest;
   });
 }
 
-// A raw span's tokens, as token objects, in text order: its anchor pieces
-// (`pieces`), its holds apart (`holdIds`), and the ids of all of them, which
-// is what deleting the node deletes (`tokenIds`). A node its holds alone keep,
-// its words' text deleted, stands over them.
-const anchorPieces = (span, tokensById) => {
-  const all = (span.tokens || [])
-    .map((id) => tokensById.get(id))
-    .filter(Boolean)
-    .sort(byBegin);
+// The helpers below keep what they read in the keeper they are handed
+// (`graphKeeper`), per object of the raw document: a raw document's rows and
+// lists are the same objects across versions while they read the same
+// (plaid-ui rawCopy.js), so an edit that leaves the words alone, say, sorts
+// no word again. The objects must not change once read.
+const once = (map, key, make) => {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = make();
+    map.set(key, value);
+  }
+  return value;
+};
+
+// A token list sorted in text order.
+const sortedTokens = (kept, list) =>
+  list ? once(kept.sorted, list, () => [...list].sort(byBegin)) : [];
+
+// A list's rows by id.
+const rowsById = (kept, list) =>
+  once(kept.byId, list, () => new Map(list.map((row) => [row.id, row])));
+
+// The record tokens of the node layer, in text order and then by id, so
+// every reader takes the same one as a joined sentence's own however the
+// tokens are listed (graph.py does the same).
+const recordTokensOf = (kept, list) =>
+  once(kept.records, list, () =>
+    list
+      .filter(isRecordToken)
+      .sort((a, b) => byBegin(a, b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+  );
+
+// The entry each morpheme's own link names, for the type it goes by.
+const entriesOf = (kept, vocabs) =>
+  vocabs
+    ? once(kept.entries, vocabs, () => {
+        const entryOf = new Map();
+        vocabs.forEach((vocab) => {
+          (vocab.vocabLinks || []).forEach((link) => {
+            if (link?.tokens?.length === 1 && link.vocabItem?.id) {
+              entryOf.set(link.tokens[0], link.vocabItem.id);
+            }
+          });
+        });
+        return entryOf;
+      })
+    : new Map();
+
+// The body as code points, sliced: `cpSlicer` spreads the whole body, so the
+// last body's slicer is kept while the body is the same.
+function slicerOf(kept, body) {
+  if (kept.slicer?.body !== body) kept.slicer = { body, slice: cpSlicer(body) };
+  return kept.slicer.slice;
+}
+
+// Where in `sentences` (sorted in text order) a piece begins: the index of
+// the first sentence whose range holds its begin, as `find` over the list
+// answers it, or -1. A binary search over the running largest end finds the
+// first sentence that can hold it, and the ranges from there are tried in
+// turn (one, unless sentences overlap).
+function sentenceFinder(sentences) {
+  const reach = [];
+  sentences.forEach((s, i) => reach.push(Math.max(i ? reach[i - 1] : -Infinity, s.end)));
+  return (piece) => {
+    let lo = 0;
+    let hi = sentences.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (reach[mid] > piece.begin) hi = mid;
+      else lo = mid + 1;
+    }
+    for (let i = lo; i < sentences.length && sentences[i].begin <= piece.begin; i++) {
+      if (beginsIn(piece, sentences[i])) return i;
+    }
+    return -1;
+  };
+}
+
+// What a span says of its node apart from where it stands and what it is
+// joined to: its metadata, name and kind, and its tokens, as token objects in
+// text order: its anchor pieces (`pieces`), its holds apart (`holdIds`), and
+// the ids of all of them, which is what deleting the node deletes
+// (`tokenIds`). A node its holds alone keep, its words' text deleted, stands
+// over them. One object per span while it names the same token objects (as
+// it does while the layer's list of tokens is the one it was read from),
+// which is how buildDocumentGraph tells a node an edit left alone.
+function spanReading(kept, span, tokens, tokensById) {
+  const hit = kept.readings.get(span);
+  if (hit?.tokens === tokens) return hit.read;
+  const named = (span.tokens || []).map((id) => tokensById.get(id));
+  if (hit && sameList(hit.named, named)) {
+    hit.tokens = tokens;
+    return hit.read;
+  }
+  const meta = umrMeta(span);
+  const all = named.filter(Boolean).sort(byBegin);
   const own = all.filter((t) => !isHoldToken(t));
-  return {
+  const read = {
+    span,
+    meta,
+    var: meta.var || null,
+    constant: meta.constant === true,
     pieces: own.length ? own : all,
     holdIds: own.length ? all.filter(isHoldToken).map((t) => t.id) : [],
     tokenIds: all.map((t) => t.id),
   };
-};
+  kept.readings.set(span, { tokens, named, read });
+  return read;
+}
+
+// Where a span's node stands, read from its pieces, the words and the
+// sentences: whether a word is under it (`aligned`, see buildDocumentGraph)
+// and the sentence its first piece begins in. Kept per reading of the span
+// while the lists of words and of sentences are the ones it was read in.
+function placeOf(kept, read, words, sentences, find, overWord) {
+  const hit = kept.places.get(read);
+  if (hit?.words === words && hit.sentences === sentences) return hit;
+  const place = {
+    words,
+    sentences,
+    aligned:
+      !read.meta.sentence &&
+      read.pieces.some((p) => !isHoldToken(p) && p.end > p.begin && overWord(p)),
+    standing: read.pieces.length ? find(read.pieces[0]) : -1,
+  };
+  kept.places.set(read, place);
+  return place;
+}
+
+// The tokens of a sorted list by the sentence (of a sorted list) each begins
+// in, made once per pair of lists.
+function tokensBySentence(kept, tokens, sentences, find) {
+  const hit = kept.buckets.get(tokens);
+  if (hit?.sentences === sentences) return hit.lists;
+  const lists = sentences.map(() => []);
+  tokens.forEach((token) => {
+    const i = find(token);
+    if (i >= 0) lists[i].push(token);
+  });
+  kept.buckets.set(tokens, { sentences, lists });
+  return lists;
+}
+
+// An edge and a triple are read from their relation alone, so each is made
+// once per relation object, and the two ends of an edge, whichever sentences
+// they are in, hold the same edge.
+const edgeOf = (kept, rel) =>
+  once(kept.edges, rel, () => ({
+    id: rel.id,
+    source: rel.source,
+    target: rel.target,
+    role: rel.value ?? '',
+    order: umrMeta(rel).order ?? 0,
+    metadata: rel.metadata || null,
+  }));
+const tripleOf = (kept, rel) =>
+  once(kept.triples, rel, () => {
+    const meta = umrMeta(rel);
+    return {
+      id: rel.id,
+      source: rel.source,
+      target: rel.target,
+      rel: rel.value ?? '',
+      group: meta.group || groupOf(rel.value ?? ''),
+      metadata: rel.metadata || null,
+    };
+  });
+
+/** Whether two lists hold the same values, each `Object.is` the other's. */
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+// What `buildDocumentGraph` keeps between two calls, and what the readers of
+// the graphs it builds keep per sentence object (see `graphKeeper`).
+const KEEPER = Symbol('graphKeeper');
+
+/**
+ * A keeper for `buildDocumentGraph`'s `keep`: what it read each sentence
+ * from last time, what it read of the raw document's lists and rows (sorted,
+ * by id, by sentence, each span's reading and place, each relation's edge or
+ * triple), and per sentence object what the export's readers made of it
+ * (`toUmrSentences`, `writtenIds`). One per document that is read again after
+ * every edit.
+ */
+export const graphKeeper = () => ({
+  last: null,
+  slicer: null,
+  sorted: new WeakMap(),
+  byId: new WeakMap(),
+  records: new WeakMap(),
+  entries: new WeakMap(),
+  readings: new WeakMap(),
+  places: new WeakMap(),
+  buckets: new WeakMap(),
+  edges: new WeakMap(),
+  triples: new WeakMap(),
+  written: new WeakMap(),
+  umr: new WeakMap(),
+});
 
 /**
  * Every sentence of the document with its words, gloss lines, nodes, edges
@@ -254,32 +437,51 @@ const anchorPieces = (span, tokensById) => {
  * one is drawn with it, and stores no copy of it. Without it a morpheme is
  * drawn with its own type.
  *
+ * `keep`, a `graphKeeper()`, makes it work out again only what an edit
+ * changed. A sentence whose inputs are, one by one, the very values they were
+ * when the keeper last saw it (`sentenceInputs`: its tokens, records, spans,
+ * relations, the numbers it goes by, and what it shows of the nodes its
+ * relations reach in other sentences) is the object it was then, nodes and
+ * all, so a screen that memoizes per sentence skips it. A raw document's rows
+ * stay the same objects across versions while they read the same (plaid-ui
+ * rawCopy.js), so after an edit only the sentences it touched are read again.
+ * What every sentence reads alike (the text, the lexicon's types, and what
+ * `ilg` reads, which `ilgKey` lists, see `ilgInputs`) changing reads them all
+ * again. With `ilg` and no `ilgKey`, nothing is kept.
+ *
  * @param {object} layerInfo from getUmrLayerInfo(raw)
  * @returns {{ sentences: Array, constants: Array, nodesById: Map }}
  */
-export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } = {}) {
+export function buildDocumentGraph(
+  layerInfo,
+  { ilg = null, ilgKey = null, entryTypes = null, keep = null } = {},
+) {
+  // Without a keeper of its own, one for this build alone.
+  const cache = keep ?? graphKeeper();
   const body = layerInfo.textLayer?.text?.body ?? '';
   // One code-point view of the body for every slice below: `cpSlice` spread
   // the whole body once per word, which on a 320-sentence document was about
   // 120 ms of every rebuild, and grew with words times body length.
-  const slice = cpSlicer(body);
-  const sentenceTokens = [...(layerInfo.sentenceTokenLayer?.tokens || [])].sort(byBegin);
-  const wordTokens = [...(layerInfo.wordTokenLayer?.tokens || [])].sort(byBegin);
-  const morphemeTokens = [...(layerInfo.morphemeTokenLayer?.tokens || [])].sort(byBegin);
+  const slice = slicerOf(cache, body);
+  const sentenceTokens = sortedTokens(cache, layerInfo.sentenceTokenLayer?.tokens);
+  const wordTokens = sortedTokens(cache, layerInfo.wordTokenLayer?.tokens);
+  const morphemeTokens = sortedTokens(cache, layerInfo.morphemeTokenLayer?.tokens);
   const nodeTokens = layerInfo.nodeTokenLayer?.tokens || [];
-  const nodeTokensById = new Map(nodeTokens.map((t) => [t.id, t]));
+  const nodeTokensById = rowsById(cache, nodeTokens);
   const spans = layerInfo.conceptLayer?.spans || [];
   const relations = layerInfo.relationLayer?.relations || [];
   const docRelations = layerInfo.documentGraphLayer?.relations || [];
+  const vocabs = layerInfo.morphemeTokenLayer?.vocabs || null;
 
-  // Sentences and their words. A word belongs to the sentence its begin
-  // falls in.
+  // Sentences, each as far as it can be read before its words and nodes are
+  // made: what its record says, and the raw tokens and relations that are its
+  // own. A token belongs to the sentence its begin falls in.
   const sentences = sentenceTokens.map((token, i) => ({
     index: i + 1,
     tokenId: token.id,
     begin: token.begin,
     end: token.end,
-    ...recordFields(null, token, slice),
+    ...recordFields(null),
     // The records after the first that stand in this sentence: a sentence
     // joined to the one before it in another app holds both records until
     // it is split again. The first is the sentence's own (`recordToken`).
@@ -291,96 +493,37 @@ export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } 
     edges: [],
     triples: [],
   }));
-  const sentenceOf = (piece) => sentences.find((s) => beginsIn(piece, s));
+  const find = sentenceFinder(sentenceTokens);
+  const sentenceOf = (piece) => sentences[find(piece)];
   const byTokenId = new Map(sentences.map((s) => [s.tokenId, s]));
-  // Each record is read with the sentence its token begins in, in text order
-  // and then by id, so every reader takes the same one as a joined
-  // sentence's own however the tokens are listed (graph.py does the same).
-  const recordTokens = nodeTokens
-    .filter(isRecordToken)
-    .sort((a, b) => byBegin(a, b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const recordsById = new Map(recordTokens.map((t) => [t.id, t]));
+  const recordTokens = recordTokensOf(cache, nodeTokens);
+  const recordsById = rowsById(cache, recordTokens);
   recordTokens.forEach((token) => {
     const s = sentenceOf(token);
     if (!s) return;
     if (s.recordToken) s.otherRecords.push(token.id);
-    else Object.assign(s, recordFields(token, s, slice));
+    else Object.assign(s, recordFields(token));
   });
+  const wordsIn = tokensBySentence(cache, wordTokens, sentenceTokens, find);
+  const morphemesIn = tokensBySentence(cache, morphemeTokens, sentenceTokens, find);
   // Whether a word of the text overlaps the piece.
   const overWord = (piece) => {
-    const s = sentenceOf(piece);
-    return !!s && s.words.some((w) => overlaps(piece, w));
+    const i = find(piece);
+    return i >= 0 && wordsIn[i].some((w) => overlaps(piece, w));
   };
 
-  wordTokens.forEach((token) => {
-    const s = sentenceOf(token);
-    if (!s) return;
-    s.words.push({
-      id: token.id,
-      index: s.words.length + 1,
-      begin: token.begin,
-      end: token.end,
-      text: slice(token.begin, token.end),
-      metadata: token.metadata || null,
-    });
-  });
-  // A morpheme token covers the WHOLE of its word, by the shared token
-  // hierarchy: the segmentation lives in `metadata.form` and the extent says
-  // only which word the morpheme belongs to. Reading the baseline between its
-  // offsets therefore gave every morpheme of a word the same text, the word
-  // itself, once per morpheme, on the canvas and in an exported file alike.
-  //
-  // An empty form is IGT's "emptied by hand" and is left empty rather than
-  // falling back to the word: the gloss line writes it as `_`, which is what
-  // a morpheme with no form is.
-  // The entry each morpheme's own link names, for the type it goes by.
-  const entryOf = new Map();
-  (layerInfo.morphemeTokenLayer?.vocabs || []).forEach((vocab) => {
-    (vocab.vocabLinks || []).forEach((link) => {
-      if (link?.tokens?.length === 1 && link.vocabItem?.id) {
-        entryOf.set(link.tokens[0], link.vocabItem.id);
-      }
-    });
-  });
-  morphemeTokens.forEach((token) => {
-    const s = sentenceOf(token);
-    if (!s) return;
-    const form = token.metadata?.form;
-    s.morphemes.push({
-      id: token.id,
-      begin: token.begin,
-      end: token.end,
-      text: typeof form === 'string' ? form : slice(token.begin, token.end),
-      // The FLEx morph-type name, which says how this morpheme joins the one
-      // before it when the word is drawn: its entry's, else its own. Absent
-      // on every hand-entered one.
-      morphType: morphemeMorphType(token.metadata, entryTypes?.get(entryOf.get(token.id)) ?? null),
-      // A "=" typed before it in igt (R47), which joins it with "=" whatever
-      // the types.
-      equalsBefore: equalsBefore(token.metadata),
-      precedence: token.precedence ?? null,
-    });
-  });
-
-  // Nodes. A constant belongs to no sentence.
-  const nodesById = new Map();
-  const constants = [];
+  // Nodes, as far as they can be read before the sentences are made: what
+  // the span says and where it stands. A constant belongs to no sentence.
+  const parts = new Map();
   spans.forEach((span) => {
-    const meta = umrMeta(span);
-    const { pieces, holdIds, tokenIds } = anchorPieces(span, nodeTokensById);
-    const node = {
+    const read = spanReading(cache, span, nodeTokens, nodeTokensById);
+    const place = placeOf(cache, read, wordTokens, sentenceTokens, find, overWord);
+    const part = {
       id: span.id,
-      var: meta.var || null,
-      // The name stored, which `var` differs from only for a node read apart
-      // from another of its sentence under the same name (`readApart`).
-      storedVar: meta.var || null,
-      concept: span.value ?? '',
-      attrs: [...(meta.attrs || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-      constant: meta.constant === true,
-      root: meta.root === true,
-      pieces,
-      holdIds,
-      tokenIds,
+      read,
+      var: read.var,
+      constant: read.constant,
+      pieces: read.pieces,
       // Aligned to words: no sentence record, and a word under the anchor.
       // Reading the anchor's width alone was only true while an unaligned
       // node stood on a point of text, which a deletion across that point
@@ -390,21 +533,14 @@ export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } 
       // ordinary unaligned node (umrReconcile.js), and a view that does not
       // reconcile (a past state, a reader) reads it as one already.
       // A node only its hold keeps is aligned to nothing.
-      aligned:
-        !meta.sentence && pieces.some((p) => !isHoldToken(p) && p.end > p.begin && overWord(p)),
-      metadata: span.metadata || null,
+      aligned: place.aligned,
       sentence: null,
       chain: null,
-      out: [],
-      in: [],
-      docOut: [],
-      docIn: [],
+      // The node made from it, once its sentence is made.
+      node: null,
     };
-    nodesById.set(span.id, node);
-    if (node.constant) {
-      constants.push(node);
-      return;
-    }
+    parts.set(span.id, part);
+    if (part.constant) return;
     // An unaligned node belongs to the sentence it records, while that
     // sentence is alive: another app's edit at a sentence's start moves its
     // anchor into the sentence before, and reading position alone drew it,
@@ -417,17 +553,17 @@ export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } 
     // of every unaligned node there, while their anchors and their trees are
     // in the right half. Nothing else puts a recorded sentence before where
     // the anchor begins.
-    const recorded = node.aligned ? null : byTokenId.get(meta.sentence);
-    const standing = pieces.length ? sentenceOf(pieces[0]) : null;
+    const recorded = part.aligned ? null : byTokenId.get(read.meta.sentence);
+    const standing = place.standing >= 0 ? sentences[place.standing] : null;
     const s = recorded && !(standing && standing.index > recorded.index) ? recorded : standing;
     if (s) {
-      node.sentence = s.index;
-      s.nodes.push(node);
+      part.sentence = s.index;
+      s.nodes.push(part);
     }
   });
 
-  readApart(nodesById);
-  recordsFollowTheirGraphs(sentences, slice, recordsById);
+  readApart(parts);
+  recordsFollowTheirGraphs(sentences, recordsById);
   // Every record with the sentence it is read with, for reconcile.
   const records = sentences.flatMap((s) =>
     [s.recordToken, ...s.otherRecords].filter(Boolean).map((id, k) => {
@@ -451,43 +587,40 @@ export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } 
     }),
   );
 
-  // Edges, attached to the head's sentence.
+  // Edges, attached to the head's sentence. Each sentence also lists, in the
+  // relations' order, the edges into its nodes and the triples at them, and a
+  // node in no sentence (a constant) its own: what each node's edges and
+  // triples are read from once its sentence is made.
+  const edgesIn = sentences.map(() => []);
+  const triplesAt = sentences.map(() => []);
+  const loose = new Map();
+  const looseOf = (part) => {
+    if (!loose.has(part.id)) loose.set(part.id, { out: [], in: [], docOut: [], docIn: [] });
+    return loose.get(part.id);
+  };
   relations.forEach((rel) => {
-    const source = nodesById.get(rel.source);
-    const target = nodesById.get(rel.target);
+    const source = parts.get(rel.source);
+    const target = parts.get(rel.target);
     if (!source || !target) return;
-    const edge = {
-      id: rel.id,
-      source: rel.source,
-      target: rel.target,
-      role: rel.value ?? '',
-      order: umrMeta(rel).order ?? 0,
-      metadata: rel.metadata || null,
-    };
-    source.out.push(edge);
-    target.in.push(edge);
-    const s = source.sentence != null ? sentences[source.sentence - 1] : null;
-    if (s) s.edges.push(edge);
+    const edge = edgeOf(cache, rel);
+    if (source.sentence != null) sentences[source.sentence - 1].edges.push(edge);
+    else looseOf(source).out.push(edge);
+    if (target.sentence != null) edgesIn[target.sentence - 1].push(edge);
+    else looseOf(target).in.push(edge);
   });
 
   // Document-level triples, attached to the LATER of the two sentences
   // involved: the one whose block the file writes them in. A triple between
   // two constants belongs to the sentences whose records list it.
   docRelations.forEach((rel) => {
-    const source = nodesById.get(rel.source);
-    const target = nodesById.get(rel.target);
+    const source = parts.get(rel.source);
+    const target = parts.get(rel.target);
     if (!source || !target) return;
-    const meta = umrMeta(rel);
-    const triple = {
-      id: rel.id,
-      source: rel.source,
-      target: rel.target,
-      rel: rel.value ?? '',
-      group: meta.group || groupOf(rel.value ?? ''),
-      metadata: rel.metadata || null,
-    };
-    source.docOut.push(triple);
-    target.docIn.push(triple);
+    const triple = tripleOf(cache, rel);
+    if (source.sentence != null) triplesAt[source.sentence - 1].push(triple);
+    else looseOf(source).docOut.push(triple);
+    if (target.sentence == null) looseOf(target).docIn.push(triple);
+    else if (target.sentence !== source.sentence) triplesAt[target.sentence - 1].push(triple);
     const later = Math.max(source.sentence ?? 0, target.sentence ?? 0);
     if (later > 0) {
       sentences[later - 1].triples.push(triple);
@@ -498,95 +631,210 @@ export function buildDocumentGraph(layerInfo, { ilg = null, entryTypes = null } 
     }
   });
 
-  // Anchors as 1-based word indices, per piece, once the words are known.
-  sentences.forEach((s) => {
+  const chains = corefChains(docRelations, parts);
+
+  // The number each sentence goes by (fileNumbers), digits only, since a
+  // variable carries it.
+  const numbers = fileNumbers(sentences);
+  const numberOf = (s) => {
+    const n = numbers.get(s);
+    return /^[0-9]+$/.test(String(n)) ? Number(n) : s.index;
+  };
+
+  // Each sentence is the one read last time while its inputs are, else it
+  // is made now.
+  const shared =
+    ilg && !ilgKey ? null : [body, entryTypes, vocabs, ilg ? 'ilg' : 'stored', ...(ilgKey || [])];
+  const last =
+    shared && keep?.last?.shared && sameList(keep.last.shared, shared) ? keep.last : null;
+  const read = new Map();
+  const kept = [];
+  const entryOf = entriesOf(cache, vocabs);
+  const built = sentences.map((s, i) => {
+    const number = numberOf(s);
+    const inputs = sentenceInputs(s, number, {
+      token: sentenceTokens[i],
+      words: wordsIn[i],
+      morphemes: morphemesIn[i],
+      edgesIn: edgesIn[i],
+      triplesAt: triplesAt[i],
+      recordsById,
+      parts,
+      chains,
+    });
+    const before = last?.sentences.get(s.tokenId);
+    const sentence = before && sameList(before.inputs, inputs) ? before.sentence : null;
+    read.set(s.tokenId, { inputs, sentence: sentence ?? s });
+    if (sentence) {
+      kept[i] = true;
+      return sentence;
+    }
+    if (s.text === null) s.text = slice(s.begin, s.end).replace(/\n+$/, '');
+    // Words and morphemes, numbered within the sentence.
+    s.words = wordsIn[i].map((token, k) => ({
+      id: token.id,
+      index: k + 1,
+      begin: token.begin,
+      end: token.end,
+      text: slice(token.begin, token.end),
+      metadata: token.metadata || null,
+    }));
+    // A morpheme token covers the WHOLE of its word, by the shared token
+    // hierarchy: the segmentation lives in `metadata.form` and the extent
+    // says only which word the morpheme belongs to. Reading the baseline
+    // between its offsets therefore gave every morpheme of a word the same
+    // text, the word itself, once per morpheme, on the canvas and in an
+    // exported file alike.
+    //
+    // An empty form is IGT's "emptied by hand" and is left empty rather than
+    // falling back to the word: the gloss line writes it as `_`, which is
+    // what a morpheme with no form is.
+    s.morphemes = morphemesIn[i].map((token) => {
+      const form = token.metadata?.form;
+      return {
+        id: token.id,
+        begin: token.begin,
+        end: token.end,
+        text: typeof form === 'string' ? form : slice(token.begin, token.end),
+        // The FLEx morph-type name, which says how this morpheme joins the
+        // one before it when the word is drawn: its entry's, else its own.
+        // Absent on every hand-entered one.
+        morphType: morphemeMorphType(
+          token.metadata,
+          entryTypes?.get(entryOf.get(token.id)) ?? null,
+        ),
+        // A "=" typed before it in igt (R47), which joins it with "="
+        // whatever the types.
+        equalsBefore: equalsBefore(token.metadata),
+        precedence: token.precedence ?? null,
+      };
+    });
+    const own = new Map(s.nodes.map((part) => [part.id, (part.node = nodeOf(part))]));
+    s.edges.forEach((e) => own.get(e.source).out.push(e));
+    edgesIn[i].forEach((e) => own.get(e.target).in.push(e));
+    triplesAt[i].forEach((t) => {
+      own.get(t.source)?.docOut.push(t);
+      own.get(t.target)?.docIn.push(t);
+    });
+    s.nodes = [...own.values()];
+    // Anchors as 1-based word indices, per piece. A node aligned to no word
+    // covers its whole sentence, which is where it stands and not what it is
+    // about: it aligns to nothing and lights up no word.
     s.nodes.forEach((node) => {
-      // A node aligned to no word covers its whole sentence, which is where
-      // it stands and not what it is about: it aligns to nothing and lights
-      // up no word.
       node.alignment = node.aligned ? alignmentOf(node, s.words) : [];
       node.wordIds = node.aligned ? wordsUnder(node.pieces, s.words) : [];
     });
     s.nodes.sort(nodeOrder);
     s.edges.sort((a, b) => a.order - b.order);
-    s.roots = rootsOf(s, nodesById);
+    // The roots read the edges and sentence of a node in another sentence,
+    // which its part holds as its node does.
+    s.roots = rootsOf(s, { get: (id) => own.get(id) ?? parts.get(id) });
     s.ilg = ilg ? ilg(s, layerInfo) : storedLines(s);
+    s.number = number;
+    return s;
   });
 
-  // The number each sentence goes by (fileNumbers), digits only, since a
-  // variable carries it.
-  const numbers = fileNumbers(sentences);
-  sentences.forEach((s) => {
-    const n = numbers.get(s);
-    s.number = /^[0-9]+$/.test(String(n)) ? Number(n) : s.index;
+  // Every node, in the order of the spans: a kept sentence's as the graph
+  // before held it, a sentence's made now as made, the rest (constants, and
+  // nodes standing in no sentence) made with their edges and triples.
+  const nodesById = new Map();
+  const constants = [];
+  parts.forEach((part, id) => {
+    let node = part.node;
+    if (!node && part.sentence != null && kept[part.sentence - 1]) node = last.nodesById.get(id);
+    if (!node) node = Object.assign(nodeOf(part), loose.get(id));
+    nodesById.set(id, node);
+    if (node.constant) constants.push(node);
   });
+  if (keep) keep.last = { shared, sentences: read, nodesById };
 
-  const chains = corefChains(docRelations, nodesById);
-
-  return { sentences, constants, nodesById, chains, records };
+  const graph = {
+    sentences: built,
+    constants,
+    nodesById,
+    chains,
+    records,
+  };
+  if (keep) Object.defineProperty(graph, KEEPER, { value: keep });
+  return graph;
 }
+
+// A node as the graph holds it, from what was read of its span, with no
+// edges or triples yet.
+const nodeOf = (part) => {
+  const { meta, span } = part.read;
+  return {
+    id: part.id,
+    var: part.var,
+    // The name stored, which `var` differs from only for a node read apart
+    // from another of its sentence under the same name (`readApart`).
+    storedVar: part.read.var,
+    concept: span.value ?? '',
+    attrs: [...(meta.attrs || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    constant: part.constant,
+    root: meta.root === true,
+    pieces: part.pieces,
+    holdIds: part.read.holdIds,
+    tokenIds: part.read.tokenIds,
+    aligned: part.aligned,
+    metadata: span.metadata || null,
+    sentence: part.sentence,
+    chain: part.chain,
+    out: [],
+    in: [],
+    docOut: [],
+    docIn: [],
+  };
+};
 
 /**
- * `next` with every sentence that reads exactly as it did in `prev` replaced
- * by `prev`'s object, and `nodesById` pointing at that object's nodes, so a
- * screen that memoizes per sentence skips the ones an edit did not touch. On a
- * 320-sentence document an edit re-rendered every block on the page.
- *
- * "Reads exactly as it did" is the sentence object itself, compared whole,
- * plus what it shows of the rest of the document: the nodes at the far end of
- * its edges and triples in other sentences (a tag names the other node's
- * variable), and the size of each coreference chain its nodes are in. Returns
- * `next` itself when there is nothing to keep.
+ * Everything a sentence object is read from, as one flat list compared value
+ * by value with `Object.is`, raw rows by identity: the sentence's token, the
+ * number it goes by, its records, its words and morphemes; for each of its
+ * nodes what was read of its span (`spanReading`, one object while the span
+ * and its tokens are), the name it is read under, its alignment and its
+ * chain; the edges and triples at its nodes and the triples its block
+ * writes, each in the relations' order; what it shows of every node in
+ * another sentence a relation of its reaches (the name, concept, sentence
+ * and chain a tag or a line reads); and the size of each chain its nodes are
+ * in. Each list is preceded by its length, so two different sentences cannot
+ * flatten to the same list.
  */
-export function keepUnchangedSentences(prev, next) {
-  if (!prev || !next) return next;
-  const before = new Map(prev.sentences.map((s) => [s.tokenId, s]));
-  let kept = 0;
-  const sentences = next.sentences.map((s) => {
-    const old = before.get(s.tokenId);
-    if (!old || sentenceKey(old, prev) !== sentenceKey(s, next)) return s;
-    kept += 1;
-    return old;
-  });
-  if (!kept) return next;
-  const nodesById = new Map(next.nodesById);
-  sentences.forEach((s, i) => {
-    if (s !== next.sentences[i]) s.nodes.forEach((n) => nodesById.set(n.id, n));
-  });
-  return { ...next, sentences, nodesById };
-}
-
-// What a sentence shows, as one string: see keepUnchangedSentences. Cached
-// on the object, which is never changed once built.
-const KEY = Symbol('sentenceKey');
-function sentenceKey(s, { nodesById, chains }) {
-  if (s[KEY]) return s[KEY];
-  const own = new Set(s.nodes.map((n) => n.id));
-  const far = new Map();
-  const note = (id) => {
-    if (own.has(id) || far.has(id)) return;
-    const n = nodesById.get(id);
-    far.set(id, n ? [n.var, n.concept, n.sentence, n.constant, n.chain] : null);
+function sentenceInputs(s, number, { token, words, morphemes, edgesIn, triplesAt, ...rest }) {
+  const { recordsById, parts, chains } = rest;
+  const out = [s.index, number, token, s.recordToken && recordsById.get(s.recordToken)];
+  const list = (xs) => {
+    out.push(xs.length);
+    xs.forEach((x) => out.push(x));
   };
-  s.nodes.forEach((n) => {
-    n.in.forEach((e) => note(e.source));
-    n.out.forEach((e) => note(e.target));
-    [...n.docIn, ...n.docOut].forEach((t) => {
-      note(t.source);
-      note(t.target);
-    });
-  });
-  s.triples.forEach((t) => {
+  list(s.otherRecords.map((id) => recordsById.get(id)));
+  list(words);
+  list(morphemes);
+  out.push(s.nodes.length);
+  s.nodes.forEach((p) => out.push(p.read, p.var, p.aligned, p.chain));
+  list(s.edges);
+  list(edgesIn);
+  list(triplesAt);
+  list(s.triples);
+  const shown = [];
+  const seen = new Set();
+  const note = (id) => {
+    const p = parts.get(id);
+    if (p.sentence === s.index || seen.has(id)) return;
+    seen.add(id);
+    shown.push(id, p.var, p.read.span.value ?? '', p.sentence, p.constant, p.chain);
+  };
+  s.edges.forEach((e) => note(e.target));
+  edgesIn.forEach((e) => note(e.source));
+  const ends = (t) => {
     note(t.source);
     note(t.target);
-  });
-  // Every field but `edges` and `roots`, which repeat what the nodes hold
-  // (each node's edges out, and which nodes are roots, by id).
-  const { edges: _edges, roots, ...rest } = s;
-  const chainSizes = s.nodes.map((n) => (n.chain == null ? null : chains[n.chain]?.nodes.length));
-  const key = JSON.stringify([rest, roots.map((r) => r.id), [...far], chainSizes]);
-  Object.defineProperty(s, KEY, { value: key });
-  return key;
+  };
+  triplesAt.forEach(ends);
+  s.triples.forEach(ends);
+  list(shown);
+  s.nodes.forEach((p) => out.push(p.chain == null ? null : chains[p.chain]?.nodes.length));
+  return out;
 }
 
 // The coreference relations, whichever way they point, join nodes into chains.
@@ -731,6 +979,20 @@ export function writtenIds(sentence, nodesById) {
   return seen;
 }
 
+// `writtenIds` of a sentence of `graph`, kept per sentence object where the
+// graph was built with a keeper: a kept sentence's own nodes, edges and the
+// sentences of the nodes its edges reach are as they were (sentenceInputs).
+function writtenOf(graph, sentence) {
+  const keep = graph[KEEPER];
+  if (!keep) return writtenIds(sentence, graph.nodesById);
+  let written = keep.written.get(sentence);
+  if (!written) {
+    written = writtenIds(sentence, graph.nodesById);
+    keep.written.set(sentence, written);
+  }
+  return written;
+}
+
 /**
  * The parts of each sentence its root does not reach: the export writes one
  * graph a sentence, the first root's, and leaves them out. Reported as errors
@@ -741,7 +1003,7 @@ export const unreachedByRoot = (graph) => {
   const out = [];
   graph.sentences.forEach((s) => {
     if (s.roots.length < 2) return;
-    const written = writtenIds(s, graph.nodesById);
+    const written = writtenOf(graph, s);
     const root = s.roots[0].var;
     s.roots.slice(1).forEach((r) => {
       const part = new Set();
@@ -804,6 +1066,20 @@ function codePointOrder(a, b) {
 // stores. Reconcile on open stores the name read (UmrDocument._reconcile).
 // graph.py `_read_apart` reads the same.
 function readApart(nodesById) {
+  // Most documents have no such name, and finding that out needs no sort.
+  const names = new Map();
+  let twice = false;
+  for (const node of nodesById.values()) {
+    if (!node.var || node.constant || node.sentence == null) continue;
+    if (!names.has(node.sentence)) names.set(node.sentence, new Set());
+    const own = names.get(node.sentence);
+    if (own.has(node.var)) {
+      twice = true;
+      break;
+    }
+    own.add(node.var);
+  }
+  if (!twice) return;
   const taken = new Set();
   nodesById.forEach((n) => n.var && taken.add(n.var));
   const keeper = new Set();
@@ -1021,16 +1297,29 @@ export const groupOf = (rel) => {
 // file writes.
 function fileNames(graph) {
   const { sentences, nodesById } = graph;
-  const written = new Set();
-  sentences.forEach((s) => writtenIds(s, nodesById).forEach((id) => written.add(id)));
-  const inFile = (id) => nodesById.get(id)?.constant || written.has(id);
-  const named = new Set(DOC_CONSTANTS);
-  written.forEach((id) => named.add(nodesById.get(id)?.var));
-  sentences.forEach((s) => {
-    if (s.nodes.length || typeof s.rawGraph !== 'string') return;
-    for (const m of s.rawGraph.matchAll(KEPT_VARIABLE)) named.add(m[1]);
-  });
-  return { written, inFile, named };
+  // A sentence writes only nodes of its own, so a node is written when its
+  // sentence writes it.
+  const writes = (id) => {
+    const sentence = sentences[(nodesById.get(id)?.sentence ?? 0) - 1];
+    return !!sentence && writtenOf(graph, sentence).has(id);
+  };
+  const inFile = (id) => nodesById.get(id)?.constant || writes(id);
+  // Read when a held relation first asks, which few documents have.
+  let named = null;
+  const isNamed = (name) => {
+    if (!named) {
+      named = new Set(DOC_CONSTANTS);
+      sentences.forEach((s) =>
+        writtenOf(graph, s).forEach((id) => named.add(nodesById.get(id)?.var)),
+      );
+      sentences.forEach((s) => {
+        if (s.nodes.length || typeof s.rawGraph !== 'string') return;
+        for (const m of s.rawGraph.matchAll(KEPT_VARIABLE)) named.add(m[1]);
+      });
+    }
+    return named.has(name);
+  };
+  return { inFile, isNamed };
 }
 
 /**
@@ -1039,7 +1328,7 @@ function fileNames(graph) {
  * `toUmrSentences` writes the rest.
  */
 export const relationsLeftOut = (graph) => {
-  const { inFile, named } = fileNames(graph);
+  const { inFile, isNamed } = fileNames(graph);
   const nameOf = (id) => graph.nodesById.get(id)?.var;
   const out = [];
   graph.sentences.forEach((s) => {
@@ -1048,7 +1337,7 @@ export const relationsLeftOut = (graph) => {
         .filter((t) => !(inFile(t.source) && inFile(t.target)))
         .map((t) => [nameOf(t.source), t.rel, nameOf(t.target)]),
       ...s.held
-        .filter((h) => !(named.has(h.source) && named.has(h.target)))
+        .filter((h) => !(isNamed(h.source) && isNamed(h.target)))
         .map((h) => [h.source, h.rel, h.target]),
     ];
     left.forEach(([a, rel, b]) =>
@@ -1065,13 +1354,32 @@ export const relationsLeftOut = (graph) => {
 
 export function toUmrSentences(graph) {
   const { sentences, nodesById } = graph;
-  const { written, inFile, named } = fileNames(graph);
+  const { inFile, isNamed } = fileNames(graph);
   const sntOf = fileNumbers(sentences);
+  const keep = graph[KEEPER];
 
+  // Where the graph was built with a keeper, a sentence object read before
+  // is read as it was while the rest of the document says the same of it:
+  // the number its block goes by, whether each end of its triples is in the
+  // file, and whether each name its held relations use is. Everything else
+  // the file sentence reads is the sentence's own (sentenceInputs).
   return sentences.map((s) => {
+    if (!keep) return fileSentence(s);
+    const key = [sntOf.get(s)];
+    s.triples.forEach((t) => key.push(inFile(t.source), inFile(t.target)));
+    s.held.forEach((h) => key.push(isNamed(h.source), isNamed(h.target)));
+    const hit = keep.umr.get(s);
+    if (hit && sameList(hit.key, key)) return hit.sentence;
+    const sentence = fileSentence(s);
+    keep.umr.set(s, { key, sentence });
+    return sentence;
+  });
+
+  function fileSentence(s) {
     // Only the nodes the file writes: the alignment block and the checks read
     // this map, and a node left out still wrote its line (`0-0`, for want of
     // one) and failed the official checks.
+    const written = writtenOf(graph, s);
     const nodes = penmanNodes(s, nodesById, (node) => written.has(node.id));
     const root = s.roots[0]?.var ?? null;
     let penman = null;
@@ -1097,7 +1405,7 @@ export function toUmrSentences(graph) {
     // Held relations, back in the block that wrote them, while both names
     // are in the file.
     s.held.forEach((h) => {
-      if (named.has(h.source) && named.has(h.target) && groups[h.group]) {
+      if (isNamed(h.source) && isNamed(h.target) && groups[h.group]) {
         groups[h.group].push([h.source, h.rel, h.target]);
       }
     });
@@ -1119,7 +1427,7 @@ export function toUmrSentences(graph) {
       alignment,
       docGraph: hasTriples ? { var: `s${s.number ?? s.index}s0`, ...groups } : null,
     };
-  });
+  }
 }
 
 // The number each sentence goes by, which the screen shows, its new

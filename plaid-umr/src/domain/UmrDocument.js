@@ -19,7 +19,7 @@ import { isUnknownOutcome } from '../../../plaid-ui/src/lib/errors.js';
 import { applyTokenDelete } from '../../../plaid-ui/src/domain/annotationLoss.js';
 import { buildLexicon, vocabLinksByToken } from './vocabLexicon.js';
 import { getUmrLayerInfo, UMR_NAMESPACE, readIlgConfig } from '../utils/umrLayerUtils.js';
-import { resolveIlg, ilgLinesFor } from './ilg.js';
+import { resolveIlg, ilgLinesFor, ilgInputs } from './ilg.js';
 import {
   buildDocumentGraph,
   toUmrSentences,
@@ -30,7 +30,7 @@ import {
   relationsLeftOut,
   groupOf,
   variablesSharedInSentence,
-  keepUnchangedSentences,
+  graphKeeper,
   keptVariables,
   KEPT_VARIABLE,
   wordsUnder,
@@ -203,9 +203,11 @@ export class UmrDocument extends DocumentModel {
     // entry check compares a node picked from an entry with.
     this._lexicon = lexicon;
     this._lexiconRead = null;
-    // The graph and the per-sentence problems of the last version read, kept
-    // so the next version can hand back what an edit left as it was.
-    this._lastGraph = null;
+    // What the last version read of each sentence, its graph, file sentence
+    // and findings and its problems, kept so the next version works out
+    // again only what an edit changed and hands back the rest as it was.
+    this._keeper = graphKeeper();
+    this._keptFindings = new WeakMap();
     this._lastProblems = null;
     // The sentences each edit waiting to be sent writes (`_resendable`).
     this._editScopes = new WeakMap();
@@ -370,19 +372,18 @@ export class UmrDocument extends DocumentModel {
 
   // The whole document as graphs: sentences with words, nodes, edges and
   // triples, plus the constants. Cached per data version. A sentence an edit
-  // left as it was keeps its object from the version before, so the canvas's
-  // memoized blocks can skip it (keepUnchangedSentences).
+  // left as it was is its object from the version before, read no further,
+  // so the canvas's memoized blocks skip it (buildDocumentGraph's `keep`).
   get graph() {
     return this._derived('graph', () => {
       const info = this.layerInfo;
       const mapping = resolveIlg(readIlgConfig(this._project));
-      const built = buildDocumentGraph(info, {
+      return buildDocumentGraph(info, {
         ilg: (s) => ilgLinesFor(s, info, mapping),
+        ilgKey: ilgInputs(info, mapping),
         entryTypes: this._lexicon?.entryTypes ?? null,
+        keep: this._keeper,
       });
-      const graph = keepUnchangedSentences(this._lastGraph, built);
-      this._lastGraph = graph;
-      return graph;
     });
   }
 
@@ -436,7 +437,10 @@ export class UmrDocument extends DocumentModel {
   // and the edges the export has to leave out.
   get problems() {
     return this._derived('problems', () => [
-      ...validateDocument(toUmrSentences(this.graph)),
+      // A sentence's findings are kept while its file sentence is the same
+      // object (toUmrSentences keeps them) and the sentences before it
+      // answer its checks as they did.
+      ...validateDocument(toUmrSentences(this.graph), { kept: this._keptFindings }),
       ...crossSentenceEdges(this.graph),
       ...unreachedByRoot(this.graph),
       ...variablesSharedInSentence(this.graph),
@@ -465,11 +469,19 @@ export class UmrDocument extends DocumentModel {
         if (!map.has(p.sentence)) map.set(p.sentence, []);
         map.get(p.sentence).push(p);
       });
+      // Most findings are the very objects of the version before (see
+      // `problems`), so a list is compared by its items first.
       const last = this._lastProblems;
       if (last) {
         map.forEach((list, sentence) => {
           const old = last.get(sentence);
-          if (old && JSON.stringify(old) === JSON.stringify(list)) map.set(sentence, old);
+          if (
+            old &&
+            ((old.length === list.length && old.every((p, i) => p === list[i])) ||
+              JSON.stringify(old) === JSON.stringify(list))
+          ) {
+            map.set(sentence, old);
+          }
         });
       }
       this._lastProblems = map;

@@ -136,6 +136,17 @@ const sameLanguage = (lang) => {
 const STORED_KEYS = new Set(HEADERS.map((h) => h.key));
 
 /**
+ * What `ilgLinesFor` reads beyond the sentence, as a list of values that are
+ * the same while its answers are: the mapping and, for each gloss layer, its
+ * id, scope and list of spans. buildDocumentGraph keeps a sentence's lines
+ * while these and the sentence are as they were.
+ */
+export const ilgInputs = (layerInfo, mapping) => [
+  JSON.stringify(mapping),
+  ...(layerInfo?.glossLayers || []).flatMap((g) => [g.layer.id, g.scope, g.layer.spans]),
+];
+
+/**
  * The lines of one sentence, in the mapping's order. Each line is
  * `{ header, key, lang, items, perWord }`: `items` is what the file writes
  * (whitespace-joined, so a space inside a value is written `_`), `perWord`
@@ -361,9 +372,23 @@ export const languageCode = (lang) => {
 // what IGT heals them into when it next opens the document
 // (igtReconcile.js planLayerSpanDedup). Keeping the last hid the others, and
 // the two apps showed different glosses until IGT had run.
+//
+// Made once per list of spans, which is asked for every sentence, and stays
+// the same object across versions of the document while it reads the same.
+const VALUES = new WeakMap();
 function valueByToken(layer) {
+  const spans = layer.spans || [];
+  let read = VALUES.get(spans);
+  if (!read) {
+    read = valuesOf(spans);
+    VALUES.set(spans, read);
+  }
+  return read;
+}
+
+function valuesOf(spans) {
   const map = new Map();
-  (layer.spans || []).forEach((span) => {
+  spans.forEach((span) => {
     const first = span.tokens?.[0];
     if (first == null || span.value == null || span.value === '') return;
     const values = map.get(first) ?? [];
