@@ -243,6 +243,12 @@ def run_tool(ws, name: str, fn_: Callable, args: Optional[Dict[str, Any]],
                        'invalid-argument')
     try:
         out = truncate(fn_(*bound.args, **bound.kwargs))
+        # What the server found that the turn's reading cannot place, which
+        # the tool's own lines did not say (core.corpus.changed_line).
+        unplaced = getattr(ws, 'unplaced_lines', None)
+        lines = unplaced() if unplaced is not None else []
+        if lines:
+            out = out.rstrip('\n') + '\n' + '\n'.join(lines)
         return out if reading else planned_where(ws, name, after(out) if after else out)
     except (ToolError, ValueError) as e:  # ValueError: a name or reference lookup failed
         if getattr(e, 'advice', None):

@@ -393,6 +393,18 @@ class BaseWorkspace:
         if self._corpus is not None:
             self._corpus.forget_clipping()
 
+    def unplaced_lines(self) -> List[str]:
+        """The line for each document in which the reads of the tool call
+        under way found something the turn's reading cannot place
+        (``Corpus.note_unplaced``) and no line of the tool's own said so, and
+        forget them."""
+        if self._corpus is None:
+            return []
+        from .corpus import changed_line, hits_in
+        from .history import doc_label
+        return [changed_line(hits_in(n, doc_label(self, did, plain_quote)))
+                for did, n in self._corpus.take_unplaced().items()]
+
     # --- loading ----------------------------------------------------------
 
     def documents(self) -> List[dict]:

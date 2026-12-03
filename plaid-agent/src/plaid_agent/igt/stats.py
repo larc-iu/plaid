@@ -79,6 +79,7 @@ def t_corpus_stats(ws: Workspace, document: Optional[str] = None, by: Optional[s
     metadata field (`by="Genre"`)."""
     project = ws.project
     lines: List[str] = []
+    changed = ''
     from .queries import q_backward_segments, q_corpus_numbers, q_segments
     with ws.corpus.within(document) as held:
         names = {held: ws.corpus.doc_name(held)} if held else {
@@ -93,10 +94,19 @@ def t_corpus_stats(ws: Workspace, document: Optional[str] = None, by: Optional[s
         backward = q_backward_segments(ws)
         if by is None:
             whole = q_corpus_numbers(ws, per_doc=False)
-            # One document is loaded whole, so its longest words can be named.
+            # One document is loaded whole, so its longest words can be named,
+            # from the turn's reading of it. Where that reading holds another
+            # number of words than the server counted, the document was
+            # changed while the turn ran, and they are not named.
             if held and not project.morphemes_hidden:
-                whole['longest'] = sorted((w for s in ws.doc(held).sentences for w in s.words),
-                                          key=lambda w: -len(w.morphemes))[:3]
+                words = [w for s in ws.doc(held).sentences for w in s.words if not ws.corpus.ignored(w.surface)]
+                if len(words) == whole['words']:
+                    whole['longest'] = sorted(words, key=lambda w: -len(w.morphemes))[:3]
+                else:
+                    from ..core.corpus import changed_line
+                    from ..core.history import doc_label
+                    from ..core.bidi import plain_quote
+                    changed = changed_line(f'The longest words of {doc_label(ws, held, plain_quote)}')
         else:
             rows = q_corpus_numbers(ws, per_doc=True)
             for did in names:
@@ -137,6 +147,8 @@ def t_corpus_stats(ws: Workspace, document: Optional[str] = None, by: Optional[s
     ws.note_read(n_docs, 'document')
     if by is None:
         describe(whole, n_docs, f'Project "{project.name}"' if not document else f'Document {ws.doc_label(next(iter(names)), quote=True)}')
+        if changed:
+            lines.append(changed)
         return truncate(_with_note(lines, clipped))
 
     if by.lower() == 'document':

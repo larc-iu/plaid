@@ -24,6 +24,22 @@ from .limits import GROUP_LIMIT, ROW_LIMIT
 from .tools import ToolError, engine_refusal_kind
 
 
+def changed_line(what: str) -> str:
+    """The one line every read says when something the server found in a
+    document cannot be shown from the turn's reading of it: the turn reads
+    each document once and keeps that reading, and a person who changed the
+    document since (ran Tokenize during a long model call, prod 2026-12-03)
+    left the server finding what the reading does not hold. ``what`` names
+    what cannot be shown, with its document."""
+    return (f'(note) {what} cannot be shown: the document was changed while this turn ran, and this turn reads '
+            'it as it was. Say so, and ask for the message to be sent again.')
+
+
+def hits_in(n: int, document: str) -> str:
+    """``3 hits in "Text 1"``, for :func:`changed_line`."""
+    return f'{n} hit{"s" if n != 1 else ""} in {document}'
+
+
 class Clipping:
     """Whether the engine cut short any read a tool has made.
 
@@ -38,6 +54,25 @@ class Clipping:
     def __init__(self):
         self.truncated = False
         self._clipped = False
+        # What the server found that the turn's reading of its document does
+        # not hold, by document, since :meth:`forget_clipping`
+        # (:meth:`note_unplaced`).
+        self._unplaced: Dict[str, set] = {}
+
+    def note_unplaced(self, doc_id: str, *keys: Any) -> None:
+        """Count something the server found in ``doc_id`` that the turn's
+        reading of it cannot place, once per key (an entity id), however many
+        times a tool asks for it."""
+        self._unplaced.setdefault(doc_id, set()).update(keys)
+
+    def take_unplaced(self) -> Dict[str, int]:
+        """How many things each document holds that :meth:`note_unplaced`
+        counted since the last take, and forget them: a tool that says so in
+        its own lines takes them, and what is left is said after its answer
+        (``core.tools.run_tool``)."""
+        out = {d: len(keys) for d, keys in self._unplaced.items() if keys}
+        self._unplaced = {}
+        return out
 
     def note_truncation(self, res: Dict[str, Any]) -> None:
         self.truncated = bool(res.get('truncated'))
@@ -47,6 +82,7 @@ class Clipping:
         """Forget whether earlier reads were clipped. Called once per tool
         call, so a report answers for its own reads and not the turn's."""
         self._clipped = False
+        self._unplaced = {}
 
     @property
     def clipped(self) -> bool:

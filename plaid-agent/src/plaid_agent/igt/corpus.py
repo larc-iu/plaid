@@ -56,6 +56,9 @@ class Corpus(BaseCorpus):
 
     def __init__(self, ws: Workspace):
         super().__init__(ws)
+        # Per document, whether it was written since the turn read it
+        # (:meth:`changed_since`), for the tool call under way.
+        self._changed: Dict[str, bool] = {}
         self.W, self.M, self.S = self.p.word_layer_id, self.p.morpheme_layer_id, self.p.sentence_layer_id
 
     # --- clause builders -------------------------------------------------------
@@ -276,8 +279,28 @@ class Corpus(BaseCorpus):
         doc = self.ws.doc(doc_id)
         hit = doc.find(entity_id)
         if hit is None:
+            # The server found it and the turn's reading does not hold it. A
+            # reading leaves some things out on purpose (an ignored
+            # punctuation token, a word across a sentence's end), so it is
+            # counted only when the document has been written since the
+            # reading, and said once per call (core.corpus.changed_line).
+            if self.changed_since(doc):
+                self.note_unplaced(doc.id, entity_id)
             return doc, None, None, None
         return (doc,) + hit
+
+    def changed_since(self, doc) -> bool:
+        """Whether ``doc``, as the turn read it, has been written since: its
+        version now is another. Asked once per document per tool call."""
+        held = self._changed.get(doc.id)
+        if held is None:
+            now = self.versions([doc.id]).get(doc.id)
+            held = self._changed[doc.id] = now is not None and doc.version is not None and now != doc.version
+        return held
+
+    def forget_clipping(self) -> None:
+        super().forget_clipping()
+        self._changed: Dict[str, bool] = {}
 
     def label_ref(self, doc_id: str, token_id: str, budget: Optional[set] = None) -> str:
         """``Doc s3.w2`` when the document is loaded or the plan touches few

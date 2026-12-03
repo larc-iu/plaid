@@ -188,9 +188,14 @@ def t_grew_search(ws: Workspace, pattern: str = None, document: str = None, limi
         for sid, ms in list(sents.items())[:take]:
             s = doc.find(sid)
             if not isinstance(s, Sentence):
+                # Matched by the server in a sentence the turn's reading
+                # does not have: said once, after the answer
+                # (core.corpus.changed_line).
+                ws.corpus.note_unplaced(did, *(f'{sid}#{i}' for i in range(len(ms))))
                 continue
-            words = [doc.find(e.get('id')) for m in ms for v, e in m.items()
-                     if v.startswith('?n_') and isinstance(e, dict)]
+            named = [e.get('id') for m in ms for v, e in m.items() if v.startswith('?n_') and isinstance(e, dict)]
+            words = [doc.find(i) for i in named]
+            ws.corpus.note_unplaced(did, *(i for i, w in zip(named, words) if w is None))
             words = [w for w in words if isinstance(w, Word)]
             refs = sorted({w.index for w in words})
             ref = f's{s.index}' + ('.' + ','.join(f'w{i}' for i in refs) if refs else '')

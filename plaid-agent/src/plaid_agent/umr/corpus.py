@@ -148,6 +148,13 @@ def t_find_nodes(ws: Workspace, concept: str = None, role: str = None, attribute
         doc = ws.doc(did)
         here = 0
         hits = [(s, node) for s in doc.sentences for node in s.nodes if matches(node)]
+        if totals and not attribute:
+            # The server counted, per document, the concepts or the edges
+            # that match: fewer here are in a reading of the document that
+            # no longer holds them (core.corpus.changed_line).
+            here_n = len(hits) if concept else sum(1 for _s, node in hits for e in node.out
+                                                   if _matches(e.role, role, regex, whole, case_sensitive))
+            corpus.note_unplaced(did, *range(here_n, int(totals.get(did) or 0)))
         is_it = {node.id: exact(node) for _s, node in hits}
         itself += sum(is_it.values())
         for s, node in sorted(hits, key=lambda h: not is_it[h[1].id]):
@@ -228,6 +235,7 @@ def t_search(ws: Workspace, pattern: str = None, where: str = 'words', document:
     for did, quota in picks:
         doc = ws.doc(did)
         here = 0
+        counted = 0
         for s in doc.sentences:
             if where == 'words':
                 hit = [w.text for w in s.words
@@ -235,12 +243,17 @@ def t_search(ws: Workspace, pattern: str = None, where: str = 'words', document:
             else:
                 hit = [f'{n.var} {n.concept}' for n in s.nodes
                        if _matches(n.concept, pattern, regex, whole, case_sensitive)]
+            counted += len(hit)
             if not hit:
                 continue
             found += 1
             if len(shown) < limit and here < quota:
                 here += 1
                 shown.append(f'{plain_quote(doc.name)} s{s.number}  {s.text}\n      {", ".join(hit)}')
+        if totals:
+            # The server counted the matching words or concepts per document:
+            # fewer here are in a reading that no longer holds them.
+            corpus.note_unplaced(did, *range(counted, int(totals.get(did) or 0)))
     # Sentences, which is what it shows: the corpus-wide total counts words
     # or concepts, so it is said in the text and not here.
     ws.note_read(len(shown), 'sentence', of=found)
