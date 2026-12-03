@@ -1648,13 +1648,15 @@ Each tier is written into a field the project already has, or into a new field o
 A TextGrid goes through the same review screen as an ELAN file, and can be chosen together with ELAN files and with its recording.
 A recording is matched to the TextGrid of the same name, such as `Story.wav` to `Story.TextGrid`.
 
-A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the tiers before it in the file:
+A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the other tiers of its speaker, in any order:
 
-* A tier whose intervals have the same start and end as those of an earlier tier holds one value for each of them, as a translation tier does for a transcription tier.
-* A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
+* A tier whose intervals have the same start and end as those of another tier holds one value for each of them, as a translation tier does for a transcription tier.
+Of two tiers with the same intervals, the later in the file goes under the earlier, and choosing the later as Sentences puts the earlier under it.
+* A tier whose intervals lie inside those of another tier divides it, as a forced aligner's word tier divides the utterances.
 * Any other tier stands on its own.
 
-Only intervals with text are read. A point tier has nothing to import and is listed with no role.
+Only intervals with text are read.
+An interval that ends before or where it starts, or starts before 0, is read without its time. A point tier has nothing to import and is listed with no role.
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.
 A binary TextGrid is refused: save it from Praat as a text file.
 Two tiers of one name come in as `words` and `words (2)`.
