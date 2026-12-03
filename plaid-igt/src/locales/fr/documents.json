@@ -315,6 +315,7 @@
   "{esc} to close the menu": "{esc} pour fermer le menu",
   "{example} → any character by number": "{example} → n’importe quel caractère par son numéro",
   "{field} for morpheme": "{field} du morphème",
+  "{field} for {word}": "{field} de {word}",
   "{field} for morpheme {form}": "{field} du morphème {form}",
   "{field} for sentence {n}": "{field} de la phrase {n}",
   "{field} of morpheme": "{field} du morphème",

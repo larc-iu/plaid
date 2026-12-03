@@ -169,7 +169,7 @@ export const grid = {
                     this._editLabel(name, `"${token.content}"`, sctx.index, v),
                     () => this.doc.updateOrthography(token.id, name, v),
                   ),
-                ariaLabel: `${name} for ${token.content}`,
+                ariaLabel: t('{field} for {word}', { field: name, word: token.content }),
                 fieldName: name,
                 // Ctrl/Cmd+Enter and Ctrl/Cmd+Backspace mean the same thing
                 // in every cell of a word's column, this one included; without
@@ -209,7 +209,7 @@ export const grid = {
                         }),
                     ),
                   ),
-                ariaLabel: `${name} for ${token.content}`,
+                ariaLabel: t('{field} for {word}', { field: name, word: token.content }),
                 fieldName: name,
                 tagset: this._tagsetFor('word', name),
                 guessTarget: token.id,
