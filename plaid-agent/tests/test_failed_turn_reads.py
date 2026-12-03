@@ -96,3 +96,19 @@ def test_a_failure_keeping_the_numberings_never_loses_the_record(monkeypatch):
     assert item['kind'] == 'assistant' and item['text'] == 'Done.' and 'numberings' not in item
     display = c.store.load('c1')[0]['display']
     assert [d.get('numberings') for d in display if d.get('numberings')] == [kept]
+
+
+def test_a_failure_keeping_the_reads_still_keeps_the_numberings(monkeypatch):
+    """Each key is kept apart (REV4 N4): reads that cannot be worked out
+    leave ``read`` off, and the listings this turn showed are kept all the
+    same, so the next turn is held to them."""
+    from plaid_agent.igt.workspace import Workspace
+    c = Conversation(monkeypatch)
+
+    def broken(self):
+        raise RuntimeError('a bug')
+    monkeypatch.setattr(Workspace, 'reads_kept', broken)
+    c.turn(('retype_sentence', {'document': 'Text 1', 'ref': 's1', 'text': 'Ali-di pro gam akuna.'}),
+           ('discard_plan', {}))
+    item = c.last_item()
+    assert item['kind'] == 'assistant' and 'read' not in item and item['numberings']

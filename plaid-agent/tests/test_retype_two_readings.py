@@ -1042,3 +1042,31 @@ def test_a_reference_left_out_is_kept_when_a_word_it_may_mean_holds_a_value_the_
     w.calling = ('set_field', {**args, 'field': 'POS'})
     say(w, 'set_field', refs=['s1.w2'], field='POS', value='N')
     assert w.left() == []
+
+
+def test_after_discard_plan_the_reference_offered_names_the_word_in_every_listing():
+    """s1 "a a" retyped "∅ a a" and discarded: s1.w2 is the second "a" as
+    read and the first in the listing, so its form beside the number does
+    not say which. The refusal offers the reference that names it in both,
+    by form and occurrence, and that one is staged on it."""
+    w = ws_of([['a', 'a']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a a.')
+    call_tool(w, 'discard_plan', {})
+    got = say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
+    assert got == ('Error: Text 1 s1.w2: s1.w2 is "a" as read, but an earlier retype listed s1 with "a" there, and '
+                   'that retype is not in this turn\'s plan. For "a" as read send s1."a"#2.'), got
+    assert say(w, 'set_field', refs=['s1."a"#2'], field='Gloss', value='x').startswith('Planned 1 change')
+    assert [o['token_id'] for o in w.ops] == ['w-1-2']
+
+
+def test_a_word_two_earlier_listings_give_alike_is_named_once():
+    """Two earlier retypes both listed "a" at s1.w2: the answer names that
+    word once, with one reference for it."""
+    w = ws_of([['a', 'b', 'c']])
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c.')
+    say(w, 'retype_sentence', ref='s1', text='∅ a b c d.')
+    say(w, 'retype_sentence', ref='s1', text='∅ ∅ a b c.')
+    got = say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='x')
+    assert got == ('Error: Not planned, in a sentence this plan retypes: s1.w2 is "b" as read, "a" as an earlier '
+                   'retype listed it, and "∅" once retyped. For "∅" send s1.w2 "∅". For "b" send s1.w4 "b". For "a" '
+                   'send s1.w3 "a". Nothing was planned.'), got

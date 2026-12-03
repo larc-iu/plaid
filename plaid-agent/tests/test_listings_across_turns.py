@@ -294,3 +294,19 @@ def test_no_map_stored_on_a_conversation_is_keyed_by_a_hyphenated_string(monkeyp
     _turn_that_fails(c, RuntimeError('the model'), READ_S1)
     assert written
     assert [p for v in written for p in _hyphenated_keys(v)] == []
+
+
+def test_a_listing_is_kept_through_a_turn_that_never_loaded_its_document(monkeypatch):
+    """Turn 2 shows a listing in another document only. Its reply keeps the
+    conversation's listings, so it keeps turn 1's too, whose sentence it
+    could not compare: a bare number in turn 3 is still held to it."""
+    c = Conversation(monkeypatch)
+    other = copy.deepcopy(document_raw())
+    other['id'], other['name'] = 'd-other', 'Text 2'
+    c.docs['d-other'] = other
+    _ended(c, 'discarded')
+    c.turn(('retype_sentence', {'document': 'Text 2', 'ref': 's1', 'text': 'Ali-di pro gam akuna.'}),
+           ('discard_plan', {}))
+    assert {e['sentence'] for e in c.last_item()['numberings']} == {S1_ID, 's-1'}
+    out, = c.turn(_gloss('s1.w3'))
+    assert out == TWO_WORDS, out
