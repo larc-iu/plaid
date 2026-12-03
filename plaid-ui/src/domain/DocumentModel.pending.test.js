@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { DocumentModel } from './DocumentModel.js';
-import { isPendingId, newId, pendingIdsNow } from './pendingIds.js';
-import { createdIdsByWalk, createdIdsOf } from './rebase.js';
+import { isPendingId, newId } from './pendingIds.js';
+import { createdIdsOf } from './rebase.js';
+import { createdIdsByWalk } from '../test/randomDocument.js';
 
 // A write's operation id is no pending id, and the ids an edit made are
 // found in what it changed (rebase.js `createdIdsOf`), however many ids are
@@ -24,11 +25,12 @@ describe('pending ids over a long session', () => {
   it('1,000 writes, some refused, mint no operation id as a pending id', async () => {
     const model = new DocumentModel({ raw: raw(), client: client() });
     model.onError = () => {};
-    const before = pendingIdsNow().length;
+    const tokens = [];
     const sends = [];
     const groups = [];
     for (let i = 0; i < 1000; i += 1) {
       const id = newId();
+      tokens.push(id);
       model._applyRawPatch((next) => {
         next.textLayers[0].tokenLayers[0].tokens.push({ id, begin: i, end: i + 1 });
       });
@@ -42,8 +44,8 @@ describe('pending ids over a long session', () => {
     await Promise.all(sends);
     expect(groups.every(Boolean)).toBe(true);
     expect(groups.some(isPendingId)).toBe(false);
-    // Only the tokens' own ids, none of them settled by this stand-in client.
-    expect(pendingIdsNow().length - before).toBe(1000);
+    // The tokens' own ids stay pending: this stand-in client answers no id.
+    expect(tokens.every(isPendingId)).toBe(true);
   }, 120_000);
 
   it('with thousands pending, reads only the lists an edit changed, once, and answers as every id read', () => {

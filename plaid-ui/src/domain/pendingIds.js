@@ -41,9 +41,6 @@ export const pendingId = newId;
 
 export const isPendingId = (id) => typeof id === 'string' && minted.has(id);
 
-/** Every id still pending, as a list (a copy). */
-export const pendingIdsNow = () => [...minted];
-
 const NONE = new Set();
 
 /** The pending ids `settledId` turns into `id`: the creates the server answered with it. */

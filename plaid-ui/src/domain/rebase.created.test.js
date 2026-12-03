@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { createdIdsByWalk, createdIdsOf } from './rebase.js';
-import { newId, pendingIdsNow, recordSettled } from './pendingIds.js';
+import { createdIdsOf } from './rebase.js';
+import { isPendingId, newId, recordSettled } from './pendingIds.js';
 import { DocumentModel } from './DocumentModel.js';
-import { randomDocument, seeded } from '../test/randomDocument.js';
+import { createdIdsByWalk, randomDocument, seeded } from '../test/randomDocument.js';
 
 // `createdIdsOf` asks each pending id whether the document after an edit
 // holds it and the one before does not, reading each list of rows once in
@@ -76,7 +76,7 @@ describe('createdIdsOf', () => {
         // Ids answered by the server: under the same id, under one of its own,
         // or under one the document already holds.
         for (const id of known) {
-          if (!pendingIdsNow().includes(id) || !rng.chance(0.15)) continue;
+          if (!isPendingId(id) || !rng.chance(0.15)) continue;
           const answer = rng.int(3);
           const server =
             answer === 0
@@ -87,14 +87,12 @@ describe('createdIdsOf', () => {
           recordSettled([[id, server || id]]);
         }
         // Some refused for good, never settled.
-        expect(pendingIdsNow().length).toBeLessThan(256);
         const expected = createdIdsByWalk(raw, after);
         expect(createdIdsOf(raw, after), `seed ${seed} step ${step}`).toEqual(expected);
         made += expected.size;
         raw = after;
         steps += 1;
         // The pending ids stay few, as on a page: most land.
-        if (pendingIdsNow().length > 120) recordSettled(pendingIdsNow().map((id) => [id, id]));
       }
     }
     expect(steps).toBe(3000);

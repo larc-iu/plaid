@@ -1,3 +1,5 @@
+import { isPendingId, settledId } from '../domain/pendingIds.js';
+
 // Seeded random documents shaped as a deep read of the server gives them, and
 // a strict comparison of two values, for the property tests of what a patch
 // copies and keeps (domain/rawCopy.js and its users).
@@ -159,4 +161,34 @@ export function differs(a, b, path = '') {
     if (deeper) return deeper;
   }
   return null;
+}
+
+const isEntity = (v) =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) && typeof v.id === 'string';
+const isEntityList = (v) => Array.isArray(v) && v.length > 0 && v.every(isEntity);
+
+// Every entity id of `raw`, read as settled, as rebase.js walks a document.
+const entityIds = (raw) => {
+  const ids = new Set();
+  const visit = (node) => {
+    ids.add(settledId(node.id));
+    for (const value of Object.values(node)) {
+      if (isEntity(value)) visit(value);
+      else if (isEntityList(value)) value.forEach(visit);
+    }
+  };
+  if (isEntity(raw)) visit(raw);
+  return ids;
+};
+
+/**
+ * The pending ids an edit made, from every id of the document before it and
+ * after it: what rebase.js `createdIdsOf` answered before it read only what
+ * an edit changed, kept as the oracle of its tests.
+ */
+export function createdIdsByWalk(before, after) {
+  const was = entityIds(before);
+  const created = new Set();
+  for (const id of entityIds(after)) if (isPendingId(id) && !was.has(id)) created.add(id);
+  return created;
 }

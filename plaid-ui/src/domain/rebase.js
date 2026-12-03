@@ -278,21 +278,6 @@ export function changesEntities(before, after) {
   return changedIds(indexEntities(before), indexEntities(after)).size > 0;
 }
 
-// Every entity id in `raw`, read as `indexEntities` reads them, without the
-// cost of reading each one's fields.
-function entityIdsOf(raw) {
-  const ids = new Set();
-  const visit = (node) => {
-    ids.add(settledId(node.id));
-    for (const value of Object.values(node)) {
-      if (isEntity(value)) visit(value);
-      else if (isEntityList(value)) value.forEach(visit);
-    }
-  };
-  if (isEntity(raw)) visit(raw);
-  return ids;
-}
-
 // Whether any string anywhere in `raw` is one of `ids`. Stops at the first.
 // A cheap test before `pendingIdsOf`, which reads every entity twice.
 export function namesAnyOf(raw, ids) {
@@ -334,7 +319,7 @@ export function createdIdsOf(before, after) {
   return created;
 }
 
-// The ids written on the entities of `after` (as `entityIdsOf` walks them)
+// The ids written on the entities of `after` (as `indexEntities` walks them)
 // outside every list of rows that `before` holds as the same object in the
 // layer of the same id.
 function idsChangedIn(after, before) {
@@ -369,15 +354,7 @@ function idsChangedIn(after, before) {
   return out;
 }
 
-// The same, from every id of both documents.
-export function createdIdsByWalk(before, after) {
-  const was = entityIdsOf(before);
-  const created = new Set();
-  for (const id of entityIdsOf(after)) if (isPendingId(id) && !was.has(id)) created.add(id);
-  return created;
-}
-
-// Whether `entityIdsOf(raw)` holds `id`: an entity of `raw` is `id` itself,
+// Whether `indexEntities(raw)` holds `id`: an entity of `raw` is `id` itself,
 // read as itself (`settledId`), or a pending id the server answered with it.
 function holdsSettled(raw, id) {
   if (!isEntity(raw)) return false;
@@ -386,7 +363,7 @@ function holdsSettled(raw, id) {
   return false;
 }
 
-// Whether `node`, an entity, or one under it as `entityIdsOf` walks them,
+// Whether `node`, an entity, or one under it as `indexEntities` walks them,
 // has the id `id` as it is written. A list of layers (under a key ending in
 // `Layers`) is walked, since a patch makes a new one whenever anything under
 // it changes. Any other list of entities (a layer's rows) is read once in
@@ -408,7 +385,7 @@ function holdsId(node, id) {
 
 const idsOfList = new WeakMap();
 
-// Every id `entityIdsOf` reads under `list`, as written, kept per list. Null
+// Every id `indexEntities` reads under `list`, as written, kept per list. Null
 // for a list that is not a list of entities.
 function idsUnder(list) {
   let ids = idsOfList.get(list);
