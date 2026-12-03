@@ -94,6 +94,8 @@ export const redraw = {
       this._copyMenu,
       this._copiedFlash,
       this._linkFlash,
+      // Kept in the browser, and another tab of it can change it.
+      this._favoriteCopyFormat(),
       language(),
       keys.overrides(),
       ...vocabs,
