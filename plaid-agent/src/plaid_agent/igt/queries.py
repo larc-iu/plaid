@@ -55,6 +55,11 @@ def _hit_lines(c: Corpus, rows: List[list], token_col: int, limit: int, field=No
     loaded = set()
     shown_in: Dict[str, int] = {}
     skipped_in: Dict[str, int] = {}
+    # Hits the engine found on a token the document, as this turn loaded it,
+    # does not have: the document was changed while the turn ran (a person
+    # ran Tokenize during a long call, prod 2026-12-03). They were dropped
+    # in silence, and search answered "No hits" for a word in the text.
+    gone_in: Dict[str, int] = {}
     used = shown = 0
     under = None  # the (document, sentence) the last hit was printed under
     stopped = False
@@ -69,6 +74,7 @@ def _hit_lines(c: Corpus, rows: List[list], token_col: int, limit: int, field=No
             break
         doc, s, w, m = c.locate(ent['document'], ent['id'])
         if s is None:
+            gone_in[doc.id] = gone_in.get(doc.id, 0) + 1
             continue
         key = (doc.id, s.id, w.id if w else None)
         if key in seen:
@@ -97,6 +103,10 @@ def _hit_lines(c: Corpus, rows: List[list], token_col: int, limit: int, field=No
             break
     for doc_id, n in skipped_in.items():
         out.append(f'  … {n} more in {c.tag(doc_id).strip() or "this document"} (name the document to see them all)')
+    for doc_id, n in gone_in.items():
+        out.append(f'  … {n} hit{"s" if n != 1 else ""} in {c.tag(doc_id).strip() or "this document"} cannot be shown: '
+                   f'the document was changed while this turn ran, and this turn reads it as it was. Say so, and '
+                   f'ask for the message to be sent again')
     if stopped:
         out.append(f'  … stopped at {shown} hits, the most one answer holds: name a document or narrow the pattern '
                    f'for the rest')
