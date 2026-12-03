@@ -39,35 +39,53 @@ const MIXINS = [
   analysisCopyMutations,
 ];
 
-// A patch's own copy of the vocabularies. Everything but the entry lists is
-// copied whole: this document's links and the vocabulary's settings, which
-// are small. An entry list is the whole lexicon (a JSON copy of 20,000 entries
-// takes 35 to 70 ms, on every patch), so it is copied as a list of the same
-// entry objects. A patch adds an entry to its copy of the list, and changes an
+// A patch's own copy of the vocabularies, made as the patch reads it, as the
+// document's is (plaid-ui rawCopy.js `draftOf`): a vocabulary's links and
+// settings are copied the first time the producer reads them, so a patch
+// that never reads them (a value, a word) costs nothing here, where a copy of
+// every link took tens of milliseconds on every edit of a large document.
+// An entry list is the whole lexicon (a JSON copy of 20,000 entries takes 35
+// to 70 ms, on every patch), so it is copied as a list of the same entry
+// objects. A patch adds an entry to its copy of the list, and changes an
 // entry by putting a new object in its place, never by editing the one it
 // was handed (keepUnchangedLists relies on that).
+const vocabDrafts = new WeakMap();
 const cloneVocabs = (vocabularies) => {
   const out = {};
+  const drafts = [];
   for (const [id, vocab] of Object.entries(vocabularies || {})) {
     const { items, ...rest } = vocab;
-    out[id] = JSON.parse(JSON.stringify(rest));
-    if (items !== undefined) out[id].items = Array.isArray(items) ? items.slice() : items;
+    const { draft, finish } = draftOf(rest);
+    if (items !== undefined) draft.items = Array.isArray(items) ? items.slice() : items;
+    out[id] = draft;
+    drafts.push({ id, draft, finish });
+  }
+  vocabDrafts.set(out, drafts);
+  return out;
+};
+
+// The patch's copy once the patch is done: every part of a vocabulary's links
+// and settings that reads as it did is the object it was (`keepUnchanged`),
+// a link the patch did not change included. So what is worked out from them
+// (the lexicon popover's view, vocabPopover.js) is kept for what did not change. A vocabulary the
+// producer put in place of its copy is left as the producer made it. Done
+// once per copy.
+const finishVocabs = (out) => {
+  const drafts = vocabDrafts.get(out);
+  if (!drafts) return out;
+  vocabDrafts.delete(out);
+  for (const { id, draft, finish } of drafts) {
+    if (out[id] === draft) out[id] = finish();
   }
   return out;
 };
 
 // A list the patch left as it was goes back to being the list it was copied
 // from, so an index built over it (vocabLookup.js, over a run's shared lists)
-// is still the one derive finds. A vocabulary's settings the patch left as
-// they were go back to being the object they were copied from too, so what
-// is worked out from them (the lexicon popover's view, vocabPopover.js) is
-// not worked out again on every edit.
+// is still the one derive finds.
 const keepUnchangedLists = (next, prev) => {
+  finishVocabs(next);
   for (const [id, vocab] of Object.entries(next || {})) {
-    const config = prev?.[id]?.config;
-    if (config !== undefined && JSON.stringify(vocab.config) === JSON.stringify(config)) {
-      vocab.config = config;
-    }
     const before = prev?.[id]?.items;
     const after = vocab.items;
     if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) continue;
@@ -405,14 +423,19 @@ export class IgtDocument extends DocumentModel {
   // rule (`_besideUntouched`): a link sent again over another user's link on
   // the same morpheme left the morpheme with two.
   _changesBeside([, nextVocabs]) {
+    finishVocabs(nextVocabs);
     const was = this._vocabularies || {};
     const now = nextVocabs || {};
     for (const id of new Set([...Object.keys(was), ...Object.keys(now)])) {
-      const { items: before, ...restBefore } = was[id] || {};
-      const { items: after, ...restAfter } = now[id] || {};
-      if (JSON.stringify(restBefore) !== JSON.stringify(restAfter)) return true;
-      if (Array.isArray(before) !== Array.isArray(after)) return true;
-      if (Array.isArray(after) && !sameItems(before, after)) return true;
+      const before = was[id] || {};
+      const after = now[id] || {};
+      // A part the patch left as it was is the very object it was
+      // (`finishVocabs`).
+      for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (key !== 'items' && !Object.is(before[key], after[key])) return true;
+      }
+      if (Array.isArray(before.items) !== Array.isArray(after.items)) return true;
+      if (Array.isArray(after.items) && !sameItems(before.items, after.items)) return true;
     }
     return false;
   }
