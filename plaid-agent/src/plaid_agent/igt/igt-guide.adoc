@@ -1639,6 +1639,10 @@ The roles a tier can take:
 | One value per sentence, word, or morpheme, in an annotation field.
 |===
 
+An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
+A sentence whose time segments all lose their times keeps its own time.
+The same holds for a TextGrid.
+
 ELAN files can also be imported into a project you already have, with **New document → Import from ELAN or Praat** on its Documents tab.
 Each tier is written into a field the project already has, or into a new field of its own.
 
@@ -1648,15 +1652,17 @@ Each tier is written into a field the project already has, or into a new field o
 A TextGrid goes through the same review screen as an ELAN file, and can be chosen together with ELAN files and with its recording.
 A recording is matched to the TextGrid of the same name, such as `Story.wav` to `Story.TextGrid`.
 
-A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the other tiers of its speaker, in any order:
+A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the tiers of its speaker before it in the file:
 
-* A tier whose intervals have the same start and end as those of another tier holds one value for each of them, as a translation tier does for a transcription tier.
-Of two tiers with the same intervals, the later in the file goes under the earlier, and choosing the later as Sentences puts the earlier under it.
-* A tier whose intervals lie inside those of another tier divides it, as a forced aligner's word tier divides the utterances.
+* A tier whose intervals have the same start and end as those of an earlier tier holds one value for each of them, as a translation tier does for a transcription tier.
+It goes under the first such tier, even when a later tier has all of its intervals and more.
+* A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
 * Any other tier stands on its own.
 
-Only intervals with text are read.
-An interval that ends before or where it starts, or starts before 0, is read without its time. A point tier has nothing to import and is listed with no role.
+The tier chosen as Sentences is read as though it came first in the file.
+A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
+
+Only intervals with text are read. A point tier has nothing to import and is listed with no role.
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.
 A binary TextGrid is refused: save it from Praat as a text file.
 Two tiers of one name come in as `words` and `words (2)`.
