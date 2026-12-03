@@ -35,7 +35,7 @@ from .plan import (ANALYSIS, KIND, MORPHEME_KEY, MORPHEME_WRITERS, TEXT_SHAPE, W
 from .targets import holds_nothing  # noqa: F401 - the keep rule's, one rule with targets.unsegmented
 from .project import (IgtDoc, Sentence, Word, Morpheme, Link, MARKERS, MORPHEMES_OFF, parse_ref, resolve, mwe_ref,
                       join_morphemes, joiner, plain_ref, planned_word_count, segmentation, shown_link_holder,
-                      split_sentences, word_ref)
+                      split_sentences)
 from .fit import form_key
 from .lexview import morph_type
 from .workspace import Workspace, _need, _refs, _sentence_of, _words_of
@@ -1386,6 +1386,12 @@ def t_link_phrase(ws: Workspace, document: str, refs, entry_form: Optional[str] 
     if len(words) < 2:
         raise ToolError('A multi-word expression needs two or more distinct words, e.g. ["s3.w2", "s3.w3"]',
                         kind='invalid-argument')
+    # One sentence only, as the editor rules: it draws an expression in one
+    # sentence and refuses one over words of two.
+    if any(sn is not words[0][1] for _, sn, _ in words):
+        raise ToolError('A multi-word expression stays within one sentence: '
+                        + ', '.join(r for r, _, _ in words) + ' are in different sentences',
+                        kind='invalid-argument')
     kind, target = _entry_named(ws, entry_form, lexicon, entry_id, entry_gloss)
     form = target.get('form') if kind == 'existing' else ws.new_entries[target]['form']
     token_ids = [w.id for _, _, w in words]
@@ -1398,8 +1404,7 @@ def t_link_phrase(ws: Workspace, document: str, refs, entry_form: Optional[str] 
         return ws.planned_note(0)
     s = words[0][1]
     surfaces = ' '.join(w.surface for _, _, w in words)
-    where = '+'.join(f'w{w.index}' for _, _, w in words) if all(sn is s for _, sn, _ in words) \
-        else '+'.join(word_ref(sn, w) for _, sn, w in words)
+    where = '+'.join(f'w{w.index}' for _, _, w in words)
     # A planned unlink of the link being replaced would delete it twice. The
     # drop and the op that replaces it are one change or none: a refused
     # add_op used to leave the plan short an unlink nobody had been told about.

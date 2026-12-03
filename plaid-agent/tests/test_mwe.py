@@ -201,6 +201,15 @@ def test_confirm_counts_a_machine_expression_once():
     assert out.startswith('2 words with annotations awaiting review') and '\tgam\t' in out and '\takuna\t' in out
 
 
+def test_a_multi_word_expression_stays_within_one_sentence():
+    # The editor refuses one over words of two sentences (it draws an
+    # expression in one sentence only), and so does the tool.
+    w = ws()
+    out = call_tool(w, 'link_phrase', {'document': 'd1', 'refs': ['s1.w3', 's2.w1'], 'entry_id': PHRASE_ITEM})
+    assert out.startswith('Error:') and 'within one sentence' in out
+    assert w.ops == []
+
+
 def test_a_refused_link_phrase_leaves_the_unlink_it_would_have_replaced():
     """link_phrase drops a planned unlink of the link it replaces, then stages
     its own op. The two used to be separate writes to the plan, so a refused
