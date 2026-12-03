@@ -46,7 +46,7 @@
 // Imports nothing but a sibling with no imports (plaid-ud's node suite reaches
 // DocumentModel by relative path).
 
-import { settledId, isPendingId } from './pendingIds.js';
+import { settledId, isPendingId, pendingIdsNow, settledInto } from './pendingIds.js';
 
 const isEntity = (v) =>
   v !== null && typeof v === 'object' && !Array.isArray(v) && typeof v.id === 'string';
@@ -315,11 +315,84 @@ export function namesAnyOf(raw, ids) {
 // given yet), from the document before its patch and after it: what
 // `pendingIdsOf` answers as `created`, for every send, at a fraction of the
 // cost (H2-IGT-ANALYZE-3).
+//
+// Asked of each id still pending whether the document after the edit holds
+// it and the one before does not (`holdsSettled`), which reads each list of
+// rows once in its life: a patch keeps the lists it did not change
+// (rawCopy.js), so only the lists an edit changed are read again. With very
+// many ids pending (an import running in the same page), every id of both
+// documents is read instead (`createdIdsByWalk`, the same answer).
+const MANY_PENDING = 256;
+
 export function createdIdsOf(before, after) {
+  const pending = pendingIdsNow();
+  if (pending.length > MANY_PENDING) return createdIdsByWalk(before, after);
+  const created = new Set();
+  for (const id of pending) {
+    if (holdsSettled(after, id) && !holdsSettled(before, id)) created.add(id);
+  }
+  return created;
+}
+
+// The same, from every id of both documents.
+export function createdIdsByWalk(before, after) {
   const was = entityIdsOf(before);
   const created = new Set();
   for (const id of entityIdsOf(after)) if (isPendingId(id) && !was.has(id)) created.add(id);
   return created;
+}
+
+// Whether `entityIdsOf(raw)` holds `id`: an entity of `raw` is `id` itself,
+// read as itself (`settledId`), or a pending id the server answered with it.
+function holdsSettled(raw, id) {
+  if (!isEntity(raw)) return false;
+  if (settledId(id) === id && holdsId(raw, id)) return true;
+  for (const pending of settledInto(id)) if (holdsId(raw, pending)) return true;
+  return false;
+}
+
+// Whether `node`, an entity, or one under it as `entityIdsOf` walks them,
+// has the id `id` as it is written.
+function holdsId(node, id) {
+  if (node.id === id) return true;
+  for (const value of Object.values(node)) {
+    if (isEntity(value)) {
+      if (holdsId(value, id)) return true;
+    } else if (Array.isArray(value) && value.length > 0) {
+      const ids = listIds(value);
+      if (ids === NOT_ENTITIES) continue;
+      if (ids ? ids.has(id) : value.some((child) => holdsId(child, id))) return true;
+    }
+  }
+  return false;
+}
+
+// What `listIds` answers for a list that is not a list of entities.
+const NOT_ENTITIES = false;
+const idsOfList = new WeakMap();
+
+// For a list of entities none of which holds another (a layer's tokens,
+// spans or relations), the ids written on them, kept per list. Null for a
+// list of entities that hold others (a list of layers), walked each time:
+// those lists are few and short, and a new one comes with every patch.
+// NOT_ENTITIES for any other list.
+function listIds(list) {
+  let ids = idsOfList.get(list);
+  if (ids === undefined) {
+    if (!isEntityList(list)) ids = NOT_ENTITIES;
+    else {
+      ids = new Set();
+      for (const child of list) {
+        if (Object.values(child).some((v) => isEntity(v) || isEntityList(v))) {
+          ids = null;
+          break;
+        }
+        ids.add(child.id);
+      }
+    }
+    idsOfList.set(list, ids);
+  }
+  return ids;
 }
 
 // The pending ids an edit made (`created`: rows it added under an id the

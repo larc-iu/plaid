@@ -26,6 +26,8 @@ import { uuidv7 } from '../../../plaid-client-js/src/ids.js';
 const minted = new Set();
 const serverIdOf = new Map();
 const pendingIdOf = new Map();
+// Every pending id answered with a server id, by that server id.
+const settledFrom = new Map();
 
 /** A fresh id for a row this page creates, pending until its create lands. */
 export const newId = () => {
@@ -38,6 +40,14 @@ export const newId = () => {
 export const pendingId = newId;
 
 export const isPendingId = (id) => typeof id === 'string' && minted.has(id);
+
+/** Every id still pending, as a list (a copy). */
+export const pendingIdsNow = () => [...minted];
+
+const NONE = new Set();
+
+/** The pending ids `settledId` turns into `id`: the creates the server answered with it. */
+export const settledInto = (id) => settledFrom.get(id) ?? NONE;
 
 // The id the server knows this row by, once it has answered. Any other id is
 // returned as it is.
@@ -65,8 +75,11 @@ export function recordSettled(ids) {
     if (!server) continue;
     minted.delete(pending);
     if (server === pending) continue;
+    settledFrom.get(serverIdOf.get(pending))?.delete(pending);
     serverIdOf.set(pending, server);
     pendingIdOf.set(server, pending);
+    if (!settledFrom.has(server)) settledFrom.set(server, new Set());
+    settledFrom.get(server).add(pending);
   }
 }
 
