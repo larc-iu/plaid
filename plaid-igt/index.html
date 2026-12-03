@@ -2,6 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      A base with no address, which changes no URL. The router looks for a
+      base element each time it writes a link (react-router createHashHref),
+      and with none in the document that search walked every element of the
+      page: Analyze holds about 18,000, and each tab and link of the page
+      around it searched them again on every edit.
+    -->
+    <base />
     <link rel="icon" type="image/svg+xml" href="/plaid.svg" />
     <link rel="apple-touch-icon" href="/plaid-square.png" />
     <link rel="manifest" href="/manifest-igt.webmanifest" />
