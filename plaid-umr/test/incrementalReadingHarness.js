@@ -1,12 +1,21 @@
-// Review of the incremental reading (REV-UMRINCR): the property test of
-// incrementalReading.property.test.js run with the edits it does not make,
-// each held to a fresh document after every step. Another app's word split
-// and join, text typed at a sentence's start and text deleted; a morpheme
-// layer with forms, links to entries and entry types read from the lexicon;
-// morpheme and sentence gloss layers in the gloss lines; a coreference
-// relation between the first and the last sentence; a node anchored in two
-// sentences; a node recorded to another sentence.
-import { test } from 'node:test';
+// The random edits and the comparison of incrementalReading.property.test.js.
+//
+// A document is a slice of a real corpus, half of them with a word gloss
+// layer and half with a morpheme layer (forms, links to entries, a morpheme
+// gloss layer) and a sentence translation layer, as IGT makes them. The edits
+// are the canvas's own (EDITS), through the document's mutations, and what
+// another app or person does to the raw document (OTHERS): a word respelled,
+// split, joined or deleted, text typed at a sentence's start or deleted, a
+// sentence split or joined, a record or a gloss changed, a record removed, an
+// edge between sentences or a name twice in a sentence stored, morpheme
+// forms, morphemes added, entry links and entry types, morpheme glosses and
+// translations, a coreference relation from the last sentence to the first, a
+// node anchored in two sentences or recorded to another sentence, the gloss
+// lines set, the lexicon read, the whole document read again as new objects.
+//
+// `check` holds the document's reading to a fresh document's over a copy of
+// the raw document, compared as canonical JSON strings and reported by
+// position, never with deepEqual over the whole (the 20 GB lesson).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,7 +25,6 @@ import { planImport } from '../src/domain/umrImport.js';
 import { UmrDocument } from '../src/domain/UmrDocument.js';
 import { toUmrSentences } from '../src/domain/sentenceGraph.js';
 import { rawFromPlan } from './rawFromPlan.js';
-import { recordingClient } from './recordingClient.js';
 import {
   layersOf,
   mergeSentence,
@@ -45,7 +53,7 @@ const PARSED = new Map(
   FILES.map((f) => [f, parseUmrFile(fs.readFileSync(path.join(DIR, f), 'utf8')).sentences]),
 );
 
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -116,7 +124,7 @@ function shownKey(s, { nodesById, chains }) {
 // A slice of a corpus as a document of its own: its sentences numbered by
 // the file (an excerpt keeps its numbers), triples naming a sentence left
 // out held on its record.
-function sliceOf(rand) {
+export function sliceOf(rand) {
   const parsed = PARSED.get(FILES[Math.floor(rand() * FILES.length)]);
   const size = 3 + Math.floor(rand() * 4);
   const from = Math.floor(rand() * Math.max(1, parsed.length - size));
@@ -133,7 +141,8 @@ function sliceOf(rand) {
         .map((w, i) => ({ id: `g${i}`, tokens: [w.id], value: `gloss${i}` })),
     });
   }
-  addMorphemes(raw, rand);
+  // Half have a morpheme layer and a translation layer, as IGT makes them.
+  if (rand() < 0.5) addMorphemes(raw, rand);
   return raw;
 }
 
@@ -194,7 +203,7 @@ const lexiconWith = (rand) => ({
 });
 
 // The gloss lines a project may set: the layer's, the stored ones, both.
-const MAPPINGS = [
+export const MAPPINGS = [
   null,
   [{ header: 'word-gloss', lang: 'en', source: 'layer:gloss' }],
   [{ header: 'word-gloss', lang: 'en', source: 'layer:gloss' }, { source: 'stored' }],
@@ -210,9 +219,9 @@ const MAPPINGS = [
     { source: 'stored' },
   ],
 ];
-const projectWith = (ilg) => ({ id: 'p', config: ilg ? { umr: { ilg } } : {} });
+export const projectWith = (ilg) => ({ id: 'p', config: ilg ? { umr: { ilg } } : {} });
 
-const pick = (rand, list) => (list.length ? list[Math.floor(rand() * list.length)] : null);
+export const pick = (rand, list) => (list.length ? list[Math.floor(rand() * list.length)] : null);
 const ROLES = [':ARG0', ':ARG1', ':ARG2', ':mod', ':manner', ':time', ':place', ':op1'];
 const CONCEPTS = ['thing', 'person', 'say-01', 'go-02', 'and', 'have-91', 'dog', 'ébrio'];
 const ATTRS = [
@@ -229,6 +238,8 @@ const MODAL = [':full-affirmative', ':partial-affirmative', ':neutral-negative']
 
 const morphLayerOf = (raw) => raw.textLayers[0].tokenLayers.find((l) => l.id === 'morphemes');
 const morphemesOf = (raw) => morphLayerOf(raw)?.tokens ?? [];
+const translationOf = (raw) =>
+  layersOf(raw).sentence.spanLayers.find((l) => l.id === 'translation');
 const nodesOf = (doc) => doc.graph.sentences.flatMap((s) => s.nodes);
 const edgesOf = (doc) => doc.graph.sentences.flatMap((s) => s.edges);
 const triplesOf = (doc) => [
@@ -236,7 +247,7 @@ const triplesOf = (doc) => [
 ];
 
 // The canvas's edits, each through the document's own mutation.
-const EDITS = {
+export const EDITS = {
   concept: (doc, r) => {
     const n = pick(r, nodesOf(doc));
     return n && doc.setConcept(n.id, pick(r, CONCEPTS));
@@ -358,7 +369,7 @@ const EDITS = {
 // What another app or person does to the raw document, shown as a reload
 // shows it: a patch of the raw document, with every row it leaves alone the
 // object it was.
-const OTHERS = {
+export const OTHERS = {
   respell: (doc, r) => {
     const w = pick(
       r,
@@ -509,7 +520,7 @@ const OTHERS = {
   },
   morphAdd: (doc, r) => {
     const w = pick(r, wordsOf(doc.raw));
-    if (!w) return;
+    if (!w || !morphLayerOf(doc.raw)) return;
     const id = `madd${Math.floor(r() * 1e9)}`;
     doc._applyRawPatch((raw) => {
       morphLayerOf(raw).tokens.push({
@@ -545,10 +556,10 @@ const OTHERS = {
   },
   translation: (doc, r) => {
     const s = pick(r, sentencesOf(doc.raw));
-    if (!s) return;
+    if (!s || !translationOf(doc.raw)) return;
     const value = r() < 0.3 ? null : `translated ${Math.floor(r() * 100)}`;
     doc._applyRawPatch((raw) => {
-      const layer = layersOf(raw).sentence.spanLayers.find((l) => l.id === 'translation');
+      const layer = translationOf(raw);
       layer.spans = layer.spans.filter((x) => x.tokens[0] !== s.id);
       if (value) layer.spans.push({ id: `tr-${s.id}`, tokens: [s.id], value });
     });
@@ -609,7 +620,7 @@ const OTHERS = {
 };
 
 // The document's reading, held to a fresh document's over a copy of it.
-function check(doc, before, trail) {
+export function check(doc, before, trail) {
   const fresh = new UmrDocument({
     raw: structuredClone(doc.raw),
     project: doc.project,
@@ -646,46 +657,3 @@ function check(doc, before, trail) {
   }
   return { kept, of: g.sentences.length };
 }
-
-test('with IGT word, morpheme and gloss edits, entry types, early coreference and nodes over two sentences, a document read again after each edit reads as a fresh one', async () => {
-  const SEEDS = Number(process.env.UMR_INCR_SEEDS || 60);
-  const STEPS = Number(process.env.UMR_INCR_STEPS || 30);
-  const tally = { kept: 0, of: 0, edits: {}, refused: 0 };
-  for (let seed = 1; seed <= SEEDS; seed++) {
-    const rand = rng(seed);
-    const { client } = recordingClient();
-    const doc = new UmrDocument({
-      raw: sliceOf(rand),
-      client,
-      project: projectWith(pick(rand, MAPPINGS)),
-    });
-    // A write the server would refuse refetches: nothing to refetch here.
-    doc._reload = async () => {};
-    doc.onError = () => {
-      tally.refused += 1;
-    };
-    const log = [];
-    const trail = () => `seed ${seed}, steps: ${log.join(', ')}`;
-    check(doc, null, trail);
-    for (let step = 0; step < STEPS; step++) {
-      const before = { graph: doc.graph, sentences: new Set(doc.graph.sentences) };
-      const other = rand() < 0.45;
-      const names = Object.keys(other ? OTHERS : EDITS);
-      const name = names[Math.floor(rand() * names.length)];
-      log.push(name);
-      tally.edits[name] = (tally.edits[name] || 0) + 1;
-      if (other) OTHERS[name](doc, rand);
-      else await EDITS[name](doc, rand);
-      await doc.whenSaved?.();
-      const { kept, of } = check(doc, before, trail);
-      if (!other) {
-        tally.kept += kept;
-        tally.of += of;
-      }
-    }
-  }
-  // An edit by the canvas touches a sentence or two, so most are kept. A
-  // keeper that kept nothing would pass every comparison above.
-  if (process.env.UMR_INCR_TALLY) console.log(JSON.stringify(tally));
-  assert.ok(tally.kept / tally.of > 0.5, `kept ${tally.kept} of ${tally.of}`);
-});
