@@ -174,6 +174,13 @@ export const EnhancedArcs = forwardRef(
           onTab={(v, shiftKey, typed) => {
             commitLabel(relation, v, typed);
             const next = stepThrough(sorted, relation.id, shiftKey ? -1 : 1);
+            // The only label of the band wraps to itself, and its editor has
+            // spent its one commit, so it closes, as Enter closes it.
+            if (next?.id === relation.id) {
+              setEditingId(null);
+              setFocusedId(relation.id);
+              return;
+            }
             setEditingId(next?.id || null);
             setFocusedId(next?.id || null);
           }}

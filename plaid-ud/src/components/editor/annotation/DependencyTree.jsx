@@ -747,6 +747,13 @@ export const DependencyTree = forwardRef(
           onTab={(v, shiftKey, typed) => {
             commitLabel(relation, v, typed);
             const next = stepThrough(sortedRelations, relation.id, shiftKey ? -1 : 1);
+            // The only label of the row wraps to itself, and its editor has
+            // spent its one commit, so it closes, as Enter closes it.
+            if (next?.id === relation.id) {
+              closeEditor();
+              setFocusedRelation(relation.id);
+              return;
+            }
             openEditor(next || null);
             setFocusedRelation(next?.id || null);
           }}
