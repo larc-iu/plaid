@@ -15,12 +15,14 @@ import {
   readScope,
   readDocumentMetadata,
   readOrthographies,
+  morphemesEnabled,
 } from '../domain/igtConfig.js';
 import { fieldLangsOf, fieldRolesOf } from '../domain/fieldInventory.js';
 
 /**
  * @returns {{ orthographies: string[], wordFields: string[],
  *             morphFields: string[], sentFields: string[], hasMorphemes: boolean,
+ *             morphemesShown: boolean,
  *             fieldLangs: Object<string, string>,
  *             fieldRoles: Object<string, string> }}
  *   fieldLangs is keyed "<scope>:<name>", since one name can be a field at
@@ -59,6 +61,9 @@ export function discoverExportLayers(project) {
     morphFields: names(morphemeLayer, ['Morpheme']),
     sentFields: names(sentenceLayer, ['Sentence']),
     hasMorphemes: !!morphemeLayer,
+    // Whether the project shows morphemes (morphemesEnabled), which decides
+    // whether a new preset writes them by default.
+    morphemesShown: morphemesEnabled(morphemeLayer),
     // The document metadata fields, by name.
     documentMetadata: (readDocumentMetadata(project?.config) || [])
       .map((m) => m?.name)

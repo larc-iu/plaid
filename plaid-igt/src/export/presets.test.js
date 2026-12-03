@@ -7,6 +7,7 @@ import {
   formatExt,
   suggestPresetName,
 } from './presets.js';
+import { discoverExportLayers } from './exportLayers.js';
 import { latexVocabulary, storedLatexVocabulary } from './latexBook.js';
 
 const LAYERS = {
@@ -116,6 +117,35 @@ describe('newPreset', () => {
       dictionary: true,
       includeMedia: true,
     });
+  });
+});
+
+describe('newPreset — morphemes in TextGrid and ELAN', () => {
+  // A project with a morpheme layer and no morpheme field, whose Analyze tab
+  // shows morphemes or not as `showInAnalyze` says.
+  const project = (showInAnalyze) => ({
+    textLayers: [
+      {
+        config: { plaid: { role: 'baseline' } },
+        tokenLayers: [
+          { config: { plaid: { role: 'word' } }, spanLayers: [] },
+          { config: { plaid: { role: 'sentence' } }, spanLayers: [] },
+          { config: { plaid: { role: 'morpheme' }, igt: { showInAnalyze } }, spanLayers: [] },
+        ],
+      },
+    ],
+  });
+
+  it('writes words alone by default where morphemes are off', () => {
+    const layers = discoverExportLayers(project(false));
+    expect(newPreset('textgrid', layers, 'p').options.wordLine).toBe('surface');
+    expect(newPreset('elan', layers, 'e').options.segmentMorphemes).toBe(false);
+  });
+
+  it('writes words and morphemes by default where morphemes are on', () => {
+    const layers = discoverExportLayers(project(true));
+    expect(newPreset('textgrid', layers, 'p').options.wordLine).toBe('both');
+    expect(newPreset('elan', layers, 'e').options.segmentMorphemes).toBe(true);
   });
 });
 

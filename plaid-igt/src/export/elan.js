@@ -648,13 +648,16 @@ export function elanLossSummary(layers, options) {
   };
 }
 
-/** A fresh preset's options: every tier selected, morphemes segmented. */
+/**
+ * A fresh preset's options: every tier selected, morphemes segmented where
+ * the project shows them.
+ */
 export const defaultElanOptions = (layers) => ({
   orthographies: [...(layers?.orthographies || [])],
   wordFields: [...(layers?.wordFields || [])],
   morphFields: [...(layers?.morphFields || [])],
   sentFields: [...(layers?.sentFields || [])],
-  segmentMorphemes: true,
+  segmentMorphemes: !!layers?.morphemesShown,
   affixMarkers: true,
   perSpeaker: true,
 });

@@ -235,6 +235,7 @@ describe('buildTextGrid', () => {
       morphFields: ['C'],
       sentFields: ['D'],
       hasMorphemes: true,
+      morphemesShown: true,
     };
     expect(defaultTextGridOptions(layers)).toEqual({
       orthographies: ['A'],

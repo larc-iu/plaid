@@ -341,13 +341,16 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   ].join('\n');
 }
 
-/** A fresh preset's options: every line selected, one tier set per speaker. */
+/**
+ * A fresh preset's options: every line selected, one tier set per speaker,
+ * and morphemes written where the project shows them.
+ */
 export const defaultTextGridOptions = (layers) => ({
   orthographies: [...(layers?.orthographies || [])],
   wordFields: [...(layers?.wordFields || [])],
   morphFields: [...(layers?.morphFields || [])],
   sentFields: [...(layers?.sentFields || [])],
-  wordLine: layers?.hasMorphemes ? 'both' : 'surface',
+  wordLine: layers?.morphemesShown ? 'both' : 'surface',
   perSpeaker: true,
   includeMedia: true,
 });

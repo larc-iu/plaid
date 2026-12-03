@@ -729,6 +729,7 @@ describe('helpers', () => {
       morphFields: ['Gloss'],
       sentFields: ['Translation'],
       hasMorphemes: true,
+      morphemesShown: true,
     });
     expect(options).toMatchObject({
       orthographies: ['IPA'],
