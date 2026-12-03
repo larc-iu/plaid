@@ -57,9 +57,16 @@ const cloneVocabs = (vocabularies) => {
 
 // A list the patch left as it was goes back to being the list it was copied
 // from, so an index built over it (vocabLookup.js, over a run's shared lists)
-// is still the one derive finds.
+// is still the one derive finds. A vocabulary's settings the patch left as
+// they were go back to being the object they were copied from too, so what
+// is worked out from them (the lexicon popover's view, vocabPopover.js) is
+// not worked out again on every edit.
 const keepUnchangedLists = (next, prev) => {
   for (const [id, vocab] of Object.entries(next || {})) {
+    const config = prev?.[id]?.config;
+    if (config !== undefined && JSON.stringify(vocab.config) === JSON.stringify(config)) {
+      vocab.config = config;
+    }
     const before = prev?.[id]?.items;
     const after = vocab.items;
     if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) continue;
