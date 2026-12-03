@@ -136,9 +136,14 @@ export const EditableCell = React.memo(
       if (el && document.activeElement === el) el.select();
     };
     // Only a key that types: an arrow pressed at once still reads the caret
-    // where the arrival left it.
+    // where the arrival left it. A key that places the caret calls the
+    // select-all off instead, as a click does: selecting after Home would undo
+    // it, and the arrow that follows would find a selection where it needs a
+    // caret at the edge and stay in the cell.
+    const CARET_KEYS = ['Home', 'End', 'ArrowLeft', 'ArrowRight'];
     const settleArrivalFor = (e) => {
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) settleArrival();
+      else if (CARET_KEYS.includes(e.key)) selectPendingRef.current = false;
     };
     const selectOnArrival = () => {
       selectPendingRef.current = true;
