@@ -453,7 +453,7 @@ def test_a_failed_document_list_at_the_turns_end_never_loses_the_reply(monkeypat
     assert item['kind'] == 'assistant' and item['text'] == 'Done.' and item['read'] == kept
 
 
-def _split_s1(raw):
+def _split_s1_before_akuna(raw):
     """``raw`` with s1 split by a person before "akuna": s2 is now "akuna."
     and "Gam-ar." is s3."""
     raw = copy.deepcopy(raw)
@@ -470,7 +470,7 @@ def test_a_word_by_its_form_or_with_its_form_is_held_to_the_sentence_read(monkey
     names another sentence it is refused as a sentence number is."""
     c = Conversation(monkeypatch)
     c.turn(('read_document', {'document': 'Text 1', 'sentences': [1, 2]}))
-    c.edit(_split_s1)
+    c.edit(_split_s1_before_akuna)
     by_form, with_number = c.turn(_gloss('s2."akuna"'), _gloss('s2.w1 "akuna"'))
     for ref, out in (('s2."akuna"', by_form), ('s2.w1 "akuna"', with_number)):
         assert out == (f'Error: "Text 1" {ref}: s2 now names another sentence than when this conversation read it. '
