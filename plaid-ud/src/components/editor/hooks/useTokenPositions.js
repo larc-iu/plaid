@@ -4,7 +4,9 @@ import { TREE_OVERHANG } from '../../../utils/arcLayout.js';
 
 // Compare two measured-position arrays for arc-geometry equivalence. Token
 // objects get fresh identities on every doc rebuild, so compare the fields that
-// actually drive arc rendering (token id + x/y/width/height/index/lemmaSpanId).
+// actually drive arc rendering (token id + x/y/width/height/index/lemmaSpanId),
+// and the form, which names the words at an arc's ends and can change where
+// nothing moves.
 const samePositions = (a, b) => {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -17,6 +19,7 @@ const samePositions = (a, b) => {
       p.height !== q.height ||
       p.index !== q.index ||
       p.lemmaSpanId !== q.lemmaSpanId ||
+      p.form !== q.form ||
       p.token?.id !== q.token?.id
     ) {
       return false;

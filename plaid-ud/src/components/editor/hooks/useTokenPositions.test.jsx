@@ -106,4 +106,28 @@ describe('measured token positions', () => {
     expect(seen.at(-1)[0].width).toBe(90);
     await view.unmount();
   });
+
+  // An arc's label is named by the forms at its ends, read off these
+  // positions. A word that changes its form and not its width (a short word
+  // in a column at its minimum width, a word split into two forms that still
+  // fit their columns) moves nothing, and the label went on naming the old
+  // form.
+  it('carry a form that changed where nothing moved', async () => {
+    const seen = [];
+    const widths = [50, 60];
+    const view = await renderComponent(
+      <Probe tokenData={rows()} lemmaSpans={spans()} widths={widths} seen={seen} />,
+    );
+    await measure(view);
+    expect(seen.at(-1)[1].form).toBe('T2');
+
+    const respelled = rows();
+    respelled[1].tokenForm = 'T3';
+    await view.rerender(
+      <Probe tokenData={respelled} lemmaSpans={spans()} widths={widths} seen={seen} />,
+    );
+    await measure(view);
+    expect(seen.at(-1)[1].form).toBe('T3');
+    await view.unmount();
+  });
 });
