@@ -13,6 +13,22 @@ import { useSlide, SLIDE_CLASSES } from '../../hooks/useSlide.js';
 import { cn } from '../../lib/utils.js';
 import { t } from '../../lib/i18n.js';
 
+// The dock's width, set as `--plaid-dock-width` on the toaster alone, by a rule
+// of its own (index.css reads it there). Set on <html>, the property was
+// inherited by every element of the page, so each change made the browser work
+// out the style of all of them again: about 200 ms on a page of Analyze, on
+// opening the panel and again on closing it.
+const DOCK_WIDTH_STYLE_ID = 'plaid-dock-width';
+const publishDockWidth = (px) => {
+  let el = document.getElementById(DOCK_WIDTH_STYLE_ID);
+  if (!el) {
+    el = document.createElement('style');
+    el.id = DOCK_WIDTH_STYLE_ID;
+    document.head.appendChild(el);
+  }
+  el.textContent = `[data-sonner-toaster] { --plaid-dock-width: ${px}px; }`;
+};
+
 // The assistant as part of an app's chrome: the header chip, the edge rail,
 // the docked panel, and the gutter the page leaves for it.
 //
@@ -138,8 +154,8 @@ export const AssistantChrome = ({
   const dockWidth = gate.showDock ? width : 0;
   const slide = useSlide(gate.showDock);
   useEffect(() => {
-    document.documentElement.style.setProperty('--plaid-dock-width', `${dockWidth}px`);
-    return () => document.documentElement.style.removeProperty('--plaid-dock-width');
+    publishDockWidth(dockWidth);
+    return () => publishDockWidth(0);
   }, [dockWidth]);
 
   // Named, in the place app-level controls live, and offered on every screen:

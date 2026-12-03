@@ -426,13 +426,9 @@ export const assistantChromeTests = ({
       // toaster steps left by it.
       await open(page);
 
-      const width = await page.evaluate(() =>
-        getComputedStyle(document.documentElement).getPropertyValue('--plaid-dock-width'),
-      );
-      expect(parseInt(width, 10)).toBeGreaterThan(0);
-
       // Sonner only paints its container once a toast is raised, so the rule is
-      // checked against a stand-in carrying the attributes it sets.
+      // checked against a stand-in carrying the attributes it sets. The width
+      // is published on the toaster alone, never on the root.
       await page.evaluate(() => {
         const el = document.createElement('div');
         el.setAttribute('data-sonner-toaster', '');
@@ -441,6 +437,17 @@ export const assistantChromeTests = ({
         el.style.bottom = '0';
         document.body.appendChild(el);
       });
+      const width = await page.evaluate(() =>
+        getComputedStyle(document.querySelector('[data-sonner-toaster]')).getPropertyValue(
+          '--plaid-dock-width',
+        ),
+      );
+      expect(parseInt(width, 10)).toBeGreaterThan(0);
+      expect(
+        await page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--plaid-dock-width'),
+        ),
+      ).toBe('');
       const right = await page.evaluate(
         () => getComputedStyle(document.querySelector('[data-sonner-toaster]')).right,
       );

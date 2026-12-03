@@ -367,8 +367,9 @@ body {
 /* The assistant dock is fixed to the right edge of the window, and toasts are
    bottom-right, so every toast in the app landed on top of it: over the
    panel's composer, which is exactly where the reader is about to type.
-   `AssistantChrome` publishes the dock's current width and the toaster steps
-   left by it.
+   `AssistantChrome` publishes the dock's current width on the toaster itself
+   (`--plaid-dock-width`, by a rule of its own, never on the root, where every
+   element of the page would inherit it) and the toaster steps left by it.
    Selector carries `html` for specificity: sonner injects its own
    `[data-sonner-toaster]` rule at runtime, which would otherwise come after
    this stylesheet and win. */
