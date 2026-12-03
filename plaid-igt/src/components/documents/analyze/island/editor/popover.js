@@ -160,7 +160,9 @@ export const popover = {
       if (this._popoverCreateEdit != null) return;
       if (this._popoverActiveIndex !== this._popoverPickedIndex) return;
       this._popoverActiveIndex = null;
-      this._render(true);
+      // The popover's sentence, and every sentence when an entry list read
+      // again is not the one drawn (redraw.js _redrawWorld).
+      this._renderPopover();
     });
   },
 

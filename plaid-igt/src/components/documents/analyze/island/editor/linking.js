@@ -40,7 +40,7 @@ export const linking = {
   _linkEverywhere(tokenId, kind, formText, currentItem, returnFocus = false) {
     const ids = sameFormUnlinked(this.doc.sentences, kind, formText, tokenId);
     if (!ids.length || !currentItem) return;
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     this._runThenFocus({ vocabOpener: tokenId }, () =>
       this.doc.linkVocabMany(ids, currentItem.id),
     ).then((ok) => {
@@ -63,7 +63,7 @@ export const linking = {
   // one keeps it (linkVocabMany leaves a linked token alone), and the others
   // go with the gesture.
   _linkAll(tokenId, formText, item, others, returnFocus = false, count = others.length + 1) {
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     this._runThenFocus({ vocabOpener: tokenId }, () =>
       this.doc.linkVocabMany([this._linkTokenOf(tokenId), ...others], item.id),
     ).then((ok) => {
@@ -96,7 +96,7 @@ export const linking = {
   // _sameFormUnanalyzed's answer, read when the row was drawn; the mutation
   // checks each word again.
   _analyzeEverywhere(tokenId, like, returnFocus = false) {
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     this._runThenFocus({ vocabOpener: tokenId }, () =>
       // The word the analysis came from is confirmed with it: asking for it
       // to be spread is endorsing it. Hidden morphemes are not.
@@ -115,7 +115,7 @@ export const linking = {
   },
 
   _confirmLink(tokenId, returnFocus = false) {
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     this._pulseLink(tokenId);
     this._runThenFocus({ vocabOpener: tokenId }, () => this._acceptChipLink(tokenId));
   },
@@ -136,7 +136,7 @@ export const linking = {
   // picker (pairPicker.js). A word's link is written where it shows from
   // (_linkTokenOf), so a relink replaces it and never adds a second.
   _toggleVocab(tokenId, item, isLinked, returnFocus = false) {
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     const target = this._linkTokenOf(tokenId);
     return this._runThenFocus({ vocabOpener: tokenId }, () =>
       isLinked ? this.doc.unlinkVocab(target) : this.doc.linkVocab(target, item.id),
@@ -149,7 +149,7 @@ export const linking = {
   _pickPair(tokenId, field, row, formText, others, returnFocus = false, all = false) {
     // A row found by searching is the person's own choice, not a suggestion.
     const searched = !!(this._popoverSearch || '').trim();
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     const takeAll = all && row.named && row.itemId && others.length;
     if (!row.linkChange && !row.valueChange && !this._pairConfirms(row) && !takeAll) return;
     this._runThenFocus({ vocabOpener: tokenId }, () =>
@@ -259,7 +259,7 @@ export const linking = {
   },
 
   async _createVocab(tokenId, vocabId, form, returnFocus = false, all = null, metadata = {}) {
-    this._closePopover(returnFocus);
+    this._closePopover(returnFocus, { only: true });
     if (!form) return;
     const ok = await this._runThenFocus({ vocabOpener: tokenId }, () =>
       this.doc.createAndLinkVocabItem(this._linkTokenOf(tokenId), vocabId, form, metadata, {
