@@ -1128,3 +1128,23 @@ def test_a_second_retype_keeps_what_cleared_an_entry():
     for text in ('ka ∅ ta pa.', 'ka ∅ ta pa ra.'):
         assert not say(w, 'retype_sentence', ref='s1', text=text).startswith('Error')
         assert w.left() == [], text
+
+
+def test_a_failed_staging_block_puts_back_the_call_that_staged_a_value():
+    """A staging block that restated a value op and then failed puts the old
+    op back in the plan, and with it the record of the call that staged it:
+    without it the value no longer cleared its entry, which came back on the
+    job's report."""
+    w = job_ws()
+    say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='POS', value='N')
+    say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
+    assert w.left() == []
+    # The op of the second call, which clears the entry the first one left.
+    i = max(i for i, o in enumerate(w.ops) if o.get('kind') == 'set_span' and o.get('value') == 'N')
+    restated = dict(w.ops[i])
+    with pytest.raises(RuntimeError):
+        with w.staging():
+            w.replace_op(i, restated)
+            raise RuntimeError('refused')
+    assert w.ops[i] is not restated
+    assert w.left() == []
