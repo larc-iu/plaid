@@ -1671,6 +1671,9 @@ class JobWorkspace(Workspace):
         #: identity, for :meth:`left`
         self.value_calls = 0
         self.value_staged_by: Dict[int, int] = {}
+        #: ``(call, op)`` of each value a set_field call found its word
+        #: already holds, the op it would have staged (REV-ASSIST F9)
+        self.value_held: List[Tuple[int, Dict[str, Any]]] = []
         #: the piece's model answered nothing twice (``IgtRunner.run_piece``)
         self.answered_nothing = False
         #: the planning context's plan_work, once valid
@@ -1727,18 +1730,28 @@ class JobWorkspace(Workspace):
         for op in ops:
             self.value_staged_by[id(op)] = self.value_calls
 
+    def note_value_held(self, op: Dict[str, Any]) -> None:
+        """The set_field call under way named a value its word holds already
+        (stored, or planned by an earlier call), so stages nothing: ``op`` is
+        what it would have staged."""
+        self.value_held.append((self.value_calls, op))
+
     def left(self) -> List[Dict[str, Any]]:
         """What the piece's refusals left (``left_by_refusal``), less each
         value left out as ambiguous that a LATER set_field call staged as it
         was given, in the same field, on one of the words its reference may
-        name: the reference an answer offered, sent again. One staged value
-        clears one entry, the earliest it matches. A value staged before the
-        entry was left, or another value, leaves it listed."""
+        name: the reference an answer offered, sent again. A later call that
+        named that value on such a word where the word holds it already counts
+        as giving it. One staged value clears one entry, the earliest it
+        matches. A value staged before the entry was left, or another value,
+        leaves it listed."""
         from .retyped import PLANNED
-        # (call, op) of each value a set_field call staged that the plan holds.
+        # (call, order, op) of each value a set_field call staged that the
+        # plan holds, then of each it found already held.
         sources = [(self.value_staged_by[id(op)], i, op) for i, op in enumerate(self.ops)
                    if id(op) in self.value_staged_by and op.get('kind') == 'set_span'
                    and isinstance(op.get(PLANNED), dict)]
+        sources += [(call, len(self.ops) + i, op) for i, (call, op) in enumerate(self.value_held)]
         sources.sort(key=lambda x: (x[0], x[1]))
         used: set = set()
 

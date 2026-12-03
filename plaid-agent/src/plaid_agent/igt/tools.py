@@ -254,12 +254,19 @@ def _stage_planned(ws: Workspace, doc, ref: str, f, val: str, planned, staged, d
     old = old_value(doc, entry['word_id'], f)
     op = planned_value(ws, doc, s, k, entry, f, val, old=old)
     mine = [o for o in ws.ops if ws.op_target(o) == ws.op_target(op)]
+    # The word holds the value already, as stored or as planned: a job counts
+    # this call as giving it, for a value it left out (``JobWorkspace.left``).
+    held = getattr(ws, 'note_value_held', None)
     if (old.value if old else '') == val:
         if mine:
             dropped += mine
             took.append(f'{f.name} on {ref}')
+        if held is not None:
+            held(op)
         return
     if any((o.get('value') or '') == val for o in mine):
+        if held is not None:
+            held(op)
         return
     staged.append(op)
 

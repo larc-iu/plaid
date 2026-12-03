@@ -1015,3 +1015,15 @@ def test_a_morpheme_of_a_planned_analysis_every_numbering_agrees_on_is_staged():
     assert say(w, 'set_analysis', ref='s1.w2', morphemes=[{'form': 'b'}, {'form': 'x'}]).startswith('Planned')
     got = say(w, 'set_morpheme', ref='s1.w2.m2', type='suffix')
     assert got.startswith('Planned'), got
+
+
+def test_a_later_call_naming_a_value_its_word_holds_already_clears_the_entry():
+    """REV-ASSIST F9: s1.w2 with "ta"'s own gloss was left out. Sent again
+    as s1.w3 "ta", it stages nothing since "ta" holds it, and the report
+    named it though the word has that value."""
+    w = job_ws()
+    got = say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='Gloss', value='g1-2')
+    assert got.startswith('Not planned: 1 of 2 references'), got
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
+    say(w, 'set_field', refs=['s1.w3 "ta"'], field='Gloss', value='g1-2')
+    assert w.left() == []
