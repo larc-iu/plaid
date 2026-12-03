@@ -4,6 +4,8 @@ import { runExport, ExportCancelled } from './runExport.js';
 import { READS_IN_FLIGHT } from '@ui/lib/documentReads.js';
 import { discoverExportLayers } from './exportLayers.js';
 import { newPreset } from './presets.js';
+import { readTextGrid } from '../import/elan/readTextGrid.js';
+import { matchMediaFiles } from '../import/elan/buildDocuments.js';
 
 // ---- minimal raw IGT document + project fixtures ---------------------------
 
@@ -1748,5 +1750,34 @@ describe('runExport: LaTeX book', () => {
     const entries = await unzipBlob(result.blob);
     expect(text(entries, 'main.tex')).toContain('\\title{Solo}');
     expect(text(entries, 'texts/001-solo.tex')).toContain('\\chapter{Solo}');
+  });
+});
+
+describe('runExport — Praat TextGrid', () => {
+  const text = (entries, path) => new TextDecoder().decode(entries[path]);
+
+  it('names the recording after the document, as the TextGrid is, so the two pair on import', async () => {
+    // A document from an .eaf import keeps the .eaf's recording name in its
+    // Media file field. A TextGrid names no recording, so the import pairs the
+    // two by file name alone.
+    const doc = {
+      ...rawDoc('d1', 'Story', 'hi yo', '/media/d1'),
+      metadata: { 'Media file': 'rec_0412.wav' },
+    };
+    const client = stubClient({ docs: [doc] });
+    const result = await runExport({
+      client,
+      project: { ...PROJECT, config: { igt: { documentMetadata: [{ name: 'Media file' }] } } },
+      preset: newPreset('textgrid', discoverExportLayers(PROJECT), 'p'),
+      scope: { type: 'document', id: 'd1' },
+      fetchMedia: async () => ({ bytes: new Uint8Array([1]), ext: '.wav', mime: 'audio/vnd.wave' }),
+    });
+    const entries = await unzipBlob(result.blob);
+    expect(Object.keys(entries).sort()).toEqual(['documents/Story.TextGrid', 'media/Story.wav']);
+    const grid = readTextGrid(text(entries, 'documents/Story.TextGrid'), 'Story.TextGrid');
+    const recording = new File([entries['media/Story.wav']], 'Story.wav');
+    const media = matchMediaFiles([grid], [recording]);
+    expect(media.byFile.get('Story.TextGrid')).toBe(recording);
+    expect(media.unmatched).toEqual([]);
   });
 });

@@ -135,8 +135,9 @@ export const EXPORT_FORMATS = [
     defaultName: 'Praat',
     media: true,
     vocabularyTsvs: true,
-    keepsMediaName: true,
-    // The recording rides in the zip, so Praat can open the two together.
+    // The recording rides in the zip, so Praat can open the two together. A
+    // TextGrid names no recording, so the recording is named after the
+    // document, as the TextGrid is, and an import pairs the two by name.
     options: (layers) => defaultTextGridOptions(layers),
   },
   {
