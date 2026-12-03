@@ -366,6 +366,22 @@ describe('readTextGrid', () => {
     expect(d.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1.25, 3.5]]);
   });
 
+  it('keeps times finer than a millisecond, to the microsecond its export writes', () => {
+    const doc = makeFixtureDoc({
+      alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1.2345678, 3.5000004)],
+    });
+    const text = buildTextGrid(doc, { sentFields: ['Translation'], morphFields: ['Gloss'] });
+    const [d] = build([[text, 'Test.TextGrid']]).build.documents;
+    expect(d.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1.234568, 3.5]]);
+    // Read back, the times are what was written, so a second trip moves nothing.
+    const again = makeFixtureDoc({
+      alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1.234568, 3.5)],
+    });
+    expect(buildTextGrid(again, { sentFields: ['Translation'], morphFields: ['Gloss'] })).toBe(
+      text,
+    );
+  });
+
   it('gives two tiers of one name, and a tier with none, names of their own', () => {
     const grid = readTextGrid(
       longGrid(2, [

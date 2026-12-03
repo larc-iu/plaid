@@ -63,6 +63,11 @@ const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
 
+// An annotation's times in seconds: a TextGrid's own, which are finer than a
+// millisecond, else its milliseconds.
+const beginOf = (ann) => ann.beginSeconds ?? toSeconds(ann.beginMs);
+const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
+
 // HEADER properties ELAN maintains for itself. They are not annotation and a
 // user would only ever see them as noise in the document metadata panel.
 // So is the exporter's record of which field a tier is.
@@ -931,8 +936,8 @@ function buildGroup(files, nodes, roles, options = {}) {
           pushAlignment(si, {
             begin: toCp(piece.beginU16),
             end: toCp(piece.endU16),
-            timeBegin: toSeconds(piece.ann.beginMs),
-            timeEnd: toSeconds(piece.ann.endMs),
+            timeBegin: beginOf(piece.ann),
+            timeEnd: endOf(piece.ann),
             speaker: piece.speaker,
           });
         }
@@ -955,8 +960,8 @@ function buildGroup(files, nodes, roles, options = {}) {
           pushAlignment(si, {
             begin: toCp(span.beginU16),
             end: toCp(span.endU16),
-            timeBegin: toSeconds(seg.beginMs),
-            timeEnd: toSeconds(seg.endMs),
+            timeBegin: beginOf(seg),
+            timeEnd: endOf(seg),
             speaker: piece.speaker,
           });
         });
@@ -977,8 +982,8 @@ function buildGroup(files, nodes, roles, options = {}) {
           pushAlignment(si, {
             begin: toCp(piece.beginU16),
             end: toCp(piece.endU16),
-            timeBegin: toSeconds(piece.ann.beginMs),
-            timeEnd: toSeconds(piece.ann.endMs),
+            timeBegin: beginOf(piece.ann),
+            timeEnd: endOf(piece.ann),
             speaker: piece.speaker,
           });
         }

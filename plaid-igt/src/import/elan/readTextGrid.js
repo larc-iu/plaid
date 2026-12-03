@@ -215,9 +215,12 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     }
   }
 
-  // Milliseconds, as an .eaf has them. Matched on the rounded value, so two
-  // tiers written from one time agree whatever the decimals.
+  // Milliseconds, as an .eaf has them, for building the tree. Matched on the
+  // rounded value, so two tiers written from one time agree whatever the
+  // decimals. The annotation's own times are kept to the microsecond in
+  // seconds (beginSeconds, endSeconds), as the TextGrid export writes them.
   const ms = (s) => Math.round(s * 1000);
+  const micro = (s) => Math.round(s * 1e6) / 1e6;
   let seq = 0;
   const nextId = () => `a${++seq}`;
   for (const tier of tiers) {
@@ -283,6 +286,8 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         slotIndex: null,
         beginMs: iv.beginMs,
         endMs: iv.endMs,
+        beginSeconds: micro(iv.begin),
+        endSeconds: micro(iv.end),
       }));
     }
   });
