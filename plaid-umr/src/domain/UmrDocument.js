@@ -850,12 +850,24 @@ export class UmrDocument extends DocumentModel {
 
   // ----- raw patch helpers -----
 
+  // The four lists of UMR's layers, each read from its layer when it is
+  // asked for. In a patch the draft copies a list the first time it is read
+  // (rawCopy.js `draftOf`), so an edit of one edge copies the edges alone
+  // and leaves the tokens, the spans and the triples the document's own.
   _layers(info) {
     return {
-      tokens: (info.nodeTokenLayer.tokens ||= []),
-      spans: (info.conceptLayer.spans ||= []),
-      relations: (info.relationLayer.relations ||= []),
-      triples: (info.documentGraphLayer.relations ||= []),
+      get tokens() {
+        return (info.nodeTokenLayer.tokens ||= []);
+      },
+      get spans() {
+        return (info.conceptLayer.spans ||= []);
+      },
+      get relations() {
+        return (info.relationLayer.relations ||= []);
+      },
+      get triples() {
+        return (info.documentGraphLayer.relations ||= []);
+      },
     };
   }
 
