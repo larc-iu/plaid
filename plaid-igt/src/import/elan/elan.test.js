@@ -1450,6 +1450,26 @@ describe('matchMediaFiles', () => {
     expect(matchMediaFiles([eaf('b.eaf', 'Narración.wav')], [mp3]).byFile.get('b.eaf')).toBe(mp3);
   });
 
+  it('pairs two names that differ only in case each with its own recording', () => {
+    // Core lets "Story?" and "story" be two documents, and the export names
+    // them Story.TextGrid and story.TextGrid, each with its own recording.
+    const upper = file('Story.wav');
+    const lower = file('story.wav');
+    for (const pool of [
+      [upper, lower],
+      [lower, upper],
+    ]) {
+      // A TextGrid names no recording: it is paired by its own name.
+      const grids = matchMediaFiles([eaf('story.TextGrid'), eaf('Story.TextGrid')], pool);
+      expect(grids.byFile.get('story.TextGrid')).toBe(lower);
+      expect(grids.byFile.get('Story.TextGrid')).toBe(upper);
+      // An .eaf names its recording, by its full name or by its stem.
+      const eafs = matchMediaFiles([eaf('a.eaf', 'story.wav'), eaf('b.eaf', 'Story.mp4')], pool);
+      expect(eafs.byFile.get('a.eaf')).toBe(lower);
+      expect(eafs.byFile.get('b.eaf')).toBe(upper);
+    }
+  });
+
   it('with shared, gives one recording to every entry that names it', () => {
     const one = file('session.wav');
     const { byFile, unmatched, missing } = matchMediaFiles(

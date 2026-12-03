@@ -185,14 +185,15 @@ export const mediaDescriptors = (eaf) => {
  */
 export const matchKey = (name) => nameKey(name).toLowerCase();
 
+/** A file name without its path or extension. */
+const rawStem = (name) =>
+  String(name || '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]*$/, '');
+
 /** A file name without its extension, as matchKey compares it. */
-const stem = (name) =>
-  matchKey(
-    String(name || '')
-      .split(/[\\/]/)
-      .pop()
-      .replace(/\.[^.]*$/, ''),
-  );
+const stem = (name) => matchKey(rawStem(name));
 
 /**
  * Pair picked media files with the .eaf files that reference them.
@@ -228,6 +229,15 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
   const tracks = new Map();
   const missing = [];
   const claim = (predicate) => pool.find((f, i) => (shared || !taken.has(i)) && predicate(f, i));
+  // A name is matched as written (in one Unicode normalization) before it is
+  // matched in any case, so of two recordings whose names differ only in
+  // case, such as Story.wav and story.wav, each goes to the file that names
+  // it in that case.
+  const claimName = (n) =>
+    claim((f) => nameKey(f.name) === nameKey(n)) || claim((f) => matchKey(f.name) === matchKey(n));
+  const claimStem = (n) =>
+    claim((f) => nameKey(rawStem(f.name)) === nameKey(rawStem(n))) ||
+    claim((f) => stem(f.name) === stem(n));
   const miss = (name) => {
     if (name && !missing.some((m) => matchKey(m) === matchKey(name))) missing.push(name);
   };
@@ -236,17 +246,17 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
     const matched = descriptors.map((d) => {
       const names = d.decoded ? [d.name, d.decoded] : [d.name];
       const pick =
-        names.reduce((p, n) => p || claim((f) => matchKey(f.name) === matchKey(n)), null) ||
-        names.reduce((p, n) => p || claim((f) => stem(f.name) === stem(n)), null) ||
+        names.reduce((p, n) => p || claimName(n), null) ||
+        names.reduce((p, n) => p || claimStem(n), null) ||
         // A file naming one recording may be named after it instead.
-        (descriptors.length === 1 ? claim((f) => stem(f.name) === stem(eaf.fileName)) : null);
+        (descriptors.length === 1 ? claimStem(eaf.fileName) : null);
       if (pick) taken.add(pool.indexOf(pick));
       else miss(d.name);
       return { ...d, file: pick ?? null };
     });
     // A file naming no recording may still be named after one.
     if (!descriptors.length) {
-      const pick = claim((f) => stem(f.name) === stem(eaf.fileName));
+      const pick = claimStem(eaf.fileName);
       if (pick) {
         taken.add(pool.indexOf(pick));
         matched.push({ name: pick.name, mimeType: '', timeOrigin: null, file: pick });
