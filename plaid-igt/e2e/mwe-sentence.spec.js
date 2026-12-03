@@ -71,9 +71,13 @@ test('Shift+click on a word of another sentence starts a selection there and sen
   await label.click();
   await expect(page.locator('.igt-vocab-pop')).toBeVisible();
 
+  // Every request that can change something. A query is a POST but only
+  // reads, and the grid sends its own as it draws.
   const writes = [];
   page.on('request', (r) => {
-    if (r.method() !== 'GET' && r.url().includes('/api/')) writes.push(`${r.method()} ${r.url()}`);
+    const path = new URL(r.url()).pathname;
+    if (r.method() !== 'GET' && path.startsWith('/api/v1/') && path !== '/api/v1/query')
+      writes.push(`${r.method()} ${path}`);
   });
   await page
     // The word itself, not the link chip under it.

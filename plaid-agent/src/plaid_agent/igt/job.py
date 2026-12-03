@@ -1796,12 +1796,18 @@ class JobWorkspace(Workspace):
         """The workspace's, plus which call staged each value op: a rollback
         that put an op back in the plan after :meth:`op_replaced` moved its
         record to the op restating it lost the record, and the entry that
-        op's value cleared came back on the report."""
-        return {**super().snapshot(), 'value_staged_by': dict(self.value_staged_by)}
+        op's value cleared came back on the report. The values a call found
+        held go back the same way, so a call rolled back gives nothing."""
+        return {
+            **super().snapshot(),
+            'value_staged_by': dict(self.value_staged_by),
+            'value_held': list(self.value_held),
+        }
 
     def restore(self, saved: Dict[str, Any]) -> None:
         super().restore(saved)
         self.value_staged_by = saved['value_staged_by']
+        self.value_held = saved['value_held']
 
     def note_value_held(self, op: Dict[str, Any]) -> None:
         """The set_field call under way named a value its word holds already
