@@ -445,6 +445,32 @@ describe('a value a closed list refuses as the grid turns read-only', () => {
   });
 });
 
+describe('a value a closed list refuses, with a render before it is put back', () => {
+  it('opens the list on no row, as for any value the list does not hold', async () => {
+    const tagset = { mode: 'closed', values: [{ value: 'N' }] };
+    mount({
+      config: { igt: { tagsets: { pos: tagset } } },
+      setup: (raw) => {
+        spanLayer(raw, 'wsl-0').config.igt.tagset = 'pos';
+      },
+    });
+    await settle(6);
+    const el = cell('wa:w-1:POS');
+    el.focus();
+    el.value = 'zz';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    // Leaving refuses "zz", and a render comes before it is put back: it
+    // draws the cell, which no longer has focus, with what is stored.
+    cell('ma:m-1:Gloss').focus();
+    editor._render(true);
+    await settle(2);
+    expect(document.activeElement).toBe(el);
+    expect(el.value).toBe('zz');
+    expect(editor._alts?.cellKey).toBe('wa:w-1:POS');
+    expect(editor._alts.active).toBe(-1);
+  });
+});
+
 describe('a value the cell engine held until the cell took it up', () => {
   it('is drawn over what is stored at the next edit, as a full render draws it', async () => {
     const doc = mount();

@@ -555,8 +555,11 @@ export const cells = {
         // A grid gone read-only meanwhile (the leave was its blur) takes no
         // edit, and its cells show what is stored.
         if (this.readOnly) return;
-        el.focus();
+        // The text first: a render since the leave may have put the stored
+        // value back in the cell, and the focus opens a governed cell's list
+        // on the row of the value the cell holds.
         el.value = next;
+        el.focus();
         el.dataset.orig = orig;
       });
       return;
