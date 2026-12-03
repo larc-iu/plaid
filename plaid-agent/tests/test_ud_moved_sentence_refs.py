@@ -237,7 +237,8 @@ def test_a_plain_head_number_is_held_whatever_named_the_dependent(monkeypatch):
     c.edit(_join_al)
     for ref in ('s1."al"', 's1.w2 "al"'):
         out, = c.turn(('set_head', {'document': 'Viaje', 'ref': ref, 'head': 4, 'deprel': 'case'}))
-        assert out == f'Error: {MOVED}', out
+        # Named by what the model wrote, the head number.
+        assert out == f'Error: {MOVED.replace("s1.w4:", "head 4:")}', out
         assert c.last_item()['plan'] is None
 
 
@@ -247,7 +248,7 @@ def test_a_plain_old_root_head_is_held_too(monkeypatch):
     c.edit(_join_al)
     out, = c.turn(('set_head', {'document': 'Viaje', 'ref': 's1."mar"', 'head': 0, 'deprel': 'root',
                                 'old_root_head': 4, 'old_root_deprel': 'dep'}))
-    assert out == f'Error: {MOVED}', out
+    assert out == f'Error: {MOVED.replace("s1.w4:", "old_root_head 4:")}', out
 
 
 def test_an_earlier_listing_holds_a_bare_number_when_this_plan_reshapes_the_sentence_again(monkeypatch):

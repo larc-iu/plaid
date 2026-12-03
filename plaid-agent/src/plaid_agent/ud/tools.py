@@ -614,7 +614,7 @@ def t_set_feature(ws: Workspace, document: str = None, refs=None, feature: str =
 
 
 def _head_id(head, doc: Optional[UdDoc] = None, sentence: Optional[Sentence] = None,
-             ws: Optional[Workspace] = None) -> int:
+             ws: Optional[Workspace] = None, name: str = 'head') -> int:
     """The head argument as a word number.
 
     Every other argument in this module is a reference, so a model reaches for
@@ -630,6 +630,8 @@ def _head_id(head, doc: Optional[UdDoc] = None, sentence: Optional[Sentence] = N
     A plain number names a word of ``sentence`` by its number now, so in a
     staging call it is held to the sentence as the conversation read it, as
     a reference is (``refuse_moved_sentence``), whatever named the dependent.
+    The refusal names it as the model wrote it: ``name`` (the argument) and
+    the number.
     """
     try:
         n = whole(head, 'head')
@@ -637,7 +639,7 @@ def _head_id(head, doc: Optional[UdDoc] = None, sentence: Optional[Sentence] = N
         pass
     else:
         if n and ws is not None and doc is not None and sentence is not None:
-            ws.refuse_moved_sentence(doc, sentence.index, f's{sentence.index}.w{n}')
+            ws.refuse_moved_sentence(doc, sentence.index, f'{name} {n}')
         return n
     text = str(head).strip() if isinstance(head, str) else ''
     if text and sentence is not None and doc is not None:
@@ -703,10 +705,10 @@ def t_set_head(ws: Workspace, document: str = None, ref: str = None, head=None,
             if not (old_root_deprel or '').strip():
                 raise ToolError('Give old_root_deprel: the relation the old root takes to its new head.',
                                 kind='invalid-argument')
-            if _head_id(old_root_head, doc, sentence, ws) == 0:
+            if _head_id(old_root_head, doc, sentence, ws, 'old_root_head') == 0:
                 raise ToolError('old_root_head is the old root\'s new head word, not 0: a sentence has one root.',
                                 kind='invalid-argument')
-            if _head_id(old_root_head, doc, sentence, ws) == old.index:
+            if _head_id(old_root_head, doc, sentence, ws, 'old_root_head') == old.index:
                 # Said in the parameter's terms: "A word cannot be its own
                 # head" read as being about the new root, and a model gave up.
                 raise ToolError(f'old_root_head {old.index} is {word_ref(sentence, old)} ("{old.form}") itself. '
