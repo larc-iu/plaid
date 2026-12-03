@@ -6,6 +6,7 @@
   "A fuller definition, shown in the entry detail rather than the interlinear line.": "Une définition plus complète, affichée dans le détail de l’entrée plutôt que dans la ligne interlinéaire.",
   "A job’s undo cannot be undone.": "L’annulation d’une tâche ne peut pas être annulée.",
   "A multi-word expression needs two or more words": "Une expression polylexicale demande au moins deux mots",
+  "A multi-word expression stays within one sentence": "Une expression polylexicale reste dans une seule phrase",
   "A project’s deletion cannot be undone.": "La suppression d’un projet ne peut pas être annulée.",
   "A segment must end after it starts.": "Un segment doit finir après son début.",
   "Accept everything proposed on the word or sentence": "Accepter tout ce qui est proposé sur le mot ou la phrase",

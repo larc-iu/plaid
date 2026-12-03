@@ -3164,6 +3164,36 @@ describe('multi-word expressions', () => {
     expect(await doc.linkMwe(['w-1', 'm-1'], 'i-sit')).toBe(false);
   });
 
+  it('refuses words of two sentences, when linking and when changing the words', async () => {
+    const twoSentences = () => {
+      const r = raw();
+      const layer = r.textLayers[0].tokenLayers.find((l) => l.tokens.some((t) => t.id === 's-1'));
+      const first = layer.tokens.find((t) => t.id === 's-1');
+      layer.tokens.push({ ...first, id: 's-2', begin: 8 });
+      first.end = 7;
+      return r;
+    };
+    const client = makeFakeClient();
+    const doc = makeDoc({
+      raw: twoSentences(),
+      project,
+      client,
+      vocabularies: vocabs([
+        { id: 'lk-1', tokens: ['w-3', 'w-4'], vocabItem: { id: 'i-sit', form: 'sit down' } },
+      ]),
+    });
+    expect(doc.sentences.map((x) => x.tokens.map((t) => t.id))).toEqual([
+      ['w-1', 'w-2'],
+      ['w-3', 'w-4'],
+    ]);
+    expect(await doc.linkMwe(['w-2', 'w-3'], 'i-sit')).toBe(false);
+    expect(doc.error).toMatch(/within one sentence/);
+    expect(await doc.setMweMembers('lk-1', ['w-2', 'w-3', 'w-4'])).toBe(false);
+    expect(await doc.createAndLinkMwe(['w-1', 'w-4'], 'v1', 'the down', {})).toBe(false);
+    expect(client.calls.filter((c) => c.kind.startsWith('vocabLinks.'))).toEqual([]);
+    expect(await doc.linkMwe(['w-1', 'w-2'], 'i-sit')).toBe(true);
+  });
+
   it('createAndLinkMwe makes the entry with its type, then links it', async () => {
     const client = makeFakeClient();
     const doc = makeDoc({ raw: raw(), project, client, vocabularies: vocabs() });

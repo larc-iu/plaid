@@ -24,9 +24,16 @@ let host;
 let editor;
 
 // "the cat sat down", one sentence, and a lexicon with a phrase entry.
-function mount({ links = [], maintainer = false, borrowed = false, extraItems = [] } = {}) {
+function mount({
+  links = [],
+  maintainer = false,
+  borrowed = false,
+  extraItems = [],
+  sentences,
+} = {}) {
   const raw = buildRawDoc({
     body: 'the cat sat down',
+    ...(sentences ? { sentences } : {}),
     words: [
       { id: 'w-1', begin: 0, end: 3 },
       { id: 'w-2', begin: 4, end: 7 },
@@ -494,6 +501,24 @@ describe('gathering words into a multi-word expression', () => {
     const create = client.calls.find((c) => c.kind === 'vocabLinks.create');
     expect(create.args[1]).toEqual(['w-2', 'w-3', 'w-4']);
     expect(doc.sentences[0].mwes[0].memberTokenIds).toEqual(['w-2', 'w-3', 'w-4']);
+  });
+
+  it('Shift+click on a word of another sentence leaves the open expression as it is and starts a selection there', async () => {
+    const { doc, client } = mount({
+      links: [linkOver('lk-1', ['w-3', 'w-4'])],
+      sentences: [
+        { id: 's-1', begin: 0, end: 7 },
+        { id: 's-2', begin: 8, end: 16 },
+      ],
+    });
+    click(label('mwe:lk-1'));
+    click(form('w-2'), { shiftKey: true });
+    await settle(4);
+    expect(client.calls.filter((c) => c.kind.startsWith('vocabLinks.'))).toEqual([]);
+    expect(doc.sentences[1].mwes[0].memberTokenIds).toEqual(['w-3', 'w-4']);
+    expect(popover()).toBeNull();
+    expect(selectedForms()).toEqual(['w-2']);
+    expect(label('mwe:new')).not.toBeNull();
   });
 });
 

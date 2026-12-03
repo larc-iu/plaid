@@ -73,6 +73,12 @@ export const mwe = {
     return this._mweByLink(this._popover.tokenId.slice('mwe:'.length));
   },
 
+  // Whether that sentence holds the expression of that link.
+  _mweIn(sentenceId, linkId) {
+    const s = this.doc.sentences.find((x) => x.id === sentenceId);
+    return (s?.mwes || []).some((m) => m.linkId === linkId);
+  },
+
   _mweByLink(linkId) {
     for (const s of this.doc.sentences) {
       const hit = (s.mwes || []).find((m) => m.linkId === linkId);
@@ -155,7 +161,14 @@ export const mwe = {
   // is under way. While an existing MWE's popover is open, the toggle changes
   // that MWE's words instead.
   _toggleMweWord(sentenceId, wordId) {
-    const open = this._openMwe();
+    let open = this._openMwe();
+    // An expression stays within one sentence. A word of another sentence is
+    // not added to the one open: it starts a selection of its own there, as
+    // it does while words are being gathered.
+    if (open && !this._mweIn(sentenceId, open.linkId)) {
+      this._closePopover();
+      open = null;
+    }
     if (open) {
       const ids = new Set(open.memberTokenIds);
       if (ids.has(wordId)) ids.delete(wordId);

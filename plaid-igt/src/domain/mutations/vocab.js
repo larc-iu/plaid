@@ -734,7 +734,8 @@ export const vocabMutations = {
   // a word keeps its entry and can sit inside any number of MWEs.
 
   // The member word tokens in text order, or null (with the error set) when
-  // the selection is not two or more distinct words of this document.
+  // the selection is not two or more distinct words of one sentence of this
+  // document.
   _mweMembers(tokenIds) {
     const ids = [...new Set(tokenIds || [])];
     const words = this.layerInfo.primaryTokenLayer?.tokens || [];
@@ -742,6 +743,11 @@ export const vocabMutations = {
     const members = ids.map((id) => byId.get(id)).filter(Boolean);
     if (members.length < 2 || members.length !== ids.length) {
       this.refuse(t('A multi-word expression needs two or more words'));
+      return null;
+    }
+    const home = this.findSentenceForToken(members[0]);
+    if (!home || members.some((w) => this.findSentenceForToken(w) !== home)) {
+      this.refuse(t('A multi-word expression stays within one sentence'));
       return null;
     }
     return members.sort((a, b) => a.begin - b.begin).map((w) => w.id);
