@@ -740,7 +740,7 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
                            f'now on s{s.index}.w{after} {qv(value[PLANNED]["surface"])}')
     ws.add_op(op)
     for i, value in moved:
-        ws.ops[i] = value
+        ws.replace_op(i, value)
     ws._gone_at = -1
     note = ws.planned_note(1)
     if shifted:

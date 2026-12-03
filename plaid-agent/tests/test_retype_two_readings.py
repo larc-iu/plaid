@@ -1115,3 +1115,16 @@ def test_a_restatement_of_a_value_planned_before_the_entry_clears_nothing():
     got = say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
     assert got.startswith('Nothing to change'), got
     assert [e['what'].split(',')[0] for e in w.left()] == ['POS on s1.w2']
+
+
+def test_a_second_retype_keeps_what_cleared_an_entry():
+    """REV-ASSIST R2: a retype of the sentence again replaces each value op
+    planned in it with one at its word's new number, and the record of the
+    call that staged it went with the old op, so the entry came back."""
+    w = job_ws()
+    say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='POS', value='N')
+    say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
+    assert w.left() == []
+    for text in ('ka ∅ ta pa.', 'ka ∅ ta pa ra.'):
+        assert not say(w, 'retype_sentence', ref='s1', text=text).startswith('Error')
+        assert w.left() == [], text

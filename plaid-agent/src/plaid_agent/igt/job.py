@@ -1785,6 +1785,13 @@ class JobWorkspace(Workspace):
         for op in ops:
             self.value_staged_by[id(op)] = self.value_calls
 
+    def op_replaced(self, was: Dict[str, Any], op: Dict[str, Any]) -> None:
+        """A value op restated in place (a second retype moves it to its
+        word's new number, a rule restates it) keeps the call that staged it
+        (REV-ASSIST R2)."""
+        if id(was) in self.value_staged_by:
+            self.value_staged_by[id(op)] = self.value_staged_by.pop(id(was))
+
     def note_value_held(self, op: Dict[str, Any]) -> None:
         """The set_field call under way named a value its word holds already
         (stored, or planned by an earlier call), so stages nothing: ``op`` is

@@ -1021,6 +1021,20 @@ class BaseWorkspace:
             self._gone |= opkind.removed_ids(self.KIND, [op], only_certain=True)
             self._gone_at = len(self.ops)
 
+    def replace_op(self, i: int, op: Dict[str, Any]) -> None:
+        """Put ``op`` in the plan in place of the op at ``i``: the same change
+        restated (moved to its word's new number, recounted, relabelled), not
+        a new one, so what is kept about the op it replaces carries over
+        (:meth:`op_replaced`)."""
+        was = self.ops[i]
+        self.ops[i] = op
+        self.op_replaced(was, op)
+
+    def op_replaced(self, was: Dict[str, Any], op: Dict[str, Any]) -> None:
+        """``op`` restates ``was`` in the plan (:meth:`replace_op`). Nothing
+        here: a workspace that keeps something about an op by its identity
+        carries it over."""
+
     def take_back(self, ops: List[Dict[str, Any]]) -> None:
         """Take ``ops`` (these very dicts) out of the plan: a value set back
         to what is stored drops the change planned for it rather than stage

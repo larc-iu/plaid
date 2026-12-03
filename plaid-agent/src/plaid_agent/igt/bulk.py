@@ -671,7 +671,7 @@ def settle_rules(ws: Workspace) -> None:
         if op.get('count') == len(kept) and op.get(CARD) is not None \
                 and op[CARD].get('total') == len(kept) and op[CARD].get(rules.CHANGED_AGAIN) == again:
             continue
-        ws.ops[i] = _counted(ws, op, kept, again)
+        ws.replace_op(i, _counted(ws, op, kept, again))
 
 
 def later_rule_wins(ops: List[Dict[str, Any]], rule_rows: set, row_key: str,
@@ -1053,7 +1053,7 @@ def settle_named(ws: Workspace) -> set:
                 used.add(key)
         want = _as_restated(ws, base, value)
         if want != op:
-            ws.ops[i] = want
+            ws.replace_op(i, want)
     return used
 
 
@@ -1475,8 +1475,8 @@ def settle_analyses(ws: Workspace) -> None:
         if ms != op.get('morphemes'):
             back = not op.get(NAMED_EDITS) and ms == op.get(ANALYSIS_ASKED)
             # Back as asked, it is the analysis as staged again.
-            ws.ops[i] = relabelled(ws, {k: v for k, v in op.items() if k != ANALYSIS_ASKED} if back
-                                   else _asked(op), ms)
+            ws.replace_op(i, relabelled(ws, {k: v for k, v in op.items() if k != ANALYSIS_ASKED} if back
+                                        else _asked(op), ms))
     ws.analysis_hits, ws.analysis_last = hits, last
 
 

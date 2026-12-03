@@ -1286,9 +1286,9 @@ def edit_planned_morpheme(ws: Workspace, doc: IgtDoc, ref: str, place: _Place, *
             if (op.get('kind') == 'link' and op.get('analysis_word_id') == w.id
                     and op.get('morpheme_index') == place.index):
                 change = change_of(op)
-                ws.ops[i] = {**op, 'morpheme_form': form,
-                             **(labelled(f'{ws.doc_label(doc.id)} s{si}.w{wi}.m{place.index} {qv(form)}', change)
-                                if change is not None else {})}
+                ws.replace_op(i, {**op, 'morpheme_form': form,
+                                  **(labelled(f'{ws.doc_label(doc.id)} s{si}.w{wi}.m{place.index} {qv(form)}',
+                                              change) if change is not None else {})})
     return name_on_analysis(ws, place.analysis, k, what, new)
 
 
