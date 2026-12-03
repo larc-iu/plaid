@@ -88,16 +88,21 @@ export const comments = {
   // The comment store changed: what is posted, edited or deleted here, and
   // what arrives from someone else. A comment is not the document's data, so
   // only the sentences whose badge counts changed are drawn again, with the
-  // open popover's (its thread). Nothing changed on the page, nothing drawn.
+  // open comment popover's (its thread), among the sentences on the page.
+  // Nothing changed there, nothing drawn.
   _renderComments() {
     const ids = [];
     const size = this.constructor.PAGE_SIZE;
-    for (const [id, was] of this._drawnWith || []) {
-      if (Math.floor(was.index / size) !== this._page) continue;
-      if (this._commentCounts(was.sentence) !== was.comments) ids.push(id);
+    const start = this._page * size;
+    for (const s of (this.doc.sentences || []).slice(start, start + size)) {
+      const was = this._drawnWith?.get(s.id);
+      if (was && this._commentCounts(was.sentence) !== was.comments) ids.push(s.id);
     }
-    if (!ids.length && !this._popover && !this._popoverLeft?.length) return;
-    this._renderPopover(ids);
+    // A thread open in a comment popover is drawn again whatever the counts
+    // say: an edit changes no count. Another popover reads no comment.
+    const thread = this._popover?.variant === 'comment';
+    if (thread || this._popoverLeft?.length) this._renderPopover(ids);
+    else if (ids.length) this._render(true, ids);
   },
 
   // The caption a comment is posted with: the same words the Comments tab
