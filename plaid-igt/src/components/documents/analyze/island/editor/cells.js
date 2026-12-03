@@ -88,9 +88,10 @@ export const cells = {
   // Say on a cell whether Alt+Down has more than one value to offer: the
   // caret (shown on focus) and the last words of the tooltip. Worked out when
   // the cell takes focus or the pointer enters it, and for the focused cell
-  // after each draw, since those are the only times either can be seen. A
-  // governed cell has no caret: its list opens on focus. A cell whose tooltip
-  // names a value off its tagset keeps that tooltip.
+  // and the cell under the pointer after each draw, since those are the only
+  // times either can be seen. A governed cell has no caret: its list opens on
+  // focus. A cell whose tooltip names a value off its tagset keeps that
+  // tooltip.
   _markAlts(el) {
     if (!el || el.tagName !== 'INPUT' || !('igtAlts' in el) || !('igtTitle' in el)) return;
     const rows = !el.igtTagset && !this.readOnly && el.igtAlts ? el.igtAlts() : null;
@@ -102,8 +103,17 @@ export const cells = {
     else el.removeAttribute('title');
   },
 
+  // The cell under the pointer is marked again after each draw, as the
+  // focused one is: lit writes a cell's class and title only when what it
+  // binds there changed, which can drop the mark or leave a stale count in a
+  // tooltip that is showing.
   _onFieldEnter(e) {
+    this._pointerCell = e.target;
     this._markAlts(e.target);
+  },
+
+  _onFieldLeave(e) {
+    if (this._pointerCell === e.target) this._pointerCell = null;
   },
 
   _onFieldFocus(e) {

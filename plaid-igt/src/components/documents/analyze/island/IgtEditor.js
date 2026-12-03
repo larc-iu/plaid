@@ -82,6 +82,7 @@ export class IgtEditor {
     for (const m of [
       '_onFieldFocus',
       '_onFieldEnter',
+      '_onFieldLeave',
       '_onMorphFormFocus',
       '_onCellMouseDown',
       '_onCellMouseUp',
@@ -655,6 +656,11 @@ export class IgtEditor {
     // again, or that handed its input to another cell.
     const focused = document.activeElement;
     if (focused && this.container.contains(focused)) this._markAlts(focused);
+    // The cell under the pointer keeps its tooltip's count the same way.
+    const pointed = this._pointerCell;
+    if (pointed && pointed !== focused && this.container.contains(pointed)) {
+      this._markAlts(pointed);
+    }
     // Size sentence textareas to their content (uncontrolledValue may have just
     // written a programmatic value, e.g. on load / reload). A render of a
     // popover alone wrote none, and one that worked out only some sentences
@@ -960,6 +966,7 @@ export class IgtEditor {
       ${uncontrolledValue(shown, v)}
       @focus=${this._onFieldFocus}
       @mouseenter=${this._onFieldEnter}
+      @mouseleave=${this._onFieldLeave}
       @mousedown=${this._onCellMouseDown}
       @mouseup=${this._onCellMouseUp}
       @input=${this._onFieldInput}

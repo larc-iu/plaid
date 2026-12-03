@@ -155,6 +155,30 @@ describe('the alternatives a cell could list', () => {
   });
 });
 
+// lit writes a cell's class and title only when what it binds there changed,
+// so a draw can leave the mark or the count stale. The cell under the pointer
+// is marked again after each draw, as the focused one is, until the pointer
+// leaves it.
+describe('the cell under the pointer', () => {
+  it('is marked again after each draw until the pointer leaves it', () => {
+    const input = [...mounted.host.querySelectorAll('input.igt-field')].find(
+      (el) => el !== document.activeElement,
+    );
+    expect(input).toBeTruthy();
+    const marked = vi.spyOn(editor, '_markAlts');
+    editor._render(true);
+    expect(marked).not.toHaveBeenCalledWith(input);
+    input.dispatchEvent(new MouseEvent('mouseenter'));
+    marked.mockClear();
+    editor._render(true);
+    expect(marked).toHaveBeenCalledWith(input);
+    input.dispatchEvent(new MouseEvent('mouseleave'));
+    marked.mockClear();
+    editor._render(true);
+    expect(marked).not.toHaveBeenCalledWith(input);
+  });
+});
+
 describe('_field markup', () => {
   for (const [name, [opts, how]] of Object.entries(CASES)) {
     it(`one-line cell: ${name}`, () => {
