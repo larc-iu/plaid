@@ -30,17 +30,20 @@ const layersOf = (doc) => {
 // A producer that makes the edits `rs` (random numbers in [0, 1)) pick.
 // It reads `rs` from the start each time it runs, so the copy and the whole
 // clone get the same edits.
-const randomProducer = (rs, model) => (next) => {
+const randomProducer = (rs, model, outside) => (next) => {
   let at = 0;
   const r = () => rs[at++ % rs.length];
   const int = (n) => Math.floor(r() * n);
   const edits = 1 + int(3);
+  // Objects taken from the document are put in last, as a producer that
+  // takes one does: it is the producer's to put in, never to change.
+  const last = [];
   for (let e = 0; e < edits; e += 1) {
     const layers = layersOf(next);
     if (layers.length === 0) return;
     const layer = layers[int(layers.length)];
     const key = ROWS[int(3)];
-    const op = int(24);
+    const op = int(27);
     // Only touch the list when the edit reads it.
     const list = () => (Array.isArray(layer[key]) ? layer[key] : null);
     const row = () => {
@@ -182,6 +185,30 @@ const randomProducer = (rs, model) => (next) => {
         }
         break;
       }
+      case 24: {
+        // A row taken from the document the copy was made from, put in.
+        const l = list();
+        if (l && outside.row) last.push(() => l.push(outside.row));
+        break;
+      }
+      case 25: {
+        // An object built outside the copy holding parts of that document.
+        const l = list();
+        const n = int(9);
+        if (l && outside.layer) {
+          last.push(() =>
+            l.push({ id: `outside-${n}`, config: outside.layer.config, rows: outside.layer[key] }),
+          );
+        }
+        break;
+      }
+      case 26:
+        // A layer of that document, put in whole.
+        if (outside.layer && Array.isArray(next.textLayers)) {
+          const holder = next.textLayers[0];
+          last.push(() => (holder.tokenLayers ??= []).push(outside.layer));
+        }
+        break;
       default: {
         // Text read and changed.
         const text = layer.text;
@@ -189,6 +216,21 @@ const randomProducer = (rs, model) => (next) => {
       }
     }
   }
+  for (const put of last) put();
+};
+
+// Every object `value` holds, as [holder, key, held], once each.
+const linksOf = (value, seen = new Set(), out = []) => {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return out;
+  seen.add(value);
+  for (const k of Object.keys(value)) {
+    const child = value[k];
+    if (child !== null && typeof child === 'object') {
+      out.push([value, k, child]);
+      linksOf(child, seen, out);
+    }
+  }
+  return out;
 };
 
 // Every getter left in `value`, by path.
@@ -209,9 +251,18 @@ describe('draftOf: a patch made on a copy made as it is read', () => {
       const rng = seeded(seed);
       let raw = randomDocument(rng, { size: 8 + rng.int(30), prefix: `s${seed}` });
       const model = new DocumentModel({ raw });
+      const finished = [{ doc: raw, links: linksOf(raw) }];
       for (let step = 0; step < 100; step += 1) {
         const rs = Array.from({ length: 64 }, () => rng.next());
-        const producer = randomProducer(rs, model);
+        // Objects of the document the copy is made from, which a producer
+        // could take and put in.
+        const layers = layersOf(raw);
+        const host = layers[Math.floor(rs[0] * layers.length)];
+        const rows = host && ROWS.map((k) => host[k]).find((l) => Array.isArray(l) && l.length);
+        const leaf =
+          host && Object.keys(host).every((k) => !k.endsWith('Layers') || !host[k]?.length);
+        const outside = { row: rows?.[0] ?? null, layer: leaf ? host : null };
+        const producer = randomProducer(rs, model, outside);
         const before = structuredClone(raw);
         const oracle = cloneRaw(raw);
         producer(oracle);
@@ -237,6 +288,17 @@ describe('draftOf: a patch made on a copy made as it is read', () => {
               expect(layer[key] === old[key], `${where}: ${layer.id}.${key} kept`).toBe(true);
             }
           }
+        }
+        // Every document made so far reads as it did, down to which object
+        // holds which.
+        finished.push({ doc: result, links: linksOf(result) });
+        if (finished.length > 6) finished.shift();
+        for (const { doc, links } of finished) {
+          expect(
+            links.every(([holder, k, child]) => holder[k] === child),
+            `${where}: an earlier document changed`,
+          ).toBe(true);
+          void doc;
         }
         raw = result;
         steps += 1;

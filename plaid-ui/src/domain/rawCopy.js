@@ -73,16 +73,19 @@ const indexById = (list) => {
  * result reads is `next` exactly: only objects that read the same are
  * swapped in.
  *
- * `next` is changed in place (a part of it that changed gets `prev`'s
- * unchanged parts put in), except inside an object that cannot be changed
- * (frozen), which is left as it is.
+ * Nothing is changed in place, neither `next` nor `prev`: where a part of
+ * `next` that changed holds parts swapped for `prev`'s, the answer holds a
+ * new object in its place, reading as it does. So an object a producer put
+ * in its copy from anywhere (one it built, or one it took from a document)
+ * is never written into.
  */
 export function keepUnchanged(next, prev) {
   return share(next, prev);
 }
 
 // `n` with its parts that read as `p`'s replaced by them, or `p` itself
-// when all of `n` reads as `p` (see `keepUnchanged`).
+// when all of `n` reads as `p` (see `keepUnchanged`). `n` when none of its
+// parts was replaced, else a new object.
 function share(n, p) {
   if (Object.is(n, p)) return p;
   if (n === null || p === null || typeof n !== 'object' || typeof p !== 'object') return n;
@@ -95,7 +98,7 @@ function share(n, p) {
   const was = Object.keys(p);
   let same = true;
   let i = 0;
-  let open = null;
+  let swaps = null;
   for (const key in n) {
     const item = n[key];
     if (was[i++] !== key) {
@@ -108,23 +111,20 @@ function share(n, p) {
       continue;
     }
     const kept = share(item, match);
-    if (kept !== item) {
-      open ??= Object.isExtensible(n);
-      if (open) setOwn(n, key, kept);
-      else {
-        same = false;
-        continue;
-      }
-    }
+    if (kept !== item) (swaps ??= new Map()).set(key, kept);
     if (kept !== match) same = false;
   }
-  return same && i === was.length ? p : n;
+  if (same && i === was.length) return p;
+  if (!swaps) return n;
+  const out = proto === null ? Object.create(null) : {};
+  for (const key of Object.keys(n)) setOwn(out, key, swaps.has(key) ? swaps.get(key) : n[key]);
+  return out;
 }
 
 function shareList(n, p) {
   let same = n.length === p.length;
   let byId = null;
-  let open = null;
+  let swaps = null;
   for (let i = 0; i < n.length; i += 1) {
     const item = n[i];
     let match = p[i];
@@ -147,17 +147,17 @@ function shareList(n, p) {
       continue;
     }
     const kept = share(item, match);
-    if (kept !== item) {
-      open ??= Object.isExtensible(n);
-      if (open) n[i] = kept;
-      else {
-        same = false;
-        continue;
-      }
-    }
+    if (kept !== item) (swaps ??= new Map()).set(i, kept);
     if (kept !== p[i]) same = false;
   }
-  return same ? p : n;
+  if (same) return p;
+  if (!swaps) return n;
+  if (Object.getPrototypeOf(n) !== Array.prototype) return n;
+  const out = new Array(n.length);
+  for (let i = 0; i < n.length; i += 1) {
+    if (i in n) out[i] = swaps.has(i) ? swaps.get(i) : n[i];
+  }
+  return out;
 }
 
 // ----- the copy a patch is made on -----
