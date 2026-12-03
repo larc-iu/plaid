@@ -553,8 +553,14 @@ export const cells = {
       this._refusedLeave = el;
       queueMicrotask(() => {
         // A grid gone read-only meanwhile (the leave was its blur) takes no
-        // edit, and its cells show what is stored.
-        if (this.readOnly) return;
+        // edit, and its cells show what is stored, with the marks of what is
+        // stored: the refused text's were written onto the input above, and
+        // a render leaves a class it did not change alone.
+        if (this.readOnly) {
+          el.value = orig;
+          this._syncCellClasses(el, orig, tagset);
+          return;
+        }
         // The text first: a render since the leave may have put the stored
         // value back in the cell, and the focus opens a governed cell's list
         // on the row of the value the cell holds.

@@ -439,9 +439,14 @@ describe('a value a closed list refuses as the grid turns read-only', () => {
     editor.setReadOnly(true);
     await settle(6);
     expect(cell('wa:w-1:POS').value).toBe('');
+    // Nor does it keep the refused text's marks: the stored value is empty.
+    expect(cell('wa:w-1:POS').className).not.toMatch(/igt-field--(filled|invalid)/);
     store._byEntity.set('w-9', [{ id: 'c-1', entityId: 'w-9', authorId: 'me', body: 'hm' }]);
     store._emit();
     expect(cell('wa:w-1:POS').value).toBe('');
+    editor.setReadOnly(false);
+    await settle(6);
+    expect(cell('wa:w-1:POS').className).not.toMatch(/igt-field--(filled|invalid)/);
   });
 });
 

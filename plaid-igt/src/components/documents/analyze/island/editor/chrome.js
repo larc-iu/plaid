@@ -89,7 +89,10 @@ export const chrome = {
     const doc = this.doc;
     const info = doc.layerInfo;
     // Not set up is a plain fact: the muted empty state, never a warm one.
+    // An empty state draws no sentence, so the next grid is drawn whole
+    // (redraw.js: what was last drawn is forgotten).
     if (!info.primaryTokenLayer) {
+      this._drawnState = null;
       return html` <div class="igt-island__empty">
         <p>${t(NOT_SET_UP)}</p>
       </div>`;
@@ -97,6 +100,7 @@ export const chrome = {
     const sentences = doc.sentences;
     const hasTokens = sentences.some((s) => s.tokens.length > 0);
     if (!hasTokens) {
+      this._drawnState = null;
       // One muted line and the app's own outline button, as every other empty
       // state draws it. A document with no text is sent to Baseline (H16-6).
       const [line, tab, label] = /[^\s\u0085]/u.test(doc.body ?? '')
