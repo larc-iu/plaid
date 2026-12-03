@@ -207,56 +207,62 @@ export const Combobox = React.forwardRef(function Combobox(
           onKeyDown={handleKeyDown}
         />
       </PopoverPrimitive.Anchor>
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content
-          align={align}
-          side="bottom"
-          sideOffset={2}
-          // Focus stays in the input throughout: the list is something the
-          // input drives, not somewhere to go.
-          onOpenAutoFocus={(event) => event.preventDefault()}
-          onCloseAutoFocus={(event) => event.preventDefault()}
-          // The anchor is the input itself, which Radix counts as outside the
-          // layer, so clicking an already-focused cell would otherwise close
-          // its own list.
-          onInteractOutside={(event) => {
-            if (inputRef.current?.contains(event.target)) event.preventDefault();
-          }}
-          className={cn(
-            'z-50 max-h-60 w-max overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
-            listClassName,
-          )}
-          // As wide as its content, but never narrower than the field: an
-          // annotation cell can be four characters wide and its tags are not.
-          style={{ minWidth: 'var(--radix-popover-trigger-width)' }}
-          // Scrolls inside a modal dialog too (lib/scrollThroughLock.js).
-          {...scrollThroughLock()}
-        >
-          <div ref={listRef} id={listId} role="listbox">
-            {visible.map((entry, groupIndex) =>
-              'group' in entry ? (
-                <div
-                  key={`group-${groupIndex}-${entry.group}`}
-                  role="group"
-                  aria-label={entry.group}
-                >
-                  <div
-                    className={cn(
-                      'px-2 py-1 text-xs font-medium text-muted-foreground',
-                      groupLabelClassName,
-                    )}
-                  >
-                    {entry.group}
-                  </div>
-                  {entry.items.map((option) => renderRow(option, ++rowIndex))}
-                </div>
-              ) : (
-                renderRow(entry, ++rowIndex)
-              ),
+      {/* Only while open. Closed, the portal draws nothing, and a grid with
+          one of these per cell, mounting a portal and its presence watcher in
+          every cell, spent about a quarter more script time drawing a page.
+          The list has no closing animation for the watcher to wait on. */}
+      {isOpen && (
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Content
+            align={align}
+            side="bottom"
+            sideOffset={2}
+            // Focus stays in the input throughout: the list is something the
+            // input drives, not somewhere to go.
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            // The anchor is the input itself, which Radix counts as outside the
+            // layer, so clicking an already-focused cell would otherwise close
+            // its own list.
+            onInteractOutside={(event) => {
+              if (inputRef.current?.contains(event.target)) event.preventDefault();
+            }}
+            className={cn(
+              'z-50 max-h-60 w-max overflow-y-auto overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md',
+              listClassName,
             )}
-          </div>
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
+            // As wide as its content, but never narrower than the field: an
+            // annotation cell can be four characters wide and its tags are not.
+            style={{ minWidth: 'var(--radix-popover-trigger-width)' }}
+            // Scrolls inside a modal dialog too (lib/scrollThroughLock.js).
+            {...scrollThroughLock()}
+          >
+            <div ref={listRef} id={listId} role="listbox">
+              {visible.map((entry, groupIndex) =>
+                'group' in entry ? (
+                  <div
+                    key={`group-${groupIndex}-${entry.group}`}
+                    role="group"
+                    aria-label={entry.group}
+                  >
+                    <div
+                      className={cn(
+                        'px-2 py-1 text-xs font-medium text-muted-foreground',
+                        groupLabelClassName,
+                      )}
+                    >
+                      {entry.group}
+                    </div>
+                    {entry.items.map((option) => renderRow(option, ++rowIndex))}
+                  </div>
+                ) : (
+                  renderRow(entry, ++rowIndex)
+                ),
+              )}
+            </div>
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      )}
     </PopoverPrimitive.Root>
   );
 });
