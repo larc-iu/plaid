@@ -1306,7 +1306,8 @@ def prune(conv: Dict[str, Any], budget: int = CONVERSATION_BUDGET,
             item = display[i]
             if item.get('kind') not in ('assistant', 'error') or not item.get(key):
                 continue
-            excess -= _bytes(item[key])
+            # The empty list left in its place is stored too.
+            excess -= _bytes(item[key]) - _bytes([])
             display[i] = {**item, key: []}
         if excess <= 0:
             break

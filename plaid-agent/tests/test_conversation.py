@@ -591,3 +591,16 @@ def test_the_newest_reply_keeps_its_steps_and_citations_when_the_record_stays_ov
     out = prune(conv, conversation_bytes(conv) // 4, (10 ** 9, _chars))
     assert out['display'][1]['steps'] == []
     assert out['display'][-1] == conv['display'][-1]
+
+
+def test_a_record_over_its_byte_budget_by_its_steps_is_brought_under_it_whatever_the_budget():
+    """An old step list taken leaves an empty list in its place, so it saves
+    its bytes less the empty list's: the record never comes back a byte or
+    two over a budget it can meet."""
+    import json
+    conv = _with_steps(_turns(3), HEAVY_STEPS[:1])
+    size = conversation_bytes(conv)
+    weight = len(json.dumps(HEAVY_STEPS[:1], separators=(',', ':')))
+    for budget in range(size - weight - 5, size - weight + 5):
+        out = prune(conv, budget, (10 ** 9, _chars))
+        assert conversation_bytes(out) <= budget, budget
