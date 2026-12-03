@@ -189,6 +189,22 @@ describe('what a render works out', () => {
     expect(host.querySelector('[data-pop-opener="comment:w-9"]').textContent.trim()).toBe('1');
   });
 
+  // AnalyzeIsland tells a new island the permissions it was built with and
+  // that no run holds the document, as it mounts. Each of those drew the whole
+  // page again, about a second on a large document.
+  it('works out nothing when told, as it mounts, what it was built with', async () => {
+    const store = new CommentStore({ client: {}, documentId: 'doc-1', currentUserId: 'me' });
+    store._loaded = true;
+    mount({ comments: store });
+    await settle(6);
+    const drawn = countSentences();
+    editor.setAutoAnalyzeRunning(false);
+    editor.setCommentPermissions({ canComment: true, canDeleteAnyComment: false });
+    expect(drawn).toEqual([]);
+    editor.setCommentPermissions({ canComment: false, canDeleteAnyComment: false });
+    expect(drawn).toHaveLength(6);
+  });
+
   it('compiles no message a second time when it draws everything again', async () => {
     mount();
     await settle(6);

@@ -108,6 +108,10 @@ export class IgtEditor {
     // Whether a sentence offers "Ask". Discovered after mount, so it also has
     // a setter (see editor/assistant.js).
     this.assistantOnline = assistantOnline;
+    // No Auto-analyze run holds the document until the page says one does
+    // (setAutoAnalyzeRunning). Known from the start, so the page telling the
+    // new island "none" as it mounts draws nothing again.
+    this._autoAnalyzeRunning = false;
     // What the island asks of the page around it, which is React and holds the
     // router, the Auto-analyze dialog and the assistant panel: another tab of
     // this document by name, the dialog opened, and the panel opened on
@@ -427,7 +431,10 @@ export class IgtEditor {
   // Permissions can change without the document identity changing (a role
   // edit, or leaving a past-state view), so they are synced rather than
   // forcing a remount.
+  // The page tells a new island the permissions it was built with as it
+  // mounts, and those draw nothing again.
   setCommentPermissions({ canComment, canDeleteAnyComment }) {
+    if (this.canComment === canComment && this.canDeleteAnyComment === canDeleteAnyComment) return;
     this.canComment = canComment;
     this.canDeleteAnyComment = canDeleteAnyComment;
     this._render(true);
