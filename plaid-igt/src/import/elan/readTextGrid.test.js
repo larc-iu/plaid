@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readTextGrid, readTextGridFile } from './readTextGrid.js';
+import { readTextGrid, readTextGridFile, preferTiers } from './readTextGrid.js';
 import { EafError } from './readEaf.js';
 import { compareSchemas, suggestRoles, validateRoles, ROLES } from './schema.js';
 import { buildElanDocuments } from './buildDocuments.js';
@@ -217,6 +217,161 @@ describe('readTextGrid', () => {
       'Utterance 1 has a time that ends before it starts. That time is not imported.',
       'Utterance 2 has a time that ends where it starts. That time is not imported.',
     ]);
+  });
+
+  it('builds the tree whatever order the tiers come in', () => {
+    const utterance = ['utterance', [[0.5, 2.5, 'los perros']]];
+    const words = [
+      'words',
+      [
+        [0.5, 1, 'los'],
+        [1.2, 2.5, 'perros'],
+      ],
+    ];
+    const phones = [
+      'phones',
+      [
+        [0.5, 0.7, 'l'],
+        [0.7, 1, 'os'],
+      ],
+    ];
+    const tree = (tiers) =>
+      Object.fromEntries(
+        readTextGrid(longGrid(3, tiers), 'a.TextGrid').tiers.map((t) => [
+          t.id,
+          [t.parentRef, t.typeRef],
+        ]),
+      );
+    const inOrder = tree([utterance, words, phones]);
+    expect(tree([phones, words, utterance])).toEqual(inOrder);
+    expect(tree([words, utterance, phones])).toEqual(inOrder);
+    // A translation of only some of the sentences hangs under the
+    // transcription before it or after it.
+    const transcription = [
+      'transcription',
+      [
+        [0.5, 2, 'los perros corren'],
+        [2.5, 4, 'el gato duerme'],
+      ],
+    ];
+    const translation = ['translation', [[0.5, 2, 'the dogs run']]];
+    expect(tree([translation, transcription])).toEqual(tree([transcription, translation]));
+    expect(tree([translation, transcription]).translation).toEqual([
+      'transcription',
+      'TextGrid (same times)',
+    ]);
+  });
+
+  it('gives a file whose parent tiers come first the tree it always had', () => {
+    // These files' trees were read off the tiers before each one, and come
+    // out the same now that every tier is looked at.
+    const shape = (grid) =>
+      grid.tiers.map((t) => [
+        t.id,
+        t.typeRef,
+        t.parentRef,
+        t.annotations.map((a) => [a.id, a.kind, a.ref, a.beginMs, a.endMs]),
+      ]);
+    const aligner = readTextGrid(
+      longGrid(3, [
+        ['events', [[0, 3, 'all']]],
+        ['utterance', [[0.5, 2.5, 'los perros']]],
+        ['translation', [[0.5, 2.5, 'the dogs']]],
+        [
+          'words',
+          [
+            [0.5, 1, 'los'],
+            [1.2, 2.5, 'perros'],
+          ],
+        ],
+        [
+          'phones',
+          [
+            [0.5, 0.7, 'l'],
+            [0.7, 1, 'os'],
+            [1.2, 2.5, 'perros'],
+          ],
+        ],
+      ]),
+      'a.TextGrid',
+    );
+    expect(shape(aligner)).toEqual([
+      ['events', 'TextGrid', null, [['a1', 'alignable', null, 0, 3000]]],
+      ['utterance', 'TextGrid (inside)', 'events', [['a2', 'alignable', null, 500, 2500]]],
+      ['translation', 'TextGrid (same times)', 'utterance', [['a3', 'ref', 'a2', null, null]]],
+      [
+        'words',
+        'TextGrid (inside)',
+        'utterance',
+        [
+          ['a4', 'alignable', null, 500, 1000],
+          ['a5', 'alignable', null, 1200, 2500],
+        ],
+      ],
+      [
+        'phones',
+        'TextGrid (inside)',
+        'words',
+        [
+          ['a6', 'alignable', null, 500, 700],
+          ['a7', 'alignable', null, 700, 1000],
+          ['a8', 'alignable', null, 1200, 2500],
+        ],
+      ],
+    ]);
+    // The tie the file's order settles: two tiers on the same times, the
+    // later under the earlier.
+    expect(shape(readTextGrid(FIELD, 'f.TextGrid')).map((t) => t.slice(0, 3))).toEqual([
+      ['transcription', 'TextGrid', null],
+      ['translation', 'TextGrid (same times)', 'transcription'],
+    ]);
+    const own = readTextGrid(
+      buildTextGrid(
+        makeFixtureDoc({ alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1.25, 3.5)] }),
+        { sentFields: ['Translation'], morphFields: ['Gloss'], wordLine: 'both' },
+      ),
+      'Test.TextGrid',
+    );
+    expect(own.tiers.map((t) => [t.id, t.typeRef, t.parentRef])).toEqual([
+      ['Sentence', 'TextGrid', null],
+      ['Segment', 'TextGrid', null],
+      ['Words', 'TextGrid (same times)', 'Sentence'],
+      ['Morphemes', 'TextGrid (same times)', 'Sentence'],
+      ['Gloss', 'TextGrid (same times)', 'Sentence'],
+      ['Translation', 'TextGrid (same times)', 'Sentence'],
+    ]);
+  });
+
+  it('puts a preferred tier first among tiers on the same times', () => {
+    const grid = readTextGrid(
+      longGrid(5, [
+        [
+          'translation',
+          [
+            [0.5, 2, 'the dogs run'],
+            [2.5, 4, 'the cat sleeps'],
+          ],
+        ],
+        [
+          'transcription',
+          [
+            [0.5, 2, 'los perros corren'],
+            [2.5, 4, 'el gato duerme'],
+          ],
+        ],
+      ]),
+      't.TextGrid',
+    );
+    expect(grid.tiers.map((t) => t.parentRef)).toEqual([null, 'translation']);
+    const flipped = preferTiers(grid, ['transcription']);
+    expect(flipped.tiers.map((t) => [t.id, t.parentRef])).toEqual([
+      ['translation', 'transcription'],
+      ['transcription', null],
+    ]);
+    expect(flipped.tiers[0].annotations[0].ref).toBe(flipped.tiers[1].annotations[0].id);
+    // A tier that settles no tie moves nothing.
+    expect(preferTiers(flipped, ['transcription'])).toBe(flipped);
+    expect(preferTiers(flipped, ['nothing'])).toBe(flipped);
   });
 
   it('reads the short format the same as the long one', () => {

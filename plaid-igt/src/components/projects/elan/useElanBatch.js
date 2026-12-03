@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react';
 import { readEaf } from '@/import/elan/readEaf';
-import { readTextGridFile } from '@/import/elan/readTextGrid';
+import { readTextGridFile, preferTiers } from '@/import/elan/readTextGrid';
 import { readTextFile } from '@ui/lib/textFile.js';
 import {
   canonicalOf,
@@ -221,6 +221,50 @@ export function useElanBatch({
     applySchema(canonical ? compareSchemas(kept, canonical) : result);
   };
 
+  /**
+   * Give a tier a role. A TextGrid tier on the same times as the tier it hangs
+   * under hangs there only because it comes later in the file, so picking it
+   * for the sentences makes the two trade places: it becomes the top tier and
+   * takes the sentences, and the other hangs under it with the role it had.
+   * Every other tier keeps its role and field name.
+   */
+  const setRole = (key, role) => {
+    const node = nodes.find((n) => n.key === key);
+    const parent = node?.parentKey ? nodes.find((n) => n.key === node.parentKey) : null;
+    const flipped =
+      role === ROLES.UTTERANCE && parent ? files.map((f) => preferTiers(f, node.tierIds)) : files;
+    if (flipped.every((f, i) => f === files[i])) {
+      setRoles((r) => ({ ...r, [key]: role }));
+      return;
+    }
+    const roleOf = new Map();
+    const nameOf = new Map();
+    for (const n of nodes) {
+      for (const id of n.tierIds) {
+        roleOf.set(id, roles[n.key]);
+        nameOf.set(id, fieldNames[n.key]);
+      }
+    }
+    for (const id of parent.tierIds) roleOf.set(id, roles[key]);
+    for (const id of node.tierIds) roleOf.set(id, ROLES.UTTERANCE);
+    const result = compareSchemas(flipped, canonicalOf(nearMissChoices));
+    setFiles(flipped);
+    setComparison(result);
+    setRoles(
+      Object.fromEntries(
+        result.nodes.map((n) => [
+          n.key,
+          roleOf.get(n.tierIds[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF,
+        ]),
+      ),
+    );
+    setFieldNames(
+      Object.fromEntries(
+        result.nodes.map((n) => [n.key, nameOf.get(n.tierIds[0]) ?? defaultFieldName(n)]),
+      ),
+    );
+  };
+
   const reset = () => {
     setFiles(null);
     setComparison(null);
@@ -250,7 +294,7 @@ export function useElanBatch({
     removeEaf,
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     chooseNearMiss,
-    setRole: (key, role) => setRoles((r) => ({ ...r, [key]: role })),
+    setRole,
     setName: (key, name) => setFieldNames((n) => ({ ...n, [key]: name })),
     reset,
   };

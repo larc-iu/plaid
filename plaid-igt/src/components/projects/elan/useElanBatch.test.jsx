@@ -217,3 +217,74 @@ describe('useElanBatch recordings', () => {
     await v.unmount();
   });
 });
+
+describe('useElanBatch TextGrid tiers on the same times', () => {
+  // A translation tier before its transcription, on the same intervals, as a
+  // Praat user may order them.
+  const grid = (tiers) =>
+    [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '5',
+      '<exists>',
+      String(tiers.length),
+      ...tiers.flatMap(([name, a, b]) => [
+        '"IntervalTier"',
+        `"${name}"`,
+        '0',
+        '5',
+        '2',
+        '0.5',
+        '2',
+        `"${a}"`,
+        '2.5',
+        '4',
+        `"${b}"`,
+      ]),
+    ].join('\n');
+  const TRANSLATION_FIRST = grid([
+    ['translation', 'the dogs run', 'the cat sleeps'],
+    ['transcription', 'los perros corren', 'el gato duerme'],
+    ['notes', 'one', 'two'],
+  ]);
+
+  it('takes the later tier for the sentences when it is picked, and the earlier as its field', async () => {
+    const v = await mount();
+    await v.step(() => v.read().readFiles([new File([TRANSLATION_FIRST], 'Story.TextGrid')]));
+    const before = v.read();
+    expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.UTTERANCE);
+    await v.step(() => {
+      before.setRole(keyOf(before, 'notes'), ROLES.OFF);
+    });
+    await v.step(() => {
+      const b = v.read();
+      b.setRole(keyOf(b, 'transcription'), ROLES.UTTERANCE);
+    });
+    const after = v.read();
+    expect(
+      after.nodes.map((n) => [
+        n.baseName,
+        n.parentKey && after.nodes.find((p) => p.key === n.parentKey).baseName,
+      ]),
+    ).toEqual([
+      ['transcription', null],
+      ['translation', 'transcription'],
+      ['notes', 'transcription'],
+    ]);
+    const roleOf = (name) => after.roles[keyOf(after, name)];
+    expect([roleOf('transcription'), roleOf('translation'), roleOf('notes')]).toEqual([
+      ROLES.UTTERANCE,
+      ROLES.SENTENCE_FIELD,
+      ROLES.OFF,
+    ]);
+    expect(after.problems).toEqual([]);
+    const [doc] = after.build.documents;
+    expect(doc.body).toBe('los perros corren\nel gato duerme');
+    expect(doc.sentences.map((x) => x.fields.translation)).toEqual([
+      'the dogs run',
+      'the cat sleeps',
+    ]);
+    await v.unmount();
+  });
+});

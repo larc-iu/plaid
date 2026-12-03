@@ -11,17 +11,21 @@
 //
 // THE TIER TREE. A TextGrid's tiers are flat lists of intervals, and the tree
 // ELAN gives them is read off their times, by two fixed rules, against the
-// tiers BEFORE each one in the file, of the same speaker, that keep times of
-// their own (a top tier or one under another by the second rule):
+// other tiers of the same speaker that keep times of their own (a top tier or
+// one under another by the second rule). Where the tiers stand in the file
+// does not matter, except to settle a tie:
 //
 //   - Every interval with text has an interval with text of the same start and
-//     end on such a tier: it hangs under the first, one value per interval
+//     end on such a tier: it hangs under it, one value per interval
 //     (Symbolic_Association). A translation tier under a transcription tier is
-//     the usual case.
+//     the usual case. Two tiers on the same times are a tie: the later in the
+//     file hangs under the earlier, unless the review prefers it
+//     (preferTiers), which is how a translation listed first is put under its
+//     transcription.
 //   - Every interval with text lies inside one with text on such a tier: it
-//     hangs under the last, the nearest before it, keeping its own times
-//     (Included_In). Words under utterances and phones under words, as a
-//     forced aligner writes them.
+//     hangs under the nearest, keeping its own times (Included_In). Words
+//     under utterances and phones under words, as a forced aligner writes
+//     them.
 //   - Otherwise the tier is a top tier.
 //
 // An interval with no text is the gap between annotations and is not read.
@@ -206,11 +210,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         id,
         participant,
         baseName: baseTierName(id, participant),
-        annotator: '',
-        typeRef: TYPE_TOP,
-        parentRef: null,
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
-        annotations: [],
       });
     }
   }
@@ -219,65 +219,144 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
   // rounded value, so two tiers written from one time agree whatever the
   // decimals. The annotation's own times are kept to the microsecond in
   // seconds (beginSeconds, endSeconds), as the TextGrid export writes them.
-  const ms = (s) => Math.round(s * 1000);
-  const micro = (s) => Math.round(s * 1e6) / 1e6;
   let seq = 0;
-  const nextId = () => `a${++seq}`;
   for (const tier of tiers) {
     for (const iv of tier.intervals) {
-      iv.id = nextId();
-      iv.beginMs = ms(iv.begin);
-      iv.endMs = ms(iv.end);
+      iv.id = `a${++seq}`;
+      iv.beginMs = Math.round(iv.begin * 1000);
+      iv.endMs = Math.round(iv.end * 1000);
     }
   }
+
+  return withTree({
+    fileName,
+    documentName:
+      String(fileName)
+        .split(/[\\/]/)
+        .pop()
+        .replace(/\.textgrid$/i, '') || 'Imported text', // i18n-ignore: a document name, stored
+    properties: {},
+    media: [],
+    linguisticTypes: { ...LINGUISTIC_TYPES },
+    // The tiers as the file has them, from which the tree is read.
+    textGrid: { tiers, preferred: [] },
+  });
+}
+
+const keyOf = (iv) => `${iv.beginMs}:${iv.endMs}`;
+const micro = (s) => Math.round(s * 1e6) / 1e6;
+
+// The interval of `sorted` that starts last at or before iv, if it also ends
+// at or after it.
+const holds = (sorted, iv) => {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid].beginMs <= iv.beginMs) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && sorted[lo - 1].endMs >= iv.endMs;
+};
+
+// A parsed TextGrid with its tiers in the tree the rules at the top of this
+// file describe.
+function withTree(grid) {
+  const { tiers, preferred } = grid.textGrid;
+  // The order that settles a tie: the preferred tiers first, then the file's.
+  const rank = new Map(
+    tiers
+      .map((tier, i) => [
+        tier,
+        preferred.includes(tier.id) ? preferred.indexOf(tier.id) : Infinity,
+        i,
+      ])
+      .sort((a, b) => a[1] - b[1] || a[2] - b[2])
+      .map(([tier], i) => [tier, i]),
+  );
   // Each tier's intervals by their times, and in time order, so a tier of
   // twenty thousand phones is matched against its words in one pass.
-  const keyOf = (iv) => `${iv.beginMs}:${iv.endMs}`;
-  for (const tier of tiers) {
-    tier.byTimes = new Map(tier.intervals.map((iv) => [keyOf(iv), iv]));
-    tier.sorted = [...tier.intervals].sort((x, y) => x.beginMs - y.beginMs || x.endMs - y.endMs);
-  }
-  // The interval of `sorted` that starts last at or before iv, if it also
-  // ends at or after it.
-  const holds = (sorted, iv) => {
-    let lo = 0;
-    let hi = sorted.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (sorted[mid].beginMs <= iv.beginMs) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo > 0 && sorted[lo - 1].endMs >= iv.endMs;
-  };
-  tiers.forEach((tier, i) => {
-    const earlier = tiers
-      .slice(0, i)
-      .filter((p) => p.participant === tier.participant && p.typeRef !== TYPE_SAME);
-    const own = tier.intervals;
-    const same = own.length
-      ? earlier.find((p) => own.every((iv) => p.byTimes.has(keyOf(iv))))
+  const byTimes = new Map(tiers.map((t) => [t, new Map(t.intervals.map((iv) => [keyOf(iv), iv]))]));
+  const sorted = new Map(
+    tiers.map((t) => [
+      t,
+      [...t.intervals].sort((x, y) => x.beginMs - y.beginMs || x.endMs - y.endMs),
+    ]),
+  );
+  const onTimesOf = (tier, p) => tier.intervals.every((iv) => byTimes.get(p).has(keyOf(iv)));
+  const inside = (tier, p) => tier.intervals.every((iv) => holds(sorted.get(p), iv));
+  const mates = (tier, p) => p !== tier && p.participant === tier.participant && p.intervals.length;
+
+  // The first rule. A tier's parent has every time it has, so has as many
+  // times or more, and is decided before it.
+  const sameAs = new Map();
+  const keepsTimes = [];
+  const bySize = [...tiers].sort(
+    (a, b) => byTimes.get(b).size - byTimes.get(a).size || rank.get(a) - rank.get(b),
+  );
+  for (const tier of bySize) {
+    const parent = tier.intervals.length
+      ? keepsTimes
+          .filter((p) => mates(tier, p) && onTimesOf(tier, p))
+          .sort((a, b) => rank.get(a) - rank.get(b))[0]
       : null;
-    const inside =
-      !same && own.length ? earlier.findLast((p) => own.every((iv) => holds(p.sorted, iv))) : null;
+    if (parent) sameAs.set(tier, parent);
+    else keepsTimes.push(tier);
+  }
+  // The second rule. Of the tiers a tier lies inside, the nearest is the one
+  // that lies inside the most of the others, then the one with the most
+  // intervals, then the last in the order above. Two tiers each inside the
+  // other go by that order.
+  const insideOf = new Map();
+  for (const tier of keepsTimes) {
+    if (!tier.intervals.length) continue;
+    const holders = keepsTimes.filter(
+      (p) =>
+        mates(tier, p) && inside(tier, p) && (rank.get(p) < rank.get(tier) || !inside(p, tier)),
+    );
+    const depth = new Map(
+      holders.map((p) => [p, holders.filter((q) => q !== p && inside(p, q)).length]),
+    );
+    const parent = holders.sort(
+      (a, b) =>
+        depth.get(b) - depth.get(a) ||
+        b.intervals.length - a.intervals.length ||
+        rank.get(b) - rank.get(a),
+    )[0];
+    if (parent) insideOf.set(tier, parent);
+  }
+
+  const out = tiers.map((tier) => {
+    const base = {
+      id: tier.id,
+      participant: tier.participant,
+      baseName: tier.baseName,
+      annotator: '',
+    };
+    const same = sameAs.get(tier);
     if (same) {
-      tier.typeRef = TYPE_SAME;
-      tier.parentRef = same.id;
-      tier.annotations = own.map((iv) => ({
-        id: iv.id,
-        kind: 'ref',
-        value: iv.value.normalize('NFC'),
-        ref: same.byTimes.get(keyOf(iv)).id,
-        previous: null,
-        slotIndex: null,
-        beginMs: null,
-        endMs: null,
-      }));
-    } else {
-      if (inside) {
-        tier.typeRef = TYPE_INSIDE;
-        tier.parentRef = inside.id;
-      }
-      tier.annotations = own.map((iv) => ({
+      return {
+        ...base,
+        typeRef: TYPE_SAME,
+        parentRef: same.id,
+        annotations: tier.intervals.map((iv) => ({
+          id: iv.id,
+          kind: 'ref',
+          value: iv.value.normalize('NFC'),
+          ref: byTimes.get(same).get(keyOf(iv)).id,
+          previous: null,
+          slotIndex: null,
+          beginMs: null,
+          endMs: null,
+        })),
+      };
+    }
+    const parent = insideOf.get(tier);
+    return {
+      ...base,
+      typeRef: parent ? TYPE_INSIDE : TYPE_TOP,
+      parentRef: parent ? parent.id : null,
+      annotations: tier.intervals.map((iv) => ({
         id: iv.id,
         kind: 'alignable',
         value: iv.value.normalize('NFC'),
@@ -288,25 +367,25 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         endMs: iv.endMs,
         beginSeconds: micro(iv.begin),
         endSeconds: micro(iv.end),
-      }));
-    }
+      })),
+    };
   });
-  for (const tier of tiers) {
-    delete tier.intervals;
-    delete tier.byTimes;
-    delete tier.sorted;
-  }
+  return { ...grid, tiers: out };
+}
 
-  return {
-    fileName,
-    documentName:
-      String(fileName)
-        .split(/[\\/]/)
-        .pop()
-        .replace(/\.textgrid$/i, '') || 'Imported text', // i18n-ignore: a document name, stored
-    properties: {},
-    media: [],
-    linguisticTypes: { ...LINGUISTIC_TYPES },
-    tiers,
-  };
+/**
+ * A parsed file with the tiers `ids` first where two tiers settle a tie by
+ * their order: two tiers on the same times, the first of which the other
+ * hangs under. Picking a tier for the sentences that hangs under another
+ * this way makes the two trade places. The file itself when nothing moves,
+ * and when it is not a TextGrid.
+ */
+export function preferTiers(eaf, ids) {
+  if (!eaf.textGrid) return eaf;
+  const preferred = [...ids, ...eaf.textGrid.preferred.filter((id) => !ids.includes(id))];
+  const next = withTree({ ...eaf, textGrid: { ...eaf.textGrid, preferred } });
+  const moved = next.tiers.some(
+    (t, i) => t.parentRef !== eaf.tiers[i].parentRef || t.typeRef !== eaf.tiers[i].typeRef,
+  );
+  return moved ? next : eaf;
 }
