@@ -445,6 +445,27 @@ describe('a value a closed list refuses as the grid turns read-only', () => {
   });
 });
 
+describe('a value the cell engine held until the cell took it up', () => {
+  it('is drawn over what is stored at the next edit, as a full render draws it', async () => {
+    const doc = mount();
+    await settle(6);
+    await commit('ma:m-1:Gloss', 'DOG');
+    // A clear put back to be sent again: the cell draws it empty, with the
+    // guess an empty cell offers.
+    editor._cells.release('ma:m-1:Gloss', '', 'DOG');
+    await settle(6);
+    // Focus takes it up, which the engine draws nothing for: the cell shows
+    // it already.
+    cell('ma:m-1:Gloss').focus();
+    editS2(doc);
+    await settle(6);
+    const look = (el) => [el.className, el.title, el.placeholder, el.dataset.orig];
+    const partial = look(cell('ma:m-1:Gloss'));
+    editor._render(true);
+    expect(partial).toEqual(look(cell('ma:m-1:Gloss')));
+  });
+});
+
 describe('a multi-word expression’s popover', () => {
   // While it is open, a click on a word of any sentence starts a selection
   // there (mwe.js _toggleMweWord), so every sentence's words show they take

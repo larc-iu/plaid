@@ -99,6 +99,11 @@ export const redraw = {
       // of any sentence starts a selection there (mwe.js _onWordFormClick),
       // and every word shows it.
       !!this._openMwe(),
+      // How many values the cell engine holds, which a cell's drawing shows
+      // at rest. A cell taking one up as it gets focus tells no one (the cell
+      // shows it already), and the cell's drawing over what is stored is
+      // then the next render's to make.
+      this._cells.size,
       // Kept in the browser, and another tab of it can change it.
       this._favoriteCopyFormat(),
       language(),
