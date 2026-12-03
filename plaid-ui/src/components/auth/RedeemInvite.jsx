@@ -124,7 +124,8 @@ export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
     }
     // A link spent, expired or revoked while the form was open says why it
     // is dead, as the lookup would have, and as a join does.
-    if (result.status === 410 && result.deadStatus) {
+    // A reason the page has no words for falls through to the server's own.
+    if (result.status === 410 && result.deadStatus in DEAD_STATUS_MESSAGE) {
       setPreview((pv) => ({ ...pv, status: result.deadStatus }));
       return;
     }
