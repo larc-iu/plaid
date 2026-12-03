@@ -62,6 +62,44 @@ export const comments = {
     `;
   },
 
+  // The comment counts a sentence's badges show, as one string: its own,
+  // its words' and morphemes', and those of every value in it.
+  _commentCounts(sentence) {
+    const store = this.comments;
+    if (!store) return '';
+    const counts = [];
+    const add = (id) => counts.push(id ? store.countFor(id) : 0);
+    const addSpans = (annotations) => {
+      for (const span of Object.values(annotations || {})) add(span?.id);
+    };
+    add(sentence.id);
+    addSpans(sentence.annotations);
+    for (const tok of sentence.tokens || []) {
+      add(tok.id);
+      addSpans(tok.annotations);
+      for (const m of tok.morphemes || []) {
+        add(m.id);
+        addSpans(m.annotations);
+      }
+    }
+    return counts.join(',');
+  },
+
+  // The comment store changed: what is posted, edited or deleted here, and
+  // what arrives from someone else. A comment is not the document's data, so
+  // only the sentences whose badge counts changed are drawn again, with the
+  // open popover's (its thread). Nothing changed on the page, nothing drawn.
+  _renderComments() {
+    const ids = [];
+    const size = this.constructor.PAGE_SIZE;
+    for (const [id, was] of this._drawnWith || []) {
+      if (Math.floor(was.index / size) !== this._page) continue;
+      if (this._commentCounts(was.sentence) !== was.comments) ids.push(id);
+    }
+    if (!ids.length && !this._popover && !this._popoverLeft?.length) return;
+    this._renderPopover(ids);
+  },
+
   // The caption a comment is posted with: the same words the Comments tab
   // heads its thread with, so an outdated comment later reads the way its
   // heading did. The index is memoized on dataVersion, as the tab's is.

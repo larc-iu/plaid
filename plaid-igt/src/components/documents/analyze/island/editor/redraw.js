@@ -134,7 +134,11 @@ export const redraw = {
 
   // Called by each sentence as it is worked out: what it was drawn with.
   _drewSentence(sentence, index) {
-    (this._drawnWith ||= new Map()).set(sentence.id, { sentence, index });
+    (this._drawnWith ||= new Map()).set(sentence.id, {
+      sentence,
+      index,
+      comments: this._commentCounts(sentence),
+    });
   },
 };
 

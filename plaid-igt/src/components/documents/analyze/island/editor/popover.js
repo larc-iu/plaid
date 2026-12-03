@@ -82,9 +82,9 @@ export const popover = {
   // Draw a change that only the popover shows: its opening, its closing, a
   // row highlighted, a search typed. Only the sentence it is in, and any a
   // popover left since the last render, are worked out again. A popover in
-  // no sentence draws everything.
-  _renderPopover() {
-    const ids = [...(this._popoverLeft || [])];
+  // no sentence draws everything. `also` names more sentences to draw.
+  _renderPopover(also = []) {
+    const ids = [...(this._popoverLeft || []), ...also];
     if (this._popover) {
       // The sentence it is drawn in and the one its opener is in now, the
       // same but after its word moved to another sentence.

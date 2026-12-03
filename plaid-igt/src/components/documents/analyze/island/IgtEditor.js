@@ -180,10 +180,11 @@ export class IgtEditor {
     // nothing else (retrying.js).
     this._unsubOnline = onOnlineChange(() => this._paintStatus());
     // Badges and an open thread repaint when a comment lands — including one
-    // that arrived from someone else over SSE. Forced, because comments do not
-    // touch doc.dataVersion (that is the point of them being separate).
+    // that arrived from someone else over SSE. Asked for here, because
+    // comments do not touch doc.dataVersion (that is the point of them being
+    // separate), and only where a count changed (comments.js).
     this._unsubComments = this.comments?.subscribe
-      ? this.comments.subscribe(() => this._render(true))
+      ? this.comments.subscribe(() => this._renderComments())
       : null;
     // Per-sentence "Copy as IGT": which sentence's format menu is open, and
     // which sentence just copied (for the "Copied ✓" flash).
