@@ -1661,6 +1661,7 @@ It goes under the first such tier, even when a later tier has all of its interva
 
 The tier chosen as Sentences is read as though it came first in the file, also when Sentences is chosen again for the tier the review suggested.
 A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
+A tier that goes under it becomes a sentence field or time alignment, unless you set it to **Don’t import**.
 
 Only intervals with text are read. A point tier has nothing to import and is listed with no role.
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.

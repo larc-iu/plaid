@@ -254,6 +254,10 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     await v.step(() => v.read().readFiles([new File([TRANSLATION_FIRST], 'Story.TextGrid')]));
     const before = v.read();
     expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.UTTERANCE);
+    // Left out by the person, so it stays out through the pick.
+    await v.step(() => {
+      before.setRole(keyOf(before, 'notes'), ROLES.OFF);
+    });
     await v.step(() => {
       const b = v.read();
       b.setRole(keyOf(b, 'transcription'), ROLES.UTTERANCE);
@@ -273,7 +277,7 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     expect([roleOf('transcription'), roleOf('translation'), roleOf('notes')]).toEqual([
       ROLES.UTTERANCE,
       ROLES.SENTENCE_FIELD,
-      ROLES.SENTENCE_FIELD,
+      ROLES.OFF,
     ]);
     expect(after.problems).toEqual([]);
     const [doc] = after.build.documents;

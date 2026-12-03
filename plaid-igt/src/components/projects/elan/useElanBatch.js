@@ -76,6 +76,9 @@ export function useElanBatch({
   const [nearMissChoices, setNearMissChoices] = useState({});
   const [nearMissGroups, setNearMissGroups] = useState([]);
   const [roles, setRoles] = useState({});
+  // The tiers, by id, whose role the person chose, as against the review's
+  // suggestion. A pick moves only suggested roles (setRole).
+  const [rolesChosen, setRolesChosen] = useState(() => new Set());
   const [fieldNames, setFieldNames] = useState({});
   const [recordMediaName, setRecordMediaName] = useState(true);
 
@@ -136,6 +139,7 @@ export function useElanBatch({
   const adoptBatch = (parsed) => {
     const result = compareSchemas(parsed);
     setFiles(parsed);
+    setRolesChosen(new Set());
     setNearMissGroups(result.nearMisses);
     setNearMissChoices({});
     applySchema(result);
@@ -226,12 +230,13 @@ export function useElanBatch({
    * one in the file, so a tier picked for the sentences is read again as the
    * file's first: a translation or word tier listed before it then hangs under
    * it. It takes the sentences. A tier that moved under it and was the
-   * sentences or left out becomes a sentence field when it is on its times,
+   * sentences, or left out by the review rather than by the person, becomes a sentence field when it is on its times,
    * time alignment when it is inside them. Every other tier keeps its role and
    * field name.
    */
   const setRole = (key, role) => {
     const node = nodes.find((n) => n.key === key);
+    if (node) setRolesChosen((had) => new Set([...had, ...node.tierIds]));
     const flipped =
       role === ROLES.UTTERANCE && node ? files.map((f) => preferTiers(f, node.tierIds)) : files;
     if (flipped.every((f, i) => f === files[i])) {
@@ -253,7 +258,7 @@ export function useElanBatch({
         const was = files[i].tiers[j];
         if (tier.parentRef === was.parentRef || !chosen.has(tier.parentRef)) return;
         const had = roleOf.get(tier.id);
-        if (had !== ROLES.UTTERANCE && had !== ROLES.OFF) return;
+        if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || rolesChosen.has(tier.id))) return;
         roleOf.set(
           tier.id,
           f.linguisticTypes[tier.typeRef]?.constraint === 'Symbolic_Association'
@@ -283,6 +288,7 @@ export function useElanBatch({
 
   const reset = () => {
     setFiles(null);
+    setRolesChosen(new Set());
     setComparison(null);
     setMediaFiles([]);
     setNearMissGroups([]);
