@@ -401,6 +401,15 @@ test.describe('editing', () => {
       await expect(editor(page)).toHaveValue('s1p');
       await page.keyboard.press('Escape');
 
+      // The menu does not hold the page: a click on another node closes it
+      // and takes that node, in the one click.
+      await person.click({ button: 'right' });
+      await expect(menu).toBeVisible();
+      await leave.locator('.umr-node-concept').click();
+      await expect(menu).toHaveCount(0);
+      await expect(leave).toHaveClass(/umr-node--focused/);
+      await expect(person).not.toHaveClass(/umr-node--focused/);
+
       // The ⋯ button opens the same menu. On the root, the items that need a
       // parent are greyed out.
       await leave.hover();

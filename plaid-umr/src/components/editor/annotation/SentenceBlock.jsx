@@ -1732,7 +1732,11 @@ export const SentenceBlock = React.memo(function SentenceBlock({
       onChainClick: (index, nodeId) => latest.current.onChainClick(index, nodeId),
       clickWord: (wordId) => latest.current.clickWord(wordId),
       doubleClickWord: (wordId) => latest.current.doubleClickWord(wordId),
-      menuAction: (action) => latest.current.runAction(action, latest.current.menu.id),
+      // A row of a menu already closed does nothing.
+      menuAction: (action) => {
+        const menu = latest.current.menu;
+        if (menu) latest.current.runAction(action, menu.id);
+      },
       menuClose: () => setMenu(null),
       menuClosed: () => latest.current.menuClosed(),
     }),

@@ -31,8 +31,25 @@ export const NodeMenu = React.memo(function NodeMenu({
   onClose,
   onClosed,
 }) {
+  // Whether the menu is closing because of a click outside it.
+  const outside = React.useRef(false);
+  // Whether a row was chosen. What a row opens (the attribute picker, an
+  // editor) can appear under the pointer, and the pointer then leaves the
+  // row, which Radix answers by focusing the menu: still mounted while it
+  // fades, the menu took focus from what had just opened, and that closed.
+  // Once a row is chosen the menu leaves focus where the action put it.
+  // Cleared as the menu opens, not as it closes: the row's action closes it,
+  // and the pointer leaves the row after that.
+  const chosen = React.useRef(false);
+  const openedAt = React.useRef(null);
+  if (at && at !== openedAt.current) chosen.current = false;
+  openedAt.current = at;
   return (
-    <DropdownMenu open={!!at} onOpenChange={(open) => !open && onClose()}>
+    // Not modal: a modal menu locks the page's scrolling by a style on the
+    // body, which made the browser work out the style of every element of a
+    // long document again on each open. So the page scrolls under the open
+    // menu, and a click outside it closes it and lands where it was made.
+    <DropdownMenu modal={false} open={!!at} onOpenChange={(open) => !open && onClose()}>
       <DropdownMenuTrigger asChild>
         {/* Nothing to see: the node the menu is about is the node under it.
             Placed where the menu was asked for, so Radix flips and shifts it
@@ -51,7 +68,10 @@ export const NodeMenu = React.memo(function NodeMenu({
         // the bottom and its last rows could not be reached. This is the
         // height it says is going spare, so the menu always fits and scrolls
         // inside itself instead.
-        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-96 overflow-y-auto"
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-96 overflow-y-auto data-[state=closed]:pointer-events-none"
+        // While it fades out it takes no clicks: not modal, it would
+        // otherwise catch a click meant for the page under it and run a row
+        // nobody can see any more.
         // Below the pinned header and tab row, not over them.
         collisionPadding={{
           top: (at ? stickyChromeBottom() : 0) + 8,
@@ -66,16 +86,43 @@ export const NodeMenu = React.memo(function NodeMenu({
         // says instead (the editor if one opened, else the node), and this
         // is the only hook that runs AFTER the menu has really gone: the
         // exit animation keeps it mounted, and focused, past the click.
+        //
+        // A click outside the menu has put focus where it was made (another
+        // node, a field), and that is left alone. One that landed on nothing
+        // leaves focus on the page, and then the block says as before.
+        onPointerDownOutside={() => {
+          outside.current = true;
+        }}
+        // Focus going elsewhere does not close it, as it did not while the
+        // menu was modal: the block puts focus on its node a frame after a
+        // menu closes, and that shut a menu opened again in the meantime.
+        onFocusOutside={(e) => e.preventDefault()}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          onClosed();
+          const clickedAway = outside.current;
+          outside.current = false;
+          if (!clickedAway) return onClosed();
+          requestAnimationFrame(() => {
+            const el = document.activeElement;
+            if (!el || el === document.body) onClosed();
+          });
         }}
       >
         {ITEMS.map((group, i) => (
           <div key={i}>
             {i > 0 && <DropdownMenuSeparator />}
             {group.map(([id, label, keyId]) => (
-              <DropdownMenuItem key={id} disabled={!!disabled?.[id]} onSelect={() => onAction(id)}>
+              <DropdownMenuItem
+                key={id}
+                disabled={!!disabled?.[id]}
+                onSelect={() => {
+                  chosen.current = true;
+                  onAction(id);
+                }}
+                onPointerLeave={(e) => {
+                  if (chosen.current) e.preventDefault();
+                }}
+              >
                 <span className="whitespace-nowrap">{labels?.[id] || t(label)}</span>
                 <span className="ml-auto pl-6 font-mono text-[0.7rem] whitespace-nowrap text-muted-foreground">
                   {wordsInDirection(keys, keyId || id, direction)}
