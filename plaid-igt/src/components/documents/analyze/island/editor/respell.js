@@ -122,7 +122,19 @@ export const respell = {
         size=${Math.max(4, [...open.old].length + 2)}
         @keydown=${(e) => this._respellKeydown(e)}
         @blur=${() => {
-          if (this._respell === open) this._closeRespell();
+          if (this._respell !== open) return;
+          // A drawing that takes the box away (its word went to another
+          // sentence in a split or merge read from the server) fires this
+          // blur inside lit's render, and closing draws again: the close
+          // waits for the drawing to end, as a cell's blur does
+          // (cells.js _blurWhileDrawing).
+          if (this._drawing) {
+            queueMicrotask(() => {
+              if (this._respell === open) this._closeRespell();
+            });
+            return;
+          }
+          this._closeRespell();
         }}
       />${open.error
         ? html`<span class="igt-respell__note" role="alert">${open.error}</span>`
