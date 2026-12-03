@@ -1,6 +1,7 @@
 import { canManageProject } from '@ui/domain/permissions.js';
 import { readChannelSpeakers } from './media/channelSpeakers.js';
 import { DocumentModel } from '@ui/domain/DocumentModel.js';
+import { draftOf } from '@ui/domain/rawCopy.js';
 import { settledId } from '@ui/domain/pendingIds.js';
 import { getIgtLayerInfo } from './layerInfo.js';
 import { readSpeakers, IGT_NAMESPACE } from './igtConfig.js';
@@ -544,19 +545,28 @@ export class IgtDocument extends DocumentModel {
       for (const layer of Array.isArray(layers) ? layers : []) {
         if (!layer || typeof layer !== 'object') continue;
         visit(layer);
-        for (const [key, value] of Object.entries(layer)) {
-          if (key.endsWith('Layers')) walk(value, visit);
+        // By key, reading only the lists of layers: on the copy, reading a
+        // layer's rows would copy them.
+        for (const key of Object.keys(layer)) {
+          if (key.endsWith('Layers')) walk(layer[key], visit);
         }
       }
     };
     walk(project?.textLayers, (layer) => {
       if (layer.id && 'config' in layer) configs.set(layer.id, layer.config);
     });
-    walk(this._raw?.textLayers, (layer) => {
+    // Into a new copy of the document, as a patch makes one (rawCopy.js),
+    // never into the one there was: a patch keeps every layer it did not
+    // change the very object it was, so the documents an edit was made on
+    // and made hold this one's layers. No new data version: the caller
+    // (`_takeProject`) counts the project read.
+    const { draft, finish } = draftOf(this._raw);
+    walk(draft?.textLayers, (layer) => {
       if (!configs.has(layer.id)) return;
       const config = configs.get(layer.id);
       if (!sameConfig(config, layer.config)) layer.config = structuredClone(config);
     });
+    this._raw = finish();
   }
 
   // Every read of the document counted (`_reads`): a transcript row write
