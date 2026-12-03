@@ -567,3 +567,93 @@ def test_a_check_that_timed_out_counts_its_prompt(monkeypatch):
     out = _turn(monkeypatch, ws, kit, fake)
     assert out.text == PLAIN
     assert out.usage['total'] == {'sent': 1077, 'received': 20, 'calls': 2}
+
+
+def test_an_empty_reply_after_a_send_back_with_a_plan_staged_keeps_the_plan_not_the_reply(monkeypatch):
+    """The reply sent back stands in for the turn's only when nothing is
+    planned. With a plan staged the card is the answer, and the reply the
+    check found wrong about it is not shown beside it."""
+    ws, kit, plan, _read = APPS['igt']()
+    fake = Litellm([_reply(plan), _reply(text=CLAIM), _reply(text=''), _reply(text='')], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == f'({agent.EMPTY_REPLY})' and ws.ops
+
+
+def test_the_reply_sent_back_stands_in_only_for_the_call_right_after_it(monkeypatch):
+    """After the send-back the model went on with its tools: a failure of a
+    later call fails the turn as any other does. The reply sent back was
+    about a turn the model has since gone on with."""
+    ws, kit, _plan, read = APPS['igt']()
+    err = litellm.BadRequestError('bad', model='x', llm_provider='openai')
+    fake = Litellm([_reply(text=CLAIM), _reply(read), err], [verdict(False)])
+    with pytest.raises(litellm.BadRequestError):
+        _turn(monkeypatch, ws, kit, fake)
+
+
+def test_a_failed_calls_line_kept_beside_a_plan_is_not_checked(monkeypatch):
+    """The line a failed call leaves beside a kept plan is the product's
+    own, not the model's words: nothing for the check to read."""
+    ws, kit, plan, _read = APPS['igt']()
+    err = litellm.BadRequestError('bad', model='x', llm_provider='openai')
+    fake = Litellm([_reply(plan), _reply(text=''), err], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.failure is err and out.text.startswith('(') and ws.ops
+    assert fake.checked == []
+
+
+@pytest.mark.parametrize('kind', ['busy', 'refused', 'bug'])
+def test_a_check_that_failed_before_the_provider_worked_counts_nothing(monkeypatch, kind):
+    """Only a timeout counts the check's prompt (REV-REPLY N1): a refusal,
+    a busy provider or a bug never had the prompt worked on."""
+    ws, kit, _plan, _read = APPS['igt']()
+    monkeypatch.setattr(agent, '_sent_tokens', lambda model, kwargs, *a: 77)
+    fake = Litellm([_with_usage(_reply(text=PLAIN), 1000, 20)], [_errors()[kind]])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN
+    assert out.usage['total'] == {'sent': 1000, 'received': 20, 'calls': 1}
+
+
+def _cut(text):
+    """A call stopped at its output limit with ``text`` written."""
+    return NS(choices=[NS(message=NS(content=text, tool_calls=None), finish_reason='length')], usage=None)
+
+
+def test_a_later_call_cut_beside_a_kept_plan_keeps_a_round_without_the_question(monkeypatch):
+    """The round kept for what a failed second call wrote is round 2, and
+    the question as received stays on round 1 only."""
+    ws, kit, plan, _read = APPS['igt']()
+    ws.rounds = _Keeper()
+    fake = Litellm([_reply(plan), _cut('Half a re')])
+    out = _turn(monkeypatch, ws, kit, fake, cfg=ModelConfig(model='stub', stream=False, reply_check=False))
+    assert ws.ops and out.failure is not None
+    first = ws.rounds.kept[0]
+    kept = next(r for r in ws.rounds.kept if r['id'] == out.reply_round)
+    assert first['n'] == 1 and first['asked'] == 'x'
+    assert kept['n'] == 2 and kept['said'] == 'Half a re' and 'asked' not in kept
+
+
+def test_the_round_of_a_reply_sent_back_after_an_empty_one_says_only_what_both_calls_say(monkeypatch):
+    """One round stands for the empty answer and the call that asked for
+    the reply. Only the first reported its tokens, so the round names no
+    count: a count of one call would pass for the round's."""
+    ws, kit, _plan, _read = APPS['igt']()
+    ws.rounds = _Keeper()
+    fake = Litellm([_with_usage(_reply(text=''), 100, 5), _reply(text=CLAIM), _reply(text=PLAIN)], [verdict(False)])
+    out = _turn(monkeypatch, ws, kit, fake)
+    assert out.text == PLAIN
+    [back] = out.steps
+    rnd = next(r for r in ws.rounds.kept if r['id'] == back['round'])
+    assert rnd['said'] == CLAIM and 'began' in rnd and 'usage' not in rnd
+
+
+@pytest.mark.parametrize('reasoned', [False, True])
+def test_the_send_back_step_says_it_holds_reasoning_only_when_the_reply_had_some(monkeypatch, reasoned):
+    """The step's round holds the reply's reasoning, if the reply call gave
+    any, and the step says so for the panel to open it."""
+    ws, kit, _plan, _read = APPS['igt']()
+    ws.rounds = _Keeper()
+    first = _reply(text=CLAIM)
+    first.choices[0].message.reasoning_content = 'Counting.' if reasoned else None
+    fake = Litellm([first, _reply(text=PLAIN)], [verdict(False)])
+    [back] = _turn(monkeypatch, ws, kit, fake).steps
+    assert back.get('thought', False) is reasoned
