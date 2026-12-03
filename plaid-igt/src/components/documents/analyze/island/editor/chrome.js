@@ -682,7 +682,15 @@ export const chrome = {
           </div>
         </div>
         <div class="igt-grid">
-          <div class="igt-tokens">
+          <div
+            class=${
+              // A row holding a conflict's note is padded to make room for it
+              // (igt-editor.css). The rule that finds such a row asks the grid
+              // with :has(), which costs on every cell of a page, so it is
+              // asked only while the cell engine holds anything at all.
+              !this.readOnly && this._cells.size > 0 ? 'igt-tokens igt-tokens--noted' : 'igt-tokens'
+            }
+          >
             ${this._labels(ctx)}
             ${repeat(
               units,

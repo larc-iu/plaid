@@ -1838,75 +1838,77 @@
    column as of the labels, and a morpheme row the same child from the end of
    its morpheme's column as of the labels. The first 12 word rows and 10
    morpheme rows are listed. The last row's room is inside the grid, so its
-   scroll box clips no note. A minimized row stays as it is. */
-:is(
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(2) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(2),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(3) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(3),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(4) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(4),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(5) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(5),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(6) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(6),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(7) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(7),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(8) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(8),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(9) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(9),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(10) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(10),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(11) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(11),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(12) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(12),
-  .igt-tokens:has(.igt-token-col > [data-row]:nth-child(13) .igt-field-conflict)
-    :is(.igt-labels, .igt-token-col)
-    > [data-row]:nth-child(13),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(1) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(1),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(2) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(2),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(3) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(3),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(4) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(4),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(5) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(5),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(6) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(6),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(7) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(7),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(8) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(8),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(9) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(9),
-  .igt-tokens:has(.igt-morph-col > :nth-last-child(10) .igt-field-conflict)
-    :is(.igt-labels, .igt-morph-col)
-    > [data-row]:nth-last-child(10)
-):not(.is-row-collapsed) {
+   scroll box clips no note. A minimized row stays as it is. The grid is
+   marked `--noted` only while there may be a note (editor/chrome.js): the
+   :has() below is asked of every cell of a page otherwise, about 50 ms of
+   each page turn. A list rather than one :is(), so the browser tries each
+   only on the cells of its row's place. */
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(2) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(2):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(3) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(3):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(4) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(4):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(5) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(5):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(6) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(6):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(7) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(7):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(8) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(8):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(9) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(9):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(10) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(10):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(11) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(11):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(12) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(12):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-token-col > [data-row]:nth-child(13) .igt-field-conflict)
+  :is(.igt-labels, .igt-token-col)
+  > [data-row]:nth-child(13):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(1) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(1):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(2) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(2):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(3) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(3):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(4) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(4):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(5) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(5):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(6) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(6):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(7) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(7):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(8) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(8):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(9) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(9):not(.is-row-collapsed),
+.igt-tokens.igt-tokens--noted:has(.igt-morph-col > :nth-last-child(10) .igt-field-conflict)
+  :is(.igt-labels, .igt-morph-col)
+  > [data-row]:nth-last-child(10):not(.is-row-collapsed) {
   box-sizing: content-box;
   padding-bottom: 16px;
 }
