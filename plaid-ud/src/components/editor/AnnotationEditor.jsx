@@ -404,7 +404,15 @@ export const AnnotationEditor = () => {
   // deps are exactly what it holds: a document emits on every save, including
   // the ones that change no data, and a session rebuilt on one of those would
   // re-render every cell in the middle of an edit.
+  // What the session reads off the document's getters is read here, so each
+  // is a dependency of its own: the document keeps its identity when they
+  // change (another writer's direction, an `auto` direction whose first
+  // strong letter changed, a role that changes who reviews what).
   const confidenceThreshold = doc?.confidenceThreshold;
+  const textDirection = doc?.textDirection ?? 'ltr';
+  // A document with no writer of its own reviews machine work, which is
+  // what every reader of this predicate assumed before it was one value.
+  const reviewable = doc?.writer.reviewable ?? needsReview;
   const session = useMemo(
     () => ({
       isReadOnly: readOnly,
@@ -434,13 +442,11 @@ export const AnnotationEditor = () => {
       validators,
       sentenceFields,
       visibleFields,
-      // A document with no writer of its own reviews machine work, which is
-      // what every reader of this predicate assumed before it was one value.
-      reviewable: doc?.writer.reviewable ?? needsReview,
+      reviewable,
       // Which way the tokens run. One value for the document, so a sentence
       // that happens to open with a Latin loanword does not stand backwards
       // among its neighbours.
-      textDirection: doc?.textDirection ?? 'ltr',
+      textDirection,
       // Below this a machine value's mark is drawn heavier (plaid.confidence).
       confidenceThreshold,
     }),
@@ -473,7 +479,8 @@ export const AnnotationEditor = () => {
       validators,
       sentenceFields,
       visibleFields,
-      doc,
+      reviewable,
+      textDirection,
       confidenceThreshold,
     ],
   );
