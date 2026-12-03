@@ -331,6 +331,24 @@ export class IgtEditor {
     };
     this.container.addEventListener('mouseover', this._onMweHover);
     this.container.addEventListener('mouseout', this._onMweHover);
+    // A sentence's translation wraps at the grid's width, and a render sizes
+    // only the sentences it draws again. So a change of the island's width (a
+    // window resized, the assistant docked) sizes every one, and so does the
+    // page's fonts arriving after the first paint. Only the width is
+    // compared: the sizing changes the island's height, never its width, so
+    // it does not come back here.
+    if (typeof ResizeObserver === 'function') {
+      this._resizeObserver = new ResizeObserver((entries) => {
+        const width = entries[entries.length - 1]?.contentRect?.width;
+        if (width === this._sizedWidth) return;
+        this._sizedWidth = width;
+        this._sizeSentenceFields();
+      });
+      this._resizeObserver.observe(this.container);
+    }
+    document.fonts?.ready?.then(() => {
+      if (!this._destroyed) this._sizeSentenceFields();
+    });
     this._render(true);
     this._consumeFocusRequest();
   }
@@ -499,6 +517,8 @@ export class IgtEditor {
     this.container.removeEventListener('beforeinput', this._onBeforeInput);
     this.container.removeEventListener('mouseover', this._onMweHover);
     this.container.removeEventListener('mouseout', this._onMweHover);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
     if (this._repositionRaf) cancelAnimationFrame(this._repositionRaf);
     clearTimeout(this._savedTimer);
     clearTimeout(this._copiedTimer);
@@ -621,14 +641,22 @@ export class IgtEditor {
     this._fitPopover();
     this._restorePendingFocus(dataChanged);
     // Size sentence textareas to their content (uncontrolledValue may have just
-    // written a programmatic value, e.g. on load / reload). All the reads
-    // happen between the two rounds of writes, so the page lays out twice
-    // rather than once per textarea. A render of a popover alone wrote none,
-    // and one that worked out only some sentences wrote only theirs.
+    // written a programmatic value, e.g. on load / reload). A render of a
+    // popover alone wrote none, and one that worked out only some sentences
+    // wrote only theirs.
     const redrawn = this._redrawn;
     if (scope && !dataChanged && redrawn) return;
-    const areas = redrawn
-      ? redrawn.flatMap((id) => [
+    this._sizeSentenceFields(redrawn);
+  }
+
+  // Size the sentence textareas of the sentences `ids` names, every one on
+  // the page when null, to their content: all the reads happen between the
+  // two rounds of writes, so the page lays out twice rather than once per
+  // textarea. What a box needs depends on the grid's width as well as its
+  // text, so a change of width sizes every one (`_resizeObserver`).
+  _sizeSentenceFields(ids = null) {
+    const areas = ids
+      ? ids.flatMap((id) => [
           ...(this.container
             .querySelector(`.igt-sentence[data-sentence-id="${id}"]`)
             ?.querySelectorAll('textarea.igt-field--sentence') ?? []),
