@@ -13,7 +13,7 @@ extra links in the merge's own transaction, so the plan writes only the merge
 and the card says what it will combine."""
 
 import dataclasses
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from plaid_client.constraints import value_set_allows
 from plaid_client.workflows.igt.word_breaks import is_kept_out
@@ -464,7 +464,13 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
     # its ends on two sides, in the split's own transaction.
     note += loss_note(len(other_layers_crossing(_other_layers(ws, doc), ws.project.sentence_layer_id,
                                                 s.id, w.begin)))
-    note += split_mwe_note(doc, s, n)
+    # A multi-word expression this plan links is cut by the split as one in
+    # the document is (an expression never spans sentences), so it is told
+    # the same. One that replaces an expression over the same words is that
+    # expression, counted once.
+    planned = [(op.get('existing_link_id') or f'planned {i}', op['token_ids'])
+               for i, op in enumerate(ws.ops) if op.get('kind') == 'link_phrase']
+    note += split_mwe_note(doc, s, n, planned)
     ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': w.begin,
                'token_at': {'begin': s.begin, 'end': s.end},
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
@@ -472,43 +478,41 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
     return ws.planned_note(1)
 
 
-def _mwe_words_drawn(link: Link, place: Dict[str, tuple]) -> int:
+def _mwe_words_drawn(tokens: List[str], place: Dict[str, tuple]) -> int:
     """How many of a multi-word expression's words are drawn, as plaid-igt
     derive.js ``attachMwes`` draws it: its words in the sentence of its first
     word (``place``, a word id's sentence key), when there are two or more,
     else none."""
-    homes = [place[t] for t in link.tokens if t in place]
+    homes = [place[t] for t in tokens if t in place]
     if not homes:
         return 0
     here = homes.count(min(homes))
     return here if here >= 2 else 0
 
 
-def split_mwe_note(doc, s: Sentence, n: int) -> str:
+def split_mwe_note(doc, s: Sentence, n: int, planned: Sequence[tuple] = ()) -> str:
     """What splitting ``s`` before its word ``n`` does to the multi-word
     expressions over its words, by plaid-igt's rule for the split dialog
     (``sentenceSplitLoss``, RL2): one left with fewer than two words in the
     sentence of its first word is not shown, one left with fewer words than
     before is shown in part. Neither is deleted: a merge shows it whole
     again. " (1 multi-word expression will not be shown until the sentences
-    are merged again)", or ''."""
+    are merged again)", or ''. ``planned`` adds the expressions a plan
+    links, each ``(key, token ids)``, the key the link id it replaces if any."""
     before = {w.id: (t.index, 0) for t in doc.sentences for w in t.words}
     after = dict(before)
     after.update({w.id: (s.index, 1) for w in s.words[n - 1:]})
+    expressions = {link.id: link.tokens for w in s.words for link in w.mwes}
+    expressions.update(planned)
     hidden = partial = 0
-    seen = set()
-    for w in s.words:
-        for link in w.mwes:
-            if link.id in seen:
-                continue
-            seen.add(link.id)
-            was, now = _mwe_words_drawn(link, before), _mwe_words_drawn(link, after)
-            if now >= was:
-                continue
-            if now == 0:
-                hidden += 1
-            else:
-                partial += 1
+    for tokens in expressions.values():
+        was, now = _mwe_words_drawn(tokens, before), _mwe_words_drawn(tokens, after)
+        if now >= was:
+            continue
+        if now == 0:
+            hidden += 1
+        else:
+            partial += 1
 
     def many(k: int) -> str:
         return f'{k} multi-word expression{"s" if k != 1 else ""}'
