@@ -8,6 +8,11 @@ import {
   mountIsland,
 } from '@/domain/test-helpers.js';
 import { CommentStore } from '@ui/domain/CommentStore';
+import { createTally, addPrecedent, KINDS } from '@/domain/precedent';
+import { COPY_FORMAT_STORAGE_KEY } from '@/domain/igtExport';
+import { keys } from '@/lib/keymap.js';
+import { __test as i18nTest } from '@ui/lib/i18n.js';
+import { IgtEditor } from './IgtEditor.js';
 
 // How much a render works out, counted rather than timed: a change shown in
 // one sentence works out that sentence and not the page (redraw.js), and a
@@ -26,6 +31,13 @@ vi.mock('intl-messageformat', async (importOriginal) => {
   }
   return { ...mod, IntlMessageFormat: Counted };
 });
+// The project's counts as the island reads them, set by a test when they
+// arrive (precedentCache.js reads them from the server).
+const project = vi.hoisted(() => ({ counts: null }));
+vi.mock('@/domain/precedentCache', async (importOriginal) => {
+  const mod = await importOriginal();
+  return { ...mod, precedentBase: (...args) => project.counts ?? mod.precedentBase(...args) };
+});
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: vi.fn(),
   humanizeError: (e) => String(e),
@@ -43,7 +55,20 @@ const SENTENCES = ['aa bb', 'cc dd', 'ee ff', 'gg aa', 'hh ii', 'jj kk'];
 // `links` are the lexicon links the document starts with, `reread` the
 // vocabulary the server answers when the island reads it again (the lexicon
 // popover does on opening).
-function mount({ comments = null, links = [], reread = null, readOnly = false } = {}) {
+// `entry` is what the entry "aa" says of itself, `rawOpts` and `setup` shape
+// the document (buildRawDoc's options, then a change to what it built),
+// `config` is the project's, and `page` the page shown.
+function mount({
+  comments = null,
+  links = [],
+  reread = null,
+  readOnly = false,
+  entry: entryMeta = {},
+  rawOpts = {},
+  setup = null,
+  config = {},
+  page = 0,
+} = {}) {
   const body = SENTENCES.join(' ');
   const words = [];
   const sentences = [];
@@ -55,13 +80,14 @@ function mount({ comments = null, links = [], reread = null, readOnly = false } 
       at += w.length + 1;
     }
   });
-  const raw = buildRawDoc({ body, words, sentences });
+  const raw = buildRawDoc({ body, words, sentences, ...rawOpts });
+  setup?.(raw);
   const client = makeFakeClient(reread ? { vocabularies: { v1: reread } } : {});
   client.query = async () => ({ results: [] });
-  const entry = { id: 'i-aa', form: 'aa', metadata: {} };
+  const entry = { id: 'i-aa', form: 'aa', metadata: entryMeta };
   const doc = makeIgtDoc({
     raw,
-    project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+    project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {}, ...config } },
     vocabularies: {
       v1: {
         id: 'v1',
@@ -78,7 +104,7 @@ function mount({ comments = null, links = [], reread = null, readOnly = false } 
     client,
   });
   client.documents.get = async () => doc.raw;
-  ({ host, editor } = mountIsland(doc, { comments, canComment: !!comments, readOnly }));
+  ({ host, editor } = mountIsland(doc, { comments, canComment: !!comments, readOnly, page }));
   return doc;
 }
 
@@ -107,6 +133,9 @@ const click = (el) =>
 
 beforeEach(() => resetIds());
 afterEach(() => {
+  project.counts = null;
+  keys.setOverrides({});
+  localStorage.removeItem(COPY_FORMAT_STORAGE_KEY);
   editor?.destroy?.();
   host?.remove();
   host = null;
@@ -158,20 +187,6 @@ describe('what a render works out', () => {
     store._emit();
     expect(drawn).toEqual(['s-5']);
     expect(host.querySelector('[data-pop-opener="comment:w-9"]').textContent.trim()).toBe('1');
-  });
-
-  it('works out every sentence when a field’s configuration changes', async () => {
-    const doc = mount();
-    await settle(6);
-    const drawn = countSentences();
-    doc._applyRawPatch((next) => {
-      const words = next.textLayers[0].tokenLayers.find((l) => l.id === 'wordL');
-      words.config.igt.orthographies = [{ name: 'IPA' }, { name: 'Latin' }];
-    });
-    expect(drawn).toEqual(['s-1', 's-2', 's-3', 's-4', 's-5', 's-6']);
-    expect(host.querySelectorAll('[data-cell-key^="or:"][data-cell-key$=":Latin"]').length).toBe(
-      12,
-    );
   });
 
   it('compiles no message a second time when it draws everything again', async () => {
@@ -228,5 +243,229 @@ describe('a lexicon read again', () => {
     await commit('ma:m-3:Gloss', 'CC');
     expect(chip('m-1').textContent.trim()).toBe('ab');
     expect(chip('m-8').textContent.trim()).toBe('ab');
+  });
+});
+
+// A span layer of the document, by id: wsl-0 is the words' POS, msl-0 the
+// morphemes' Gloss.
+const spanLayer = (raw, id) =>
+  raw.textLayers[0].tokenLayers.flatMap((l) => l.spanLayers || []).find((l) => l.id === id);
+const ALL = ['s-1', 's-2', 's-3', 's-4', 's-5', 's-6'];
+// A value written somewhere in s-2 straight through the document, which is
+// how another user's edit arrives too.
+const editS2 = (doc, value = 'CC') => doc.updateMorphemeSpan('m-3', 'Gloss', value);
+
+describe('what reaches every sentence from outside it', () => {
+  it('a field’s Lexicon field: every sentence, where the entry’s gloss is now offered', async () => {
+    const doc = mount({
+      links: ['m-1', 'm-8'],
+      entry: { gloss: 'DOG' },
+      rawOpts: { lexiconFields: { 'Morpheme:Gloss': null } },
+    });
+    await settle(6);
+    expect(cell('ma:m-8:Gloss').placeholder).toBe('');
+    const drawn = countSentences();
+    doc._applyRawPatch((next) => {
+      spanLayer(next, 'msl-0').config.igt.lexiconField = 'gloss';
+    });
+    expect(drawn).toEqual(ALL);
+    expect(cell('ma:m-1:Gloss').placeholder).toBe('DOG');
+    expect(cell('ma:m-8:Gloss').placeholder).toBe('DOG');
+  });
+
+  it('the project read again: every sentence, where a value its tagset now allows is no longer flagged', async () => {
+    const tagset = (values) => ({ mode: 'closed', values: values.map((value) => ({ value })) });
+    const doc = mount({
+      config: { igt: { tagsets: { pos: tagset(['N']) } } },
+      setup: (raw) => {
+        const pos = spanLayer(raw, 'wsl-0');
+        pos.config.igt.tagset = 'pos';
+        pos.spans.push({ id: 'sp-pos', tokens: ['w-9'], value: 'V', metadata: {} });
+      },
+    });
+    await settle(6);
+    expect(cell('wa:w-9:POS').classList.contains('igt-field--invalid')).toBe(true);
+    const drawn = countSentences();
+    doc._takeProject({
+      ...doc.project,
+      config: { plaid: {}, igt: { tagsets: { pos: tagset(['N', 'V']) } } },
+    });
+    expect(drawn).toEqual(ALL);
+    expect(cell('wa:w-9:POS').classList.contains('igt-field--invalid')).toBe(false);
+  });
+
+  it('the project’s counts arriving: a sentence an edit did not change offers what they say', async () => {
+    const doc = mount();
+    await settle(6);
+    const counts = createTally();
+    addPrecedent(counts, KINDS.MORPHEME, 'kk', 'Gloss', 'KK');
+    project.counts = counts;
+    editS2(doc);
+    await settle(6);
+    expect(cell('ma:m-12:Gloss').placeholder).toBe('KK');
+  });
+
+  it('the document’s direction: every sentence', async () => {
+    const doc = mount();
+    await settle(6);
+    const drawn = countSentences();
+    doc._applyRawPatch((next) => {
+      next.metadata = { ...next.metadata, plaid: { textDirection: 'rtl' } };
+    });
+    expect(drawn).toEqual(ALL);
+    expect([...host.querySelectorAll('.igt-sentence')].map((el) => el.dir)).toEqual(
+      ALL.map(() => 'rtl'),
+    );
+  });
+
+  it('the favourite copy format changed in another tab: every Copy button at the next edit', async () => {
+    const doc = mount();
+    await settle(6);
+    localStorage.setItem(COPY_FORMAT_STORAGE_KEY, 'tsv');
+    editS2(doc);
+    await settle(6);
+    const titles = [...host.querySelectorAll('.igt-copy__btn')].map((b) => b.title);
+    expect(titles).toHaveLength(6);
+    for (const title of titles) expect(title).toContain('Tab-separated');
+  });
+
+  it('a key bound anew: every sentence’s titles at the next edit', async () => {
+    const doc = mount();
+    await settle(6);
+    await commit('ma:m-1:Gloss', 'DOG');
+    keys.setOverrides({ 'analyze.accept': ['Alt+y'] });
+    editS2(doc);
+    await settle(6);
+    expect(cell('ma:m-8:Gloss').title).toContain('Alt+Y');
+  });
+});
+
+describe('what reaches every sentence from outside it, set where nothing draws', () => {
+  it('another guess source: every sentence at the next edit', async () => {
+    const doc = mount();
+    await settle(6);
+    editor.guessSourceFactory = () => ({
+      id: 'test',
+      guessFor: () => ({ value: 'ZZ', source: 'test' }),
+    });
+    editS2(doc);
+    await settle(6);
+    expect(cell('ma:m-12:Gloss').placeholder).toBe('ZZ');
+  });
+
+  it('the interface’s language: every sentence at the next edit', async () => {
+    const doc = mount();
+    await settle(6);
+    try {
+      await i18nTest.switchLanguage('fr', { 'Sentence {n}': 'Phrase {n}' });
+      editS2(doc);
+      await settle(6);
+      expect(host.querySelector('[data-sentence-id="s-6"]').getAttribute('aria-label')).toBe(
+        'Phrase 6',
+      );
+    } finally {
+      await i18nTest.switchLanguage('en');
+    }
+  });
+});
+
+describe('what draws every sentence after a data change', () => {
+  it('a grid that is read-only', async () => {
+    const doc = mount({ readOnly: true });
+    await settle(6);
+    const drawn = countSentences();
+    doc._applyRawPatch((next) => {
+      spanLayer(next, 'msl-0').spans.push({ id: 'sp-x', tokens: ['m-3'], value: 'CC' });
+    });
+    expect(drawn).toEqual(ALL);
+  });
+
+  it('an open popover', async () => {
+    const doc = mount();
+    await settle(6);
+    click(chip('m-5'));
+    const drawn = countSentences();
+    editS2(doc);
+    expect(drawn).toEqual(ALL);
+  });
+
+  it('words gathered for a multi-word expression', async () => {
+    const doc = mount();
+    await settle(6);
+    editor._toggleMweWord('s-1', 'w-1');
+    const drawn = countSentences();
+    editS2(doc);
+    expect(drawn).toEqual(ALL);
+  });
+
+  it('a word being respelled', async () => {
+    const doc = mount();
+    await settle(6);
+    editor._openRespell('w-9');
+    const drawn = countSentences();
+    editS2(doc);
+    expect(drawn).toEqual(ALL);
+  });
+
+  it('a conflict held in another sentence', async () => {
+    const doc = mount();
+    await settle(6);
+    editor._cells.conflict('ma:m-12:Gloss', 'MINE', '');
+    const drawn = countSentences();
+    editS2(doc);
+    expect(drawn).toEqual(ALL);
+  });
+});
+
+describe('numbers and guesses', () => {
+  it('a sentence split before the page draws every sentence whose number moved', async () => {
+    const size = IgtEditor.PAGE_SIZE;
+    IgtEditor.PAGE_SIZE = 3;
+    try {
+      const doc = mount({ page: 1 });
+      await settle(6);
+      const numbers = () =>
+        [...host.querySelectorAll('.igt-sentence__num > span[aria-hidden]')].map((n) =>
+          n.textContent.trim(),
+        );
+      expect(numbers()).toEqual(['4', '5', '6']);
+      const drawn = countSentences();
+      // s-1 ("aa bb") becomes "aa" and "bb", so every later sentence moves on.
+      doc._applyRawPatch((next) => {
+        const layer = next.textLayers[0].tokenLayers.find((l) => l.id === 'sentL');
+        layer.tokens[0].end = 2;
+        layer.tokens.push({ id: 's-1b', text: 'text-1', begin: 3, end: 5 });
+      });
+      expect([...drawn].sort()).toEqual(['s-3', 's-4', 's-5']);
+      expect(numbers()).toEqual(['4', '5', '6']);
+      expect(host.querySelector('.igt-sentence').dataset.sentenceId).toBe('s-3');
+    } finally {
+      IgtEditor.PAGE_SIZE = size;
+    }
+  });
+
+  it('Ctrl+Enter on a sentence an edit did not draw again adopts the guess it shows now', async () => {
+    const doc = mount();
+    await settle(6);
+    await commit('ma:m-1:Gloss', 'DOG');
+    await commit('ma:m-1:Gloss', 'CAT');
+    const drawn = countSentences();
+    await commit('ma:m-3:Gloss', 'CC');
+    expect(drawn).not.toContain('s-4');
+    const c = cell('ma:m-8:Gloss');
+    expect(c.placeholder).toBe('CAT');
+    c.focus();
+    c.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 300));
+    await settle(6);
+    const m8 = doc.sentences[3].tokens[1].morphemes[0];
+    expect(m8.annotations.Gloss?.value).toBe('CAT');
   });
 });
