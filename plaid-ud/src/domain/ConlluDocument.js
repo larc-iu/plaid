@@ -54,7 +54,8 @@ import { relationsCrossing } from '../utils/udReconcile.js';
 import { makeValidators } from '../utils/udVocabMode.js';
 import { importConlluDocument } from './conlluImport.js';
 import {
-  buildSentenceRows,
+  keptSentenceRows,
+  sentenceRowMemo,
   byPosition,
   isVirtualWordId,
   sentenceHoldsWords,
@@ -126,10 +127,12 @@ export class ConlluDocument extends DocumentModel {
     return this._derived('sentences', () => this._buildSentences());
   }
 
-  // The rows come from `buildSentenceRows`, which needs nothing but the body
-  // and the layer info.
+  // The rows `buildSentenceRows` gives, which need nothing but the body and
+  // the layer info, worked out again only where an edit changed what they
+  // read (`keptSentenceRows`).
   _buildSentences() {
-    return buildSentenceRows(this.body, this.layerInfo);
+    this._rowMemo ??= sentenceRowMemo();
+    return keptSentenceRows(this.body, this.layerInfo, this._rowMemo);
   }
 
   // ============================================================
