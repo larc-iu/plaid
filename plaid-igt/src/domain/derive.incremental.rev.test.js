@@ -17,7 +17,7 @@
 // Compared as strings, never with a deep equality (a failing deepEqual on a
 // large structure diffs at a cost that has taken the machine down).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'vitest';
 import { stampInferred } from '@larc-iu/plaid-client';
 import { cloneRaw } from '@ui/domain/rawCopy.js';
 import { buildRawDoc, makeFakeClient, makeIgtDoc } from './test-helpers.js';
@@ -76,7 +76,6 @@ function makeDocument(seed, n = 8) {
         metadata: r() < 0.3 ? { [orthographyKey('Old')]: 'o' + parts[0] } : {},
       });
       if (parts.length > 1 || r() < 0.4) {
-        let at = b;
         parts.forEach((p, k) => {
           morphemes.push({
             id: `m-${morphemes.length + 1}`,
@@ -86,7 +85,6 @@ function makeDocument(seed, n = 8) {
             precedence: r() < 0.1 ? null : k + 1,
             metadata: { form: p, ...(r() < 0.2 ? { morphType: pick(TYPES.slice(0, 4)) } : {}) },
           });
-          at += p.length;
         });
       }
       body += parts.join('');
@@ -649,7 +647,7 @@ describe('REV-IGTDERIVE: the kept derivation under the edits the generator lacke
         try {
           pending = run();
         } catch (err) {
-          throw new Error(`seed ${seed} step ${n} (${name}) threw: ${err.message}`);
+          throw new Error(`seed ${seed} step ${n} (${name}) threw: ${err.message}`, { cause: err });
         }
         check(doc, `seed ${seed} step ${n} (${name}, shown)`);
         // Sometimes the next step comes before this one is answered.

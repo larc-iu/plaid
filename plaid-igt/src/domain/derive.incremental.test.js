@@ -70,7 +70,6 @@ function makeDocument(seed, n = 8) {
         metadata: r() < 0.3 ? { [orthographyKey('Old')]: 'o' + parts[0] } : {},
       });
       if (parts.length > 1 || r() < 0.4) {
-        let at = b;
         parts.forEach((p, k) => {
           morphemes.push({
             id: `m-${morphemes.length + 1}`,
@@ -80,7 +79,6 @@ function makeDocument(seed, n = 8) {
             precedence: r() < 0.1 ? null : k + 1,
             metadata: { form: p, ...(r() < 0.2 ? { morphType: pick(TYPES.slice(0, 4)) } : {}) },
           });
-          at += p.length;
         });
       }
       body += parts.join('');
@@ -492,7 +490,7 @@ describe('deriving a document sentence by sentence', () => {
         try {
           pending = run();
         } catch (err) {
-          throw new Error(`seed ${seed} step ${n} (${name}) threw: ${err.message}`);
+          throw new Error(`seed ${seed} step ${n} (${name}) threw: ${err.message}`, { cause: err });
         }
         // As it shows at once, and once the server has answered.
         check(doc, `seed ${seed} step ${n} (${name}, shown)`);
