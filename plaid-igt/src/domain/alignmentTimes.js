@@ -49,12 +49,14 @@ export const mayOverlap = (a, b) => {
 };
 
 /**
- * The segments of an import whose times may be kept: two may overlap in time
- * only when both have a speaker and the speakers differ, so of an overlap
- * that is not cross-talk the later one loses its time, and a warning says
- * which. `alignments` are `{timeBegin, timeEnd, speaker}`, `utterances[i]` is
- * the number of the utterance segment i is in. The ELAN and FLEx importers
- * read their segments through it.
+ * The segments of an import whose times may be kept. A time that ends before
+ * it starts, ends where it starts, or starts before 0 is not a stretch of the
+ * recording, so it is not kept. Two may overlap in time only when both have a
+ * speaker and the speakers differ, so of an overlap that is not cross-talk the
+ * later one loses its time. A warning says which each time. `alignments` are
+ * `{timeBegin, timeEnd, speaker}`, `utterances[i]` is the number of the
+ * utterance segment i is in. The ELAN and FLEx importers read their segments
+ * through it.
  */
 export function keepTimeRule(alignments, utterances, warnings) {
   const asToken = (a) => ({
@@ -64,7 +66,24 @@ export function keepTimeRule(alignments, utterances, warnings) {
   const order = alignments.map((a, i) => i).sort((i, j) => byTime(tokens[i], tokens[j]) || i - j);
   const kept = [];
   const dropped = new Set();
+  const problemOf = ({ timeBegin, timeEnd }) => {
+    if (timeEnd < timeBegin) return 'reversed';
+    if (timeEnd === timeBegin) return 'empty';
+    if (timeBegin < 0) return 'negative';
+    return null;
+  };
   for (const i of order) {
+    const problem = problemOf(alignments[i]);
+    if (problem) {
+      dropped.add(i);
+      warnings.push(
+        t(
+          '{problem, select, reversed {Utterance {n} has a time that ends before it starts. That time is not imported.} empty {Utterance {n} has a time that ends where it starts. That time is not imported.} other {Utterance {n} has a time that starts before 0. That time is not imported.}}',
+          { problem, n: utterances[i] },
+        ),
+      );
+      continue;
+    }
     const tok = tokens[i];
     const clash = kept.find(
       (k) =>

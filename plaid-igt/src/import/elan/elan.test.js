@@ -2380,6 +2380,26 @@ describe('speakers of tiers with no participant', () => {
     ]);
   });
 
+  it('drops a time that ends before or where it starts, and says so', () => {
+    const doc = build([
+      {
+        id: 'Spch',
+        type: 'u',
+        anns: [
+          ['s1', 'kai', 3000, 1000],
+          ['s2', 'pele', 4000, 4000],
+          ['s3', 'tu', 5000, 6000],
+        ],
+      },
+    ]);
+    expect(doc.body).toBe('kai\npele\ntu');
+    expect(spans(doc)).toEqual([[5, 6, null]]);
+    expect(doc.warnings).toEqual([
+      'Utterance 1 has a time that ends before it starts. That time is not imported.',
+      'Utterance 2 has a time that ends where it starts. That time is not imported.',
+    ]);
+  });
+
   it('keeps one tier with no participant unlabelled, and drops an overlap in it', () => {
     const doc = build([
       {

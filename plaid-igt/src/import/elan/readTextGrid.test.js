@@ -166,6 +166,59 @@ describe('readTextGrid', () => {
     expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[0.5, 2.5]]);
   });
 
+  it('imports the text of a reversed, empty or negative interval without its time, and says so', () => {
+    const { build: built } = build([
+      [
+        longGrid(10, [
+          [
+            'tx',
+            [
+              [-1, 0.5, 'negative start'],
+              [6, 9, 'normal one'],
+            ],
+          ],
+        ]),
+        'h.TextGrid',
+      ],
+    ]);
+    const [doc] = built.documents;
+    expect(doc.body).toBe('negative start\nnormal one');
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[6, 9]]);
+    expect(doc.warnings).toEqual([
+      'Utterance 1 has a time that starts before 0. That time is not imported.',
+    ]);
+    // Praat writes neither of these, so they are written here by hand.
+    const hostile = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '10',
+      '<exists>',
+      '1',
+      '"IntervalTier"',
+      '"tx"',
+      '0',
+      '10',
+      '3',
+      '3',
+      '1',
+      '"reversed one"',
+      '4',
+      '4',
+      '"zero length"',
+      '6',
+      '9',
+      '"normal one"',
+    ].join('\n');
+    const [d2] = build([[hostile, 'r.TextGrid']]).build.documents;
+    expect(d2.body).toBe('reversed one\nzero length\nnormal one');
+    expect(d2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[6, 9]]);
+    expect(d2.warnings).toEqual([
+      'Utterance 1 has a time that ends before it starts. That time is not imported.',
+      'Utterance 2 has a time that ends where it starts. That time is not imported.',
+    ]);
+  });
+
   it('reads the short format the same as the long one', () => {
     const short = [
       'File type = "ooTextFile"',
