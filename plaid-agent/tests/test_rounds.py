@@ -814,3 +814,76 @@ def test_what_the_codes_own_reads_cut_is_forgotten_on_every_way_out():
         assert limits.cuts() == before + 1, 'the output the model is sent, cut, still counts'
     finally:
         session.close()
+
+
+def _streams(*scripts):
+    """``litellm.completion`` streaming each script in turn: a list of chunks,
+    where an exception is raised at its place, as a stream that breaks."""
+    it = iter(scripts)
+
+    def completion(**kw):
+        def stream(chunks):
+            for c in chunks:
+                if isinstance(c, BaseException):
+                    raise c
+                yield c
+        return stream(next(it))
+    return completion
+
+
+def test_a_later_call_that_fails_as_it_reasons_keeps_its_round_without_the_question(monkeypatch):
+    """The reasoning of the second call, which the reader watched stream, is
+    kept in a round of its own numbered 2. The question as received belongs
+    to the turn's first round only, as the panel shows it once."""
+    client = FakeClient()
+    monkeypatch.setattr(agent, 'STREAM_INTERVAL_S', 0)
+    monkeypatch.setattr(agent.litellm, 'completion', _streams(
+        [_tool_chunk('c1', '{"q": "kai"}')], [_thought_chunk('Weighing.'), RuntimeError('down')]))
+    with pytest.raises(RuntimeError) as e:
+        run_turn(ModelConfig(model='fake/m'), _kit({'kai': 'a'}), _ws(client), 'system',
+                 [{'role': 'user', 'content': 'hi'}])
+    first, second = _rounds(client)
+    assert first['n'] == 1 and first['asked'] == 'hi'
+    assert agent.turn_reply_round(e.value) == second['id']
+    assert second['n'] == 2 and second['thinking'] == 'Weighing.' and 'asked' not in second
+
+
+def test_the_call_asking_for_a_reply_after_an_empty_one_is_the_same_round(monkeypatch):
+    """An empty answer and the call that asks for the reply are one round
+    (``_joined_calls``): that call failing as it reasons keeps round 1, with
+    the question as received."""
+    client = FakeClient()
+    monkeypatch.setattr(agent, 'STREAM_INTERVAL_S', 0)
+    monkeypatch.setattr(agent.litellm, 'completion', _streams(
+        [_thought_chunk('Hmm.')], [_thought_chunk('Again.'), RuntimeError('down')]))
+    with pytest.raises(RuntimeError):
+        run_turn(ModelConfig(model='fake/m'), _kit({}), _ws(client), 'system', [{'role': 'user', 'content': 'hi'}])
+    [rnd] = _rounds(client)
+    assert rnd['n'] == 1 and rnd['asked'] == 'hi' and rnd['thinking'] == 'Again.'
+
+
+def test_a_round_at_its_budget_is_kept_as_it_is():
+    from plaid_agent.core.conversation import _bytes
+    rnd = {'id': 'r', 'n': 2, 'thinking': 'y' * 5000,
+           'calls': [{'id': 'c1', 'name': 's', 'arguments': '{}', 'result': 'x' * 3000, 'chars': 3000}]}
+    assert fit(rnd, _bytes(rnd)) is rnd
+
+
+def test_a_round_over_its_budget_by_its_question_alone_cuts_the_question_only_as_far_as_needed():
+    from plaid_agent.core.conversation import _bytes
+    rnd = {'id': 'r', 'n': 1, 'asked': 'q' * 10_000, 'calls': []}
+    excess = 3000
+    out = fit(rnd, _bytes(rnd) - excess)
+    assert out['fitted'] is True and out['asked'] == 'q' * len(out['asked'])
+    assert 10_000 - excess - 50 <= len(out['asked']) <= 10_000 - excess
+
+
+def test_a_round_over_its_budget_cuts_its_longest_result_first():
+    from plaid_agent.core.conversation import _bytes
+    rnd = {'id': 'r', 'n': 2, 'calls': [
+        {'id': 'c1', 'name': 's', 'arguments': '{}', 'result': 'x' * 3000, 'chars': 3000},
+        {'id': 'c2', 'name': 's', 'arguments': '{}', 'result': 'y' * 20_000, 'chars': 20_000}]}
+    out = fit(rnd, _bytes(rnd) - 5000)
+    assert _bytes(out) <= _bytes(rnd) - 5000
+    assert out['calls'][0]['result'] == 'x' * 3000
+    assert 'characters cut to fit the store' in out['calls'][1]['result']
