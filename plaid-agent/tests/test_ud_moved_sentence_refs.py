@@ -19,7 +19,7 @@ same number with the form is planned (``numberings``, kept on the reply).
 
 import copy
 
-from ud_fixtures import FORM, LEMMA, PID, UPOS, WORD_LAYER, FakeClient, document_raw
+from ud_fixtures import FORM, PID, SENT_LAYER, UPOS, WORD_LAYER, FakeClient, document_raw
 
 from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import ModelConfig, TurnResult
@@ -276,3 +276,28 @@ def test_a_number_past_the_end_of_a_shorter_listing_is_not_refused_by_it(monkeyp
     out, = c.turn(_lemma('s1.w5'))
     assert out.startswith('Planned'), out
     assert c.planned_on() == ['uw-4']
+
+
+def _split_s1(raw):
+    """A person splits s1 "Vamos al mar." into "Vamos al" and "mar.": s2 is
+    now "mar." and "Corre." is s3."""
+    raw = copy.deepcopy(raw)
+    raw['version'] += 1
+    sl = next(tk for tk in raw['text_layers'][0]['token_layers'] if tk['id'] == SENT_LAYER)
+    sl['tokens'] = [{'id': 'us-1', 'begin': 0, 'end': 8, 'metadata': {'sent_id': 'train-1'}},
+                    {'id': 'us-1b', 'begin': 9, 'end': 13},
+                    {'id': 'us-2', 'begin': 14, 'end': 20}]
+    return raw
+
+
+def test_a_word_by_its_form_is_held_to_the_sentence_read(monkeypatch):
+    """F3: s2 was "Corre." when read. After a split s2 is "mar.", and
+    s2."." went on its full stop."""
+    c = Conversation(monkeypatch)
+    c.turn(('read_document', {'document': 'Viaje', 'sentences': ['s1', 's2']}))
+    c.edit(_split_s1)
+    by_form, with_number = c.turn(_lemma('s2."."'), _lemma('s2.w2 "."'))
+    for ref, out in (('s2."."', by_form), ('s2.w2 "."', with_number)):
+        assert out == (f'Error: "Viaje" {ref}: s2 now names another sentence than when this conversation read it. '
+                       'Read s2 again with read_document and use the numbers it shows now.'), out
+    assert c.last_item()['plan'] is None

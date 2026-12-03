@@ -1156,12 +1156,14 @@ def resolve_in(ws, doc, ref: str, renumber: bool = True):
     staging call, is refused first when its sentence's words are not as this
     conversation last read them, and a sentence by its number when the
     number names another sentence now (``BaseWorkspace.refuse_moved_sentence``).
-    A word named with its form beside the number, or by its form, is the one
-    read."""
+    A word named with its form beside the number, or by its form alone, is
+    the one read, and only its sentence's number is asked: it must still
+    name the sentence read."""
     r = read_ref(ref, 'wm')
-    if r is not None and not r.by_form and 1 <= r.sentence <= len(doc.sentences):
-        if r.parts[0] is None:
-            # A sentence by its number: it must still be the one read.
+    if r is not None and 1 <= r.sentence <= len(doc.sentences):
+        if r.parts[0] is None or (r.form and r.parts[1] is None):
+            # A sentence by its number, or a word by its form: the number
+            # must still name the sentence read.
             ws.refuse_moved_sentence(doc, r.sentence, ref, words=False)
         elif not r.form or r.parts[1] is not None:
             # A morpheme is named by its number within its word too, which

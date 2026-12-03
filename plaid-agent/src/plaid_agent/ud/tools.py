@@ -251,9 +251,9 @@ def resolve_in(ws: Workspace, doc: UdDoc, ref: str):
     since the conversation read it is refused first, and a sentence number
     that names another sentence now (``refuse_moved_sentence``). A word
     named with its form beside the number is the one read, and only its
-    sentence is asked."""
+    sentence is asked, as for a word named by its form alone."""
     r = read_ref(ref, 'w', ranged=True)
-    if ws is not None and r is not None and 1 <= r.sentence and not r.by_form:
+    if ws is not None and r is not None and 1 <= r.sentence:
         ws.refuse_moved_sentence(doc, r.sentence, ref, words=bool(r.parts[0]) and not r.form)
     try:
         thing = resolve(doc, ref)

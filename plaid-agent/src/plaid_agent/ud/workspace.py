@@ -83,7 +83,7 @@ class Workspace(BaseWorkspace):
             return {'entity_type': 'document', 'entity_id': doc.id, 'anchor_label': (doc.name or '')[:200],
                     'ref': None, 'label': f'comment on the document: {qv(short)}'}
         r = read_ref(str(ref), 'w', ranged=True)
-        if r is not None and not r.by_form:
+        if r is not None:
             # A sentence named by its number is held to the one read, as any
             # staging call's is.
             self.refuse_moved_sentence(doc, r.sentence, str(ref), words=bool(r.parts[0]) and not r.form)

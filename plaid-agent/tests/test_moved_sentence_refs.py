@@ -451,3 +451,28 @@ def test_a_failed_document_list_at_the_turns_end_never_loses_the_reply(monkeypat
     assert c.turn() == []
     item = c.last_item()
     assert item['kind'] == 'assistant' and item['text'] == 'Done.' and item['read'] == kept
+
+
+def _split_s1(raw):
+    """``raw`` with s1 split by a person before "akuna": s2 is now "akuna."
+    and "Gam-ar." is s3."""
+    raw = copy.deepcopy(raw)
+    raw['version'] += 1
+    sl = next(tk for tk in raw['text_layers'][0]['token_layers'] if tk['id'] == 'tk-sent')
+    sl['tokens'] = [{'id': S1_ID, 'begin': 0, 'end': 10}, {'id': 's-1b', 'begin': 11, 'end': 17},
+                    {'id': 's-2', 'begin': 18, 'end': 25}]
+    return raw
+
+
+def test_a_word_by_its_form_or_with_its_form_is_held_to_the_sentence_read(monkeypatch):
+    """REV-ASSIST F3: a word named by its form, or by its number with its
+    form beside, is the one read, but only in the sentence read: once s2
+    names another sentence it is refused as a sentence number is."""
+    c = Conversation(monkeypatch)
+    c.turn(('read_document', {'document': 'Text 1', 'sentences': [1, 2]}))
+    c.edit(_split_s1)
+    by_form, with_number = c.turn(_gloss('s2."akuna"'), _gloss('s2.w1 "akuna"'))
+    for ref, out in (('s2."akuna"', by_form), ('s2.w1 "akuna"', with_number)):
+        assert out == (f'Error: "Text 1" {ref}: s2 now names another sentence than when this conversation read it. '
+                       'Read s2 again with read_document and use the numbers it shows now.'), out
+    assert c.last_item()['plan'] is None
