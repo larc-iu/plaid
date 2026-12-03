@@ -264,3 +264,15 @@ def test_an_earlier_listing_holds_a_bare_number_when_this_plan_reshapes_the_sent
     ok, = c.turn(('set_words', {'document': 'Viaje', 'ref': 's1.w4 "mar"', 'forms': ['ma', 'r']}),
                  _lemma('s1.w1'))[1:]
     assert ok.startswith('Planned'), ok
+
+
+def test_a_number_past_the_end_of_a_shorter_listing_is_not_refused_by_it(monkeypatch):
+    """F5: the listing (Vamos al mar .) has four words, so s1.w5, "." as
+    read, names no word there and nothing to tell apart (as IGT's
+    ``listed_before`` counts)."""
+    c = Conversation(monkeypatch)
+    c.turn(READ_S1, ('set_words', {'document': 'Viaje', 'ref': 's1.w2-3', 'forms': ['al']}), _lemma('s1.w4'),
+           ('discard_plan', {}))
+    out, = c.turn(_lemma('s1.w5'))
+    assert out.startswith('Planned'), out
+    assert c.planned_on() == ['uw-4']

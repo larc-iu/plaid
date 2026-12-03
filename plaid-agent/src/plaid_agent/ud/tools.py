@@ -221,24 +221,25 @@ def listed_otherwise_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int,
     may count by either. A number must name one word in every listing
     shown, as IGT asks of a retyped sentence (``retyped.is_exact``), so
     these are asked whether or not this plan reshapes ``s``. This plan's own
-    listing is left to :func:`renumbered_refusal`. None when every listing
-    gives the word there now."""
+    listing is left to :func:`renumbered_refusal`. A number past the end of
+    a listing names no word there, so that listing does not count against
+    it (as ``retyped.listed_before`` counts). None when every listing that
+    has the number gives the word there now."""
     word = s.word(index)
     if word is None:
         return None
     key = word_key(word)
     after = _after_plan(ws, doc, s)
     own = [[word_key(w), f] for f, w in after] if after else None
-    there = [w for listing in ws.listings_of(s) if listing != own
-             for w in [listing[index - 1] if index <= len(listing) else None] if w is None or w[0] != key]
+    there = [listing[index - 1] for listing in ws.listings_of(s)
+             if listing != own and index <= len(listing) and listing[index - 1][0] != key]
     if not there:
         return None
-    others = sorted({qv(clip(w[1])) for w in there if w is not None})
+    others = ' and '.join(sorted({qv(clip(w[1])) for w in there}))
     form = clip(word.form)
-    said = (f'{" and ".join(others)} there' if others else f'no w{index}')
     return (f'{ref} is "{form}" now, but a listing of s{s.index}\'s words once a reshape runs, shown earlier in this '
-            f'conversation and not applied, gave {said}. A plan names words by their numbers now, so add the form '
-            f'to say which you mean: s{s.index}.w{index} "{form}".')
+            f'conversation and not applied, gave {others} there. A plan names words by their numbers now, so add '
+            f'the form to say which you mean: s{s.index}.w{index} "{form}".')
 
 
 def resolve_in(ws: Workspace, doc: UdDoc, ref: str):
