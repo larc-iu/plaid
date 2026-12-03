@@ -484,8 +484,19 @@ export class IgtDocument extends DocumentModel {
     try {
       const fresh = await readVocabulary(this._client, vocabId);
       // Only a read that actually brought entries back replaces them: a stub
-      // or a half-answer must not empty the list the editor is showing.
+      // or a half-answer must not empty the list the editor is showing. An
+      // empty list replaces one with entries only when the vocabulary's own
+      // time says it changed since that list was read (every change to it or
+      // to an entry moves the time), since emptying it blanks every linked
+      // entry on the page.
       if (!fresh || !Array.isArray(fresh.items)) return false;
+      if (
+        fresh.items.length === 0 &&
+        current.items?.length > 0 &&
+        (fresh.timeModified == null || fresh.timeModified === current.timeModified)
+      ) {
+        return false;
+      }
       // An edit made while the read was out (an entry made, a link added), or
       // still on its way, may not be in it, and replacing the list would take
       // it off the screen. The list stays as the edits left it, and a read

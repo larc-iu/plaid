@@ -85,4 +85,25 @@ describe('a lexicon read again', () => {
     expect(await doc.refreshVocabulary('v1')).toBe(true);
     expect(doc.vocabularies.v1.items.map((i) => i.form)).toEqual(['cat', 'sat']);
   });
+
+  it('keeps its entries when an empty list comes back under the time they were read at', async () => {
+    const client = makeFakeClient();
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({}),
+      project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: {} },
+      vocabularies: {
+        v1: { id: 'v1', timeModified: 1, items: [{ id: 'i-cat', form: 'cat' }], vocabLinks: [] },
+      },
+      client,
+    });
+    client.vocabLayers.get = async () => ({ id: 'v1', timeModified: 1, items: [] });
+    expect(await doc.refreshVocabulary('v1')).toBe(false);
+    client.vocabLayers.get = async () => ({ id: 'v1', items: [] });
+    expect(await doc.refreshVocabulary('v1')).toBe(false);
+    expect(doc.vocabularies.v1.items.map((i) => i.form)).toEqual(['cat']);
+    // Emptied since: the vocabulary's time moved.
+    client.vocabLayers.get = async () => ({ id: 'v1', timeModified: 2, items: [] });
+    expect(await doc.refreshVocabulary('v1')).toBe(true);
+    expect(doc.vocabularies.v1.items).toEqual([]);
+  });
 });
