@@ -427,3 +427,47 @@ export function pickMajority(counts, { tieBreak = 'none' } = {}) {
   }
   return tie ? null : best;
 }
+
+// ---- what changed between two tallies ----
+
+// A key's form, as keyOf wrote it (already in NFC).
+const formOfKey = (k) => k.split('\u0000')[1];
+
+const sameCounts = (a, b) => {
+  if (a.size !== b.size) return false;
+  for (const [v, c] of a) {
+    const d = b.get(v);
+    if (!d || d.n !== c.n || d.machine !== c.machine) return false;
+  }
+  return true;
+};
+
+/**
+ * The forms (in NFC) whose counts differ between two tallies, of any kind and
+ * in any slot: a form counted in one and not the other, or counted
+ * differently. The editor draws again only the sentences holding one
+ * (formsOfSentence), since a cell reads the tally for its own form alone.
+ */
+export function changedForms(before, after) {
+  const out = new Set();
+  for (const [k, counts] of after || []) {
+    const was = before?.get(k);
+    if (!was || !sameCounts(was, counts)) out.add(formOfKey(k));
+  }
+  for (const k of before?.keys() || []) if (!after?.has(k)) out.add(formOfKey(k));
+  return out;
+}
+
+/**
+ * Every form a derived sentence's words and morphemes are counted under (in
+ * NFC), which are the only forms its cells look up in the tally: a word's
+ * form trimmed by the ignore rule, a morpheme's verbatim.
+ */
+export function formsOfSentence(sentence, ignoredCfg = null) {
+  const out = new Set();
+  for (const t of sentence?.tokens || []) {
+    out.add(nfc(precedentForm(t.content, KINDS.WORD, ignoredCfg)));
+    for (const m of t.morphemes || []) out.add(nfc(morphFormOf(m)));
+  }
+  return out;
+}

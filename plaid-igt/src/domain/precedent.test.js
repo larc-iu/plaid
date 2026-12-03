@@ -15,6 +15,8 @@ import {
   precedentCounts,
   pickMajority,
   precedentForm,
+  changedForms,
+  formsOfSentence,
 } from './precedent.js';
 
 const res = (rows) => ({ results: rows });
@@ -400,5 +402,34 @@ describe('mergeTally', () => {
     expect(precedentCounts(t, 'word', 'kai', 'Gloss', { excludeMachine: true })).toEqual(
       new Map([['go', 1]]),
     );
+  });
+});
+
+describe('changedForms and formsOfSentence', () => {
+  it('names the forms whose counts differ, in any kind or slot', () => {
+    const before = createTally();
+    addPrecedent(before, KINDS.MORPHEME, 'ka', 'Gloss', 'DOG');
+    addPrecedent(before, KINDS.WORD, 'kari', 'POS', 'N');
+    addPrecedent(before, KINDS.MORPHEME, 'ri', SLOT_LINK, 'i-1');
+    const after = mergeTally(createTally(), before);
+    addPrecedent(after, KINDS.MORPHEME, 'ka', 'Gloss', 'DOG');
+    addPrecedent(after, KINDS.WORD, 'new', 'POS', 'V');
+    const gone = mergeTally(createTally(), before);
+    gone.delete([...gone.keys()].find((k) => k.includes('\u0000ri\u0000')));
+    expect(changedForms(before, after)).toEqual(new Set(['ka', 'new']));
+    expect(changedForms(before, gone)).toEqual(new Set(['ri']));
+    expect(changedForms(before, mergeTally(createTally(), before))).toEqual(new Set());
+  });
+
+  it('reads a sentence’s forms as the tally keys them', () => {
+    const sentence = {
+      tokens: [
+        {
+          content: 'kari,',
+          morphemes: [{ content: 'kari', metadata: { form: 'ka' } }, { content: 'kari' }],
+        },
+      ],
+    };
+    expect(formsOfSentence(sentence, ignored)).toEqual(new Set(['kari', 'ka']));
   });
 });

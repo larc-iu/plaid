@@ -85,6 +85,7 @@ export const chrome = {
   },
 
   _template() {
+    this._redrawn = null;
     const doc = this.doc;
     const info = doc.layerInfo;
     // Not set up is a plain fact: the muted empty state, never a warm one.
@@ -165,6 +166,17 @@ export const chrome = {
     }
     const pageStart = this._page * this.constructor.PAGE_SIZE;
     const pageSentences = sentences.slice(pageStart, pageStart + this.constructor.PAGE_SIZE);
+    // Which of them this render works out again (redraw.js): their guard key
+    // moves, and every other sentence keeps the drawing it has.
+    const redrawn = this._sentencesToRedraw(this._renderWhy || {}, pageSentences, pageStart);
+    this._renderWhy = null;
+    this._popoverLeft = null;
+    this._redrawn = redrawn;
+    if (!redrawn) this._drawnAll = (this._drawnAll || 0) + 1;
+    else {
+      this._drawnOne ||= new Map();
+      for (const id of redrawn) this._drawnOne.set(id, (this._drawnOne.get(id) || 0) + 1);
+    }
 
     return html`
       ${this._toolbar(sentences, ctx, pageCount)} ${this._helpOpen ? this._legend(ctx) : nothing}
@@ -177,11 +189,12 @@ export const chrome = {
         pageSentences,
         (s) => s.id,
         // A sentence is worked out again only when everything is drawn or a
-        // render names it (IgtEditor.js _render).
+        // render names it (above).
         (s, i) =>
-          guard([this._drawnAll, this._drawnOne?.get(s.id) || 0], () =>
-            this._sentence(s, pageStart + i, ctx),
-          ),
+          guard([this._drawnAll, this._drawnOne?.get(s.id) || 0], () => {
+            this._drewSentence(s, pageStart + i);
+            return this._sentence(s, pageStart + i, ctx);
+          }),
       )}
       ${pageCount > 1 ? this._pager(sentences.length, pageCount, 'bottom') : nothing}
       ${this._rowMenu ? this._rowMenuPanel(ctx) : nothing}

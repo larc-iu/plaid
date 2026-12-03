@@ -50,6 +50,7 @@ import { vocabPopover } from './editor/vocabPopover.js';
 import { pairPicker } from './editor/pairPicker.js';
 import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
+import { redraw } from './editor/redraw.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
 import { keys } from '@/lib/keymap.js';
 import { onOnlineChange } from '@ui/lib/retrying.js';
@@ -573,20 +574,14 @@ export class IgtEditor {
   // others are then not worked out again (chrome.js keeps each sentence's
   // last drawing behind a guard). Only a caller that changed nothing but what
   // those sentences show may pass it: the popover's own renders do
-  // (popover.js _renderPopover). Without it, and whenever the document's data
-  // changed, every sentence is drawn again.
+  // (popover.js _renderPopover). A render for a change to the document's
+  // data works out which sentences it changed (redraw.js), and any other
+  // draws every sentence again.
   _render(force = false, scope = null) {
     if (this._destroyed) return;
     const dataChanged = this.doc.dataVersion !== this._lastDataVersion;
     if (!force && !dataChanged) return;
     this._lastDataVersion = this.doc.dataVersion;
-    if (dataChanged || !scope) {
-      this._drawnAll = (this._drawnAll || 0) + 1;
-      this._popoverLeft = null;
-    } else {
-      this._drawnOne ||= new Map();
-      for (const id of scope) this._drawnOne.set(id, (this._drawnOne.get(id) || 0) + 1);
-    }
     // Fresh alternatives memo for this pass (see _alternatives).
     this._altsMemo = new Map();
     // Defensively clear any stale suppress-commit flags so a sticky flag can't
@@ -611,7 +606,11 @@ export class IgtEditor {
     // What the drawn cells are told (a conflict's value and focus) waits for
     // the drawing: lit reuses a morpheme's input by position, so the input
     // found before it may hold another morpheme after it.
-    if (dataChanged) this._cells.reconcile({ quiet: true, deferViews: true });
+    const cellsChanged = dataChanged && this._cells.reconcile({ quiet: true, deferViews: true });
+    // What this render is for, which _template reads to decide which
+    // sentences to work out again (redraw.js _sentencesToRedraw).
+    this._renderWhy =
+      scope && !dataChanged ? { scope } : dataChanged && !force ? { data: true, cellsChanged } : {};
     render(this._template(), this.container);
     this._rehomeDisplaced();
     this._cells.flushViews();
@@ -623,9 +622,17 @@ export class IgtEditor {
     // Size sentence textareas to their content (uncontrolledValue may have just
     // written a programmatic value, e.g. on load / reload). All the reads
     // happen between the two rounds of writes, so the page lays out twice
-    // rather than once per textarea. A render of a popover alone wrote none.
-    if (scope && !dataChanged) return;
-    const areas = [...this.container.querySelectorAll('textarea.igt-field--sentence')];
+    // rather than once per textarea. A render of a popover alone wrote none,
+    // and one that worked out only some sentences wrote only theirs.
+    const redrawn = this._redrawn;
+    if (scope && !dataChanged && redrawn) return;
+    const areas = redrawn
+      ? redrawn.flatMap((id) => [
+          ...(this.container
+            .querySelector(`.igt-sentence[data-sentence-id="${id}"]`)
+            ?.querySelectorAll('textarea.igt-field--sentence') ?? []),
+        ])
+      : [...this.container.querySelectorAll('textarea.igt-field--sentence')];
     for (const el of areas) el.style.height = 'auto';
     const heights = areas.map((el) => Math.min(el.scrollHeight, 200));
     areas.forEach((el, i) => {
@@ -965,6 +972,7 @@ Object.assign(
   telemetry,
   conflicts,
   respell,
+  redraw,
 );
 
 // ---------------------------------------------------------------------------

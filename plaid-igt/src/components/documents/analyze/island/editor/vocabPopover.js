@@ -111,15 +111,29 @@ export const vocabPopover = {
     const memo = this._precedentMemo;
     if (!memo || memo.base !== base || memo.dv !== dv) {
       const info = this.doc?.layerInfo;
-      const tally = base ? mergeTally(createTally(), base) : createTally();
-      foldDocument(tally, this.doc?.sentences, {
+      // This document's own counts are kept apart as well: a render after a
+      // data change draws again only the sentences holding a form whose
+      // counts changed (redraw.js).
+      const own = foldDocument(createTally(), this.doc?.sentences, {
         wordFields: (info?.spanLayers?.word || []).map((l) => l.name),
         morphFields: (info?.spanLayers?.morpheme || []).map((l) => l.name),
         ignoredCfg: this._ignoredCfg,
       });
-      this._precedentMemo = { base, dv, tally };
+      const tally = mergeTally(base ? mergeTally(createTally(), base) : createTally(), own);
+      this._precedentMemo = { base, dv, tally, own };
     }
     return this._precedentMemo.tally;
+  },
+
+  // The project's counts the tally above starts from, or null.
+  _precedentBase() {
+    return this.readOnly ? null : precedentBase(this.doc, this._ignoredCfg);
+  },
+
+  // This document's own counts in the tally above, as of the same data.
+  _ownPrecedent() {
+    this._precedentTally();
+    return this._precedentMemo.own;
   },
 
   // The tally key for a word/morpheme: a word loses edge punctuation by the
