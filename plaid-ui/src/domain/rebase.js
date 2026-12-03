@@ -46,7 +46,7 @@
 // Imports nothing but a sibling with no imports (plaid-ud's node suite reaches
 // DocumentModel by relative path).
 
-import { settledId, isPendingId, pendingIdsNow, settledInto } from './pendingIds.js';
+import { settledId, isPendingId, settledInto } from './pendingIds.js';
 
 const isEntity = (v) =>
   v !== null && typeof v === 'object' && !Array.isArray(v) && typeof v.id === 'string';
@@ -316,22 +316,57 @@ export function namesAnyOf(raw, ids) {
 // `pendingIdsOf` answers as `created`, for every send, at a fraction of the
 // cost (H2-IGT-ANALYZE-3).
 //
-// Asked of each id still pending whether the document after the edit holds
-// it and the one before does not (`holdsSettled`), which reads each list of
-// rows once in its life: a patch keeps the lists it did not change
-// (rawCopy.js), so only the lists an edit changed are read again. With very
-// many ids pending (an import running in the same page), every id of both
-// documents is read instead (`createdIdsByWalk`, the same answer).
-const MANY_PENDING = 256;
-
+// Only the ids written in what the edit changed are asked, each whether it
+// is pending and the document before does not hold it (`holdsSettled`). A
+// list of rows the document before holds as the same object, in the layer
+// of the same id, holds only ids the document before holds, and a patch
+// keeps every list it did not change (rawCopy.js). The ids of a list are
+// read once in its life (`idsUnder`). So the cost is what the edit changed,
+// however many ids are pending in the page.
 export function createdIdsOf(before, after) {
-  const pending = pendingIdsNow();
-  if (pending.length > MANY_PENDING) return createdIdsByWalk(before, after);
   const created = new Set();
-  for (const id of pending) {
-    if (holdsSettled(after, id) && !holdsSettled(before, id)) created.add(id);
-  }
+  if (!isEntity(after)) return created;
+  const ask = (id) => {
+    const read = settledId(id);
+    if (isPendingId(read) && !created.has(read) && !holdsSettled(before, read)) created.add(read);
+  };
+  for (const id of idsChangedIn(after, before)) ask(id);
   return created;
+}
+
+// The ids written on the entities of `after` (as `entityIdsOf` walks them)
+// outside every list of rows that `before` holds as the same object in the
+// layer of the same id.
+function idsChangedIn(after, before) {
+  const was = new Map();
+  const index = (node) => {
+    if (!isEntity(node)) return;
+    was.set(node.id, node);
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (key.endsWith('Layers') && isEntityList(value)) value.forEach(index);
+    }
+  };
+  index(before);
+  const out = [];
+  const visit = (node) => {
+    out.push(node.id);
+    const old = was.get(node.id);
+    for (const key of Object.keys(node)) {
+      const value = node[key];
+      if (isEntity(value)) visit(value);
+      else if (Array.isArray(value) && value.length > 0) {
+        if (key.endsWith('Layers')) {
+          if (isEntityList(value)) value.forEach(visit);
+        } else if (!(old && old[key] === value)) {
+          const ids = idsUnder(value);
+          if (ids) out.push(...ids);
+        }
+      }
+    }
+  };
+  visit(after);
+  return out;
 }
 
 // The same, from every id of both documents.

@@ -44,7 +44,7 @@ import {
   mergeMetadata,
   metadataOps,
 } from '../../../plaid-client-js/src/metadataOps.js';
-import { followIds, isPendingId, recordSettled, settleIds, settledId } from './pendingIds.js';
+import { followIds, recordSettled, settleIds, settledId } from './pendingIds.js';
 import { uuidv7 } from '../../../plaid-client-js/src/ids.js';
 import { sameConfig } from './configCells.js';
 import { DOCUMENT_DELETED, asDeletedDocument } from './permissions.js';
@@ -1043,12 +1043,6 @@ export class DocumentModel {
       // their Idempotency-Keys. Not a row's id, so not a pending one
       // (pendingIds.js): an operation is never settled.
       groupId: uuidv7(),
-      // The pending ids of the rows the edit made, read as it is queued
-      // whatever KEEP_BASES kept, so that once it lands they are pending no
-      // more even when its send settled none (`createdIdsOf` asks every
-      // pending id, and they would otherwise stay pending until a reload).
-      mints:
-        this._patches.length && this._patchBase ? createdIdsOf(this._patchBase, this._raw) : null,
       keys: this._client?.keySeed?.() ?? null,
     };
     if (unsent.base) unsent.made = this._raw;
@@ -1116,9 +1110,6 @@ export class DocumentModel {
           unsent.keys = this._client?.keySeed?.() ?? null;
           await run();
         }
-        // Landed: the rows it made under ids this page minted are made.
-        const landed = [...(unsent.mints ?? [])].filter(isPendingId);
-        if (landed.length) recordSettled(landed.map((id) => [id, id]));
         if (reload) this._writes.reloadWhenDrained = true;
       },
       {
