@@ -94,6 +94,10 @@ export const redraw = {
       this._copyMenu,
       this._copiedFlash,
       this._linkFlash,
+      // While a multi-word expression's popover is open, a click on a word
+      // of any sentence starts a selection there (mwe.js _onWordFormClick),
+      // and every word shows it.
+      !!this._openMwe(),
       // Kept in the browser, and another tab of it can change it.
       this._favoriteCopyFormat(),
       language(),

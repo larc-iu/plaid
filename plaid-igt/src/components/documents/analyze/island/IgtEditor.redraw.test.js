@@ -417,6 +417,31 @@ describe('what draws every sentence after a data change', () => {
   });
 });
 
+describe('a multi-word expression’s popover', () => {
+  // While it is open, a click on a word of any sentence starts a selection
+  // there (mwe.js _toggleMweWord), so every sentence's words show they take
+  // one, and stop when it closes.
+  const selectable = () =>
+    [...host.querySelectorAll('.igt-token-form')].map((el) =>
+      el.classList.contains('igt-token-form--selectable'),
+    );
+
+  it('marks the words of every sentence as it opens and as it closes', async () => {
+    const doc = mount();
+    await settle(6);
+    doc.linkMwe(['w-1', 'w-2'], 'i-aa');
+    await settle(6);
+    const words = selectable().length;
+    expect(selectable()).toEqual(Array(words).fill(false));
+    click(host.querySelector('button.igt-mwe__label'));
+    expect(host.querySelector('.igt-vocab-pop')).not.toBeNull();
+    expect(selectable()).toEqual(Array(words).fill(true));
+    click(document.body);
+    expect(host.querySelector('.igt-vocab-pop')).toBeNull();
+    expect(selectable()).toEqual(Array(words).fill(false));
+  });
+});
+
 describe('numbers and guesses', () => {
   it('a sentence split before the page draws every sentence whose number moved', async () => {
     const size = IgtEditor.PAGE_SIZE;
