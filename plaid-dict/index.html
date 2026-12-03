@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- With no href this changes no URL. The router looks for a base element to
+         build every link, and with none it searches the whole page each time
+         (see plaid-igt/index.html). -->
+    <base />
     <link rel="icon" type="image/svg+xml" href="/plaid.svg" />
     <link rel="apple-touch-icon" href="/plaid-square.png" />
     <link rel="manifest" href="/manifest-dict.webmanifest" />
