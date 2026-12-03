@@ -39,6 +39,16 @@ def test_a_topic_no_part_is_called_names_the_parts_that_mention_it():
     assert out.startswith('No part of the guide is called "zzzqqq" or mentions it. Its parts:')
 
 
+def test_a_topic_in_another_form_of_a_word_finds_the_part_that_says_it():
+    # Asked on prod 2026-12-03: the page on splitting a sentence says "split",
+    # and the topic's "splitting" sent the model to Media > Transcript alone.
+    for topic in ('splitting into sentences', 'splitting text into sentences'):
+        assert '"Documents > Tokenize"' in _call({'topic': topic})
+    assert '"Documents > Tokenize"' in _call({'topic': 'merging sentences'})
+    assert [guide._stem(w) for w in ('splitting', 'split', 'merging', 'merge', 'sentences', 'sentence', 'sent')] == [
+        'split', 'split', 'merg', 'merg', 'sentenc', 'sentenc', 'sent']
+
+
 def test_the_guide_is_the_apps_own_and_the_package_carries_a_copy():
     if guide.REPO_GUIDE.is_file():
         assert guide.guide_source() == guide.REPO_GUIDE.read_text(encoding='utf-8')

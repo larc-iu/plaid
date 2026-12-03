@@ -177,8 +177,34 @@ def find(root: Section, topic: str) -> Tuple[List[Section], List[Section]]:
     words = [w for w in re.findall(r'\w+', key) if len(w) > 2]
     titled = [s for s in every if words and all(w in s.title.casefold() for w in words)
               and s not in exact and s not in inside]
-    mentions = [s for s in every if words and all(w in (s.title + ' ' + ' '.join(s.lines)).casefold() for w in words)]
+    mentions = [s for s in every if words and _mentions(s, words)]
     return exact + inside + titled, mentions
+
+
+def _stem(w: str) -> str:
+    """An English word of the guide without its ending, by fixed steps: one
+    of -ing, -ed, -es, -s off a word that stays four letters or longer, then
+    a final e, then one of a doubled last letter. "splitting" and "split",
+    "merging" and "merge", "sentences" and "sentence" come out alike."""
+    for end in ('ing', 'ed', 'es', 's'):
+        if w.endswith(end) and len(w) - len(end) >= 4:
+            w = w[:-len(end)]
+            break
+    if len(w) > 4 and w.endswith('e'):
+        w = w[:-1]
+    if len(w) > 4 and w[-1] == w[-2]:
+        w = w[:-1]
+    return w
+
+
+def _mentions(s: Section, words: List[str]) -> bool:
+    """Whether a section's text has every word of a topic: the word itself,
+    inside a longer one or not, or a word with its stem (:func:`_stem`), so
+    "splitting into sentences" finds the page that says "split" (a person
+    asked how to split a text and was sent to the wrong chapter)."""
+    text = (s.title + ' ' + ' '.join(s.lines)).casefold()
+    stems = {_stem(t) for t in re.findall(r'\w+', text)}
+    return all(w in text or _stem(w) in stems for w in words)
 
 
 def t_app_guide(ws, topic: Optional[str] = None) -> str:
