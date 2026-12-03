@@ -10,7 +10,8 @@
 import { provState, provOrigin } from '@larc-iu/plaid-client';
 import { itemsById, linkedItem } from './vocabLookup.js';
 
-const isMweLink = (link) =>
+/** Whether `link` is an MWE's: a link over two or more tokens. */
+export const isMweLink = (link) =>
   Array.isArray(link?.tokens) && link.tokens.length >= 2 && !!link.vocabItem;
 
 /** Every MWE link across the project's vocabularies. */

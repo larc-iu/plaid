@@ -97,7 +97,8 @@ const keepUnchangedLists = (next, prev) => {
 
 // Vocabularies read from the server, with every link and entry that reads as
 // it did being the object the page had (`keepUnchanged`), as after a patch:
-// so what is worked out from them is kept for what did not change. A vocabulary that did not change at all is read as
+// so what is worked out from them (the derived sentences, derive.js) is kept
+// for what did not change. A vocabulary that did not change at all is read as
 // the very list it was (vocabCache.js), and stays so. Writes into `read`.
 const keepRead = (read, prev) => {
   for (const [id, vocab] of Object.entries(read)) {
@@ -389,11 +390,19 @@ export class IgtDocument extends DocumentModel {
   }
 
   // Sentences + lookup maps share one derivation; expose individually for
-  // ergonomic consumer access.
+  // ergonomic consumer access. The last one is handed to the next, which
+  // keeps every sentence whose inputs are the same (derive.js), so an edit
+  // works out again only the sentences it changed.
   _sentencesBundle() {
-    return this._derived('sentences', () =>
-      deriveSentences(this._raw, this.layerInfo, this._vocabularies),
-    );
+    return this._derived('sentences', () => {
+      this._lastSentences = deriveSentences(
+        this._raw,
+        this.layerInfo,
+        this._vocabularies,
+        this._lastSentences,
+      );
+      return this._lastSentences;
+    });
   }
   get sentences() {
     return this._sentencesBundle().sentences;
@@ -611,8 +620,8 @@ export class IgtDocument extends DocumentModel {
 
   // A read of the document goes on screen with every part of it that reads
   // as it did being the object the page had (`keepUnchanged`), as after a
-  // patch: so what is worked out from it is kept for the rows a change made
-  // elsewhere did not reach.
+  // patch: so a change made elsewhere works out again only the sentences it
+  // reached (derive.js).
   _swapRaw(updated) {
     super._swapRaw(keepUnchanged(updated, this._raw));
   }
