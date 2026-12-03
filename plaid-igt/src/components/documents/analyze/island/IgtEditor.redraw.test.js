@@ -469,6 +469,41 @@ describe('numbers and guesses', () => {
     }
   });
 
+  it('a sentence that comes back onto the page where it was last drawn is worked out and sized again', async () => {
+    const size = IgtEditor.PAGE_SIZE;
+    IgtEditor.PAGE_SIZE = 3;
+    try {
+      const doc = mount();
+      await settle(6);
+      const sentL = (next) => next.textLayers[0].tokenLayers.find((l) => l.id === 'sentL');
+      // s-2 ("cc dd", 6 to 11) joins s-1, which brings s-4 onto the page as
+      // its third sentence.
+      const join = () =>
+        doc._applyRawPatch((next) => {
+          const layer = sentL(next);
+          layer.tokens[0].end = layer.tokens[1].end;
+          layer.tokens.splice(1, 1);
+        });
+      join();
+      expect(host.querySelector('[data-sentence-id="s-4"]')).not.toBeNull();
+      // Split off again under another id: s-4 leaves the page.
+      doc._applyRawPatch((next) => {
+        const layer = sentL(next);
+        layer.tokens[0].end = 6;
+        layer.tokens.splice(1, 0, { id: 's-2b', text: 'text-1', begin: 6, end: 12 });
+      });
+      expect(host.querySelector('[data-sentence-id="s-4"]')).toBeNull();
+      const drawn = countSentences();
+      // And joined again: s-4 is back, third, as it was drawn before.
+      join();
+      expect(drawn).toContain('s-4');
+      const box = host.querySelector('[data-sentence-id="s-4"] textarea.igt-field--sentence');
+      expect(box.style.height).not.toBe('');
+    } finally {
+      IgtEditor.PAGE_SIZE = size;
+    }
+  });
+
   it('Ctrl+Enter on a sentence an edit did not draw again adopts the guess it shows now', async () => {
     const doc = mount();
     await settle(6);

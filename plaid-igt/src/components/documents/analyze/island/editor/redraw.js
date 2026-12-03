@@ -7,6 +7,7 @@ import { language } from '@ui/lib/i18n.js';
 //
 // After a change to the document's data, a sentence on the page is drawn
 // again when
+//   - it was not on the page in the last render,
 //   - its derived data (words, morphemes, values, links, brackets) is not
 //     equal to what it was last drawn with, or its number changed,
 //   - or a form of one of its words or morphemes had its counts in this
@@ -114,7 +115,10 @@ export const redraw = {
     const world = this._redrawWorld();
     const own = this.readOnly ? null : this._ownPrecedent();
     const last = this._drawnState;
-    this._drawnState = { world, own };
+    // The sentences on the page this render, kept for the next: one that was
+    // not on the page is drawn afresh whatever it was last drawn with.
+    const page = new Set(pageSentences.map((s) => s.id));
+    this._drawnState = { world, own, page };
     if (!last || !sameList(world, last.world)) return null;
     if (why.scope) return why.scope;
     if (!why.data) return null;
@@ -125,7 +129,8 @@ export const redraw = {
     const ids = [...(this._popoverLeft || [])];
     pageSentences.forEach((s, i) => {
       const was = this._drawnWith?.get(s.id);
-      if (!was || was.index !== pageStart + i || !sameData(was.sentence, s)) ids.push(s.id);
+      if (!was || !last.page.has(s.id) || was.index !== pageStart + i || !sameData(was.sentence, s))
+        ids.push(s.id);
       else if (forms.size) {
         for (const f of formsOfSentence(s, this._ignoredCfg)) {
           if (forms.has(f)) {
