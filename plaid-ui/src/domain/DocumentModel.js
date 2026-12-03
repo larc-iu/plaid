@@ -363,9 +363,18 @@ export class DocumentModel {
    * `body` is the subclass's, and is the baseline text in both apps.
    */
   get textDirection() {
-    return this._derived('textDirection', () =>
-      resolveDirection(this._raw?.metadata, this.body ?? ''),
-    );
+    return this._derived('textDirection', () => {
+      // Read again only when the metadata or the text is another: an edit of
+      // anything else leaves both as they were (rawCopy.js), and reading the
+      // text costs as much as the text is long, on every edit.
+      const metadata = this._raw?.metadata;
+      const body = this.body ?? '';
+      const last = this._directionRead;
+      if (last && last.metadata === metadata && last.body === body) return last.direction;
+      const direction = resolveDirection(metadata, body);
+      this._directionRead = { metadata, body, direction };
+      return direction;
+    });
   }
 
   /** What the document was SET to: 'ltr', 'rtl', or 'auto' for "read the text". */
