@@ -652,8 +652,22 @@ export class IgtEditor {
     // sentences to work out again (redraw.js _sentencesToRedraw).
     this._renderWhy =
       scope && !dataChanged ? { scope } : dataChanged && !force ? { data: true, cellsChanged } : {};
-    render(this._template(), this.container);
+    // The cell being typed in, as it stands before the drawing. A drawing can
+    // take its input away: its word went to another sentence (a split or a
+    // merge read from the server), or its sentence left the page. Its blur
+    // then fires inside lit's render, where a commit would draw again in the
+    // middle of the drawing, so the cell's blur waits for the drawing to end
+    // (cells.js _blurWhileDrawing) and `_rehomeRemoved` decides after it.
+    const editing = this._focusedCell();
+    this._blurredWhileDrawing = null;
+    this._drawing = true;
+    try {
+      render(this._template(), this.container);
+    } finally {
+      this._drawing = false;
+    }
     this._rehomeDisplaced();
+    this._rehomeRemoved(editing);
     this._cells.flushViews();
     // The pill lives in a nested root the template above does not write, so a
     // fresh toolbar comes back empty until this puts it back.

@@ -551,6 +551,7 @@ export const cells = {
   // adoptions per guess source stay countable); a typed value carries none
   // (apply(value, null)).
   _commitField(e, apply, tagset = null) {
+    if (this._blurWhileDrawing(e)) return;
     const el = e.target;
     // Leaving the cell: what focus took up is the input's own now (cell engine).
     this._cells.leave(el.igtFocusKey ?? el.dataset.cellKey);
@@ -812,6 +813,76 @@ export const cells = {
     }
     if (namesPendingId(key)) return;
     notifyError(t('Not saved: {typed}', { typed: d.typed }), t('Changed elsewhere'));
+  },
+
+  // A blur the drawing caused, by taking the cell away: it is decided once
+  // the drawing is done (IgtEditor.js _render, _rehomeRemoved).
+  _blurWhileDrawing(e) {
+    if (!this._drawing) return false;
+    this._blurredWhileDrawing = e.target;
+    return true;
+  },
+
+  // The cell that has focus, with what was typed in it and where its caret
+  // is, or null. Read just before a drawing, for `_rehomeRemoved`.
+  _focusedCell() {
+    const el = document.activeElement;
+    if (!el || !this.container.contains(el) || el.dataset?.cellKey == null) return null;
+    return {
+      el,
+      key: el.igtFocusKey ?? el.dataset.cellKey,
+      typed: el.value ?? '',
+      saved: el.dataset.orig ?? '',
+      start: el.selectionStart,
+      end: el.selectionEnd,
+    };
+  },
+
+  // The cell that had focus when a drawing began (`was`, from _focusedCell),
+  // and that the drawing took focus from: lit removed its input, because its
+  // word went to another sentence or its sentence left the page. Its blur
+  // fired inside the drawing and did nothing (`_blurWhileDrawing`). A
+  // browser need not fire it for a removed input at all.
+  //
+  // When the cell is drawn again elsewhere, found by its key, typing goes on
+  // there: focus, the text and the caret move to it, as for a displaced input
+  // above, and leaving it sends the text then. A row whose stored value moved
+  // on meanwhile is a conflict, as there. When the cell is not drawn (its row
+  // is gone, or on another page), or an edit made on this page has asked for
+  // focus somewhere (`_pendingFocus`), the cell is left as a blur leaves it:
+  // what was typed is sent to the row it was typed for, and a row that is
+  // gone refuses it as it refuses any edit.
+  _rehomeRemoved(was) {
+    if (!was) return;
+    const removed = !was.el.isConnected;
+    if (!removed && this._blurredWhileDrawing !== was.el) return;
+    const key = settleKey(was.key);
+    const home = removed && !this._pendingFocus ? cellByKey(this.container, key) : null;
+    if (!home) {
+      was.el.dispatchEvent(new FocusEvent('blur'));
+      return;
+    }
+    this._cells.leave(was.key);
+    this._closeAlts();
+    const typed = was.typed !== was.saved;
+    const stored = readCell(this.doc, key) ?? '';
+    if (typed && stored !== was.saved) {
+      this._cells.conflict(key, was.typed, stored);
+      return;
+    }
+    // Focus first (the focus handler stamps dataset.orig from the stored
+    // value), then the text, so leaving the cell sends it.
+    home.focus();
+    if (typed) {
+      home.value = was.typed;
+      home.dataset.orig = was.saved;
+      this._syncCellClasses(home, was.typed, home.igtTagset ?? null);
+    }
+    try {
+      home.setSelectionRange(was.start, was.end);
+    } catch {
+      /* not selectable */
+    }
   },
 
   // Whether a cell's input is still bound to the cell it was focused in. A
