@@ -535,3 +535,59 @@ def test_a_new_plan_replaces_every_plan_still_waiting_and_no_other():
     assert out[2]['status'] == 'applied'
     assert out[3]['status'] == 'replaced'
     assert out[0] == display[0] and out[4] == display[4]
+
+
+def test_a_record_over_its_byte_budget_is_brought_under_it_whatever_the_budget():
+    """A dropped result leaves its stand-in, so it saves its bytes less the
+    stand-in's: a budget a few bytes short of what one drop saves needs a
+    second, and the record never comes back over a budget it can meet."""
+    conv = _turns(4, result='y' * 1000)
+    size = conversation_bytes(conv)
+    floor = conversation_bytes(prune(conv, 1, (10 ** 9, _chars)))
+    for budget in range(size - 1100, size - 900):
+        out = prune(conv, budget, (10 ** 9, _chars))
+        assert floor > budget or conversation_bytes(out) <= budget, budget
+
+
+def test_old_steps_go_before_old_citations():
+    """Citations are the evidence a reply rests on, so a record over its
+    byte budget by less than one old step list keeps them."""
+    import json
+    cites = [{'text': 'c' * 2000}]
+    conv = _with_steps(_turns(6), HEAVY_STEPS)
+    conv['display'] = [{**d, 'citations': cites} if d.get('kind') == 'assistant' else d for d in conv['display']]
+    budget = conversation_bytes(conv) - len(json.dumps(HEAVY_STEPS)) // 2
+    out = prune(conv, budget, (10 ** 9, _chars))
+    assert conversation_bytes(out) <= budget
+    assert out['display'][1]['steps'] == [] and all(d['citations'] == cites for d in out['display']
+                                                    if d.get('kind') == 'assistant')
+
+
+def test_an_old_reply_under_the_mark_is_never_cut():
+    from plaid_agent.core.limits import PRUNED_REPLY_OVER_CHARS
+    reply = 'r' * PRUNED_REPLY_OVER_CHARS
+    conv = _turns(4, reply=reply)
+    out = prune(conv, 10_000_000, (1, _chars))
+    assert [m['content'] for m in out['messages'] if m['role'] == 'assistant' and m.get('content')] == [reply] * 4
+
+
+def test_a_call_whose_arguments_are_shorter_than_the_stub_keeps_them():
+    """The stub replaces only what it is lighter than: a call is never made
+    heavier, and one with no arguments to speak of stays as it was."""
+    conv = _turns(4, code='')
+    for m in conv['messages']:
+        for c in m.get('tool_calls') or []:
+            c['function']['arguments'] = '{}'
+    out = prune(conv, 10_000_000, (1, _chars))
+    assert [_args(m) for m in out['messages']] == [_args(m) for m in conv['messages']]
+
+
+def test_the_newest_reply_keeps_its_steps_and_citations_when_the_record_stays_over():
+    """The display stages leave the last item whole, the reply on screen,
+    even when what the older ones give up does not bring the record under
+    its budget."""
+    conv = _with_steps(_turns(3), HEAVY_STEPS[:1])
+    conv['display'][-1] = {**conv['display'][-1], 'steps': HEAVY_STEPS, 'citations': [{'text': 'c' * 5000}]}
+    out = prune(conv, conversation_bytes(conv) // 4, (10 ** 9, _chars))
+    assert out['display'][1]['steps'] == []
+    assert out['display'][-1] == conv['display'][-1]
