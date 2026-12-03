@@ -1659,7 +1659,7 @@ It goes under the first such tier, even when a later tier has all of its interva
 * A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
 * Any other tier stands on its own.
 
-The tier chosen as Sentences is read as though it came first in the file.
+The tier chosen as Sentences is read as though it came first in the file, also when Sentences is chosen again for the tier the review suggested.
 A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
 
 Only intervals with text are read. A point tier has nothing to import and is listed with no role.

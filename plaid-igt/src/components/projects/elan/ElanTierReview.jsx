@@ -23,6 +23,7 @@ import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
 import { msg, t, tx } from '@ui/lib/i18n.js';
 import { shownNodeLabel } from './shownNodeLabel.js';
+import { isEnter } from '@ui/lib/chords.js';
 
 // What a tier can become, grouped the way the document is built: first the
 // text and the pieces it divides into, then the values that hang off those
@@ -60,6 +61,18 @@ const DIFFERS_BY = {
   spacing: 'spacing',
   'capitalization and spacing': 'capitalizationAndSpacing',
 };
+
+// The menu reports a role only when it changes, but choosing Sentences again
+// for a tier that has it still means something: a TextGrid's tree is read
+// again with that tier first, which can put tiers listed before it under it
+// (useElanBatch's setRole). So that one item runs the choice itself, on the
+// click or key that chooses it.
+const choosingAgain = (choose) => ({
+  onPointerUp: choose,
+  onKeyDown: (e) => {
+    if (isEnter(e) || e.key === ' ') choose();
+  },
+});
 
 const ROLE_LABEL = Object.fromEntries(ROLE_GROUPS.flatMap(([, options]) => options));
 const roleLabel = (role) => (ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role);
@@ -294,7 +307,13 @@ export const ElanTierReview = ({
                       <SelectGroup key={group}>
                         <SelectLabel>{t(group)}</SelectLabel>
                         {options.map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
+                          <SelectItem
+                            key={value}
+                            value={value}
+                            {...(value === ROLES.UTTERANCE && roles[node.key] === value
+                              ? choosingAgain(() => batch.setRole(node.key, value))
+                              : {})}
+                          >
                             {t(label)}
                           </SelectItem>
                         ))}

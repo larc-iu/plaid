@@ -347,7 +347,39 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     await v.unmount();
   });
 
-  it('puts a translation listed first under the transcription picked for the sentences', async () => {
+  it('puts a word tier listed first under the utterance tier picked for the sentences', async () => {
+    const v = await mount();
+    const file = gridOf([
+      [
+        'words',
+        [
+          [0, 1, 'los'],
+          [1, 2, 'perros'],
+          [3, 4, 'el'],
+          [4, 5, 'gato'],
+        ],
+      ],
+      [
+        'utterance',
+        [
+          [0, 2, 'los perros'],
+          [3, 5, 'el gato'],
+        ],
+      ],
+    ]);
+    await v.step(() => v.read().readFiles([new File([file], 'W.TextGrid')]));
+    await pick(v, 'utterance', ROLES.UTTERANCE);
+    const after = v.read();
+    expect(after.roles[keyOf(after, 'utterance')]).toBe(ROLES.UTTERANCE);
+    expect(after.roles[keyOf(after, 'words')]).toBe(ROLES.ALIGNMENT);
+    expect(after.problems).toEqual([]);
+    const [doc] = after.build.documents;
+    expect(doc.body).toBe('los perros\nel gato');
+    expect(doc.alignments).toHaveLength(4);
+    await v.unmount();
+  });
+
+  it('puts a translation listed first under the transcription when Sentences is chosen for it again', async () => {
     const v = await mount();
     const file = gridOf([
       ['translation', [[0, 1, 'the dogs run']]],
@@ -360,12 +392,14 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
       ],
     ]);
     await v.step(() => v.read().readFiles([new File([file], 'S.TextGrid')]));
-    await pick(v, 'translation', ROLES.OFF);
+    const before = v.read();
+    expect(before.roles[keyOf(before, 'transcription')]).toBe(ROLES.UTTERANCE);
+    expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.OFF);
     await pick(v, 'transcription', ROLES.UTTERANCE);
-    const after = v.read();
-    expect(after.roles[keyOf(after, 'translation')]).toBe(ROLES.SENTENCE_FIELD);
-    expect(after.problems).toEqual([]);
-    const [doc] = after.build.documents;
+    const b = v.read();
+    expect(b.roles[keyOf(b, 'translation')]).toBe(ROLES.SENTENCE_FIELD);
+    expect(b.problems).toEqual([]);
+    const [doc] = b.build.documents;
     expect(doc.sentences.map((x) => x.fields.translation ?? null)).toEqual(['the dogs run', null]);
     await v.unmount();
   });
