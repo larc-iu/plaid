@@ -1012,14 +1012,21 @@ def test_a_morpheme_of_a_planned_analysis_every_numbering_agrees_on_is_staged():
 
 
 def test_a_later_call_naming_a_value_its_word_holds_already_clears_the_entry():
-    """REV-ASSIST F9: s1.w2 with "ta"'s own gloss was left out. Sent again
-    as s1.w3 "ta", it stages nothing since "ta" holds it, and the report
-    named it though the word has that value."""
+    """REV-ASSIST F9, under R1: a later call naming a value its word holds
+    already stages nothing, and counts as giving it, when the word came to
+    hold it after the entry was left out. s1.w2 ("∅" or "ta") and s1.w3
+    ("ta" or "pa") are left out with X. Call 2 gives "ta" X, which takes off
+    the earliest entry. Call 3 says "ta" X again: nothing is staged, and the
+    second entry goes too. A value the word held before the entry was left
+    clears nothing (``test_a_restatement_of_a_value_planned_before_the_entry_clears_nothing``)."""
     w = job_ws()
-    got = say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='Gloss', value='g1-2')
-    assert got.startswith('Not planned: 1 of 2 references'), got
-    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
-    say(w, 'set_field', refs=['s1.w3 "ta"'], field='Gloss', value='g1-2')
+    got = say(w, 'set_field', refs=['s1.w1', 's1.w2', 's1.w3'], field='Gloss', value='X')
+    assert got.startswith('Not planned: 2 of 3 references'), got
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2', 'Gloss on s1.w3']
+    say(w, 'set_field', refs=['s1.w3 "ta"'], field='Gloss', value='X')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3']
+    got = say(w, 'set_field', refs=['s1.w3 "ta"'], field='Gloss', value='X')
+    assert got.startswith('Nothing to change'), got
     assert w.left() == []
 
 
@@ -1095,3 +1102,16 @@ def test_a_merge_staged_again_after_a_value_is_not_held_to_a_dropped_listing():
     got = say(w, 'set_field', refs=['s1.w2 "b"'], field='Gloss', value='x')
     assert got.startswith('Planned'), got
     assert [o['kind'] for o in w.ops] == ['set_span', 'merge_words']
+
+
+def test_a_restatement_of_a_value_planned_before_the_entry_clears_nothing():
+    """REV-ASSIST R1: "ta" got POS N in call 1. Call 2 left s1.w2 out with
+    POS N. Call 3 restating "ta" POS N stages nothing and decides nothing
+    new, so the entry stays."""
+    w = job_ws()
+    assert 'Error' not in say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
+    say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='POS', value='N')
+    assert [e['what'].split(',')[0] for e in w.left()] == ['POS on s1.w2']
+    got = say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
+    assert got.startswith('Nothing to change'), got
+    assert [e['what'].split(',')[0] for e in w.left()] == ['POS on s1.w2']

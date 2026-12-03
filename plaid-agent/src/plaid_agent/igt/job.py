@@ -1615,6 +1615,17 @@ def not_added_text(op: Dict[str, Any]) -> str:
     return f'{op.get("label") or op.get("kind")}: this job fills only the words it adds, and this is not one of them.'
 
 
+def _names_word(at: Optional[Dict[str, Any]], sentence_id: str, w: Dict[str, Any]) -> bool:
+    """Whether a planned value's place (``retyped.PLANNED``) is word ``w``
+    (``{word_id, index}``, a new word by its planned number) of sentence
+    ``sentence_id``."""
+    if not isinstance(at, dict) or at.get('sentence_id') != sentence_id:
+        return False
+    if w['word_id'] is not None:
+        return at.get('word_id') == w['word_id']
+    return at.get('word_id') is None and at.get('index') == w['index']
+
+
 class JobWorkspace(Workspace):
     """The igt workspace of a job's model. A piece of the job (``mode``
     ``piece``) stages as the assistant stages, with every guard of the
@@ -1721,9 +1732,26 @@ class JobWorkspace(Workspace):
                  'what': f'{field.name} on {unsure.ref}, which names different words in the numberings of a '
                          'sentence this job retypes',
                  'code': AMBIGUOUS, 'layer_id': field.layer_id, 'value': value, 'words': list(unsure.words),
-                 'call': self.value_calls}
+                 'call': self.value_calls, 'held_before': self._holding(unsure, field, value)}
         if entry not in self.left_by_refusal:
             self.left_by_refusal.append(entry)
+
+    def _holding(self, unsure, field, value: str) -> List[Dict[str, Any]]:
+        """The words ``unsure`` may name that hold ``field`` = ``value``
+        already, stored or planned, as it is left out: a later call that
+        restates the value there decides nothing new (:meth:`left`)."""
+        from .retyped import PLANNED
+        s = next((x for d in self._docs.values() for x in d.sentences if x.id == unsure.sentence_id), None)
+        stored = {w.id: (w.fields.get(field.name).value if w.fields.get(field.name) else '')
+                  for w in (s.words if s is not None else [])}
+        out = []
+        for w in unsure.words:
+            planned = [op for op in self.ops if op.get('kind') == 'set_span' and op.get('layer_id') == field.layer_id
+                       and _names_word(op.get(PLANNED), unsure.sentence_id, w)]
+            have = (planned[-1].get('value') or '') if planned else stored.get(w['word_id'], None)
+            if have == value:
+                out.append(w)
+        return out
 
     def next_piece_fills(self, unsure) -> bool:
         """Whether the piece after this one's text edit fills every word
@@ -1782,20 +1810,21 @@ class JobWorkspace(Workspace):
         sources.sort(key=lambda x: (x[0], x[1]))
         used: set = set()
 
-        def matches(e: Dict[str, Any], op: Dict[str, Any]) -> bool:
-            at = op[PLANNED]
-            if op.get('layer_id') != e['layer_id'] or at.get('sentence_id') != e['sentence_id'] \
-                    or (op.get('value') or '') != e['value']:
+        held = {i for _call, i, _op in sources if i >= len(self.ops)}
+
+        def matches(e: Dict[str, Any], i: int, op: Dict[str, Any]) -> bool:
+            if op.get('layer_id') != e['layer_id'] or (op.get('value') or '') != e['value']:
                 return False
-            return any((w['word_id'] is not None and at.get('word_id') == w['word_id'])
-                       or (w['word_id'] is None and at.get('word_id') is None and at.get('index') == w['index'])
-                       for w in e['words'])
+            # A restatement of a value the word held as the entry was left
+            # out decides nothing new (REV-ASSIST R1).
+            words = [w for w in e['words'] if i not in held or w not in e.get('held_before', [])]
+            return any(_names_word(op[PLANNED], e['sentence_id'], w) for w in words)
 
         out = []
         for e in self.left_by_refusal:
             if e.get('code') == AMBIGUOUS:
-                hit = next((i for call, i, op in sources if call > e['call'] and i not in used and matches(e, op)),
-                           None)
+                hit = next((i for call, i, op in sources if call > e['call'] and i not in used
+                            and matches(e, i, op)), None)
                 if hit is not None:
                     used.add(hit)
                     continue
