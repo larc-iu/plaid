@@ -109,6 +109,7 @@
   "Uploading media": "Téléversement du média",
   "Utterance {n}: the word tier spells {words, plural, one {# word} other {# words}} differently from the text, and the text wins ({examples}).": "Énoncé {n} : le tier des mots écrit {words, plural, one {# mot} other {# mots}} autrement que le texte, et le texte l’emporte ({examples}).",
   "Utterance {n}: {missing} of {total} time segments do not appear in its text.": "Énoncé {n} : {missing} des {total} segments temporels n’apparaissent pas dans son texte.",
+  "{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}": "{bad, plural, one {Énoncé {n} : # de ses segments temporels finit avant ou là où il commence, ou commence avant 0. Son temps n’est pas importé.} other {Énoncé {n} : # de ses segments temporels finissent avant ou là où ils commencent, ou commencent avant 0. Leurs temps ne sont pas importés.}}",
   "Utterance {n}: {warning}": "Énoncé {n} : {warning}",
   "Variant Types": "Types de variantes",
   "Vocabulary \"{name}\" is not in the project. Its entries were skipped.": "Le vocabulaire « {name} » n’est pas dans le projet. Ses entrées ont été ignorées.",

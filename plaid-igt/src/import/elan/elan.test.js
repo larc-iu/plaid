@@ -2400,6 +2400,38 @@ describe('speakers of tiers with no participant', () => {
     ]);
   });
 
+  it('keeps the utterance time where every one of its time segments is empty', () => {
+    const parsed = [
+      readEaf(
+        eafXml({
+          types: { u: null, seg: 'Included_In' },
+          tiers: [
+            { id: 'Spch', type: 'u', anns: [['s1', 'one two', 0, 2000]] },
+            {
+              id: 'Seg',
+              type: 'seg',
+              parent: 'Spch',
+              anns: [
+                ['g1', 'one', 500, 500],
+                ['g2', 'two', 1000, 1000],
+              ],
+            },
+          ],
+        }),
+        'x.eaf',
+      ),
+    ];
+    const { nodes } = compareSchemas(parsed);
+    const roles = Object.fromEntries(
+      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
+    );
+    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    expect(spans(doc)).toEqual([[0, 2, null]]);
+    expect(doc.warnings).toEqual([
+      'Utterance 1: 2 of its time segments end before or where they start, or start before 0. Their times are not imported.',
+    ]);
+  });
+
   it('keeps one tier with no participant unlabelled, and drops an overlap in it', () => {
     const doc = build([
       {

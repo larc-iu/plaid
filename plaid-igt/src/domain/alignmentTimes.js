@@ -49,6 +49,18 @@ export const mayOverlap = (a, b) => {
 };
 
 /**
+ * Why a time `{timeBegin, timeEnd}` in seconds is no stretch of a recording:
+ * 'reversed' when it ends before it starts, 'empty' when it ends where it
+ * starts, 'negative' when it starts before 0. Null for a good one.
+ */
+export const timeProblem = ({ timeBegin, timeEnd }) => {
+  if (timeEnd < timeBegin) return 'reversed';
+  if (timeEnd === timeBegin) return 'empty';
+  if (timeBegin < 0) return 'negative';
+  return null;
+};
+
+/**
  * The segments of an import whose times may be kept. A time that ends before
  * it starts, ends where it starts, or starts before 0 is not a stretch of the
  * recording, so it is not kept. Two may overlap in time only when both have a
@@ -66,14 +78,8 @@ export function keepTimeRule(alignments, utterances, warnings) {
   const order = alignments.map((a, i) => i).sort((i, j) => byTime(tokens[i], tokens[j]) || i - j);
   const kept = [];
   const dropped = new Set();
-  const problemOf = ({ timeBegin, timeEnd }) => {
-    if (timeEnd < timeBegin) return 'reversed';
-    if (timeEnd === timeBegin) return 'empty';
-    if (timeBegin < 0) return 'negative';
-    return null;
-  };
   for (const i of order) {
-    const problem = problemOf(alignments[i]);
+    const problem = timeProblem(alignments[i]);
     if (problem) {
       dropped.add(i);
       warnings.push(

@@ -52,7 +52,7 @@ import {
 } from '../../domain/igtConfig.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { cpLength, cpSlice } from '@larc-iu/plaid-client';
-import { keepTimeRule } from '../../domain/alignmentTimes.js';
+import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
 import { nameKey, sameName } from '@ui/lib/nameKey.js';
 import { isolate } from '@ui/lib/bidi.js';
 import { t } from '@ui/lib/i18n.js';
@@ -952,26 +952,42 @@ function buildGroup(files, nodes, roles, options = {}) {
           piece.endU16,
           segments.map((s) => spelledAs(piece, s.value)),
         );
+        // A segment whose time is no stretch of the recording is left out
+        // here, before the utterance's own time is fallen back on, and said
+        // once for the utterance.
         let placed = 0;
+        let badTimes = 0;
         segments.forEach((seg, i) => {
           const span = spans[i];
           if (!span || span.beginU16 >= span.endU16) return;
+          const times = { timeBegin: beginOf(seg), timeEnd: endOf(seg) };
+          if (timeProblem(times)) {
+            badTimes += 1;
+            return;
+          }
           placed += 1;
           pushAlignment(si, {
             begin: toCp(span.beginU16),
             end: toCp(span.endU16),
-            timeBegin: beginOf(seg),
-            timeEnd: endOf(seg),
+            ...times,
             speaker: piece.speaker,
           });
         });
-        if (placed < segments.length) {
+        if (placed + badTimes < segments.length) {
           docWarnings.push(
             t('Utterance {n}: {missing} of {total} time segments do not appear in its text.', {
               n: si + 1,
-              missing: segments.length - placed,
+              missing: segments.length - placed - badTimes,
               total: segments.length,
             }),
+          );
+        }
+        if (badTimes) {
+          docWarnings.push(
+            t(
+              '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
+              { n: si + 1, bad: badTimes },
+            ),
           );
         }
         // A segment tier that shares no text with the utterance (an independent
