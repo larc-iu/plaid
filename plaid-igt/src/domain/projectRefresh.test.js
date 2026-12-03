@@ -154,7 +154,7 @@ describe('a project read while a drained reload is out', () => {
     expect(await doc.refreshProject()).toBe(true);
     answer();
     await reloading;
-    expect(doc.raw).toBe(fresh);
+    expect(doc.raw).toEqual(fresh);
     expect(doc._writes.reloadWhenDrained).toBe(false);
   });
 

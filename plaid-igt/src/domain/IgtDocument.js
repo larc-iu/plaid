@@ -1,7 +1,7 @@
 import { canManageProject } from '@ui/domain/permissions.js';
 import { readChannelSpeakers } from './media/channelSpeakers.js';
 import { DocumentModel } from '@ui/domain/DocumentModel.js';
-import { draftOf } from '@ui/domain/rawCopy.js';
+import { draftOf, keepUnchanged } from '@ui/domain/rawCopy.js';
 import { settledId } from '@ui/domain/pendingIds.js';
 import { getIgtLayerInfo } from './layerInfo.js';
 import { readSpeakers, IGT_NAMESPACE } from './igtConfig.js';
@@ -67,7 +67,8 @@ const cloneVocabs = (vocabularies) => {
 // The patch's copy once the patch is done: every part of a vocabulary's links
 // and settings that reads as it did is the object it was (`keepUnchanged`),
 // a link the patch did not change included. So what is worked out from them
-// (the lexicon popover's view, vocabPopover.js) is kept for what did not change. A vocabulary the
+// (the derived sentences, derive.js, and the lexicon popover's view,
+// vocabPopover.js) is kept for what did not change. A vocabulary the
 // producer put in place of its copy is left as the producer made it. Done
 // once per copy.
 const finishVocabs = (out) => {
@@ -92,6 +93,18 @@ const keepUnchangedLists = (next, prev) => {
     if (after.every((it, i) => it === before[i])) vocab.items = before;
   }
   return next;
+};
+
+// Vocabularies read from the server, with every link and entry that reads as
+// it did being the object the page had (`keepUnchanged`), as after a patch:
+// so what is worked out from them is kept for what did not change. A vocabulary that did not change at all is read as
+// the very list it was (vocabCache.js), and stays so. Writes into `read`.
+const keepRead = (read, prev) => {
+  for (const [id, vocab] of Object.entries(read)) {
+    vocab.vocabLinks = keepUnchanged(vocab.vocabLinks, prev?.[id]?.vocabLinks);
+    vocab.items = keepUnchanged(vocab.items, prev?.[id]?.items);
+  }
+  return read;
 };
 
 // Whether a patch left an entry list as it was: the same entry objects in the
@@ -535,14 +548,18 @@ export class IgtDocument extends DocumentModel {
       if (this._vocabularies?.[vocabId] !== current || this.isSaving) {
         return again > 0 ? this.refreshVocabulary(vocabId, { again: again - 1 }) : false;
       }
-      this._vocabularies = {
-        ...this._vocabularies,
-        [vocabId]: { ...current, ...fresh, vocabLinks: current.vocabLinks || [] },
-      };
+      this._vocabularies = keepRead(
+        {
+          ...this._vocabularies,
+          [vocabId]: { ...current, ...fresh, vocabLinks: current.vocabLinks || [] },
+        },
+        this._vocabularies,
+      );
       // The sentences carry each linked entry as it reads (derive.js), and
       // this changes no data version: an entry list read anew is derived
-      // into them again. One read as it was (vocabCache.js) changes nothing.
-      if (fresh.items !== current.items) this._invalidate('sentences');
+      // into them again. One read as it was (vocabCache.js, `keepRead`)
+      // changes nothing.
+      if (this._vocabularies[vocabId].items !== current.items) this._invalidate('sentences');
       this._emit();
       return true;
     } catch {
@@ -592,6 +609,14 @@ export class IgtDocument extends DocumentModel {
     this._raw = finish();
   }
 
+  // A read of the document goes on screen with every part of it that reads
+  // as it did being the object the page had (`keepUnchanged`), as after a
+  // patch: so what is worked out from it is kept for the rows a change made
+  // elsewhere did not reach.
+  _swapRaw(updated) {
+    super._swapRaw(keepUnchanged(updated, this._raw));
+  }
+
   // Every read of the document counted (`_reads`): a transcript row write
   // planned before the last one is counted again before it goes, since the
   // version that read learned lets it past the check that would refuse it
@@ -620,7 +645,7 @@ export class IgtDocument extends DocumentModel {
       // Told to the screen now: a refetch after a refusal can end without a
       // raw swap, and the minute's read would then find nothing new.
       this._takeProject(project);
-      this._vocabularies = mergeRawVocabLinks(updated, reloaded);
+      this._vocabularies = keepRead(mergeRawVocabLinks(updated, reloaded), this._vocabularies);
       this._vocabsUnread = failedCount > 0;
       if (failedCount > 0 && this.onError) {
         this.onError(
