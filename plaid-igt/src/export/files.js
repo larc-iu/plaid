@@ -8,8 +8,13 @@ import { readAll } from '@ui/lib/documentReads.js';
  * Dedupe by inserting " (2)", " (3)", … before the extension. Suffixed names
  * are checked against everything produced so far — a generated "a (2).txt"
  * must not collide with a literal "a (2).txt" later in the list (zip entries
- * are keyed by path, so a collision silently drops a file).
+ * are keyed by path, so a collision silently drops a file). Two names that
+ * differ only in letter case count as one: Story.eaf and story.eaf are two
+ * entries in the zip and one file once it is unpacked on macOS or Windows,
+ * where the second overwrites the first.
  */
+const asStored = (name) => name.normalize('NFC').toLowerCase();
+
 export function dedupeFilenames(names) {
   const used = new Set();
   return names.map((name) => {
@@ -17,8 +22,8 @@ export function dedupeFilenames(names) {
     const stem = dot > 0 ? name.slice(0, dot) : name;
     const ext = dot > 0 ? name.slice(dot) : '';
     let candidate = name;
-    for (let n = 2; used.has(candidate); n++) candidate = `${stem} (${n})${ext}`;
-    used.add(candidate);
+    for (let n = 2; used.has(asStored(candidate)); n++) candidate = `${stem} (${n})${ext}`;
+    used.add(asStored(candidate));
     return candidate;
   });
 }

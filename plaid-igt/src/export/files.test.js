@@ -33,6 +33,15 @@ describe('dedupeFilenames', () => {
   it('appends for extensionless names', () => {
     expect(dedupeFilenames(['x', 'x'])).toEqual(['x', 'x (2)']);
   });
+
+  it('counts two names that differ only in letter case as one', () => {
+    expect(dedupeFilenames(['Story.eaf', 'story.eaf', 'STORY.eaf', 'Story (2).eaf'])).toEqual([
+      'Story.eaf',
+      'story (2).eaf',
+      'STORY (3).eaf',
+      'Story (2) (2).eaf',
+    ]);
+  });
   it('never collides a generated suffix with a literal name', () => {
     expect(dedupeFilenames(['a.txt', 'a.txt', 'a (2).txt'])).toEqual([
       'a.txt',
