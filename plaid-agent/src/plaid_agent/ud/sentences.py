@@ -294,7 +294,7 @@ def _merged_root_op(ws: Workspace, doc, before, sentence, root_head, root_deprel
     spaced = space_refusal('deprel', deprel)
     if spaced:
         raise ToolError(spaced, kind='invalid-argument')
-    head = resolve(doc, str(root_head))
+    head = resolve_in(ws, doc, str(root_head))
     if not isinstance(head, Word):
         raise ToolError(f'{root_head} is not a word. Name the word the other root attaches to, like '
                         f'"s{before.index}.w1".', kind='invalid-argument')
@@ -327,7 +327,7 @@ def merge_op(ws: Workspace, doc, ref: str):
     from .tools import _boundary_can_still_move, _guards
     _guards(ws, doc)
     _boundary_can_still_move(ws, doc)
-    sentence = _sentence_of(doc, resolve(doc, ref))
+    sentence = _sentence_of(doc, resolve_in(ws, doc, ref))
     if sentence.index == 1:
         raise ToolError('s1 has nothing before it to join. Name the SECOND of the two sentences, '
                         'so s3 joins s2 and s3 into one.', kind='invalid-argument')

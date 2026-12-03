@@ -33,7 +33,7 @@ from .review import (REVIEW_FIELDS, all_words, confirm_targets, counts_phrase, d
                      left_phrase, per_field)
 # The workspace lives in its own module, as igt's does. SPLITS_KEEP_WORDS is
 # read from here by .bulk.
-from .workspace import PLANNED_WORDS_LATER, SPLITS_KEEP_WORDS, Workspace  # noqa: F401
+from .workspace import PLANNED_WORDS_LATER, SPLITS_KEEP_WORDS, Workspace, word_key  # noqa: F401
 
 # --- reads --------------------------------------------------------------------
 
@@ -182,6 +182,7 @@ def planned_word_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int, ref
     if not after or not len(s.words) < index <= len(after):
         return None
     form, now = after[index - 1]
+    ws.note_listing(doc, s, after)
     out = (f'{ref} does not exist yet: s{s.index} has {len(s.words)} word'
            f'{"s" if len(s.words) != 1 else ""} now, and once this plan\'s {_reshaper(ws, doc, s)} runs its words are '
            + _listing_after(after) + '. ')
@@ -203,6 +204,7 @@ def renumbered_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int, ref: 
     new = next((i for i, (_f, w) in enumerate(after, 1) if w is word), None) if word is not None else None
     if new is None or new == index:
         return None
+    ws.note_listing(doc, s, after)
     form = clip(word.form)
     then = f' and w{index} is "{clip(after[index - 1][0])}"' if index <= len(after) else ''
     out = (f'{ref} is "{form}" now, but this plan\'s {_reshaper(ws, doc, s)} renumbers s{s.index}: once it is applied, '
@@ -211,11 +213,44 @@ def renumbered_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int, ref: 
     return out
 
 
+def listed_otherwise_refusal(ws: Workspace, doc: UdDoc, s: Sentence, index: int, ref: str) -> Optional[str]:
+    """The refusal for word ``index`` of ``s`` named by its number alone
+    where a listing of its words once a reshape runs, which the conversation
+    showed and this plan no longer holds (discarded, replaced, or an earlier
+    message's plan still waiting), gives another word that number: the model
+    may count by either. None when every listing gives the word there now,
+    or when this plan reshapes ``s`` (:func:`renumbered_refusal` asks)."""
+    if _after_plan(ws, doc, s):
+        return None
+    word = s.word(index)
+    if word is None:
+        return None
+    key = word_key(word)
+    there = [w for listing in ws.listings_of(s) for w in [listing[index - 1] if index <= len(listing) else None]
+             if w is None or w[0] != key]
+    if not there:
+        return None
+    others = sorted({qv(clip(w[1])) for w in there if w is not None})
+    form = clip(word.form)
+    said = (f'{" and ".join(others)} there' if others else f'no w{index}')
+    return (f'{ref} is "{form}" now, but a listing of s{s.index}\'s words once a reshape runs, shown earlier in this '
+            f'conversation and not applied, gave {said}. A plan names words by their numbers now, so add the form '
+            f'to say which you mean: s{s.index}.w{index} "{form}".')
+
+
 def resolve_in(ws: Workspace, doc: UdDoc, ref: str):
     """:func:`resolve`, with the refusal a word this plan is still making
     calls for instead of a count that does not say why, and a refusal for a
-    bare number this plan's reshape renumbers (no write lands on a word the
-    model may not have meant)."""
+    bare number this plan's reshape renumbers, or a listing the conversation
+    showed numbers otherwise (no write lands on a word the model may not
+    have meant). A word number into a sentence whose words have changed
+    since the conversation read it is refused first, and a sentence number
+    that names another sentence now (``refuse_moved_sentence``). A word
+    named with its form beside the number is the one read, and only its
+    sentence is asked."""
+    r = read_ref(ref, 'w', ranged=True)
+    if ws is not None and r is not None and 1 <= r.sentence and not r.by_form:
+        ws.refuse_moved_sentence(doc, r.sentence, ref, words=bool(r.parts[0]) and not r.form)
     try:
         thing = resolve(doc, ref)
     except ValueError:
@@ -228,7 +263,9 @@ def resolve_in(ws: Workspace, doc: UdDoc, ref: str):
     r = read_ref(ref, 'w', ranged=True)
     if isinstance(thing, (Word, Token)) and not r.form and not r.by_form:
         first = thing if isinstance(thing, Word) else (thing.words or [None])[0]
-        note = first and renumbered_refusal(ws, doc, doc.sentences[r.sentence - 1], first.index, ref)
+        s = doc.sentences[r.sentence - 1]
+        note = first and (renumbered_refusal(ws, doc, s, first.index, ref)
+                          or listed_otherwise_refusal(ws, doc, s, first.index, ref))
         if note:
             raise ToolError(note, kind='conflict')
     return thing
@@ -695,7 +732,8 @@ def _stage_head(ws: Workspace, doc: UdDoc, word: Word, sentence: Sentence, head,
         plain = True
     except ValueError:
         plain = False
-    note = plain and head and renumbered_refusal(ws, doc, sentence, head, f'Head {head}')
+    note = plain and head and (renumbered_refusal(ws, doc, sentence, head, f'Head {head}')
+                               or listed_otherwise_refusal(ws, doc, sentence, head, f'Head {head}'))
     if note:
         raise ToolError(note, kind='conflict')
     if head == word.index:

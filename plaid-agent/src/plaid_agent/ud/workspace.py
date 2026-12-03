@@ -8,9 +8,11 @@ from typing import Any, Dict, List, Optional
 
 from ..core import docload, opkind
 from ..core.bidi import qname, qv
+from ..core.fingerprint import fingerprint
 from ..core.history import doc_label, plain_quote
-from ..core.workspace import BaseWorkspace
-from ..core.refs import clip
+from ..core.limits import NUMBERINGS_KEPT_MAX
+from ..core.workspace import WORDS, BaseWorkspace, print_part
+from ..core.refs import clip, read_ref
 from ..core.tools import ToolError
 from .plan import KIND, RESHAPES_TOKEN, docs_of_op, scope_clears
 from .project import (Sentence, UdDoc, UdProject, Word, by_stored_sent_id, is_virtual, load_document,
@@ -80,6 +82,11 @@ class Workspace(BaseWorkspace):
         if not ref:
             return {'entity_type': 'document', 'entity_id': doc.id, 'anchor_label': (doc.name or '')[:200],
                     'ref': None, 'label': f'comment on the document: {qv(short)}'}
+        r = read_ref(str(ref), 'w', ranged=True)
+        if r is not None and not r.by_form:
+            # A sentence named by its number is held to the one read, as any
+            # staging call's is.
+            self.refuse_moved_sentence(doc, r.sentence, str(ref), words=bool(r.parts[0]) and not r.form)
         thing = doc.sentences[[s.id for s in doc.sentences].index(self.comment_anchor(doc, str(ref)))]
         where = f's{thing.index}'
         return {'entity_type': 'token', 'entity_id': thing.id, 'anchor_label': f'{where}: {thing.text[:120]}'[:200],
@@ -98,6 +105,66 @@ class Workspace(BaseWorkspace):
         # What each replacement of the plan found, by its target, so a value
         # two of them change is counted once, on the later (settle.py).
         self.replace_found: Dict[tuple, List[Dict[str, Any]]] = {}
+        #: sentence id -> the listings of its words once a reshape runs that
+        #: this turn showed the model (:meth:`note_listing`), each ``{print,
+        #: words}``: kept apart from the plan, as they stay in its context.
+        self.shown_listings: Dict[str, List[Dict[str, Any]]] = {}
+
+    # --- numbers the model was shown ---------------------------------------
+
+    def words_print(self, sentence) -> Optional[str]:
+        """Two parts (``BaseWorkspace.words_print``): four hex digits of the
+        sentence's id, then eight of its id and its tokens in order, each its
+        id, its text and its words' forms. A token split, joined, typed in or
+        deleted, a token's words set again, or another sentence in its place,
+        changes the words part. A value, a head or a relation changes
+        neither, and nor does the first write on a stand-in word, which makes
+        the word it stands for with the same form. A UD word has no parts a
+        reference names by number."""
+        return (fingerprint(sentence.id)[:4] + ':'
+                + fingerprint([sentence.id, [[t.id, t.surface, [w.form for w in t.words]]
+                                             for t in sentence.tokens]])[:8])
+
+    def note_listing(self, doc: UdDoc, s: Sentence, after: List[tuple]) -> None:
+        """Keep ``after`` (``tools._after_plan``: the words of ``s`` once this
+        plan's reshapes run) as a listing this turn showed. The sentence as it
+        is now is kept as read too: once the reshape is applied a number into
+        it is refused until it is read again."""
+        self.note_numbered(doc, [s.index])
+        words = [[word_key(w), f] for f, w in after]
+        got = self.shown_listings.setdefault(s.id, [])
+        if all(e['words'] != words for e in got):
+            got.append({'print': print_part(self.words_print(s), WORDS), 'words': words})
+
+    def listings_of(self, s: Sentence) -> List[List[List[Any]]]:
+        """Every listing of the words of ``s`` the conversation showed while
+        ``s`` was as it is now, oldest first: an earlier turn's
+        (:attr:`numberings_before`), then this turn's."""
+        now = print_part(self.words_print(s), WORDS)
+        out = [e['words'] for e in self.numberings_before if e.get('sentence') == s.id and e.get('print') == now]
+        for e in self.shown_listings.get(s.id) or []:
+            if e['print'] == now and e['words'] not in out:
+                out.append(e['words'])
+        return out
+
+    def numberings_kept(self) -> List[Any]:
+        """The listings the conversation showed (:meth:`note_listing`), for
+        the reply to keep, oldest first, each ``{sentence, print, words:
+        [[word key or None, form], ...]}``. A list, never a map keyed by id,
+        since the client recases a stored value's keys. An earlier one of a
+        sentence this turn loaded whose words have changed goes, since it is
+        never asked again. Past ``NUMBERINGS_KEPT_MAX`` the oldest go."""
+        now = [{'sentence': sid, 'print': e['print'], 'words': e['words']}
+               for sid, got in self.shown_listings.items() for e in got]
+        loaded = {s.id: s for d in self._docs.values() for s in d.sentences}
+        out = []
+        for e in self.numberings_before:
+            s = loaded.get(e.get('sentence'))
+            if (s is None or print_part(self.words_print(s), WORDS) == e.get('print')) and e not in now \
+                    and e not in out:
+                out.append(e)
+        out += now
+        return out[max(0, len(out) - NUMBERINGS_KEPT_MAX):]
 
     def make_corpus(self):
         from .corpus import Corpus
@@ -340,5 +407,14 @@ def compact_spec(ws: 'Workspace') -> Dict[str, Dict[str, Any]]:
 #: What to do about a word a planned reshape makes, said by every refusal that
 #: meets one. A plan names words by the ids they have now, and these have none
 #: until the plan runs.
+def word_key(w: Optional[Word]) -> Optional[List[Any]]:
+    """What names word ``w`` in a listing: its token's id and its place among
+    the token's words, which the first write on a stand-in keeps. None for a
+    word a reshape makes."""
+    if w is None:
+        return None
+    return [w.token.id, next(i for i, x in enumerate(w.token.words) if x is w)]
+
+
 PLANNED_WORDS_LATER = ('A plan cannot write to words it is still making: once the user approves this '
                        'plan they are ordinary words, so annotate them in the next plan.')

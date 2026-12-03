@@ -241,11 +241,11 @@ def test_past_the_cap_the_oldest_listing_goes(monkeypatch):
 
 
 def test_an_app_that_shows_no_listing_keeps_none():
+    """UMR shows none. UD keeps the listings its reshape refusals show
+    (tests/test_ud_moved_sentence_refs.py)."""
     from plaid_agent.core.workspace import BaseWorkspace
-    from plaid_agent.ud.workspace import Workspace as UDWorkspace
     from plaid_agent.umr.workspace import Workspace as UMRWorkspace
-    for cls in (UDWorkspace, UMRWorkspace):
-        assert cls.numberings_kept is BaseWorkspace.numberings_kept
+    assert UMRWorkspace.numberings_kept is BaseWorkspace.numberings_kept
     assert BaseWorkspace.numberings_kept(None) == []
 
 
