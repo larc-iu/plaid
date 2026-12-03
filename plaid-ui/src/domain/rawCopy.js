@@ -213,9 +213,11 @@ function walkReadsAsItsCopy(value) {
   if (value === null || typeof value !== 'object') return true;
   if (Array.isArray(value)) {
     if (Object.getPrototypeOf(value) !== Array.prototype) return false;
+    // A row is looked through once in its life, so a list an edit changed
+    // costs what is new in it.
     for (let i = 0; i < value.length; i += 1) {
       const item = value[i];
-      if (item === undefined ? !(i in value) : !walkReadsAsItsCopy(item)) return false;
+      if (item === undefined ? !(i in value) : !readsAsItsCopy(item)) return false;
     }
     return true;
   }
