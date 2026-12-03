@@ -222,17 +222,18 @@ export function useElanBatch({
   };
 
   /**
-   * Give a tier a role. A TextGrid tier on the same times as the tier it hangs
-   * under hangs there only because it comes later in the file, so picking it
-   * for the sentences makes the two trade places: it becomes the top tier and
-   * takes the sentences, and the other hangs under it with the role it had.
-   * Every other tier keeps its role and field name.
+   * Give a tier a role. A TextGrid's tree is read off the tiers before each
+   * one in the file, so a tier picked for the sentences is read again as the
+   * file's first: a translation or word tier listed before it then hangs under
+   * it. It takes the sentences. A tier that moved under it and was the
+   * sentences or left out becomes a sentence field when it is on its times,
+   * time alignment when it is inside them. Every other tier keeps its role and
+   * field name.
    */
   const setRole = (key, role) => {
     const node = nodes.find((n) => n.key === key);
-    const parent = node?.parentKey ? nodes.find((n) => n.key === node.parentKey) : null;
     const flipped =
-      role === ROLES.UTTERANCE && parent ? files.map((f) => preferTiers(f, node.tierIds)) : files;
+      role === ROLES.UTTERANCE && node ? files.map((f) => preferTiers(f, node.tierIds)) : files;
     if (flipped.every((f, i) => f === files[i])) {
       setRoles((r) => ({ ...r, [key]: role }));
       return;
@@ -245,7 +246,22 @@ export function useElanBatch({
         nameOf.set(id, fieldNames[n.key]);
       }
     }
-    for (const id of parent.tierIds) roleOf.set(id, roles[key]);
+    // What each moved tier now hangs under, by tier id.
+    const chosen = new Set(node.tierIds);
+    flipped.forEach((f, i) => {
+      f.tiers.forEach((tier, j) => {
+        const was = files[i].tiers[j];
+        if (tier.parentRef === was.parentRef || !chosen.has(tier.parentRef)) return;
+        const had = roleOf.get(tier.id);
+        if (had !== ROLES.UTTERANCE && had !== ROLES.OFF) return;
+        roleOf.set(
+          tier.id,
+          f.linguisticTypes[tier.typeRef]?.constraint === 'Symbolic_Association'
+            ? ROLES.SENTENCE_FIELD
+            : ROLES.ALIGNMENT,
+        );
+      });
+    });
     for (const id of node.tierIds) roleOf.set(id, ROLES.UTTERANCE);
     const result = compareSchemas(flipped, canonicalOf(nearMissChoices));
     setFiles(flipped);

@@ -11,22 +11,23 @@
 //
 // THE TIER TREE. A TextGrid's tiers are flat lists of intervals, and the tree
 // ELAN gives them is read off their times, by two fixed rules, against the
-// other tiers of the same speaker that keep times of their own (a top tier or
-// one under another by the second rule). Where the tiers stand in the file
-// does not matter, except to settle a tie:
+// tiers BEFORE each one, of the same speaker, that keep times of their own (a
+// top tier or one under another by the second rule):
 //
 //   - Every interval with text has an interval with text of the same start and
-//     end on such a tier: it hangs under it, one value per interval
+//     end on such a tier: it hangs under the first, one value per interval
 //     (Symbolic_Association). A translation tier under a transcription tier is
-//     the usual case. Two tiers on the same times are a tie: the later in the
-//     file hangs under the earlier, unless the review prefers it
-//     (preferTiers), which is how a translation listed first is put under its
-//     transcription.
+//     the usual case.
 //   - Every interval with text lies inside one with text on such a tier: it
-//     hangs under the nearest, keeping its own times (Included_In). Words
-//     under utterances and phones under words, as a forced aligner writes
-//     them.
+//     hangs under the last, the nearest before it, keeping its own times
+//     (Included_In). Words under utterances and phones under words, as a
+//     forced aligner writes them.
 //   - Otherwise the tier is a top tier.
+//
+// "Before" is the order of the file, except that the review can put tiers
+// first (preferTiers): a tier picked for the sentences is read as though it
+// were the file's first tier, so a translation or a word tier listed before
+// its transcription hangs under it once the transcription is picked.
 //
 // An interval with no text is the gap between annotations and is not read.
 // A point tier (TextTier) has nothing ELAN can hold, so it comes in as a tier
@@ -263,7 +264,7 @@ const holds = (sorted, iv) => {
 // file describe.
 function withTree(grid) {
   const { tiers, preferred } = grid.textGrid;
-  // The order that settles a tie: the preferred tiers first, then the file's.
+  // The order the tiers are read in: the preferred tiers first, then the file's.
   const rank = new Map(
     tiers
       .map((tier, i) => [
@@ -285,46 +286,24 @@ function withTree(grid) {
   );
   const onTimesOf = (tier, p) => tier.intervals.every((iv) => byTimes.get(p).has(keyOf(iv)));
   const inside = (tier, p) => tier.intervals.every((iv) => holds(sorted.get(p), iv));
-  const mates = (tier, p) => p !== tier && p.participant === tier.participant && p.intervals.length;
 
-  // The first rule. A tier's parent has every time it has, so has as many
-  // times or more, and is decided before it.
+  // Each tier against the tiers before it in that order, of its speaker, that
+  // keep times of their own: on the times of the first, else inside the last.
   const sameAs = new Map();
-  const keepsTimes = [];
-  const bySize = [...tiers].sort(
-    (a, b) => byTimes.get(b).size - byTimes.get(a).size || rank.get(a) - rank.get(b),
-  );
-  for (const tier of bySize) {
-    const parent = tier.intervals.length
-      ? keepsTimes
-          .filter((p) => mates(tier, p) && onTimesOf(tier, p))
-          .sort((a, b) => rank.get(a) - rank.get(b))[0]
-      : null;
-    if (parent) sameAs.set(tier, parent);
-    else keepsTimes.push(tier);
-  }
-  // The second rule. Of the tiers a tier lies inside, the nearest is the one
-  // that lies inside the most of the others, then the one with the most
-  // intervals, then the last in the order above. Two tiers each inside the
-  // other go by that order.
   const insideOf = new Map();
-  for (const tier of keepsTimes) {
-    if (!tier.intervals.length) continue;
-    const holders = keepsTimes.filter(
-      (p) =>
-        mates(tier, p) && inside(tier, p) && (rank.get(p) < rank.get(tier) || !inside(p, tier)),
-    );
-    const depth = new Map(
-      holders.map((p) => [p, holders.filter((q) => q !== p && inside(p, q)).length]),
-    );
-    const parent = holders.sort(
-      (a, b) =>
-        depth.get(b) - depth.get(a) ||
-        b.intervals.length - a.intervals.length ||
-        rank.get(b) - rank.get(a),
-    )[0];
-    if (parent) insideOf.set(tier, parent);
-  }
+  const ordered = [...tiers].sort((a, b) => rank.get(a) - rank.get(b));
+  ordered.forEach((tier, i) => {
+    if (!tier.intervals.length) return;
+    const earlier = ordered
+      .slice(0, i)
+      .filter((p) => p.participant === tier.participant && !sameAs.has(p));
+    const same = earlier.find((p) => onTimesOf(tier, p));
+    if (same) sameAs.set(tier, same);
+    else {
+      const holder = earlier.findLast((p) => inside(tier, p));
+      if (holder) insideOf.set(tier, holder);
+    }
+  });
 
   const out = tiers.map((tier) => {
     const base = {
@@ -374,11 +353,8 @@ function withTree(grid) {
 }
 
 /**
- * A parsed file with the tiers `ids` first where two tiers settle a tie by
- * their order: two tiers on the same times, the first of which the other
- * hangs under. Picking a tier for the sentences that hangs under another
- * this way makes the two trade places. The file itself when nothing moves,
- * and when it is not a TextGrid.
+ * A parsed file with its tree read as though the tiers `ids` came first in
+ * it. The file itself when nothing moves, and when it is not a TextGrid.
  */
 export function preferTiers(eaf, ids) {
   if (!eaf.textGrid) return eaf;

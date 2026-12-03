@@ -255,9 +255,6 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     const before = v.read();
     expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.UTTERANCE);
     await v.step(() => {
-      before.setRole(keyOf(before, 'notes'), ROLES.OFF);
-    });
-    await v.step(() => {
       const b = v.read();
       b.setRole(keyOf(b, 'transcription'), ROLES.UTTERANCE);
     });
@@ -276,7 +273,7 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     expect([roleOf('transcription'), roleOf('translation'), roleOf('notes')]).toEqual([
       ROLES.UTTERANCE,
       ROLES.SENTENCE_FIELD,
-      ROLES.OFF,
+      ROLES.SENTENCE_FIELD,
     ]);
     expect(after.problems).toEqual([]);
     const [doc] = after.build.documents;
@@ -285,6 +282,91 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
       'the dogs run',
       'the cat sleeps',
     ]);
+    await v.unmount();
+  });
+
+  // A TextGrid of tiers given as [name, [[begin, end, text], ...]].
+  const gridOf = (tiers) =>
+    [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '6',
+      '<exists>',
+      String(tiers.length),
+      ...tiers.flatMap(([name, ivs]) => [
+        '"IntervalTier"',
+        `"${name}"`,
+        '0',
+        '6',
+        String(ivs.length),
+        ...ivs.flatMap(([b, e, text]) => [String(b), String(e), `"${text}"`]),
+      ]),
+    ].join('\n');
+  const pick = async (v, name, role) =>
+    v.step(() => {
+      const b = v.read();
+      b.setRole(keyOf(b, name), role);
+    });
+
+  it('imports a transcription with its translation where a later tier has more times', async () => {
+    const v = await mount();
+    const file = gridOf([
+      [
+        'tx',
+        [
+          [0, 1, 'one'],
+          [2, 3, 'two'],
+        ],
+      ],
+      [
+        'ipa',
+        [
+          [0, 1, 'wan'],
+          [2, 3, 'tu'],
+          [4, 5, 'laugh'],
+        ],
+      ],
+      [
+        'tr',
+        [
+          [0, 1, 'uno'],
+          [2, 3, 'dos'],
+        ],
+      ],
+    ]);
+    await v.step(() => v.read().readFiles([new File([file], 'T.TextGrid')]));
+    await pick(v, 'tx', ROLES.UTTERANCE);
+    await pick(v, 'ipa', ROLES.OFF);
+    await pick(v, 'tr', ROLES.SENTENCE_FIELD);
+    const after = v.read();
+    expect(after.problems).toEqual([]);
+    const [doc] = after.build.documents;
+    expect(doc.body).toBe('one\ntwo');
+    expect(doc.sentences.map((x) => x.fields.tr)).toEqual(['uno', 'dos']);
+    await v.unmount();
+  });
+
+  it('puts a translation listed first under the transcription picked for the sentences', async () => {
+    const v = await mount();
+    const file = gridOf([
+      ['translation', [[0, 1, 'the dogs run']]],
+      [
+        'transcription',
+        [
+          [0, 1, 'los perros corren'],
+          [2, 3, 'el gato duerme'],
+        ],
+      ],
+    ]);
+    await v.step(() => v.read().readFiles([new File([file], 'S.TextGrid')]));
+    await pick(v, 'translation', ROLES.OFF);
+    await pick(v, 'transcription', ROLES.UTTERANCE);
+    const after = v.read();
+    expect(after.roles[keyOf(after, 'translation')]).toBe(ROLES.SENTENCE_FIELD);
+    expect(after.problems).toEqual([]);
+    const [doc] = after.build.documents;
+    expect(doc.sentences.map((x) => x.fields.translation ?? null)).toEqual(['the dogs run', null]);
     await v.unmount();
   });
 });

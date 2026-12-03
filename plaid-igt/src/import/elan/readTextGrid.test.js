@@ -219,7 +219,7 @@ describe('readTextGrid', () => {
     ]);
   });
 
-  it('builds the tree whatever order the tiers come in', () => {
+  it('builds, for an out-of-order file, the in-order tree once its sentence tier is picked', () => {
     const utterance = ['utterance', [[0.5, 2.5, 'los perros']]];
     const words = [
       'words',
@@ -235,18 +235,14 @@ describe('readTextGrid', () => {
         [0.7, 1, 'os'],
       ],
     ];
-    const tree = (tiers) =>
-      Object.fromEntries(
-        readTextGrid(longGrid(3, tiers), 'a.TextGrid').tiers.map((t) => [
-          t.id,
-          [t.parentRef, t.typeRef],
-        ]),
-      );
-    const inOrder = tree([utterance, words, phones]);
-    expect(tree([phones, words, utterance])).toEqual(inOrder);
-    expect(tree([words, utterance, phones])).toEqual(inOrder);
-    // A translation of only some of the sentences hangs under the
-    // transcription before it or after it.
+    const tree = (grid) =>
+      Object.fromEntries(grid.tiers.map((t) => [t.id, [t.parentRef, t.typeRef]]));
+    const read = (tiers) => readTextGrid(longGrid(3, tiers), 'a.TextGrid');
+    const inOrder = tree(read([utterance, words, phones]));
+    // Read as the file has it, a tier is compared with the tiers before it.
+    expect(tree(read([words, utterance, phones])).words).toEqual([null, 'TextGrid']);
+    expect(tree(preferTiers(read([words, utterance, phones]), ['utterance']))).toEqual(inOrder);
+    // A translation of only some of the sentences, listed first.
     const transcription = [
       'transcription',
       [
@@ -255,16 +251,60 @@ describe('readTextGrid', () => {
       ],
     ];
     const translation = ['translation', [[0.5, 2, 'the dogs run']]];
-    expect(tree([translation, transcription])).toEqual(tree([transcription, translation]));
-    expect(tree([translation, transcription]).translation).toEqual([
-      'transcription',
-      'TextGrid (same times)',
+    expect(tree(read([translation, transcription])).translation).toEqual([null, 'TextGrid']);
+    expect(tree(preferTiers(read([translation, transcription]), ['transcription']))).toEqual(
+      tree(read([transcription, translation])),
+    );
+  });
+
+  it('keeps a tier under the earlier tier on its times when a later one has more', () => {
+    // A transcription, then a tier with all its times and one more, then a
+    // translation: the translation hangs under the transcription, as before.
+    const grid = readTextGrid(
+      longGrid(6, [
+        [
+          'tx',
+          [
+            [0, 1, 'one'],
+            [2, 3, 'two'],
+          ],
+        ],
+        [
+          'ipa',
+          [
+            [0, 1, 'wan'],
+            [2, 3, 'tu'],
+            [4, 5, '<laugh>'],
+          ],
+        ],
+        [
+          'tr',
+          [
+            [0, 1, 'uno'],
+            [2, 3, 'dos'],
+          ],
+        ],
+      ]),
+      't2.TextGrid',
+    );
+    const tree = (g) => g.tiers.map((t) => [t.id, t.parentRef]);
+    expect(tree(grid)).toEqual([
+      ['tx', null],
+      ['ipa', null],
+      ['tr', 'tx'],
+    ]);
+    expect(preferTiers(grid, ['tx'])).toBe(grid);
+    // Picked first, the tier with more times takes both under it.
+    expect(tree(preferTiers(grid, ['ipa']))).toEqual([
+      ['tx', 'ipa'],
+      ['ipa', null],
+      ['tr', 'ipa'],
     ]);
   });
 
   it('gives a file whose parent tiers come first the tree it always had', () => {
-    // These files' trees were read off the tiers before each one, and come
-    // out the same now that every tier is looked at.
+    // These files' trees are read off the tiers before each one, and come
+    // out as they always have.
     const shape = (grid) =>
       grid.tiers.map((t) => [
         t.id,
