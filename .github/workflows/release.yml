@@ -101,8 +101,26 @@ jobs:
           path: |
             ~/.m2
             ~/.gitlibs
-          key: ${{ runner.os }}-cljdeps-${{ hashFiles('plaid-core/deps.edn') }}
-          restore-keys: ${{ runner.os }}-cljdeps-
+          # A key of its own: the uberjar's build tool (depstar and what it
+          # needs) is resolved by no other job, so the cache the test jobs
+          # save never held it and every release fetched it from Maven
+          # Central, which answers 429 to the runners' shared addresses now
+          # and then (alpha.38's build ended there).
+          key: ${{ runner.os }}-cljuber-${{ hashFiles('plaid-core/deps.edn') }}
+          restore-keys: |
+            ${{ runner.os }}-cljuber-
+            ${{ runner.os }}-cljdeps-
+
+      # What is still missing is fetched here, tried again after a wait when
+      # Maven Central refuses, so a refusal costs minutes and not the release.
+      - name: Fetch the uberjar's build dependencies
+        working-directory: plaid-core
+        run: |
+          for wait in 30 60 120 240; do
+            clojure -P -X:uberjar && exit 0
+            sleep "$wait"
+          done
+          clojure -P -X:uberjar
 
       # Builds both SPAs, bundles them + services/manifest.edn + version.edn
       # into plaid-core resources, builds the uberjar, boots it and asserts
