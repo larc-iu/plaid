@@ -312,63 +312,103 @@ export function foldProject(tally, { links, values } = {}, ignoredCfg = null) {
   return tally;
 }
 
-/** Fold a derived document's own single-token links (derive.js sentences). */
-export function foldDocumentLinks(tally, sentences, ignoredCfg = null) {
-  for (const s of sentences || []) {
-    for (const t of s.tokens || []) {
-      if (t.vocabItem) {
-        addLink(
-          tally,
-          KINDS.WORD,
-          precedentForm(t.content, KINDS.WORD, ignoredCfg),
-          t.vocabItem.id,
-          1,
-          t.vocabItem.prov === PROV_STATES.MACHINE,
-        );
-      }
-      for (const m of t.morphemes || []) {
-        if (m.vocabItem) {
-          addLink(
-            tally,
-            KINDS.MORPHEME,
-            morphFormOf(m),
-            m.vocabItem.id,
-            1,
-            m.vocabItem.prov === PROV_STATES.MACHINE,
-          );
-        }
-      }
-    }
-  }
-  return tally;
-}
+// What a derived sentence decided, as the tally keys, values and machine
+// flags a fold of it adds, in the order it adds them: one list for its links,
+// one for its annotation values. Kept per sentence object and per what the
+// fold is asked to count (`optsKey`): the derivation hands out a sentence it
+// did not work out again as the very object it was (derive.js), so a fold
+// after an edit reads again only the sentences the edit changed. A decision
+// `addPrecedent` would leave out is not listed.
+const decided = new WeakMap();
+const keptFor = (s, key, list) => {
+  let kept = decided.get(s);
+  if (!kept) decided.set(s, (kept = new Map()));
+  if (!kept.has(key)) kept.set(key, list());
+  return kept.get(key);
+};
+const decision = (out, kind, form, slot, value, machine) => {
+  if (!form || isZeroMorph(form) || value == null || value === '') return;
+  out.push(keyOf(kind, form, slot), String(value), machine);
+};
 
-/** Fold a derived document's own annotation values, per field. */
-export function foldDocumentValues(
-  tally,
-  sentences,
-  { wordFields = [], morphFields = [], ignoredCfg = null } = {},
-) {
-  const addSpans = (kind, form, annotations, fields) => {
-    for (const f of fields) {
-      const span = annotations?.[f];
-      if (!span || (span.value ?? '') === '') continue;
-      addPrecedent(tally, kind, form, f, span.value, 1, { machine: isMachine(span.metadata) });
-    }
-  };
-  for (const s of sentences || []) {
+const linkDecisions = (s, optsKey, { ignoredCfg }) =>
+  keptFor(s, `links\u0000${optsKey}`, () => {
+    const out = [];
+    const link = (kind, form, item) => {
+      const machine = item.prov === PROV_STATES.MACHINE;
+      decision(out, kind, form, SLOT_LINK, item.id, machine);
+      decision(out, ANY, form, SLOT_LINK, item.id, machine);
+    };
     for (const t of s.tokens || []) {
-      addSpans(
+      if (t.vocabItem)
+        link(KINDS.WORD, precedentForm(t.content, KINDS.WORD, ignoredCfg), t.vocabItem);
+      for (const m of t.morphemes || []) {
+        if (m.vocabItem) link(KINDS.MORPHEME, morphFormOf(m), m.vocabItem);
+      }
+    }
+    return out;
+  });
+
+const valueDecisions = (s, optsKey, { wordFields, morphFields, ignoredCfg }) =>
+  keptFor(s, `values\u0000${optsKey}`, () => {
+    const out = [];
+    const spans = (kind, form, annotations, fields) => {
+      for (const f of fields) {
+        const span = annotations?.[f];
+        if (!span || (span.value ?? '') === '') continue;
+        decision(out, kind, form, f, span.value, isMachine(span.metadata));
+      }
+    };
+    for (const t of s.tokens || []) {
+      spans(
         KINDS.WORD,
         precedentForm(t.content, KINDS.WORD, ignoredCfg),
         t.annotations,
         wordFields,
       );
       for (const m of t.morphemes || []) {
-        addSpans(KINDS.MORPHEME, morphFormOf(m), m.annotations, morphFields);
+        spans(KINDS.MORPHEME, morphFormOf(m), m.annotations, morphFields);
       }
     }
+    return out;
+  });
+
+// Count the decisions listed in `list` (key, value, machine, ...) into
+// `tally`, one each, as `addPrecedent` counts them.
+function countDecisions(tally, list) {
+  for (let i = 0; i < list.length; i += 3) {
+    const k = list[i];
+    let byValue = tally.get(k);
+    if (!byValue) tally.set(k, (byValue = new Map()));
+    const v = list[i + 1];
+    const c = byValue.get(v) || { n: 0, machine: 0 };
+    c.n += 1;
+    if (list[i + 2]) c.machine += 1;
+    byValue.set(v, c);
   }
+}
+
+const foldOptions = (opts = {}) => ({
+  wordFields: opts.wordFields || [],
+  morphFields: opts.morphFields || [],
+  ignoredCfg: opts.ignoredCfg ?? null,
+});
+const optionsKey = ({ wordFields, morphFields, ignoredCfg }) =>
+  JSON.stringify([wordFields, morphFields, ignoredCfg]);
+
+/** Fold a derived document's own single-token links (derive.js sentences). */
+export function foldDocumentLinks(tally, sentences, ignoredCfg = null) {
+  const opts = foldOptions({ ignoredCfg });
+  const key = optionsKey(opts);
+  for (const s of sentences || []) countDecisions(tally, linkDecisions(s, key, opts));
+  return tally;
+}
+
+/** Fold a derived document's own annotation values, per field. */
+export function foldDocumentValues(tally, sentences, options = {}) {
+  const opts = foldOptions(options);
+  const key = optionsKey(opts);
+  for (const s of sentences || []) countDecisions(tally, valueDecisions(s, key, opts));
   return tally;
 }
 

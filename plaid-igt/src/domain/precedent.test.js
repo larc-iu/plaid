@@ -317,6 +317,19 @@ describe('folding the open document', () => {
     // the default morpheme keys by its content when it has no form
     expect(precedentCounts(t, 'morpheme', 'whol', 'Gloss')).toBeNull();
   });
+
+  // A sentence's decisions are kept with it, per what the fold counts.
+  it('folds the same sentences again under other fields and another ignore rule', () => {
+    const fold = (opts) => foldDocumentValues(createTally(), sentences, opts);
+    expect(precedentCounts(fold({ wordFields: [] }), 'word', 'perros', 'POS')).toBeNull();
+    const t = fold({ wordFields: ['POS'], ignoredCfg: ignored });
+    expect(precedentCounts(t, 'word', 'perros', 'POS')).toEqual(new Map([['N', 1]]));
+    expect(precedentCounts(fold({ wordFields: ['POS'] }), 'word', 'perros.', 'POS')).toEqual(
+      new Map([['N', 1]]),
+    );
+    const l = foldDocumentLinks(createTally(), sentences, null);
+    expect(links(l, 'perros.', 'word')).toEqual(new Map([['item-a', 1]]));
+  });
 });
 
 describe('pickMajority + precedentForm + addPrecedent', () => {

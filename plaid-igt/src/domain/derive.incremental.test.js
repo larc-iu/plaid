@@ -1,10 +1,12 @@
 // The derivation keeps a sentence whose inputs did not change (derive.js
-// `deriveSentences` with the bundle before). Here, after every step of seeded
+// `deriveSentences` with the bundle before), and the precedent fold keeps what
+// a kept sentence decided (precedent.js). Here, after every step of seeded
 // random edits (values, morpheme splits and merges, word and sentence splits
 // and merges, links, multi-word expressions, entries, orthographies, changes
 // read from the server, the word layer's settings, the text), the bundle the
-// document derived step by step reads exactly as one derived from nothing. And
-// an edit of one cell works out one sentence, not the document.
+// document derived step by step reads exactly as one derived from nothing, and
+// so does its precedent fold. And an edit of one cell works out one sentence,
+// not the document.
 //
 // Compared as strings, never with a deep equality (a failing deepEqual on a
 // large structure diffs at a cost that has taken the machine down).
@@ -15,7 +17,8 @@ import { cloneRaw } from '@ui/domain/rawCopy.js';
 import { buildRawDoc, makeFakeClient, makeIgtDoc } from './test-helpers.js';
 import { deriveSentences } from './derive.js';
 import { getIgtLayerInfo } from './layerInfo.js';
-import { orthographyKey } from './igtConfig.js';
+import { orthographyKey, readIgnoredTokens } from './igtConfig.js';
+import { createTally, foldDocument } from './precedent.js';
 
 const rng = (seed) => {
   let s = seed >>> 0 || 1;
@@ -222,6 +225,21 @@ function check(doc, where) {
   const a = bundleText(bundle);
   const b = bundleText(fresh);
   if (a !== b) throw new Error(`${where}: kept derivation differs ${firstDifference(a, b)}`);
+  // The document's own precedent, folded from the sentences kept (whose
+  // folds are kept with them, precedent.js), reads as folded from nothing.
+  const fold = (sentences) => {
+    const tally = foldDocument(createTally(), sentences, {
+      wordFields: ['POS', 'Gloss'],
+      morphFields: ['Gloss'],
+      ignoredCfg: readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config),
+    });
+    return JSON.stringify([...tally].map(([k, counts]) => [k, [...counts]]));
+  };
+  const keptFold = fold(bundle.sentences);
+  const freshFold = fold(fresh.sentences);
+  if (keptFold !== freshFold) {
+    throw new Error(`${where}: kept fold differs ${firstDifference(keptFold, freshFold)}`);
+  }
   for (const s of bundle.sentences) {
     for (const t of s.tokens) {
       if (bundle.tokenLookup.get(t.id) !== t) throw new Error(`${where}: lookup of ${t.id}`);
