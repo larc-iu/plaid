@@ -633,9 +633,21 @@ def test_a_job_reports_each_reference_left_out_until_a_later_call_stages_one_of_
     assert 'Error' not in say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='V')
     assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3', 'POS on s1.w2', 'POS on s1.w3']
     # "ta", the word s1.w2 named as read and s1.w3 names once retyped, given
-    # the POS left out: both POS entries go.
+    # the POS left out: one staged value clears one entry, the earliest it
+    # matches, so POS on s1.w3 stays listed (REV-ASSIST F4).
     assert 'Error' not in say(w, 'set_field', refs=['s1.w3 "ta"'], field='POS', value='N')
-    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3']
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w3', 'POS on s1.w3']
+
+
+def test_a_value_staged_before_the_reference_was_left_out_clears_nothing():
+    """REV-ASSIST F4: only a LATER call clears an entry. Here "∅" holds the
+    Gloss X from an earlier call, and the ambiguous s1.w2 left out after it
+    stays listed."""
+    w = job_ws()
+    assert 'Error' not in say(w, 'set_field', refs=['s1.w2 "∅"'], field='Gloss', value='X')
+    got = say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='Gloss', value='X')
+    assert got.startswith('Not planned: 1 of 2 references'), got
+    assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
 
 
 def test_a_chat_keeps_nothing_for_a_report():

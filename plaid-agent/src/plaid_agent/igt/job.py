@@ -1666,6 +1666,11 @@ class JobWorkspace(Workspace):
         #: what a refusal the job cannot follow left (``leave_it``):
         #: ``{sentence_id, what}``, recorded with the piece
         self.left_by_refusal: List[Dict[str, Any]] = []
+        #: set_field calls of the piece so far (``begin_value_call``), and
+        #: the one each value op set_field staged was staged by, by the op's
+        #: identity, for :meth:`left`
+        self.value_calls = 0
+        self.value_staged_by: Dict[int, int] = {}
         #: the piece's model answered nothing twice (``IgtRunner.run_piece``)
         self.answered_nothing = False
         #: the planning context's plan_work, once valid
@@ -1708,30 +1713,54 @@ class JobWorkspace(Workspace):
         entry = {'sentence_id': unsure.sentence_id,
                  'what': f'{field.name} on {unsure.ref}, which names different words in the numberings of a '
                          'sentence this job retypes',
-                 'code': AMBIGUOUS, 'layer_id': field.layer_id, 'value': value, 'words': list(unsure.words)}
+                 'code': AMBIGUOUS, 'layer_id': field.layer_id, 'value': value, 'words': list(unsure.words),
+                 'call': self.value_calls}
         if entry not in self.left_by_refusal:
             self.left_by_refusal.append(entry)
 
+    def begin_value_call(self) -> None:
+        """A set_field call begins (:meth:`left`)."""
+        self.value_calls += 1
+
+    def note_values_staged(self, ops: List[Dict[str, Any]]) -> None:
+        """``ops`` were staged by the set_field call under way."""
+        for op in ops:
+            self.value_staged_by[id(op)] = self.value_calls
+
     def left(self) -> List[Dict[str, Any]]:
         """What the piece's refusals left (``left_by_refusal``), less each
-        value left out as ambiguous that a later call staged as it was given,
-        in the same field, on one of the words its reference may name: the
-        reference an answer offered, sent again. Another value staged there
-        is another value, and leaves it listed."""
+        value left out as ambiguous that a LATER set_field call staged as it
+        was given, in the same field, on one of the words its reference may
+        name: the reference an answer offered, sent again. One staged value
+        clears one entry, the earliest it matches. A value staged before the
+        entry was left, or another value, leaves it listed."""
         from .retyped import PLANNED
+        # (call, op) of each value a set_field call staged that the plan holds.
+        sources = [(self.value_staged_by[id(op)], i, op) for i, op in enumerate(self.ops)
+                   if id(op) in self.value_staged_by and op.get('kind') == 'set_span'
+                   and isinstance(op.get(PLANNED), dict)]
+        sources.sort(key=lambda x: (x[0], x[1]))
+        used: set = set()
 
-        def staged(e: Dict[str, Any]) -> bool:
-            for op in self.ops:
-                at = op.get(PLANNED)
-                if op.get('kind') != 'set_span' or op.get('layer_id') != e['layer_id'] or not isinstance(at, dict) \
-                        or at.get('sentence_id') != e['sentence_id'] or (op.get('value') or '') != e['value']:
+        def matches(e: Dict[str, Any], op: Dict[str, Any]) -> bool:
+            at = op[PLANNED]
+            if op.get('layer_id') != e['layer_id'] or at.get('sentence_id') != e['sentence_id'] \
+                    or (op.get('value') or '') != e['value']:
+                return False
+            return any((w['word_id'] is not None and at.get('word_id') == w['word_id'])
+                       or (w['word_id'] is None and at.get('word_id') is None and at.get('index') == w['index'])
+                       for w in e['words'])
+
+        out = []
+        for e in self.left_by_refusal:
+            if e.get('code') == AMBIGUOUS:
+                hit = next((i for call, i, op in sources if call > e['call'] and i not in used and matches(e, op)),
+                           None)
+                if hit is not None:
+                    used.add(hit)
                     continue
-                for w in e['words']:
-                    if (w['word_id'] is not None and at.get('word_id') == w['word_id']) or \
-                            (w['word_id'] is None and at.get('word_id') is None and at.get('index') == w['index']):
-                        return True
-            return False
-        return [e for e in self.left_by_refusal if e.get('code') != AMBIGUOUS or not staged(e)]
+            out.append(e)
+        return out
 
     def fills_what_follows(self, sentence_id: Optional[str]) -> bool:
         """Whether the tool call being refused (``calling``, set as each call

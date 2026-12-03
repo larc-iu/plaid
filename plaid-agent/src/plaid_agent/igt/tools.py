@@ -55,6 +55,11 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
     nothing planned."""
     # A ref named twice is one target (H16-IGT-TOOLS-9).
     refs = list(dict.fromkeys(_refs(refs)))
+    # A job numbers its set_field calls, so what one leaves out is cleared
+    # only by a later one (``JobWorkspace.left``).
+    begin = getattr(ws, 'begin_value_call', None)
+    if begin is not None:
+        begin()
     if values is not None:
         if not isinstance(values, dict) or not values:
             raise ToolError('values maps field names to values, e.g. {"Gloss": "conj", "POS": "conj"}.',
@@ -173,6 +178,8 @@ def t_set_field(ws: Workspace, document: str, refs, field: Optional[str] = None,
         if unsure and len(unsure) == len(refs):
             raise ToolError(_unsure_said(unsure, len(refs)) + ' Nothing was planned.', kind='conflict')
         ws.add_ops(staged)
+        if begin is not None:
+            ws.note_values_staged(staged)
         ws.take_back(dropped)
         # A keep staged, taken back or superseded by a value named on the
         # same target changes what a later rule reads (REV3-AGENT-2).
