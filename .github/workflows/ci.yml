@@ -118,13 +118,16 @@ jobs:
           cache-dependency-path: |
             plaid-agent/pyproject.toml
             plaid-client-py/pyproject.toml
+      # A key of its own: under the core jobs' key it restored their cache,
+      # which lacks cljfmt, saved nothing back, and fetched cljfmt from Maven
+      # Central on every run, which Central then refused with 429.
       - name: Cache Maven + gitlibs
         uses: actions/cache@v5
         with:
           path: |
             ~/.m2
             ~/.gitlibs
-          key: ${{ runner.os }}-cljdeps-${{ hashFiles('plaid-core/deps.edn') }}
+          key: ${{ runner.os }}-cljfmt-${{ hashFiles('plaid-core/deps.edn') }}
           restore-keys: ${{ runner.os }}-cljdeps-
       - name: Check the Clojure formatting
         run: bb ci-fast cljfmt
