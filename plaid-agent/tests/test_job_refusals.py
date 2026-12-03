@@ -235,9 +235,11 @@ def test_the_job_page_labels_every_code():
     from plaid_agent.igt.job import LEFT_CODES
     js = (Path(__file__).resolve().parents[2] / 'plaid-igt/src/components/projects/jobs/jobText.js').read_text()
     table = js[js.index('const REFUSED_TEXT = {'):]
-    table = table[:table.index('};')]
-    missing = [c for c in LEFT_CODES if f"{c}:" not in table and f"'{c}':" not in table]
-    assert not missing, missing
+    table = table[:table.index('\n};')]
+    # Each entry of the table is a line "  code: msg(...)" or "  'code': msg(...)".
+    import re
+    labelled = set(re.findall(r"^\s*'?([a-z-]+)'?: msg\(", table, re.M))
+    assert labelled == set(LEFT_CODES), (labelled, LEFT_CODES)
 
 
 def test_leave_it_keeps_its_docstring_and_takes_any_code():

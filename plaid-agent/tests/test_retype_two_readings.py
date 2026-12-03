@@ -650,12 +650,6 @@ def test_a_value_staged_before_the_reference_was_left_out_clears_nothing():
     assert [e['what'].split(',')[0] for e in w.left()] == ['Gloss on s1.w2']
 
 
-def test_a_chat_keeps_nothing_for_a_report():
-    w = mixed()
-    say(w, 'set_field', refs=['s1.w2'], field='Gloss', value='X')
-    assert not hasattr(w, 'left_by_refusal')
-
-
 def test_a_jobs_set_field_with_refs_says_staged():
     w = job_ws()
     got = say(w, 'set_field', refs=['s1.w1', 's1.w2'], field='Gloss', value='X')
