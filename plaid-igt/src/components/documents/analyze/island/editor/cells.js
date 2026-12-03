@@ -322,10 +322,14 @@ export const cells = {
     return this.doc?.textDirection === 'rtl';
   },
 
-  // All focusable editable cells in DOM order (disabled inputs are excluded —
-  // they aren't navigation targets).
-  _navFields() {
-    return [...this.container.querySelectorAll('.igt-field')].filter((el) => !el.disabled);
+  // All focusable editable cells in DOM order. Disabled inputs are excluded,
+  // and so are inputs drawn with no box (a minimized row's): they cannot take
+  // focus, and measured they sit at the window's corner, so an arrow key
+  // choosing one went nowhere.
+  _navFields(root = this.container) {
+    return [...root.querySelectorAll('.igt-field')].filter(
+      (el) => !el.disabled && el.getClientRects().length > 0,
+    );
   },
 
   // The "tier" of a cell — its kind + field name ("wa:Gloss", "mf:"). Cells on
@@ -500,10 +504,7 @@ export const cells = {
       at: sentences.indexOf(own),
       fields: (k) => {
         if (!read.has(k)) {
-          read.set(
-            k,
-            [...sentences[k].querySelectorAll('.igt-field')].filter((el) => !el.disabled),
-          );
+          read.set(k, this._navFields(sentences[k]));
         }
         return read.get(k);
       },
