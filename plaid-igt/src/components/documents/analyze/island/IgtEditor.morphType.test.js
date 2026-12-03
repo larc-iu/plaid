@@ -36,10 +36,27 @@ function mount({
       { id: 'm-2', begin: 0, end: 4, precedence: 2, metadata: { form: 'ri', ...own2 } },
     ],
   });
-  const client = makeFakeClient();
-  client.query = async () => ({ results: [] });
   const item = { id: 'i-ri', form: 'ri', metadata: entryType ? { morphType: entryType } : {} };
-  const doc = makeIgtDoc({
+  // The lexicon as the server holds it, which the popover reads again when
+  // it opens: what this page has written to it, as a server that took the
+  // writes would answer.
+  let doc = null;
+  const client = makeFakeClient({
+    vocabularies: lexicon
+      ? {
+          get v1() {
+            return {
+              id: 'v1',
+              name: 'Lexicon',
+              project: 'proj-1',
+              items: doc.vocabularies.v1.items,
+            };
+          },
+        }
+      : {},
+  });
+  client.query = async () => ({ results: [] });
+  doc = makeIgtDoc({
     raw,
     project: { id: 'proj-1', vocabs: lexicon ? [{ id: 'v1' }] : [], config: { plaid: {} } },
     vocabularies: lexicon

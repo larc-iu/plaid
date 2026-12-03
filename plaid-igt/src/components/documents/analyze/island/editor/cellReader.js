@@ -33,13 +33,13 @@ const partsOf = (key) => {
 };
 
 // Every sentence, word and morpheme by id, and each morpheme's word, once per
-// data version of a document.
+// derivation of a document's sentences (a data change, or a vocabulary read
+// anew, IgtDocument refreshVocabulary).
 const indexes = new WeakMap();
 const indexOf = (doc) => {
   const hit = indexes.get(doc);
-  if (hit && hit.version === doc.dataVersion) return hit;
+  if (hit && hit.sentenceOrder === (doc.sentences || [])) return hit;
   const index = {
-    version: doc.dataVersion,
     sentences: new Map(),
     words: new Map(),
     morphemes: new Map(),

@@ -497,6 +497,10 @@ export class IgtDocument extends DocumentModel {
         ...this._vocabularies,
         [vocabId]: { ...current, ...fresh, vocabLinks: current.vocabLinks || [] },
       };
+      // The sentences carry each linked entry as it reads (derive.js), and
+      // this changes no data version: an entry list read anew is derived
+      // into them again. One read as it was (vocabCache.js) changes nothing.
+      if (fresh.items !== current.items) this._invalidate('sentences');
       this._emit();
       return true;
     } catch {

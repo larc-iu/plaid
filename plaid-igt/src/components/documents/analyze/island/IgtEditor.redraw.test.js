@@ -40,7 +40,10 @@ let editor;
 // and every other form is in one sentence only.
 const SENTENCES = ['aa bb', 'cc dd', 'ee ff', 'gg aa', 'hh ii', 'jj kk'];
 
-function mount({ comments = null } = {}) {
+// `links` are the lexicon links the document starts with, `reread` the
+// vocabulary the server answers when the island reads it again (the lexicon
+// popover does on opening).
+function mount({ comments = null, links = [], reread = null, readOnly = false } = {}) {
   const body = SENTENCES.join(' ');
   const words = [];
   const sentences = [];
@@ -53,17 +56,29 @@ function mount({ comments = null } = {}) {
     }
   });
   const raw = buildRawDoc({ body, words, sentences });
-  const client = makeFakeClient();
+  const client = makeFakeClient(reread ? { vocabularies: { v1: reread } } : {});
   client.query = async () => ({ results: [] });
   const entry = { id: 'i-aa', form: 'aa', metadata: {} };
   const doc = makeIgtDoc({
     raw,
     project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
-    vocabularies: { v1: { id: 'v1', name: 'Lexicon', items: [entry], vocabLinks: [] } },
+    vocabularies: {
+      v1: {
+        id: 'v1',
+        name: 'Lexicon',
+        items: [entry],
+        vocabLinks: links.map((tokenId, i) => ({
+          id: `l-${i + 1}`,
+          tokens: [tokenId],
+          vocabItem: { id: 'i-aa' },
+          metadata: {},
+        })),
+      },
+    },
     client,
   });
   client.documents.get = async () => doc.raw;
-  ({ host, editor } = mountIsland(doc, { comments, canComment: !!comments }));
+  ({ host, editor } = mountIsland(doc, { comments, canComment: !!comments, readOnly }));
   return doc;
 }
 
@@ -167,5 +182,51 @@ describe('what a render works out', () => {
     editor._render(true);
     expect(compiled.n).toBe(before);
     expect(before).toBeGreaterThan(0);
+  });
+});
+
+// A sentence's lexicon chip, by the morpheme it is on.
+const chip = (id) => host.querySelector(`button[data-vocab-opener="${id}"]`);
+// Open a popover on `id`'s chip, which reads the lexicon again, and close it.
+const openAndClose = async (id) => {
+  click(chip(id));
+  await settle(10);
+  click(document.body);
+  await settle(6);
+};
+
+describe('a lexicon read again', () => {
+  it('numbers every chip of an entry once a homonym is read in, after a later edit too', async () => {
+    mount({
+      links: ['m-1', 'm-8'],
+      reread: {
+        id: 'v1',
+        name: 'Lexicon',
+        items: [
+          { id: 'i-aa', form: 'aa', metadata: {} },
+          { id: 'i-aa2', form: 'aa', metadata: {} },
+        ],
+      },
+    });
+    await settle(6);
+    expect(chip('m-8').querySelector('.igt-vocab__num')).toBeNull();
+    await openAndClose('m-5');
+    expect(chip('m-8').querySelector('.igt-vocab__num')).not.toBeNull();
+    await commit('ma:m-3:Gloss', 'CC');
+    expect(chip('m-1').querySelector('.igt-vocab__num')).not.toBeNull();
+    expect(chip('m-8').querySelector('.igt-vocab__num')).not.toBeNull();
+  });
+
+  it('shows an entry edited elsewhere on every chip linked to it', async () => {
+    mount({
+      links: ['m-1', 'm-8'],
+      reread: { id: 'v1', name: 'Lexicon', items: [{ id: 'i-aa', form: 'ab', metadata: {} }] },
+    });
+    await settle(6);
+    await openAndClose('m-5');
+    expect(chip('m-8').textContent.trim()).toBe('ab');
+    await commit('ma:m-3:Gloss', 'CC');
+    expect(chip('m-1').textContent.trim()).toBe('ab');
+    expect(chip('m-8').textContent.trim()).toBe('ab');
   });
 });

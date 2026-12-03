@@ -30,29 +30,29 @@ const moreLine = (n) => t('+ {n} more. Type to narrow', { n });
 // The vocab popover: the ranked entries for a form, the precedent tally that
 // ranks them, the entry detail, and the morph type row.
 export const vocabPopover = {
-  // Everything the popover derives from one vocabulary, built once per
-  // doc.dataVersion: the sense tree, the dotted numbers, the id index, the
-  // morph type each entry goes by, and which fields are shown inline. The
-  // popover re-renders on every keystroke in its search box and reads these
-  // once per row of a list that can hold the whole lexicon.
+  // Everything the popover derives from one vocabulary: the sense tree, the
+  // dotted numbers, the id index, the morph type each entry goes by, and
+  // which fields are shown inline. Built again only when the vocabulary's
+  // entry list or configuration is another object: reading a vocabulary
+  // again changes both without a new data version, and an edit that leaves
+  // the list alone keeps it (IgtDocument keepUnchangedLists). The popover
+  // re-renders on every keystroke in its search box and reads these once per
+  // row of a list that can hold the whole lexicon.
   _vocabMemoFor(vocabId) {
-    const dv = this.doc?.dataVersion;
-    if (this._vocabMemoKey !== dv) {
-      this._vocabMemoKey = dv;
-      this._vocabMemo = new Map();
-    }
-    if (!this._vocabMemo.has(vocabId)) {
-      const vocab = (this.doc?.vocabularies || {})[vocabId];
-      const fields = readVocabFields(vocab?.config) || {};
-      const inlineNames = Object.keys(fields).filter((n) => fields[n]?.inline);
-      this._vocabMemo.set(vocabId, {
-        ...lexiconView(vocab?.items || []),
-        fields,
-        inlineNames,
-        hasRefs: inlineNames.some((n) => fields[n]?.type === FIELD_TYPES.ITEM),
-      });
-    }
-    return this._vocabMemo.get(vocabId);
+    const vocab = (this.doc?.vocabularies || {})[vocabId];
+    const memo = (this._vocabMemo ||= new Map());
+    const hit = memo.get(vocabId);
+    if (hit && hit.items === vocab?.items && hit.config === vocab?.config) return hit.view;
+    const fields = readVocabFields(vocab?.config) || {};
+    const inlineNames = Object.keys(fields).filter((n) => fields[n]?.inline);
+    const view = {
+      ...lexiconView(vocab?.items || []),
+      fields,
+      inlineNames,
+      hasRefs: inlineNames.some((n) => fields[n]?.type === FIELD_TYPES.ITEM),
+    };
+    memo.set(vocabId, { items: vocab?.items, config: vocab?.config, view });
+    return view;
   },
 
   // The dotted number an entry goes by (buildItemNumbers), which tells apart
@@ -107,20 +107,30 @@ export const vocabPopover = {
 
   _precedentTally() {
     const base = precedentBase(this.doc, this._ignoredCfg);
-    const dv = this.doc?.dataVersion;
+    // Kept while what it is counted from is the same: the project's counts,
+    // the derived sentences (derived again on a data change, and when a
+    // vocabulary read anew changes them, IgtDocument refreshVocabulary) and
+    // the layers that name the fields.
+    const sentences = this.doc?.sentences;
+    const info = this.doc?.layerInfo;
     const memo = this._precedentMemo;
-    if (!memo || memo.base !== base || memo.dv !== dv) {
-      const info = this.doc?.layerInfo;
+    if (
+      !memo ||
+      memo.base !== base ||
+      memo.sentences !== sentences ||
+      memo.info !== info ||
+      memo.ignoredCfg !== this._ignoredCfg
+    ) {
       // This document's own counts are kept apart as well: a render after a
       // data change draws again only the sentences holding a form whose
       // counts changed (redraw.js).
-      const own = foldDocument(createTally(), this.doc?.sentences, {
+      const own = foldDocument(createTally(), sentences, {
         wordFields: (info?.spanLayers?.word || []).map((l) => l.name),
         morphFields: (info?.spanLayers?.morpheme || []).map((l) => l.name),
         ignoredCfg: this._ignoredCfg,
       });
       const tally = mergeTally(base ? mergeTally(createTally(), base) : createTally(), own);
-      this._precedentMemo = { base, dv, tally, own };
+      this._precedentMemo = { base, sentences, info, ignoredCfg: this._ignoredCfg, tally, own };
     }
     return this._precedentMemo.tally;
   },
