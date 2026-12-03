@@ -42,8 +42,20 @@ export const NodeMenu = React.memo(function NodeMenu({
   // and the pointer leaves the row after that.
   const chosen = React.useRef(false);
   const openedAt = React.useRef(null);
-  if (at && at !== openedAt.current) chosen.current = false;
+  if (at && at !== openedAt.current) {
+    chosen.current = false;
+    outside.current = false;
+  }
   openedAt.current = at;
+  // Focus into the menu each time it opens. Radix does this only as its
+  // content mounts, and a menu asked for again while the last one fades out
+  // (a right-click on another node, the ⋯ clicked twice) keeps the content
+  // it had: focus stayed on the node and the menu's keys did nothing.
+  const content = React.useRef(null);
+  React.useEffect(() => {
+    const el = content.current;
+    if (at && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+  }, [at]);
   return (
     // Not modal: a modal menu locks the page's scrolling by a style on the
     // body, which made the browser work out the style of every element of a
@@ -61,6 +73,7 @@ export const NodeMenu = React.memo(function NodeMenu({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        ref={content}
         align="start"
         // Seventeen rows is taller than the room under a node halfway down a
         // long sentence, and Radix places what it cannot fit rather than

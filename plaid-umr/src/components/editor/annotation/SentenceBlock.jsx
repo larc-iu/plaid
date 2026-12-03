@@ -1683,6 +1683,8 @@ export const SentenceBlock = React.memo(function SentenceBlock({
   // reach the block.
   const menuClosed = () =>
     requestAnimationFrame(() => {
+      // A menu opened again meanwhile keeps the focus it took.
+      if (latest.current.menu) return;
       // The inline editor is in place, the attribute picker is portaled out
       // of the canvas (it would be clipped there), so they are looked for in
       // different places. Focusing the node instead would dismiss the picker
