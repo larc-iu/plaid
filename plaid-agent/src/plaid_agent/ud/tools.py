@@ -622,11 +622,19 @@ def _head_id(head, doc: Optional[UdDoc] = None, sentence: Optional[Sentence] = N
     truncating it (2.7 is not word 2), refuses True, and refuses "\u00b2",
     which `isdigit` calls a digit and `int` then complains about in Python's
     own words.
+
+    A plain number names a word of ``sentence`` by its number now, so in a
+    staging call it is held to the sentence as the conversation read it, as
+    a reference is (``refuse_moved_sentence``), whatever named the dependent.
     """
     try:
-        return whole(head, 'head')
+        n = whole(head, 'head')
     except ValueError:
         pass
+    else:
+        if n and ws is not None and doc is not None and sentence is not None:
+            ws.refuse_moved_sentence(doc, sentence.index, f's{sentence.index}.w{n}')
+        return n
     text = str(head).strip() if isinstance(head, str) else ''
     if text and sentence is not None and doc is not None:
         if re.match(r'(?i)w\s*\d', text):

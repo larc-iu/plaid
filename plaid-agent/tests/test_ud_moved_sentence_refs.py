@@ -224,3 +224,27 @@ def test_a_listing_this_turn_showed_holds_once_the_reshape_is_discarded(monkeypa
         READ_S1, ('set_words', {'document': 'Viaje', 'ref': 's1.w2-3', 'forms': ['al']}), _lemma('s1.w4'),
         ('discard_plan', {}), _lemma('s1.w3'))
     assert out.startswith('Error: s1.w3 is "el" now, but a listing of s1') and 'gave "mar" there' in out, out
+
+
+# --- review round (REV-ASSIST) ------------------------------------------------------------
+
+
+def test_a_plain_head_number_is_held_whatever_named_the_dependent(monkeypatch):
+    """F1: the dependent named by its form, or by number and form, passed,
+    and the plain head 4 the model read as "mar" went on "." instead."""
+    c = Conversation(monkeypatch)
+    c.turn(READ_S1)
+    c.edit(_join_al)
+    for ref in ('s1."al"', 's1.w2 "al"'):
+        out, = c.turn(('set_head', {'document': 'Viaje', 'ref': ref, 'head': 4, 'deprel': 'case'}))
+        assert out == f'Error: {MOVED}', out
+        assert c.last_item()['plan'] is None
+
+
+def test_a_plain_old_root_head_is_held_too(monkeypatch):
+    c = Conversation(monkeypatch)
+    c.turn(READ_S1)
+    c.edit(_join_al)
+    out, = c.turn(('set_head', {'document': 'Viaje', 'ref': 's1."mar"', 'head': 0, 'deprel': 'root',
+                                'old_root_head': 4, 'old_root_deprel': 'dep'}))
+    assert out == f'Error: {MOVED}', out
