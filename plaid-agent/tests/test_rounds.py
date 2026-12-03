@@ -887,3 +887,23 @@ def test_a_round_over_its_budget_cuts_its_longest_result_first():
     assert _bytes(out) <= _bytes(rnd) - 5000
     assert out['calls'][0]['result'] == 'x' * 3000
     assert 'characters cut to fit the store' in out['calls'][1]['result']
+
+
+def test_a_round_the_store_refuses_is_never_shown_as_stored():
+    client = FakeClient()
+
+    def put(user, key, value, version=None):
+        raise PlaidAPIError('HTTP 413', status=413)
+    client.user_data.put = put
+    keeper = RoundKeeper(_store(client), 'c1')
+    keeper.trace = [{'id': 'c1', 'round': 'r1'}]
+    assert keeper.store({'id': 'r1', 'n': 2, 'calls': []}) is False
+    assert 'r1' not in keeper.stored and 'stored' not in keeper.live_trace()[0]
+
+
+def test_a_steps_text_of_exactly_the_live_length_goes_whole():
+    from plaid_agent.core.rounds import LIVE_SAID_CHARS
+    keeper = RoundKeeper(_store(FakeClient()), 'c1')
+    keeper.trace = [{'id': 'a', 'said': 'x' * LIVE_SAID_CHARS}, {'id': 'b', 'said': 'x' * (LIVE_SAID_CHARS + 1)}]
+    whole, cut = keeper.live_trace()
+    assert whole['said'] == 'x' * LIVE_SAID_CHARS and cut['said'] == 'x' * LIVE_SAID_CHARS + '…'

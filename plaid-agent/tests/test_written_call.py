@@ -265,3 +265,14 @@ def test_a_failure_with_nothing_planned_still_fails_the_turn(monkeypatch):
     with pytest.raises(RuntimeError):
         agent.run_turn(agent.ModelConfig(model='stub'), kit, ws, 'system', [{'role': 'user', 'content': 'x'}])
     assert not ws.ops
+
+
+def test_a_call_that_was_refused_and_then_written_as_text_is_told(monkeypatch):
+    """Only a call that went through is restated by a reply: one the tool
+    refused did not run, so writing it out is a call written as text."""
+    ws, kit, _plan, _read = APPS['igt']()
+    refused = ('set_field', {'document': 'Text 1', 'refs': ['s99.w1'], 'field': 'Gloss', 'value': 'X'})
+    written = 'set_field(document="Text 1", refs=["s1.w1"], field="Gloss", value="X")'
+    out, sent = _run(monkeypatch, ws, kit, [_reply(refused), _reply(text=written), _reply(text='Not planned.')])
+    assert out.steps[0]['failed'] is True
+    assert len(sent) == 3 and agent.WRITTEN_CALL_STEP in [s['name'] for s in out.steps]

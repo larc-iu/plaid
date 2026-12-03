@@ -1083,3 +1083,15 @@ def test_a_morpheme_named_with_its_form_is_held_to_a_dropped_listing_all_the_sam
     assert got.startswith('Error: Text 1 s1.w2.m1'), got
     assert 'A morpheme is named by its word\'s number alone, so it cannot say which.' in got, got
     assert w.ops == before
+
+
+def test_a_merge_staged_again_after_a_value_is_not_held_to_a_dropped_listing():
+    """A value on a merged word stages the merge again after it, by its
+    words' numbers as read (``restage_merges``). That is the plan's own
+    merge, not a number the model wrote, so a listing never refuses it and
+    the merge stays in the plan."""
+    w = discarded('∅ a b c.')
+    assert say(w, 'merge_words', refs=['s1.w2 "b"', 's1.w3 "c"']).startswith('Planned')
+    got = say(w, 'set_field', refs=['s1.w2 "b"'], field='Gloss', value='x')
+    assert got.startswith('Planned'), got
+    assert [o['kind'] for o in w.ops] == ['set_span', 'merge_words']
