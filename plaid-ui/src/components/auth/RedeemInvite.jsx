@@ -122,6 +122,12 @@ export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
       navigate(result.projectId && projectPath ? projectPath(result.projectId) : homePath);
       return;
     }
+    // A link spent, expired or revoked while the form was open says why it
+    // is dead, as the lookup would have, and as a join does.
+    if (result.status === 410 && result.deadStatus) {
+      setPreview((pv) => ({ ...pv, status: result.deadStatus }));
+      return;
+    }
     // 409 is the one failure worth rewording: the server says "already exists",
     // but the user's question is "what do I type instead".
     setError(

@@ -46,6 +46,9 @@ export const AuthProvider = ({ children }) => {
       return {
         success: false,
         status: error.status,
+        // A 410 names why the link is dead (used, expired, revoked,
+        // inactive), as the lookup does.
+        deadStatus: statusOf(error) === 410 ? (error.responseData?.status ?? null) : null,
         error:
           statusOf(error) === 404
             ? t('This invitation link is not valid.')

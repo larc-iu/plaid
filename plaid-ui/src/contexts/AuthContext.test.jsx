@@ -101,6 +101,22 @@ describe('AuthProvider', () => {
     expect(result).toMatchObject({ success: false, error: 'This invitation link is not valid.' });
   });
 
+  it('hands on why a redemption found the link dead', async () => {
+    authService.redeemInvite.mockRejectedValue(
+      Object.assign(new Error('HTTP 410'), {
+        status: 410,
+        responseData: { status: 'used', error: 'That invite has already been used.' },
+      }),
+    );
+    const { step } = await mount();
+
+    let result;
+    await step(async () => {
+      result = await seen.redeemInvite('CODE', { email: 'a@b.com', password: 'pw' });
+    });
+    expect(result).toMatchObject({ success: false, status: 410, deadStatus: 'used' });
+  });
+
   it('hands on the project a redeemed invite joined', async () => {
     authService.redeemInvite.mockResolvedValue({ user: { id: 'a@b.com' }, projectId: 'p1' });
     const { step } = await mount();

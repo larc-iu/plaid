@@ -144,6 +144,27 @@ describe('RedeemInvite', () => {
     expect(alertText(container)).toBe('An account already exists for that email address.');
   });
 
+  it('says why a link spent while the form was open is dead, in its own words', async () => {
+    auth.redeemInvite.mockResolvedValue({
+      success: false,
+      status: 410,
+      deadStatus: 'used',
+      error: 'That invite has already been used. Ask for a new link.',
+    });
+    const { container, step } = await mount();
+
+    await step(async () => {
+      fill(container, 'invite-email', 'ada@example.com');
+      fill(container, 'invite-password', 'longenough');
+      fill(container, 'invite-confirm', 'longenough');
+      submit(container);
+    });
+    expect(alertText(container)).toBe(
+      'This invite has already been used. Ask whoever sent it for a new link.',
+    );
+    expect(container.querySelector('form')).toBe(null);
+  });
+
   it('sends a blank display name as nothing, so the server can default it', async () => {
     auth.redeemInvite.mockResolvedValue({ success: true });
     const { container, step } = await mount();
