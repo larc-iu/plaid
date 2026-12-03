@@ -22,7 +22,7 @@ import { language } from '@ui/lib/i18n.js';
 
 // Whether two derived values are equal, member by member. The derivation
 // (derive.js) is plain data with no cycles.
-export const sameData = (a, b) => {
+const sameData = (a, b) => {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a)) {
