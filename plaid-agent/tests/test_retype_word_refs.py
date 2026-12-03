@@ -97,6 +97,10 @@ RENUMBERED = {('split_word', 'delete_word'), ('delete_word', 'delete_word'), ('r
               # split_sentence's before_word 3 counts words as read (REV-RR2-3)
               ('split_sentence', 'delete_word')}
 
+#: Refused when the sentence split or merge is staged first: which sentence a
+#: multi-word expression's words are in is known only once it is applied.
+RESHAPED_FIRST = {('split_sentence', 'link_phrase'), ('merge_sentences', 'link_phrase')}
+
 
 def _stage(w, tool, args):
     n, ops = len(w.ops), list(w.ops)
@@ -130,6 +134,9 @@ def test_the_class_map(shape, annotation, order):
         return
     if pair in RENUMBERED and order == 'annotation first':
         assert said[-1].startswith('Error:') and 'renumbers s1' in said[-1], (pair, order, said)
+        return
+    if pair in RESHAPED_FIRST and order == 'shape first':
+        assert said[-1].startswith('Error:') and 'once the plan is applied' in said[-1], (pair, order, said)
         return
     if pair in REFUSED_BEFORE or pair in REFUSED_NOW:
         assert said[-1].startswith('Error:') or said[-1].startswith('Nothing'), (pair, order, said)

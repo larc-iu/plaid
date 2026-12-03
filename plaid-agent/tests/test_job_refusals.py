@@ -75,6 +75,10 @@ SCENARIOS = {
                                                ('retype_sentence', {'ref': 's1', 'text': 'Ali-di gam.'})],
     'unnumbered retype then a value': [('retype_sentence', {'ref': 's1', 'text': 'A li-di ga m akuna.'}),
                                        ('set_field', {'refs': ['s1.w2'], 'field': 'Gloss', 'value': 'see'})],
+    'split sentence then a phrase in it': [('split_sentence', {'ref': 's1', 'before_word': 3}),
+                                           ('link_phrase', {'refs': ['s1.w2', 's1.w3'], 'entry_id': 'vi-gam'})],
+    'merge sentences then a phrase across them': [('merge_sentences', {'ref': 's2'}),
+                                                  ('link_phrase', {'refs': ['s1.w3', 's2.w1'], 'entry_id': 'vi-gam'})],
 }
 #: Tools that take no document.
 NO_DOCUMENT = ('create_entry', 'rename_entry', 'delete_entry', 'merge_entries')

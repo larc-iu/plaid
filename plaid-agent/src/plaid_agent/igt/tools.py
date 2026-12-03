@@ -1374,6 +1374,19 @@ def t_unlink_entry(ws: Workspace, document: str, refs) -> str:
     return note + (' ' + '; '.join(only_mwe) if only_mwe else '')
 
 
+def _sentences_split_or_merged(ws: Workspace) -> Dict[str, str]:
+    """The sentences the plan splits or merges (a merge's both), each with
+    what the plan does to it ("splits", "merges")."""
+    out: Dict[str, str] = {}
+    for op in ws.ops:
+        if op.get('kind') == 'split_sentence':
+            out.setdefault(op.get('sentence_id'), 'splits')
+        elif op.get('kind') == 'merge_sentences':
+            out.setdefault(op.get('sentence_id'), 'merges')
+            out.setdefault(op.get('other_id'), 'merges')
+    return out
+
+
 def t_link_phrase(ws: Workspace, document: str, refs, entry_form: Optional[str] = None,
                   lexicon: Optional[str] = None, entry_id: Optional[str] = None,
                   entry_gloss: Optional[str] = None) -> str:
@@ -1386,6 +1399,16 @@ def t_link_phrase(ws: Workspace, document: str, refs, entry_form: Optional[str] 
     if len(words) < 2:
         raise ToolError('A multi-word expression needs two or more distinct words, e.g. ["s3.w2", "s3.w3"]',
                         kind='invalid-argument')
+    # Which sentence a word is in changes when a planned split or merge of
+    # its sentence is applied, so the one-sentence rule below cannot be
+    # judged until then.
+    reshaped = _sentences_split_or_merged(ws)
+    for _, sn, _ in words:
+        if sn.id in reshaped:
+            raise ToolError(f'{ws.doc_label(doc.id)} s{sn.index}: this plan {reshaped[sn.id]} s{sn.index}, so which '
+                            'sentence its words are in changes when it is applied.', kind='conflict', code='text',
+                            advice='Plan it once the plan is applied, and read the sentence again.',
+                            sentence_id=sn.id)
     # One sentence only, as the editor rules: it draws an expression in one
     # sentence and refuses one over words of two.
     if any(sn is not words[0][1] for _, sn, _ in words):

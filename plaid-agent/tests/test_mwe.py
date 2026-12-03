@@ -210,6 +210,22 @@ def test_a_multi_word_expression_stays_within_one_sentence():
     assert w.ops == []
 
 
+def test_a_multi_word_expression_waits_for_a_planned_split_or_merge_of_its_sentence():
+    # Which sentence a word is in changes when a planned split or merge is
+    # applied, so an expression on such a sentence waits for it.
+    w = ws()
+    call_tool(w, 'merge_sentences', {'document': 'd1', 'ref': 's2'})
+    out = call_tool(w, 'link_phrase', {'document': 'd1', 'refs': ['s1.w3', 's2.w1'], 'entry_id': PHRASE_ITEM})
+    assert out.startswith('Error:') and 'merges' in out and 'once the plan is applied' in out
+    assert 'are in different sentences' not in out
+    assert [o['kind'] for o in w.ops] == ['merge_sentences']
+    w = ws()
+    call_tool(w, 'split_sentence', {'document': 'd1', 'ref': 's1', 'before_word': 2})
+    out = call_tool(w, 'link_phrase', {'document': 'd1', 'refs': ['s1.w1', 's1.w2'], 'entry_id': PHRASE_ITEM})
+    assert out.startswith('Error:') and 'splits' in out and 'once the plan is applied' in out
+    assert [o['kind'] for o in w.ops] == ['split_sentence']
+
+
 def test_a_refused_link_phrase_leaves_the_unlink_it_would_have_replaced():
     """link_phrase drops a planned unlink of the link it replaces, then stages
     its own op. The two used to be separate writes to the plan, so a refused
