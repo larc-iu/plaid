@@ -108,10 +108,21 @@ function vocabIdsOf(doc) {
 }
 
 // The project, and the queries it asks. Two documents share an entry only
-// when they would ask the same queries.
+// when they would ask the same queries. Kept for as long as the document's
+// layers and vocabularies are the same objects: the editor asks for its
+// precedent once per cell it draws, and building the queries each time was
+// most of what that cost.
+const entryKeys = new WeakMap();
 function keyOf(doc) {
-  const layers = valuePrecedentQueries(doc.layerInfo).map((q) => q.query.where[0][2].layer);
-  return `${doc.projectId}|${vocabIdsOf(doc).join(',')}|${layers.join(',')}`;
+  const info = doc.layerInfo;
+  const kept = entryKeys.get(info);
+  if (kept && kept.projectId === doc.projectId && kept.vocabularies === doc.vocabularies) {
+    return kept.key;
+  }
+  const layers = valuePrecedentQueries(info).map((q) => q.query.where[0][2].layer);
+  const key = `${doc.projectId}|${vocabIdsOf(doc).join(',')}|${layers.join(',')}`;
+  entryKeys.set(info, { projectId: doc.projectId, vocabularies: doc.vocabularies, key });
+  return key;
 }
 
 function entryFor(doc, create = true) {
