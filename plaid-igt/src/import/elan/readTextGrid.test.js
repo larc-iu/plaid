@@ -223,6 +223,53 @@ describe('readTextGrid', () => {
     );
   });
 
+  it('reads an old short TextGrid whose file type says "ooTextFile short"', () => {
+    // As Praat wrote the short format before it named it "ooTextFile" alone:
+    // the type and class on one line, the values one to a line after it.
+    const legacy = [
+      '"ooTextFile short"',
+      '"TextGrid"',
+      '',
+      '0',
+      '5',
+      '<exists>',
+      '2',
+      '"IntervalTier"',
+      '"transcription"',
+      '0',
+      '5',
+      '3',
+      '0',
+      '0.5',
+      '""',
+      '0.5',
+      '2',
+      '"los perros corren"',
+      '2',
+      '5',
+      '""',
+      '"IntervalTier"',
+      '"translation"',
+      '0',
+      '5',
+      '3',
+      '0',
+      '0.5',
+      '""',
+      '0.5',
+      '2',
+      '"the dogs run"',
+      '2',
+      '5',
+      '""',
+    ].join('\n');
+    const tg = readTextGrid(legacy, 'old.TextGrid');
+    expect(tg.tiers.map((t) => [t.id, t.parentRef, t.annotations.map((a) => a.value)])).toEqual([
+      ['transcription', null, ['los perros corren']],
+      ['translation', 'transcription', ['the dogs run']],
+    ]);
+  });
+
   it('takes a point tier as a tier with nothing on it', () => {
     const grid = FIELD.replace('size = 2 \nitem []: ', 'size = 3 \nitem []: ').concat(
       '\n    item [3]:\n        class = "TextTier" \n        name = "events" \n        xmin = 0 \n' +

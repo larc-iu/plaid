@@ -6,7 +6,8 @@
 // (the values alone), hold the same values in the same order, and Praat reads
 // both by skipping everything but the values: numbers, quoted strings (a quote
 // inside doubled) and the <exists> flag. So does this, and the labels and the
-// "[1]" counters between them are never read. The binary format is refused.
+// "[1]" counters between them are never read. An old short file, whose type
+// reads "ooTextFile short", is read the same way. The binary format is refused.
 //
 // THE TIER TREE. A TextGrid's tiers are flat lists of intervals, and the tree
 // ELAN gives them is read off their times, by two fixed rules, against the
@@ -128,9 +129,14 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     at += 1;
     return v[kind];
   };
+  // Old short files name their type "ooTextFile short". The values that
+  // follow are the same, so they are read the same way.
+  const fileType = next(
+    's',
+    msg('{file} is not a TextGrid Plaid can read: the file type is missing.'),
+  );
   if (
-    next('s', msg('{file} is not a TextGrid Plaid can read: the file type is missing.')) !==
-      'ooTextFile' ||
+    (fileType !== 'ooTextFile' && fileType !== 'ooTextFile short') ||
     next('s', msg('{file} is not a TextGrid Plaid can read: the object class is missing.')) !==
       'TextGrid'
   ) {
