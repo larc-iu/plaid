@@ -383,7 +383,9 @@ html [data-sonner-toaster][data-x-position='right'] {
    taking the reader back to its first row, a deep link) stops below it
    instead of under it, and below the pinned tab row too while there is one.
    DocumentTabStrip measures that row into `--plaid-tab-row-height` on the
-   root (two lines on a phone), and 3.5rem is only the first frame's guess. */
+   root (two lines on a phone), and 3.5rem is only the first frame's guess.
+   It marks the root while the row is pinned, as `html:has([data-pinned])`
+   would, which searched the whole page on every change to it. */
 :root {
   --plaid-sticky-top: calc(3.5rem + 1px);
   --plaid-tab-row-height: 3.5rem;
@@ -391,7 +393,7 @@ html [data-sonner-toaster][data-x-position='right'] {
 html {
   scroll-padding-top: var(--plaid-sticky-top);
 }
-html:has([data-pinned]) {
+html[data-plaid-pinned-row] {
   scroll-padding-top: calc(var(--plaid-sticky-top) + var(--plaid-tab-row-height) + 0.25rem);
 }
 

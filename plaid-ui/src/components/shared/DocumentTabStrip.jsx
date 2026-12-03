@@ -116,6 +116,17 @@ export const DocumentTabStrip = ({
     };
   }, [sticky, failed]);
 
+  // The root says a row is pinned, for index.css to pad the page's scrolling
+  // by it. An attribute of its own, where the stylesheet asked `html:has()`
+  // for the row: every change to the page then made the browser search the
+  // whole of it again (about 30 ms on a page of Analyze).
+  useLayoutEffect(() => {
+    if (!sticky || !rowRef.current) return undefined;
+    const root = window.document.documentElement;
+    root.setAttribute('data-plaid-pinned-row', '');
+    return () => root.removeAttribute('data-plaid-pinned-row');
+  }, [sticky, failed]);
+
   // `document` here is the Plaid document, so the page is `window.document`.
   useLayoutEffect(() => {
     const row = rowRef.current;

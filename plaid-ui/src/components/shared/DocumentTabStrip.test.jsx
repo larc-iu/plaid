@@ -152,6 +152,19 @@ describe('DocumentTabStrip', () => {
     expect(row.hasAttribute('data-pinned')).toBe(true);
   });
 
+  // The page's scroll padding reads the root's own attribute, not a search of
+  // the page for the row (html:has), which ran on every change to the page.
+  it('marks the root while its row is pinned, and only then', async () => {
+    const root = window.document.documentElement;
+    await mount({ document: { name: 'One' }, sticky: true });
+    expect(root.hasAttribute('data-plaid-pinned-row')).toBe(true);
+    await view.unmount();
+    view = null;
+    expect(root.hasAttribute('data-plaid-pinned-row')).toBe(false);
+    await mount({ document: { name: 'One' } });
+    expect(root.hasAttribute('data-plaid-pinned-row')).toBe(false);
+  });
+
   it('pads each part by the inset when the page runs to the edge', async () => {
     await mount({ document: { name: 'One' }, sticky: true, inset: 'px-6' });
     const row = view.container.querySelector('[data-testid="document-tab-row"]');
