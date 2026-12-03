@@ -564,11 +564,14 @@ export class IgtDocument extends DocumentModel {
         },
         this._vocabularies,
       );
-      // The sentences carry each linked entry as it reads (derive.js), and
-      // this changes no data version: an entry list read anew is derived
-      // into them again. One read as it was (vocabCache.js, `keepRead`)
-      // changes nothing.
-      if (this._vocabularies[vocabId].items !== current.items) this._invalidate('sentences');
+      // The sentences carry each linked entry as it reads and the
+      // vocabulary's name (derive.js), and this changes no data version: a
+      // vocabulary read anew is derived into them again, which keeps every
+      // sentence it did not change. One read as it was (vocabCache.js,
+      // `keepRead`) is the same object and changes nothing. The entry list
+      // alone was the test, and a vocabulary renamed elsewhere kept its old
+      // name in the pair picker.
+      if (this._vocabularies[vocabId] !== current) this._invalidate('sentences');
       this._emit();
       return true;
     } catch {
