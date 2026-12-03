@@ -1780,4 +1780,30 @@ describe('runExport — Praat TextGrid', () => {
     expect(media.byFile.get('Story.TextGrid')).toBe(recording);
     expect(media.unmatched).toEqual([]);
   });
+
+  it('names a recording after its own TextGrid when two documents share a name', async () => {
+    // Only the second "Story" has a recording, so it is "Story (2)".
+    const docs = [rawDoc('d1', 'Story', 'hi yo'), rawDoc('d2', 'Story', 'ba', '/media/d2')];
+    const client = stubClient({ docs });
+    const result = await runExport({
+      client,
+      project: PROJECT,
+      preset: newPreset('textgrid', discoverExportLayers(PROJECT), 'p'),
+      scope: { type: 'project' },
+      fetchMedia: async () => ({ bytes: new Uint8Array([1]), ext: '.wav', mime: 'audio/vnd.wave' }),
+    });
+    const entries = await unzipBlob(result.blob);
+    expect(Object.keys(entries).sort()).toEqual([
+      'documents/Story (2).TextGrid',
+      'documents/Story.TextGrid',
+      'media/Story (2).wav',
+    ]);
+    const grids = ['Story.TextGrid', 'Story (2).TextGrid'].map((n) =>
+      readTextGrid(text(entries, `documents/${n}`), n),
+    );
+    const recording = new File([entries['media/Story (2).wav']], 'Story (2).wav');
+    const media = matchMediaFiles(grids, [recording]);
+    expect(media.byFile.get('Story (2).TextGrid')).toBe(recording);
+    expect(media.byFile.has('Story.TextGrid')).toBe(false);
+  });
 });

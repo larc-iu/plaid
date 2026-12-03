@@ -487,6 +487,9 @@ export async function runExport({
   // Media archive names must be decided before each doc is serialized (the
   // doc JSON records its own mediaFile path), so dedupe incrementally.
   const usedMediaNames = new Set();
+  // Document file names, deduplicated the same way and as early, so a
+  // recording named after its document takes the name its document file got.
+  const usedDocNames = [];
   const mediaEntries = [];
   // Author display names, resolved once per export rather than per document.
   const authorNames = new Map();
@@ -564,6 +567,11 @@ export async function runExport({
     const exampleTokens = exampleTokensByDoc.get(docIds[i]);
     if (exampleTokens) harvestExampleSentences(igtDoc, docIds[i], exampleTokens, exampleTexts);
 
+    const [docFileName] = dedupeFilenames([
+      ...usedDocNames,
+      `${sanitizeFilename(name)}.${ext}`,
+    ]).slice(-1);
+    usedDocNames.push(docFileName);
     let mediaFile = null;
     let mediaEntry = null;
     let mediaType = '';
@@ -577,8 +585,12 @@ export async function runExport({
         const kept = format.keepsMediaName
           ? String(igtDoc.document?.metadata?.[MEDIA_FILE_FIELD] ?? '')
           : '';
-        const stem = kept.replace(/\.[^./]*$/, '') || name;
-        let candidate = `${sanitizeFilename(stem)}${mediaExt}`;
+        // Else the recording takes its document file's name.
+        const keptStem = kept.replace(/\.[^./]*$/, '');
+        const stem = keptStem
+          ? sanitizeFilename(keptStem)
+          : docFileName.slice(0, -(ext.length + 1));
+        let candidate = `${stem}${mediaExt}`;
         [candidate] = dedupeFilenames([...usedMediaNames, candidate]).slice(-1);
         usedMediaNames.add(candidate);
         mediaFile = `media/${candidate}`;
@@ -619,7 +631,7 @@ export async function runExport({
     if (format.id === 'flextext') untypedMorphs += untypedInLongerWords(igtDoc);
     try {
       docFiles.push({
-        name: `${sanitizeFilename(name)}.${ext}`,
+        name: docFileName,
         data: (DOCUMENT_WRITERS[format.id] ?? DOCUMENT_WRITERS.plaintext)(igtDoc, {
           preset,
           layers,
