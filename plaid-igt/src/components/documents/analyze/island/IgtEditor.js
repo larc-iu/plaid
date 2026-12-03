@@ -170,6 +170,16 @@ export class IgtEditor {
     // different (sentences, fields) => { id, guessFor } factory to swap the
     // algorithm (e.g. a service-backed one). The default asks the linked
     // lexicon entry first, then same-form frequency in the document.
+    //
+    // The contract with the redraw (editor/redraw.js): a source's guess for a
+    // cell may read only the cell's own form, field and linked entry, and the
+    // precedent counts for that form. A data change draws again only the
+    // sentences whose own data or forms' counts changed, so a guess that read
+    // anything else (another word, the sentence around it, a service's answer)
+    // would stay as it was drawn in every other sentence. Such a source needs
+    // what it reads added to `_redrawWorld`, or its own way to name the
+    // sentences it changed, before it is assigned here. The factory itself is
+    // in that list, so assigning one draws everything once.
     this.guessSourceFactory = defaultGuessSource;
     this._onChange = () => {
       this._syncStatus();
