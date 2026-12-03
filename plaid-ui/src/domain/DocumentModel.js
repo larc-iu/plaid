@@ -33,6 +33,7 @@ import {
   withTextDirection,
 } from './textDirection.js';
 import { WriteQueue } from './WriteQueue.js';
+import { draftOf, peek } from './rawCopy.js';
 import {
   isReviewed,
   readConfidenceThreshold,
@@ -59,37 +60,6 @@ import {
 // written through (`_rowsById`, `_sendValue`, `_stampRows`).
 const ROW_LISTS = ['tokens', 'spans', 'relations'];
 const ROW_KINDS = { text: 'texts', token: 'tokens', span: 'spans', relation: 'relations' };
-
-// A copy of a document read from the server, which is plain JSON. A walk
-// rather than a JSON round trip, which took five times as long on a document
-// of 40k words, on every edit (H2-IGT-ANALYZE-3). An undefined field is left
-// out, as JSON leaves it out.
-const cloneRaw = (value) => {
-  if (Array.isArray(value)) {
-    const out = new Array(value.length);
-    for (let i = 0; i < value.length; i += 1) out[i] = cloneRaw(value[i]);
-    return out;
-  }
-  if (value !== null && typeof value === 'object') {
-    const out = {};
-    for (const key of Object.keys(value)) {
-      const v = value[key];
-      if (v === undefined) continue;
-      // An own `__proto__` key (JSON.parse makes one) would set the copy's
-      // prototype by assignment.
-      if (key === '__proto__') {
-        Object.defineProperty(out, key, {
-          value: cloneRaw(v),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      } else out[key] = cloneRaw(v);
-    }
-    return out;
-  }
-  return value;
-};
 
 // The audit label every heal write of a reconcile pass folds under, until the
 // pass names what it changed (see `describeReconcile`).
@@ -811,23 +781,28 @@ export class DocumentModel {
   // The rows of `raw` under `ids` (an id or several), by id: a text, a token,
   // a span or a relation, at any depth of the layer tree. A row not found is
   // left out. Stops walking once every id is found.
+  //
+  // On a patch's copy, the lists are looked through without copying them
+  // (rawCopy.js `peek`), and only a list a row is found in is read through
+  // the copy, so the row answered is the copy's, for the patch to change.
   _rowsById(raw, ids) {
     const want = new Set(typeof ids === 'string' ? [ids] : ids);
     const found = new Map();
-    const take = (row) => {
-      if (row && want.has(row.id) && !found.has(row.id)) found.set(row.id, row);
-    };
+    const wanted = (row) => row && want.has(row.id) && !found.has(row.id);
     const walk = (layers) => {
       for (const layer of Array.isArray(layers) ? layers : []) {
         if (found.size === want.size) return;
         if (!layer || typeof layer !== 'object') continue;
-        take(layer.text);
+        if (wanted(peek(layer, 'text'))) found.set(layer.text.id, layer.text);
         for (const key of ROW_LISTS) {
-          const rows = layer[key];
-          if (Array.isArray(rows)) for (const row of rows) take(row);
+          const rows = peek(layer, key);
+          if (!Array.isArray(rows)) continue;
+          for (let i = 0; i < rows.length; i += 1) {
+            if (wanted(rows[i])) found.set(rows[i].id, layer[key][i]);
+          }
         }
-        for (const [key, value] of Object.entries(layer)) {
-          if (key.endsWith('Layers')) walk(value);
+        for (const key of Object.keys(layer)) {
+          if (key.endsWith('Layers')) walk(layer[key]);
         }
       }
     };
@@ -1393,9 +1368,10 @@ export class DocumentModel {
 
   // Apply an optimistic local-state patch. The producer receives a deep clone
   // of `_raw` plus the subclass's context for that clone, mutates in place, and
-  // the result replaces `_raw`. Emits, so every `_raw` swap goes hand in hand
-  // with a version bump and a notify, which is the invariant every derived
-  // value relies on.
+  // the result replaces `_raw`, with every part the producer left as it was
+  // the very object it was before (`_patched`). Emits, so every `_raw` swap
+  // goes hand in hand with a version bump and a notify, which is the
+  // invariant every derived value relies on.
   _applyRawPatch(producer) {
     const base = this._raw;
     const besideBase = this._patches.length === 0 ? this._besideState() : null;
@@ -1419,13 +1395,20 @@ export class DocumentModel {
 
   // `raw` with `producer` applied to a clone of it. `seen.beside` says
   // whether it changed what the subclass keeps beside the document.
+  //
+  // The clone is made as the producer reads it (rawCopy.js `draftOf`), so a
+  // patch costs what it reads rather than the whole document, and every part
+  // of the result that reads as it did in `raw` is `raw`'s own object: a row
+  // the patch did not touch is the same object before and after it, and
+  // what is derived from the document can keep what it worked out for that
+  // row. The result reads exactly as a whole clone patched the same way.
   _patched(raw, producer, seen = null) {
-    const next = cloneRaw(raw);
+    const { draft: next, finish } = draftOf(raw);
     const context = this._patchContext(next);
     producer(next, ...context);
     if (seen) seen.beside = this._changesBeside(context);
     this._afterPatch(next, context);
-    return next;
+    return finish();
   }
 
   // Put `updated`, just read from the server, on screen with the edits still
