@@ -261,6 +261,19 @@ describe('draftOf: a patch made on a copy made as it is read', () => {
     expect(result.textLayers[0].tokenLayers[1]).toBe(raw.textLayers[0].tokenLayers[1]);
   });
 
+  it('settles ids answered under the ids shown without copying the document', () => {
+    const raw = randomDocument(seeded(11));
+    const model = new DocumentModel({ raw });
+    const span = raw.textLayers[0].tokenLayers[0].spanLayers[0].spans[0];
+    model._settle(new Map([[span.id, span.id]]));
+    expect(model.raw).toBe(raw);
+    model._settle(new Map([[span.id, 'from-server']]));
+    expect(model.raw.textLayers[0].tokenLayers[0].spanLayers[0].spans[0].id).toBe('from-server');
+    expect(model.raw.textLayers[0].tokenLayers[0].tokens).toBe(
+      raw.textLayers[0].tokenLayers[0].tokens,
+    );
+  });
+
   it('answers the document itself when the patch changed nothing', () => {
     const raw = randomDocument(seeded(3));
     const model = new DocumentModel({ raw });

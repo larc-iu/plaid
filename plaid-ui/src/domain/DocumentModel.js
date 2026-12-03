@@ -1461,8 +1461,12 @@ export class DocumentModel {
     const known = new Map([...ids].filter(([, server]) => server));
     if (known.size === 0) return;
     recordSettled(known);
+    // A row made under the id this page minted (every create that sends
+    // one) reads the same settled, so only the others are looked for in the
+    // document, which a walk of it would otherwise copy whole.
+    const swapped = new Map([...known].filter(([pending, server]) => pending !== server));
     this._applyRawPatch((next, ...context) => {
-      settleIds(next, known);
+      settleIds(next, swapped);
       this._settleBeside(context, known);
     });
   }
