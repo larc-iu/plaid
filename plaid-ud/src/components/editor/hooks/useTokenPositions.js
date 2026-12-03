@@ -76,6 +76,15 @@ export const useTokenPositions = (tokenData, lemmaSpans) => {
     setTokenPositions(positions);
   }, [tokenData, lemmaSpans]);
 
+  // Measured again after every render of the sentence. Its words move for
+  // more than their own data: a change to the tree alone restacks the arcs and
+  // changes the room the grid makes above the words, a padding the
+  // ResizeObserver below does not see, and the sentence's row is drawn again
+  // only when something in it has changed. Unchanged positions set nothing.
+  useEffect(() => {
+    measureTokenPositions();
+  });
+
   // Update positions when layout changes
   useEffect(() => {
     // Use a timeout to ensure DOM is ready
