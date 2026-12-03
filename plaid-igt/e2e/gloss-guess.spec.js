@@ -314,8 +314,9 @@ test('A1-12: Alt+Down lists the values seen for the form, ranked with counts; pi
   await page.waitForLoadState('networkidle');
   const c3 = page.locator(`.igt-field[data-cell-key="ma:${d.m[3]}:Gloss"]`);
   await expect(c3).toHaveClass(/igt-field--guess/); // DET.PL is the strict majority
-  await expect(c3).toHaveClass(/igt-field--alts/);
+  // The caret that says Alt+Down has more is worked out as the cell takes focus.
   await c3.click();
+  await expect(c3).toHaveClass(/igt-field--alts/);
   await page.keyboard.press('Alt+ArrowDown');
   const rows = page.locator('.igt-alts__item');
   await expect(rows).toHaveCount(2);

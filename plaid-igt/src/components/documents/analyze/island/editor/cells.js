@@ -85,7 +85,29 @@ export const cells = {
     return (back ? list[list.length - 1] : list[0]) ?? null;
   },
 
+  // Say on a cell whether Alt+Down has more than one value to offer: the
+  // caret (shown on focus) and the last words of the tooltip. Worked out when
+  // the cell takes focus or the pointer enters it, and for the focused cell
+  // after each draw, since those are the only times either can be seen. A
+  // governed cell has no caret: its list opens on focus. A cell whose tooltip
+  // names a value off its tagset keeps that tooltip.
+  _markAlts(el) {
+    if (!el || el.tagName !== 'INPUT' || !('igtAlts' in el) || !('igtTitle' in el)) return;
+    const rows = !el.igtTagset && !this.readOnly && el.igtAlts ? el.igtAlts() : null;
+    const n = rows ? rows.length : 0;
+    el.classList.toggle('igt-field--alts', n > 1);
+    if (el.igtTitle === undefined) return;
+    const title = n > 1 ? this._altsTitle(el.igtTitle, rows, n) : el.igtTitle;
+    if (title) el.title = title;
+    else el.removeAttribute('title');
+  },
+
+  _onFieldEnter(e) {
+    this._markAlts(e.target);
+  },
+
   _onFieldFocus(e) {
+    this._markAlts(e.target);
     this._rememberForTokenize(e.target);
     this._stampOrig(e.target);
     e.target.igtPick = null; // a pick belongs to the edit it was made in

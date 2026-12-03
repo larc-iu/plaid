@@ -81,6 +81,7 @@ export class IgtEditor {
     // Event handlers handed to lit templates, bound so `this` survives.
     for (const m of [
       '_onFieldFocus',
+      '_onFieldEnter',
       '_onMorphFormFocus',
       '_onCellMouseDown',
       '_onCellMouseUp',
@@ -650,6 +651,10 @@ export class IgtEditor {
     this._paintStatus();
     this._fitPopover();
     this._restorePendingFocus(dataChanged);
+    // The cell with focus keeps its caret through a draw that wrote its class
+    // again, or that handed its input to another cell.
+    const focused = document.activeElement;
+    if (focused && this.container.contains(focused)) this._markAlts(focused);
     // Size sentence textareas to their content (uncontrolledValue may have just
     // written a programmatic value, e.g. on load / reload). A render of a
     // popover alone wrote none, and one that worked out only some sentences
@@ -886,18 +891,12 @@ export class IgtEditor {
         >${this._conflictNote(key)}</span
       >`;
     }
-    // Alternatives (Alt+↓): computed per render so the list and the caret
-    // affordance track the data; the thunk rides on the element for _openAlts.
-    // The caret affordance, and only that: the popup itself renders elsewhere
-    // (see _renderAlts), so nothing here needs the list.
-    //
-    // A governed cell skips the count entirely. The caret advertises "Alt+Down
-    // has more" and only shows on focus, which is the exact moment a governed
-    // cell has already opened its list — so it would collide with the text to
-    // say nothing. Skipping it also spares the computation on every such cell
-    // of every render.
-    const altRows = !tagset && !this.readOnly && alternatives ? alternatives() : null;
-    const nAlts = altRows ? altRows.length : 0;
+    // Alternatives (Alt+↓): the thunk rides on the element for _openAlts. How
+    // many it holds, which the caret and the tooltip's last words say, is
+    // worked out when the cell takes focus or the pointer enters it and not
+    // here (cells.js _markAlts): the caret shows on focus alone and a tooltip
+    // on hover alone, and building every cell's list on every draw was the
+    // largest part of one. The popup itself renders elsewhere (_renderAlts).
     const basis = g ? this._guessBasis(g) : null;
     const baseTitle = g
       ? basis
@@ -914,9 +913,7 @@ export class IgtEditor {
         : filled
           ? v
           : (ariaLabel ?? null);
-    const title =
-      violationTitle ??
-      (nAlts > 1 ? this._altsTitle(baseTitle, altRows, nAlts) : (baseTitle ?? nothing));
+    const title = violationTitle ?? baseTitle ?? nothing;
     // A suggestion out of the lexicon wears the faint teal of a linked
     // morpheme chip, which already means "lexically identified" here. The wash
     // says where the suggestion came from; how far to trust it is the link
@@ -935,11 +932,7 @@ export class IgtEditor {
     // ':' named a token that does not exist, and the domain skipped the
     // adoption in silence (see _wordGuessAdoptions).
     const input = html`<input
-      class=${cls(
-        guessCls,
-        nAlts > 1 ? 'igt-field--alts' : '',
-        smallCaps ? 'igt-field--smallcaps' : '',
-      )}
+      class=${cls(guessCls, smallCaps ? 'igt-field--smallcaps' : '')}
       data-cell-key=${key}
       data-tier=${tier}
       data-has-tagset=${hasTagset}
@@ -954,6 +947,7 @@ export class IgtEditor {
       aria-describedby=${describedBy}
       title=${title}
       .igtAlts=${alternatives || null}
+      .igtTitle=${violationTitle ? undefined : (baseTitle ?? null)}
       .igtPartAlts=${partAlternatives}
       .igtTagset=${tagset}
       .igtWhat=${what}
@@ -965,6 +959,7 @@ export class IgtEditor {
       ?disabled=${this.readOnly}
       ${uncontrolledValue(shown, v)}
       @focus=${this._onFieldFocus}
+      @mouseenter=${this._onFieldEnter}
       @mousedown=${this._onCellMouseDown}
       @mouseup=${this._onCellMouseUp}
       @input=${this._onFieldInput}

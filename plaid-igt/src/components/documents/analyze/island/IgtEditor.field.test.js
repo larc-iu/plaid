@@ -72,14 +72,18 @@ const describeEl = (el) => {
   };
 };
 
-const draw = (opts, { readOnly = false, cells = {} } = {}) => {
+const draw = (opts, { readOnly = false, cells = {}, marked = true } = {}) => {
   const ctx = Object.create(editor);
   ctx.readOnly = readOnly;
   ctx._cells = cellsOf(cells);
   ctx._guessShown = () => {};
   const host = document.createElement('div');
   render(ctx._field(opts), host);
-  return describeEl(host.querySelector('.igt-field'));
+  const el = host.querySelector('.igt-field');
+  // As the cell is once it has focus or the pointer is on it: the caret and
+  // the tooltip's count of alternatives are worked out then (_markAlts).
+  if (marked) ctx._markAlts(el);
+  return describeEl(el);
 };
 
 const BASE = {
@@ -129,6 +133,27 @@ const CASES = {
     { value: 'cat', extraClass: 'igt-field--x', confirmWord: 'w-1', confirmSentence: 's-1' },
   ],
 };
+
+describe('the alternatives a cell could list', () => {
+  const two = { ...BASE, value: 'cat', alternatives: () => [{ value: 'cat' }, { value: 'dog' }] };
+
+  it('are not counted as the cell is drawn', () => {
+    let asked = 0;
+    const cell = draw(
+      { ...two, alternatives: () => (asked++, [{ value: 'cat' }, { value: 'dog' }]) },
+      { marked: false },
+    );
+    expect(asked).toBe(0);
+    expect(cell.attrs.class).not.toContain('igt-field--alts');
+    expect(cell.attrs.title).toBe('cat');
+  });
+
+  it('are counted for the caret and the tooltip once the cell has focus or the pointer', () => {
+    const cell = draw(two);
+    expect(cell.attrs.class).toContain('igt-field--alts');
+    expect(cell.attrs.title).toMatch(/^cat\. .* to list 2 values seen for this form$/);
+  });
+});
 
 describe('_field markup', () => {
   for (const [name, [opts, how]] of Object.entries(CASES)) {

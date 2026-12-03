@@ -147,6 +147,12 @@ function mount({
 }
 
 const cell = (key) => host.querySelector(`[data-cell-key="${key}"]`);
+// The cell with the pointer on it, which is when its tooltip says what Alt+Down lists.
+const hovered = (key) => {
+  const el = cell(key);
+  el.dispatchEvent(new MouseEvent('mouseenter'));
+  return el;
+};
 const morph = (doc, w = 1) => doc.sentences[0].tokens[w].morphemes[0];
 const kinds = (client) =>
   client.calls.map((c) => c.kind).filter((k) => !/Operation|operationGroups|query/.test(k));
@@ -285,15 +291,15 @@ describe('the two doors', () => {
   it('open from any field with a Lexicon field, POS included, and from no other', async () => {
     mount({ fields: ['Gloss', 'POS', 'Note'] });
     await settle(4);
-    expect(cell('ma:m-2:Gloss').title).toContain('senses and values');
-    expect(cell('ma:m-2:POS').title).toContain('senses and values');
-    expect(cell('ma:m-2:Note').title).not.toContain('senses');
+    expect(hovered('ma:m-2:Gloss').title).toContain('senses and values');
+    expect(hovered('ma:m-2:POS').title).toContain('senses and values');
+    expect(hovered('ma:m-2:Note').title).not.toContain('senses');
   });
 
   it('leave a field named Gloss with no Lexicon field its plain list', async () => {
     mount({ fields: ['Gloss'], lexiconFields: { 'Morpheme:Gloss': null } });
     await settle(4);
-    expect(cell('ma:m-2:Gloss').title).not.toContain('senses');
+    expect(hovered('ma:m-2:Gloss').title).not.toContain('senses');
   });
 });
 
@@ -817,7 +823,7 @@ describe('the two doors dress a row alike', () => {
   it('Alt+Down marks the current pair to accept, starts on it, and its tooltip gives no count', async () => {
     mount();
     await settle(4);
-    expect(cell('ma:m-2:Gloss').title).toMatch(/to list senses and values$/);
+    expect(hovered('ma:m-2:Gloss').title).toMatch(/to list senses and values$/);
     openAlts(cell('ma:m-2:Gloss'));
     const active = document.querySelector('.igt-alts__item.is-active');
     expect(active.textContent).toContain('feline');
