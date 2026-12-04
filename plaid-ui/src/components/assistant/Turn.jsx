@@ -20,6 +20,7 @@ import { AssistantMark } from './PlaidMarks.jsx';
 import { useExport } from './exportContext.js';
 import { WorkTrace } from './WorkTrace.jsx';
 import { t, tx } from '../../lib/i18n.js';
+import { fullTimestamp, messageTime } from '../../lib/formatTime.js';
 
 // One turn of a conversation as drawn: the reply with its citations, the
 // example cards a citation opens, the plan it proposed, and the tool trace
@@ -169,6 +170,20 @@ const reachTitle = (projects, homeName) => {
     : t('From this message on, the assistant could read only this project.');
 };
 
+// When a message was sent (`createdAt`): the time of day on the day it is
+// read, the date and the time before that. "Today" is judged when the message
+// is first drawn.
+const MessageTime = ({ at }) => {
+  const [now] = useState(() => Date.now());
+  const shown = messageTime(at, now);
+  if (!shown) return null;
+  return (
+    <time dateTime={at} title={fullTimestamp(at)} className="tabular-nums">
+      {shown}
+    </time>
+  );
+};
+
 export const Turn = ({
   item,
   projectId,
@@ -217,7 +232,11 @@ export const Turn = ({
   // Assistant tab names why each turn ended).
   errorKind = null,
 }) => {
-  const shownFiles = useExport()?.fileBody ?? null;
+  const exporting = useExport();
+  const shownFiles = exporting?.fileBody ?? null;
+  // When this message was sent. An item with none shows no time, and the web
+  // page export prints no per-message times.
+  const at = exporting ? null : item.createdAt || null;
   if (item.kind === 'user') {
     return (
       <div className="flex flex-col items-end gap-1">
@@ -282,6 +301,11 @@ export const Turn = ({
             ))}
           </div>
         )}
+        {at && (
+          <div className="text-xs text-muted-foreground">
+            <MessageTime at={at} />
+          </div>
+        )}
       </div>
     );
   }
@@ -307,7 +331,7 @@ export const Turn = ({
         </div>
       ) : null;
     const kind = errorKind ? <span className="mr-2 font-medium">{errorKind}</span> : null;
-    const line = hideLine ? null : item.stopped ? (
+    const box = item.stopped ? (
       <div className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
         {kind}
         {item.text}
@@ -320,6 +344,16 @@ export const Turn = ({
         {kind}
         {item.text}
       </div>
+    );
+    const line = hideLine ? null : at ? (
+      <div className="flex flex-col gap-1">
+        {box}
+        <div className="text-xs text-muted-foreground">
+          <MessageTime at={at} />
+        </div>
+      </div>
+    ) : (
+      box
     );
     if (!work) return line;
     return (
@@ -362,14 +396,18 @@ export const Turn = ({
             project's guidelines were in the prompt. Its own line and not part
             of the trace, because a turn that called no tool has no trace and
             this still has to show. */}
-        {/* How long the reply took, which the clock showed while it was
-            written and which is wanted after. */}
-        {typeof item.elapsedMs === 'number' && (
+        {/* When the reply was sent, and how long it took, which the clock
+            showed while it was written and which is wanted after. */}
+        {(at || typeof item.elapsedMs === 'number') && (
           <div className="flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3 shrink-0" />
-            <span className="tabular-nums">
-              {t('Answered in {time}', { time: formatElapsed(item.elapsedMs) })}
-            </span>
+            {at && <MessageTime at={at} />}
+            {at && typeof item.elapsedMs === 'number' && <span aria-hidden="true">·</span>}
+            {typeof item.elapsedMs === 'number' && (
+              <span className="tabular-nums">
+                {t('Answered in {time}', { time: formatElapsed(item.elapsedMs) })}
+              </span>
+            )}
           </div>
         )}
         {item.contextNote && (

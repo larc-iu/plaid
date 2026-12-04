@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderComponent, all, byText } from '../../test/renderComponent.jsx';
 import { CitedMarkdown, Turn } from './Turn.jsx';
 import { couldNotOpen, withProjects } from './projectReach.js';
@@ -363,6 +363,99 @@ describe('Turn and what a reply kept', () => {
     expect(view.container.textContent).toContain('words cleaned.csv');
     // A long name is cut short on the chip, and its title gives it whole.
     expect(view.container.querySelector('span[title="words cleaned.csv"]')).not.toBeNull();
+    await view.unmount();
+  });
+});
+
+describe('Turn and when each message was sent', () => {
+  // "Now" is 16:00 on 4 December, the viewer's local day. Only the clock is
+  // faked: React's own timers run as usual.
+  const NOW = new Date(2026, 11, 4, 16, 0);
+  const TODAY = new Date(2026, 11, 4, 14, 5).toISOString();
+  const EARLIER = new Date(2026, 11, 3, 9, 30).toISOString();
+  const clock = (iso) => new Date(iso).toLocaleTimeString(undefined, { timeStyle: 'short' });
+  const dated = (iso) =>
+    new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+  const draw = async (item, props = {}) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    return renderComponent(
+      <Turn item={item} projectId="pA" adapter={adapter} movedHere={false} {...props} />,
+    );
+  };
+  afterEach(() => vi.useRealTimers());
+
+  const times = (view) => all(view.container, 'time');
+
+  it('gives a question the time of day it was asked, today', async () => {
+    const view = await draw({ kind: 'user', text: 'Gloss gam.', createdAt: TODAY });
+    const [time] = times(view);
+    expect(time.textContent).toBe(clock(TODAY));
+    expect(time.getAttribute('datetime')).toBe(TODAY);
+    expect(time.getAttribute('title')).toBe(new Date(TODAY).toLocaleString());
+    expect(time.closest('div').className).toContain('text-muted-foreground');
+    await view.unmount();
+  });
+
+  it('gives a message from another day its date and time', async () => {
+    const view = await draw({ kind: 'user', text: 'Gloss gam.', createdAt: EARLIER });
+    const [time] = times(view);
+    expect(time.textContent).toBe(dated(EARLIER));
+    expect(time.textContent).toContain('2026');
+    await view.unmount();
+  });
+
+  it('puts the time of a reply before how long it took, on one line', async () => {
+    const view = await draw({
+      kind: 'assistant',
+      text: 'A noun.',
+      createdAt: TODAY,
+      elapsedMs: 12000,
+    });
+    const [time] = times(view);
+    expect(time.textContent).toBe(clock(TODAY));
+    expect(time.parentElement.textContent).toBe(`${clock(TODAY)}·Answered in 0:12`);
+    await view.unmount();
+  });
+
+  it('gives a reply with no duration its time alone', async () => {
+    const view = await draw({ kind: 'assistant', text: 'A noun.', createdAt: EARLIER });
+    const [time] = times(view);
+    expect(time.parentElement.textContent).toBe(dated(EARLIER));
+    expect(view.container.textContent).not.toContain('Answered in');
+    await view.unmount();
+  });
+
+  it('gives an error its time under the line', async () => {
+    const view = await draw({
+      kind: 'error',
+      text: 'The model failed.',
+      reason: 'model',
+      createdAt: TODAY,
+    });
+    const alert = view.container.querySelector('[role="alert"]');
+    expect(alert.textContent).toBe('The model failed.');
+    const [time] = times(view);
+    expect(time.textContent).toBe(clock(TODAY));
+    expect(alert.contains(time)).toBe(false);
+    await view.unmount();
+  });
+
+  it('shows no time on an item that has none', async () => {
+    for (const item of [
+      { kind: 'user', text: 'Gloss gam.' },
+      { kind: 'assistant', text: 'A noun.' },
+      { kind: 'error', text: 'The model failed.' },
+    ]) {
+      const view = await draw(item);
+      expect(times(view)).toHaveLength(0);
+      await view.unmount();
+    }
+    const view = await draw({ kind: 'assistant', text: 'A noun.', elapsedMs: 12000 });
+    expect(times(view)).toHaveLength(0);
+    expect(view.container.textContent).toContain('Answered in 0:12');
+    expect(view.container.textContent).not.toContain('·');
     await view.unmount();
   });
 });

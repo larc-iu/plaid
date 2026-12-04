@@ -48,6 +48,18 @@ export const timeAgo = (iso, now = Date.now()) => {
   return '';
 };
 
+// When a message was sent, as a conversation shows it: the time of day alone
+// when it is from the viewer's local day of `now` (ms), else the date and the
+// time. '' for falsy/invalid.
+export const messageTime = (iso, now) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Date(now).toDateString() === d.toDateString()
+    ? d.toLocaleTimeString(locale(), { timeStyle: 'short' })
+    : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+};
+
 // Full localized timestamp, for tooltips. '' for falsy/invalid.
 export const fullTimestamp = (iso) => {
   if (!iso) return '';

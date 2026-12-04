@@ -265,6 +265,8 @@ describe('the web page export', () => {
     expect(text).toContain('Text 1');
     expect(text).toContain('The assistant stopped answering.');
     expect(text).toContain('Answered in');
+    // The page prints no per-message times, which the chat shows.
+    expect(doc.querySelector('time')).toBeNull();
     expect(text).toContain('Guidelines: 2 pages');
     // The tool steps fold shut, each step's output under it, a long one cut.
     const trace = [...doc.querySelectorAll('details')].find((d) =>

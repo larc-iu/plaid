@@ -53,6 +53,7 @@ const IGT_CONV = {
     {
       kind: 'user',
       text: 'Gloss gam.',
+      createdAt: '2026-09-01T09:58:00.000Z',
       files: [{ id: 'f1', name: 'wordlist.csv', bytes: 2048 }],
     },
     {
@@ -63,6 +64,7 @@ const IGT_CONV = {
       stepsSummary: 'Read 1 document',
       steps: [{ id: 't1', name: 'read_document', label: 'Read Text 1', round: 'r1' }],
       elapsedMs: 12000,
+      createdAt: '2026-09-01T09:58:12.000Z',
       files: [
         {
           id: 'f2',
@@ -81,7 +83,11 @@ const IGT_CONV = {
       status: null,
     },
     { kind: 'user', text: 'And the next one?' },
-    { kind: 'error', text: 'The assistant stopped responding.' },
+    {
+      kind: 'error',
+      text: 'The assistant stopped responding.',
+      createdAt: '2026-09-01T09:59:30.000Z',
+    },
     { kind: 'user', text: 'And the next one?' },
     {
       kind: 'assistant',
@@ -248,6 +254,28 @@ describe('the admin transcript of an igt conversation', () => {
     // from the owner's stored round.
     expect(texts(container, 'pre')).toEqual(['document: Text 1', 'Text 1: 12 sentences']);
     expect(container.textContent).toContain('Answered in');
+    await unmount();
+  });
+
+  // Each message with a time shows it, with its date since it is from another
+  // day. The items with none (the later question, the reply to it) show none.
+  it('draws when each message was sent', async () => {
+    const { container, unmount } = await open('Glossing gam');
+    const dated = (iso) =>
+      new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const times = all(container, 'time');
+    expect(times.map((n) => n.getAttribute('datetime'))).toEqual([
+      '2026-09-01T09:58:00.000Z',
+      '2026-09-01T09:58:12.000Z',
+      '2026-09-01T09:59:30.000Z',
+    ]);
+    expect(times.map((n) => n.textContent)).toEqual(
+      times.map((n) => dated(n.getAttribute('datetime'))),
+    );
+    expect(times[1].parentElement.textContent).toBe(
+      `${dated('2026-09-01T09:58:12.000Z')}·Answered in 0:12`,
+    );
+    expect(times[2].title).toBe(new Date('2026-09-01T09:59:30.000Z').toLocaleString());
     await unmount();
   });
 
