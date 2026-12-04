@@ -2,6 +2,7 @@ import { useAuth } from '../../contexts/useAuth.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { useProject } from '../../hooks/useProject.js';
 import { projectNotFound } from '../../lib/errors.js';
+import { useFillsWindow } from './fillsWindow.js';
 import { LoadError } from './LoadError.jsx';
 import { Loading } from './Loading.jsx';
 import { t } from '../../lib/i18n.js';
@@ -36,6 +37,7 @@ export const ProjectTabPage = ({ title, tabs: Tabs, withDocuments = false, child
   });
 
   useDocumentTitle(title, project?.name);
+  const fill = useFillsWindow();
 
   let body = null;
   if (loading) body = <Loading />;
@@ -45,8 +47,10 @@ export const ProjectTabPage = ({ title, tabs: Tabs, withDocuments = false, child
     body = <LoadError onRetry={() => reload()}>{t('Failed to load the project')}</LoadError>;
   }
 
+  // On a screen that fills the window (the Assistant tab) this joins the
+  // shell's column, and the body takes the height under the strip.
   return (
-    <div className="w-full">
+    <div className={fill ? 'flex min-h-0 w-full flex-1 flex-col' : 'w-full'}>
       <Tabs projectId={projectId} project={project} />
       {body}
     </div>

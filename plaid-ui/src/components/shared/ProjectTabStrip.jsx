@@ -6,6 +6,7 @@ import { appRoutes } from '../../lib/uiConfig.js';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { Breadcrumb } from './Breadcrumb.jsx';
 import { ProjectTartan } from './ProjectTartan.jsx';
+import { useFillsWindow } from './fillsWindow.js';
 import { useAssistantSubject } from '../assistant/subject.js';
 import { useUnsavedGuard } from '../../hooks/useUnsavedDraft.js';
 import { useProjectFavicon } from '../../hooks/useProjectFavicon.js';
@@ -79,17 +80,27 @@ export const ProjectTabStrip = ({
   );
   const to = Object.fromEntries(tabs.map((tab) => [tab.value, tab.to]));
 
+  // Closer together on a screen that fills the window (the Assistant tab),
+  // where every pixel of them is taken from the conversation.
+  const tight = useFillsWindow();
+
   return (
-    <div className="mb-6">
+    <div className={tight ? 'mb-3 shrink-0' : 'mb-6'}>
       <Breadcrumb
-        className="mb-2"
+        className={tight ? 'mb-1' : 'mb-2'}
         items={[{ label: t('Projects'), to: appRoutes().projects, fixed: true }]}
       />
       {/* The name is data in any script, so it takes its own direction inside
           a heading that stays with the chrome: an Arabic name reads right to
           left and still starts at the left edge under the breadcrumb. The
           minimum height holds the tabs still while the project loads. */}
-      <h1 className={cn('mb-3 flex min-h-9 items-center gap-3 font-text', TYPE.page)}>
+      <h1
+        className={cn(
+          'flex min-h-9 items-center gap-3 font-text',
+          tight ? 'mb-2' : 'mb-3',
+          TYPE.page,
+        )}
+      >
         <ProjectTartan project={project} size={32} className="shrink-0" />
         <span dir="auto" className="min-w-0 truncate">
           {project?.name}

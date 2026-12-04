@@ -17,6 +17,7 @@ import { UserButton } from './UserButton';
 import { headerItem } from './headerItem.js';
 import { AssistantChrome } from '../assistant/AssistantChrome.jsx';
 import { AssistantSubjectProvider } from '../assistant/AssistantSubject.jsx';
+import { FillsWindowContext } from './fillsWindow.js';
 import { AnnouncementsBell } from '../announcements/AnnouncementsBell.jsx';
 import { ImportantAnnouncement } from '../announcements/ImportantAnnouncement.jsx';
 import { useAnnouncements } from '../announcements/useAnnouncements.js';
@@ -100,8 +101,13 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
       // A document's History drawer steps the whole page right, header and
       // all, as the assistant's dock does from the other side, on the same
       // slide (useSlide.js).
+      // On the Assistant screen the shell is exactly the window's height and the
+      // page under the header fills what is left (fillsWindow.js), so the chat
+      // runs to the bottom edge with no page scrollbar. Everywhere else it is
+      // at least that tall and grows with the page.
       className={cn(
-        'flex min-h-screen flex-col bg-background pl-[var(--plaid-history-width,0px)] text-foreground transition-[padding]',
+        'flex flex-col bg-background pl-[var(--plaid-history-width,0px)] text-foreground transition-[padding]',
+        assistantRoute ? 'h-dvh' : 'min-h-screen',
         SLIDE_CLASSES,
       )}
     >
@@ -217,14 +223,31 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
             </div>
           </header>
 
-          <main ref={mainRef} className="flex-1 focus:outline-none">
+          <main
+            ref={mainRef}
+            className={cn('flex-1 focus:outline-none', assistantRoute && 'flex min-h-0 flex-col')}
+          >
             {/* One container that changes shape, never a `cond ? <Outlet/> :
                 <div><Outlet/></div>`. Swapping the element AT this position
                 would unmount everything below it when you move into or out of a
                 document, which is exactly the remount each app's editor shell
-                exists to prevent, since the shell renders through this Outlet. */}
-            <div className={isDocument ? 'w-full' : cn('mx-auto px-4 py-8', LIST_PAGE_WIDTH)}>
-              <Outlet />
+                exists to prevent, since the shell renders through this Outlet.
+                On the Assistant screen it is a column filling the window under
+                the header, with less room above and below the page. */}
+            <div
+              className={
+                isDocument
+                  ? 'w-full'
+                  : cn(
+                      'mx-auto px-4',
+                      LIST_PAGE_WIDTH,
+                      assistantRoute ? 'flex min-h-0 w-full flex-1 flex-col pb-2 pt-2' : 'py-8',
+                    )
+              }
+            >
+              <FillsWindowContext.Provider value={assistantRoute}>
+                <Outlet />
+              </FillsWindowContext.Provider>
             </div>
           </main>
         </>

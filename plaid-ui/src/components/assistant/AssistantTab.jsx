@@ -23,6 +23,9 @@ import {
 // What it adds to the chat: the rail of conversations, the export menu, and
 // the room to introduce itself. The conversation it is showing is in the URL
 // (`?conversation=<id>`), so a thread can be shared and backed out of.
+//
+// It fills the height the shell leaves it under the project's tabs
+// (fillsWindow.js), down to a floor for a short window, where the page scrolls.
 export const AssistantTab = ({
   projectId,
   projectName,
@@ -39,7 +42,7 @@ export const AssistantTab = ({
   // Picking a conversation folds the list again.
   useEffect(() => setListShown(false), [convId]);
   return (
-    <div className="flex h-[calc(100vh-15rem)] min-h-[32rem] flex-col gap-4 sm:flex-row">
+    <div className="flex min-h-[24rem] flex-1 flex-col gap-4 sm:flex-row">
       <AssistantChat
         projectId={projectId}
         projectName={projectName}
