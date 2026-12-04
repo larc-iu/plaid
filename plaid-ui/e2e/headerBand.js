@@ -25,9 +25,9 @@ export const headerBandTests = ({
   // its logout reloads the page, and `seedAuth` primes the session again on
   // every load, so the app comes straight back signed in.
   signOut,
-  // The nav on the left of the band: `{ rightOf }` names a destination Admin
-  // must sit to the right of, and Admin must not be among them. Every app has
-  // one, since every app links its guide there.
+  // The nav on the left of the band: `{ rightOf }` names a destination the
+  // bell must sit to the right of. Every app has one, since every app links
+  // its guide there.
   nav = { rightOf: 'Guide' },
   // The file name of this app's user guide on the docs site.
   guide,
@@ -65,29 +65,38 @@ export const headerBandTests = ({
       await signOut(page, menu);
     });
 
-    test('Admin sits on the right of the band, immediately left of the account', async ({
-      page,
-    }) => {
+    test('Admin is in the account menu, a link, and not in the band', async ({ page }) => {
       // Administration is the server's, not this project's and not this
       // screen's, so it sits with the account rather than among the app's own
       // destinations.
       await seedAuth(page);
       await page.goto(landing);
-      const admin = band(page).getByRole('link', { name: 'Admin' });
-      await expect(admin).toBeVisible({ timeout: 15000 });
+      await expect(account(page)).toBeVisible({ timeout: 15000 });
+      await expect(band(page).getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
 
-      const [a, acct, bar] = await Promise.all([
-        admin.boundingBox(),
+      await account(page).click();
+      const admin = page.getByRole('menu').getByRole('menuitem', { name: 'Admin' });
+      await expect(admin).toBeVisible();
+      expect(await admin.evaluate((el) => el.tagName)).toBe('A');
+      await expect(admin).toHaveAttribute('href', /#\/admin$/);
+    });
+
+    test('the bell sits on the right of the band, left of the account', async ({ page }) => {
+      await seedAuth(page);
+      await page.goto(landing);
+      const bell = band(page).getByRole('button', { name: 'Announcements', exact: true });
+      await expect(bell).toBeVisible({ timeout: 15000 });
+
+      const [b, acct, bar] = await Promise.all([
+        bell.boundingBox(),
         account(page).boundingBox(),
         band(page).boundingBox(),
       ]);
-      expect(a.x).toBeGreaterThan(bar.x + bar.width / 2);
-      expect(a.x + a.width).toBeLessThanOrEqual(acct.x + 1);
-
+      expect(b.x).toBeGreaterThan(bar.x + bar.width / 2);
+      expect(b.x + b.width).toBeLessThanOrEqual(acct.x + 1);
       if (nav) {
-        await expect(band(page).locator('nav').getByRole('link', { name: 'Admin' })).toHaveCount(0);
         const last = await band(page).getByRole('link', { name: nav.rightOf }).boundingBox();
-        expect(a.x).toBeGreaterThan(last.x + last.width);
+        expect(b.x).toBeGreaterThan(last.x + last.width);
       }
     });
   });

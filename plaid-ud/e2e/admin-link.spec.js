@@ -11,7 +11,12 @@ test("an admin is offered the server's admin area, in the app that hosts it", as
   await seedAuth(page);
   await page.goto('/#/projects');
 
-  const link = page.getByRole('link', { name: 'Admin', exact: true });
+  // In the account menu.
+  await page
+    .locator('header')
+    .getByRole('button', { name: /a@b\.com/ })
+    .click();
+  const link = page.getByRole('menu').getByRole('menuitem', { name: 'Admin' });
   await expect(link).toBeVisible({ timeout: 15000 });
 
   // A full page load into the other app, not a router Link: VITE_IGT_URL names
