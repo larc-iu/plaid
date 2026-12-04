@@ -291,6 +291,7 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
                 <Suspended>
                   <GuidelineEditor
                     key={form.id ?? 'new'}
+                    compact
                     value={draft.body}
                     onChange={(body) => setDraft({ body })}
                   />

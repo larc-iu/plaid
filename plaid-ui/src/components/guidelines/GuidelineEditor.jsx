@@ -132,8 +132,9 @@ const LinkButton = ({ editor }) => {
  *
  * `value` is Markdown and `onChange` is handed Markdown. The component holds
  * the Tiptap document in between, so a parent never sees the editor's shape.
+ * `compact` gives it a shorter box, for a form with other fields to show.
  */
-export function GuidelineEditor({ value, onChange, disabled }) {
+export function GuidelineEditor({ value, onChange, disabled, compact = false }) {
   const [source, setSource] = useState(false);
 
   const editor = useEditor(
@@ -147,16 +148,16 @@ export function GuidelineEditor({ value, onChange, disabled }) {
       immediatelyRender: false,
       editorProps: {
         attributes: {
-          class: 'guideline-editor__doc md-body',
+          class: cn('guideline-editor__doc md-body', compact && 'guideline-editor__doc--compact'),
           // Language data goes in a guideline, and half of it is not English.
           spellcheck: 'false',
         },
       },
       onUpdate: ({ editor: ed }) => onChange(serializeMarkdown(ed.getJSON())),
     },
-    // Rebuilding on `disabled` alone; `value` is deliberately absent, since
+    // Rebuilt on `disabled` and `compact`. `value` is deliberately absent, since
     // reloading content on every keystroke would fight the cursor.
-    [disabled],
+    [disabled, compact],
   );
 
   useEffect(() => {
@@ -185,7 +186,7 @@ export function GuidelineEditor({ value, onChange, disabled }) {
           disabled={disabled}
           spellCheck={false}
           onChange={(e) => onChange(e.target.value)}
-          className="min-h-[24rem] font-mono text-xs"
+          className={cn('font-mono text-xs', compact ? 'min-h-[10rem]' : 'min-h-[24rem]')}
           aria-label="Markdown" // i18n-ignore: a format name
         />
       </div>

@@ -25,6 +25,11 @@
   text-align: start;
 }
 
+/* A shorter box, for a form with other fields beside the body. */
+.guideline-editor__doc--compact {
+  min-height: 10rem;
+}
+
 .guideline-editor__doc:focus {
   outline: none;
   border-color: hsl(var(--ring));
