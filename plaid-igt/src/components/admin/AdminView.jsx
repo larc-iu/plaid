@@ -5,6 +5,7 @@ import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { AdminUsers } from './AdminUsers';
 import { AdminInvites } from './AdminInvites';
+import { AdminAnnouncements } from './AdminAnnouncements';
 import { AdminActivity } from './AdminActivity';
 import { AdminProjects } from './AdminProjects';
 import { AdminVocabularies } from './AdminVocabularies';
@@ -24,6 +25,7 @@ import { t } from '@ui/lib/i18n.js';
 const TABS = [
   'users',
   'invites',
+  'announcements',
   'activity',
   'projects',
   'vocabularies',
@@ -62,6 +64,9 @@ export const AdminView = () => {
           <TabsTrigger value="invites" to={tabHref('/admin', 'invites')}>
             {t('Invites')}
           </TabsTrigger>
+          <TabsTrigger value="announcements" to={tabHref('/admin', 'announcements')}>
+            {t('Announcements')}
+          </TabsTrigger>
           <TabsTrigger value="activity" to={tabHref('/admin', 'activity')}>
             {t('Activity')}
           </TabsTrigger>
@@ -93,6 +98,9 @@ export const AdminView = () => {
         </TabsContent>
         <TabsContent value="invites">
           <AdminInvites client={client} />
+        </TabsContent>
+        <TabsContent value="announcements">
+          <AdminAnnouncements client={client} currentUser={user} />
         </TabsContent>
         <TabsContent value="activity">
           <AdminActivity client={client} />

@@ -267,5 +267,22 @@
   "{total} {n, plural, one {invite} other {invites}}": "{total} {n, plural, one {invitation} other {invitations}}",
   "{total} {n, plural, one {request} other {requests}}": "{total} {n, plural, one {requête} other {requêtes}}",
   "{total} {n, plural, one {service} other {services}}": "{total} {n, plural, one {service} other {services}}",
-  "{total} {n, plural, one {token} other {tokens}}": "{total} {n, plural, one {jeton} other {jetons}}"
+  "{total} {n, plural, one {token} other {tokens}}": "{total} {n, plural, one {jeton} other {jetons}}",
+  "At most {n, plural, one {# character} other {# characters}}.": "{n, plural, one {# caractère} other {# caractères}} au plus.",
+  "Body too long": "Texte trop long",
+  "Failed to save the announcement": "Échec de l’enregistrement de l’annonce",
+  "Failed to post the announcement": "Échec de la publication de l’annonce",
+  "Delete this announcement?": "Supprimer cette annonce ?",
+  "{title} is removed for every user.": "« {title} » est supprimée pour tous les utilisateurs.",
+  "Failed to delete the announcement": "Échec de la suppression de l’annonce",
+  "Posted": "Publiée",
+  "Search announcements…": "Rechercher des annonces…",
+  "{total} {n, plural, one {announcement} other {announcements}}": "{total} {n, plural, one {annonce} other {annonces}}",
+  "No announcements match.": "Aucune annonce ne correspond.",
+  "New announcement": "Nouvelle annonce",
+  "Edit announcement": "Modifier l’annonce",
+  "Body": "Texte",
+  "In your local time. Empty for never.": "Dans votre heure locale. Vide pour jamais.",
+  "Show this to every user in a dialog": "Montrer à chaque utilisateur dans une boîte de dialogue",
+  "Post": "Publier"
 }
