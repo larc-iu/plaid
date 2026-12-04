@@ -467,6 +467,8 @@ const TABLES = {
     updated_at: notData('bookkeeping'),
   },
 
+  announcements: notData('server-wide messages from admins, not project data'),
+  announcement_reads: notData('who has read an announcement'),
   api_tokens: notData('credentials'),
   audit_retention: notData('audit bookkeeping'),
   audit_writes: notData('the audit log, document history is not carried by any format'),
