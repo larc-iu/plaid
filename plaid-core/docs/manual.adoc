@@ -63,7 +63,7 @@ Additionally, a global **admin** role exists, which allows the user to see and e
 Permissions say what a person may do, not how far their work is trusted.
 A project may also mark members whose work needs review, whatever their role, as described under <<Provenance>>.
 
-<<Accounts and Access>> covers API tokens, profile pictures, each user's private data and a project's guidelines.
+<<Accounts and Access>> covers API tokens, profile pictures, each user's private data, a project's guidelines and the server's announcements.
 
 == Clients
 Plaid's functionality is exposed for development as a REST API.
@@ -1602,6 +1602,23 @@ Readers may read them and writers may edit them.
 A PATCH that passes `updated-at`, the value the caller last read, is refused with 409 if someone else saved in between.
 Writes appear in the project's audit log, but guidelines have no time travel.
 
+== Announcements
+
+An admin may post an **announcement** to every user of the server (`/announcements`), for example to give notice of downtime.
+Each has a `title` in plain text (at most 200 characters), a `body` in Markdown (at most 20000), an `important` flag, which asks the apps to show it in a dialog once per user, and an optional `expires-at`.
+Only admins may create, change or delete one.
+Every signed-in user may read them.
+
+The list is newest first and leaves out announcements whose `expires-at` has passed, unless `?include-expired=true` is given.
+An expired announcement can still be read by its id.
+A PATCH that sends `expires-at` as null removes the expiry.
+
+Each user's read state is kept on the server, so it follows them across devices.
+Every announcement read carries `read` and `read-at` for the caller.
+`POST /announcements/{id}/read` (`announcements.mark_read`, `announcements.markRead`) marks one read, and sending it again changes nothing.
+Deleting an announcement deletes everyone's read state for it.
+Announcements are not recorded in the audit log.
+
 = The HTTP API
 
 == Pagination
@@ -1678,7 +1695,7 @@ Its type declarations are at `/client/plaid-client.d.ts`.
 = Audit Log Reference
 
 The audit log is introduced under <<Audit Log>>.
-Every write to the database is recorded in it, apart from comments, each user's private data, research telemetry and the record of which services have connected.
+Every write to the database is recorded in it, apart from comments, announcements, each user's private data, research telemetry and the record of which services have connected.
 It is what document time travel reads from (see <<Document Time Travel>>).
 
 Each entry names the user who made it, and the named API token if one signed the write.
