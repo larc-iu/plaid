@@ -22,7 +22,7 @@ import { openBatch, postBatch } from "./batch.js";
 import { messagesApi } from "./apiMessages.js";
 import { commentsApi, eventsApi, guidelinesApi, operationGroupsApi, projectsApi } from "./apiProject.js";
 import { jobsApi } from "./apiJobs.js";
-import { adminApi, auditApi, serverApi } from "./apiServer.js";
+import { adminApi, announcementsApi, auditApi, serverApi } from "./apiServer.js";
 import { apiTokensApi, authApi, invitesApi, userDataApi, usersApi } from "./apiPeople.js";
 import { documentsApi, textsApi } from "./apiDocuments.js";
 import { vocabItemsApi, vocabLayersApi } from "./apiVocab.js";
@@ -72,6 +72,7 @@ import { bodyOf } from "./families.js";
  * @typedef {import("./types.js").CommentableType} CommentableType
  * @typedef {import("./types.js").Comment} Comment
  * @typedef {import("./types.js").Guideline} Guideline
+ * @typedef {import("./types.js").Announcement} Announcement
  * @typedef {import("./types.js").Job} Job
  * @typedef {import("./types.js").JobDocument} JobDocument
  * @typedef {import("./types.js").JobDocumentFields} JobDocumentFields
@@ -366,6 +367,7 @@ class PlaidClient {
     this.server = serverApi(this);
     this.admin = adminApi(this);
     this.audit = auditApi(this);
+    this.announcements = announcementsApi(this);
 
     this.messages = messagesApi(this);
 

@@ -3686,6 +3686,112 @@ class AuditResource(_Resource):
         return result['entries']
 
 
+class AnnouncementsResource(_Resource):
+    """Messages a server admin posts to every user of the server, such as a
+    notice of upcoming downtime.
+
+    Any signed-in user lists and reads them and marks them read for
+    themselves. Only an admin creates, updates or deletes one. Each answer
+    carries ``read`` and ``read_at``, the caller's own read state, which the
+    server keeps. ``body`` is Markdown, and ``important`` asks the apps to show
+    one in a dialog once per user.
+
+    The list leaves out an announcement whose ``expires_at`` has passed unless
+    ``include_expired`` is given. A read by id finds it either way. Writes are
+    not audited, so they never join an open operation."""
+
+    def list(self, *, include_expired: bool | None = None) -> Any:
+        """List announcements, newest first.
+
+        Transparently follows server-side pagination cursors and returns the
+        full flat list.
+
+        Args:
+            include_expired: Include expired announcements too
+        """
+        return list_all(self._client, '/api/v1/announcements',
+                        query={'include-expired': include_expired})
+
+    def list_page(self, *, limit: int | None = None, cursor: str | None = None,
+                  include_expired: bool | None = None) -> Any:
+        """List one page of announcements, newest first.
+
+        Args:
+            limit: Page size (1..1000)
+            cursor: Opaque cursor from a previous page's ``next_cursor``
+            include_expired: Include expired announcements too
+        """
+        return list_page(self._client, '/api/v1/announcements', limit=limit, cursor=cursor,
+                         query={'include-expired': include_expired})
+
+    def iter_pages(self, *, page_size: int = 1000, include_expired: bool | None = None):
+        """Iterate announcements page by page, newest first, yielding each page's entries.
+
+        Args:
+            page_size: Per-request page size
+            include_expired: Include expired announcements too
+        """
+        return iter_pages(self._client, '/api/v1/announcements', page_size=page_size,
+                          query={'include-expired': include_expired})
+
+    def get(self, announcement_id: str) -> Any:
+        """Read one announcement, expired or not, with the caller's read state."""
+        return self._request('GET', f'/api/v1/announcements/{segment(announcement_id)}')
+
+    def create(self, title: str, body: str, *, important: bool | None = None,
+               expires_at: str | None = None, id: str | None = None) -> Any:
+        """Post an announcement to every user of the server. Admin only.
+
+        Args:
+            title: Plain text (1..200 characters)
+            body: Markdown (1..20000 characters)
+            important: Ask the apps to show it in a dialog once per user
+            expires_at: An ISO-8601 instant after which the list leaves it out
+            id: Optional. The id to create it under, a UUIDv7 this client
+                minted (``plaid_client.uuid7()``), so a create sent again after
+                its answer was lost lands once (409 with ``id_taken`` when the
+                id was used before).
+        """
+        return self._request('POST', '/api/v1/announcements',
+                             body=_body_of(id=_UNSET if id is None else id, title=title, body=body,
+                                           important=_UNSET if important is None else important,
+                                           expires_at=_UNSET if expires_at is None else expires_at),
+                             no_operation=True)
+
+    def update(self, announcement_id: str, *, title: Any = _UNSET, body: Any = _UNSET,
+               important: Any = _UNSET, expires_at: Any = _UNSET) -> Any:
+        """Change an announcement. Admin only.
+
+        A field left out is unchanged, and ``expires_at=None`` clears the
+        expiry. Read state is kept.
+
+        Args:
+            announcement_id: The announcement to change
+            title: The new title
+            body: The new Markdown body
+            important: Whether the apps show it in a dialog
+            expires_at: A new expiry, or None to clear it
+        """
+        return self._request('PATCH', f'/api/v1/announcements/{segment(announcement_id)}',
+                             body=_body_of(title=title, body=body, important=important,
+                                           expires_at=expires_at),
+                             no_operation=True)
+
+    def delete(self, announcement_id: str) -> Any:
+        """Delete an announcement and every user's read state for it. Admin only."""
+        return self._request('DELETE', f'/api/v1/announcements/{segment(announcement_id)}',
+                             no_operation=True)
+
+    def mark_read(self, announcement_id: str) -> Any:
+        """Mark an announcement read for the caller.
+
+        The first call records the time, and calling it again changes
+        nothing. Returns the announcement.
+        """
+        return self._request('POST', f'/api/v1/announcements/{segment(announcement_id)}/read',
+                             no_operation=True)
+
+
 class EventsResource(_Resource):
     """Client events, the opt-in research telemetry of a project.
 
@@ -4134,6 +4240,7 @@ def _install_resources(target):
     target.auth = AuthResource(target)
     target.admin = AdminResource(target)
     target.audit = AuditResource(target)
+    target.announcements = AnnouncementsResource(target)
     target.operation_groups = OperationGroupsResource(target)
     target.jobs = JobsResource(target)
 

@@ -18,11 +18,11 @@ from plaid_client.testing import recording_session
 WRITE = {'POST', 'PUT', 'PATCH', 'DELETE'}
 SENT = 'COVPROBE'
 
-# Bundles whose writes core does not audit: comments, user data, admin and
-# auth, events and messages (the services' real-time routes), operation
-# groups, jobs, and the reads.
-UNAUDITED = {'admin', 'audit', 'auth', 'comments', 'events', 'jobs', 'messages', 'operation_groups',
-             'server', 'user_data'}
+# Bundles whose writes core does not audit: comments, announcements, user
+# data, admin and auth, events and messages (the services' real-time routes),
+# operation groups, jobs, and the reads.
+UNAUDITED = {'admin', 'announcements', 'audit', 'auth', 'comments', 'events', 'jobs', 'messages',
+             'operation_groups', 'server', 'user_data'}
 # Reads that travel as a POST take no audit message.
 READ_POSTS = {
     'token_layers.check_constraints', 'span_layers.check_constraints',

@@ -1,11 +1,11 @@
 /**
  * The server bundles: the server's facts and health, the instance admin
- * controls and the instance-wide audit log, each a factory of the client
- * (client.js installs them).
+ * controls, the instance-wide audit log and the announcements, each a
+ * factory of the client (client.js installs them).
  */
 
 import { apiPath } from "./path.js";
-import { auditQuery } from "./families.js";
+import { auditQuery, bodyOf } from "./families.js";
 import { iterPages, listAll, listPage } from "./pagination.js";
 import { PlaidClient } from "./client.js";
 
@@ -50,6 +50,7 @@ export const BACKUP_TIMEOUT_MS = 30 * 60 * 1000;
  * @typedef {import("./types.js").ClientEventType} ClientEventType
  * @typedef {import("./types.js").ClientEvent} ClientEvent
  * @typedef {import("./types.js").Invite} Invite
+ * @typedef {import("./types.js").Announcement} Announcement
  * @typedef {import("./types.js").ServerLimits} ServerLimits
  * @typedef {import("./types.js").ServerHealth} ServerHealth
  * @typedef {import("./types.js").RateLimitBucket} RateLimitBucket
@@ -567,5 +568,105 @@ export function auditApi(client) {
       });
       return result.entries;
     },
+  };
+}
+
+/** @param {import("./client.js").PlaidClient} client */
+export function announcementsApi(client) {
+  return {
+    /**
+     * List announcements, newest first, each with `read` and `readAt` for
+     * the caller. Leaves out those whose `expiresAt` has passed unless
+     * `includeExpired`. Transparently follows pagination cursors and
+     * returns the full flat array. Any signed-in user.
+     * @param {object} [opts]
+     * @param {boolean} [opts.includeExpired] - Include expired announcements too
+     * @returns {Promise<Announcement[]>}
+     */
+    list: ({ includeExpired } = {}) =>
+      listAll(client, "/api/v1/announcements", {
+        query: { "include-expired": includeExpired },
+      }),
+    /**
+     * Fetch a single page of announcements, newest first.
+     * @param {object} [opts]
+     * @param {number} [opts.limit] - Page size (1..1000; server default 100)
+     * @param {string} [opts.cursor] - Opaque cursor from a previous page
+     * @param {boolean} [opts.includeExpired] - Include expired announcements too
+     * @returns {Promise<Page<Announcement>>}
+     */
+    listPage: ({ limit, cursor, includeExpired } = {}) =>
+      listPage(client, "/api/v1/announcements", {
+        limit,
+        cursor,
+        query: { "include-expired": includeExpired },
+      }),
+    /**
+     * Async-iterate announcements page by page, newest first; yields each
+     * page's entries array.
+     * @param {object} [opts]
+     * @param {number} [opts.pageSize] - Per-request page size
+     * @param {boolean} [opts.includeExpired] - Include expired announcements too
+     * @returns {AsyncGenerator<Announcement[]>}
+     */
+    iterPages: ({ pageSize, includeExpired } = {}) =>
+      iterPages(client, "/api/v1/announcements", {
+        pageSize,
+        query: { "include-expired": includeExpired },
+      }),
+    /**
+     * Read one announcement, expired or not, with the caller's read state.
+     * @param {string} id - The announcement id
+     * @returns {Promise<Announcement>}
+     */
+    get: (id) => client._request("GET", apiPath`/api/v1/announcements/${id}`),
+    /**
+     * Post an announcement to every user of the server. Admin only. Not
+     * audited, so it never joins an open operation.
+     * @param {string} title - Plain text (1..200 characters)
+     * @param {string} body - Markdown (1..20000 characters)
+     * @param {object} [opts]
+     * @param {boolean} [opts.important] - Ask the apps to show it in a dialog once per user
+     * @param {string | null} [opts.expiresAt] - An ISO-8601 instant after which the list leaves it out, null for never
+     * @param {string} [opts.id] - The new announcement's id, minted by the caller (see uuidv7)
+     * @returns {Promise<Announcement>}
+     */
+    create: (title, body, { important, expiresAt, id } = {}) =>
+      client._request("POST", "/api/v1/announcements", {
+        noOperation: true,
+        body: bodyOf({ id, title, body, important, "expires-at": expiresAt }),
+      }),
+    /**
+     * Change an announcement. Admin only. A field left out is unchanged,
+     * and `expiresAt: null` clears the expiry. Read state is kept.
+     * @param {string} id - The announcement id
+     * @param {object} fields
+     * @param {string} [fields.title] - The new title
+     * @param {string} [fields.body] - The new Markdown body
+     * @param {boolean} [fields.important] - Whether the apps show it in a dialog
+     * @param {string | null} [fields.expiresAt] - A new expiry, or null to clear it
+     * @returns {Promise<Announcement>}
+     */
+    update: (id, { title, body, important, expiresAt } = {}) =>
+      client._request("PATCH", apiPath`/api/v1/announcements/${id}`, {
+        noOperation: true,
+        body: bodyOf({ title, body, important, "expires-at": expiresAt }),
+      }),
+    /**
+     * Delete an announcement and every user's read state for it. Admin only.
+     * @param {string} id - The announcement id
+     * @returns {Promise<void>}
+     */
+    delete: (id) =>
+      client._request("DELETE", apiPath`/api/v1/announcements/${id}`, { noOperation: true }),
+    /**
+     * Mark an announcement read for the caller. The first call records the
+     * time, and calling it again changes nothing. Resolves to the
+     * announcement.
+     * @param {string} id - The announcement id
+     * @returns {Promise<Announcement>}
+     */
+    markRead: (id) =>
+      client._request("POST", apiPath`/api/v1/announcements/${id}/read`, { noOperation: true }),
   };
 }

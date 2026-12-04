@@ -109,6 +109,8 @@ export async function use(c: PlaidClient): Promise<void> {
   notAny(await c.comments.list("p"), true);
   notAny(await c.comments.listPage("p"), true);
   notAny(await c.guidelines.get("g"), true);
+  notAny(await c.announcements.get("a"), true);
+  notAny(await c.announcements.list(), true);
   notAny(await c.events.list("p"), true);
   notAny(await c.invites.list(), true);
   notAny(await c.messages.discoverServices("p"), true);

@@ -188,6 +188,24 @@
  */
 
 /**
+ * A message a server admin posted to every user. `body` is Markdown.
+ * `important`: the apps show it in a dialog once per user. `expiresAt` is
+ * null for one that never expires. `read` and `readAt` are the caller's own
+ * read state.
+ * @typedef {object} Announcement
+ * @property {string} id
+ * @property {string} title
+ * @property {string} body
+ * @property {boolean} important
+ * @property {string | null} expiresAt
+ * @property {string} createdAt
+ * @property {string} createdBy
+ * @property {string} updatedAt
+ * @property {boolean} read
+ * @property {string | null} readAt
+ */
+
+/**
  * A document's row of a job, in the job's order. `name` is the document's
  * name now, null once it is deleted. `counts` holds `translations`,
  * `refreshed`, `words`, `links`, `entries`, `changed`, `proposed`,
@@ -423,6 +441,8 @@
  * @property {number} [guidelineTitleLength]
  * @property {number} [guidelineBodyLength]
  * @property {number} [commentBodyLength]
+ * @property {number} [announcementTitleLength]
+ * @property {number} [announcementBodyLength]
  * @property {number} [passwordMinLength]
  * @property {number} [lockExpirationMs]
  * @property {number} [queryBranches]

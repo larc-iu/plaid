@@ -236,6 +236,67 @@
     "sends": [{"method": "DELETE", "path": "/api/v1/guidelines/g1", "query": {"audit-message": "tidying up"}}]
   },
   {
+    "name": "an announcement create sends only the fields it was given",
+    "js": ["announcements.create", "Downtime", "Down on **Friday**."],
+    "sends": [{"method": "POST", "path": "/api/v1/announcements", "body": {"title": "Downtime", "body": "Down on **Friday**."}}]
+  },
+  {
+    "name": "an announcement create passes important, the expiry and a minted id through",
+    "js": ["announcements.create", "Downtime", "Down.", {"important": true, "expiresAt": "2026-12-05T09:00:00Z", "id": "a1"}],
+    "py": ["announcements.create", "Downtime", "Down."],
+    "py_kw": {"important": true, "expires_at": "2026-12-05T09:00:00Z", "id": "a1"},
+    "sends": [{"method": "POST", "path": "/api/v1/announcements",
+               "body": {"id": "a1", "title": "Downtime", "body": "Down.", "important": true, "expires-at": "2026-12-05T09:00:00Z"}}]
+  },
+  {
+    "name": "an announcement update sends only what changed",
+    "js": ["announcements.update", "a1", {"body": "New text.", "important": false}],
+    "py": ["announcements.update", "a1"],
+    "py_kw": {"body": "New text.", "important": false},
+    "sends": [{"method": "PATCH", "path": "/api/v1/announcements/a1", "body": {"body": "New text.", "important": false}}]
+  },
+  {
+    "name": "an announcement update clears the expiry with null",
+    "js": ["announcements.update", "a1", {"expiresAt": null}],
+    "py": ["announcements.update", "a1"],
+    "py_kw": {"expires_at": null},
+    "sends": [{"method": "PATCH", "path": "/api/v1/announcements/a1", "body": {"expires-at": null}}]
+  },
+  {
+    "name": "an announcement list sends no include-expired it was not asked for",
+    "js": ["announcements.list"],
+    "sends": [{"method": "GET", "path": "/api/v1/announcements", "query": {"limit": "1000"}}]
+  },
+  {
+    "name": "an announcement list sends include-expired kebab-cased",
+    "js": ["announcements.list", {"includeExpired": true}],
+    "py": ["announcements.list"],
+    "py_kw": {"include_expired": true},
+    "sends": [{"method": "GET", "path": "/api/v1/announcements", "query": {"limit": "1000", "include-expired": "true"}}]
+  },
+  {
+    "name": "an announcement listPage threads limit, cursor and include-expired",
+    "js": ["announcements.listPage", {"limit": 2, "cursor": "c1", "includeExpired": true}],
+    "py": ["announcements.list_page"],
+    "py_kw": {"limit": 2, "cursor": "c1", "include_expired": true},
+    "sends": [{"method": "GET", "path": "/api/v1/announcements", "query": {"limit": "2", "cursor": "c1", "include-expired": "true"}}]
+  },
+  {
+    "name": "an announcement get puts its id in the path as one segment",
+    "js": ["announcements.get", "a/1"],
+    "sends": [{"method": "GET", "path": "/api/v1/announcements/a%2F1"}]
+  },
+  {
+    "name": "an announcement delete addresses one announcement by id",
+    "js": ["announcements.delete", "a1"],
+    "sends": [{"method": "DELETE", "path": "/api/v1/announcements/a1"}]
+  },
+  {
+    "name": "an announcement mark read posts to its read path",
+    "js": ["announcements.markRead", "a1"],
+    "sends": [{"method": "POST", "path": "/api/v1/announcements/a1/read"}]
+  },
+  {
     "name": "a document audit read sends kinds",
     "js": ["documents.audit", "d1", "$undefined", "$undefined", "$undefined", ["review", "guess-adoption"]],
     "py": ["documents.audit", "d1"],

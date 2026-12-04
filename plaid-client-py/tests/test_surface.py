@@ -224,6 +224,9 @@ PY_ONLY_PARAMS = {
 #: JS spells the record's id `id` (a JS caller never names a positional parameter), Python
 #: names it by its kind, which a keyword caller writes.
 POSITIONAL_RENAMED = {
+    **dict.fromkeys([('announcements.delete', 'id'), ('announcements.get', 'id'),
+                     ('announcements.markRead', 'id'), ('announcements.update', 'id')],
+                    'announcement_id'),
     **dict.fromkeys([('comments.delete', 'id'), ('comments.get', 'id'), ('comments.update', 'id')],
                     'comment_id'),
     **dict.fromkeys([('documents.audit', 'id'), ('documents.auditPage', 'id')], 'document_id'),
