@@ -59,7 +59,8 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The form: `{ id, draft }`, `id` null for a new announcement, or null when shut.
+  // The form: `{ id, draft, original }`, `id` null for a new announcement and
+  // `original` the draft it opened with, or null when shut.
   const [form, setForm] = useState(null);
   const [caps, setCaps] = useState({ titleMax: TITLE_MAX, bodyMax: BODY_MAX });
 
@@ -101,7 +102,7 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
   const setDraft = (patch) => setForm((f) => ({ ...f, draft: { ...f.draft, ...patch } }));
 
   const save = async () => {
-    const { id, draft } = form;
+    const { id, draft, original } = form;
     if ([...draft.body].length > caps.bodyMax) {
       notifyError(
         t('At most {n, plural, one {# character} other {# characters}}.', { n: caps.bodyMax }),
@@ -117,15 +118,23 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
     };
     setForm(null);
     if (id) {
+      // Only what changed is sent, so an expiry set to the second elsewhere is
+      // not cut to the minute by a fix to the title.
+      const changed = {};
+      if (draft.title.trim() !== original.title) changed.title = fields.title;
+      if (draft.body !== original.body) changed.body = fields.body;
+      if (draft.important !== original.important) changed.important = fields.important;
+      if (draft.expires !== original.expires) changed.expiresAt = fields.expiresAt;
+      if (!Object.keys(changed).length) return;
       const before = rows.find((r) => r.id === id);
-      setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...fields } : r)));
+      setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...changed } : r)));
       try {
-        const saved = await client.announcements.update(id, fields);
+        const saved = await client.announcements.update(id, changed);
         setRows((rs) => rs.map((r) => (r.id === id ? saved : r)));
       } catch (err) {
         setRows((rs) => rs.map((r) => (r.id === id ? before : r)));
         notifyError(humanizeError(err), t('Failed to save the announcement'));
-        setForm({ id, draft });
+        setForm({ id, draft, original });
       }
       return;
     }
@@ -160,7 +169,7 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
   const remove = async (a) => {
     const ok = await confirm({
       title: t('Delete this announcement?'),
-      description: t('{title} is removed for every user.', { title: a.title }),
+      description: t('"{title}" is removed for every user.', { title: a.title }),
       confirmLabel: t('Delete'),
       destructive: true,
     });
@@ -174,16 +183,15 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
     }
   };
 
-  const openEdit = (a) =>
-    setForm({
-      id: a.id,
-      draft: {
-        title: a.title,
-        body: a.body,
-        important: !!a.important,
-        expires: toLocalInput(a.expiresAt),
-      },
-    });
+  const openEdit = (a) => {
+    const draft = {
+      title: a.title,
+      body: a.body,
+      important: !!a.important,
+      expires: toLocalInput(a.expiresAt),
+    };
+    setForm({ id: a.id, draft, original: draft });
+  };
 
   const columns = [
     {

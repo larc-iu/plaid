@@ -273,7 +273,7 @@
   "Failed to save the announcement": "Échec de l’enregistrement de l’annonce",
   "Failed to post the announcement": "Échec de la publication de l’annonce",
   "Delete this announcement?": "Supprimer cette annonce ?",
-  "{title} is removed for every user.": "« {title} » est supprimée pour tous les utilisateurs.",
+  "\"{title}\" is removed for every user.": "« {title} » est supprimée pour tous les utilisateurs.",
   "Failed to delete the announcement": "Échec de la suppression de l’annonce",
   "Posted": "Publiée",
   "Search announcements…": "Rechercher des annonces…",

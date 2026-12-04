@@ -171,12 +171,25 @@ describe('Admin announcements', () => {
     expect(held).toHaveLength(1);
     expect(held[0].method).toBe('PATCH');
     expect(held[0].path).toBe('/api/v1/announcements/a2');
-    expect(held[0].body).toEqual({
-      title: 'Maintenance on Saturday',
-      body: 'The server is **down** from 9.',
-      important: true,
-      'expires-at': null,
-    });
+    // Only what changed is sent.
+    expect(held[0].body).toEqual({ title: 'Maintenance on Saturday', 'expires-at': null });
+    await view.unmount();
+  });
+
+  it('leaves an untouched expiry alone, and sends nothing for an edit that changes nothing', async () => {
+    const { client, held } = server();
+    const view = await mount(client);
+    await click(view, byText(row('Maintenance on Friday'), 'button', 'Edit'));
+    await settle(view);
+    await click(view, byText(dialog(), 'button', 'Save'));
+    expect(dialog()).toBeNull();
+    expect(held).toHaveLength(0);
+
+    await click(view, byText(row('Maintenance on Friday'), 'button', 'Edit'));
+    await settle(view);
+    await click(view, importantBox());
+    await click(view, byText(dialog(), 'button', 'Save'));
+    expect(held.map((h) => h.body)).toEqual([{ important: false }]);
     await view.unmount();
   });
 
@@ -187,6 +200,7 @@ describe('Admin announcements', () => {
     await settle(view);
     const ask = document.querySelector('[role="alertdialog"]');
     expect(ask.textContent).toContain('Delete this announcement?');
+    expect(ask.textContent).toContain('"Old news" is removed for every user.');
     expect(held).toHaveLength(0);
     await click(view, byText(ask, 'button', 'Delete'));
     await settle(view);
