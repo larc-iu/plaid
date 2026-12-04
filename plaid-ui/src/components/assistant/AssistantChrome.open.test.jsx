@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderComponent, byText } from '../../test/renderComponent.jsx';
+import { renderComponent } from '../../test/renderComponent.jsx';
 import { AssistantSubjectProvider } from './AssistantSubject.jsx';
 import { readDockOpen, saveDockOpen } from './panelWidth.js';
 import { serviceCache } from './jobs.js';
@@ -67,7 +67,7 @@ const mount = async () => {
   for (let i = 0; i < 4; i++) await view.step(() => new Promise((r) => setTimeout(r, 0)));
 };
 const dock = () => document.body.querySelector('[data-testid="dock"]')?.textContent ?? null;
-const chip = () => byText(document.body, 'header button', 'Assistant');
+const chip = () => document.body.querySelector('header button[aria-label="Assistant"]');
 const press = () =>
   view.step(() => document.body.querySelector('[data-testid="screen-button"]').click());
 

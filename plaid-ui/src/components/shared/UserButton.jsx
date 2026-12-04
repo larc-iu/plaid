@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Check, User, LogOut } from 'lucide-react';
+import { Check, User, LogOut, Shield } from 'lucide-react';
 import { UserAvatar } from './UserAvatar.jsx';
 import {
   DropdownMenu,
@@ -9,6 +9,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '../ui/dropdown-menu.jsx';
+import { adminUrl } from '../../domain/siblingApps.js';
 import { LANGUAGES, language, setLanguage, t } from '../../lib/i18n.js';
 
 // The account in the header band: who is signed in, and everything about
@@ -19,7 +20,12 @@ import { LANGUAGES, language, setLanguage, t } from '../../lib/i18n.js';
 // `profileHref` is where the account page is. The app says: a route is the
 // app's, and a default here would be one app's routing table living in the
 // package.
-export function UserButton({ user, client, onLogout, profileHref }) {
+//
+// An admin also finds Admin here. The server's admin area is plaid-igt's: the
+// release jar ships every app on one server, so there is exactly one. `adminTo`
+// is its route when it is a route of THIS app (a `Link`). Without it, Admin is
+// a real anchor and a full page load into the app that has one.
+export function UserButton({ user, client, onLogout, profileHref, adminTo }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background">
@@ -45,6 +51,19 @@ export function UserButton({ user, client, onLogout, profileHref }) {
             <User className="h-4 w-4" /> {t('Profile')}
           </Link>
         </DropdownMenuItem>
+        {user.isAdmin && (
+          <DropdownMenuItem asChild>
+            {adminTo ? (
+              <Link to={adminTo}>
+                <Shield className="h-4 w-4" /> {t('Admin')}
+              </Link>
+            ) : (
+              <a href={adminUrl()}>
+                <Shield className="h-4 w-4" /> {t('Admin')}
+              </a>
+            )}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {/* The interface's language, each named in itself so a person who
             cannot read the current one still finds their own. Picking one

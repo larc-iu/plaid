@@ -1,13 +1,13 @@
 import { cn } from '../../lib/utils.js';
 
-// One look for every destination in an app's header band: the nav on the left
-// of igt's, and Admin on the right of both apps'. Shared because the two bands
-// are meant to read as one product, and they drifted apart when each app
-// styled its own: ghost buttons in one, pills in the other, at two sizes.
+// One look for every destination in an app's header band: the nav and the
+// guide on the left. Shared because the bands are meant to read as one
+// product, and they drifted apart when each app styled its own: ghost buttons
+// in one, pills in the other, at two sizes.
 //
 // A class builder rather than a component, because what goes in the band is a
-// `Link` in one app and a plain anchor in the other (plaid-ud's Admin is a
-// full page load into plaid-igt), and both must stay real links.
+// `Link` (a route of the app) or a plain anchor (the guide on the docs site),
+// and both must stay real links.
 export const headerItem = (active = false) =>
   cn(
     'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',

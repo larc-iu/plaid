@@ -3,5 +3,14 @@
   "Profile": "Profil",
   "Sign out": "Se déconnecter",
   "Language": "Langue",
-  "{steps} did not run.": "{steps} n’a pas été exécuté."
+  "{steps} did not run.": "{steps} n’a pas été exécuté.",
+  "Announcements": "Annonces",
+  "All announcements": "Toutes les annonces",
+  "No announcements.": "Aucune annonce.",
+  "Not loaded.": "Non chargé.",
+  "Unread": "Non lue",
+  "Important": "Importante",
+  "Expired": "Expirée",
+  "Failed to load the announcements": "Échec du chargement des annonces",
+  "Failed to mark the announcement read": "Échec du marquage de l’annonce comme lue"
 }

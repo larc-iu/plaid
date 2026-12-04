@@ -17,8 +17,10 @@ import { UserButton } from './UserButton';
 import { headerItem } from './headerItem.js';
 import { AssistantChrome } from '../assistant/AssistantChrome.jsx';
 import { AssistantSubjectProvider } from '../assistant/AssistantSubject.jsx';
+import { AnnouncementsBell } from '../announcements/AnnouncementsBell.jsx';
+import { ImportantAnnouncement } from '../announcements/ImportantAnnouncement.jsx';
+import { useAnnouncements } from '../announcements/useAnnouncements.js';
 import { useAssistantScope } from '../assistant/subject.js';
-import { adminUrl } from '../../domain/siblingApps.js';
 import { useUserKeymap } from '../../hooks/useUserKeymap.js';
 import { useUnsavedGuard } from '../../hooks/useUnsavedDraft.js';
 import { focusMain, useRouteFocus } from '../../hooks/useRouteFocus.js';
@@ -41,6 +43,7 @@ import { t } from '../../lib/i18n.js';
 // - `guideHref`, its user guide on the docs site, drawn last in the nav.
 // - `adminTo`, where the admin area is when it is a route of THIS app (a
 //   `Link`). Without it, Admin is a full page load into the app that has one.
+//   Admin is in the account menu (UserButton).
 // - `isAssistantRoute(location)`, for an app whose assistant is not a route of
 //   its own (plaid-igt's is a `?tab=`), so the path alone cannot say.
 // - `children`, parts of the app that draw nothing but need the shell's
@@ -58,6 +61,9 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
   // everything below it is guarded, but the shell itself renders first.
   const client = user ? getClient() : null;
   const subject = useAssistantScope();
+  // What the server's admins posted: the bell, and the dialog for an
+  // important one. Read here once, for the signed-in reader only.
+  const announcements = useAnnouncements(client);
   // The signed-in person's own shortcuts, over the app's table.
   useUserKeymap(keymap);
 
@@ -102,6 +108,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
       {({ chip }) => (
         <>
           {children}
+          {user && <ImportantAnnouncement announcements={announcements} />}
           {/* The first Tab stop on every page. Not an in-page `#` link: the
               apps route on the hash. */}
           <a
@@ -161,32 +168,13 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
                 </nav>
               )}
               {user && (
-                <div className="ml-auto flex shrink-0 items-center gap-2">
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   {chip}
-                  {/* The server's admin area is plaid-igt's. The release jar
-                      always ships every app on one server, so there is exactly
-                      one, and a second here would be a second answer to the
-                      same question. From another app it is a real anchor, not
-                      a Link: it is another document. Administration is the
-                      server's, not this project's or this screen's, so it sits
-                      with the account rather than in the nav. */}
-                  {user.isAdmin &&
-                    (adminTo ? (
-                      <Link
-                        to={adminTo}
-                        className={cn(headerItem(path.startsWith(adminTo)), 'hidden sm:block')}
-                      >
-                        {t('Admin')}
-                      </Link>
-                    ) : (
-                      <a href={adminUrl()} className={cn(headerItem(), 'hidden sm:block')}>
-                        {t('Admin')}
-                      </a>
-                    ))}
+                  <AnnouncementsBell client={client} announcements={announcements} />
                   {/* On a phone the band has room for the name and the account
-                      only, so the nav, the guide and Admin fold into one menu
-                      of the same links. */}
-                  {(nav.length > 0 || guideHref || user.isAdmin) && (
+                      only, so the nav and the guide fold into one menu of the
+                      same links. Admin is in the account menu at every width. */}
+                  {(nav.length > 0 || guideHref) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -211,19 +199,10 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
                             </a>
                           </DropdownMenuItem>
                         )}
-                        {user.isAdmin && (
-                          <DropdownMenuItem asChild>
-                            {adminTo ? (
-                              <Link to={adminTo}>{t('Admin')}</Link>
-                            ) : (
-                              <a href={adminUrl()}>{t('Admin')}</a>
-                            )}
-                          </DropdownMenuItem>
-                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
-                  {/* Profile and Logout are both in here. Two bare text buttons
+                  {/* Profile, Admin and Logout are all in here. Two bare text buttons
                       beside the name made the account three controls wide and
                       left Logout one stray click from Profile. */}
                   <UserButton
@@ -231,6 +210,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
                     client={client}
                     onLogout={handleLogout}
                     profileHref={routes.profile}
+                    adminTo={adminTo}
                   />
                 </div>
               )}

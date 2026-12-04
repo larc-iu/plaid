@@ -48,14 +48,19 @@ vi.mock('./CommentsBrowser.jsx', () => ({
     </p>
   ),
 }));
-// The account menu is a dropdown of its own; what the shell is asked about
-// here is what happens when Sign out is chosen.
+// The account menu is a dropdown of its own (UserButton.test.jsx); what the
+// shell is asked about here is what happens when Sign out is chosen, and where
+// it says the admin area is.
+const { account } = vi.hoisted(() => ({ account: {} }));
 vi.mock('./UserButton', () => ({
-  UserButton: ({ onLogout }) => (
-    <button type="button" onClick={() => onLogout()}>
-      Sign out
-    </button>
-  ),
+  UserButton: (props) => {
+    account.props = props;
+    return (
+      <button type="button" onClick={() => props.onLogout()}>
+        Sign out
+      </button>
+    );
+  },
 }));
 
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn(async () => false) }));
@@ -147,8 +152,9 @@ describe('the shared chrome', () => {
     );
     expect(text()).toContain('Plaid IGT');
     expect(text()).toContain('the screen');
-    // An admin is offered the server's admin area, which is one app's.
-    expect(all(view.container, 'header a').some((a) => a.textContent === 'Admin')).toBe(true);
+    // Admin is in the account menu, not a link of the band's own.
+    expect(all(view.container, 'header a').some((a) => a.textContent === 'Admin')).toBe(false);
+    expect(account.props.user.isAdmin).toBe(true);
   });
 
   // Signing out takes the screen underneath with it, so it is a way out like
@@ -195,7 +201,7 @@ describe('the shared chrome', () => {
     }));
 
   // One header in every app: the app's own destinations and its guide on the
-  // left, Admin with the account on the right.
+  // left, Admin in the account menu on the right.
   it('AppShell draws the app’s nav, its guide, and Admin as a route of its own', async () => {
     await shellAt(
       {
@@ -217,7 +223,8 @@ describe('the shared chrome', () => {
     });
     expect(drawn.find((l) => l.text === 'Vocabularies').current).toBe(true);
     expect(drawn.find((l) => l.text === 'Projects').current).toBe(false);
-    expect(drawn.find((l) => l.text === 'Admin').href).toBe('/admin');
+    expect(drawn.find((l) => l.text === 'Admin')).toBeUndefined();
+    expect(account.props.adminTo).toBe('/admin');
     // The header stays on screen down a long page, in every app.
     expect(view.container.querySelector('header').className).toContain('sticky');
   });
@@ -226,8 +233,10 @@ describe('the shared chrome', () => {
     await shellAt({ guideHref: 'https://example.org/ud-guide.html' });
     const navLinks = all(view.container, 'header nav a').map((a) => a.textContent);
     expect(navLinks).toEqual(['Guide']);
-    // Another app's admin area is another document: a full page load.
-    expect(links().find((l) => l.text === 'Admin').href).toMatch(/#\/admin$/);
+    // Another app's admin area is another document: the account menu makes it
+    // a full page load when it is given no route.
+    expect(links().find((l) => l.text === 'Admin')).toBeUndefined();
+    expect(account.props.adminTo).toBeUndefined();
   });
 
   it('AppShell asks the app whether its assistant has the screen, when the path cannot say', async () => {

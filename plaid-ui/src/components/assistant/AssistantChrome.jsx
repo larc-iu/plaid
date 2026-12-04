@@ -158,21 +158,24 @@ export const AssistantChrome = ({
     return () => publishDockWidth(0);
   }, [dockWidth]);
 
-  // Named, in the place app-level controls live, and offered on every screen:
-  // the rail at the right edge is the same gesture in the place the panel comes
+  // In the place app-level controls live, and offered on every screen: the
+  // rail at the right edge is the same gesture in the place the panel comes
   // from, but it is a sliver that says nothing until it is hovered, and the
-  // assistant should not have to be hunted for.
+  // assistant should not have to be hunted for. An icon beside the bell, named
+  // for a screen reader and on hover.
+  //
+  // It carries no dot for a running turn or a plan waiting: the chip shows
+  // only while the dock is shut, and then no chat is mounted to know either.
   const chip = gate.showHandle ? (
     <Button
       type="button"
-      variant="outline"
-      size="sm"
-      className="gap-1.5"
+      variant="ghost"
+      size="icon"
       onClick={() => setDockOpen(true)}
+      aria-label={t('Assistant')}
       title={t('Assistant')}
     >
       <AssistantMark className="h-4 w-4" />
-      {t('Assistant')}
     </Button>
   ) : null;
 

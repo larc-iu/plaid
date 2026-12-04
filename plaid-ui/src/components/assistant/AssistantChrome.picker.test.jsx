@@ -86,7 +86,9 @@ describe('the project picker', () => {
       document.body.querySelector('aside button[title="Hide the assistant"]').click(),
     );
     await settle();
-    await view.step(() => byText(document.body, 'header button', 'Assistant').click());
+    await view.step(() =>
+      document.body.querySelector('header button[aria-label="Assistant"]').click(),
+    );
     await settle();
 
     const aside = document.body.querySelector('aside');

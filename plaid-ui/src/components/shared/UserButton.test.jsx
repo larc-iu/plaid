@@ -23,6 +23,8 @@ const open = async (props = {}) => {
 
 const profileLink = () =>
   [...document.querySelectorAll('a')].find((a) => /Profile/.test(a.textContent));
+const adminLink = () =>
+  [...document.querySelectorAll('[role="menuitem"]')].find((n) => /Admin/.test(n.textContent));
 const logoutItem = () =>
   [...document.querySelectorAll('[role="menuitem"]')].find((n) => /Sign out/.test(n.textContent));
 
@@ -46,6 +48,31 @@ describe('UserButton', () => {
     const r = await open({ onLogout });
     await r.step(async () => logoutItem()?.click());
     expect(onLogout).toHaveBeenCalledWith();
+    await r.unmount();
+  });
+
+  it('offers an admin the admin area, a route of this app when it has one', async () => {
+    const r = await open({
+      user: { ...user, isAdmin: true },
+      profileHref: '/profile',
+      adminTo: '/admin',
+    });
+    expect(adminLink()?.tagName).toBe('A');
+    expect(adminLink().getAttribute('href')).toBe('/admin');
+    await r.unmount();
+  });
+
+  it('sends an admin to the app that has the admin area, as a full page load', async () => {
+    const r = await open({ user: { ...user, isAdmin: true }, profileHref: '/profile' });
+    expect(adminLink()?.tagName).toBe('A');
+    expect(adminLink().getAttribute('href')).toMatch(/#\/admin$/);
+    await r.unmount();
+  });
+
+  it('offers no admin area to anyone else', async () => {
+    const r = await open({ profileHref: '/profile', adminTo: '/admin' });
+    expect(profileLink()).toBeTruthy();
+    expect(adminLink()).toBeUndefined();
     await r.unmount();
   });
 });
