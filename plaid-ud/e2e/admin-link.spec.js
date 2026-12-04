@@ -5,7 +5,10 @@
 // one server, so there is exactly one admin area and it is plaid-igt's. A
 // second here would be a second answer to the same questions, which is why
 // /admin/users is gone rather than kept in parallel.
-import { test, expect, seedAuth } from './fixtures.js';
+import PlaidClient from '@larc-iu/plaid-client';
+import { test, expect, seedAuth, signInAdmin, readToken, CORE } from './fixtures.js';
+
+const READER = { email: 'admin-link-reader@x.com', password: 'admin-link-pass-1' };
 
 test("an admin is offered the server's admin area, in the app that hosts it", async ({ page }) => {
   await seedAuth(page);
@@ -40,15 +43,20 @@ test('this app no longer has a user administration page of its own', async ({ pa
 });
 
 test('a non-admin is not offered it', async ({ page }) => {
-  await seedAuth(page, {
-    token: 'ignored-by-the-check-below',
-    userId: 'nobody@x.com',
-    displayName: 'nobody@x.com',
-    isAdmin: false,
-  });
+  // A real account that is not an admin, so the page is signed in and its
+  // account menu opens.
+  const admin = new PlaidClient(CORE, readToken().token);
+  const exists = await admin.users.get(READER.email).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) await (await signInAdmin(CORE)).users.create(READER.email, READER.password, false);
+  const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
+  await seedAuth(page, { token, userId: READER.email, isAdmin: false });
   await page.goto('/#/projects');
-  // As above: something has to be on screen for the link's absence to mean
-  // anything. A /#/projects that failed to load satisfied this on its own.
-  await expect(page.getByText('Plaid UD').first()).toBeVisible({ timeout: 15000 });
-  await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+
+  await page.locator('header').getByRole('button', { name: READER.email }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Profile' })).toBeVisible({ timeout: 15000 });
+  await expect(menu.getByRole('menuitem', { name: 'Admin' })).toHaveCount(0);
 });
