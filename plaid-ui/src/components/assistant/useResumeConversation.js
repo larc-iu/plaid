@@ -94,6 +94,12 @@ export const useResumeConversation = ({
     });
     return () => {
       cancelled = true;
+      // A surface whose read had not answered never showed this project
+      // anything, so it says nothing about where the reader was. Without this,
+      // development's StrictMode, which runs this cleanup straight after the
+      // first mount, wiped what the surface before had left: the Assistant
+      // tab's "Open in side panel" opened the panel on the newest thread.
+      if (resumed.current !== projectId) return;
       const id = openIdRef.current?.();
       if (id) lastOpen.set(projectId, id);
       else lastOpen.delete(projectId);

@@ -35,12 +35,51 @@ test.afterAll(async () => {
   await dropConversations(seeded, [projectId]);
 });
 
-const seed = async (title, text) => {
+const seed = async (title, text, updatedAt = new Date().toISOString()) => {
   const id = randomUUID();
   seeded.push(id);
-  // Newer than anything another spec leaves, so the tab's own list has it
-  // first, and the panel could only show another one by getting it wrong.
-  await chrome.seedConversation({ id, title, text, updatedAt: new Date().toISOString() });
+  await chrome.seedConversation({ id, title, text, updatedAt });
+  return id;
+};
+
+// A conversation of `turns` questions and answers, each a few lines long, far
+// taller than the chat box.
+const seedLong = async (title, turns) => {
+  const id = randomUUID();
+  seeded.push(id);
+  const c = client();
+  const display = [];
+  const messages = [];
+  for (let i = 1; i <= turns; i++) {
+    const q = `Question ${i} about the free translation of sentence ${i}.`;
+    const a = `Answer ${i}. ` + 'The sentence reads well and needs no change. '.repeat(6);
+    messages.push({ role: 'user', content: q }, { role: 'assistant', content: a });
+    display.push(
+      { kind: 'user', text: q },
+      {
+        kind: 'assistant',
+        text: a,
+        plan: null,
+        citations: [],
+        status: null,
+        model: 'e2e/model',
+        steps: [],
+        stepsSummary: '',
+      },
+    );
+  }
+  await c.userData.put(userId, chrome.convKey('conv', id), { messages, display });
+  const now = new Date().toISOString();
+  await c.userData.put(userId, chrome.convKey('meta', id), {
+    id,
+    title,
+    createdAt: now,
+    updatedAt: now,
+    serviceId: 'igt:assist:test',
+    model: 'test/model',
+    turns,
+    pending: null,
+  });
   return id;
 };
 
@@ -73,10 +112,40 @@ test('the chat runs to the bottom of a laptop window, with no page scrollbar', a
   expect(height).toBeGreaterThan(560);
 });
 
+test('a conversation taller than the box scrolls inside it, and the page does not', async ({
+  page,
+}) => {
+  const convId = await seedLong('long thread', 30);
+  await openTab(page, convId);
+  await expect(page.getByText('Question 30 about')).toBeVisible({ timeout: 15000 });
+  const { scrolls, gap, thread } = await chatBox(page).evaluate((box) => {
+    const r = box.getBoundingClientRect();
+    const t = box.querySelector('section .overflow-y-auto');
+    return {
+      scrolls: document.documentElement.scrollHeight > window.innerHeight,
+      gap: window.innerHeight - r.bottom,
+      thread: { scrollHeight: t.scrollHeight, clientHeight: t.clientHeight },
+    };
+  });
+  expect(scrolls).toBe(false);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(16);
+  expect(thread.scrollHeight).toBeGreaterThan(thread.clientHeight * 2);
+  // The first question is off the top, inside the box.
+  await expect(page.getByText('Question 1 about')).not.toBeInViewport();
+});
+
 test('Open in side panel moves the conversation to the panel and leaves for Documents', async ({
   page,
 }) => {
-  const convId = await seed('moved thread', 'asked on the tab');
+  // The moved conversation is NOT the newest: a panel left to itself would
+  // come back to the newer one.
+  const convId = await seed(
+    'moved thread',
+    'asked on the tab',
+    new Date(Date.now() - 60_000).toISOString(),
+  );
+  await seed('newer thread', 'asked later', new Date(Date.now() + 60 * 60_000).toISOString());
   await openTab(page, convId);
   await expect(page.getByText('Reply to moved thread')).toBeVisible({ timeout: 15000 });
   await expect(panelOf(page)).toHaveCount(0);
@@ -86,6 +155,7 @@ test('Open in side panel moves the conversation to the panel and leaves for Docu
   await expect(panelOf(page)).toBeVisible();
   await expect(panelOf(page).getByText('asked on the tab')).toBeVisible({ timeout: 15000 });
   await expect(panelOf(page).getByText('Reply to moved thread')).toBeVisible();
+  await expect(panelOf(page).getByText('asked later')).toHaveCount(0);
 });
 
 test('Open in side panel is not offered on a window too narrow for the panel', async ({ page }) => {

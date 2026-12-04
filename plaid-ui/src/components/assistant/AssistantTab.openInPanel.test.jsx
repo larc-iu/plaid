@@ -2,8 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // The Assistant tab's "Open in side panel": drawn where the window has room for
 // the docked panel and an assistant is offered for the project, it opens the
-// panel on the conversation the tab shows and leaves the tab for the project's
-// first tab. The real chrome, dock, panel and chat, over a fake assistant.
+// panel and leaves the tab for the project's first tab. What puts the tab's
+// conversation in the panel is the handoff that already existed: the tab's chat
+// leaves its conversation in `lastOpen` as it unmounts, and the panel, mounted
+// afresh, comes back to it (useResumeConversation), or to its running job
+// (`jobFor`). The real chrome, dock, panel and chat, over a fake assistant.
 
 vi.mock('../../lib/notify.js', () => ({
   notifySuccess: vi.fn(),
@@ -11,13 +14,13 @@ vi.mock('../../lib/notify.js', () => ({
   notifyWarning: vi.fn(),
 }));
 
+const { StrictMode } = await import('react');
 const { MemoryRouter, useLocation } = await import('react-router-dom');
 const { renderComponent, byText } = await import('../../test/renderComponent.jsx');
 const { ADAPTER, META, chatClient, flush, typeAndSend } = await import(
   '../../test/assistantChat.jsx'
 );
 const { AssistantChrome } = await import('./AssistantChrome.jsx');
-const { AssistantPanel } = await import('./AssistantPanel.jsx');
 const { AssistantSubjectProvider } = await import('./AssistantSubject.jsx');
 const { AssistantTab } = await import('./AssistantTab.jsx');
 const { saveDockOpen } = await import('./panelWidth.js');
@@ -25,8 +28,8 @@ const { jobs, lastOpen, serviceCache } = await import('./jobs.js');
 
 const LABEL = 'Open in side panel';
 
-// c1, the one the tab shows, and c2, newer, which is the one the panel would
-// come back to by itself.
+// c1, the one the tab shows, and c2, newer, which is the one a panel with
+// nothing handed over comes back to (`resumeNewest`).
 const CONV = (text) => ({
   messages: [{ role: 'user', content: text }],
   display: [
@@ -48,6 +51,7 @@ const fakeClient = ({ online = true } = {}) => {
 };
 
 const SUBJECT = { projectId: 'p1', projectName: 'Lamkang A', canWrite: true };
+
 const seen = {};
 
 // The app as each one wires it: the tab is the screen at `?tab=assistant`, and
@@ -87,12 +91,16 @@ const Screen = ({ client }) => {
 };
 
 const mount = async (client, at = '/projects/p1?tab=assistant&conversation=c1') => {
+  // Under StrictMode, as all three apps mount: its second run of each effect
+  // on mount is what once wiped the handoff (useResumeConversation).
   const m = await renderComponent(
-    <MemoryRouter initialEntries={[at]}>
-      <AssistantSubjectProvider>
-        <Screen client={client} />
-      </AssistantSubjectProvider>
-    </MemoryRouter>,
+    <StrictMode>
+      <MemoryRouter initialEntries={[at]}>
+        <AssistantSubjectProvider>
+          <Screen client={client} />
+        </AssistantSubjectProvider>
+      </MemoryRouter>
+    </StrictMode>,
   );
   await flush(m, 8);
   return m;
@@ -157,7 +165,7 @@ describe('Open in side panel, on the Assistant tab', () => {
     expect(seen.location.pathname).toBe('/projects/p1');
     expect(seen.location.search).toBe('');
     expect(dock()).not.toBeNull();
-    // c1, not c2, the newer one the panel comes back to by itself.
+    // c1, the one the tab showed, not c2, the newest (see the control below).
     expect(dock().textContent).toContain('first thread');
     expect(dock().textContent).not.toContain('newer thread');
     await m.unmount();
@@ -183,47 +191,31 @@ describe('Open in side panel, on the Assistant tab', () => {
     expect(jobs.get('c1')?.done).toBe(false);
     await m.unmount();
   });
-});
 
-describe('the panel, asked to open a conversation by id', () => {
-  const base = (client) => ({
-    projectId: 'p1',
-    projectName: 'Lamkang A',
-    client,
-    userId: 'u1',
-    canWrite: true,
-    adapter: ADAPTER,
-  });
-  const mountPanel = async (client, props) => {
-    const m = await renderComponent(
-      <MemoryRouter initialEntries={['/projects/p1']}>
-        <AssistantPanel {...base(client)} {...props} />
-      </MemoryRouter>,
-    );
-    await flush(m, 8);
-    return m;
-  };
-
-  it('opens it over the newest thread, and lets the request go', async () => {
-    const taken = vi.fn();
-    const m = await mountPanel(fakeClient(), {
-      openOn: { projectId: 'p1', conversationId: 'c1' },
-      onOpenOnTaken: taken,
-    });
-    expect(m.container.textContent).toContain('first thread');
-    expect(m.container.textContent).not.toContain('newer thread');
-    expect(taken).toHaveBeenCalledTimes(1);
+  it('control: a panel opened on Documents with nothing handed over shows the newest', async () => {
+    saveDockOpen(true);
+    const m = await mount(fakeClient(), '/projects/p1');
+    expect(dock()).not.toBeNull();
+    expect(dock().textContent).toContain('newer thread');
+    expect(dock().textContent).not.toContain('first thread');
     await m.unmount();
   });
 
-  it('lets a request for another project go without opening it', async () => {
-    const taken = vi.fn();
-    const m = await mountPanel(fakeClient(), {
-      openOn: { projectId: 'p2', conversationId: 'c1' },
-      onOpenOnTaken: taken,
-    });
-    expect(taken).toHaveBeenCalledTimes(1);
-    expect(m.container.textContent).toContain('newer thread');
+  it('moves a new conversation whose first turn is still running', async () => {
+    const client = fakeClient();
+    client.assistant.hang = true;
+    const m = await mount(client, '/projects/p1?tab=assistant');
+    await typeAndSend(m, 'A brand new question');
+    await flush(m, 6);
+    expect(asked(client, 'send')).toHaveLength(1);
+    await m.step(() => button().click());
+    await flush(m, 10);
+    expect(dock()).not.toBeNull();
+    expect(dock().textContent).toContain('A brand new question');
+    expect(dock().textContent).not.toContain('newer thread');
+    expect(byText(dock(), 'button', 'Stop')).not.toBeNull();
+    expect(asked(client, 'send')).toHaveLength(1);
+    expect(client.messages.cancelServiceRequest).not.toHaveBeenCalled();
     await m.unmount();
   });
 });

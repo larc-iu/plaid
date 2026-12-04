@@ -34,13 +34,16 @@ import {
 //
 // Where the window has room for the docked panel and the panel would be offered
 // for this project (the header chip's rule), the header carries a way to move
-// the conversation there: the panel opens on it and the reader goes to the
-// project's first tab, since the tab and the panel showing one conversation is
-// the same chat twice. A turn under way goes with it untouched: it lives in the
-// job registry (jobs.js), not in this chat, and the panel picks it up there.
-// A button and not a link, as the panel's way back is: what it does is open
-// the panel, which a new browser tab would not do.
-const OpenInPanel = ({ client, projectId, adapter, conversationId }) => {
+// the conversation there: the panel opens and the reader goes to the project's
+// first tab, since the tab and the panel showing one conversation is the same
+// chat twice. Nothing has to name the conversation: the dock is not drawn on
+// this tab, so the panel mounts afresh on the next screen and comes back to the
+// one this chat was showing as it unmounted (`lastOpen`, useResumeConversation).
+// A turn under way goes with it untouched: it lives in the job registry
+// (jobs.js), not in this chat, and the panel picks it up there with `jobFor`.
+// A button and not a link: what it does is open the panel, which a new browser
+// tab would not do.
+const OpenInPanel = ({ client, projectId, adapter }) => {
   const wide = useWideEnoughToDock();
   const available = useAssistantAvailable(client, projectId, adapter.app);
   const openAssistant = useOpenAssistant();
@@ -53,7 +56,7 @@ const OpenInPanel = ({ client, projectId, adapter, conversationId }) => {
       size="sm"
       title={t('Open in side panel')}
       onClick={() => {
-        openAssistant({ projectId, conversationId });
+        openAssistant();
         navigate(appRoutes().documents(projectId));
       }}
     >
@@ -163,12 +166,7 @@ export const AssistantTab = ({
             {/* A conversation not yet started has nothing to move, as the
                 panel's way here is not offered for one. */}
             {conversation && !conversation.draft && (
-              <OpenInPanel
-                client={client}
-                projectId={projectId}
-                adapter={adapter}
-                conversationId={conversation.id}
-              />
+              <OpenInPanel client={client} projectId={projectId} adapter={adapter} />
             )}
           </>
         )}
