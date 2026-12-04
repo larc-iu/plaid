@@ -1,7 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { humanizeError } from '../../lib/errors.js';
-import { notifyError } from '../../lib/notify.js';
-import { t } from '../../lib/i18n.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // What the server's admins posted to every user, as the shell's bell and the
 // important dialog read it.
@@ -23,14 +20,19 @@ export function useAnnouncements(client) {
   const [read, setRead] = useState({ rows: [], at: 0 });
   const [failed, setFailed] = useState(false);
   const [readHere, setReadHere] = useState(() => new Set());
+  // The read still wanted: an older one that answers last is dropped.
+  const wanted = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!client?.announcements) return;
+    const ticket = ++wanted.current;
     try {
       const list = await client.announcements.list();
+      if (ticket !== wanted.current) return;
       setRead({ rows: list || [], at: Date.now() });
       setFailed(false);
     } catch (err) {
+      if (ticket !== wanted.current) return;
       console.error('Error loading announcements:', err); // i18n-ignore: for developers
       setFailed(true);
     }
@@ -48,8 +50,10 @@ export function useAnnouncements(client) {
       if (!ids.length) return;
       setReadHere((prev) => new Set([...prev, ...ids]));
       for (const id of ids) {
+        // Quiet: a mark refused (one deleted since, say) is nothing the
+        // reader can act on. It is unread again on the next load.
         client.announcements.markRead(id).catch((err) => {
-          notifyError(humanizeError(err), t('Failed to mark the announcement read'));
+          console.error('Error marking an announcement read:', err); // i18n-ignore: for developers
         });
       }
     },

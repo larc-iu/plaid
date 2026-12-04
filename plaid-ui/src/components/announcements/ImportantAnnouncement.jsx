@@ -4,9 +4,13 @@ import { SafeMarkdown } from '../shared/markdown.jsx';
 import { t } from '../../lib/i18n.js';
 
 // An important announcement the reader has not read, in a dialog of its own,
-// one at a time and the oldest first. Closing it in any way (OK, Esc, the
-// close button) marks it read on the server, so it is shown once per reader
-// and not again in another browser.
+// one at a time and the oldest first. Only OK closes it and marks it read on
+// the server, so it is shown once per reader and not again in another
+// browser. Esc and a click outside do nothing, and it opens with focus on
+// itself rather than on OK, so a key typed elsewhere as it appears cannot
+// dismiss it unseen. Tab reaches OK.
+const keepOpen = (e) => e.preventDefault();
+
 export function ImportantAnnouncement({ announcements }) {
   const { items, markRead } = announcements;
   const next = items
@@ -16,22 +20,25 @@ export function ImportantAnnouncement({ announcements }) {
     )[0];
 
   return (
-    <Dialog
-      open={!!next}
-      onOpenChange={(open) => {
-        if (!open && next) markRead([next.id]);
-      }}
-    >
+    <Dialog open={!!next}>
       {next && (
-        <DialogContent key={next.id} className="max-w-xl">
+        <DialogContent
+          key={next.id}
+          className="max-w-xl"
+          showClose={false}
+          onEscapeKeyDown={keepOpen}
+          onInteractOutside={keepOpen}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            e.currentTarget.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle dir="auto">{next.title}</DialogTitle>
           </DialogHeader>
           <SafeMarkdown className="text-sm">{next.body}</SafeMarkdown>
           <DialogFooter>
-            <Button autoFocus onClick={() => markRead([next.id])}>
-              {t('OK')}
-            </Button>
+            <Button onClick={() => markRead([next.id])}>{t('OK')}</Button>
           </DialogFooter>
         </DialogContent>
       )}

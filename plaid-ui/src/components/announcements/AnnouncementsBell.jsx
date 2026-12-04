@@ -46,7 +46,7 @@ export function AnnouncementsBell({ client, announcements }) {
             variant="ghost"
             size="icon"
             className="relative"
-            aria-label={t('Announcements')}
+            aria-label={unread ? t('Announcements, unread') : t('Announcements')}
             title={t('Announcements')}
           >
             <Bell className="h-4 w-4" />

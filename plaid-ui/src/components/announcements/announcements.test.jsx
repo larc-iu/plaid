@@ -8,6 +8,7 @@ import { fakeClient } from '../../../../plaid-client-js/src/testing.js';
 import { useAnnouncements } from './useAnnouncements.js';
 import { AnnouncementsBell } from './AnnouncementsBell.jsx';
 import { ImportantAnnouncement } from './ImportantAnnouncement.jsx';
+import { notifyError } from '../../lib/notify.js';
 
 vi.mock('../../lib/notify.js', () => ({ notifyError: vi.fn(), notifySuccess: vi.fn() }));
 
@@ -75,13 +76,16 @@ const mount = async (client) => {
   return view;
 };
 
-const bell = () => document.querySelector('header button[aria-label="Announcements"]');
+const bell = () => document.querySelector('header button[title="Announcements"]');
 const dot = () => bell().querySelector('[data-testid="announcements-unread"]');
 const panel = () => document.querySelector('[data-radix-popper-content-wrapper]');
 const titles = (root) => all(root, 'article h3').map((h) => h.textContent);
 const readCalls = (client) =>
   client.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/read')).map((r) => r.path);
-const dialog = () => document.querySelector('[role="dialog"]');
+const dialog = () =>
+  [...document.querySelectorAll('[role="dialog"]')].find(
+    (d) => !d.closest('[data-radix-popper-content-wrapper]'),
+  ) ?? null;
 
 const openPanel = async (view) => {
   await view.step(() => bell().click());
@@ -100,6 +104,62 @@ describe('the bell', () => {
     expect(bell()).not.toBeNull();
     expect(dot()).toBeNull();
     await again.unmount();
+  });
+
+  it('says in its name when something is unread', async () => {
+    const s = server([note('a1')]);
+    const view = await mount(s.client());
+    expect(bell().getAttribute('aria-label')).toBe('Announcements, unread');
+    expect(bell().getAttribute('title')).toBe('Announcements');
+    await openPanel(view);
+    expect(bell().getAttribute('aria-label')).toBe('Announcements');
+    await view.unmount();
+  });
+
+  it('keeps the newer list when an older read answers last', async () => {
+    let first = true;
+    let releaseFirst;
+    const client = fakeClient({
+      answer: ({ method, path }) => {
+        if (method === 'GET' && path === '/api/v1/announcements') {
+          if (first) {
+            first = false;
+            return new Promise((r) => {
+              releaseFirst = () => r({ entries: [], nextCursor: null });
+            });
+          }
+          return { entries: [note('a1')], nextCursor: null };
+        }
+        return method === 'POST' ? {} : undefined;
+      },
+    });
+    const view = await mount(client);
+    await openPanel(view);
+    expect(titles(panel())).toEqual(['Title a1']);
+    await view.step(async () => releaseFirst());
+    await settle(view);
+    expect(titles(panel())).toEqual(['Title a1']);
+    await view.unmount();
+  });
+
+  it('is quiet when a mark is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    notifyError.mockClear();
+    const client = fakeClient({
+      answer: ({ method, path }) => {
+        if (method === 'GET' && path === '/api/v1/announcements') {
+          return { entries: [note('a1')], nextCursor: null };
+        }
+        if (method === 'POST') throw Object.assign(new Error('HTTP 404'), { status: 404 });
+        return undefined;
+      },
+    });
+    const view = await mount(client);
+    await openPanel(view);
+    expect(readCalls(client)).toEqual(['/api/v1/announcements/a1/read']);
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
+    await view.unmount();
   });
 
   it('has no dot for an unread one that has expired', async () => {
@@ -221,6 +281,40 @@ describe('an important announcement', () => {
     expect(dialog()).toBeNull();
     // The one that is not important is still unread, for the bell.
     expect(dot()).not.toBeNull();
+    await view.unmount();
+  });
+
+  it('is closed by OK alone: no close button, and Esc or a click outside leave it open and unread', async () => {
+    const s = server([note('a1', { important: true })]);
+    const client = s.client();
+    const view = await mount(client);
+    const ok = byText(dialog(), 'button', 'OK');
+    // Opening does not put a key typed elsewhere on OK.
+    expect(document.activeElement).not.toBe(ok);
+    expect(dialog().contains(document.activeElement)).toBe(true);
+    expect(all(dialog(), 'button').map((b) => b.textContent.trim())).toEqual(['OK']);
+
+    await view.step(() =>
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      ),
+    );
+    await settle(view);
+    const overlay = document.querySelector('[data-state="open"].fixed.inset-0');
+    if (overlay) {
+      await view.step(() => {
+        overlay.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+        overlay.click();
+      });
+      await settle(view);
+    }
+    expect(dialog()).not.toBeNull();
+    expect(readCalls(client)).toEqual([]);
+
+    await view.step(() => byText(dialog(), 'button', 'OK').click());
+    await settle(view);
+    expect(dialog()).toBeNull();
+    expect(readCalls(client)).toEqual(['/api/v1/announcements/a1/read']);
     await view.unmount();
   });
 
