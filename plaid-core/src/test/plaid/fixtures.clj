@@ -116,6 +116,10 @@
    ;; user_data: same story as user_avatars (cascades off users, but the
    ;; standing test users survive the wipe).
    "user_data"
+   ;; announcements: before the users wipe (created_by has no ON DELETE),
+   ;; their read rows first.
+   "announcement_reads"
+   "announcements"
    "entity_metadata"
    ;; comments: FK-cascades off projects/documents, but listed explicitly and
    ;; EARLY so a deftest's comments are gone even when its project isn't.

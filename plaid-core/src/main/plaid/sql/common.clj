@@ -446,7 +446,7 @@
   send landed. `deleted` is true when the row is gone, so a client does not
   take the row for one it can open."
   [kind id deleted?]
-  (let [said (str "A " kind " with id " id (if deleted? " existed" " already exists") ".")]
+  (let [said (str (if (#{\a \e \i \o \u} (first kind)) "An " "A ") kind " with id " id (if deleted? " existed" " already exists") ".")]
     (ex-info said {:code 409 :id id
                    :plaid/body {:error "id-taken" :id-taken true :id (str id)
                                 :deleted (boolean deleted?) :message said}})))
@@ -462,7 +462,8 @@
    :relation_layers "relation layer" :vocab_layers "vocabulary"
    :tokens "token" :spans "span" :relations "relation"
    :vocab_items "vocabulary item" :vocab_links "vocabulary link"
-   :guidelines "guideline" :comments "comment" :jobs "job"})
+   :guidelines "guideline" :comments "comment" :jobs "job"
+   :announcements "announcement"})
 
 (defn claim-ids!
   "Refuse the create unless every client-named id in `ids` (nils are the

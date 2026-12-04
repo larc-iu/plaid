@@ -12,6 +12,7 @@
   (:require [plaid.rest-api.v1.batch :as batch]
             [plaid.query.ast :as query-ast]
             [plaid.query.desugar :as query-desugar]
+            [plaid.sql.announcement :as announcement]
             [plaid.sql.comment :as comment]
             [plaid.sql.metadata :as metadata]
             [plaid.server.config :refer [config]]
@@ -48,6 +49,9 @@
          ;; A comment box caps what is typed at this, as the guideline
          ;; editor does with the two above.
          :comment-body-length    comment/max-body-length
+         ;; And an admin's announcement form, the same way.
+         :announcement-title-length announcement/max-title-length
+         :announcement-body-length  announcement/max-body-length
          ;; The shortest password any account may be given, so a form can
          ;; say so before the person types it twice.
          :password-min-length    user/min-password-length
