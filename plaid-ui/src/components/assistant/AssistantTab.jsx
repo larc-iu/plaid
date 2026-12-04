@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelRightOpen, Plus } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '../../lib/utils.js';
+import { appRoutes } from '../../lib/uiConfig.js';
 import { Badge } from '../ui/badge.jsx';
 import { Button } from '../ui/button.jsx';
 import { AssistantChat } from './AssistantChat.jsx';
 import { AssistantMark } from './PlaidMarks.jsx';
-import { runByLine } from './useAssistantAvailable.js';
+import { assistantOffered } from './assistantGate.js';
+import { useOpenAssistant } from './subject.js';
+import { runByLine, useAssistantAvailable } from './useAssistantAvailable.js';
+import { useWideEnoughToDock } from './useDock.js';
 import { useConversationParam } from './conversationParam.js';
 import { t } from '../../lib/i18n.js';
 import {
@@ -26,6 +31,37 @@ import {
 //
 // It fills the height the shell leaves it under the project's tabs
 // (fillsWindow.js), down to a floor for a short window, where the page scrolls.
+//
+// Where the window has room for the docked panel and the panel would be offered
+// for this project (the header chip's rule), the header carries a way to move
+// the conversation there: the panel opens on it and the reader goes to the
+// project's first tab, since the tab and the panel showing one conversation is
+// the same chat twice. A turn under way goes with it untouched: it lives in the
+// job registry (jobs.js), not in this chat, and the panel picks it up there.
+// A button and not a link, as the panel's way back is: what it does is open
+// the panel, which a new browser tab would not do.
+const OpenInPanel = ({ client, projectId, adapter, conversationId }) => {
+  const wide = useWideEnoughToDock();
+  const available = useAssistantAvailable(client, projectId, adapter.app);
+  const openAssistant = useOpenAssistant();
+  const navigate = useNavigate();
+  if (!wide || !assistantOffered(projectId, available)) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      title={t('Open in side panel')}
+      onClick={() => {
+        openAssistant({ projectId, conversationId });
+        navigate(appRoutes().documents(projectId));
+      }}
+    >
+      <PanelRightOpen className="h-4 w-4" />
+    </Button>
+  );
+};
+
 export const AssistantTab = ({
   projectId,
   projectName,
@@ -111,19 +147,31 @@ export const AssistantTab = ({
             )}
           </>
         )}
-        renderActions={({ conversation, meta }) =>
-          conversation?.display.length > 0 && (
-            <ExportMenu
-              conv={conversation}
-              meta={meta}
-              projectId={projectId}
-              projectName={projectName}
-              adapter={adapter}
-              client={client}
-              owner={userId}
-            />
-          )
-        }
+        renderActions={({ conversation, meta }) => (
+          <>
+            {conversation?.display.length > 0 && (
+              <ExportMenu
+                conv={conversation}
+                meta={meta}
+                projectId={projectId}
+                projectName={projectName}
+                adapter={adapter}
+                client={client}
+                owner={userId}
+              />
+            )}
+            {/* A conversation not yet started has nothing to move, as the
+                panel's way here is not offered for one. */}
+            {conversation && !conversation.draft && (
+              <OpenInPanel
+                client={client}
+                projectId={projectId}
+                adapter={adapter}
+                conversationId={conversation.id}
+              />
+            )}
+          </>
+        )}
         renderEmpty={({ choice, canSend, busy, send }) => (
           <div className="mt-10 flex flex-col items-center gap-4 text-center">
             {/* No disc around it: the mark is already a rounded square, so a

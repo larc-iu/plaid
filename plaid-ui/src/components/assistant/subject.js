@@ -77,12 +77,23 @@ export const useAssistantFresh = () => {
 };
 
 // A screen's own Assistant button: the panel opens as the header chip opens it,
-// on whatever conversation it holds. Outside a provider it is a no-op.
+// on whatever conversation it holds. Called with `{projectId, conversationId}`
+// it opens on that conversation instead (the Assistant tab's "Open in side
+// panel"). Outside a provider it is a no-op.
 export const useOpenAssistant = () => useContext(SubjectContext)?.openAssistant ?? noAsk;
 
 // The panel's side of the same: a number new for each press, 0 before the
 // first. The shell opens the dock when it changes.
 export const useAssistantOpenRequest = () => useContext(SubjectContext)?.opened ?? 0;
+
+// The conversation the last press named, as {projectId, conversationId}, or
+// null, and how to let go of it once the panel has opened it. It waits for a
+// panel to take it: the dock is not drawn on the Assistant tab the press came
+// from, and mounts only once the reader is off it.
+export const useAssistantOpenOn = () => {
+  const ctx = useContext(SubjectContext);
+  return { openOn: ctx?.openOn ?? null, clearOpenOn: ctx?.clearOpenOn ?? noAsk };
+};
 
 // A screen's side. Publishes while mounted, clears on unmount.
 export const useAssistantSubject = ({

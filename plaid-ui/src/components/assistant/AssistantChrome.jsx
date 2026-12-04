@@ -6,7 +6,12 @@ import { AssistantRail } from './AssistantRail.jsx';
 import { AssistantMark } from './PlaidMarks.jsx';
 import { ProjectPicker } from './ProjectPicker.jsx';
 import { readDockOpen, saveDockOpen } from './panelWidth.js';
-import { useAssistantFocus, useAssistantFresh, useAssistantOpenRequest } from './subject.js';
+import {
+  useAssistantFocus,
+  useAssistantFresh,
+  useAssistantOpenOn,
+  useAssistantOpenRequest,
+} from './subject.js';
 import { useAssistantAvailable } from './useAssistantAvailable.js';
 import { useDockWidth } from './useDock.js';
 import { useSlide, SLIDE_CLASSES } from '../../hooks/useSlide.js';
@@ -147,6 +152,8 @@ export const AssistantChrome = ({
   useEffect(() => {
     if (opened) setDockOpen(true);
   }, [opened, setDockOpen]);
+  // The conversation that press named, if it named one, handed to the panel.
+  const { openOn, clearOpenOn } = useAssistantOpenOn();
 
   // Published for anything painted outside this tree that must not sit under
   // the dock. The toaster is mounted at the root, above the router, so it
@@ -211,6 +218,8 @@ export const AssistantChrome = ({
           onClearFocus={clearFocus}
           fresh={fresh}
           onFreshTaken={clearFresh}
+          openOn={openOn}
+          onOpenOnTaken={clearOpenOn}
           picker={
             pickerShown ? (
               <ProjectPicker

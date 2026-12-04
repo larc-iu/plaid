@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Maximize2, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../ui/button.jsx';
@@ -29,9 +29,23 @@ export const AssistantPanel = ({
   // A new conversation a screen asked for (subject.js `useStartConversation`).
   fresh = null,
   onFreshTaken,
+  // A conversation a press asked for by id (subject.js `useAssistantOpenOn`),
+  // as {projectId, conversationId}, and how to let go of it once taken.
+  openOn = null,
+  onOpenOnTaken,
   onHide,
 }) => {
   const [convId, setConvId] = useState(null);
+  // Opened here when it is this project's, and let go either way, so a request
+  // left over from another project never opens later. A turn still running in
+  // it is picked up from the job registry, not started again (AssistantChat's
+  // `open`).
+  useEffect(() => {
+    if (!openOn || !projectId) return;
+    if (openOn.projectId === projectId) setConvId(openOn.conversationId);
+    onOpenOnTaken?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openOn, projectId]);
   const subjectName = subject?.kind ? subject?.name || null : null;
   return (
     <div className="flex h-full min-h-0">

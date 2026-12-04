@@ -23,7 +23,16 @@ export const AssistantSubjectProvider = ({ children }) => {
   // A screen's own Assistant button, pressed: a number new for each press, so
   // the shell opens the dock again after the reader shut it.
   const [opened, setOpened] = useState(0);
-  const openAssistant = useCallback(() => setOpened((n) => n + 1), []);
+  // The conversation a press asked the panel to show, as {projectId,
+  // conversationId}, until the panel takes it. Null for a press that named
+  // none, which leaves the panel on whatever it holds. Read off an object, so
+  // a click event passed straight in names nothing.
+  const [openOn, setOpenOn] = useState(null);
+  const openAssistant = useCallback(({ projectId = null, conversationId = null } = {}) => {
+    setOpened((n) => n + 1);
+    setOpenOn(projectId && conversationId ? { projectId, conversationId } : null);
+  }, []);
+  const clearOpenOn = useCallback(() => setOpenOn(null), []);
 
   // A reference into a document the reader has since left means nothing, so it
   // does not travel with them.
@@ -44,8 +53,22 @@ export const AssistantSubjectProvider = ({ children }) => {
       clearFresh,
       opened,
       openAssistant,
+      openOn,
+      clearOpenOn,
     }),
-    [subject, focus, ask, clearFocus, fresh, startConversation, clearFresh, opened, openAssistant],
+    [
+      subject,
+      focus,
+      ask,
+      clearFocus,
+      fresh,
+      startConversation,
+      clearFresh,
+      opened,
+      openAssistant,
+      openOn,
+      clearOpenOn,
+    ],
   );
   return <SubjectContext.Provider value={value}>{children}</SubjectContext.Provider>;
 };
