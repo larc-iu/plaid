@@ -24,7 +24,7 @@ export function ImportantAnnouncement({ announcements }) {
       {next && (
         <DialogContent
           key={next.id}
-          className="max-w-xl"
+          className="max-w-xl outline-none"
           showClose={false}
           onEscapeKeyDown={keepOpen}
           onInteractOutside={keepOpen}

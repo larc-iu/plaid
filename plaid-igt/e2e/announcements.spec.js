@@ -60,7 +60,15 @@ test('an important announcement is shown to another user once, then stays in the
       (r) =>
         r.request().method() === 'POST' && /\/api\/v1\/announcements\/[^/]+\/read$/.test(r.url()),
     );
-    await shown.getByRole('button', { name: 'OK' }).click();
+    // Esc leaves it open. OK is not focused as it opens, Tab reaches it and
+    // Enter presses it.
+    const ok = shown.getByRole('button', { name: 'OK' });
+    await expect(ok).not.toBeFocused();
+    await reader.keyboard.press('Escape');
+    await expect(shown).toBeVisible();
+    await reader.keyboard.press('Tab');
+    await expect(ok).toBeFocused();
+    await reader.keyboard.press('Enter');
     await expect(shown).toHaveCount(0);
     expect((await read).status()).toBe(200);
 
