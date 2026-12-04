@@ -252,3 +252,17 @@ describe('an edit whose batch is refused id-taken for a row deleted since', () =
     expect(isPendingId(id)).toBe(true);
   });
 });
+
+describe('a create answered with the id the page minted', () => {
+  it('leaves the document and its data version as they were', async () => {
+    const { doc, errors } = open();
+    const { id, ok } = doc.create('N');
+    const raw = doc.raw;
+    const version = doc.dataVersion;
+    expect(await ok).toBe(true);
+    expect(isPendingId(id)).toBe(false);
+    expect(doc.raw).toBe(raw);
+    expect(doc.dataVersion).toBe(version);
+    expect(errors).toEqual([]);
+  });
+});

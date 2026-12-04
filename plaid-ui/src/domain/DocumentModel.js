@@ -1476,9 +1476,13 @@ export class DocumentModel {
     // one) reads the same settled, so only the others are looked for in the
     // document, which a walk of it would otherwise copy whole.
     const swapped = new Map([...known].filter(([pending, server]) => pending !== server));
+    // Every row was made under the id it was shown with: the document reads
+    // as it did, so it is not patched and nothing derived from it is worked
+    // out again.
+    if (swapped.size === 0) return;
     this._applyRawPatch((next, ...context) => {
       settleIds(next, swapped);
-      this._settleBeside(context, known);
+      this._settleBeside(context, swapped);
     });
   }
 
