@@ -17,9 +17,10 @@ const WRITER = { id: 'ud-activity-writer@x.com', password: 'writer-pass-1' };
 const S = {};
 
 test.beforeAll(async () => {
+  S.projectName = `Activity ${Date.now()}`;
   Object.assign(
     S,
-    await seedUdDoc(`Activity ${Date.now()}`, 'the dog runs', [
+    await seedUdDoc(S.projectName, 'the dog runs', [
       [0, 3],
       [4, 7],
       [8, 12],
@@ -78,11 +79,17 @@ test("a document in the feed links to this app's annotation view", async ({ page
   await expect(link).toHaveAttribute('href', new RegExp(`/documents/${S.documentId}/annotate$`));
 });
 
+// The project's name as the page's heading: drawn once the project is read.
+const projectHeading = (page) =>
+  page.getByRole('heading', { level: 1, name: S.projectName, exact: true });
+
 test('a maintainer is offered the tab', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${S.projectId}/documents`);
-  // Under More, with Validation.
-  await expect(page.getByRole('tab', { name: 'Documents' })).toBeVisible({ timeout: 15000 });
+  // Under More, with Validation. The tabs are drawn before the project is
+  // read, and More only after, so the project's name in the heading comes
+  // first.
+  await expect(projectHeading(page)).toBeVisible({ timeout: 15000 });
   expect(await moreTabNames(page)).toContain('Activity');
   await openTab(page, 'Activity');
   await expect(page).toHaveURL(/\/activity$/);
@@ -104,6 +111,8 @@ test('a writer is not, and the route gives them nothing', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Documents', exact: true })).toBeVisible({
     timeout: 15000,
   });
+  // The project has been read, so what the strip draws is its last word.
+  await expect(projectHeading(page)).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0);
   // Nothing under More is theirs either, so there is no More.
   expect(await moreTabNames(page)).toEqual([]);

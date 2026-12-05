@@ -216,7 +216,7 @@ test('C2-02: rename and delete from the Details tab', async ({ page }) => {
   await expect
     .poll(async () => (await client.documents.get(documentId)).name)
     .toBe('Renamed workflow doc');
-  // The heading, the breadcrumb and the window title follow the rename, on
+  // The heading and the window title follow the rename, on
   // Details and on the next tab.
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Renamed workflow doc');
   await expect(page).toHaveTitle(/^Details · Renamed workflow doc · /);

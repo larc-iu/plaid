@@ -119,8 +119,8 @@ assistantChromeTests({
   documentId: () => documentId,
   secondDocument: {
     path: () => `/#/projects/${projectId}/documents/${otherDocumentId}/annotate`,
-    // It has no annotation of its own, so what says it has arrived is the
-    // breadcrumb.
+    // It has no annotation of its own, so what says it has arrived is its
+    // heading.
     seen: (page) =>
       expect(page.getByRole('heading', { level: 1, name: SECOND_DOCUMENT })).toBeVisible(),
   },

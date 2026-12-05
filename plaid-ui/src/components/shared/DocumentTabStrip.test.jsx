@@ -88,7 +88,8 @@ describe('DocumentTabStrip', () => {
   });
 
   // The page body says Loading… once. The link holds an ellipsis and the
-  // heading its place, so the tabs do not jump when the names arrive.
+  // heading the band's height, so nothing under the band moves down when the
+  // names arrive. The tabs beside them do move along.
   it('holds the places of a project and a document not read yet, without a word', async () => {
     await mount({ project: null, document: null });
     expect(back().textContent).toBe('…');
@@ -133,9 +134,11 @@ describe('DocumentTabStrip', () => {
     expect(h1.getAttribute('title')).toBe('قصة');
     expect(h1.className).toContain('text-lg');
     expect(h1.className).toContain('truncate');
-    // A name is data in any script. The chrome around it stays left to right.
-    expect(h1.hasAttribute('dir')).toBe(false);
-    expect(h1.querySelector('[dir="auto"]').textContent).toBe('قصة');
+    // A name is data in any script, and the heading is the box that cuts it
+    // short: it takes the name's direction, so an Arabic name loses its last
+    // words, not its first. The band around it stays left to right.
+    expect(h1.getAttribute('dir')).toBe('auto');
+    expect(h1.closest('[data-testid="document-tab-row"]').hasAttribute('dir')).toBe(false);
     expect(back().getAttribute('dir')).toBe('auto');
     const order = [
       ...view.container.querySelectorAll('[data-testid="tab-row-project"], h1, [role="tablist"]'),
@@ -364,6 +367,34 @@ describe('More, on the document band', () => {
     });
     // jsdom does not follow links, so the event is only looked at.
     await view.step(() => details.dispatchEvent(click));
+    expect(click.defaultPrevented).toBe(false);
+    expect(path).toBe('/projects/p1/documents/d1/edit');
+  });
+
+  // umr's repair on open turns the strip disabled once the body has mounted,
+  // and a menu the reader opened before that must not move the screen on.
+  it('closes an open menu when the strip turns disabled, and keeps it shut after', async () => {
+    const strip = (disabled) => (
+      <MemoryRouter initialEntries={['/projects/p1/documents/d1/edit']}>
+        <DocumentTabStrip
+          projectId="p1"
+          project={PROJECT}
+          document={{ name: 'One' }}
+          tabs={MORE_TABS}
+          disabled={disabled}
+        />
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    view = await renderComponent(strip(false));
+    await openMore();
+    expect(menuItems()).toHaveLength(2);
+    await view.rerender(strip(true));
+    expect(menuItems()).toEqual([]);
+    await view.rerender(strip(false));
+    expect(menuItems()).toEqual([]);
     expect(path).toBe('/projects/p1/documents/d1/edit');
   });
 });

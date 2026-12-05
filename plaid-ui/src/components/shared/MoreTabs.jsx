@@ -25,13 +25,17 @@ export const TabCount = ({ count }) =>
  * is asked about by the same `guard` as a tab before it navigates. `onPick`
  * hears every pick, as the strip's own does.
  */
-export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false, className }) => {
+export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false }) => {
   // Held here because a plain click closes the menu itself: the item cancels
   // the anchor's own navigation, and Radix then skips its close as well.
   const [open, setOpen] = useState(false);
+  // A menu already open when the strip turns disabled closes, and stays shut
+  // once the strip is live again, so nothing in it is picked while the body
+  // is busy.
+  if (disabled && open) setOpen(false);
   if (!tabs.length) return null;
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open && !disabled} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
@@ -39,7 +43,6 @@ export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false, className 
           className={cn(
             'inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-sm font-medium text-muted-foreground transition-colors',
             'hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=open]:text-foreground',
-            className,
           )}
         >
           {t('More')}
@@ -71,6 +74,9 @@ const MoreItem = ({ tab, guard, onPick, close }) => {
         className="no-underline"
         // The page's own guard on links stands aside: this asks itself, once.
         data-guarded="true"
+        // A middle click opens a new browser tab with no click event, so it
+        // closes the menu here, as a cmd-click does.
+        onAuxClick={(e) => e.button === 1 && close()}
         onClick={(e) => {
           onPick?.(e);
           // A modified click is the browser's: a new tab, and this one stays.

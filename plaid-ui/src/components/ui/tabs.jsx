@@ -74,7 +74,7 @@ const VariantContext = React.createContext('line');
 
 const listClasses = {
   line: 'min-h-9 gap-1 border-b',
-  segmented: 'h-9 gap-0.5 rounded-md bg-muted p-0.5',
+  segmented: 'min-h-9 gap-0.5 rounded-md bg-muted p-0.5',
 };
 
 const TabsList = React.forwardRef(
@@ -172,8 +172,9 @@ const TabsList = React.forwardRef(
 
     // Start-aligned, never centred: a centred row that overflows spills past its
     // START edge too, where no scroll position reaches, and the first tab was
-    // cut to "cuments". The height is a minimum so that a classic scrollbar
-    // (Windows, Linux) sits under the tabs instead of over their underline.
+    // cut to "cuments". The height is a minimum, in both looks, so that a
+    // classic scrollbar (Windows, Linux) sits under the tabs instead of over
+    // their underline or their bottom edge.
     // The strip sits in a box of its own so the chevrons (ScrollEdgeCue) can
     // sit on its faded edges.
     return (

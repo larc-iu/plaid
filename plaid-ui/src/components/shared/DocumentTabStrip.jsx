@@ -171,13 +171,18 @@ export const DocumentTabStrip = ({
           <span aria-hidden="true" className="shrink-0 text-muted-foreground/60">
             /
           </span>
-          {/* The minimum width holds the tabs still while the name loads. */}
+          {/* The heading keeps the band one line tall while the name loads.
+              The tabs beside it move along when the names arrive. It takes
+              the name's own direction, as the box that truncates: an Arabic
+              name keeps its first words and loses its last. It is a flex item
+              of its own, so the band stays left to right. */}
           <h1
+            dir="auto"
             aria-busy={!name || undefined}
             title={name}
             className="min-w-[4rem] truncate font-text text-lg font-semibold leading-tight"
           >
-            <span dir="auto">{name}</span>
+            {name}
           </h1>
         </div>
 
