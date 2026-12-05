@@ -4,11 +4,13 @@ import { SectionHeader } from './SectionHeader.jsx';
 import { t } from '../../lib/i18n.js';
 
 /**
- * A project's Documents tab body in every app: the heading, the app's way to
- * make a new document beside it (for a writer), and the table of documents.
+ * A project's Documents tab body in every app: the heading (for a screen
+ * reader, as on every project tab), and the table of documents with the app's
+ * way to make a new document at the end of its search row (for a writer), so
+ * the controls take no row of their own.
  *
- * - `newDocument`: a component drawn beside the heading when `canEdit`, given
- *   `{ projectId, documents }`.
+ * - `newDocument`: a component drawn in the table's search row when `canEdit`,
+ *   given `{ projectId, documents }`.
  * - `actions`: the app's other controls, drawn beside it when `canEdit`.
  * - `project`: the project, whose plaid an empty list shows.
  * - `wordLayerId`, `seedLayerId`, `wordValue`: what `DocumentTable` counts.
@@ -31,17 +33,7 @@ export const ProjectDocumentsList = ({
   onRetry,
 }) => (
   <div>
-    <SectionHeader
-      title={t('Documents')}
-      actions={
-        canEdit && (NewDocument || actions) ? (
-          <>
-            {NewDocument && <NewDocument projectId={projectId} documents={documents} />}
-            {actions}
-          </>
-        ) : null
-      }
-    />
+    <SectionHeader title={t('Documents')} />
 
     {error && (
       <LoadError onRetry={onRetry} className="mb-4">
@@ -59,6 +51,14 @@ export const ProjectDocumentsList = ({
       wordValue={wordValue}
       href={href}
       defaultSort={{ key: 'updated', dir: 'desc' }}
+      actions={
+        canEdit && (NewDocument || actions) ? (
+          <>
+            {NewDocument && <NewDocument projectId={projectId} documents={documents} />}
+            {actions}
+          </>
+        ) : null
+      }
     />
   </div>
 );

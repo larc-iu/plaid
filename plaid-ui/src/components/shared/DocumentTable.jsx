@@ -33,6 +33,9 @@ import { t } from '../../lib/i18n.js';
  * `href(documentId, {wordCount, hasWordLayer, wordsLoading})` is the app's too.
  * It takes the counts because plaid-ud sends a document with nothing in it to
  * the text editor instead of the annotation grid.
+ *
+ * `actions`, optional, are drawn at the end of the row that holds the search
+ * box and the count.
  */
 export const DocumentTable = ({
   documents,
@@ -44,6 +47,7 @@ export const DocumentTable = ({
   wordValue,
   href,
   defaultSort,
+  actions = null,
 }) => {
   // documentId -> word count. A document with a word layer but no tokens is
   // absent (rendered 0); `hasWordLayer` false means there is no layer to count.
@@ -263,6 +267,7 @@ export const DocumentTable = ({
           match: (d, q) => textIncludes(d.name || '', q),
         }}
         countLabel={(v) => t('{total} {n, plural, one {document} other {documents}}', v)}
+        actions={actions}
         empty={<EmptyState project={project} title={t('No documents yet.')} />}
         noMatch={(q) => t('No documents match “{query}”.', { query: q })}
       />

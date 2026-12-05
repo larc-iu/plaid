@@ -1,11 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '../../test/renderComponent.jsx';
 
-// The Documents tab's heading carries the app's controls for a writer: its
-// way to make a new document, and beside it whatever else the app offers
+// The Documents table's search row carries the app's controls for a writer:
+// its way to make a new document, and beside it whatever else the app offers
 // there (igt's Start job, the jobs round of 2026-11-12). A reader gets none.
 
-vi.mock('./DocumentTable.jsx', () => ({ DocumentTable: () => <div data-testid="table" /> }));
+vi.mock('./DocumentTable.jsx', () => ({
+  DocumentTable: ({ actions }) => <div data-testid="table">{actions}</div>,
+}));
 
 const { ProjectDocumentsList } = await import('./ProjectDocumentsList.jsx');
 
@@ -23,10 +25,11 @@ const mount = (canEdit) =>
     />,
   );
 
-describe('the Documents heading', () => {
+describe('the Documents table’s controls', () => {
   it('draws the app’s actions beside New document for a writer', async () => {
     const view = await mount(true);
-    expect(all(view.container, 'button').map((b) => b.textContent)).toEqual([
+    const table = view.container.querySelector('[data-testid="table"]');
+    expect(all(table, 'button').map((b) => b.textContent)).toEqual([
       'New document p1',
       'Start job',
     ]);
