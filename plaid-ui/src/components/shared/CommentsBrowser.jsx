@@ -217,7 +217,7 @@ export const CommentsBrowser = ({
       : openId === thread.entityId;
 
   return (
-    <div className="mt-2">
+    <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <ListCount
           shown={shownCount}
