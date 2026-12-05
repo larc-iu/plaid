@@ -40,8 +40,9 @@ export const ProjectTabs = ({ projectId, project }) => {
       show: assistantAvailable,
       alsoWhenActive: true,
     },
-    { value: 'validate', label: t('Validation'), to: at('validate'), show: canManage },
-    { value: 'activity', label: t('Activity'), to: at('activity'), show: canManage },
+    // Opened now and then, so they wait under More.
+    { value: 'validate', label: t('Validation'), to: at('validate'), show: canManage, more: true },
+    { value: 'activity', label: t('Activity'), to: at('activity'), show: canManage, more: true },
     { value: 'import-export', label: t('Import and export'), to: at('import-export') },
     {
       value: 'settings',

@@ -601,9 +601,9 @@ const DocumentEditor = ({ app, documentClient }) => {
 
       {/* Chrome: rendered unconditionally, including while the document loads.
           That is what stops the tab switch from blanking the page. Straight
-          in the page box, with no wrapper of its own: the pinned tab row stays
-          pinned only as far down as its parent box reaches. Each part takes
-          the page's inset itself, since the box runs to the window's edge. */}
+          in the page box, with no wrapper of its own: the pinned band stays
+          pinned only as far down as its parent box reaches. It takes the
+          page's inset itself, since the box runs to the window's edge. */}
       <DocumentTabStrip
         projectId={projectId}
         project={project}

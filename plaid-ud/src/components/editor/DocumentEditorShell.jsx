@@ -30,8 +30,9 @@ const UD_SHELL = {
       { value: 'edit', label: msg('Text Editor') },
       { value: 'annotate', label: msg('Annotate') },
       { value: 'comments', label: msg('Comments') },
-      { value: 'export', label: msg('Export'), sense: 'noun' },
-      { value: 'details', label: msg('Details') },
+      // Opened now and then, so they wait under More.
+      { value: 'export', label: msg('Export'), sense: 'noun', more: true },
+      { value: 'details', label: msg('Details'), more: true },
     ],
     editor: 'annotate',
     past: ['annotate', 'export', 'details'],

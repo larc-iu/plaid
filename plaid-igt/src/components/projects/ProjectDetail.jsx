@@ -157,9 +157,29 @@ const ProjectTabs = ({ projectId, project }) => {
       alsoWhenActive: true,
     },
     { value: 'jobs', label: t('Jobs'), to: tabHref(at, 'jobs') },
-    { value: 'bulk', label: t('Bulk Edit'), to: tabHref(at, 'bulk'), show: canManage },
-    { value: 'validate', label: t('Validation'), to: tabHref(at, 'validate'), show: canManage },
-    { value: 'activity', label: t('Activity'), to: tabHref(at, 'activity'), show: canManage },
+    // The maintainers' occasional work waits under More, so the row keeps to
+    // what a reader opens every day.
+    {
+      value: 'bulk',
+      label: t('Bulk Edit'),
+      to: tabHref(at, 'bulk'),
+      show: canManage,
+      more: true,
+    },
+    {
+      value: 'validate',
+      label: t('Validation'),
+      to: tabHref(at, 'validate'),
+      show: canManage,
+      more: true,
+    },
+    {
+      value: 'activity',
+      label: t('Activity'),
+      to: tabHref(at, 'activity'),
+      show: canManage,
+      more: true,
+    },
     { value: 'export', label: tc('noun', 'Export'), to: `${at}/export` },
     // Entered at its first section. The path drives the panel.
     { value: 'settings', label: t('Settings'), to: `${at}/general`, show: canManage },

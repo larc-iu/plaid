@@ -5,6 +5,8 @@ import { canEditProject } from '../../domain/permissions.js';
 import { appRoutes } from '../../lib/uiConfig.js';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs';
 import { Breadcrumb } from './Breadcrumb.jsx';
+import { MoreTabsMenu } from './MoreTabs.jsx';
+import { splitMoreTabs } from './moreTabs.js';
 import { ProjectTartan } from './ProjectTartan.jsx';
 import { useFillsWindow } from './fillsWindow.js';
 import { useAssistantSubject } from '../assistant/subject.js';
@@ -15,14 +17,17 @@ import { cn } from '../../lib/utils.js';
 import { t } from '../../lib/i18n.js';
 
 /**
- * The breadcrumb and tab row every project-level screen wears, mirroring the
- * per-document tabs. Each tab is route-backed and renders no panel: the route
- * renders its own body.
+ * The breadcrumb, heading and tab row every project-level screen wears. Each
+ * tab is route-backed and renders no panel: the route renders its own body.
+ * The tabs are text over an underline, unlike a document's segmented track
+ * (DocumentTabStrip), so the two screens do not pass for each other.
  *
  * `tabs` is the app's, as data: `{ value, label, to }`, plus `show` for one
  * that is not always offered (drawn only when it is `true`), `alsoWhenActive` for one whose route works even
- * then, and `match` where the tab stands for several paths. The strip decides
- * which is active and draws them; which tabs a project has is the app's.
+ * then, `match` where the tab stands for several paths, and `more` for one
+ * kept under the More menu at the end of the row (moreTabs.js says the rule).
+ * The strip decides which is active and draws them; which tabs a project has
+ * is the app's.
  *
  * `active` is for an app that keeps the tab somewhere a path does not show
  * (plaid-igt's `?tab=`): it names the active tab outright, and `match` and
@@ -79,6 +84,7 @@ export const ProjectTabStrip = ({
     (tab) => !('show' in tab) || tab.show === true || (tab.alsoWhenActive && active === tab.value),
   );
   const to = Object.fromEntries(tabs.map((tab) => [tab.value, tab.to]));
+  const { row, menu } = splitMoreTabs(shown, active);
 
   // Closer together on a screen that fills the window (the Assistant tab),
   // where every pixel of them is taken from the conversation.
@@ -110,16 +116,24 @@ export const ProjectTabStrip = ({
       {/* Every tab is a real anchor (`to`), so middle-click and cmd-click open
           it in a new browser tab; a plain click is Radix's, and this navigates
           on its behalf. The shared trigger already swallows Radix's double
-          fire. */}
-      <Tabs value={active} onValueChange={(v) => navigate(to[v])} guard={guard}>
-        <TabsList>
-          {shown.map((tab) => (
-            <TabsTrigger key={tab.value} value={tab.value} to={tab.to}>
-              {tab.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+          fire. The underline is the box's, so it runs under More too. */}
+      <div className="inline-flex max-w-full items-center border-b align-top">
+        <Tabs
+          value={active}
+          onValueChange={(v) => navigate(to[v])}
+          guard={guard}
+          className="min-w-0"
+        >
+          <TabsList className="border-b-0">
+            {row.map((tab) => (
+              <TabsTrigger key={tab.value} value={tab.value} to={tab.to}>
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <MoreTabsMenu tabs={menu} guard={guard} />
+      </div>
     </div>
   );
 };

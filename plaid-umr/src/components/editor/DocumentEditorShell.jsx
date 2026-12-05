@@ -28,8 +28,9 @@ const UMR_SHELL = {
       { value: 'annotate', label: msg('Annotate') },
       { value: 'compare', label: msg('Compare') },
       { value: 'comments', label: msg('Comments') },
-      { value: 'export', label: msg('Export'), sense: 'noun' },
-      { value: 'details', label: msg('Details') },
+      // Opened now and then, so they wait under More.
+      { value: 'export', label: msg('Export'), sense: 'noun', more: true },
+      { value: 'details', label: msg('Details'), more: true },
     ],
     editor: 'annotate',
     past: ['annotate', 'export', 'details'],

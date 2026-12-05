@@ -1,27 +1,57 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { useEffect } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { renderComponent, all, texts } from '../../test/renderComponent.jsx';
 import { DocumentTabStrip } from './DocumentTabStrip.jsx';
+import { appRoutes } from '../../lib/uiConfig.js';
 
-// The breadcrumb and tab row over an open document, in every app. The app
-// hands it its tabs as data, and the routes it links to come from the app's
-// descriptor (the vitest setup file names one, as `main.jsx` does).
+// The band over an open document, in every app. The app hands it its tabs as
+// data, and the routes it links to come from the app's descriptor (the vitest
+// setup file names one, as `main.jsx` does).
 
 const PROJECT = { id: 'p1', name: 'Ay', maintainers: ['u'], writers: [], readers: [] };
 const TABS = [
   { value: 'edit', label: 'Text', to: '/projects/p1/documents/d1/edit' },
   { value: 'details', label: 'Details', to: '/projects/p1/documents/d1/details' },
 ];
+const MORE_TABS = [
+  { value: 'edit', label: 'Text', to: '/projects/p1/documents/d1/edit' },
+  { value: 'comments', label: 'Comments', to: '/projects/p1/documents/d1/comments' },
+  { value: 'export', label: 'Export', to: '/projects/p1/documents/d1/export', more: true },
+  { value: 'details', label: 'Details', to: '/projects/p1/documents/d1/details', more: true },
+];
+
+// Where the router stands, for a test that picks from More.
+let path = null;
+const setPath = (next) => {
+  path = next;
+};
+const Where = () => {
+  const { pathname } = useLocation();
+  useEffect(() => setPath(pathname), [pathname]);
+  return null;
+};
 
 let view = null;
-const mount = async (props, path = '/projects/p1/documents/d1/details') => {
+const mount = async (props, at = '/projects/p1/documents/d1/details') => {
   view = await renderComponent(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[at]}>
       <DocumentTabStrip projectId="p1" project={PROJECT} tabs={TABS} {...props} />
+      <Routes>
+        <Route path="*" element={<Where />} />
+      </Routes>
     </MemoryRouter>,
   );
   return view;
 };
+
+const back = () => view.container.querySelector('[data-testid="tab-row-project"]');
+const more = () => view.container.querySelector('[data-testid="tab-row-more"]');
+const menuItems = () => all(document.body, '[role="menuitem"]');
+const openMore = () =>
+  view.step(() =>
+    more().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })),
+  );
 
 afterEach(async () => {
   if (view) await view.unmount();
@@ -29,12 +59,14 @@ afterEach(async () => {
 });
 
 describe('DocumentTabStrip', () => {
-  it('draws the breadcrumb and every tab as a link', async () => {
+  it('draws the way back, the name and every tab as a link, with no breadcrumb', async () => {
     await mount({ document: { name: 'One' } });
-    const crumbs = view.container.querySelector('nav[aria-label="Breadcrumb"]');
-    // The trail ends at the project: the heading names the document.
-    expect(texts(crumbs, 'li:not([aria-hidden])')).toEqual(['Projects', 'Ay']);
-    expect(all(crumbs, 'a').map((a) => a.textContent)).toEqual(['Projects', 'Ay']);
+    // The project screens have the breadcrumb. This band is unlike them.
+    expect(view.container.querySelector('nav[aria-label="Breadcrumb"]')).toBeNull();
+    expect(view.container.textContent).not.toContain('Projects');
+    expect(back().tagName).toBe('A');
+    expect(back().getAttribute('href')).toBe(appRoutes().documents('p1'));
+    expect(back().textContent).toBe('Ay');
     expect(texts(view.container, '[role="tab"]')).toEqual(['Text', 'Details']);
     // The tab standing on this path is the one that is on.
     const active = all(view.container, '[role="tab"]').find(
@@ -43,12 +75,23 @@ describe('DocumentTabStrip', () => {
     expect(active.textContent).toBe('Details');
   });
 
-  // The page body says Loading… once. The crumb holds an ellipsis and the
-  // heading its height, so the tabs do not jump when the names arrive.
+  it('draws the tabs as a segmented track, not the underlined row', async () => {
+    await mount({ document: { name: 'One' } });
+    const list = view.container.querySelector('[role="tablist"]');
+    expect(list.getAttribute('data-variant')).toBe('segmented');
+    expect(list.className).toContain('bg-muted');
+    expect(list.className).not.toContain('border-b');
+    for (const tab of all(view.container, '[role="tab"]')) {
+      expect(tab.className).toContain('data-[state=active]:bg-background');
+      expect(tab.className).not.toContain('border-b-2');
+    }
+  });
+
+  // The page body says Loading… once. The link holds an ellipsis and the
+  // heading its place, so the tabs do not jump when the names arrive.
   it('holds the places of a project and a document not read yet, without a word', async () => {
     await mount({ project: null, document: null });
-    const crumbs = view.container.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(texts(crumbs, 'li:not([aria-hidden])')).toEqual(['Projects', '…']);
+    expect(back().textContent).toBe('…');
     const heading = view.container.querySelector('h1');
     expect(heading.textContent.trim()).toBe('');
     expect(heading.getAttribute('aria-busy')).toBe('true');
@@ -57,12 +100,12 @@ describe('DocumentTabStrip', () => {
 
   it('says nothing is loading for a document that failed to load', async () => {
     await mount({ document: null, failed: true });
-    const crumbs = view.container.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(texts(crumbs, 'li:not([aria-hidden])')).toEqual(['Projects', 'Ay']);
+    expect(back().textContent).toBe('Ay');
     expect(view.container.querySelector('h1')).toBeNull();
     expect(view.container.textContent).not.toContain('Loading…');
     await view.unmount();
     await mount({ project: null, document: null, failed: true });
+    expect(back().textContent).toBe('Project');
     expect(view.container.textContent).not.toContain('Loading…');
   });
 
@@ -72,45 +115,50 @@ describe('DocumentTabStrip', () => {
     await mount({
       document: null,
       failed: true,
+      tabs: MORE_TABS,
       actions: <button type="button">History</button>,
     });
     expect(view.container.querySelector('[data-testid="document-tab-row"]')).toBeNull();
     expect(all(view.container, '[role="tab"]')).toEqual([]);
+    expect(more()).toBeNull();
     expect(view.container.textContent).not.toContain('History');
-    // The breadcrumb back to the project stays.
-    const crumbs = view.container.querySelector('nav[aria-label="Breadcrumb"]');
-    expect(all(crumbs, 'a').map((a) => a.textContent)).toEqual(['Projects', 'Ay']);
+    // The way back to the project stays.
+    expect(back().getAttribute('href')).toBe(appRoutes().documents('p1'));
   });
 
-  it('draws the status at the end of the breadcrumb row', async () => {
-    await mount({ document: { name: 'One' }, status: <span data-testid="status">Saved</span> });
-    const status = view.container.querySelector('[data-testid="status"]');
-    expect(status.parentElement.className).toContain('ms-auto');
-    expect(status.closest('nav')).toBeNull();
-  });
-
-  it('names the document in a heading between the breadcrumb and the tabs', async () => {
+  it('names the document in a modest heading after the way back and before the tabs', async () => {
     await mount({ document: { name: 'قصة' } });
     const h1 = view.container.querySelector('h1');
     expect(h1.textContent).toBe('قصة');
+    expect(h1.getAttribute('title')).toBe('قصة');
+    expect(h1.className).toContain('text-lg');
+    expect(h1.className).toContain('truncate');
     // A name is data in any script. The chrome around it stays left to right.
     expect(h1.hasAttribute('dir')).toBe(false);
     expect(h1.querySelector('[dir="auto"]').textContent).toBe('قصة');
-    const order = [...view.container.querySelectorAll('nav, h1, [role="tablist"]')].map((e) =>
-      e.tagName.toLowerCase(),
-    );
-    expect(order).toEqual(['nav', 'h1', 'div']);
+    expect(back().getAttribute('dir')).toBe('auto');
+    const order = [
+      ...view.container.querySelectorAll('[data-testid="tab-row-project"], h1, [role="tablist"]'),
+    ].map((e) => e.tagName.toLowerCase());
+    expect(order).toEqual(['a', 'h1', 'div']);
   });
 
-  it('draws the actions at the end of the tab row', async () => {
+  it('draws the status and the actions at the end of the band', async () => {
     await mount({
       document: { name: 'One' },
+      status: <span data-testid="status">Saved</span>,
       actions: <button data-testid="history">History</button>,
     });
     const row = view.container.querySelector('[data-testid="document-tab-row"]');
+    const status = row.querySelector('[data-testid="status"]');
     const history = row.querySelector('[data-testid="history"]');
     expect(history).not.toBeNull();
-    expect(history.parentElement.className).toContain('ms-auto');
+    const end = row.lastElementChild;
+    expect(end.className).toContain('ms-auto');
+    expect(end.contains(status)).toBe(true);
+    expect(end.contains(history)).toBe(true);
+    // Saved, then History.
+    expect(status.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('counts a tab only when there is something to count', async () => {
@@ -141,13 +189,17 @@ describe('DocumentTabStrip', () => {
     ]);
   });
 
-  it('pins only the tab row when sticky, under the header offset', async () => {
+  // The whole band is pinned, so the way back and the name are there however
+  // far down the document the reader is.
+  it('pins the whole band when sticky, under the header offset', async () => {
     await mount({ document: { name: 'One' }, sticky: true });
     const row = view.container.querySelector('[data-testid="document-tab-row"]');
     expect(row.className).toContain('sticky');
     expect(row.className).toContain('top-[var(--plaid-sticky-top,0px)]');
-    // The strip lays out in its parent's box, or the row could not stay pinned
-    // past the strip's own height.
+    expect(row.contains(back())).toBe(true);
+    expect(row.contains(view.container.querySelector('h1'))).toBe(true);
+    // The strip lays out in its parent's box, or the band could not stay
+    // pinned past the strip's own height.
     expect(row.parentElement.className).toBe('contents');
     expect(row.hasAttribute('data-pinned')).toBe(true);
   });
@@ -165,18 +217,17 @@ describe('DocumentTabStrip', () => {
     expect(root.hasAttribute('data-plaid-pinned-row')).toBe(false);
   });
 
-  it('pads each part by the inset when the page runs to the edge', async () => {
+  it('pads the band by the inset when the page runs to the edge', async () => {
     await mount({ document: { name: 'One' }, sticky: true, inset: 'px-6' });
     const row = view.container.querySelector('[data-testid="document-tab-row"]');
-    const parts = [...row.parentElement.children];
-    expect(parts).toHaveLength(3);
-    for (const part of parts) expect(part.className.split(' ')).toContain('px-6');
+    expect(row.parentElement.children).toHaveLength(1);
+    expect(row.className.split(' ')).toContain('px-6');
   });
 
-  // On a phone the tabs and History wrap to a second line, so the scroll
-  // padding that keeps a deep-linked row out from under the pinned row takes
-  // the row's measured height, not a one-line guess.
-  it("hands the pinned row's measured height to the page, and takes it back", async () => {
+  // A narrow window wraps the band, so the scroll padding that keeps a
+  // deep-linked row out from under it takes its measured height, not a
+  // one-line guess.
+  it("hands the pinned band's measured height to the page, and takes it back", async () => {
     const observers = [];
     const Real = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
@@ -215,10 +266,14 @@ describe('DocumentTabStrip', () => {
     }
   });
 
-  it('turns every tab into a disabled button while the body is busy', async () => {
-    await mount({ document: { name: 'One' }, disabled: true });
+  it('turns every tab and More into a disabled button while the body is busy', async () => {
+    await mount(
+      { document: { name: 'One' }, disabled: true, tabs: MORE_TABS },
+      '/projects/p1/documents/d1/edit',
+    );
     const tabs = all(view.container, '[role="tab"]');
     expect(tabs.every((t) => t.tagName === 'BUTTON' && t.disabled)).toBe(true);
+    expect(more().disabled).toBe(true);
   });
 
   // A press on the tab already showing changes no tab, and it is still the
@@ -239,52 +294,74 @@ describe('DocumentTabStrip', () => {
   });
 });
 
-describe('the pinned row, once the heading has scrolled away', () => {
-  // The page has no layout under test, so where the heading and the row
-  // stand is said outright, in the numbers measured on a real document page
-  // (igt, 2026-10-05): the app header is 57px, the row's sticky offset, and
-  // at rest the heading ends at 152 with the row 8px below it at 160.
-  const place = (headingBottom, rowTop) => {
-    const h1 = view.container.querySelector('h1');
-    const row = view.container.querySelector('[data-testid="document-tab-row"]');
-    row.style.position = 'sticky';
-    row.style.top = '57px';
-    h1.getBoundingClientRect = () => ({ bottom: headingBottom });
-    row.getBoundingClientRect = () => ({ top: rowTop });
-  };
-  const scroll = () =>
-    view.step(async () => {
-      window.dispatchEvent(new Event('scroll'));
-      await new Promise((r) => window.requestAnimationFrame(() => r()));
-    });
-  const link = () => view.container.querySelector('[data-testid="tab-row-project"]');
-
-  it('starts with a link back to the project, and only then', async () => {
-    await mount({ document: { name: 'One' }, sticky: true });
-    // At the top of the page: the heading is in view, above the row.
-    place(152, 160);
-    await scroll();
-    expect(link()).toBeNull();
-    // Part way: the row is not pinned yet and the heading still shows.
-    place(90, 98);
-    await scroll();
-    expect(link()).toBeNull();
-    // The row has reached the header and the heading has gone up behind it.
-    place(40, 57);
-    await scroll();
-    expect(link().getAttribute('href')).toContain('/projects/p1');
-    // Named, since a project can turn its tartan off and the link must still say where it goes.
-    expect(link().textContent).toBe('Ay');
-    // Back at the top it goes again.
-    place(152, 160);
-    await scroll();
-    expect(link()).toBeNull();
+describe('More, on the document band', () => {
+  it('keeps a `more` tab out of the row and lists it in the menu, as a link', async () => {
+    await mount({ document: { name: 'One' }, tabs: MORE_TABS }, '/projects/p1/documents/d1/edit');
+    expect(texts(view.container, '[role="tab"]')).toEqual(['Text', 'Comments']);
+    expect(more().textContent).toBe('More');
+    expect(more().getAttribute('aria-haspopup')).toBe('menu');
+    await openMore();
+    const items = menuItems();
+    expect(items.map((i) => i.textContent)).toEqual(['Export', 'Details']);
+    expect(items.every((i) => i.tagName === 'A')).toBe(true);
+    expect(items.map((i) => i.getAttribute('href'))).toEqual([
+      '/projects/p1/documents/d1/export',
+      '/projects/p1/documents/d1/details',
+    ]);
   });
 
-  it('is never drawn on a strip that is not pinned', async () => {
+  // The reader sees where they are: the `more` tab they are on is in the row,
+  // last before More, and the menu lists the rest.
+  it('draws the active `more` tab in the row, just before More', async () => {
+    await mount(
+      { document: { name: 'One' }, tabs: MORE_TABS },
+      '/projects/p1/documents/d1/details',
+    );
+    expect(texts(view.container, '[role="tab"]')).toEqual(['Text', 'Comments', 'Details']);
+    const active = all(view.container, '[role="tab"]').find(
+      (t) => t.getAttribute('data-state') === 'active',
+    );
+    expect(active.textContent).toBe('Details');
+    await openMore();
+    expect(menuItems().map((i) => i.textContent)).toEqual(['Export']);
+  });
+
+  it('draws no More where no tab carries `more`', async () => {
     await mount({ document: { name: 'One' } });
-    place(40, 57);
-    await scroll();
-    expect(view.container.querySelector('[data-testid="tab-row-project"]')).toBeNull();
+    expect(more()).toBeNull();
+  });
+
+  it('goes to the tab picked from the menu, and says it was a pick', async () => {
+    const picks = [];
+    await mount(
+      { document: { name: 'One' }, tabs: MORE_TABS, onPick: (e) => picks.push(e.type) },
+      '/projects/p1/documents/d1/edit',
+    );
+    await openMore();
+    const details = menuItems().find((i) => i.textContent === 'Details');
+    await view.step(() =>
+      details.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+      ),
+    );
+    await view.step(() => {});
+    expect(path).toBe('/projects/p1/documents/d1/details');
+    expect(picks).toContain('click');
+  });
+
+  // Cmd-click is the browser's: a new browser tab, and this one stays.
+  it('leaves a modified click on an item to the browser', async () => {
+    await mount({ document: { name: 'One' }, tabs: MORE_TABS }, '/projects/p1/documents/d1/edit');
+    await openMore();
+    const details = menuItems().find((i) => i.textContent === 'Details');
+    const click = new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      metaKey: true,
+    });
+    // jsdom does not follow links, so the event is only looked at.
+    await view.step(() => details.dispatchEvent(click));
+    expect(path).toBe('/projects/p1/documents/d1/edit');
   });
 });

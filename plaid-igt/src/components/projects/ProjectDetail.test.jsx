@@ -231,17 +231,25 @@ describe('the project page header', () => {
       'Search',
       'Guidelines',
       'Jobs',
-      'Bulk Edit',
-      'Validation',
-      'Activity',
       'Export',
       'Settings',
     ]);
     expect(drawn.some((t) => t.icon)).toBe(false);
     expect(drawn.find((t) => t.active).name).toBe('Search');
-    expect(drawn.find((t) => t.name === 'Validation').href).toBe('/projects/A?tab=validate');
     expect(drawn.find((t) => t.name === 'Settings').href).toBe('/projects/A/general');
     expect(drawn.find((t) => t.name === 'Export').href).toBe('/projects/A/export');
+
+    // A maintainer's occasional tabs wait under More, each a link.
+    const more = view.container.querySelector('[data-testid="tab-row-more"]');
+    await view.step(() =>
+      more.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })),
+    );
+    const items = [...document.body.querySelectorAll('[role="menuitem"]')];
+    expect(items.map((i) => [i.textContent, i.getAttribute('href')])).toEqual([
+      ['Bulk Edit', '/projects/A?tab=bulk'],
+      ['Validation', '/projects/A?tab=validate'],
+      ['Activity', '/projects/A?tab=activity'],
+    ]);
     await view.unmount();
   });
 

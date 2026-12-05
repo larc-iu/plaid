@@ -1,5 +1,5 @@
-// Modified from shadcn: a trigger given `to` renders a real anchor, and the
-// root drops Radix's duplicate onValueChange.
+// Modified from shadcn: a trigger given `to` renders a real anchor, the root
+// drops Radix's duplicate onValueChange, and a list comes in two looks.
 import * as React from 'react';
 import { useHref } from 'react-router-dom';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
@@ -64,130 +64,155 @@ const fadePx = () => 2 * (parseFloat(getComputedStyle(document.documentElement).
 // go: below about 950px the eight project tabs were simply clipped, and the
 // one you were standing on could be off the right-hand edge, so the screen
 // gave no clue which of them you were looking at.
-const TabsList = React.forwardRef(({ className, style, onScroll, ...props }, ref) => {
-  const inner = React.useRef(null);
-  React.useImperativeHandle(ref, () => inner.current);
-  // Which edges have tabs past them. Those edges fade out and carry a
-  // chevron, the only sign of more tabs where the scrollbar is an overlay that
-  // shows only while scrolling (macOS, most trackpads).
-  const [edges, setEdges] = React.useState(NO_EDGES);
-  const measure = React.useCallback(() => {
-    const list = inner.current;
-    if (!list) return;
-    const next = hiddenEdges(list);
-    setEdges((prev) => (sameEdges(prev, next) ? prev : next));
-  }, []);
+//
+// Two looks, set on the list and read by its triggers. `line`, the default,
+// is text over an underline, the project's tabs and every tab group inside a
+// page. `segmented` is a muted track with the tab you are on lifted out of
+// it, the document's tabs: the two rows used to look the same, and readers
+// took the one screen for the other.
+const VariantContext = React.createContext('line');
 
-  // Radix flips `data-state` on the triggers rather than re-rendering this, so
-  // watch the attribute instead of reacting to a prop.
-  React.useEffect(() => {
-    const list = inner.current;
-    if (!list) return undefined;
-    const reveal = () => {
-      const active = list.querySelector('[data-state="active"]');
-      if (active) {
-        // Clear of the fade as well as inside the box: a tab brought just to
-        // the edge sat under the fade, cut and pale, when more tabs lay past
-        // it. Instant, not smooth: landing on a screen should not animate its
-        // tab strip sideways. Only the strip scrolls, never the page.
-        const room = fadePx();
-        const box = list.getBoundingClientRect();
-        const tab = active.getBoundingClientRect();
-        const slack = tab.left - box.left - room;
-        if (slack < 0) list.scrollLeft += slack;
-        else if (tab.right > box.right - room) {
-          list.scrollLeft += Math.min(tab.right - (box.right - room), slack);
+const listClasses = {
+  line: 'min-h-9 gap-1 border-b',
+  segmented: 'h-9 gap-0.5 rounded-md bg-muted p-0.5',
+};
+
+const TabsList = React.forwardRef(
+  ({ className, style, onScroll, variant = 'line', ...props }, ref) => {
+    const inner = React.useRef(null);
+    React.useImperativeHandle(ref, () => inner.current);
+    // Which edges have tabs past them. Those edges fade out and carry a
+    // chevron, the only sign of more tabs where the scrollbar is an overlay that
+    // shows only while scrolling (macOS, most trackpads).
+    const [edges, setEdges] = React.useState(NO_EDGES);
+    const measure = React.useCallback(() => {
+      const list = inner.current;
+      if (!list) return;
+      const next = hiddenEdges(list);
+      setEdges((prev) => (sameEdges(prev, next) ? prev : next));
+    }, []);
+
+    // Radix flips `data-state` on the triggers rather than re-rendering this, so
+    // watch the attribute instead of reacting to a prop.
+    React.useEffect(() => {
+      const list = inner.current;
+      if (!list) return undefined;
+      const reveal = () => {
+        const active = list.querySelector('[data-state="active"]');
+        if (active) {
+          // Clear of the fade as well as inside the box: a tab brought just to
+          // the edge sat under the fade, cut and pale, when more tabs lay past
+          // it. Instant, not smooth: landing on a screen should not animate its
+          // tab strip sideways. Only the strip scrolls, never the page.
+          const room = fadePx();
+          const box = list.getBoundingClientRect();
+          const tab = active.getBoundingClientRect();
+          const slack = tab.left - box.left - room;
+          if (slack < 0) list.scrollLeft += slack;
+          else if (tab.right > box.right - room) {
+            list.scrollLeft += Math.min(tab.right - (box.right - room), slack);
+          }
         }
-      }
-      measure();
-    };
-    // After a frame as well as now: on the first mount the triggers are often
-    // not in the DOM yet, and the tab that is already active is BORN with
-    // data-state="active" rather than mutating into it, so waiting for a
-    // mutation alone leaves the first paint scrolled to the left.
-    const frame = requestAnimationFrame(reveal);
-    reveal();
-    // A tab added or taken away is measured only, so a strip the reader
-    // scrolled stays where they left it. Only a change of the current tab
-    // brings it into sight.
-    let shown = list.querySelector('[data-state="active"]');
-    const changed = new MutationObserver(() => {
-      const active = list.querySelector('[data-state="active"]');
-      if (active === shown) return measure();
-      shown = active;
+        measure();
+      };
+      // After a frame as well as now: on the first mount the triggers are often
+      // not in the DOM yet, and the tab that is already active is BORN with
+      // data-state="active" rather than mutating into it, so waiting for a
+      // mutation alone leaves the first paint scrolled to the left.
+      const frame = requestAnimationFrame(reveal);
       reveal();
-    });
-    changed.observe(list, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['data-state'],
-    });
+      // A tab added or taken away is measured only, so a strip the reader
+      // scrolled stays where they left it. Only a change of the current tab
+      // brings it into sight.
+      let shown = list.querySelector('[data-state="active"]');
+      const changed = new MutationObserver(() => {
+        const active = list.querySelector('[data-state="active"]');
+        if (active === shown) return measure();
+        shown = active;
+        reveal();
+      });
+      changed.observe(list, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-state'],
+      });
 
-    // A strip that gets narrower (the window, or the page's own scrollbar
-    // arriving once the content loads) brings the current tab back into
-    // sight. Any other change in size is measured only, so a strip the
-    // reader scrolled stays where they left it. The tabs are watched too:
-    // once the strip is as wide as its box, a label that grows (a count going
-    // from 9 to 10) changes what overflows without changing the strip.
-    let width = list.clientWidth;
-    const resized =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver(() => {
-            if (list.clientWidth !== width) {
-              width = list.clientWidth;
-              reveal();
-            } else measure();
-          });
-    const watch = () => {
-      if (!resized) return;
-      resized.observe(list);
-      for (const tab of list.children) resized.observe(tab);
-    };
-    watch();
-    const added = new MutationObserver(watch);
-    added.observe(list, { childList: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      changed.disconnect();
-      added.disconnect();
-      resized?.disconnect();
-    };
-  }, [measure]);
+      // A strip that gets narrower (the window, or the page's own scrollbar
+      // arriving once the content loads) brings the current tab back into
+      // sight. Any other change in size is measured only, so a strip the
+      // reader scrolled stays where they left it. The tabs are watched too:
+      // once the strip is as wide as its box, a label that grows (a count going
+      // from 9 to 10) changes what overflows without changing the strip.
+      let width = list.clientWidth;
+      const resized =
+        typeof ResizeObserver === 'undefined'
+          ? null
+          : new ResizeObserver(() => {
+              if (list.clientWidth !== width) {
+                width = list.clientWidth;
+                reveal();
+              } else measure();
+            });
+      const watch = () => {
+        if (!resized) return;
+        resized.observe(list);
+        for (const tab of list.children) resized.observe(tab);
+      };
+      watch();
+      const added = new MutationObserver(watch);
+      added.observe(list, { childList: true });
+      return () => {
+        cancelAnimationFrame(frame);
+        changed.disconnect();
+        added.disconnect();
+        resized?.disconnect();
+      };
+    }, [measure]);
 
-  // Start-aligned, never centred: a centred row that overflows spills past its
-  // START edge too, where no scroll position reaches, and the first tab was
-  // cut to "cuments". The height is a minimum so that a classic scrollbar
-  // (Windows, Linux) sits under the tabs instead of over their underline.
-  // The strip sits in a box of its own so the chevrons (ScrollEdgeCue) can
-  // sit on its faded edges.
-  return (
-    <div className="relative inline-flex max-w-full align-top">
-      <TabsPrimitive.List
-        ref={inner}
-        className={cn(
-          'inline-flex min-h-9 max-w-full items-center justify-start gap-1 overflow-x-auto overflow-y-hidden border-b text-muted-foreground [scrollbar-width:thin]',
-          className,
-        )}
-        style={fadeStyle(edges, style)}
-        onScroll={(e) => {
-          measure();
-          onScroll?.(e);
-        }}
-        {...props}
-      />
-      <ScrollEdgeCue edges={edges} box={inner} />
-    </div>
-  );
-});
+    // Start-aligned, never centred: a centred row that overflows spills past its
+    // START edge too, where no scroll position reaches, and the first tab was
+    // cut to "cuments". The height is a minimum so that a classic scrollbar
+    // (Windows, Linux) sits under the tabs instead of over their underline.
+    // The strip sits in a box of its own so the chevrons (ScrollEdgeCue) can
+    // sit on its faded edges.
+    return (
+      <VariantContext.Provider value={variant}>
+        <div className="relative inline-flex max-w-full align-top">
+          <TabsPrimitive.List
+            ref={inner}
+            data-variant={variant}
+            className={cn(
+              'inline-flex max-w-full items-center justify-start overflow-x-auto overflow-y-hidden text-muted-foreground [scrollbar-width:thin]',
+              listClasses[variant],
+              className,
+            )}
+            style={fadeStyle(edges, style)}
+            onScroll={(e) => {
+              measure();
+              onScroll?.(e);
+            }}
+            {...props}
+          />
+          <ScrollEdgeCue edges={edges} box={inner} />
+        </div>
+      </VariantContext.Provider>
+    );
+  },
+);
 TabsList.displayName = TabsPrimitive.List.displayName;
 
-const triggerClasses = (className) =>
+const triggerLook = {
+  line: 'border-b-2 border-transparent py-1.5 data-[state=active]:border-primary',
+  segmented: 'h-8 rounded-sm data-[state=active]:bg-background data-[state=active]:shadow-sm',
+};
+
+const triggerClasses = (variant, className) =>
   cn(
-    'inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-1.5 text-sm font-medium transition-colors',
+    'inline-flex items-center gap-2 whitespace-nowrap px-3 text-sm font-medium transition-colors',
     'hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
-    'data-[state=active]:border-primary data-[state=active]:text-foreground',
+    'data-[state=active]:text-foreground',
+    triggerLook[variant],
     'no-underline',
     className,
   );
@@ -204,9 +229,10 @@ const TabsTrigger = React.forwardRef(({ className, to, children, ...props }, ref
   // HashRouter). Called unconditionally, so a placeholder stands in when a
   // trigger has no destination.
   const href = useHref(to || '.');
+  const variant = React.useContext(VariantContext);
   if (!to) {
     return (
-      <TabsPrimitive.Trigger ref={ref} className={triggerClasses(className)} {...props}>
+      <TabsPrimitive.Trigger ref={ref} className={triggerClasses(variant, className)} {...props}>
         {children}
       </TabsPrimitive.Trigger>
     );
@@ -226,7 +252,7 @@ const TabsTrigger = React.forwardRef(({ className, to, children, ...props }, ref
     >
       <a
         href={href}
-        className={triggerClasses(className)}
+        className={triggerClasses(variant, className)}
         onClick={(e) => {
           // Radix already switched the tab on mousedown, so the anchor must not
           // navigate again. Modified clicks were never Radix's to handle.
@@ -252,4 +278,4 @@ const TabsContent = React.forwardRef(({ className, ...props }, ref) => (
 ));
 TabsContent.displayName = TabsPrimitive.Content.displayName;
 
-export { Tabs, TabsList, TabsTrigger, TabsContent };
+export { Tabs, TabsList, TabsTrigger, TabsContent, isModified };

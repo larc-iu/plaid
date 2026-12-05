@@ -52,8 +52,9 @@ const TABS = [
   { value: 'tokenize', label: msg('Tokenize') },
   { value: 'analyze', label: msg('Analyze') },
   { value: 'comments', label: msg('Comments') },
-  { value: 'export', label: msg('Export'), sense: 'noun' },
-  { value: 'details', label: msg('Details') },
+  // Opened now and then, so they wait under More.
+  { value: 'export', label: msg('Export'), sense: 'noun', more: true },
+  { value: 'details', label: msg('Details'), more: true },
 ];
 
 // Tabs whose body gets the whole width instead of the form-width column. Both
