@@ -263,7 +263,7 @@ const DocumentBody = ({ tab, context }) => {
       )}
 
       {/* Only the active tab's body is mounted. */}
-      <div className={inset ? `pt-2 ${inset}` : 'pt-2'}>
+      <div className={inset}>
         {tab === 'baseline' && <DocumentBaseline />}
         {tab === 'media' && (
           <Suspended>

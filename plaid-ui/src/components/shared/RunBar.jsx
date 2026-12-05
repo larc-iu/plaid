@@ -1,6 +1,5 @@
 import { useId, useState } from 'react';
 import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight } from 'lucide-react';
-import { cn } from '../../lib/utils.js';
 import { msg, t } from '../../lib/i18n.js';
 import {
   RUN_BAR,
@@ -25,8 +24,8 @@ import {
  * - `children`: anything else the row carries, after the run.
  * - `helpLabel`, `help`: the toggle's words and the panel's content. No
  *   `help`, no toggle.
- * - `className`: merged over the wrapper's own, which sets the row the gap
- *   under the tab rule that plaid-igt's tab bodies have.
+ * - `className`: merged over the wrapper's own. The gap above it is the
+ *   document shell's, the same over every tab.
  *
  * Draws nothing when it has nothing to carry.
  */
@@ -35,7 +34,7 @@ export function RunBar({ run = null, children = null, helpLabel, help = null, cl
   const panelId = useId();
   if (!run && !children && !help) return null;
   return (
-    <div className={cn('pt-2', className)}>
+    <div className={className}>
       <div className={RUN_BAR}>
         {run}
         {children}

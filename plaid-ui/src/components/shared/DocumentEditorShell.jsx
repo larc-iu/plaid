@@ -686,14 +686,16 @@ const DocumentEditor = ({ app, documentClient }) => {
           does not change when it opens. */}
       {!loading && !loadError && doc && project && (
         // Always this div, its class alone changing with the tab: a
-        // wrapper that came and went would remount the tab under it.
-        <div className={wide ? undefined : cn('max-w-[1320px] pb-8', DOC_GUTTER)}>
+        // wrapper that came and went would remount the tab under it. The
+        // gap under the band is here, once, so every tab in every app starts
+        // at the same distance below it.
+        <div className={wide ? 'pt-2' : cn('max-w-[1320px] pb-8 pt-2', DOC_GUTTER)}>
           {showChanges ? (
             <div className={wide ? cn('pb-8', DOC_GUTTER) : undefined}>
               {app.historyChanges(context)}
             </div>
           ) : pastEntry && !onPastTab ? (
-            <p className="pt-2 text-sm text-muted-foreground">{t('Not shown at a past state.')}</p>
+            <p className="text-sm text-muted-foreground">{t('Not shown at a past state.')}</p>
           ) : query ? (
             app.renderTab(tab, context)
           ) : (
