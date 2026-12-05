@@ -288,7 +288,10 @@ describe('the document details screen', () => {
     expect(document.body.querySelector('#copy-name').value).toBe('One (3)');
   });
 
-  it('keeps a name typed before the project’s names were read', async () => {
+  // A name filled in after the field could be typed in landed between a
+  // select of the field and the typing that followed it (Playwright's fill
+  // does both, as a reader might), and the typed name went in after it.
+  it('opens with the free name already in the field, so typing over it replaces it', async () => {
     let answer;
     auth.getClient = () => ({
       documents: { delete: deleteDocument },
@@ -296,10 +299,39 @@ describe('the document details screen', () => {
     });
     const view = await mount();
     await view.step(() => click(button(view.container, 'Copy document')));
-    await view.step(() => typeInto(document.body.querySelector('#copy-name'), 'Mine'));
+    // No field to type in while the names are read, and no second read asked.
+    expect(document.body.querySelector('#copy-name')).toBeNull();
+    expect(button(view.container, 'Copy document').disabled).toBe(true);
     await view.step(async () => answer([{ name: 'One' }]));
     await flush();
-    expect(document.body.querySelector('#copy-name').value).toBe('Mine');
+    const field = document.body.querySelector('#copy-name');
+    expect(field.value).toBe('One (2)');
+    // Typed over its whole value, as a fill does: select, then insert at the
+    // selection.
+    field.focus();
+    field.select();
+    const typed =
+      field.value.slice(0, field.selectionStart) + 'Mine' + field.value.slice(field.selectionEnd);
+    await view.step(() => typeInto(field, typed));
+    await flush();
+    expect(field.value).toBe('Mine');
+    expect(button(view.container, 'Copy document').disabled).toBe(false);
+  });
+
+  it('opens with a blank name when the project’s names cannot be read', async () => {
+    auth.getClient = () => ({
+      documents: { delete: deleteDocument },
+      projects: {
+        listDocuments: async () => {
+          throw new Error('offline');
+        },
+      },
+    });
+    const view = await mount();
+    await view.step(() => click(button(view.container, 'Copy document')));
+    await flush();
+    expect(document.body.querySelector('#copy-name').value).toBe('');
+    expect(button(document.body, 'Copy').disabled).toBe(true);
   });
 
   it('says a taken name under the field and keeps the dialog open', async () => {

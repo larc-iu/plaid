@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/useAuth.js';
@@ -78,9 +78,9 @@ export const DocumentDetailsPage = ({
   const [copyTaken, setCopyTaken] = useState(null);
   const [copyChoice, setCopyChoice] = useState(null);
   const [copying, setCopying] = useState(false);
-  // Whether the copy's name was typed in this opening of the dialog, so the
-  // free name read after it opened does not replace it.
-  const copyTyped = useRef(false);
+  // The project's names being read for the dialog, so a second click waits
+  // for the first read rather than opening the dialog again later.
+  const [copyReading, setCopyReading] = useState(false);
 
   // Follow the document's own name whenever it changes underneath us (a rename
   // from another tab, or a reload). Keyed on the name alone, so typing here is
@@ -111,30 +111,34 @@ export const DocumentDetailsPage = ({
     setName(typed);
   };
 
-  const openCopy = () => {
-    // Blank until the project's names are read.
-    setCopyName('');
-    setCopyTaken(null);
-    copyTyped.current = false;
-    setCopyChoice(copyChoices?.[0]?.value ?? null);
-    setCopyOpen(true);
+  // The dialog opens with its name already in the field, and nothing writes
+  // the field after that but the reader. A name filled in once the field
+  // could be typed in landed between a select and the typing (a reader's
+  // or Playwright's fill), and the typed name went in after the default.
+  const openCopy = async () => {
+    setCopyReading(true);
     const base = doc.name;
-    Promise.resolve()
-      .then(() => getClient()?.projects?.listDocuments?.(projectId))
-      .then((docs) => {
-        if (!docs || copyTyped.current) return;
-        setCopyName(
-          freeDocumentName(
+    let docs = null;
+    try {
+      docs = await getClient()?.projects?.listDocuments?.(projectId);
+    } catch {
+      // No names to steer clear of: the field opens blank for the reader to fill.
+    }
+    setCopyName(
+      docs
+        ? freeDocumentName(
             base,
             docs.map((d) => d.name),
-          ),
-        );
-      })
-      .catch(() => {});
+          )
+        : '',
+    );
+    setCopyTaken(null);
+    setCopyChoice(copyChoices?.[0]?.value ?? null);
+    setCopyReading(false);
+    setCopyOpen(true);
   };
 
   const typeCopyName = (value) => {
-    copyTyped.current = true;
     setCopyTaken(null);
     setCopyName(value);
   };
@@ -260,7 +264,12 @@ export const DocumentDetailsPage = ({
                   )
                 : t('Copies the text and annotations into this project. Comments are not copied.')}
             </p>
-            <Button variant="outline" className="self-start" onClick={openCopy}>
+            <Button
+              variant="outline"
+              className="self-start"
+              onClick={openCopy}
+              disabled={copyReading}
+            >
               <Copy className="h-4 w-4" /> {t('Copy document')}
             </Button>
           </CardContent>
