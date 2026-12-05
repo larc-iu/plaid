@@ -6,18 +6,32 @@ import { TYPE } from '../../lib/typeScale.js';
  * name as an h2 (the project's name above the tabs is the page's h1), an
  * optional line under it, and the tab's own actions at the right.
  *
+ * The name is for screen readers only. The selected tab right above says it
+ * already, and a second, bigger copy of it under the tab cost every tab a line
+ * of a laptop's height. The h2 stays, so the page keeps its outline: the
+ * project, then the tab. With no line and no actions, the h2 is all there is
+ * and takes no room.
+ *
  * Props:
  * - `title`: the heading.
+ * - `showTitle`: draw the heading, for a page under a tab whose heading names
+ *   something other than the tab (one job under Jobs).
  * - `description`: one line under it.
  * - `actions`: drawn at the right, beside the heading.
  * - `className`: merged over the row's own (its bottom margin).
  */
-export const SectionHeader = ({ title, description, actions, className }) => (
-  <div className={cn('mb-6 flex flex-wrap items-center justify-between gap-3', className)}>
-    <div className="min-w-0">
-      <h2 className={TYPE.section}>{title}</h2>
-      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+export const SectionHeader = ({ title, showTitle = false, description, actions, className }) => {
+  const heading = <h2 className={showTitle ? TYPE.section : 'sr-only'}>{title}</h2>;
+  if (!showTitle && !description && !actions) return heading;
+  return (
+    <div className={cn('mb-4 flex flex-wrap items-center justify-between gap-3', className)}>
+      <div className="min-w-0">
+        {heading}
+        {description && (
+          <p className={cn('text-sm text-muted-foreground', showTitle && 'mt-1')}>{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
-    {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-  </div>
-);
+  );
+};

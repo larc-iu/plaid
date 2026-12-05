@@ -233,15 +233,17 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
                 document, which is exactly the remount each app's editor shell
                 exists to prevent, since the shell renders through this Outlet.
                 On the Assistant screen it is a column filling the window under
-                the header, with less room above and below the page. */}
+                the header, with less room below the page. The room above is
+                the same on every page, so a project's strip stays put from the
+                Assistant tab to the next. */}
             <div
               className={
                 isDocument
                   ? 'w-full'
                   : cn(
-                      'mx-auto px-4',
+                      'mx-auto px-4 pt-4',
                       LIST_PAGE_WIDTH,
-                      assistantRoute ? 'flex min-h-0 w-full flex-1 flex-col pb-2 pt-2' : 'py-8',
+                      assistantRoute ? 'flex min-h-0 w-full flex-1 flex-col pb-2' : 'pb-8',
                     )
               }
             >

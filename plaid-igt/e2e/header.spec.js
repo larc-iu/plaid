@@ -2,6 +2,7 @@ import { test, expect, seedAuth } from './fixtures.js';
 import { headerBandTests } from '../../plaid-ui/e2e/headerBand.js';
 import { getFixture } from './fixtureProject.js';
 import { openTab } from '../../plaid-ui/e2e/tabs.js';
+import { assistantStub } from '../../plaid-ui/e2e/assistantChrome.js';
 
 // The header band, which is the same band as plaid-ud's and plaid-umr's: the
 // shared AppShell draws it, so the tests that are about it are in plaid-ui too
@@ -70,4 +71,39 @@ test('a document has one band: the way back, its name, and its tabs as a track',
   await expect(page).toHaveURL(/tab=details$/);
   await expect(band.getByRole('tab', { name: 'Details' })).toHaveAttribute('data-state', 'active');
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
+});
+
+// The project's strip is the same on every tab, the Assistant's included, so
+// the name and the tabs hold still as the reader walks along them. The tab's
+// own name is not drawn again under it, and is still the tab's h2.
+test('the project strip holds still from tab to tab, and names the tab once', async ({ page }) => {
+  const { projectId } = await getFixture();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await seedAuth(page);
+  // An assistant made to look online, so the Assistant tab is offered.
+  await page.route('**/api/v1/projects/*/services', (route) =>
+    route.fulfill({ json: assistantStub('igt') }),
+  );
+  const tabs = page.getByRole('main').getByRole('tablist');
+  const at = async () => {
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('E2E IGT Fixture', {
+      timeout: 15000,
+    });
+    return tabs.boundingBox();
+  };
+
+  await page.goto(`/#/projects/${projectId}`);
+  const documents = await at();
+  const h2 = page.getByRole('heading', { level: 2, name: 'Documents', exact: true });
+  await expect(h2).toHaveCount(1);
+  expect((await h2.boundingBox()).height).toBeLessThanOrEqual(1);
+
+  for (const name of ['Search', 'Assistant', 'Settings']) {
+    await openTab(page, name);
+    await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
+      'data-state',
+      'active',
+    );
+    expect(await at()).toEqual(documents);
+  }
 });

@@ -327,6 +327,7 @@ export const JobPage = ({ project, projectId, jobId, client }) => {
       {back}
       <SectionHeader
         title={t('Job')}
+        showTitle
         className="mb-3"
         actions={
           (stoppable || discussable || undoable) && (

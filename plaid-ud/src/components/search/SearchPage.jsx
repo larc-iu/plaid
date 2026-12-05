@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { APP_ROUTES } from '../../appRoutes.js';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { NotSetUpNotice } from '@ui/components/shared/NotSetUpNotice.jsx';
 import { setupHref } from '../projects/setup.jsx';
 import { useAuth } from '../../contexts/AuthContext.jsx';
@@ -302,7 +303,7 @@ export const SearchPage = () => {
       <ProjectTabs projectId={projectId} project={project} />
 
       <div className="flex flex-col gap-6">
-        <h2 className="text-2xl font-semibold tracking-tight">{tc('noun', 'Search')}</h2>
+        <SectionHeader title={tc('noun', 'Search')} />
 
         {!layerInfo.isConfigured ? (
           <NotSetUpNotice app="UD" canManage={canManage} setupHref={setupHref(projectId)} />
