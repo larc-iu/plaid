@@ -1,4 +1,3 @@
-import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button';
 import { SectionHeader } from './SectionHeader.jsx';
 import { t } from '../../lib/i18n.js';
@@ -16,13 +15,13 @@ import { t } from '../../lib/i18n.js';
  * - `busy`: a check is running. The button says so and cannot be pressed.
  * - `disabled`: nothing can be checked (the project is not set up).
  * - `onCheck`: runs the check again.
- * - `className`: merged over the header's own (its bottom margin).
+ * - `className`: merged over the header's own.
  */
 export const ValidationHeader = ({ description, busy, disabled, onCheck, className }) => (
   <SectionHeader
     title={t('Validation')}
     description={description}
-    className={cn('mb-4', className)}
+    className={className}
     actions={
       <Button variant="outline" onClick={onCheck} disabled={busy || disabled}>
         {busy ? t('Checking…') : t('Check again')}

@@ -5,7 +5,9 @@
 // - page: the one title of a page (Projects, Admin), the same size as a
 //   project's and a document's name in Charis above their tabs, so the top of
 //   every page sits on one line height.
-// - section: the heading under a project's tab strip, one per tab.
+// - section: a heading inside a project tab's body. The tab's own name is
+//   not drawn again under the strip (SectionHeader keeps it for screen
+//   readers only).
 // - card: a Card's title, baked into CardTitle.
 // - dialog: a dialog's title, baked into DialogTitle and AlertDialogTitle.
 // - panel: a side panel's header (History, the assistant).
