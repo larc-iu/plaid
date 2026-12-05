@@ -206,7 +206,7 @@ export const DocumentDetailsPage = ({
   const modified = doc.raw?.timeModified;
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6 pt-4">
+    <div className="flex max-w-2xl flex-col gap-6">
       <Card>
         <CardHeader>
           <CardTitle>{t('Details')}</CardTitle>

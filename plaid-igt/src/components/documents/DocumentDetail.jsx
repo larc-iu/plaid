@@ -278,7 +278,7 @@ const DocumentBody = ({ tab, context }) => {
           </Suspended>
         )}
         {tab === 'export' && (
-          <div className="flex flex-col gap-6 pt-4">
+          <div className="flex flex-col gap-6">
             <div className="rounded-lg border bg-card p-4">
               <ExportRunner
                 client={client}

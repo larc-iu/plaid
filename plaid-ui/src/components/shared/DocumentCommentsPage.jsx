@@ -39,7 +39,7 @@ export const DocumentCommentsPage = ({ buildAnchors }) => {
   const present = useMemo(() => documentEntityIds(doc?.raw), [doc, version]);
 
   return (
-    <div className="w-full max-w-4xl pt-4">
+    <div className="w-full max-w-4xl">
       <CommentsBrowser
         store={comments}
         anchors={anchors}
