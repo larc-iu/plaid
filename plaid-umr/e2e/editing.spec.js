@@ -464,8 +464,12 @@ test.describe('editing', () => {
       // where the root's row has nothing.
       await nodeByConcept(page, 'lunch-01').click({ button: 'right' });
       await menu.getByRole('menuitem', { name: /Add a child/ }).click();
-      const graphBox = await block.locator('.umr-graph').boundingBox();
-      await page.mouse.click(graphBox.x + graphBox.width - 24, graphBox.y + 10);
+      // A click on the graph itself, not at a point of the window: the page
+      // may be scrolled so that the top of the graph is under the pinned
+      // document band, and a click at raw coordinates there lands on the band.
+      const graph = block.locator('.umr-graph');
+      const graphBox = await graph.boundingBox();
+      await graph.click({ position: { x: graphBox.width - 24, y: 10 } });
       await expect(editor(page)).toHaveValue('');
       await editor(page).fill('thing');
       await page.keyboard.press('Enter');
