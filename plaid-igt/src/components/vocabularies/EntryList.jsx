@@ -75,16 +75,16 @@ export const EntryList = ({
       style={maxHeight ? { maxHeight } : undefined}
     >
       <div className="flex flex-col gap-2 border-b p-3">
-        <div className="flex items-center justify-between">
-          <span className="text-sm font-medium">{t('Entries')}</span>
-          {canEdit && (
+        {/* No title: the Entries tab right above names the list. */}
+        {canEdit && (
+          <div className="flex justify-end">
             <Button size="sm" className="h-7" asChild>
               <Link to={itemTo(NEW_ID)}>
                 <Plus className="h-3.5 w-3.5" /> {t('New')}
               </Link>
             </Button>
-          )}
-        </div>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <SearchInput
             className="min-w-0 flex-1"

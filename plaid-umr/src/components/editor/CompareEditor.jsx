@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@ui/components/ui/select';
+import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
 import { ServiceMethodRow } from '@ui/components/services/ServiceMethodRow.jsx';
 import { ServiceRunButton } from '@ui/components/services/ServiceRunButton.jsx';
@@ -109,26 +110,29 @@ export const CompareEditor = () => {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h3 className="text-xl font-semibold tracking-tight">{t('Compare')}</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {/* service-ok: AnCast names the score the report holds */}
-            {t('This document scored against another document of the same text, with AnCast.')}
-          </p>
-        </div>
-        {canRun && (
-          <CompareDialog
-            compare={services.compare}
-            isDiscovering={services.isDiscovering}
-            writeLockHeld={writeLockHeld}
-            documents={documents}
-            listError={listError}
-            chosenId={chosenId}
-            onChoose={setAgainstId}
-          />
-        )}
-      </div>
+      {/* The tab's name, said to a screen reader: the Compare tab right
+          above shows it already. */}
+      <SectionHeader
+        title={t('Compare')}
+        className="mb-0"
+        description={
+          // service-ok: AnCast names the score the report holds
+          t('This document scored against another document of the same text, with AnCast.')
+        }
+        actions={
+          canRun && (
+            <CompareDialog
+              compare={services.compare}
+              isDiscovering={services.isDiscovering}
+              writeLockHeld={writeLockHeld}
+              documents={documents}
+              listError={listError}
+              chosenId={chosenId}
+              onChoose={setAgainstId}
+            />
+          )
+        }
+      />
 
       {!report && (
         <p className="text-sm text-muted-foreground" data-testid="compare-empty">

@@ -7,7 +7,6 @@ import { Textarea } from '@ui/components/ui/textarea';
 import { NOT_SET_UP } from '@ui/domain/setupGuard.js';
 import { useBaselineOperations } from './useBaselineOperations.js';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
-import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
 
 export function DocumentBaseline() {
@@ -72,18 +71,16 @@ export function DocumentBaseline() {
     <div className="flex flex-col gap-6">
       <div className="rounded-lg border bg-card p-4">
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className={TYPE.card}>{t('Baseline text')}</h2>
-            </div>
-            {!ops.isEditing && !readOnly && (
+          {/* The heading is said to a screen reader only: the Baseline tab
+              right above names the card. */}
+          <h2 className="sr-only">{t('Baseline text')}</h2>
+          {!ops.isEditing && !readOnly && (
+            <div className="flex justify-end">
               <Button ref={editButtonRef} variant="outline" size="sm" onClick={ops.handleEdit}>
                 <Pencil className="h-4 w-4" /> {t('Edit text')}
               </Button>
-            )}
-          </div>
-
-          <div className="border-t" />
+            </div>
+          )}
 
           {ops.isEditing ? (
             <div className="flex flex-col gap-4">

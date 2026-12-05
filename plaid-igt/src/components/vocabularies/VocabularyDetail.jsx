@@ -1467,7 +1467,8 @@ export const VocabularyDetail = () => {
         onLoadMoreOps={history.loadMoreOps}
         loadingMoreOps={history.loadingMore}
       />
-      <div className="flex flex-col gap-6">
+      {/* As close together as a project's strip (ProjectTabStrip). */}
+      <div className="flex flex-col gap-2">
         <Breadcrumb items={[{ label: t('Vocabularies'), to: '/vocabularies', fixed: true }]} />
 
         {!isNewVocabulary && (

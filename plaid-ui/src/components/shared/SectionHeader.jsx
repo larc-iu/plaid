@@ -25,7 +25,10 @@ export const SectionHeader = ({ title, showTitle = false, description, actions, 
   if (!showTitle && !description && !actions) return heading;
   return (
     <div className={cn('mb-4 flex flex-wrap items-center justify-between gap-3', className)}>
-      <div className="min-w-0">
+      {/* It takes what the actions leave and wraps its line inside that, so
+          a long line does not push the actions onto a row of their own until
+          the window is too narrow for both. */}
+      <div className="min-w-0 flex-1 basis-64">
         {heading}
         {description && (
           <p className={cn('text-sm text-muted-foreground', showTitle && 'mt-1')}>{description}</p>
