@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useHref, useNavigate } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import {
@@ -25,9 +26,12 @@ export const TabCount = ({ count }) =>
  * hears every pick, as the strip's own does.
  */
 export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false, className }) => {
+  // Held here because a plain click closes the menu itself: the item cancels
+  // the anchor's own navigation, and Radix then skips its close as well.
+  const [open, setOpen] = useState(false);
   if (!tabs.length) return null;
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
@@ -44,14 +48,20 @@ export const MoreTabsMenu = ({ tabs, guard, onPick, disabled = false, className 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {tabs.map((tab) => (
-          <MoreItem key={tab.value} tab={tab} guard={guard} onPick={onPick} />
+          <MoreItem
+            key={tab.value}
+            tab={tab}
+            guard={guard}
+            onPick={onPick}
+            close={() => setOpen(false)}
+          />
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 };
 
-const MoreItem = ({ tab, guard, onPick }) => {
+const MoreItem = ({ tab, guard, onPick, close }) => {
   const href = useHref(tab.to);
   const navigate = useNavigate();
   return (
@@ -66,6 +76,7 @@ const MoreItem = ({ tab, guard, onPick }) => {
           // A modified click is the browser's: a new tab, and this one stays.
           if (isModified(e)) return;
           e.preventDefault();
+          close();
           Promise.resolve(guard ? guard() : true).then((ok) => ok && navigate(tab.to));
         }}
       >

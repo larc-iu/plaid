@@ -1,5 +1,6 @@
 import { test, expect, seedAuth, collectClientErrors } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
+import { openTab } from '../../plaid-ui/e2e/tabs.js';
 
 // Exercises the document editor shell after the IgtDocument unification: tab
 // switching is URL state, and each tab, the Details page among them, reads and
@@ -14,7 +15,7 @@ test('reactive store drives tab switching and the Details page', async ({ page }
 
   // Tokenized docs auto-open on the Analyze tab, so Details isn't necessarily
   // the default — click into it explicitly, then exercise tab switching from there.
-  await page.getByRole('tab', { name: 'Details' }).click();
+  await openTab(page, 'Details');
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
 
   // Switch to Baseline — proves docProxy.ui.activeTab mutation triggers a re-render.
@@ -37,7 +38,7 @@ test('reactive store drives tab switching and the Details page', async ({ page }
     page.getByText('Upload media file').or(page.getByText('Timeline', { exact: true })),
   ).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Details' }).click();
+  await openTab(page, 'Details');
   await expect(page.getByLabel('Name', { exact: true })).toBeVisible();
 
   // Details is always editable: the name's Save waits for a change, and the

@@ -12,6 +12,7 @@
 //   node e2e/scripts/uxshot.mjs 019ea... /tmp/igt-ux/a-narrow.png --width=700
 import { chromium } from '@playwright/test';
 import { readToken } from '../fixtures.js';
+import { openTab } from '../../../plaid-ui/e2e/tabs.js';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -64,12 +65,8 @@ async function main() {
   await page.goto(`${BASE}/#/projects/${PROJECT_ID}/documents/${documentId}`, {
     waitUntil: 'networkidle',
   });
-  if (tab) {
-    const t = page.getByRole('tab', { name: tab });
-    if (await t.count()) {
-      await t.first().click();
-    }
-  }
+  // In the row or under More. Best-effort, like the wait below.
+  if (tab) await openTab(page, tab, { timeout: 8000 }).catch(() => {});
   // Best-effort wait for the island to paint; don't hard-fail empty-state docs.
   await page
     .locator('.igt-island')

@@ -149,6 +149,8 @@ describe('ProjectTabStrip and More', () => {
     );
     await flush();
     expect(path).toBe('/projects/p1/validate');
+    // The pick closes the menu, as any menu item does.
+    expect(menuItems()).toEqual([]);
   });
 
   // The same question a tab asks, and only once: the page's own guard on

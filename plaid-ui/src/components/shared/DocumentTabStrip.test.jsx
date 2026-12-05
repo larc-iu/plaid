@@ -347,6 +347,8 @@ describe('More, on the document band', () => {
     await view.step(() => {});
     expect(path).toBe('/projects/p1/documents/d1/details');
     expect(picks).toContain('click');
+    // The pick closes the menu, as any menu item does.
+    expect(menuItems()).toEqual([]);
   });
 
   // Cmd-click is the browser's: a new browser tab, and this one stays.

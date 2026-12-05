@@ -1,6 +1,7 @@
 import PlaidClient, { ROLES } from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { createScratchProject, roleOf } from './fixtureProject.js';
+import { openTab as clickTab } from '../../plaid-ui/e2e/tabs.js';
 
 // TEST_PLAN surrounding-workflow rows driven end to end on one throwaway
 // document: Baseline save (C3-01 append without a confirm, C3-02 destructive
@@ -221,7 +222,7 @@ test('C2-02: rename and delete from the Details tab', async ({ page }) => {
   await expect(page).toHaveTitle(/^Details · Renamed workflow doc · /);
   await page.getByRole('tab', { name: 'Baseline' }).click();
   await expect(page).toHaveTitle(/^Baseline · Renamed workflow doc · /);
-  await page.getByRole('tab', { name: 'Details' }).click();
+  await clickTab(page, 'Details');
   await page.getByRole('button', { name: 'Delete document' }).click();
   const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'));
   await expect(dialog).toContainText('Renamed workflow doc');

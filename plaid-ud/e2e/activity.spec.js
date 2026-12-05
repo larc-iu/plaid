@@ -10,6 +10,7 @@
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, signInAdmin, CORE } from './fixtures.js';
 import { seedUdDoc } from './seedUdDoc.js';
+import { moreTabNames, openTab } from '../../plaid-ui/e2e/tabs.js';
 
 const WRITER = { id: 'ud-activity-writer@x.com', password: 'writer-pass-1' };
 
@@ -80,7 +81,14 @@ test("a document in the feed links to this app's annotation view", async ({ page
 test('a maintainer is offered the tab', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${S.projectId}/documents`);
-  await expect(page.getByRole('tab', { name: 'Activity' })).toBeVisible({ timeout: 15000 });
+  // Under More, with Validation.
+  await expect(page.getByRole('tab', { name: 'Documents' })).toBeVisible({ timeout: 15000 });
+  expect(await moreTabNames(page)).toContain('Activity');
+  await openTab(page, 'Activity');
+  await expect(page).toHaveURL(/\/activity$/);
+  await expect(page.getByText('Recent changes')).toBeVisible({ timeout: 15000 });
+  // The tab the reader is on is drawn in the row.
+  await expect(page.getByRole('tab', { name: 'Activity' })).toHaveAttribute('data-state', 'active');
 });
 
 // Its own test, not a second half: seedAuth works through addInitScript, and a
@@ -97,6 +105,8 @@ test('a writer is not, and the route gives them nothing', async ({ page }) => {
     timeout: 15000,
   });
   await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0);
+  // Nothing under More is theirs either, so there is no More.
+  expect(await moreTabNames(page)).toEqual([]);
 
   await page.goto(`/#/projects/${S.projectId}/activity`);
   await expect(page.getByText('Who has been working')).toHaveCount(0);

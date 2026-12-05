@@ -1,6 +1,7 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { getFixture } from './fixtureProject.js';
 import { freshDoc, cleanupDoc, wavBytes } from './bugbash/harness.mjs';
+import { openTab } from '../../plaid-ui/e2e/tabs.js';
 
 // Copy document on the Details tab, of a document with a recording. The copy
 // takes the recording, and when the server could not copy it the page says
@@ -31,7 +32,7 @@ test.afterAll(async () => {
 async function copy(page, name) {
   await seedAuth(page);
   await page.goto(`/#/projects/${ctx.projectId}/documents/${ctx.documentId}`);
-  await page.getByRole('tab', { name: 'Details' }).click();
+  await openTab(page, 'Details');
   await page.getByRole('button', { name: 'Copy document' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('input').first().fill(name);
