@@ -13,8 +13,8 @@ sentence that changed since it read it (``IgtRunner.recheck``), and asks
   Status ``machine``, and a change with no stamp (a deletion, a merge, a text
   edit) is made under the job's History entry of the document;
 * recorded as a PROPOSED CHANGE, not applied: project setup (ruling 19: the
-  guidelines, tagsets, a document's metadata, creating or renaming a
-  document), the few kinds a job cannot apply for what they are
+  guidelines, tagsets, a new field, a document's metadata, creating or
+  renaming a document), the few kinds a job cannot apply for what they are
   (:data:`UNAPPLIED_KINDS`), an op that writes in another document than the
   one under the lock, and a rename, merge or deletion of an entry when the
   person who started the job is no maintainer of the project (core refuses
@@ -39,6 +39,7 @@ from .vocab import ROLE_STATUS
 
 #: Project setup (ruling 19): never applied, listed for a person.
 SETUP_KINDS = frozenset({'add_guideline', 'revise_guideline', 'rewrite_guideline', 'assign_tagset', 'set_tagset',
+                         'create_field',
                          'create_document', 'rename_document', 'set_doc_metadata'})
 #: Never applied for what they are, besides setup: a corpus-wide rule is
 #: resolved over many documents and checked under no one document's lock, a

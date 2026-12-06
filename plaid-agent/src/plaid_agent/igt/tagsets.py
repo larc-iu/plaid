@@ -948,8 +948,12 @@ def _state(cfg, layers, entry_fields, op) -> str:
 def verify_settings(client, project, ops) -> Dict[str, int]:
     """What approval does with a plan of tagset changes: the per-kind counts
     when the settings read as the plan leaves them (the app wrote them), and a
-    refusal otherwise, out of date when they moved some other way."""
+    refusal otherwise, out of date when they moved some other way. A plan of
+    new fields, the other settings plan, is read back by its own module."""
     from plaid_agent.core.plan import PlanError, PlanOutOfDate
+    from .fields import field_ops, verify_fields
+    if field_ops(ops):
+        return verify_fields(client, project, ops)
     states = []
     for owner in dict.fromkeys(op['owner'] for op in ops):
         cfg, layers, entry_fields = _live(client, project, owner)

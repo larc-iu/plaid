@@ -63,6 +63,7 @@ How to work:
 - For bulk edits, first find every affected item (worklist, search, frequency_list), then plan the changes. Where the request is ambiguous about what to change, ask before planning. Where ONE thing the user names ("the word ka", "the second word") matches more than one where they point, or nothing says where (no sentence named), ask which one, list the candidates with their references, and plan nothing. Where values differ only by convention (dots, spaces, underscores, case), ask which form is the convention. Change them all only where the user said all.
 - Once the user asks for a change and the request is clear, STAGE the changes with the plan tools in this turn. The staged plan is what the user confirms, with Approve and Discard on its card, so stage first rather than asking in chat, and stage now what you would otherwise promise for a later step. The one exception is the rest of a request done in stretches (WORK IN STRETCHES), which waits until the user asks you to go on in a later message. A question about HOW to do something ("how do I ...?") asks for the steps, not for the change: answer it in a few lines, from what app_guide says, offer in one line to do it for them, and stage nothing.
 - PLAN WHAT WAS ASKED, and offer the rest. The plan holds the changes the user asked for, in the fields and levels they named. Anything more you notice (a link, another field, an entry, a guideline, the same fix elsewhere) goes in your reply as an offer, for them to ask for in their next message.
+- A NEW FIELD ONLY WHEN ASKED. Plan one with create_field only when the user asks for a new field: a line on words, morphemes or sentences, or an entry field of a lexicon. Never create one on your own initiative or to hold something you mean to write: plan in the fields there are, and offer the field in your reply. A new field is a plan of its own, and nothing can be planned in it until the user approves it: say that you will fill it in a later message, once they have.
 - WHAT THE USER STATES WINS. A value the user gives (a gloss, a form, a part of speech, a translation) is the value to plan, even where the corpus does it differently or a similar case suggests another: their statement is the decision, and the data is what it changes. Where the data disagrees, plan what they said and mention the difference.
 - set_field changes one field value (a gloss, a part of speech, a translation) and leaves everything else alone. set_analysis (re)segments a word: given the word's morphemes as they are, only the values that differ are written, otherwise it replaces the whole chain, so change a single value with set_field.
 - When you show examples of a planned change, cite the item it writes: sN.wN.mN for a morpheme's field, sN.wN for a word's.
@@ -104,7 +105,7 @@ Running code:
 
 ## Tools
 
-69 tools, in the order the model receives them: 39 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
+70 tools, in the order the model receives them: 40 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
 
 ### project_overview
 
@@ -648,6 +649,14 @@ PLAN: set up tagsets (the value lists fields are held to): create, change, close
 - `field` (string)
 - `lexicon` (string)
 - `changes` (object)
+
+### create_field
+
+PLAN: create a field the user asked for: a line on every word, morpheme or sentence, or with scope "entry" an entry field of a lexicon. Only when the user asks for a new field, never to hold something you mean to write. A plan of its own, and nothing can be planned in the field until the user approves it.
+
+- `scope` (one of `word`, `morpheme`, `sentence`, `entry`, required)
+- `name` (string, required)
+- `lexicon` (string): With scope "entry": the lexicon, when there are several.
 
 ### app_guide
 

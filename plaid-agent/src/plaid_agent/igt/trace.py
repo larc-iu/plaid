@@ -296,7 +296,12 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
             return f'Planned the tagset {q(a.get("tagset"))} on {q(a.get("field"))}'
         return f'Planned a change to the tagset {q(a.get("tagset"))}'
 
-    # --- a job drafted for the user to start ------------------------------------
+    # --- a new field, a plan of its own -------------------------------------------
+    if name == 'create_field':
+        if a.get('scope') == 'entry':
+            return f'Planned a new entry field {q(a.get("name"))}' + (f' in {q(a["lexicon"])}' if a.get('lexicon') else '')
+        return f'Planned a new {a.get("scope") or ""} field {q(a.get("name"))}'.replace('  ', ' ')
+
     if name == 'propose_job':
         # facts reads, and never "Nothing to change: a job" (RP-5, RPF-A10).
         return {'help': 'Read how to draft a job', 'facts': 'Read what a job can fill'}.get(_action(a), 'Drafted a job')

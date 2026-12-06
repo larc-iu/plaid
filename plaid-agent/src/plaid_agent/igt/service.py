@@ -20,6 +20,7 @@ from .jobread import job_place
 from .project import load_project
 from .plan import SETTINGS_KINDS
 from .tagsets import verify_settings
+from .fields import field_ops
 from .prompt import lexicon_focus_note
 from .trace import TRACER
 from .workspace import Workspace
@@ -82,8 +83,9 @@ class AssistantService(BaseAssistantService):
         return ws
 
     def page_wrote(self, client, project_id: str, ops) -> Optional[Dict[str, int]]:
-        # Tagset changes, always a plan of their own, are written by the app
-        # (plaid-igt domain/tagsetPlan.js) before it sends the approval.
+        # Tagset changes and new fields, each always a plan of its own, are
+        # written by the app (plaid-igt domain/tagsetPlan.js and
+        # domain/fieldPlan.js) before it sends the approval.
         if not ops or not all(op.get('kind') in SETTINGS_KINDS for op in ops):
             return None
         try:
@@ -110,21 +112,27 @@ class AssistantService(BaseAssistantService):
 
     def may_approve(self, client, project_id: str, user_id: str, ops) -> Optional[str]:
         # Settings are a maintainer's: of the project, or of the project a
-        # lexicon whose tagsets they are belongs to, asked of that project
-        # (a project the user cannot read refuses: they hold no role there).
-        # An administrator may approve any.
+        # lexicon whose tagsets or fields they are belongs to, asked of that
+        # project (a project the user cannot read refuses: they hold no role
+        # there), as core asks it of the page's write. An administrator may
+        # approve any.
         if not ops or not all(op.get('kind') in SETTINGS_KINDS for op in ops):
             return None
         if Requester(client, user_id).is_admin():
             return None
+        fields = bool(field_ops(ops))
         for owner in dict.fromkeys(op.get('owner') for op in ops):
             if owner == 'project':
-                home, what = project_id, 'this project may approve its tagset changes'
+                home = project_id
+                what = ('this project may approve new fields in it' if fields
+                        else 'this project may approve its tagset changes')
             else:
                 held = client.vocab_layers.get(owner) or {}
                 home = held.get('project')
-                what = (f'the project the lexicon "{held.get("name") or owner}" belongs to may approve changes '
-                        'to its tagsets')
+                name = held.get("name") or owner
+                what = (f'the project the lexicon "{name}" belongs to may approve new fields in that lexicon'
+                        if fields else
+                        f'the project the lexicon "{name}" belongs to may approve changes to its tagsets')
             try:
                 project = client.projects.get(home) if home else {}
             except PlaidAPIError as e:

@@ -40,6 +40,7 @@ a machine made and a trailing ^ one a contributor made.
 {find_first}
 {stage_now}
 {plan_what_was_asked}
+{new_fields}
 {user_values}
 {one_value}
 {cite_items}
@@ -110,6 +111,14 @@ never call them proposals for the person to check, or say they are staged.
 - WHAT A JOB DID. A job's record (read_job) holds what it did, the model's note on each part, and nothing \
 more of why: tell the user what it did from the record. Its report is as the job ended, so read the \
 documents as they are now before you plan a change from it.'''
+
+#: A new field is the user's call alone (the owner's ruling of 2026-12-05),
+#: and a job, which nobody asks, is never offered the tool.
+_NEW_FIELDS = '''- A NEW FIELD ONLY WHEN ASKED. Plan one with create_field only when the user asks for a new field: a \
+line on words, morphemes or sentences, or an entry field of a lexicon. Never create one on your own initiative or to \
+hold something you mean to write: plan in the fields there are, and offer the field in your reply. A new field is a \
+plan of its own, and nothing can be planned in it until the user approves it: say that you will fill it in a later \
+message, once they have.'''
 
 _PROJECT_WIDE = '''- Reach for a project-wide tool (set_field_for_form, replace_in_field, set_analysis_for_form, \
 respell_all, copy_to_orthography) rather than many single calls.'''
@@ -188,6 +197,7 @@ _CHAT = {
     'find_first': shared.find_first(_FIND_SUBJECT, '"the word ka", "the second word"'),
     'stage_now': shared.stage_now(', from what app_guide says'),
     'plan_what_was_asked': shared.plan_what_was_asked(),
+    'new_fields': _NEW_FIELDS,
     'user_values': shared.user_values(_USER_VALUE_KINDS),
     'one_value': _ONE_VALUE,
     'one_turn': shared.one_turn(),
@@ -299,6 +309,7 @@ _MORPHEMES_OFF_COMMON = (
     ('sN.wN (word), sN.wN.mN (morpheme), always together', 'sN.wN (word), always together'))
 _READ_FIRST_OFF = ('capitalization, morph types, orthography', 'capitalization, orthography')
 MORPHEMES_OFF_CHAT_CUTS = _MORPHEMES_OFF_COMMON + (
+                           ('a line on words, morphemes or sentences', 'a line on words or sentences'),
                            _READ_FIRST_OFF,
                            ('names a word or morpheme by its place', 'names a word by its place'),
                            ("sN.wN.mN for a morpheme's field, sN.wN for a word's.", "sN.wN for a word's field, sN for "
@@ -444,6 +455,7 @@ _JOB = {
     'find_first': shared.job_find_first(_FIND_SUBJECT),
     'stage_now': shared.job_stage_now(),
     'plan_what_was_asked': shared.job_plan_what_was_asked(),
+    'new_fields': '',
     'user_values': shared.job_values(_USER_VALUE_KINDS),
     'one_turn': '',
     'in_stretches': '',

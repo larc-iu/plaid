@@ -37,6 +37,7 @@ from ..core.replace import REPLACEMENT_HELP
 from ..core.scope import among_documents
 from .guide import t_app_guide
 from .tagsets import t_tagsets
+from .fields import t_create_field
 from .jobcard import t_propose_job
 from .jobread import t_read_job
 from .items import stage_items, takes_items, with_items
@@ -571,6 +572,19 @@ TOOLS += [_fn('tagsets',
                'changes': {'type': 'object'}}, ['action'])]
 _IMPL['tagsets'] = t_tagsets
 
+# A new field, behind one short schema: few conversations make one, and none
+# without the user asking (fields.py).
+TOOLS += [_fn('create_field',
+              'PLAN: create a field the user asked for: a line on every word, morpheme or sentence, or with '
+              'scope "entry" an entry field of a lexicon. Only when the user asks for a new field, never to '
+              'hold something you mean to write. A plan of its own, and nothing can be planned in the field until '
+              'the user approves it.',
+              {'scope': {'type': 'string', 'enum': ['word', 'morpheme', 'sentence', 'entry']},
+               'name': {'type': 'string'},
+               'lexicon': {'type': 'string', 'description': 'With scope "entry": the lexicon, when there are several.'}},
+              ['scope', 'name'])]
+_IMPL['create_field'] = t_create_field
+
 # The app's user guide behind one short schema: most conversations never ask
 # how the app is used (guide.py).
 TOOLS += [_fn('app_guide',
@@ -692,6 +706,7 @@ MORPHEMES_OFF_WORDING = {
     'delete_entry': (('the words and morphemes stay, unlinked', 'the words stay, unlinked'),),
     'retype_sentence': (('keeps its analysis (gloss, morphemes, links)', 'keeps its analysis (glosses, links)'),),
     'guidelines': (('how this project glosses, segments and translates', 'how this project glosses and translates'),),
+    'create_field': (('a line on every word, morpheme or sentence', 'a line on every word or sentence'),),
 }
 assert all(said in next(t for t in TOOLS if t['function']['name'] == name)['function']['description']
            for name, cuts in MORPHEMES_OFF_WORDING.items() for said, _ in cuts)
@@ -732,11 +747,24 @@ assert all(arg in next(t for t in TOOLS if t['function']['name'] == name)['funct
            for name, args in MORPHEMES_OFF_ARGS.items() for arg in args)
 
 
+#: The choices of an argument a tool offered with morphemes off does not
+#: list: a new field is not made at a scope the grid does not draw.
+MORPHEMES_OFF_CHOICES = {'create_field': {'scope': 'morpheme'}}
+assert all(choice in next(t for t in TOOLS if t['function']['name'] == name)['function']['parameters']['properties']
+           [arg]['enum'] for name, args in MORPHEMES_OFF_CHOICES.items() for arg, choice in args.items())
+
+
 def _worded_without_morphemes(t: Dict[str, Any]) -> Dict[str, Any]:
     """``t`` as offered with morphemes off (:data:`MORPHEMES_OFF_WORDING`,
-    :data:`MORPHEMES_OFF_ARGS`)."""
+    :data:`MORPHEMES_OFF_ARGS`, :data:`MORPHEMES_OFF_CHOICES`)."""
     t = _everywhere_without_morphemes(t)
     name = t['function']['name']
+    choices = MORPHEMES_OFF_CHOICES.get(name)
+    if choices:
+        params = t['function']['parameters']
+        props = {arg: ({**spec, 'enum': [c for c in spec['enum'] if c != choices[arg]]} if arg in choices else spec)
+                 for arg, spec in params['properties'].items()}
+        t = {**t, 'function': {**t['function'], 'parameters': {**params, 'properties': props}}}
     cuts = MORPHEMES_OFF_WORDING.get(name)
     args = MORPHEMES_OFF_ARGS.get(name)
     if not cuts and not args:
@@ -804,8 +832,9 @@ SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 # offered the reads and code, and plan_work.
 
 #: Tools no job context is offered: drafting a job, and reading jobs, are the
-#: chat's business (REV-JG-13).
-JOB_LEFT_OUT = ('propose_job', 'read_job')
+#: chat's business (REV-JG-13), and so is a new field, which only a person
+#: asks for (the owner's ruling of 2026-12-05).
+JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field')
 #: Tools the planning context is not offered besides: it stages nothing, so
 #: reading or dropping a staged plan means nothing there (REV-JG-22).
 PLAN_LEFT_OUT = ('discard_plan', 'plan_status')

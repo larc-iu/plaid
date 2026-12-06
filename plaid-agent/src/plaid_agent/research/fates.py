@@ -75,9 +75,9 @@ ORDER BY w.ts, w.seq
 """
 
 
-#: The rows of an assistant plan that writes settings (tagset changes, which
-#: the app writes as the plan's own operation): its project's or its
-#: lexicon's configuration and its fields' rules. Counted on the plan's unit,
+#: The rows of an assistant plan that writes settings (tagset changes or new
+#: fields, which the app writes as the plan's own operation): its project's
+#: or its lexicon's configuration, a new field's layer, and its fields' rules. Counted on the plan's unit,
 #: never followed as a fate.
 SETTINGS_SQL = """
 SELECT w.ts, w.seq, w.target_table, w.target_id, w.change_type, w.post_image, w.document_id, w.vocab_layer_id,

@@ -395,5 +395,5 @@ def test_every_plan_tool_holds_the_line():
 
 def test_the_settings_kinds_are_the_kinds_the_registry_tags_as_settings():
     from plaid_agent.igt.plan import KIND, SETTINGS_KINDS
-    assert set(SETTINGS_KINDS) == {'set_tagset', 'assign_tagset'}
+    assert set(SETTINGS_KINDS) == {'set_tagset', 'assign_tagset', 'create_field'}
     assert all(KIND[k].stage == 'app' for k in SETTINGS_KINDS)

@@ -89,6 +89,7 @@ from .project import (BAD_REF, MARKERS, MORPHEMES_OFF, IgtProject, IgtDoc, Morph
                       load_document, read_view, render_document, resolve)
 from .lexview import FLEX_MORPH_TYPES, LexView, _dict_hits, entry_line
 from .tagsets import SETTINGS_APART, SETTINGS_APART_NEXT
+from .fields import FIELDS_APART, FIELDS_APART_NEXT, KIND as FIELD_KIND
 from .vocab import ENTRY_IMPORT_STAMP_KEYS, PARENT_KEY, RESERVED_ITEM_KEYS, fields_for_item, morph_type_of
 from plaid_client.workflows.igt.senses import entry_morph_types
 
@@ -1162,6 +1163,11 @@ class Workspace(BaseWorkspace):
         # applied: only a word value planned on it as retyped may name it.
         from .retyped import refuse_on_retyped
         refuse_on_retyped(self, op, others)
+        # A new field is a plan of its own, apart from tagset changes too: the
+        # app writes each kind of settings plan its own way (igt/fields.py).
+        field = op.get('kind') == FIELD_KIND
+        if others and any((o.get('kind') == FIELD_KIND) != field for o in others):
+            raise ToolError(FIELDS_APART, kind='conflict', advice=FIELDS_APART_NEXT)
         settings = op.get('kind') in SETTINGS_KINDS
         if others and any((o.get('kind') in SETTINGS_KINDS) != settings for o in others):
             raise ToolError(SETTINGS_APART, kind='conflict', advice=SETTINGS_APART_NEXT)

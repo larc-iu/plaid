@@ -7,6 +7,7 @@
 import { APP_ROUTES, parseSentenceHref } from '../../../appRoutes.js';
 import { readInitialized, readLanguages } from '../../../domain/igtConfig.js';
 import { isTagsetPlan, writeTagsetPlan } from '../../../domain/tagsetPlan.js';
+import { isFieldPlan, writeFieldPlan } from '../../../domain/fieldPlan.js';
 import { putRulesInForce } from '../settings/putRulesInForce.js';
 import { ExampleCard } from './ExampleCard.jsx';
 import { JobCard } from './JobCard.jsx';
@@ -161,8 +162,16 @@ export const IGT_ASSISTANT = {
   // changes inside the plan's own operation (its audit ref), as part of what
   // it did, and any other field apart, under the heal's own operation, since
   // that brings back a field the plan never touched.
-  writesFirst: isTagsetPlan,
+  // A plan of new fields is settings too (domain/fieldPlan.js), written the
+  // way the Fields settings write one, which then put every field's rules in
+  // force.
+  writesFirst: (plan) => isTagsetPlan(plan) || isFieldPlan(plan),
   writeFirst: async ({ client, projectId, plan, operation }) => {
+    if (isFieldPlan(plan)) {
+      const wrote = await writeFieldPlan(client, projectId, plan, operation);
+      if (wrote) await putRulesInForce(client, projectId);
+      return wrote;
+    }
     if (!isTagsetPlan(plan)) return false;
     let own = null;
     let named = [];

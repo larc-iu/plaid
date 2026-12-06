@@ -88,6 +88,9 @@ wire's key recasing):
                    to delete it, was its stored name. Settings, always a plan of their own, which the app
                    writes with the user's session before it sends the approval: see igt/tagsets.py)
   assign_tagset   {owner, field_kind: span|metadata|entry_field, key, before, after}   (a field's tagset name)
+  create_field    {owner: 'project'|vocab id, scope: Word|Morpheme|Sentence|None, name}   (a new annotation field,
+                   or with scope None a lexicon's entry field. Settings too, always a plan of its own, which holds
+                   no tagset change either: see igt/fields.py)
   delete_word may carry link_ids: multi-word expressions the deletion would leave with one member.
   merge_entries links are [{link_id, token_ids}] so a moved multi-word expression keeps every member.
   They are what the card shows. The write is the core's merge, which moves every link the removed entry
@@ -1255,6 +1258,12 @@ KIND = ok.registry([
     OpKind('assign_tagset', ("field's tagset", "fields' tagsets"), replaces=None,
            required=('owner', 'field_kind', 'key'), stage=APP, shape=SETTINGS,
            target=lambda op: ('tagset_field', op.get('owner'), op.get('field_kind'), op.get('key')), stamped=False),
+    # A new field, created only when the user asks for one (igt/fields.py).
+    # Two fields named alike but for case are one: the app refuses the second.
+    OpKind('create_field', ('new field', 'new fields'), replaces=None,
+           required=('owner', 'name'), stage=APP, shape=SETTINGS,
+           target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').casefold()),
+           stamped=False),
     OpKind('rename_document', ('renamed document', 'renamed documents'), replaces=None,
            required=('document_id', 'name'),
            apply=_apply_rename_document, target=lambda op: ('rename_document', op.get('document_id')), stamped=False),
@@ -2103,12 +2112,12 @@ def creates_first(ops: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, tracker=None,
              ids: Optional[Minter] = None) -> Dict[str, int]:
     ops = creates_first(ops)
-    # Tagset changes, always a plan of their own, are written by the app with
-    # the user's session before it sends the approval (igt/tagsets.py): here
-    # they are only read back.
+    # Tagset changes and new fields, each always a plan of its own, are
+    # written by the app with the user's session before it sends the approval
+    # (igt/tagsets.py, igt/fields.py): here they are only read back.
     if ops and all(op.get('kind') in SETTINGS_KINDS for op in ops):
         if project is None:
-            raise ValueError('tagset changes need the project')
+            raise ValueError('settings changes need the project')
         return verify_settings(client, project, ops)
     # An unknown kind, one that should have been resolved away, or one staged
     # for a pass this executor does not run refuses before the first batch

@@ -158,3 +158,19 @@ describe('an approved tagset plan puts the rules in force', () => {
     ]);
   });
 });
+
+describe('a plan of new fields', () => {
+  it('is written by the page, apart from a tagset plan', () => {
+    const field = { kind: 'create_field', owner: 'project', scope: 'Word', name: 'Note' };
+    expect(IGT_ASSISTANT.writesFirst({ ops: [field] })).toBe(true);
+    expect(IGT_ASSISTANT.writesFirst({ ops: [{ kind: 'set_span' }] })).toBe(false);
+  });
+
+  it('writes nothing for a field the project has', async () => {
+    const batched = vi.fn();
+    const client = { projects: { get: async () => serverProject() }, batched };
+    const plan = { ops: [{ kind: 'create_field', owner: 'project', scope: 'Word', name: 'POS' }] };
+    expect(await IGT_ASSISTANT.writeFirst({ client, projectId: 'p-1', plan })).toBe(false);
+    expect(batched).not.toHaveBeenCalled();
+  });
+});
