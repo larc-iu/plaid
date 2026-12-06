@@ -61,6 +61,45 @@ def test_a_name_is_composed_and_trimmed_as_the_app_stores_it():
     assert ws.ops[-1]['name'] == 'Café' and ws.ops[-1]['scope'] == 'Morpheme'
 
 
+def test_one_trim_rule_is_javascripts():
+    """The Fields settings trim with JavaScript's trim(), and so does the
+    tool: a byte order mark and an ideographic space go, a next line (U+0085)
+    and a zero width space stay, as they stay in the app (REV-FIELDS-2)."""
+    from plaid_agent.igt.fields import app_name
+    bom, nbsp, ideo, nel, zwsp = chr(0xFEFF), chr(0xA0), chr(0x3000), chr(0x85), chr(0x200B)
+    assert app_name(f'{nbsp} Remark{bom}{ideo}\n') == 'Remark'
+    assert app_name(f'{nel}Remark{zwsp}') == f'{nel}Remark{zwsp}'
+    ws = _ws()
+    _create(ws, 'word', 'Remark' + bom)
+    assert ws.ops[-1]['name'] == 'Remark'
+
+
+@pytest.mark.parametrize('name', [chr(0x200B), chr(0x200B) + chr(0x2060), chr(0xFE0F)])
+def test_a_name_core_takes_as_blank_is_refused(name):
+    ws = _ws()
+    out = _create(ws, 'word', name)
+    assert 'needs a visible character' in out and ws.ops == [], out
+
+
+def test_a_name_longer_than_core_takes_is_refused_counted_as_core_counts():
+    from plaid_agent.igt.fields import NAME_MAX
+    ws = _ws()
+    assert 'at most 500 characters' in _create(ws, 'word', 'x' * (NAME_MAX + 1)) and ws.ops == []
+    assert 'Planned' in _create(ws, 'word', 'x' * NAME_MAX)
+    # A character outside the BMP is two UTF-16 units to core.
+    astral = chr(0x10900)
+    assert 'at most' in _create(ws, 'sentence', astral * (NAME_MAX // 2 + 1))
+    assert 'Planned' in _create(ws, 'sentence', astral * (NAME_MAX // 2))
+
+
+def test_names_are_the_same_as_the_app_compares_them():
+    """plaid-igt sameNameIgnoringCase: composed, then lower-cased, so
+    "STRASSE" is not "Straße" there, nor here (REV-FIELDS-5)."""
+    from plaid_agent.igt.fields import same_name
+    assert same_name('Gloss', 'GLOSS') and same_name('Cafe' + chr(0x301), 'CAF' + chr(0xC9))
+    assert not same_name('Straße', 'STRASSE')
+
+
 def test_a_name_the_scope_has_in_any_case_is_refused():
     ws = _ws()
     out = _create(ws, 'word', 'gloss')
@@ -219,6 +258,81 @@ def test_an_entry_field_is_added_to_the_lexicon(proj):
     assert fields['Etymology'] == {'inline': False}
     assert execute_plan(proj.client, ws.ops, source='test', label='fields', project=ws.project) == {
         'new fields': 1}
+
+
+def test_a_name_with_a_trailing_byte_order_mark_is_read_back(proj):
+    """Staged trimmed, written as staged, so the read-back finds it
+    (REV-FIELDS-2)."""
+    ws = _ws_of(proj)
+    _create(ws, 'word', 'Remark' + chr(0xFEFF))
+    assert field_page_write(proj.client, proj.project_id, ws.ops) is True
+    assert _span_layer(proj, 'Word', 'Remark') is not None
+    assert execute_plan(proj.client, ws.ops, source='test', label='fields', project=ws.project) == {
+        'new fields': 1}
+
+
+@pytest.mark.parametrize('name, said', [('x' * 600, 'Name is too long'), (chr(0x200B), 'Name cannot be blank')])
+def test_a_name_core_refuses_at_approval_is_said_plainly(proj, name, said):
+    """A plan staged before the tool refused such names: core's own
+    sentence, without the request's address (REV-FIELDS-4)."""
+    op = {'kind': 'create_field', 'owner': 'project', 'scope': 'Word', 'name': name, 'label': 'x'}
+    with pytest.raises(PageRefused) as e:
+        field_page_write(proj.client, proj.project_id, [op])
+    message = str(e.value)
+    assert e.value.status == 400 and message.startswith(said) and message.endswith('. Nothing was written.')
+    assert 'http' not in message and 'HTTP' not in message, message
+
+
+def test_a_field_made_by_hand_before_approval_settles_in_force(proj):
+    from plaid_agent.core.page_writes import IN_FORCE
+    from test_page_written_approval import _applied, _ask, _item, _ready, _seed
+    ws = _ws_of(proj)
+    _create(ws, 'word', 'Note')
+    plan = ws.plan_payload()
+    store = _seed(proj, plan)
+    assert field_page_write(proj.client, proj.project_id, ws.ops) is True  # by hand
+    assert _ready(_ask(proj, plan, preflight=True))
+    h = _ask(proj, plan, request_id='r10')  # the page found nothing to write
+    assert _applied(h) and h.done[0]['message'] == IN_FORCE and h.done[0]['applied'] == 0, (h.errors, h.done)
+    assert _item(store)[0]['status'] == 'applied'
+
+
+def test_the_preflight_asks_an_entry_field_of_the_lexicons_home_project(proj):
+    """A writer of the lexicon's home project, and a maintainer of a
+    project the lexicon is lent to, are both refused (REV-FIELDS-7)."""
+    from test_page_written_approval import _ask, _seed
+    admin = proj.client
+    lexicon = admin.vocab_layers.get(_ws_of(proj).project.vocab(None)['id'])['name']
+    _user(admin, 'entry-writer@x.org')
+    admin.projects.add_writer(proj.project_id, 'entry-writer@x.org')
+    writer = _user(admin, 'entry-writer@x.org')
+    ws = _ws_of(proj)
+    _create(ws, 'entry', 'Etymology')
+    plan = ws.plan_payload()
+    _seed(proj, plan, user='entry-writer@x.org', client=writer)
+    h = _ask(proj, plan, user='entry-writer@x.org', client=writer, preflight=True)
+    assert h.errors == [f'Only a maintainer of the project the lexicon "{lexicon}" belongs to may approve new fields '
+                        'in that lexicon. Nothing was written.'], (h.errors, h.done)
+    other = admin.projects.create('igt-agent new field lending project')
+    lent = admin.vocab_layers.create(other['id'], 'Lent lexicon')
+    admin.projects.link_vocab(proj.project_id, lent['id'])
+    try:
+        _user(admin, 'entry-maint@x.org')
+        admin.projects.add_maintainer(proj.project_id, 'entry-maint@x.org')
+        maintainer = _user(admin, 'entry-maint@x.org')
+        # The tool refuses a lent lexicon, so the op is staged by hand, as a
+        # plan staged before the lexicon was lent would hold it.
+        ws = _ws_of(proj)
+        ws.add_op({'kind': 'create_field', 'owner': lent['id'], 'scope': None, 'name': 'Etymology',
+                   'label': 'New entry field "Etymology" in the lexicon "Lent lexicon"'})
+        plan = ws.plan_payload()
+        _seed(proj, plan, conv_id='c2', user='entry-maint@x.org', client=maintainer)
+        h = _ask(proj, plan, conv_id='c2', user='entry-maint@x.org', client=maintainer, preflight=True)
+        assert h.errors == ['Only a maintainer of the project the lexicon "Lent lexicon" belongs to may approve new '
+                            'fields in that lexicon. Nothing was written.'], (h.errors, h.done)
+    finally:
+        admin.projects.unlink_vocab(proj.project_id, lent['id'])
+        admin.projects.delete(other['id'])
 
 
 def test_a_writer_is_refused_by_the_preflight_and_by_core(proj):

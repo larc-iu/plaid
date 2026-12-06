@@ -60,6 +60,22 @@ const fakeClient = (p, vocab = LEXICON, refuse = null) => {
 
 const field = (scope, name, owner = 'project') => ({ kind: 'create_field', owner, scope, name });
 
+const creates = (c) => c.calls.filter(([r, m]) => r === 'spanLayers' && m === 'create');
+
+// The project with morphemes turned off: no Morpheme field, and the switch
+// stored off on the morpheme layer.
+const morphemesOff = () => {
+  const p = buildRawDoc({ morphFields: [] });
+  const morphemes = p.textLayers[0].tokenLayers.find((tk) => tk.id === 'morphL');
+  morphemes.config = {
+    ...morphemes.config,
+    igt: { ...morphemes.config?.igt, showInAnalyze: false },
+  };
+  p.config = { igt: { tagsets: {} } };
+  p.vocabs = [];
+  return p;
+};
+
 describe('a plan of new fields, written with the approver’s session', () => {
   it('is a plan of new fields only', () => {
     expect(isFieldPlan({ ops: [field('Word', 'Note')] })).toBe(true);
@@ -141,6 +157,70 @@ describe('a plan of new fields, written with the approver’s session', () => {
       writeFieldPlan(c, 'proj-1', { ops: [field(null, 'Examples', 'v-1')] }),
     ).rejects.toThrow('Field name "Examples" is reserved and cannot be used. Nothing was written.');
     expect(c.batches).toBe(0);
+  });
+
+  it('makes a Morpheme field while morphemes are on', async () => {
+    const c = fakeClient(project());
+    expect(await writeFieldPlan(c, 'proj-1', { ops: [field('Morpheme', 'Note')] })).toBe(true);
+    expect(creates(c).map((call) => call.slice(2, 4))).toEqual([['morphL', 'Note']]);
+  });
+
+  it('refuses, writing nothing, a Morpheme field once morphemes are off', async () => {
+    // A plan staged while they were on and approved after they were turned
+    // off: the field would turn them back on (REV-FIELDS-3).
+    const c = fakeClient(morphemesOff());
+    await expect(writeFieldPlan(c, 'proj-1', { ops: [field('Morpheme', 'Note')] })).rejects.toThrow(
+      'Morphemes are turned off in this project, so a Morpheme field is not created. Nothing was written.',
+    );
+    expect(c.batches).toBe(0);
+    // A Word field is made there as anywhere.
+    expect(await writeFieldPlan(c, 'proj-1', { ops: [field('Word', 'Note')] })).toBe(true);
+  });
+
+  it('writes each name as the plan holds it, trimmed once by the service', async () => {
+    const c = fakeClient(project());
+    await writeFieldPlan(c, 'proj-1', { ops: [field('Word', ' Note')] });
+    expect(creates(c)[0][3]).toBe(' Note');
+  });
+
+  it('writes several fields, of the project and of a lexicon, in one batch', async () => {
+    const c = fakeClient(project());
+    const ops = [
+      field('Word', 'Note'),
+      field('Sentence', 'Remark'),
+      field(null, 'Etymology', 'v-1'),
+    ];
+    expect(await writeFieldPlan(c, 'proj-1', { ops })).toBe(true);
+    expect(c.batches).toBe(1);
+    expect(creates(c).map((call) => call.slice(2, 4))).toEqual([
+      ['wordL', 'Note'],
+      ['sentL', 'Remark'],
+    ]);
+    const writes = c.calls.filter(([r, m]) => r === 'vocabLayers' && m === 'setConfig');
+    expect(writes.map((w) => Object.keys(w[5]))).toEqual([['morphType', 'gloss', 'Etymology']]);
+  });
+
+  it('says the fields changed when core refuses the batch with a 409', async () => {
+    const changed = Object.assign(new Error('HTTP 409 expected value does not match'), {
+      status: 409,
+    });
+    const c = fakeClient(project(), LEXICON, changed);
+    await expect(
+      writeFieldPlan(c, 'proj-1', { ops: [field(null, 'Etymology', 'v-1')] }),
+    ).rejects.toThrow(
+      'The fields this plan adds to were changed since it was made, so nothing was written. Ask the assistant to plan it again.',
+    );
+  });
+
+  it('says a name core refuses in core’s own words, without the request’s address', async () => {
+    const blank = Object.assign(
+      new Error('HTTP 400 Name cannot be blank at http://127.0.0.1:9/api/v1/batch'),
+      { status: 400 },
+    );
+    const c = fakeClient(project(), LEXICON, blank);
+    const error = await writeFieldPlan(c, 'proj-1', { ops: [field('Word', 'x')] }).catch((e) => e);
+    expect(error.message).toBe('Name cannot be blank. Nothing was written.');
+    expect(error.cause).toBe(blank);
   });
 
   it('says plainly that only a maintainer may, when core refuses the batch', async () => {

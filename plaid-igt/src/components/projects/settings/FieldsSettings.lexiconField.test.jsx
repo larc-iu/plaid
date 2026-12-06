@@ -31,7 +31,7 @@ vi.mock('@ui/components/ui/select', () => {
 
 const { FieldsSettings } = await import('./FieldsSettings.jsx');
 const { FieldsManager } = await import('./FieldsManager.jsx');
-const { fieldChange } = await import('./fieldChange.js');
+const { fieldChange } = await import('../../../domain/fieldChange.js');
 
 const role = (r) => ({ plaid: { role: r } });
 const layer = (id, name, igt = {}) => ({

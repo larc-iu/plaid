@@ -35,6 +35,56 @@ KIND = 'create_field'
 #: igt scope, or None for a lexicon's entry field.
 SCOPES = {'word': 'Word', 'morpheme': 'Morpheme', 'sentence': 'Sentence', 'entry': None}
 
+#: Core's longest name, unless its config sets another (plaid-core
+#: sql/common.clj ``assert-valid-length!``), counted as Java counts a
+#: string, in UTF-16 units. A core set otherwise answers at approval instead.
+NAME_MAX = 500
+
+# What JavaScript's trim() removes (ECMAScript WhiteSpace and LineTerminator):
+# the app's Fields settings trim a typed name so, and this trims it the same.
+_JS_TRIMMED = frozenset(map(chr, (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0xFEFF, 0x2028, 0x2029)))
+
+# Core's blank name (sql/common.clj ``visible?``): White_Space, control (Cc),
+# format (Cf) and the other default-ignorable characters, less the prepended
+# concatenation marks, which are drawn.
+_WHITE_SPACE = frozenset([*range(0x09, 0x0E), 0x20, 0x85, 0xA0, 0x1680, *range(0x2000, 0x200B), 0x2028, 0x2029,
+                          0x202F, 0x205F, 0x3000])
+_IGNORABLE = frozenset([0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, *range(0x180B, 0x180E), 0x180F, 0x2065, 0x3164,
+                        *range(0xFE00, 0xFE10), 0xFFA0, *range(0xFFF0, 0xFFF9), *range(0xE0000, 0xE1000)])
+_DRAWN = frozenset([*range(0x0600, 0x0606), 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x110BD, 0x110CD])
+
+
+def app_name(name: str) -> str:
+    """``name`` as the app's Fields settings store a name typed in: composed
+    (NFC, ``nameKey``) and trimmed as JavaScript's trim() trims. The one rule
+    for a new field's name: the tool stages it so, and the page writes it as
+    staged, so the read-back finds the same name."""
+    composed = unicodedata.normalize('NFC', name)
+    start, end = 0, len(composed)
+    while start < end and _js_trimmed(composed[start]):
+        start += 1
+    while end > start and _js_trimmed(composed[end - 1]):
+        end -= 1
+    return composed[start:end]
+
+
+def _js_trimmed(c: str) -> bool:
+    return c in _JS_TRIMMED or unicodedata.category(c) == 'Zs'
+
+
+def _visible(name: str) -> bool:
+    """Whether core takes ``name`` as not blank (``visible?``)."""
+    return any(ord(c) in _DRAWN or not (ord(c) in _WHITE_SPACE or ord(c) in _IGNORABLE
+                                         or unicodedata.category(c) in ('Cc', 'Cf'))
+               for c in name)
+
+
+def same_name(a: str, b: str) -> bool:
+    """Whether two field names are the same to the app (plaid-igt
+    ``sameNameIgnoringCase``): composed, then lower-cased."""
+    return unicodedata.normalize('NFC', a).lower() == unicodedata.normalize('NFC', b).lower()
+
+
 #: The refusal of a new field beside other changes, and its chat step.
 FIELDS_APART = 'A new field is a plan of its own: this plan already holds other changes.'
 FIELDS_APART_NEXT = 'Finish this plan with the user first (approve or discard), then plan the field.'
@@ -49,9 +99,7 @@ def t_create_field(ws, scope: str, name: str, lexicon: Optional[str] = None) -> 
     key = (scope or '').strip().lower()
     if key not in SCOPES:
         raise ToolError('scope is one of word, morpheme, sentence, entry.', kind='invalid-argument')
-    # Composed, as the app stores a field's name (nameKey), so a duplicate
-    # typed in another spelling is found.
-    field = unicodedata.normalize('NFC', name or '').strip() if isinstance(name, str) else ''
+    field = app_name(name) if isinstance(name, str) else ''
     if not field:
         raise ToolError('name is the new field\'s name.', kind='invalid-argument')
     if key == 'entry':
@@ -81,8 +129,14 @@ def _project_field(ws, scope: str, name: str) -> str:
     # morphemesEnabled), which only the settings switch does.
     if scope == 'Morpheme' and ws.project.morphemes_hidden:
         raise ToolError(MORPHEMES_OFF + ' Nothing was planned.', kind='not-allowed')
+    # The names core refuses for a layer, as it would at approval.
+    if not _visible(name):
+        raise ToolError('A field name needs a visible character. Nothing was planned.', kind='invalid-argument')
+    if len(name.encode('utf-16-le')) // 2 > NAME_MAX:
+        raise ToolError(f'A field name is at most {NAME_MAX} characters long. Nothing was planned.',
+                        kind='invalid-argument')
     taken = [f.base_name for f in ws.project.fields.values() if f.scope == scope]
-    same = next((n for n in taken if n.casefold() == name.casefold()), None)
+    same = next((n for n in taken if same_name(n, name)), None)
     if same is not None:
         raise ToolError(f'The project already has a {scope} field {qv(same)}. Nothing was planned.',
                         kind='conflict')
@@ -103,7 +157,7 @@ def _entry_field(ws, name: str, lexicon: Optional[str]) -> str:
     if is_reserved_field_name(name):
         raise ToolError(f'{qv(name)} is a reserved name, which no entry field may take. Nothing was planned.',
                         kind='invalid-argument')
-    same = next((f['name'] for f in v.get('fields') or [] if f['name'].casefold() == name.casefold()), None)
+    same = next((f['name'] for f in v.get('fields') or [] if same_name(f['name'], name)), None)
     if same is not None:
         raise ToolError(f'The lexicon {qv(v["name"])} already has an entry field {qv(same)}. Nothing was planned.',
                         kind='conflict')

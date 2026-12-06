@@ -32,7 +32,7 @@ import { nameKey } from '@ui/lib/nameKey.js';
 import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { RowControls } from '@/components/shared/RowControls';
 import { moveItem } from './useListManager';
-import { newProjectField } from './fieldChange.js';
+import { newProjectField } from '../../../domain/fieldChange.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
 

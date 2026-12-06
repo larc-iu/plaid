@@ -15,7 +15,7 @@ vi.mock('@/utils/feedback', () => ({
 }));
 
 const { FieldsSettings } = await import('./FieldsSettings.jsx');
-const { fieldChange } = await import('./fieldChange.js');
+const { fieldChange } = await import('../../../domain/fieldChange.js');
 const { notifyError } = await import('@/utils/feedback');
 
 const role = (r) => ({ plaid: { role: r } });

@@ -1,7 +1,7 @@
-import { fieldKey, fieldNameLang } from '../../../domain/fieldNames.js';
-import { storedIgnoredTokens } from '../../../domain/igtConfig.js';
-import { proposeLexiconField } from '../../../domain/lexiconField.js';
-import { proposeSentenceRole } from '../../../domain/sentenceRole.js';
+import { fieldKey, fieldNameLang } from './fieldNames.js';
+import { storedIgnoredTokens } from './igtConfig.js';
+import { proposeLexiconField } from './lexiconField.js';
+import { proposeSentenceRole } from './sentenceRole.js';
 
 // A field added to the table, named `name` (composed and trimmed) at `scope`.
 // A name like "Gloss (nl)" proposes its language, a name like "Gloss" its

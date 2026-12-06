@@ -280,5 +280,6 @@
   "time alignment": "alignement temporel",
   "Undone [toast]": "Annulé",
   "Only a maintainer may create these fields. Nothing was written.": "Seul un mainteneur peut créer ces champs. Rien n’a été écrit.",
-  "The fields this plan adds to were changed since it was made, so nothing was written. Ask the assistant to plan it again.": "Les champs que ce plan complète ont changé depuis sa création, rien n’a donc été écrit. Demandez à l’assistant de le planifier de nouveau."
+  "The fields this plan adds to were changed since it was made, so nothing was written. Ask the assistant to plan it again.": "Les champs que ce plan complète ont changé depuis sa création, rien n’a donc été écrit. Demandez à l’assistant de le planifier de nouveau.",
+  "Morphemes are turned off in this project, so a Morpheme field is not created.": "Les morphèmes sont désactivés dans ce projet, le champ de morphème n’est donc pas créé."
 }

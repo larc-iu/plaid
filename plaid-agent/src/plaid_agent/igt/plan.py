@@ -1262,7 +1262,7 @@ KIND = ok.registry([
     # Two fields named alike but for case are one: the app refuses the second.
     OpKind('create_field', ('new field', 'new fields'), replaces=None,
            required=('owner', 'name'), stage=APP, shape=SETTINGS,
-           target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').casefold()),
+           target=lambda op: ('create_field', op.get('owner'), op.get('scope'), (op.get('name') or '').lower()),
            stamped=False),
     OpKind('rename_document', ('renamed document', 'renamed documents'), replaces=None,
            required=('document_id', 'name'),

@@ -20,7 +20,7 @@ import { tagsetRefusal } from '@/domain/igtConstraints';
 import { putRulesInForce } from './putRulesInForce.js';
 import { RefusedValuesNotice } from './RefusedValuesNotice.jsx';
 import { storedConfig } from '@ui/domain/configCells.js';
-import { extractFields, layerKey, layersOf, saveFields } from './fieldsSave.js';
+import { extractFields, layerKey, layersOf, saveFields } from '../../../domain/fieldsSave.js';
 import {
   annotatedCounts,
   annotatedWordsQueries,
@@ -83,7 +83,7 @@ export const FieldsSettings = ({
 
   // Save changes to the API. Every write of the save, a new field's layer and
   // its rules included, is one batch, so it lands whole or not at all
-  // (fieldsSave.js). A refusal is thrown to the manager, which puts the
+  // (domain/fieldsSave.js). A refusal is thrown to the manager, which puts the
   // table back, and handleError reads the project again so the table shows
   // what landed.
   const handleSaveChanges = (data) => inTurn(() => saveNow(data));

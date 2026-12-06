@@ -2,7 +2,7 @@
 // write (FieldsSettings.jsx), and what an assistant plan of new fields writes
 // on approval (domain/fieldPlan.js), through the same code.
 import { IGNORED_TOKENS_KEY, PLAID_NAMESPACE, uuidv7 } from '@larc-iu/plaid-client';
-import { fieldKey } from '../../../domain/fieldNames.js';
+import { fieldKey } from './fieldNames.js';
 import {
   findBaselineTextLayer,
   findWordTokenLayer,
@@ -20,13 +20,13 @@ import {
   readSentenceRole,
   LEXICON_FIELD_KEY,
   SENTENCE_ROLE_KEY,
-} from '../../../domain/igtConfig.js';
-import { readTagsetName } from '../../../domain/tagsets.js';
+} from './igtConfig.js';
+import { readTagsetName } from './tagsets.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { fieldChange } from './fieldChange.js';
-import { queueFieldDeclarations, refusedBySave } from '../../../domain/igtConstraints.js';
+import { queueFieldDeclarations, refusedBySave } from './igtConstraints.js';
 import { sameConfig, storedConfig } from '@ui/domain/configCells.js';
-import { queueStated, tagsetsChangedError } from '../../../domain/tagsetsSave.js';
+import { queueStated, tagsetsChangedError } from './tagsetsSave.js';
 
 const PREDEFINED = ['Gloss', 'POS', 'Translation', 'Literal Translation', 'Note']; // i18n-ignore: default field names, stored
 const isPredefinedField = (fieldName) => PREDEFINED.includes(fieldName);
