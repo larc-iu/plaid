@@ -1,119 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IGNORED_TOKENS_KEY, PLAID_NAMESPACE, uuidv7 } from '@larc-iu/plaid-client';
 import { FieldsManager } from './FieldsManager';
 import { fieldKey } from '@/domain/fieldNames';
 import { notifyError } from '@/utils/feedback';
 import {
-  findBaselineTextLayer,
-  findWordTokenLayer,
-  findSentenceTokenLayer,
-  findMorphemeTokenLayer,
   readScope,
-  readIgnoredTokens,
-  ignoredTokensSetup,
-  defaultIgnoredTokensSetup,
-  storedIgnoredTokens,
+  readLanguages,
   readTokenizeNewText,
   TOKENIZE_NEW_TEXT_KEY,
   readShowMorphemes,
   hasMorphemeFields,
   SHOW_MORPHEMES_KEY,
   IGT_NAMESPACE,
-  parentLayerFor,
-} from '@/domain/igtConfig';
-import { readTagsetName } from '@/domain/tagsets';
-import {
-  readFieldLang,
-  readLanguages,
-  readLexiconField,
-  readSentenceRole,
-  LEXICON_FIELD_KEY,
-  SENTENCE_ROLE_KEY,
+  storedIgnoredTokens,
 } from '@/domain/igtConfig';
 import { lexiconFieldChoices } from '@/domain/lexiconField';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t } from '@ui/lib/i18n.js';
-import { fieldChange } from './fieldChange.js';
-import { queueFieldDeclarations, refusedBySave, tagsetRefusal } from '@/domain/igtConstraints';
+import { tagsetRefusal } from '@/domain/igtConstraints';
 import { putRulesInForce } from './putRulesInForce.js';
 import { RefusedValuesNotice } from './RefusedValuesNotice.jsx';
-import { sameConfig, storedConfig } from '@ui/domain/configCells.js';
-import { queueStated, tagsetsChangedError } from '@/domain/tagsetsSave';
+import { storedConfig } from '@ui/domain/configCells.js';
+import { extractFields, layerKey, layersOf, saveFields } from './fieldsSave.js';
 import {
   annotatedCounts,
   annotatedWordsQueries,
   newlyIgnoredForms,
   wordFormsQuery,
 } from '@/domain/ignoredChange';
-
-const PREDEFINED = ['Gloss', 'POS', 'Translation', 'Literal Translation', 'Note']; // i18n-ignore: default field names, stored
-const isPredefinedField = (fieldName) => PREDEFINED.includes(fieldName);
-
-// A field's identity on a layer: the same (scope, name) pair FieldsManager
-// keys on, read off the layer's config.
-const layerKey = (layer) => fieldKey({ scope: readScope(layer.config), name: layer.name });
-
-// The token layers the annotation fields hang off, and the span layers under
-// them that carry a scope (those are the ones this section manages). Null when
-// the project has no baseline yet, which is what the setup wizard is for.
-const layersOf = (project) => {
-  const textLayer = project?.textLayers?.length ? findBaselineTextLayer(project.textLayers) : null;
-  if (!textLayer) return null;
-  const primary = findWordTokenLayer(textLayer.tokenLayers);
-  if (!primary) return null;
-  const sentence = findSentenceTokenLayer(textLayer.tokenLayers);
-  const morpheme = findMorphemeTokenLayer(textLayer.tokenLayers);
-  // All three scopes — omitting morpheme layers here used to make
-  // Morpheme-field deletion a silent no-op.
-  const spanLayers = [
-    ...(primary.spanLayers || []),
-    ...(sentence?.spanLayers || []),
-    ...(morpheme?.spanLayers || []),
-  ];
-  return { primary, sentence, morpheme, managed: spanLayers.filter((l) => readScope(l.config)) };
-};
-
-// What FieldsManager shows, read off a project. Null means "use the defaults".
-const extractFields = (project) => {
-  const layers = layersOf(project);
-  if (!layers) return null;
-  const ignoredTokensConfig = readIgnoredTokens(layers.primary.config);
-  const fields = layers.managed.map((spanLayer) => ({
-    name: spanLayer.name,
-    scope: readScope(spanLayer.config),
-    isCustom: !isPredefinedField(spanLayer.name),
-    tagset: readTagsetName(spanLayer.config),
-    lang: readFieldLang(spanLayer.config),
-    lexiconField: readLexiconField(spanLayer.config),
-    sentenceRole: readSentenceRole(spanLayer.config),
-  }));
-  if (fields.length === 0 && !ignoredTokensConfig) return null;
-
-  const ignoredTokens = ignoredTokensConfig ? ignoredTokensSetup(ignoredTokensConfig) : null;
-  return { fields, ignoredTokens };
-};
-
-// The fields `fields` (whose tagset a save sets) as `queueFieldDeclarations`
-// takes them: each with its layer's config as it will be after the save, and
-// as it is now.
-// `layerOf` maps a field's key to its layer, absent for one the save makes,
-// and `idOf` a key to the layer id.
-const declarationsOf = (fields, layerOf, idOf) =>
-  fields.map((field) => {
-    const key = fieldKey(field);
-    const layer = layerOf.get(key);
-    const igt = { ...layer?.config?.[IGT_NAMESPACE], scope: field.scope };
-    if (field.tagset) igt.tagset = field.tagset;
-    else delete igt.tagset;
-    return {
-      id: idOf(key),
-      name: field.name,
-      config: { ...layer?.config, [IGT_NAMESPACE]: igt },
-      configBefore: layer?.config,
-      // A new field's layer holds nothing to repair.
-      constraints: layer ? (layer.constraints ?? {}) : null,
-    };
-  });
 
 // `project` and `tagsetNames` come from AnnotationSettings, which holds the
 // live project, so a tagset created in the section above shows up in the
@@ -169,90 +82,17 @@ export const FieldsSettings = ({
   };
 
   // Save changes to the API. Every write of the save, a new field's layer and
-  // its rules included, is one batch, so it lands whole or not at all.
-  // A refusal is thrown to the manager, which puts the table back, and
-  // handleError reads the project again so the table shows what landed.
+  // its rules included, is one batch, so it lands whole or not at all
+  // (fieldsSave.js). A refusal is thrown to the manager, which puts the
+  // table back, and handleError reads the project again so the table shows
+  // what landed.
   const handleSaveChanges = (data) => inTurn(() => saveNow(data));
   const saveNow = async (data) => {
-    // Fresh from the server: this creates and deletes layers, so it has to
-    // see the ones that exist right now, not the ones the last render saw.
-    const fresh = await client.projects.get(projectId);
-    const layers = layersOf(fresh);
-    if (!layers) {
-      throw new Error(notSetUp('No baseline text layer found in project')); // i18n-ignore: console only
-    }
-    const { primary, sentence, morpheme, managed } = layers;
-
-    // What this save changes is the difference between the table before and
-    // after the user's edit, never between the table and the server. A page
-    // opened before another maintainer added a field does not list it, and
-    // diffing against the server deleted that field with its annotations.
-    const change = fieldChange(data);
-    // (scope, name) -> span layer id, kept current through the creates and
-    // deletes below so the tagset sync at the end can find every field.
-    const layerIds = new Map(managed.map((l) => [layerKey(l), l.id]));
-
-    // A closed list the stored values break would be refused whole: ask
-    // first, and say which values are in the way. A field this save makes
-    // holds no values.
-    const layerOf = new Map(managed.map((l) => [layerKey(l), l]));
-    const asked = await refusedBySave(
-      client,
-      declarationsOf(
-        change.tagset.filter((f) => layerOf.has(fieldKey(f))),
-        layerOf,
-        (key) => layerOf.get(key).id,
-      ),
-      fresh?.config,
-      fresh?.config,
-    );
-    if (asked.length) {
-      // i18n-ignore: never shown, RefusedValuesNotice says it
-      throw Object.assign(new Error('Values in use are not in the list'), {
-        refusedValues: asked,
-      });
-    }
-
-    // The parent of each field added here that has no layer yet.
-    const toCreate = [];
-    for (const field of change.added) {
-      if (layerIds.has(fieldKey(field))) continue;
-      // Choose parent layer based on field scope (Morpheme fields used to
-      // be wrongly parented under the word layer, breaking annotation).
-      const parentLayerId = parentLayerFor(field.scope, {
-        sentence: sentence?.id,
-        morpheme: morpheme?.id,
-        word: primary.id,
-      });
-      if (!parentLayerId) {
-        throw new Error(
-          notSetUp(`No ${field.scope.toLowerCase()} token layer found for field ${field.name}`),
-        );
-      }
-      toCreate.push({ field, parentLayerId });
-    }
-
-    // One batch: each new field's layer with its scope, then the rest, its
-    // rules included. A refusal of any of it leaves no layer without its
-    // rules. A save that sets a field's tagset states the tagsets this page
-    // read, so one changed elsewhere since refuses it.
-    const tagsetsRead = storedConfig(project, IGT_NAMESPACE, 'tagsets');
-    try {
-      await client.batched((b) => {
-        if (change.tagset.length) queueStated(b.projects, projectId, 'tagsets', tagsetsRead);
-        for (const { field, parentLayerId } of toCreate) {
-          const id = uuidv7();
-          b.spanLayers.create(parentLayerId, field.name, undefined, { id });
-          b.spanLayers.setConfig(id, IGT_NAMESPACE, 'scope', field.scope);
-          layerIds.set(fieldKey(field), id);
-        }
-        queueRest(b, data, change, layers, layerIds, fresh?.config);
-      });
-    } catch (error) {
-      throw await tagsetsChangedError(error, tagsetsRead, async () =>
-        storedConfig(await client.projects.get(projectId), IGT_NAMESPACE, 'tagsets'),
-      );
-    }
+    // A save that sets a field's tagset states the tagsets this page read,
+    // so one changed elsewhere since refuses it.
+    await saveFields(client, projectId, data, {
+      tagsetsRead: storedConfig(project, IGT_NAMESPACE, 'tagsets'),
+    });
     setRefused(null);
     // Every field's rules as the settings now want them, read after the
     // save: a tagset another maintainer changed while this save was on its
@@ -265,114 +105,6 @@ export const FieldsSettings = ({
     // so a reload that fails is not a failed save.
     await Promise.resolve(onProjectUpdate?.()).catch((err) =>
       console.error('Failed to reload the project:', err),
-    );
-  };
-
-  // Everything a save writes once each field has its layer: the ignored
-  // tokens, the removed fields' layers, and each field's tagset and language,
-  // each only when the user changed it on this page. A value someone else
-  // changed since the page read it refuses the save (409), and so does the
-  // server when it changes between this read and the write.
-  const queueRest = (b, data, change, { primary, managed }, layerIds, projectConfig) => {
-    const changedElsewhere = () => Object.assign(new Error('Changed elsewhere'), { status: 409 }); // i18n-ignore: a 409, which notifyError words
-    const shown = new Map(data.previous.fields.map((f) => [fieldKey(f), f]));
-    const layerOf = new Map(managed.map((l) => [layerKey(l), l]));
-
-    if (change.ignoredTokens) {
-      const raw = storedConfig(primary, PLAID_NAMESPACE, IGNORED_TOKENS_KEY);
-      const stored = storedIgnoredTokens(
-        raw ? ignoredTokensSetup(raw) : defaultIgnoredTokensSetup(),
-      );
-      const next = storedIgnoredTokens(data.ignoredTokens);
-      if (!sameConfig(stored, next)) {
-        if (!sameConfig(stored, storedIgnoredTokens(data.previous.ignoredTokens))) {
-          throw changedElsewhere();
-        }
-        b.tokenLayers.setConfig(primary.id, PLAID_NAMESPACE, IGNORED_TOKENS_KEY, next, undefined, {
-          expected: raw,
-        });
-      }
-    }
-
-    // Delete the span layers of the fields removed here. A layer this page
-    // never listed is someone else's and stays.
-    for (const field of change.removed) {
-      const key = fieldKey(field);
-      const layerId = layerIds.get(key);
-      if (!layerId) continue;
-      b.spanLayers.delete(layerId);
-      layerIds.delete(key);
-    }
-
-    // Each field's tagset reference, language, Lexicon field and role, for the
-    // fields whose value the user changed here. A field stores the tagset's NAME, never a copy of
-    // the list, so pointing two fields at one tagset is what makes them share
-    // it. The language is the record the exporters read.
-    const sync = (fields, cell, read, valueOf, write) => {
-      for (const field of fields) {
-        const key = fieldKey(field);
-        const layerId = layerIds.get(key);
-        // A field this page showed and someone else removed since.
-        if (!layerId) throw changedElsewhere();
-        const next = valueOf(field);
-        // A layer this batch makes has nothing stored yet.
-        const layer = layerOf.get(key);
-        const stored = layer ? read(layer.config) : null;
-        if (next === stored) continue;
-        const was = shown.has(key) ? valueOf(shown.get(key)) : null;
-        if (stored !== was) throw changedElsewhere();
-        write(layerId, next, { expected: storedConfig(layer, IGT_NAMESPACE, cell) });
-      }
-    };
-    sync(
-      change.tagset,
-      'tagset',
-      readTagsetName,
-      (f) => f.tagset ?? null,
-      (id, next, options) =>
-        next
-          ? b.spanLayers.setConfig(id, IGT_NAMESPACE, 'tagset', next, undefined, options)
-          : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, 'tagset', undefined, options),
-    );
-    sync(
-      change.lang,
-      'lang',
-      readFieldLang,
-      (f) => f.lang || null,
-      (id, next, options) =>
-        next
-          ? b.spanLayers.setConfig(id, IGT_NAMESPACE, 'lang', next, undefined, options)
-          : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, 'lang', undefined, options),
-    );
-    sync(
-      change.lexiconField,
-      LEXICON_FIELD_KEY,
-      readLexiconField,
-      (f) => f.lexiconField || null,
-      (id, next, options) =>
-        next
-          ? b.spanLayers.setConfig(id, IGT_NAMESPACE, LEXICON_FIELD_KEY, next, undefined, options)
-          : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, LEXICON_FIELD_KEY, undefined, options),
-    );
-    sync(
-      change.sentenceRole,
-      SENTENCE_ROLE_KEY,
-      readSentenceRole,
-      (f) => (f.scope === 'Sentence' && f.sentenceRole) || null,
-      (id, next, options) =>
-        next
-          ? b.spanLayers.setConfig(id, IGT_NAMESPACE, SENTENCE_ROLE_KEY, next, undefined, options)
-          : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, SENTENCE_ROLE_KEY, undefined, options),
-    );
-
-    // The rules of each field whose tagset this save sets, a new field's
-    // included: one annotation per token, and a closed tagset's list. In the
-    // same batch, so a tagset the stored values break is refused with them.
-    queueFieldDeclarations(
-      b,
-      declarationsOf(change.tagset, layerOf, (key) => layerIds.get(key)),
-      projectConfig,
-      projectConfig,
     );
   };
 

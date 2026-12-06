@@ -15,9 +15,8 @@ import {
   SelectItem,
 } from '@ui/components/ui/select';
 import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
-import { fieldNameLang } from '@/domain/fieldNames';
-import { lexiconFieldChoices, proposeLexiconField } from '@/domain/lexiconField';
-import { SENTENCE_ROLE_CHOICES, proposeSentenceRole } from '@/domain/sentenceRole';
+import { lexiconFieldChoices } from '@/domain/lexiconField';
+import { SENTENCE_ROLE_CHOICES } from '@/domain/sentenceRole';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import {
   IGNORED_TOKEN_MODES,
@@ -33,6 +32,7 @@ import { nameKey } from '@ui/lib/nameKey.js';
 import { sameNameIgnoringCase } from '@/domain/nameMatch';
 import { RowControls } from '@/components/shared/RowControls';
 import { moveItem } from './useListManager';
+import { newProjectField } from './fieldChange.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
 
@@ -395,22 +395,7 @@ export const FieldsManager = ({
       return;
     }
 
-    // A name like "Gloss (nl)" proposes its language, a name like "Gloss"
-    // its Lexicon field, and a name like "Translation" a sentence field's
-    // role, once. The record is what counts.
-    const lang = fieldNameLang(trimmedName);
-    const newField = {
-      name: trimmedName,
-      scope: newFieldScope,
-      isCustom: true,
-      tagset: null,
-      lang,
-      lexiconField: proposeLexiconField(
-        { name: trimmedName, scope: newFieldScope, lang },
-        lexiconChoices,
-      ),
-      ...(newFieldScope === 'Sentence' ? { sentenceRole: proposeSentenceRole(trimmedName) } : {}),
-    };
+    const newField = newProjectField({ name: trimmedName, scope: newFieldScope, lexiconChoices });
 
     const updatedFields = [...fields, newField];
     setNewFieldName('');

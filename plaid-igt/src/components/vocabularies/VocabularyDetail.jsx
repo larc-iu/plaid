@@ -36,18 +36,16 @@ import { refusalSaid, statusOf } from '@ui/lib/errors.js';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import {
   normalizeVocabFields,
-  newVocabField,
   seedDefaultFields,
   fieldsToConfig,
   isBuiltInField,
   vocabGovernedFields,
-  isReservedFieldName,
   FIELD_TYPES,
   FIELD_SCOPES,
   ENTRY_ROLES,
 } from '@/domain/vocabFields';
 import { fieldDisplayLabel } from '@/domain/vocabFieldLabels';
-import { ENTRY_ROLE_CHOICES, proposeEntryRole } from '@/domain/entryRole';
+import { ENTRY_ROLE_CHOICES } from '@/domain/entryRole';
 import {
   buildSenseTree,
   morphTypeOf,
@@ -105,7 +103,7 @@ import { createOnce } from '@ui/lib/createOnce.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { RowControls } from '@/components/shared/RowControls';
-import { sameNameIgnoringCase } from '@/domain/nameMatch';
+import { vocabFieldRefusal, withVocabField } from '@/domain/vocabFieldAdd';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
@@ -717,35 +715,14 @@ export const VocabularyDetail = () => {
 
   const handleAddField = async () => {
     const trimmedName = newFieldName.trim();
-    if (!trimmedName) {
-      notifyError(t('Field name cannot be empty'), t('Invalid field name'));
+    const refusal = vocabFieldRefusal(fields, trimmedName);
+    if (refusal) {
+      notifyError(refusal.message, refusal.title);
       return;
     }
-
-    // Check for reserved name
-    if (isReservedFieldName(trimmedName)) {
-      notifyError(
-        t('Field name "{name}" is reserved and cannot be used', { name: trimmedName }),
-        t('Reserved field name'),
-      );
-      return;
-    }
-
-    if (fields.some((f) => sameNameIgnoringCase(f.name, trimmedName))) {
-      notifyError(t('A field with this name already exists'), t('Duplicate field name'));
-      return;
-    }
-
-    const proposed = proposeEntryRole(trimmedName);
     // A save refused (another maintainer changed the fields meanwhile) keeps
     // the name typed, for Add field on the list read again (H2-2-2).
-    const saved = await saveFields([
-      ...fields,
-      {
-        ...newVocabField(trimmedName),
-        role: statusKey && proposed === ENTRY_ROLES.STATUS ? null : proposed,
-      },
-    ]);
+    const saved = await saveFields(withVocabField(fields, trimmedName));
     if (!saved) return;
     setNewFieldName('');
   };

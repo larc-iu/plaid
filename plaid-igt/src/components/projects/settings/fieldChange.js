@@ -1,5 +1,26 @@
-import { fieldKey } from '@/domain/fieldNames';
-import { storedIgnoredTokens } from '@/domain/igtConfig';
+import { fieldKey, fieldNameLang } from '../../../domain/fieldNames.js';
+import { storedIgnoredTokens } from '../../../domain/igtConfig.js';
+import { proposeLexiconField } from '../../../domain/lexiconField.js';
+import { proposeSentenceRole } from '../../../domain/sentenceRole.js';
+
+// A field added to the table, named `name` (composed and trimmed) at `scope`.
+// A name like "Gloss (nl)" proposes its language, a name like "Gloss" its
+// Lexicon field out of `lexiconChoices` (lexiconFieldChoices), and a name
+// like "Translation" a sentence field's role, once. The record is what
+// counts. The Fields settings and an assistant plan of new fields
+// (domain/fieldPlan.js) both add a field this way.
+export const newProjectField = ({ name, scope, lexiconChoices }) => {
+  const lang = fieldNameLang(name);
+  return {
+    name,
+    scope,
+    isCustom: true,
+    tagset: null,
+    lang,
+    lexiconField: proposeLexiconField({ name, scope, lang }, lexiconChoices),
+    ...(scope === 'Sentence' ? { sentenceRole: proposeSentenceRole(name) } : {}),
+  };
+};
 
 // What one save changes: the table after the user's edit (`fields`,
 // `ignoredTokens`) against the table before it (`previous`).
