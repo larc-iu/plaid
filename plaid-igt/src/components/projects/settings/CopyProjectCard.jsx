@@ -1,0 +1,271 @@
+// Copy project, on the project's General settings directly above Delete, for
+// its maintainers: a new project with this one's texts, analyses,
+// vocabularies and media, made as an export of the whole project as a Plaid
+// IGT archive and an import of that archive would make it
+// (import/native/copyProject.js), with the archive import's run, record and
+// progress (useProjectImportRun). A copy that stops leaves a project that is
+// only deleted, as an archive import that stops does.
+//
+// The dialog cannot be closed while the copy runs. It goes to the new project
+// once the copy is whole, and stays to show the warnings when there are any.
+
+import { useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Copy } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { Input } from '@ui/components/ui/input';
+import { Label } from '@ui/components/ui/label';
+import { Card, CardContent, CardHeader, CardTitle } from '@ui/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@ui/components/ui/dialog';
+import { Notice } from '@ui/components/shared/Notice.jsx';
+import { canManageProject } from '@ui/domain/permissions.js';
+import { freeDocumentName } from '@ui/lib/documentNames.js';
+import { nameKey } from '@ui/lib/nameKey.js';
+import { isEnter } from '@ui/lib/chords.js';
+import { t } from '@ui/lib/i18n.js';
+import { useAuth } from '../../../contexts/AuthContext';
+import { useClientApart } from '@/hooks/useClientApart';
+import { useProjectImportRun } from '@/hooks/useProjectImportRun';
+import { notifySuccess, humanizeError } from '@/utils/feedback';
+import { NATIVE_IMPORT_KIND } from '@/domain/importFinish';
+import { ExportCancelled } from '../../../export/runExport';
+import { readProjectArchive } from '../../../import/native/copyProject';
+import { deriveSetupData, runNativeImport } from '../../../import/native/importEngine';
+import { nativeImportProgress } from '../../../import/progress';
+import { FinishPending, ImportRunPanel } from '../ImportPanels';
+
+// How much of the bar reading the project takes. The rest is the import.
+const READ_SHARE = 30;
+
+// Project names as the copy compares them: composed, and case aside.
+const fold = (name) => nameKey(name.trim()).toLowerCase();
+
+/**
+ * The card and its dialog. `project` is the page's project read. Draws
+ * nothing for someone who cannot manage it.
+ */
+export const CopyProjectCard = ({ project }) => {
+  const { client: session, user } = useAuth();
+  // The run's own client, as the archive import has one.
+  const client = useClientApart(session);
+  const navigate = useNavigate();
+  const run = useProjectImportRun({ client, kind: NATIVE_IMPORT_KIND, notify: false });
+
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  // The names of the projects listed when the dialog opened, folded.
+  const [taken, setTaken] = useState(() => new Set());
+  // Whether the dialog's name is still being read.
+  const [readingNames, setReadingNames] = useState(false);
+  // While the project is read: {label, pct}.
+  const [reading, setReading] = useState(null);
+  const [readError, setReadError] = useState(null);
+  const stopRef = useRef(false);
+
+  if (!canManageProject(project, user)) return null;
+
+  const running = !!reading || run.stage === 'running';
+  const done = run.stage === 'done';
+  const trimmed = name.trim();
+  const nameTaken = !!trimmed && taken.has(fold(trimmed));
+  const canCopy = !!trimmed && !nameTaken && !readingNames && !running && !run.unfinished;
+
+  // The dialog opens with its name already in the field: the first free
+  // "<name> (2)" among the projects listed, as a document copy does it.
+  const openDialog = async () => {
+    setReadingNames(true);
+    let names = null;
+    try {
+      names = (await session.projects.list()).map((p) => p.name ?? '');
+    } catch {
+      // No names to steer clear of: the field opens blank for the reader to fill.
+    }
+    setTaken(new Set((names ?? []).map(fold)));
+    setName(names ? freeDocumentName(project.name ?? '', names) : '');
+    setReadError(null);
+    if (run.stage === 'done') run.setStage('pick');
+    setReadingNames(false);
+    setOpen(true);
+  };
+
+  const onOpenChange = (next) => {
+    // Nothing closes the dialog while the copy runs.
+    if (!next && running) return;
+    setOpen(next);
+  };
+
+  const copy = async () => {
+    if (!canCopy) return;
+    const copyName = trimmed;
+    stopRef.current = false;
+    setReadError(null);
+    setReading({ label: t('Reading the project…'), pct: 0 });
+    let read;
+    try {
+      const source = await client.projects.get(project.id);
+      read = await readProjectArchive({
+        client,
+        project: source,
+        shouldStop: () => stopRef.current,
+        onProgress: ({ done: n, total, name: docName }) =>
+          setReading({
+            label: docName
+              ? t('Reading “{name}” ({done}/{total})', { name: docName, done: n + 1, total })
+              : t('Reading the project…'),
+            pct: total ? (n / total) * READ_SHARE : 0,
+          }),
+      });
+    } catch (e) {
+      setReading(null);
+      if (!(e instanceof ExportCancelled)) {
+        console.error('Reading the project to copy failed:', e);
+        setReadError(humanizeError(e));
+      }
+      return;
+    }
+    setReading(null);
+    const { archive, warnings: readWarnings } = read;
+    const res = await run.start({
+      source: project.name ?? null,
+      setupData: () => deriveSetupData(archive.manifest, copyName, archive.vocabularies),
+      run: async ({ projectId, shouldStop, setProgress }) => {
+        const ran = await runNativeImport({
+          client,
+          projectId,
+          archive,
+          shouldStop,
+          onProgress: nativeImportProgress(setProgress, archive.documents.length),
+        });
+        return { ...ran, warnings: [...readWarnings, ...(ran.warnings || [])] };
+      },
+    });
+    if (!res) return;
+    if (res.warnings?.length) return;
+    notifySuccess(t('Copied to “{name}”', { name: copyName }));
+    navigate(`/projects/${run.projectIdRef.current}`);
+  };
+
+  // Reading the project fills the bar to READ_SHARE, the import the rest.
+  const progress = reading ?? {
+    label: run.progress?.label,
+    pct: READ_SHARE + ((run.progress?.pct ?? 0) * (100 - READ_SHARE)) / 100,
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t('Copy project')}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'A new project with this one’s texts, analyses, vocabularies and media. History and members are not copied.',
+          )}
+        </p>
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={openDialog}
+          disabled={readingNames}
+        >
+          <Copy className="h-4 w-4" /> {t('Copy project')}
+        </Button>
+      </CardContent>
+
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-md" showClose={!running}>
+          <DialogHeader>
+            <DialogTitle>{t('Copy project')}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="copy-project-name">{t('Name for the copy')}</Label>
+            <Input
+              id="copy-project-name"
+              value={name}
+              placeholder={project.name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => isEnter(e) && copy()}
+              disabled={running || done || !!run.unfinished}
+              aria-invalid={nameTaken ? true : undefined}
+              aria-describedby={nameTaken ? 'copy-project-name-taken' : undefined}
+              autoFocus
+            />
+            {nameTaken && (
+              <p id="copy-project-name-taken" role="alert" className="text-sm text-destructive">
+                {t('A project named “{name}” exists.', { name: trimmed })}
+              </p>
+            )}
+          </div>
+
+          {readError && (
+            <Notice tone="error" className="p-3">
+              <p className="font-medium">{t('Failed to copy')}</p>
+              <p className="mt-1 text-xs">{readError}</p>
+            </Notice>
+          )}
+
+          <ImportRunPanel
+            stage={reading ? 'running' : run.stage}
+            runError={run.runError}
+            stopped={run.stopped}
+            stoppedTitle={t('Copy stopped')}
+            failedTitle={t('Failed to copy')}
+            unfinished={run.unfinished}
+            client={client}
+            onDeleted={run.clearUnfinished}
+            progress={progress}
+            onStop={
+              reading
+                ? () => {
+                    stopRef.current = true;
+                  }
+                : run.stop
+            }
+          />
+
+          {done && run.finishPending && <FinishPending onRetry={run.retryFinish} />}
+
+          {done && run.results && run.results.warnings?.length > 0 && (
+            <Notice tone="warning" className="p-3">
+              <p className="font-medium">
+                {t('Copied with {n, plural, one {# warning} other {# warnings}}', {
+                  n: run.results.warnings?.length ?? 0,
+                })}
+              </p>
+              <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5 text-xs">
+                {(run.results.warnings || []).map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </Notice>
+          )}
+
+          <DialogFooter>
+            {done
+              ? !run.finishPending && (
+                  <Button asChild>
+                    <Link to={`/projects/${run.projectIdRef.current}`}>{t('Open project')}</Link>
+                  </Button>
+                )
+              : !running && (
+                  <>
+                    <Button variant="outline" onClick={() => setOpen(false)}>
+                      {t('Cancel')}
+                    </Button>
+                    <Button onClick={copy} disabled={!canCopy}>
+                      {t('Copy')}
+                    </Button>
+                  </>
+                )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+};

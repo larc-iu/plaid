@@ -2,7 +2,11 @@
 // against each format's loss list.
 //
 //   node --import ./e2e/live/aliases.mjs e2e/fidelity/roundTrip.mjs \
-//     [--format native,cldf,elan] [--out <dir>] [--keep]
+//     [--format native,cldf,elan,copy] [--out <dir>] [--keep]
+//
+// `copy` is Copy project, the native archive read and imported in memory, held
+// to the native archive's loss list. Its second pass copies the copy, and the
+// two copies' native exports are compared.
 //
 // The kitchen sink is built on a private core (core.mjs). Each of its projects
 // but the bare one is exported with every option on, the export is imported as
@@ -35,19 +39,32 @@ import cldfList from '../../src/test/fidelity/formats/cldf.js';
 import elanList from '../../src/test/fidelity/formats/elan.js';
 import nativeList from '../../src/test/fidelity/formats/native.js';
 import { coreForRun } from './core.mjs';
-import { exportDocument, exportProject, importProject } from './drivers.mjs';
+import {
+  copyFromRead,
+  exportDocument,
+  exportProject,
+  importProject,
+  readForCopy,
+} from './drivers.mjs';
 import { canonicalExport, diffExports } from './fixedPoint.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
 import { REFUSALS } from './refusals.mjs';
 import { snapshotProject } from './snapshot.mjs';
 
-const LISTS = { native: nativeList, cldf: cldfList, elan: elanList };
+// A copy is the native round trip made in one step, so it keeps what the
+// archive keeps.
+const LISTS = {
+  native: nativeList,
+  cldf: cldfList,
+  elan: elanList,
+  copy: { ...nativeList, name: 'Copy project' },
+};
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? null : process.argv[i + 1];
 };
-const formats = (arg('--format') ?? 'native,cldf,elan').split(',');
+const formats = (arg('--format') ?? 'native,cldf,elan,copy').split(',');
 const outDir = arg('--out');
 const keep = process.argv.includes('--keep');
 for (const f of formats) if (!LISTS[f]) throw new Error(`unknown format ${f}`);
@@ -99,9 +116,15 @@ async function refusal(client, p, format, expected) {
   const label = `${p.role} project refused at ${expected.at}`;
   let stage = 'export';
   try {
-    const exported = await exportProject(client, p.id, format);
-    stage = 'import';
-    await importProject(client, format, exported.bytes, p.name);
+    if (format === 'copy') {
+      const read = await readForCopy(client, p.id);
+      stage = 'import';
+      await copyFromRead(client, read, p.name);
+    } else {
+      const exported = await exportProject(client, p.id, format);
+      stage = 'import';
+      await importProject(client, format, exported.bytes, p.name);
+    }
     stage = 'done';
   } catch (err) {
     if (stage === expected.at && expected.message.test(err.message)) {
@@ -179,6 +202,10 @@ try {
       }
       const source = sourceSnaps.get(p.role);
       const label = `${p.role} project`;
+      if (format === 'copy') {
+        failures += await copyRoundTrip(client, list, p, source, bare, label);
+        continue;
+      }
       const exported = await exportProject(client, p.id, format);
       await save(`${format}.${p.role}.export`, exported.bytes);
       for (const w of exported.warnings) console.log(`       export warning: ${w}`);
@@ -220,6 +247,28 @@ console.log(
   `\n${failures ? `${failures} failure(s)` : 'all round trips match their lists'}, ${secs()}`,
 );
 process.exit(failures ? 1 : 0);
+
+// Copy project, compared with its source as the native round trip is, then
+// the copy copied: the two copies' native exports should be the same.
+async function copyRoundTrip(client, list, p, source, bare, label) {
+  let copied;
+  try {
+    copied = await copyFromRead(client, await readForCopy(client, p.id), p.name);
+  } catch (err) {
+    console.log(`  FAIL ${label}: the copy failed: ${err.message}`);
+    return 1;
+  }
+  for (const w of copied.warnings) console.log(`       copy warning: ${w}`);
+  const actual = await snapshotProject(client, copied.projectId);
+  const out = report(label, list, source, actual, bare);
+  await save(`copy.${p.role}.expected.json`, out.expected);
+  await save(`copy.${p.role}.actual.json`, out.actual);
+  const again = await exportProject(client, copied.projectId, 'native');
+  const held = await heldSlugs(client);
+  const twice = await copyFromRead(client, await readForCopy(client, copied.projectId), p.name);
+  const third = await exportProject(client, twice.projectId, 'native');
+  return out.failures + fixedPoint(label, list, again, third, held);
+}
 
 // Each document exported and imported on its own, compared with the source
 // narrowed to that document.

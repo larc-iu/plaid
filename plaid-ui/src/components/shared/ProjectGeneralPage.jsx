@@ -44,6 +44,8 @@ import { showsTartan } from '../../domain/projectTartan.js';
  *   events pass it.
  * - `deleteNote`: what the Delete project confirm says besides the
  *   consequence, about the app's own data (DeleteProjectCard `note`).
+ * - `beforeDelete`: an app's own card drawn directly above the delete card
+ *   (igt's Copy project).
  */
 export const ProjectGeneralPage = ({
   project,
@@ -51,6 +53,7 @@ export const ProjectGeneralPage = ({
   language = null,
   research = false,
   deleteNote = null,
+  beforeDelete = null,
   children,
 }) => {
   const { getClient } = useAuth();
@@ -120,6 +123,8 @@ export const ProjectGeneralPage = ({
       {research && <ResearchCard project={project} onSaved={onSaved} />}
 
       <TartanCard project={project} onSaved={onSaved} />
+
+      {beforeDelete}
 
       <DeleteProjectCard project={project} note={deleteNote} />
     </div>

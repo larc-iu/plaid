@@ -30,6 +30,8 @@ import { t } from '@ui/lib/i18n.js';
 // `finishPending`, and `retryFinish` tries the clear again.
 //
 //   client, kind:  the app client and the record's kind ("FLEx")
+//   notify:        false for a screen that says how the run went itself (Copy
+//                  project): no toast at the end of a run
 //   start({ source, setupData, setupShare, vocabId, requireVocab, run })
 //     source:       what the record names as the file (or null)
 //     setupData:    the setup-wizard input, or a function that makes it
@@ -44,7 +46,7 @@ import { t } from '@ui/lib/i18n.js';
 // How long the run waits before each further try of the record clear, in ms.
 const RETRY_WAITS = [500, 1500, 3000];
 
-export function useProjectImportRun({ client, kind }) {
+export function useProjectImportRun({ client, kind, notify = true }) {
   const [stage, setStage] = useState('pick'); // pick | parsing | review | running | done
   const [progress, setProgress] = useState(null); // {label, pct} | null
   const [runError, setRunError] = useState(null);
@@ -125,7 +127,9 @@ export function useProjectImportRun({ client, kind }) {
       setResults(res);
       setStage('done');
       const warnings = res.warnings?.length ?? 0;
-      if (!cleared) {
+      if (!notify) {
+        // The screen says it.
+      } else if (!cleared) {
         notifyError(t('The import finished but could not be marked done.'), t('Import finished'));
       } else if (warnings) {
         notifyWarning(
@@ -148,7 +152,7 @@ export function useProjectImportRun({ client, kind }) {
         setUnfinished({ id: projectIdRef.current, name });
       }
       setStage('review');
-      if (!cancelled) notifyError(humanizeError(e), t('Failed to import'));
+      if (!cancelled && notify) notifyError(humanizeError(e), t('Failed to import'));
       return null;
     }
   };

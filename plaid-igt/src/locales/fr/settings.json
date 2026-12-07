@@ -371,5 +371,12 @@
   "Open [list]": "Ouverte",
   "Reset to default {name}": "Rétablir la valeur par défaut de {name}",
   "{total} {n, plural, one {code} other {codes}}": "{total} {n, plural, one {code} other {codes}}",
-  "The change to special characters is not saved. Leaving loses it.": "La modification des caractères spéciaux n’est pas enregistrée. Partir la fait perdre."
+  "The change to special characters is not saved. Leaving loses it.": "La modification des caractères spéciaux n’est pas enregistrée. Partir la fait perdre.",
+  "Reading the project…": "Lecture du projet…",
+  "Reading “{name}” ({done}/{total})": "Lecture de « {name} » ({done}/{total})",
+  "Copy project": "Copier le projet",
+  "A new project with this one’s texts, analyses, vocabularies and media. History and members are not copied.": "Un nouveau projet avec les textes, analyses, vocabulaires et médias de celui-ci. L’historique et les membres ne sont pas copiés.",
+  "A project named “{name}” exists.": "Un projet nommé « {name} » existe.",
+  "Copy stopped": "Copie arrêtée",
+  "Copied with {n, plural, one {# warning} other {# warnings}}": "Copié avec {n, plural, one {# avertissement} other {# avertissements}}"
 }

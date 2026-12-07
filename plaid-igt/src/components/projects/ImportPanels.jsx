@@ -220,11 +220,16 @@ const barWidth = (pct) => Math.min(100, Math.max(0, Math.round(pct ?? 0)));
  * it. Reading that off the error's wording titled any failure whose message
  * happened to carry the word "cancel" as one the person had asked for, and
  * threw away the only explanation of it.
+ *
+ * `stoppedTitle` and `failedTitle` name the run on a screen that is not an
+ * import (Copy project).
  */
 export const ImportRunPanel = ({
   stage,
   runError,
   stopped = false,
+  stoppedTitle = null,
+  failedTitle = null,
   unfinished = null,
   client = null,
   onDeleted,
@@ -234,7 +239,12 @@ export const ImportRunPanel = ({
 }) => (
   <>
     {runError && stage !== 'running' && (
-      <Panel tone="error" title={stopped ? t('Import stopped') : t('Failed to import')}>
+      <Panel
+        tone="error"
+        title={
+          stopped ? (stoppedTitle ?? t('Import stopped')) : (failedTitle ?? t('Failed to import'))
+        }
+      >
         {!stopped && <p className="mt-1 text-xs">{runError}</p>}
         {unfinished && (
           <div className="mt-2 text-xs">

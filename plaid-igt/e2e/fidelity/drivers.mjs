@@ -12,6 +12,9 @@
 //
 //   exportProject(client, projectId, formatId) -> {bytes, warnings}
 //   importProject(client, formatId, bytes, name) -> {projectId, warnings, notes}
+//   readForCopy(client, projectId) then copyFromRead(client, read, name)
+//     -> {projectId, warnings, notes}: Copy project (CopyProjectCard.jsx), the
+//     archive read in memory and imported as its dialog does
 
 import { File } from 'node:buffer';
 import { unzipSync } from 'fflate';
@@ -43,6 +46,7 @@ import {
   runNativeImport,
 } from '../../src/import/native/importEngine.js';
 import { readNativeArchive } from '../../src/import/native/readArchive.js';
+import { readProjectArchive } from '../../src/import/native/copyProject.js';
 
 /**
  * The export format id each round-trip format is written with. An id that is
@@ -190,4 +194,22 @@ export async function importProject(client, formatId, bytes, name) {
   if (!run) throw new Error(`no import driver for ${formatId}`);
   const out = await run(client, bytes, name);
   return { notes: [], ...out };
+}
+
+/** Copy project's first half: the project read as its archive, in memory. */
+export async function readForCopy(client, projectId) {
+  const project = await client.projects.get(projectId);
+  return { name: project.name, ...(await readProjectArchive({ client, project })) };
+}
+
+/** Copy project's second half: the archive `readForCopy` read, imported as `name`. */
+export async function copyFromRead(client, read, name) {
+  const { archive } = read;
+  const out = await runProjectImport(client, {
+    kind: 'Plaid IGT archive',
+    source: read.name ?? null,
+    setupData: nativeSetupData(archive.manifest, name, archive.vocabularies),
+    run: (ctx) => runNativeImport({ client, projectId: ctx.projectId, archive }),
+  });
+  return { notes: [], ...out, warnings: [...read.warnings, ...out.warnings] };
 }

@@ -1085,14 +1085,15 @@ export async function buildKitchenSink(client, { suffix = '' } = {}) {
       { role: 'twins', id: twinsId, name: `Kitchen sink twins${suffix}` },
       { role: 'bare', id: bareId, name: `Bare${suffix}` },
       // `formats` names the formats roundTrip.mjs reads this project back
-      // through: the native archive only, since the other formats are igt's
-      // view of a project and an import through them sets igt up. It does not
-      // limit the exports, and validate.mjs checks them in every format.
+      // through: the native archive and Copy project only, since the other
+      // formats are igt's view of a project and an import through them sets
+      // igt up. It does not limit the exports, and validate.mjs checks them in
+      // every format.
       {
         role: 'udOnly',
         id: udOnlyId,
         name: `Kitchen sink ud only${suffix}`,
-        formats: ['native'],
+        formats: ['native', 'copy'],
       },
     ],
     users: { admin: client, contributor },

@@ -78,6 +78,17 @@ describe('ProjectGeneralPage', () => {
     ]);
   });
 
+  it("draws an app's own card directly above Delete when it gives one", async () => {
+    await mount({
+      beforeDelete: (
+        <div data-slot="card">
+          <div>Copy project</div>
+        </div>
+      ),
+    });
+    expect(cards(view.container)).toEqual(['Name', 'Project plaid', 'Copy project', 'Delete']);
+  });
+
   it('leaves out Language when the app keeps none', async () => {
     await mount();
     expect(cards(view.container)).toEqual(['Name', 'Project plaid', 'Delete']);

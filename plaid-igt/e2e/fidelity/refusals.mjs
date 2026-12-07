@@ -9,6 +9,7 @@ export const REFUSALS = {
   // exports refuse it, so no archive is made that its import refuses (H2-6-2).
   twins: {
     native: { at: 'export', message: /Two vocabularies are named/ },
+    copy: { at: 'export', message: /Two vocabularies are named/ },
     cldf: { at: 'export', message: /Two vocabularies are named/ },
   },
 };
