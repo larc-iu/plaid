@@ -44,22 +44,31 @@ def samples_of(path):
 # --- the regions a request names ---------------------------------------------
 
 def test_no_regions_means_the_whole_recording():
-    assert read_regions(None) is None
-    assert read_regions([]) is None
+    assert read_regions(None) == (None, 0)
+    assert read_regions([]) == (None, 0)
 
 
-def test_regions_come_in_time_order_and_unusable_ones_are_dropped():
-    regions = read_regions([
+def test_regions_come_in_time_order_and_unusable_ones_are_counted():
+    regions, unusable = read_regions([
         {'time_begin': 4, 'time_end': 5, 'speaker': ' Ana '},
         {'time_begin': 1, 'time_end': 2},
         {'time_begin': 3, 'time_end': 3},           # ends where it begins
-        {'time_begin': -1, 'time_end': 2},          # before the recording
+        {'time_begin': -1, 'time_end': -0.5},       # wholly before the recording
         {'time_begin': 'x', 'time_end': 2},
         {'time_begin': float('nan'), 'time_end': 2},
         {'time_end': 2},
         'not a region',
     ])
     assert regions == [Region(1.0, 2.0, None), Region(4.0, 5.0, 'Ana')]
+    assert unusable == 6
+
+
+def test_a_start_before_the_recording_is_taken_as_its_start():
+    assert read_regions([{'time_begin': -0.02, 'time_end': 1.0}]) == ([Region(0.0, 1.0)], 0)
+
+
+def test_a_list_with_nothing_usable_is_still_a_list_of_regions():
+    assert read_regions([{'time_begin': 2, 'time_end': 1}]) == ([], 1)
 
 
 def test_a_region_over_one_before_it_is_skipped_unless_the_speakers_differ():
@@ -223,6 +232,33 @@ def test_a_failure_partway_writes_what_was_heard_and_says_how_many(tmp_path):
         transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
     assert str(raised.value) == '1 of 3 segments were transcribed and written. out of memory'
     assert [[s.text for s in w] for w in write.written] == [['one']]
+
+
+def test_a_failure_says_what_was_written_not_what_was_heard(tmp_path):
+    # The writer skipped the one heard segment (a segment already held its
+    # time), then the next clip failed.
+    hear = _hearing([[piece('one')], RuntimeError('boom')])
+    with pytest.raises(RegionsPartlyDone) as raised:
+        transcribe_regions(_recording(), REGIONS[:2], hear, lambda alignments: 0,
+                           str(tmp_path), _Helper())
+    assert str(raised.value) == '0 of 2 segments were transcribed and written. boom'
+
+
+def test_text_with_no_letter_and_no_digit_is_heard_as_nothing(tmp_path):
+    blank = piece('x')
+    blank.text = '  '
+    hear = _hearing([[piece('...')], [piece('\u200b')], [blank]])
+    write = _writer()
+    result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
+    assert result == (0, 0, 3)
+    assert write.written == []
+
+
+def test_a_word_in_any_script_or_a_number_is_heard(tmp_path):
+    hear = _hearing([[piece('...ŋa?')], [piece('٣')], [piece('漢')]])
+    write = _writer()
+    assert transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path),
+                              _Helper()) == (3, 3, 0)
 
 
 def test_a_failure_before_anything_was_heard_is_raised_as_it_is(tmp_path):

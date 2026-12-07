@@ -16,8 +16,13 @@ The rules, fixed and dumb on purpose:
   own Padding already widened it), and clamped to the recording. A region
   wholly past the end is heard as nothing.
 * No shortest or longest length: a model is handed what the person kept.
+* A request that names regions never falls back to the whole recording. A
+  start before 0 is taken as 0, a region with no usable times is counted as
+  empty, and a list with none usable is a run that heard nothing.
+* A clip heard as text with no letter and no digit (``...``, a zero-width
+  space) is heard as nothing, so its proposal stays.
 * A failure or a stop partway writes what was heard before it, then ends the
-  run. A failure says how many regions were transcribed.
+  run. A failure says how many segments were written.
 
 A model hears a file, so each clip is written as a 16-bit mono WAV beside the
 recording. Reading the recording is the model's business
@@ -28,6 +33,7 @@ reads.
 
 import math
 import os
+import unicodedata
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
@@ -46,28 +52,33 @@ class Region:
     speaker: Optional[str] = None
 
 
-def read_regions(raw) -> Optional[List[Region]]:
-    """The regions a request names, in time order, or None when it names
-    none (absent or empty: the whole recording is transcribed, as before).
-    One without a usable pair of times (missing, not finite, negative, or
-    ending where it begins) is dropped, as the app drops such a proposal."""
+def read_regions(raw):
+    """``(regions, unusable)``: the regions a request names, in time order,
+    and how many it named with no usable times. ``regions`` is None when the
+    request names none (absent or empty: the whole recording is transcribed,
+    as before), and a list, perhaps empty, whenever it names any. A start
+    before 0 is taken as 0. One with times missing, not finite, or ending
+    where it begins is unusable."""
     if not raw:
-        return None
+        return None, 0
     out = []
+    unusable = 0
     for item in raw:
-        if not isinstance(item, dict):
-            continue
         try:
             start = float(item.get('time_begin'))
             end = float(item.get('time_end'))
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError):
+            unusable += 1
             continue
-        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end <= start:
+        # Clamped only once known finite: max(0.0, nan) is 0.0.
+        if not (math.isfinite(start) and math.isfinite(end)) or end <= max(0.0, start):
+            unusable += 1
             continue
+        start = max(0.0, start)
         speaker = (item.get('speaker') or '').strip() or None
         out.append(Region(start, end, speaker))
     out.sort(key=lambda r: (r.start, r.end))
-    return out
+    return out, unusable
 
 
 def apart(regions: List[Region], default_speaker: Optional[str] = None):
@@ -153,16 +164,24 @@ def _agreed(dicts):
     return {k: v for k, v in first.items() if all(k in d and d[k] == v for d in rest)}
 
 
+def has_word(text: str) -> bool:
+    """Whether ``text`` holds a letter or a digit (Unicode L or N)."""
+    return any(unicodedata.category(ch)[0] in 'LN' for ch in text or '')
+
+
 def joined(region: Region, pieces: List[Alignment], speaker: Optional[str] = None,
            detail_key: str = 'provDetail') -> Optional[Alignment]:
     """One segment at ``region``'s times holding the text of ``pieces`` (what
-    the model heard in its clip), or None when it heard nothing. The
+    the model heard in its clip), or None when it heard nothing, or nothing
+    with a letter or a digit in it. The
     pieces' metadata is kept where they all agree (a model's name, say), and a
     score of one piece is not given to the whole."""
     pieces = sorted((p for p in pieces if (p.text or '').strip()), key=lambda p: p.start)
     if not pieces:
         return None
     text = ' '.join(p.text.strip() for p in pieces)
+    if not has_word(text):
+        return None
     metas = [dict(p.metadata or {}) for p in pieces]
     meta = _agreed(metas)
     details = [m.get(detail_key) for m in metas]
@@ -213,11 +232,11 @@ def transcribe_regions(recording, regions: List[Region], hear: Callable[[str], L
     except (Exception, ServiceCancelled) as error:
         if not heard:
             raise
-        write(heard)
+        written = write(heard)
         if isinstance(error, ServiceCancelled):
             raise
         raise RegionsPartlyDone(
-            f'{len(heard)} of {total} segments were transcribed and written. '
+            f'{written} of {total} segments were transcribed and written. '
             f'{requester_message(error)}') from error
     written = write(heard) if heard else 0
     return written, len(heard), empty

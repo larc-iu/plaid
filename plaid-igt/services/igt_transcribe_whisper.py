@@ -213,7 +213,9 @@ class WhisperASRService(BaseService):
         speaker = (request_data.get('speaker') or '').strip() or None
         # The proposed segments to transcribe inside, or None for the whole
         # recording (or channel).
-        regions = read_regions(request_data.get('regions'))
+        # A request that names regions never falls back to the whole
+        # recording, even when none of them is usable.
+        regions, unusable = read_regions(request_data.get('regions'))
         requester = requester_of(self.client, request_data)
         
         # Validate required parameters
@@ -247,7 +249,8 @@ class WhisperASRService(BaseService):
                 run.result = self._transcribe(document_id, text_layer_id, alignment_token_layer_id,
                                               sentence_token_layer_id, model_size, language,
                                               requester, temp_dir, response_helper, model,
-                                              channel=channel, speaker=speaker, regions=regions)
+                                              channel=channel, speaker=speaker, regions=regions,
+                                              unusable=unusable)
 
         finally:
             # Clean up temporary files. Reporting a failure is BaseService's
@@ -259,7 +262,8 @@ class WhisperASRService(BaseService):
 
     def _transcribe(self, document_id, text_layer_id, alignment_token_layer_id,
                     sentence_token_layer_id, model_size, language, requester, temp_dir,
-                    response_helper, model=None, channel=None, speaker=None, regions=None):
+                    response_helper, model=None, channel=None, speaker=None, regions=None,
+                    unusable=0):
         """Read, transcribe and write, under the caller's lock. The result."""
         # Get the document, to learn whether it has a recording
         response_helper.progress(5, "Fetching document…")
@@ -292,9 +296,10 @@ class WhisperASRService(BaseService):
                                alignment_token_layer_id, sentence_token_layer_id, language,
                                speaker, requester, response_helper)
 
-        if regions:
+        if regions is not None:
             return self._transcribe_within(regions, audio_file, write, document_id, model_size,
-                                           language, model, speaker, temp_dir, response_helper)
+                                           language, model, speaker, temp_dir, response_helper,
+                                           unusable)
 
         # Transcribe audio with ASR model. One blocking call with nothing to
         # poll inside it, and the longest stretch of this service by far: an
@@ -338,14 +343,17 @@ class WhisperASRService(BaseService):
         }
 
     def _transcribe_within(self, regions, audio_file, write, document_id, model_size, language,
-                           model, speaker, temp_dir, response_helper):
+                           model, speaker, temp_dir, response_helper, unusable=0):
         """Transcribe each region on its own and write its text at its own
         times (``transcribe_regions``). Overlapping regions that could not
-        stand together are skipped, the later one."""
+        stand together are skipped, the later one. Regions with no usable
+        times (``unusable``) count as empty, as nothing was heard in them."""
         kept, overlapping = apart(regions, speaker)
-        response_helper.progress(36, "Reading the recording…")
-        with progress_heartbeat(response_helper, 36, "Reading the recording…"):
-            recording = self.asr_model.open_recording(audio_file)
+        recording = None
+        if kept:
+            response_helper.progress(36, "Reading the recording…")
+            with progress_heartbeat(response_helper, 36, "Reading the recording…"):
+                recording = self.asr_model.open_recording(audio_file)
 
         def hear(clip_path):
             return self.asr_model.transcribe_with_alignments(
@@ -354,6 +362,7 @@ class WhisperASRService(BaseService):
         written, heard, empty = transcribe_regions(
             recording, kept, hear, write, temp_dir, response_helper,
             speaker=speaker, detail_key=PROV_DETAIL_KEY)
+        empty += unusable
         if not heard:
             # A stop pressed during the last region ends the run as stopped.
             response_helper.raise_if_cancelled()

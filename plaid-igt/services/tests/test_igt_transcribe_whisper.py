@@ -879,3 +879,69 @@ def test_no_proposals_transcribes_the_whole_recording_as_before(monkeypatch, reg
     assert 'segments_empty' not in result and result['segments_added'] == 2
     assert [c[1] for c in whisper.calls if c[0] == 'transcribe'][0].endswith('media')
     assert not [c for c in whisper.calls if c[0] == 'load_audio']
+
+
+def test_a_region_starting_before_the_recording_is_heard_from_its_start(monkeypatch):
+    """F1: a start of -0.02 s was dropped, and the request then fell back
+    to the whole recording."""
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    lengths = []
+    module, whisper = load_whisper(segments=_heard(['bir'], lengths))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((-0.02, 1.0))})
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_empty']) == (1, 0)
+    assert lengths == [1.0]
+    [op] = _segments_written(service)
+    assert (op['metadata']['timeBegin'], op['metadata']['timeEnd']) == (0.0, 1.0)
+    assert [c[1] for c in whisper.calls if c[0] == 'transcribe'][0].endswith('region.wav')
+
+
+def test_regions_with_none_usable_never_fall_back_to_the_whole_recording(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, whisper = load_whisper()
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((2.0, 1.0))})
+    [result] = helper.results
+    assert result['reason'] == 'no-speech'
+    assert (result['segments_added'], result['segments_empty']) == (0, 1)
+    assert not [c for c in whisper.calls if c[0] in ('transcribe', 'load_audio')]
+    assert service.client.writes == []
+
+
+def test_an_unusable_region_of_two_is_counted(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=_heard(['bir']))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': [
+        {'time_begin': 1.0, 'time_end': 2.0}, {'time_begin': 'x', 'time_end': 3.0}]})
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_skipped'],
+            result['segments_empty']) == (1, 0, 1)
+
+
+def test_a_failure_after_a_clash_says_nothing_was_written(monkeypatch):
+    """F2: the heard region clashed with a segment already here, so the
+    writer skipped it, and then the next clip failed."""
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=_heard(['bir', RuntimeError('boom')]))
+    doc = _document(body='evler', sentences=[(0, 5)], align=[(0, 5, 0.0, 1.0)])
+    service = _service(module, documents=[doc])
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((0.5, 1.5), (2, 3))})
+    assert helper.errors == ['Whisper ASR: 0 of 2 segments were transcribed and written. boom']
+    assert service.client.payloads('texts.update') == []
+
+
+def test_punctuation_alone_stays_a_proposal_on_regions_only(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=_heard(['...', '\u200b', 'iki']))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((0, 1), (2, 3), (4, 5))})
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_empty']) == (1, 2)
+    assert [op['metadata']['timeBegin'] for op in _segments_written(service)] == [4]
