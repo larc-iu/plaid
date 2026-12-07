@@ -297,6 +297,25 @@ describe('plain Enter that accepts nothing', () => {
   });
 });
 
+describe('plain Enter on a person’s value its closed list refuses', () => {
+  // Only a value awaiting review is accepted, so only one is refused: a
+  // person's off-list value is no accept, and Enter moves on as it always did.
+  it('says nothing, writes nothing and moves on', async () => {
+    const { client } = mount({ meta: null, gloss: '1SG.ABL', tagset: LEIPZIG });
+    const el = cell('ma:m-1:Gloss');
+    const wrap = el.closest('.igt-morph-cell');
+    el.focus();
+    const nav = vi.spyOn(editor, '_navMove');
+    key(el, 'Enter');
+    await settle(6);
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(wrap.classList.contains('igt-confirmed')).toBe(false);
+    expect(patches(client)).toEqual([]);
+    expect(client.calls.some((c) => /^spans\.(create|update|delete)$/.test(c.kind))).toBe(false);
+    expect(nav).toHaveBeenCalledWith(el, 'next');
+  });
+});
+
 describe('a contributor’s plain Enter', () => {
   it('marks a machine value contributed, as their Ctrl+Enter does', async () => {
     const { doc } = mount({ contributor: true });

@@ -195,7 +195,8 @@ export const review = {
     const id = el.igtEntityIds?.[0];
     if (!id) return null;
     if (kind === 'wa' || kind === 'ma') {
-      return { field: rest.join(':'), run: () => this.doc.confirmWordCell({ spanId: id }) };
+      const scope = kind === 'wa' ? 'word' : 'morpheme';
+      return { field: rest.join(':'), run: () => this.doc.confirmWordCell({ scope, spanId: id }) };
     }
     if (kind === 'mf') {
       return {

@@ -3012,7 +3012,7 @@ describe('confirmWordCell', () => {
 
   it('confirms one span and leaves the rest of the word', async () => {
     const doc = makeDoc({ raw: raw() });
-    expect(await doc.confirmWordCell({ spanId: 'gl-1' })).toBe(true);
+    expect(await doc.confirmWordCell({ scope: 'morpheme', spanId: 'gl-1' })).toBe(true);
     const sent = doc.client.calls.filter((c) => c.kind.endsWith('patchMetadata'));
     expect(sent.map((c) => [c.kind, ...c.args])).toEqual([['spans.patchMetadata', 'gl-1', SET]]);
     const w = doc.sentences[0].tokens[0];
@@ -3039,14 +3039,16 @@ describe('confirmWordCell', () => {
     expect(begun).toEqual([['Accept morpheme form', { kind: 'review' }]]);
   });
 
-  it('is a no-op for a person’s, a confirmed or an unknown cell', async () => {
+  it('is a no-op for a person’s, a confirmed, an unknown or an other-scope cell', async () => {
     const r = raw();
     r.textLayers[0].tokenLayers[1].spanLayers[0].spans[0].metadata = {};
     r.textLayers[0].tokenLayers[2].spanLayers[0].spans[0].metadata.provConfirmed = true;
     const doc = makeDoc({ raw: r });
-    expect(await doc.confirmWordCell({ spanId: 'pos-1' })).toBe(true);
-    expect(await doc.confirmWordCell({ spanId: 'gl-1' })).toBe(true);
-    expect(await doc.confirmWordCell({ spanId: 'nope' })).toBe(true);
+    expect(await doc.confirmWordCell({ scope: 'word', spanId: 'pos-1' })).toBe(true);
+    expect(await doc.confirmWordCell({ scope: 'morpheme', spanId: 'gl-1' })).toBe(true);
+    expect(await doc.confirmWordCell({ scope: 'word', spanId: 'nope' })).toBe(true);
+    // A span looked for in the other scope is not found.
+    expect(await doc.confirmWordCell({ scope: 'word', spanId: 'gl-1' })).toBe(true);
     expect(await doc.confirmWordCell({ morphemeId: 'm-2' })).toBe(true);
     expect(kinds(doc.client).filter((k) => k.endsWith('patchMetadata'))).toEqual([]);
   });

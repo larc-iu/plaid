@@ -1066,19 +1066,17 @@ export const analysisCopyMutations = {
   },
 
   // Confirm ONE cell of a word as it is (plain Enter on it), the one-cell
-  // counterpart of confirmWordAnalysis. `spanId` names a word's or a
-  // morpheme's field, `morphemeId` a morpheme's form, whose provenance is the
-  // morpheme token's own. The value stays and this writer's confirm stamp is
+  // counterpart of confirmWordAnalysis. `spanId` names a field's span in
+  // `scope` ('word' or 'morpheme'), `morphemeId` a morpheme's form, whose
+  // provenance is the morpheme token's own. The value stays and this writer's confirm stamp is
   // merged over it, by the same policy as the word accept (confirmStamp).
   // Nothing else on the word is touched. No-op (true) when the cell holds
   // nothing this writer reviews.
-  async confirmWordCell({ spanId = null, morphemeId = null } = {}) {
+  async confirmWordCell({ scope = null, spanId = null, morphemeId = null } = {}) {
     const findSpan = (info) => {
-      for (const scope of ['word', 'morpheme']) {
-        for (const sl of info.spanLayers?.[scope] || []) {
-          const s = (sl.spans || []).find((x) => x.id === spanId);
-          if (s) return { span: s, field: sl.name };
-        }
+      for (const sl of info.spanLayers?.[scope] || []) {
+        const s = (sl.spans || []).find((x) => x.id === spanId);
+        if (s) return { span: s, field: sl.name };
       }
       return null;
     };
