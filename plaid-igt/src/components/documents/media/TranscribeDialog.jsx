@@ -13,7 +13,9 @@ import { t } from '@ui/lib/i18n.js';
 // Speech detection by a service takes no write lock, so its run is said here
 // (`isProcessing`) and keeps Run disabled: refused after Run, the dialog would
 // already be gone (REV-RUN-5). A method that takes regions fills the proposed
-// segments instead, and the dialog says how many (transcribeRegions.js).
+// segments instead, and the dialog says how many (transcribeRegions.js). So
+// Run waits for the built-in detector too: while it runs, the proposals are
+// half replaced.
 export function TranscribeDialog({ mediaOps, readOnly = false }) {
   const { writeLock } = useDocumentCtx();
   const {
@@ -27,6 +29,7 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
   } = mediaOps;
   const channels = useChosenChannels(channelSpeakers, channelCount);
   const filled = regionCount(transcribeSpot.service, vad?.proposals, channels.chosen);
+  const detecting = isProcessing || vad?.status === 'running';
   return (
     <ServiceSpotDialog
       label={t('Transcribe')}
@@ -43,14 +46,16 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
       onRun={() => handleTranscribe({ channels: channels.chosen })}
       writeLock={writeLock}
       blockedHint={
-        isProcessing && !writeLock
+        detecting && !writeLock
           ? t('Speech detection is running. One run at a time on a document.')
           : null
       }
       searching={t('Looking for a transcription service.')}
       noneOnline={t('No transcription service is online for this project.')}
       disabled={readOnly || isUploading}
-      blocked={!transcribeSpot.service || isUploading || channels.none || channels.waiting}
+      blocked={
+        !transcribeSpot.service || isUploading || detecting || channels.none || channels.waiting
+      }
     >
       <ChannelChecklist channels={channels} />
     </ServiceSpotDialog>

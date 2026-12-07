@@ -336,7 +336,8 @@ Each proposal is transcribed on its own, and its text becomes a segment with the
 A proposal with no speech found in it stays a proposal.
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
 To transcribe the whole recording instead, discard the proposals first.
-If the run fails or is stopped partway, the proposals transcribed before then are segments, and the rest stay proposals.
+If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
+Those transcribed before then are segments, except that a stop during one very long proposal can leave them all as proposals.
 
 == Timeline
 

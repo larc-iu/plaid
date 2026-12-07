@@ -1105,6 +1105,11 @@ export const useMediaOperations = () => {
                 },
                 {
                   successMessage: t('Transcription complete'),
+                  // A stop during one long proposal can lose what was heard
+                  // before it, so only what was written is promised.
+                  stoppedMessage: t(
+                    'Stopped partway. Segments written before the stop are in the document.',
+                  ),
                   notice,
                   errorTitle: t('Failed to transcribe'),
                   stoppedTitle: t('Transcribe'),
