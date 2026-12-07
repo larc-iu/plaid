@@ -1,0 +1,798 @@
+[
+  {
+    "why": "a verifier types a new value over a machine one: every key goes",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "VERB"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null
+    }
+  },
+  {
+    "why": "a verifier picks an alternative the producer weighed: every key goes",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "PROPN"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null
+    }
+  },
+  {
+    "why": "a verifier picks an alternative with its own probability (valueLinks): every key goes",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "PROPN",
+      "prob": 0.25
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null
+    }
+  },
+  {
+    "why": "a verifier changes a machine morpheme form the producer weighed: every key goes",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "kat",
+      "probsKey": "formProbs"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null
+    }
+  },
+  {
+    "why": "a verifier changes a value with no options given: changes defaults to true",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {},
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null
+    }
+  },
+  {
+    "why": "a verifier leaves a machine value as it was: confirmed, every key kept",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "changes": false,
+      "value": "NOUN"
+    },
+    "want": {
+      "provConfirmed": true
+    }
+  },
+  {
+    "why": "a verifier leaves it as it was, a probability given: confirmed, provProb untouched",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "changes": false,
+      "value": "NOUN",
+      "prob": 0.25
+    },
+    "want": {
+      "provConfirmed": true
+    }
+  },
+  {
+    "why": "a verifier changes a contributed value: the contributor keys go",
+    "contributor": null,
+    "metadata": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com"
+    },
+    "opts": {
+      "value": "cat"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null
+    }
+  },
+  {
+    "why": "a verifier leaves a contributed value as it was: confirmed",
+    "contributor": null,
+    "metadata": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com"
+    },
+    "opts": {
+      "changes": false,
+      "value": "cat"
+    },
+    "want": {
+      "provConfirmed": true
+    }
+  },
+  {
+    "why": "a verifier changes a verified machine value: every key goes, the confirmation too",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      },
+      "provConfirmed": true
+    },
+    "opts": {
+      "value": "VERB"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provProb": null,
+      "provDetail": null,
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a verifier changes a verified contributed value: every key goes",
+    "contributor": null,
+    "metadata": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": true
+    },
+    "opts": {
+      "value": "dog"
+    },
+    "want": {
+      "prov": null,
+      "provSource": null,
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a verifier leaves a verified value as it was: nothing to merge",
+    "contributor": null,
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      },
+      "provConfirmed": true
+    },
+    "opts": {
+      "changes": false,
+      "value": "NOUN"
+    },
+    "want": null
+  },
+  {
+    "why": "a verifier changes a value a person made: nothing to merge",
+    "contributor": null,
+    "metadata": null,
+    "opts": {
+      "value": "cat"
+    },
+    "want": null
+  },
+  {
+    "why": "a verifier changes a value whose metadata holds no provenance: nothing to merge",
+    "contributor": null,
+    "metadata": {
+      "note": "x"
+    },
+    "opts": {
+      "value": "cat"
+    },
+    "want": null
+  },
+  {
+    "why": "a verifier leaves a person's value as it was: nothing to merge",
+    "contributor": null,
+    "metadata": null,
+    "opts": {
+      "changes": false,
+      "value": "cat"
+    },
+    "want": null
+  },
+  {
+    "why": "a contributor types a new value over a machine one: contributed, provProb goes, provDetail stays",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "VERB"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": null
+    }
+  },
+  {
+    "why": "a contributor picks an alternative the producer weighed: its probability",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "PROPN"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": 0.3
+    }
+  },
+  {
+    "why": "a contributor picks an alternative with its own probability: that number",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "PROPN",
+      "prob": 0.25
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": 0.25
+    }
+  },
+  {
+    "why": "a contributor changes a morpheme form the producer weighed: its probability",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "kat",
+      "probsKey": "formProbs"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": 0.7
+    }
+  },
+  {
+    "why": "a value the producer weighed under the other key is not weighed",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "PROPN",
+      "probsKey": "formProbs"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": null
+    }
+  },
+  {
+    "why": "a label weighed at no probability is not weighed",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "X"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": null
+    }
+  },
+  {
+    "why": "a label that names an object property is not weighed",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "value": "constructor"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": null
+    }
+  },
+  {
+    "why": "a contributor leaves a machine value as it was: contributed, provProb kept",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      }
+    },
+    "opts": {
+      "changes": false,
+      "value": "NOUN"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a contributor changes a verified machine value: contributed, the confirmation goes",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "value": "NOUN",
+        "valueProbs": {
+          "NOUN": 0.6,
+          "PROPN": 0.3,
+          "X": 2,
+          "": 0.1
+        },
+        "formProbs": {
+          "kat": 0.7
+        },
+        "valueLinks": [
+          {
+            "value": "PROPN",
+            "item": "s1",
+            "prob": 0.25
+          }
+        ]
+      },
+      "provConfirmed": true
+    },
+    "opts": {
+      "value": "VERB"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": null
+    }
+  },
+  {
+    "why": "a contributor changes a value a person made: contributed",
+    "contributor": "ann@x.com",
+    "metadata": null,
+    "opts": {
+      "value": "cat"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a contributor changes another contributor's value: contributed as theirs",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "contributed",
+      "provSource": "user:bo@x.com"
+    },
+    "opts": {
+      "value": "cat"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a contributor picks a value weighed at 0: it says so",
+    "contributor": "ann@x.com",
+    "metadata": {
+      "prov": "inferred",
+      "provSource": "service:x",
+      "provProb": 0.6,
+      "provDetail": {
+        "valueProbs": {
+          "a": 0
+        }
+      },
+      "provConfirmed": true
+    },
+    "opts": {
+      "value": "a"
+    },
+    "want": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null,
+      "provProb": 0
+    }
+  }
+]

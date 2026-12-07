@@ -8,6 +8,9 @@ import {
   DEFAULT_CONFIDENCE_THRESHOLD, readConfidenceThreshold, machineProb, isDoubtful,
   VALUE_PROBS_KEY, FORM_PROBS_KEY, readValueProbs,
 } from '../src/provenance.js';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { mergeMetadata } from '../src/metadataOps.js';
 
 const CONTRIBUTED = { prov: 'contributed', provSource: 'user:ann@x.com' };
@@ -225,22 +228,40 @@ test('writerPolicy for a contributor: everything contributed, reviews machine on
     { ...CONTRIBUTED, provDetail: { value: 'cat', guess: 'gloss:precedent' } });
 });
 
-test('valueEditStamp: a typed change drops provProb, a pick writes its own, a re-type keeps it', () => {
-  const v = writerPolicy(null);
-  const machine = stampInferred('service:x', { prob: 0.8, detail: { value: 'cat' } });
-  assert.deepEqual(v.valueEditStamp(machine), { provConfirmed: true, provProb: null });
-  assert.deepEqual(v.valueEditStamp(machine, { prob: 0.15 }), { provConfirmed: true, provProb: 0.15 });
-  assert.deepEqual(v.valueEditStamp(machine, { changes: false }), PROV_CONFIRMED);
-  assert.deepEqual(v.valueEditStamp(machine, { changes: false, prob: 0.15 }), PROV_CONFIRMED);
-  assert.equal(v.valueEditStamp(null), null);
-  assert.equal(v.valueEditStamp({ ...machine, provConfirmed: true, provProb: undefined }), null);
-  assert.deepEqual(v.valueEditStamp({ ...machine, provConfirmed: true }), { provProb: null });
+// The owner's ruling of 2026-12-07: a verifier who changes a value makes the
+// entity theirs, every provenance key gone. The table is shared with the
+// Python client (tests/test_provenance.py), which must give the same
+// fragment for every row.
+const stampCases = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'value-edit-stamps.json'), 'utf8'),
+);
+
+test('valueEditStamp gives every fragment of the shared table', () => {
+  for (const c of stampCases) {
+    assert.deepEqual(writerPolicy(c.contributor).valueEditStamp(c.metadata, c.opts), c.want, c.why);
+  }
+});
+
+test('a verifier\'s change merged over machine metadata leaves a plain entity', () => {
+  const machine = { ...stampInferred('service:x', { prob: 0.8, detail: { value: 'cat' } }), note: 'x' };
+  const after = mergeMetadata(machine, writerPolicy(null).valueEditStamp(machine, { value: 'dog' }));
+  assert.deepEqual(after, { note: 'x' });
+  assert.equal(provState(after), PROV_STATES.HUMAN);
+});
+
+test('valueEditStamp: a contributor\'s typed change drops provProb, a pick writes its own, a re-type keeps it', () => {
   const c = writerPolicy('ann@x.com');
+  const machine = stampInferred('service:x', { prob: 0.8, detail: { value: 'cat' } });
   assert.deepEqual(c.valueEditStamp(machine), { ...CONTRIBUTED, provConfirmed: null, provProb: null });
   assert.deepEqual(c.valueEditStamp(machine, { prob: 0.15 }),
     { ...CONTRIBUTED, provConfirmed: null, provProb: 0.15 });
+  assert.deepEqual(c.valueEditStamp(machine, { changes: false, prob: 0.15 }),
+    { ...CONTRIBUTED, provConfirmed: null });
   // provDetail stays: the fragment never names it.
-  assert.equal('provDetail' in v.valueEditStamp(machine), false);
+  assert.equal('provDetail' in c.valueEditStamp(machine), false);
+  const v = writerPolicy(null);
+  assert.deepEqual(v.valueEditStamp(machine, { changes: false }), PROV_CONFIRMED);
+  assert.equal(v.valueEditStamp(null), null);
 });
 
 // The fragment a confirm writes, read without an entity, is confirmStamp of
@@ -259,29 +280,22 @@ test('confirmFragment is what confirmStamp merges over anything reviewable', () 
 // held, however it was entered, read from the entity's own distribution.
 // Mirrored row for row in test_provenance.py.
 test('valueEditStamp reads the producer\'s probability for the new value from provDetail', () => {
-  const v = writerPolicy(null);
+  const c = writerPolicy('ann@x.com');
   const machine = stampInferred('service:x', {
     prob: 0.6,
     detail: { value: 'NOUN', valueProbs: { NOUN: 0.6, PROPN: 0.3, X: 2, '': 0.1 }, formProbs: { kat: 0.7 } },
   });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'PROPN' }), { provConfirmed: true, provProb: 0.3 });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'VERB' }), { provConfirmed: true, provProb: null });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'X' }), { provConfirmed: true, provProb: null });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'constructor' }),
-    { provConfirmed: true, provProb: null });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'PROPN', prob: 0.25 }),
-    { provConfirmed: true, provProb: 0.25 });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'PROPN', changes: false }), PROV_CONFIRMED);
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'kat', probsKey: FORM_PROBS_KEY }),
-    { provConfirmed: true, provProb: 0.7 });
-  assert.deepEqual(v.valueEditStamp(machine, { value: 'PROPN', probsKey: FORM_PROBS_KEY }),
-    { provConfirmed: true, provProb: null });
-  const c = writerPolicy('ann@x.com');
-  assert.deepEqual(c.valueEditStamp(machine, { value: 'PROPN' }),
-    { ...CONTRIBUTED, provConfirmed: null, provProb: 0.3 });
+  const stamp = (p) => ({ ...CONTRIBUTED, provConfirmed: null, provProb: p });
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'PROPN' }), stamp(0.3));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'VERB' }), stamp(null));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'X' }), stamp(null));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'constructor' }), stamp(null));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'PROPN', prob: 0.25 }), stamp(0.25));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'kat', probsKey: FORM_PROBS_KEY }), stamp(0.7));
+  assert.deepEqual(c.valueEditStamp(machine, { value: 'PROPN', probsKey: FORM_PROBS_KEY }), stamp(null));
   // A verified value the producer weighed at 0 still says so.
   const verified = { ...stampInferred('service:x', { detail: { valueProbs: { a: 0 } } }), provConfirmed: true };
-  assert.deepEqual(v.valueEditStamp(verified, { value: 'a' }), { provProb: 0 });
+  assert.deepEqual(c.valueEditStamp(verified, { value: 'a' }), stamp(0));
 });
 
 test('readValueProbs keeps only the probabilities, under the key asked for', () => {
@@ -299,14 +313,15 @@ test('readValueProbs keeps only the probabilities, under the key asked for', () 
 const ODD_PROBS = [2, -1, 1.0001, NaN, Infinity, -Infinity, '0.5', true, false, {}, [0.5]];
 
 test('valueEditStamp takes only a probability in [0, 1] as a pick\'s prob', () => {
-  const v = writerPolicy(null);
+  const c = writerPolicy('ann@x.com');
   const machine = stampInferred('service:x', { prob: 0.8 });
+  const stamp = (p) => ({ ...CONTRIBUTED, provConfirmed: null, provProb: p });
   for (const prob of ODD_PROBS)
-    assert.deepEqual(v.valueEditStamp(machine, { prob }), { provConfirmed: true, provProb: null },
-      String(prob));
-  assert.deepEqual(v.valueEditStamp(machine, { prob: 0 }), { provConfirmed: true, provProb: 0 });
-  assert.deepEqual(v.valueEditStamp(machine, { prob: 1 }), { provConfirmed: true, provProb: 1 });
-  assert.equal(v.valueEditStamp({ prov: 'inferred', provSource: 'x', provConfirmed: true }, { prob: 2 }), null);
+    assert.deepEqual(c.valueEditStamp(machine, { prob }), stamp(null), String(prob));
+  assert.deepEqual(c.valueEditStamp(machine, { prob: 0 }), stamp(0));
+  assert.deepEqual(c.valueEditStamp(machine, { prob: 1 }), stamp(1));
+  assert.deepEqual(c.valueEditStamp({ prov: 'inferred', provSource: 'x', provConfirmed: true }, { prob: 2 }),
+    { ...CONTRIBUTED, provConfirmed: null });
 });
 
 test('a machine stamp carries provProb only when it is a probability in [0, 1]', () => {

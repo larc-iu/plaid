@@ -16,7 +16,7 @@ for the value. Together they give four states:
 - ``contributed`` — ``{'prov': 'contributed', 'provSource': 'user:<id>'}``;
   a contributor made it and no verifier has vouched for it.
 - ``verified``    — either origin plus ``{'provConfirmed': True}``; a
-  verifier confirmed (or edited) it. ``prov``/``provSource`` stay so the
+  verifier confirmed it as it was. ``prov``/``provSource`` stay so the
   origin remains traceable.
 
 The write contract every machine writer must follow:
@@ -26,8 +26,11 @@ The write contract every machine writer must follow:
    material unless explicitly told to overwrite (an explicit, per-run,
    user-facing opt-in — for services, a declared boolean ``overwrite``
    parameter). A contributor's work is a person's work.
-3. A verifier's edit of machine or contributed material verifies it: the edit
-   also stamps ``{'provConfirmed': True}`` (see :func:`verify_on_edit`). A
+3. A verifier who accepts machine or contributed material as it is verifies
+   it: the gesture, or an edit that leaves the value as it was, stamps
+   ``{'provConfirmed': True}`` (see :func:`verify_on_edit`). A verifier who
+   changes the value makes the entity theirs: every provenance key goes, and
+   it reads as a value they typed (:meth:`WriterPolicy.value_edit_stamp`). A
    contributor's edit of anything marks it contributed: the edit merges
    :func:`stamp_contributed` and drops any earlier confirmation (see
    :func:`contribute_on_edit`). Who is a contributor is the PROJECT's call,
@@ -69,9 +72,11 @@ else it considered, in two reserved slots split along the queryability line:
   distributions, model name/version, raw scores. Deliberately nested (not
   queryable); keep it small (top-k, not whole-vocabulary dumps).
 
-``provDetail`` describes the machine's ORIGINAL prediction and is kept after
-human edits (history is valuable). ``provProb`` is the producer's probability
-for the value the entity holds, however a person entered it: a value the
+``provDetail`` describes the machine's ORIGINAL prediction. It stays when a
+verifier confirms the value and when a contributor edits it, and goes with
+every other provenance key when a verifier changes the value (History still
+shows what the machine wrote). ``provProb`` is the producer's probability for
+the value the entity holds, however a contributor entered it: a value the
 producer weighed (one in ``provDetail.valueProbs``, or ``formProbs`` for a
 morpheme's form) carries that probability, and a value it never weighed
 carries none (:meth:`WriterPolicy.value_edit_stamp` is the one
@@ -83,9 +88,10 @@ Recommended ``provDetail`` keys, so consumers (review dashboards, ranked
 alternatives) can read any producer's output:
 
 - ``value`` (spans) / ``form`` (morpheme tokens): the value the producer
-  wrote, mirroring the entity's own field. The entity may be edited later;
-  this copy is what makes "accepted as-is" vs "corrected" answerable once
-  the entity is verified.
+  wrote, mirroring the entity's own field. A verified entity holds the value
+  the verifier accepted, since a verifier's change clears every provenance
+  key. This copy differs from the entity's own only after a contributor's
+  edit.
 - ``valueProbs`` / ``formProbs``: a top-k ``{label: probability}`` map over
   the alternatives the producer considered, the chosen label included
   (``provProb``, when given, is that label's entry duplicated flat).
@@ -220,8 +226,10 @@ def needs_review(metadata):
 
 def verify_on_edit(metadata):
     """The metadata fragment a VERIFIER's edit of this entity should merge in
-    (write-contract rule 3): ``{'provConfirmed': True}`` when the entity
-    needs review, else ``None`` (nothing to do)."""
+    when the edit keeps its value, or touches no value at all (write-contract
+    rule 3): ``{'provConfirmed': True}`` when the entity needs review, else
+    ``None`` (nothing to do). A verifier's edit that changes the value clears
+    every provenance key instead (:meth:`WriterPolicy.value_edit_stamp`)."""
     return {PROV_CONFIRMED_KEY: True} if needs_review(metadata) else None
 
 
@@ -391,30 +399,41 @@ class WriterPolicy:
         return stamp_contributed(self.contributor_id) if self.is_contributor else None
 
     def edit_stamp(self, metadata):
-        """The fragment an EDIT merges over the entity's metadata, or ``None``
-        when there is nothing to merge: a verifier confirms what needs review;
-        a contributor's edit marks the entity contributed, dropping any
-        earlier confirmation."""
+        """The fragment an EDIT that replaces no value merges over the
+        entity's metadata, or ``None`` when there is nothing to merge: a
+        verifier confirms what needs review; a contributor's edit marks the
+        entity contributed, dropping any earlier confirmation. An edit of the
+        value goes through :meth:`value_edit_stamp`."""
         if self.is_contributor:
             return contribute_on_edit(metadata, self.contributor_id)
         return verify_on_edit(metadata)
 
     def value_edit_stamp(self, metadata, changes=True, value=None, probs_key=VALUE_PROBS_KEY,
                          prob=None):
-        """The fragment a person's edit of a VALUE merges: :meth:`edit_stamp`,
-        plus what the edit means for ``provProb``, the producer's probability
-        for the value the entity holds, however it was entered. A new
-        ``value`` the producer weighed, found in the entity's own
+        """The fragment a person's edit of a VALUE merges. ``changes`` says
+        the new value differs from the one the entity holds, and the caller
+        must know it: the policy never sees the old value. An edit that
+        ``changes`` nothing is :meth:`edit_stamp`: a verifier confirms what
+        needs review, a contributor marks it contributed.
+
+        A VERIFIER's change makes the entity theirs: every provenance key it
+        held is removed (:meth:`repoint_stamp`), so it reads as a value typed
+        from scratch, a picked alternative of the producer's included.
+
+        A CONTRIBUTOR's change is :meth:`edit_stamp` plus what it means for
+        ``provProb``, the producer's probability for the value the entity
+        holds. A new ``value`` the producer weighed, found in the entity's own
         ``provDetail[probs_key]`` (``valueProbs``, or ``formProbs`` for a
         morpheme's form), carries that probability. A ``prob`` in [0, 1] is
         used instead when the caller knows the number from elsewhere (a gloss
         alternative's own ``valueLinks`` entry). A new value the producer
-        never weighed removes ``provProb``. A value that ``changes`` nothing
-        keeps it. ``provDetail`` stays, as history. ``None`` when there is
-        nothing to merge."""
+        never weighed removes ``provProb``. ``provDetail`` stays, as history.
+        ``None`` when there is nothing to merge."""
         stamp = self.edit_stamp(metadata)
         if not changes:
             return stamp
+        if not self.is_contributor:
+            return self.repoint_stamp(metadata)
         probs = read_value_probs(metadata, probs_key)
         weighed = probs.get(value) if probs and isinstance(value, str) else None
         p = prob if is_probability(prob) else weighed

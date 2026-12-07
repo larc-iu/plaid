@@ -6,8 +6,11 @@ Run with::
     cd plaid-client-py && python -m pytest tests/ -q
 """
 
+import json
 import os
 import sys
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
@@ -146,18 +149,40 @@ def test_writer_policy():
     assert c.adopt_stamp('g', {'value': 'cat'}) == {**CONTRIB, 'provDetail': {'value': 'cat', 'guess': 'g'}}
 
 
+# The owner's ruling of 2026-12-07: a verifier who changes a value makes the
+# entity theirs, every provenance key gone. The table is the JS client's
+# test/fixtures/value-edit-stamps.json, so both give the same fragment for
+# every row.
+STAMP_CASES_FILE = os.path.join(os.path.dirname(__file__), '..', '..', 'plaid-client-js', 'test',
+                                'fixtures', 'value-edit-stamps.json')
+with open(STAMP_CASES_FILE, encoding='utf-8') as _f:
+    STAMP_CASES = json.load(_f)
+_OPT_NAMES = {'changes': 'changes', 'value': 'value', 'probsKey': 'probs_key', 'prob': 'prob'}
+
+
+@pytest.mark.parametrize('case', STAMP_CASES, ids=[c['why'] for c in STAMP_CASES])
+def test_value_edit_stamp_gives_every_fragment_of_the_shared_table(case):
+    opts = {_OPT_NAMES[k]: v for k, v in case['opts'].items()}
+    assert WriterPolicy(case['contributor']).value_edit_stamp(case['metadata'], **opts) == case['want']
+
+
+def test_a_verifiers_change_merged_over_machine_metadata_leaves_a_plain_entity():
+    m = {**stamp_inferred('service:x', prob=0.8, detail={'value': 'cat'}), 'note': 'x'}
+    after = apply_metadata_ops(m, metadata_ops(WriterPolicy(None).value_edit_stamp(m, value='dog')))
+    assert after == {'note': 'x'}
+    assert prov_state(after) == HUMAN
+
+
 def test_value_edit_stamp_matches_the_js_client():
-    v = WriterPolicy(None)
-    m = stamp_inferred('service:x', prob=0.8, detail={'value': 'cat'})
-    assert v.value_edit_stamp(m) == {'provConfirmed': True, 'provProb': None}
-    assert v.value_edit_stamp(m, prob=0.15) == {'provConfirmed': True, 'provProb': 0.15}
-    assert v.value_edit_stamp(m, changes=False) == {'provConfirmed': True}
-    assert v.value_edit_stamp(m, changes=False, prob=0.15) == {'provConfirmed': True}
-    assert v.value_edit_stamp(None) is None
-    assert v.value_edit_stamp({**m, 'provConfirmed': True}) == {'provProb': None}
     c = WriterPolicy('ann@x.com')
+    m = stamp_inferred('service:x', prob=0.8, detail={'value': 'cat'})
     assert c.value_edit_stamp(m) == {**CONTRIB, 'provConfirmed': None, 'provProb': None}
     assert c.value_edit_stamp(m, prob=0.15) == {**CONTRIB, 'provConfirmed': None, 'provProb': 0.15}
+    assert c.value_edit_stamp(m, changes=False, prob=0.15) == {**CONTRIB, 'provConfirmed': None}
+    assert 'provDetail' not in c.value_edit_stamp(m)
+    v = WriterPolicy(None)
+    assert v.value_edit_stamp(m, changes=False) == {'provConfirmed': True}
+    assert v.value_edit_stamp(None) is None
 
 
 # R5 and REV-PROV-3: provProb is the producer's probability for the value now
@@ -175,24 +200,22 @@ def test_confirm_fragment_is_what_confirm_stamp_merges_over_anything_reviewable(
 
 # Mirrors provenance.test.js row for row.
 def test_value_edit_stamp_reads_the_producers_probability_for_the_new_value():
-    v = WriterPolicy(None)
+    c = WriterPolicy('ann@x.com')
     m = stamp_inferred('service:x', prob=0.6, detail={
         'value': 'NOUN', 'valueProbs': {'NOUN': 0.6, 'PROPN': 0.3, 'X': 2, '': 0.1},
         'formProbs': {'kat': 0.7}})
-    assert v.value_edit_stamp(m, value='PROPN') == {'provConfirmed': True, 'provProb': 0.3}
-    assert v.value_edit_stamp(m, value='VERB') == {'provConfirmed': True, 'provProb': None}
-    assert v.value_edit_stamp(m, value='X') == {'provConfirmed': True, 'provProb': None}
-    assert v.value_edit_stamp(m, value='constructor') == {'provConfirmed': True, 'provProb': None}
-    assert v.value_edit_stamp(m, value='PROPN', prob=0.25) == {'provConfirmed': True, 'provProb': 0.25}
-    assert v.value_edit_stamp(m, value='PROPN', changes=False) == {'provConfirmed': True}
-    assert v.value_edit_stamp(m, value='kat', probs_key=FORM_PROBS_KEY) == {
-        'provConfirmed': True, 'provProb': 0.7}
-    assert v.value_edit_stamp(m, value='PROPN', probs_key=FORM_PROBS_KEY) == {
-        'provConfirmed': True, 'provProb': None}
-    c = WriterPolicy('ann@x.com')
-    assert c.value_edit_stamp(m, value='PROPN') == {**CONTRIB, 'provConfirmed': None, 'provProb': 0.3}
+
+    def stamp(p):
+        return {**CONTRIB, 'provConfirmed': None, 'provProb': p}
+    assert c.value_edit_stamp(m, value='PROPN') == stamp(0.3)
+    assert c.value_edit_stamp(m, value='VERB') == stamp(None)
+    assert c.value_edit_stamp(m, value='X') == stamp(None)
+    assert c.value_edit_stamp(m, value='constructor') == stamp(None)
+    assert c.value_edit_stamp(m, value='PROPN', prob=0.25) == stamp(0.25)
+    assert c.value_edit_stamp(m, value='kat', probs_key=FORM_PROBS_KEY) == stamp(0.7)
+    assert c.value_edit_stamp(m, value='PROPN', probs_key=FORM_PROBS_KEY) == stamp(None)
     verified = {**stamp_inferred('service:x', detail={'valueProbs': {'a': 0}}), 'provConfirmed': True}
-    assert v.value_edit_stamp(verified, value='a') == {'provProb': 0}
+    assert c.value_edit_stamp(verified, value='a') == stamp(0)
 
 
 def test_read_value_probs_keeps_only_the_probabilities_under_the_key_asked_for():
@@ -212,13 +235,17 @@ ODD_PROBS = [2, -1, 1.0001, float('nan'), float('inf'), float('-inf'), '0.5', Tr
 
 
 def test_value_edit_stamp_takes_only_a_probability_as_a_picks_prob():
-    v = WriterPolicy(None)
+    c = WriterPolicy('ann@x.com')
     m = stamp_inferred('service:x', prob=0.8)
+
+    def stamp(p):
+        return {**CONTRIB, 'provConfirmed': None, 'provProb': p}
     for prob in ODD_PROBS:
-        assert v.value_edit_stamp(m, prob=prob) == {'provConfirmed': True, 'provProb': None}, prob
-    assert v.value_edit_stamp(m, prob=0) == {'provConfirmed': True, 'provProb': 0}
-    assert v.value_edit_stamp(m, prob=1) == {'provConfirmed': True, 'provProb': 1}
-    assert v.value_edit_stamp({'prov': 'inferred', 'provSource': 'x', 'provConfirmed': True}, prob=2) is None
+        assert c.value_edit_stamp(m, prob=prob) == stamp(None), prob
+    assert c.value_edit_stamp(m, prob=0) == stamp(0)
+    assert c.value_edit_stamp(m, prob=1) == stamp(1)
+    assert c.value_edit_stamp({'prov': 'inferred', 'provSource': 'x', 'provConfirmed': True},
+                              prob=2) == {**CONTRIB, 'provConfirmed': None}
 
 
 def test_a_machine_stamp_carries_prov_prob_only_when_it_is_a_probability():

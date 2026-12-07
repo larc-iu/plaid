@@ -17,7 +17,7 @@
  *   contributed        — { prov: 'contributed', provSource: 'user:<id>' };
  *                        a contributor made it, no verifier has vouched.
  *   verified           — either origin + { provConfirmed: true }; a verifier
- *                        confirmed (or edited) it. prov/provSource stay so
+ *                        confirmed it as it was. prov/provSource stay so
  *                        the origin remains traceable.
  *
  * The write contract every machine writer must follow:
@@ -26,9 +26,13 @@
  *      verified material unless explicitly told to overwrite (an explicit,
  *      per-run, user-facing opt-in — for services, a declared boolean
  *      `overwrite` parameter). A contributor's work is a person's work.
- *   3. A verifier's edit of machine or contributed material verifies it:
- *      the edit also stamps { provConfirmed: true } (see verifyOnEdit).
- *      A contributor's edit of anything marks it contributed: the edit
+ *   3. A verifier who accepts machine or contributed material as it is
+ *      verifies it: the gesture, or an edit that leaves the value as it
+ *      was, stamps { provConfirmed: true } (see verifyOnEdit). A verifier
+ *      who changes the value makes the entity theirs: every provenance key
+ *      goes, and it reads as a value they typed (writerPolicy's
+ *      valueEditStamp). A contributor's edit of anything marks it
+ *      contributed: the edit
  *      merges stampContributed(userId) and drops any earlier confirmation
  *      (see contributeOnEdit). Who is a contributor is the PROJECT's call,
  *      recorded once for every app (see "Review" below); a service running
@@ -67,22 +71,25 @@
  *   - provDetail: ONE open map for everything else — top-k alternatives or
  *     distributions, model name/version, raw scores. Deliberately nested
  *     (not queryable); keep it small (top-k, not whole-vocabulary dumps).
- * provDetail describes the machine's ORIGINAL prediction and is kept after
- * human edits (history is valuable). provProb is the producer's probability
- * for the value the entity holds, however a person entered it: a value the
- * producer weighed (one in provDetail.valueProbs, or formProbs for a
- * morpheme's form) carries that probability, and a value it never weighed
- * carries none (writerPolicy's valueEditStamp is the one implementation,
- * and it reads the distribution itself). A consumer still must not present
- * provProb as the machine's confidence once the entity is verified
- * (provConfirmed is exactly the flag to check).
+ * provDetail describes the machine's ORIGINAL prediction. It stays when a
+ * verifier confirms the value and when a contributor edits it, and goes with
+ * every other provenance key when a verifier changes the value (History
+ * still shows what the machine wrote). provProb is the producer's
+ * probability for the value the entity holds, however a contributor entered
+ * it: a value the producer weighed (one in provDetail.valueProbs, or
+ * formProbs for a morpheme's form) carries that probability, and a value it
+ * never weighed carries none (writerPolicy's valueEditStamp is the one
+ * implementation, and it reads the distribution itself). A consumer still
+ * must not present provProb as the machine's confidence once the entity is
+ * verified (provConfirmed is exactly the flag to check).
  *
  * Recommended provDetail keys, so consumers (review dashboards, ranked
  * alternatives) can read any producer's output:
  *   - value (spans) / form (morpheme tokens): the value the producer
- *     wrote, mirroring the entity's own field. The entity may be edited
- *     later; this copy is what makes "accepted as-is" vs "corrected"
- *     answerable once the entity is verified.
+ *     wrote, mirroring the entity's own field. A verified entity holds the
+ *     value the verifier accepted, since a verifier's change clears every
+ *     provenance key. This copy differs from the entity's own only after a
+ *     contributor's edit.
  *   - valueProbs / formProbs: a top-k {label: probability} map over the
  *     alternatives the producer considered, the chosen label included
  *     (provProb, when given, is that label's entry duplicated flat).
@@ -105,7 +112,7 @@ export const PROV = Object.freeze({
   key: 'prov',
   /** Which producer, e.g. 'service:<id>', 'rule:precedent-or-unique'. */
   sourceKey: 'provSource',
-  /** true once a human confirmed (or edited) the inferred value. */
+  /** true once a verifier confirmed the value as it was. */
   confirmedKey: 'provConfirmed',
   /** Producer's probability ([0,1]) for the chosen value. Flat = queryable. */
   probKey: 'provProb',
@@ -259,8 +266,10 @@ export const needsReview = (metadata) => {
 
 /**
  * The metadata fragment a VERIFIER's edit of this entity should merge in
- * (write-contract rule 3): PROV_CONFIRMED when the entity needs review,
- * else null (nothing to do).
+ * when the edit keeps its value, or touches no value at all (write-contract
+ * rule 3): PROV_CONFIRMED when the entity needs review, else null (nothing
+ * to do). A verifier's edit that changes the value clears every provenance
+ * key instead (writerPolicy's valueEditStamp).
  * @param {object|null|undefined} metadata
  */
 export const verifyOnEdit = (metadata) => (needsReview(metadata) ? PROV_CONFIRMED : null);
@@ -482,29 +491,48 @@ export const writerPolicy = (contributorId = null) => {
   const editStamp = (metadata) =>
     contributor ? contributeOnEdit(metadata, id) : verifyOnEdit(metadata);
   const confirmFragment = () => (contributor ? contributeOnEdit(null, id) : PROV_CONFIRMED);
+  // Every provenance key the entity holds removed (a null deletes it, see
+  // metadataOps), and the create stamp merged: what the entity carries had
+  // this writer made it.
+  const repointStamp = (metadata) => {
+    const cleared = {};
+    for (const k of PROVENANCE_KEYS) if (metadata?.[k] != null) cleared[k] = null;
+    const fragment = { ...cleared, ...(contributor ? stampContributed(id) : {}) };
+    return Object.keys(fragment).length ? fragment : null;
+  };
   return Object.freeze({
     contributorId: id,
     isContributor: contributor,
     /** The metadata a NEW entity carries: null for a verifier. */
     createStamp: contributor ? stampContributed(id) : null,
     /**
-     * The fragment an EDIT merges over the entity's metadata, or null when
-     * there is nothing to merge: a verifier confirms what needs review; a
-     * contributor's edit marks the entity contributed, dropping any earlier
-     * confirmation.
+     * The fragment an EDIT that replaces no value merges over the entity's
+     * metadata, or null when there is nothing to merge: a verifier confirms
+     * what needs review; a contributor's edit marks the entity contributed,
+     * dropping any earlier confirmation. An edit of the value goes through
+     * valueEditStamp.
      */
     editStamp,
     /**
-     * The fragment a person's edit of a VALUE merges: editStamp, plus what
-     * the edit means for provProb, the producer's probability for the value
-     * the entity holds, however it was entered. A new `value` the producer
-     * weighed, found in the entity's own provDetail[probsKey] (valueProbs,
-     * or formProbs for a morpheme's form), carries that probability. A
-     * `prob` in [0, 1] is used instead when the caller knows the number
-     * from elsewhere (a gloss alternative's own valueLinks entry). A new
-     * value the producer never weighed removes provProb. A value that
-     * `changes` nothing keeps it. provDetail stays, as history. Null when
-     * there is nothing to merge.
+     * The fragment a person's edit of a VALUE merges. `changes` says the new
+     * value differs from the one the entity holds, and the caller must
+     * know it: the policy never sees the old value. An edit that `changes`
+     * nothing is editStamp: a verifier confirms what needs review, a
+     * contributor marks it contributed.
+     *
+     * A VERIFIER's change makes the entity theirs: every provenance key it
+     * held is removed (repointStamp), so it reads as a value typed from
+     * scratch, a picked alternative of the producer's included.
+     *
+     * A CONTRIBUTOR's change is editStamp plus what it means for provProb,
+     * the producer's probability for the value the entity holds. A new
+     * `value` the producer weighed, found in the entity's own
+     * provDetail[probsKey] (valueProbs, or formProbs for a morpheme's form),
+     * carries that probability. A `prob` in [0, 1] is used instead when the
+     * caller knows the number from elsewhere (a gloss alternative's own
+     * valueLinks entry). A new value the producer never weighed removes
+     * provProb. provDetail stays, as history. Null when there is nothing to
+     * merge.
      */
     valueEditStamp: (
       metadata,
@@ -512,6 +540,7 @@ export const writerPolicy = (contributorId = null) => {
     ) => {
       const stamp = editStamp(metadata);
       if (!changes) return stamp;
+      if (!contributor) return repointStamp(metadata);
       const probs = readValueProbs(metadata, probsKey);
       const weighed =
         probs && typeof value === 'string' && Object.hasOwn(probs, value) ? probs[value] : null;
@@ -527,12 +556,7 @@ export const writerPolicy = (contributorId = null) => {
      * re-point yields a person's relation"). Null when there is nothing to
      * merge.
      */
-    repointStamp: (metadata) => {
-      const cleared = {};
-      for (const k of PROVENANCE_KEYS) if (metadata?.[k] != null) cleared[k] = null;
-      const fragment = { ...cleared, ...(contributor ? stampContributed(id) : {}) };
-      return Object.keys(fragment).length ? fragment : null;
-    },
+    repointStamp,
     /**
      * The fragment an explicit confirm gesture merges, or null when there is
      * nothing for this writer to confirm: PROV_CONFIRMED for a verifier, the
