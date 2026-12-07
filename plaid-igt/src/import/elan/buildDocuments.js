@@ -419,9 +419,10 @@ function liesIn(child, parent) {
  * for a pair of tiers rather than by scanning the child tier per parent. The
  * annotations of one tier do not overlap, so a child has one candidate: the
  * last parent starting at or before its midpoint, else the last starting at
- * or before its start slot. liesIn decides. `childrenOf` maps a parent's id
- * to its children in order (by start time, or by slot when one has no time),
- * and `placed` holds every child that has a parent.
+ * or before its start slot, of those that start together the longest.
+ * liesIn decides. `childrenOf` maps a parent's id to its children in file
+ * order (containedIn puts them in order), and `placed` holds every child
+ * that has a parent.
  */
 function placeChildren(childTier, parentTier) {
   const lastAtOrBefore = (list, keyOf, value) => {
@@ -434,8 +435,12 @@ function placeChildren(childTier, parentTier) {
     }
     return lo ? list[lo - 1] : null;
   };
-  const byTime = parentTier.annotations.filter(isTimed).sort((a, b) => a.beginMs - b.beginMs);
-  const bySlot = parentTier.annotations.filter(isSlotted).sort((a, b) => a.slotIndex - b.slotIndex);
+  const byTime = parentTier.annotations
+    .filter(isTimed)
+    .sort((a, b) => a.beginMs - b.beginMs || a.endMs - b.endMs);
+  const bySlot = parentTier.annotations
+    .filter(isSlotted)
+    .sort((a, b) => a.slotIndex - b.slotIndex || a.endSlotIndex - b.endSlotIndex);
   const childrenOf = new Map();
   const placed = new Set();
   for (const child of childTier.annotations) {
@@ -452,10 +457,6 @@ function placeChildren(childTier, parentTier) {
     placed.add(child);
     if (!childrenOf.has(parent.id)) childrenOf.set(parent.id, []);
     childrenOf.get(parent.id).push(child);
-  }
-  for (const kids of childrenOf.values()) {
-    if (kids.every(isTimed)) kids.sort((a, b) => a.beginMs - b.beginMs);
-    else kids.sort((a, b) => a.slotIndex - b.slotIndex);
   }
   return { childrenOf, placed };
 }

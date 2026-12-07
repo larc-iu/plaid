@@ -3027,6 +3027,129 @@ describe('the rules that place a time-aligned child', () => {
   });
 });
 
+// An utterance tier T and an Included_In word tier W, mapped as the words.
+const includedWords = (xml) => {
+  const parsed = [readEaf(xml, 'x.eaf')];
+  const { nodes } = compareSchemas(parsed);
+  const roles = Object.fromEntries(
+    nodes.map((n) => [n.key, n.baseName === 'W' ? ROLES.WORD : ROLES.UTTERANCE]),
+  );
+  return buildElanDocuments(parsed, nodes, roles).documents[0];
+};
+const included = (slots, utterances, words) =>
+  slotEaf({
+    types: { u: null, wd: 'Included_In' },
+    slots,
+    tiers: [
+      { id: 'T', type: 'u', anns: utterances },
+      { id: 'W', type: 'wd', parent: 'T', anns: words },
+    ],
+  });
+
+describe('finding the parent of a time-aligned child', () => {
+  it('finds the longer of two parents that start together', () => {
+    const doc = includedWords(
+      included(
+        [
+          ['t1', 1000],
+          ['t2', 2000],
+          ['t3', 1000],
+          ['t4', 1000],
+          ['c1', 1200],
+          ['c2', 1800],
+        ],
+        [
+          ['b', 'bee', 't1', 't2'],
+          ['z', 'zed', 't3', 't4'],
+        ],
+        [['w1', 'bee', 'c1', 'c2']],
+      ),
+    );
+    expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual(['bee']);
+    expect(doc.warnings.some((w) => /lies in no annotation/.test(w))).toBe(false);
+  });
+
+  it('places a child that starts a little before its parent by its midpoint', () => {
+    const doc = includedWords(
+      included(
+        [
+          ['t1', 0],
+          ['t2', 900],
+          ['c1', 950],
+          ['t3', 1000],
+          ['c2', 1300],
+          ['t4', 2000],
+        ],
+        [
+          ['a', 'aa', 't1', 't2'],
+          ['b', 'bb', 't3', 't4'],
+        ],
+        [['w1', 'bb', 'c1', 'c2']],
+      ),
+    );
+    expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.sentenceIndex])).toEqual([
+      ['bb', 1],
+    ]);
+    expect(doc.warnings).toEqual([]);
+  });
+
+  it('finds parents listed out of time order in the file', () => {
+    const doc = includedWords(
+      included(
+        [
+          ['t5', 2000],
+          ['t6', 2900],
+          ['t3', 1000],
+          ['t4', 1900],
+          ['t1', 0],
+          ['t2', 900],
+          ['c1', 1200],
+          ['c2', 1600],
+        ],
+        [
+          ['c', 'cc', 't5', 't6'],
+          ['b', 'bb', 't3', 't4'],
+          ['a', 'aa', 't1', 't2'],
+        ],
+        [['w1', 'bb', 'c1', 'c2']],
+      ),
+    );
+    expect(doc.body).toBe('aa\nbb\ncc');
+    expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.sentenceIndex])).toEqual([
+      ['bb', 1],
+    ]);
+    expect(doc.warnings).toEqual([]);
+  });
+
+  it('finds parents with no times listed out of slot order in the file', () => {
+    const doc = includedWords(
+      included(
+        [
+          ['s1', null],
+          ['s2', null],
+          ['s3', null],
+          ['c1', null],
+          ['c2', null],
+          ['s4', null],
+          ['s5', null],
+          ['s6', null],
+        ],
+        [
+          ['c', 'cc', 's5', 's6'],
+          ['b', 'bb', 's3', 's4'],
+          ['a', 'aa', 's1', 's2'],
+        ],
+        [['w1', 'bb', 'c1', 'c2']],
+      ),
+    );
+    expect(doc.body).toBe('aa\nbb\ncc');
+    expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.sentenceIndex])).toEqual([
+      ['bb', 1],
+    ]);
+    expect(doc.warnings).toEqual([]);
+  });
+});
+
 describe('losses the import names', () => {
   it('counts what hangs under an empty utterance', () => {
     const xml = eafXml({
