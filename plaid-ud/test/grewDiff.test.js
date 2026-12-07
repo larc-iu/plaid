@@ -347,3 +347,24 @@ test('the root is a self-loop on the server: a root move writes both endpoints',
   assert.equal(r.writes.main[1].id, r.writes.main[2].id);
   assert.deepEqual(r.errors, []);
 });
+
+// Core stores every string composed (NFC), so a rule that writes the value a
+// word holds in another Unicode form changes nothing, and the diff writes
+// nothing for it (REV-PROVEDIT-1).
+test('a value written decomposed over the same value composed is no change', () => {
+  const nfc = 'caf' + String.fromCodePoint(0xe9);
+  const nfd = 'cafe' + String.fromCodePoint(0x301);
+  const doc = new ConlluDocument({
+    raw: rawDocFromConllu(
+      [`# text = ${nfc}`, `1\t${nfc}\t${nfc}\tNOUN\t_\t_\t0\troot\t_\t_`].join('\n'),
+    ),
+  });
+  const before = graphFromSentence(doc.sentences[0]);
+  // The engine refuses such a rule as one that changes nothing, so the
+  // rewritten graph is made by hand, as another writer of the graph could.
+  const after = graphFromSentence(doc.sentences[0]);
+  after.nodes.get(after.order[0]).lemma = nfd;
+  const r = diffGraphs(before, after, doc.layerInfo);
+  assert.deepEqual(r.changes, []);
+  assert.deepEqual(r.writes.main, []);
+});

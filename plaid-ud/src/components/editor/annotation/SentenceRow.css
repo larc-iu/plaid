@@ -261,8 +261,9 @@
 }
 
 /* Unreviewed material (provenance convention), in the two hues the apps share:
-   violet for a machine's, amber for a contributor's. Editing the cell verifies
-   it, which clears this styling; so does accepting it. The pattern is
+   violet for a machine's, amber for a contributor's. A verifier's new value
+   makes the cell theirs and re-typing the value verifies it. Both clear this
+   styling, and so does accepting it. The pattern is
    plaid-ui's `plaid-prov--machine` (italic, dashed underline), restated here
    because these cells carry their own classes. The dashed underline survives
    per-value cell colors (e.g. UPOS color coding), so the state stays visible

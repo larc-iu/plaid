@@ -13,6 +13,7 @@ import {
   gapsToOps,
   readIgnoredTokens,
   wasReplayed,
+  sameStoredValue,
 } from '@larc-iu/plaid-client';
 import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
 import { getUdLayerInfo, containsToken, dependencyRelationLayers } from '../utils/udLayerUtils.js';
@@ -982,7 +983,7 @@ export class ConlluDocument extends DocumentModel {
         (s) => Array.isArray(s.tokens) && s.tokens.includes(m.id),
       );
       if (span && want == null) plan.push({ kind: 'delete', span });
-      else if (span && span.value !== want) {
+      else if (span && !sameStoredValue(span.value, want)) {
         plan.push({
           kind: 'update',
           span,
@@ -1342,7 +1343,7 @@ export class ConlluDocument extends DocumentModel {
         // A person's edit carries the writer's stamp (see the existing-span
         // branch below for the full rationale).
         const verifyFeat = this.writer.valueEditStamp(existingFeat.metadata, {
-          changes: existingFeat.value !== pair,
+          changes: !sameStoredValue(existingFeat.value, pair),
           value: pair,
         });
         const ops = metadataOps(verifyFeat);
@@ -1451,7 +1452,7 @@ export class ConlluDocument extends DocumentModel {
       // (single document-version bump, OCC-safe).
       // A value the producer weighed carries its probability for it.
       const verify = this.writer.valueEditStamp(existingSpan.metadata, {
-        changes: existingSpan.value !== value,
+        changes: !sameStoredValue(existingSpan.value, value),
         value,
       });
       const ops = metadataOps(verify);
@@ -2046,7 +2047,7 @@ export class ConlluDocument extends DocumentModel {
       .flatMap((layer) => layer.relations || [])
       .find((r) => r.id === relationId);
     const verify = this.writer.valueEditStamp(existing?.metadata, {
-      changes: existing?.value !== deprel,
+      changes: !sameStoredValue(existing?.value, deprel),
       value: deprel,
     });
     // Optimistic: reflect the new value immediately, BEFORE the round trip,

@@ -19,6 +19,7 @@
 //                 endpoint moves name their words, and the runner resolves a
 //                 word to its lemma span (existing or just created)
 
+import { sameStoredValue } from '@larc-iu/plaid-client';
 import { liveNodes, ANCHOR } from './graph.js';
 import { GrewRuntimeError } from '../errors.js';
 import { isEnhancedLabel, bareLabel } from '../edgeLabel.js';
@@ -60,7 +61,8 @@ export function diffGraphs(before, rewritten, layerInfo) {
       continue;
     }
     for (const col of ['form', 'lemma', 'upos', 'xpos']) {
-      if (a[col] === b[col]) continue;
+      // A value in another Unicode form is the one stored (core composes).
+      if (sameStoredValue(a[col], b[col])) continue;
       changes.push({
         kind: 'feat',
         node: id,
@@ -92,7 +94,7 @@ export function diffGraphs(before, rewritten, layerInfo) {
     for (const key of [...keys].sort()) {
       const bv = b.feats.get(key);
       const av = a.feats.get(key);
-      if (bv === av) continue;
+      if (sameStoredValue(bv, av)) continue;
       const spanId = b.spanIds.features.get(key);
       if (av === undefined) {
         changes.push({
@@ -258,7 +260,7 @@ export function diffGraphs(before, rewritten, layerInfo) {
       continue;
     }
     const lines = [];
-    if (a.label !== b.label) {
+    if (!sameStoredValue(a.label, b.label)) {
       lines.push(
         line(msg('{src} → {tgt}: {from} → {to}'), {
           src: formOf(after, a.src),
@@ -310,7 +312,7 @@ export function diffGraphs(before, rewritten, layerInfo) {
     }
     const ops = [];
     const needs = [];
-    if (a.label !== b.label) {
+    if (!sameStoredValue(a.label, b.label)) {
       ops.push({ op: 'updateRelation', id, value: bareLabel(a.label), metadata: b.metadata });
     }
     // A moved head makes the relation the person's (the runner stamps it

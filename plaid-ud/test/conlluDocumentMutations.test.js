@@ -168,6 +168,37 @@ test('the same value typed again over a machine-made annotation confirms it', as
   assert.equal(after.metadata.provSource, 'service:stanza-parser'); // origin kept
 });
 
+// Core stores every string composed (NFC), so the value held typed again
+// decomposed is the same value, and it confirms (REV-PROVEDIT-1).
+const NFC_E = 'caf' + String.fromCodePoint(0xe9);
+const NFD_E = 'cafe' + String.fromCodePoint(0x301);
+test('the same value typed again in another Unicode form confirms it, a lemma, a feature and a label', async () => {
+  const raw = rawDocFromConllu(INPUT, 'mut-doc');
+  const client = provClient();
+  const doc = new ConlluDocument({ raw, client: withOps(client) });
+  const MACH = { prov: 'inferred', provSource: 'service:stanza-parser' };
+  const CONFIRM = [{ op: 'set', path: ['provConfirmed'], value: true }];
+  const patches = () => client.calls.filter((c) => /patchMetadata/.test(c[0])).map((c) => c[2]);
+
+  const lemma = doc.layerInfo.lemmaLayer.spans.find((s) => s.value);
+  lemma.value = NFC_E;
+  lemma.metadata = { ...MACH };
+  assert.equal(await doc.updateAnnotation(lemma.tokens[0], 'lemma', NFD_E), true);
+  assert.deepEqual(patches(), [CONFIRM]);
+
+  const feat = doc.layerInfo.featuresLayer.spans.find((s) => s.value === 'Gender=Masc');
+  feat.value = `Gender=${NFC_E}`;
+  feat.metadata = { ...MACH };
+  assert.equal(await doc.updateAnnotation(feat.tokens[0], 'features', `Gender=${NFD_E}`), true);
+  assert.deepEqual(patches(), [CONFIRM, CONFIRM]);
+
+  const rel = doc.layerInfo.relationLayer.relations.find((r) => r.value === 'det');
+  rel.value = `det:${NFC_E}`;
+  rel.metadata = { ...MACH };
+  assert.equal(await doc.updateRelation(rel.id, `det:${NFD_E}`), true);
+  assert.deepEqual(patches(), [CONFIRM, CONFIRM, CONFIRM]);
+});
+
 test('editing a human annotation stays a plain update (no metadata write)', async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
