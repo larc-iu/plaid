@@ -104,13 +104,16 @@
                                        (when (= sig [version created]) [doc n]))))
                           ds)
               missing (vec (remove known (map first ds)))
-              counted (into {} (mapcat (fn [chunk]
-                                         (rest (rows db {:select [:document_id [[:count :*]]]
-                                                         :from [:tokens]
-                                                         :where [:and [:= :token_layer_id layer]
-                                                                 [:in :document_id (vec chunk)]]
-                                                         :group-by [:document_id]})))
-                                       (partition-all 500 missing)))]
+              ;; With nothing known (a cold read) the layer is counted whole.
+              count-in (fn [docs]
+                         (rest (rows db {:select [:document_id [[:count :*]]]
+                                         :from [:tokens]
+                                         :where (cond-> [:and [:= :token_layer_id layer]]
+                                                  docs (conj [:in :document_id (vec docs)]))
+                                         :group-by [:document_id]})))
+              counted (into {} (if (empty? known)
+                                 (count-in nil)
+                                 (mapcat count-in (partition-all 500 missing))))]
           (doseq [[doc _ version created] ds
                   :when (not (contains? known doc))]
             (.put cache [layer doc nil] [[version created] (get counted doc 0)]))
