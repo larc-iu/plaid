@@ -316,22 +316,31 @@
 (defn- beyond [[ts sq]]
   [:or [:> :ts ts] [:and [:= :ts ts] [:> :seq sq]]])
 
+(defn- walk-rows-query
+  "The read of `walk-rows`. Narrowed to a document or a vocabulary it was
+  planned on that one's whole history, once per step. Its order is the
+  ORDER BY's, never the index's: an operation's ts is its own (strictly
+  monotonic) and its seqs are unique, so (ts, seq) orders the unit's rows
+  totally under any plan."
+  [op-ids pos narrow]
+  {:select [:target_table :target_id :ts :seq]
+   :from [by-op]
+   :where (cond-> [:and
+                   [:in :op_id (vec op-ids)]
+                   [:>= :seq 0]
+                   [:<> :change_type bump]
+                   [:in :target_table tables]]
+            pos (conj (beyond pos))
+            narrow (conj narrow))
+   :order-by [:ts :seq]
+   :limit rows-per-step})
+
 (defn- walk-rows
   "Up to `rows-per-step` of the unit's own audit rows (not lazy records, not
   version bumps) beyond `pos`, from the operations `op-ids`, in (ts, seq)
   order."
   [db op-ids pos narrow]
-  (psc/q db {:select [:target_table :target_id :ts :seq]
-             :from [:audit_writes]
-             :where (cond-> [:and
-                             [:in :op_id (vec op-ids)]
-                             [:>= :seq 0]
-                             [:<> :change_type bump]
-                             [:in :target_table tables]]
-                      pos (conj (beyond pos))
-                      narrow (conj narrow))
-             :order-by [:ts :seq]
-             :limit rows-per-step}))
+  (psc/q db (walk-rows-query op-ids pos narrow)))
 
 (defn- run-1
   "Entries of the first run beyond position `pos` (nil for the start), at
