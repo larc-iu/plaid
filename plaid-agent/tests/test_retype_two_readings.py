@@ -812,7 +812,7 @@ def test_a_word_with_no_exact_reference_says_what_to_do_instead():
     one there."""
     w = ws_of([['a', 'b']])
     out = say(w, 'retype_sentence', ref='s1', text='A a b.')
-    assert 'w1 "A" (new) (no exact reference in this plan)' in out, out
+    assert 'w1 "A" (new with no values) (no exact reference in this plan)' in out, out
     assert out.endswith('A word listed with no exact reference takes a value once this plan is applied.'), out
     got = say(w, 'set_field', refs=['s1.w1 "A"'], field='Gloss', value='x')
     assert got.endswith('No reference names the word once retyped alone in this plan. Plan its value once this plan '

@@ -603,6 +603,90 @@ def test_a_retype_names_the_words_it_takes_by_their_number(body, glosses, text, 
     assert [p['word_id'] for p in w.ops[0]['planned_words']] == ['w-1', 'w-2' if body.startswith('ka') else 'w-4']
 
 
+# --- a word typed beside one spelled alike (2026-12-07) ------------------------------------
+
+ALIKE = 'sa ∅ pa ma.', ['S', 'A', 'P', 'M']
+
+
+@pytest.mark.parametrize('meant', ['before', 'after'])
+def test_a_word_typed_beside_one_spelled_alike_is_listed_with_what_each_holds(meant):
+    """A second "∅" typed before or after the glossed one is the same text,
+    so the same retype: the earlier "∅" is the word as read, with its gloss,
+    and the later is new. The answer says so of each."""
+    w = ws(glossed_raw(*ALIKE))
+    text = 'sa ∅ ∅ pa ma.'
+    out = plain(call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': text}))
+    assert out.endswith('s1 once retyped: s1.w1 "sa", s1.w2 "∅" (kept with Gloss=A), s1.w3 "∅" (new with no values), '
+                        's1.w4 "pa", s1.w5 "ma". In this plan, name these words with their forms, as listed.'), out
+    assert [p['word_id'] for p in w.ops[0]['planned_words']] == ['w-1', 'w-2', None, 'w-3', 'w-4']
+
+
+@pytest.mark.parametrize('text,said,ids', [
+    ('sa sa ∅ pa ma.', 's1.w1 "sa" (kept with Gloss=S), s1.w2 "sa" (new with no values), s1.w3 "∅",',
+     ['w-1', None, 'w-2', 'w-3', 'w-4']),
+    ('sa ∅ pa ma ma.', 's1.w4 "ma" (kept with Gloss=M), s1.w5 "ma" (new with no values).',
+     ['w-1', 'w-2', 'w-3', 'w-4', None]),
+    # Not beside it: the pairing keeps the word it pairs with the most
+    # words around it, and the new one comes first. The answer says it.
+    ('pa sa ∅ pa ma.', 's1.w1 "pa" (new with no values), s1.w2 "sa", s1.w3 "∅", s1.w4 "pa" (kept with Gloss=P),',
+     [None, 'w-1', 'w-2', 'w-3', 'w-4']),
+])
+def test_each_word_spelled_like_a_new_one_says_what_it_holds(text, said, ids):
+    w = ws(glossed_raw(*ALIKE))
+    out = plain(call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': text}))
+    assert said in out, out
+    assert [p['word_id'] for p in w.ops[0]['planned_words']] == ids
+
+
+def test_a_retype_with_no_new_word_spelled_like_another_lists_as_before():
+    w = ws(glossed_raw('sa ∅ pa ∅ ma.', ['S', 'A', 'P', 'B', 'M']))
+    out = plain(call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': 'sa ∅ pa ∅ mu ki.'}))
+    assert out.endswith('s1 once retyped: s1.w1 "sa", s1.w2 "∅", s1.w3 "pa", s1.w4 "∅", s1.w5 "mu", '
+                        's1.w6 "ki" (new). In this plan, name these words with their forms, as listed.'), out
+
+
+# --- the card line of a retype shows what changes --------------------------------------
+
+LONG = 'ka na ta pi so ra mi lo ∅ va de ko si na mu pe.'
+
+
+@pytest.mark.parametrize('old,new,sides', [
+    # short, and a change inside the first 40: cut from the start as ever
+    ('sa ∅ pa ma.', 'sa ∅ ∅ pa ma.', ('sa ∅ pa ma.', 'sa ∅ ∅ pa ma.')),
+    (LONG, 'ki' + LONG[2:], (LONG[:40] + '…', 'ki' + LONG[2:40] + '…')),
+    # past the cut, both would read "ka na … mu " twice: cut at the word
+    # before the change
+    (LONG + ' ra mi ∅ va.', LONG + ' ra mi ∅ ∅ va.', ('…∅ va.', '…∅ ∅ va.')),
+    (LONG + ' ra mi ∅ va.', LONG + ' ra mi ∅ vo.', ('…∅ va.', '…∅ vo.')),
+    # the tail typed out
+    (LONG + ' ra mi.', LONG, ('…mu pe. ra mi.', '…mu pe.')),
+    # one long word: at most 20 before the change, never inside a letter
+    ('e\u0301' * 30, 'e\u0301' * 30 + 'x', ('…' + 'e\u0301' * 10, '…' + 'e\u0301' * 10 + 'x')),
+    ('e\u0301' * 30 + 'x', 'e\u0301' * 20 + 'e' + 'e\u0301' * 9 + 'x',
+     ('…' + 'e\u0301' * 20 + '…', '…' + 'e\u0301' * 10 + 'e' + 'e\u0301' * 9 + 'x')),
+])
+def test_retype_sides(old, new, sides):
+    from plaid_agent.igt.shape import retype_sides
+    assert retype_sides(old, new) == sides
+
+
+def test_the_card_line_of_a_change_past_the_cut_shows_it():
+    body = LONG.rstrip('.') + ' ra mi ∅ vu.'
+    w = ws(glossed_raw(body, ['G'] * len(body.split(' '))))
+    call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': body.replace('∅ vu', '∅ ∅ vu')})
+    assert w.ops[0]['label'].startswith('Text 1 s1: retype "…∅ vu." → "…∅ ∅ vu." (Changed words'), w.ops[0]['label']
+
+
+@pytest.mark.isolates
+def test_the_card_line_of_a_right_to_left_change_past_the_cut():
+    """Each side isolated as before, the ellipsis inside the isolate, where
+    the text's own direction places it."""
+    body = 'שלום עולם טוב מאוד והרבה מילים כאן ועוד מילים ∅ סוף.'
+    w = ws(glossed_raw(body, ['G'] * len(body.split(' '))))
+    call_tool(w, 'retype_sentence', {'document': 'd1', 'ref': 's1', 'text': body.replace('∅ סוף', '∅ ∅ סוף')})
+    assert 'retype "\u2068…∅ סוף.\u2069" → "\u2068…∅ ∅ סוף.\u2069" (' in w.ops[0]['label'], w.ops[0]['label']
+
+
 # --- a sentence split beside a retype of the same sentence (REV-RR-1, REV-RR-2) ----------
 
 def test_a_sentence_split_and_a_retype_of_it_never_share_a_plan():

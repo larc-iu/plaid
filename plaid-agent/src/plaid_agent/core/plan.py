@@ -1078,6 +1078,15 @@ def clip_caption(text: str, limit: int = ANCHOR_LABEL_MAX) -> str:
     return text[:cut] if cut > 0 else text[:limit]
 
 
+def character_start(text: str, i: int) -> int:
+    """``i`` moved back to the start of the character a person sees there,
+    so a cut from it never begins with a combining mark or the second half
+    of a joined emoji (:func:`clip_caption` from the other side)."""
+    while 0 < i < len(text) and (_extends(text[i]) or text[i - 1] == '\u200d'):
+        i -= 1
+    return i
+
+
 def apply_add_comment(ctx, op) -> int:
     """A comment, unaudited like every comment and under the requester's name.
     The caption is shortened to the server's ceiling here, for every app."""

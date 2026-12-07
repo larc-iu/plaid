@@ -111,6 +111,28 @@ def test_a_new_word_typed_in_and_glossed_gets_the_gloss_and_the_persons_word_kee
         s.delete()
 
 
+def test_a_word_typed_beside_one_spelled_alike_is_listed_with_what_each_holds():
+    """The case of 2026-12-07: a second "∅" typed beside a glossed one. The
+    answer says which "∅" keeps the gloss and which is new, and a value
+    planned on the new one by that listing lands on it, the old one keeping
+    its own."""
+    sentences = [SENTENCES[0], {'words': [_word('sa', 'S'), _word('∅', 'A'), _word('pa', 'P')],
+                                'translation': ('Second.', 'human')}]
+    admin = _admin()
+    email, writer, s = _seeded(admin, 'rr-chat-alike', sentences)
+    try:
+        said = _chat(writer, email, s, [
+            ('retype_sentence', {'ref': 's2', 'text': 'sa ∅ ∅ pa.'}),
+            ('set_field', {'refs': ['s2.w3 "∅"'], 'field': 'Gloss', 'value': 'B'})])
+        assert said[0].endswith('s2 once retyped: s2.w1 "sa", s2.w2 "∅" (kept with Gloss=A), s2.w3 "∅" (new with no '
+                                'values), s2.w4 "pa". In this plan, name these words with their forms, as listed.'), \
+            said[0]
+        words, _t = _glosses(admin, s)
+        assert words == [('sa', 'S'), ('∅', 'A'), ('∅', 'B'), ('pa', 'P')]
+    finally:
+        s.delete()
+
+
 def test_a_value_staged_before_the_retype_follows_its_word():
     """The other order: s2.w3 is "pa" when the value is staged, and it keeps
     it once the retype puts "∅" before it."""
@@ -192,6 +214,19 @@ WORD_BY_WORD = {
     # One word typed over by two: core keeps the letters it shares (Q2).
     'one word typed over by two': ('sa ni ∅ pa ma.', [('sa', 'S'), ('ni', 'N'), ('∅', None), ('pa', 'P'),
                                                       ('ma', 'M')]),
+    # A word typed beside one spelled alike, meant before it or after it
+    # (the same text): the earlier of the two keeps the word and its value,
+    # as the retype lists them (2026-12-07).
+    'a word typed beside one spelled alike': ('sa na pa pa ma.', [('sa', 'S'), ('na', 'N'), ('pa', 'P'),
+                                                                  ('pa', None), ('ma', 'M')]),
+    'a word typed before the first, spelled alike': ('sa sa na pa ma.', [('sa', 'S'), ('sa', None), ('na', 'N'),
+                                                                         ('pa', 'P'), ('ma', 'M')]),
+    'a word typed after the last, spelled alike': ('sa na pa ma ma.', [('sa', 'S'), ('na', 'N'), ('pa', 'P'),
+                                                                       ('ma', 'M'), ('ma', None)]),
+    # Not beside it: the pairing keeps the word it can pair with the most
+    # words around it, and here the new one comes first.
+    'a word typed at the start, spelled like a later one': ('pa sa na pa ma.', [
+        ('pa', None), ('sa', 'S'), ('na', 'N'), ('pa', 'P'), ('ma', 'M')]),
 }
 
 

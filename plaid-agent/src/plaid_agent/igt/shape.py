@@ -21,12 +21,12 @@ from plaid_client.workflows.igt.word_breaks import is_kept_out
 from ..core.bidi import plain_quote, qv
 from ..core.args import whole
 from ..core.loss import count_delete_loss, loss_note, other_layers_crossing
-from ..core.plan import held_changes, labelled
+from ..core.plan import character_start, clip_caption, held_changes, labelled
 from ..core.tools import ToolError, next_step
 from .plan import reshaped_subjects, written_before_merge
 from .project import (Link, Morpheme, Sentence, Span, Word, plain_ref, planned_word_count, resolve, shown_link_holder,
                       split_sentences, word_ref)
-from .retyped import (NO_EXACT_LISTED, PLANNED, gone_words, later, listing, note_listing, other_listings,
+from .retyped import (NO_EXACT_LISTED, PLANNED, gone_words, held_by, later, listing, note_listing, other_listings,
                       planned_words, reaches, refuse_cut_listed_otherwise, refuse_retype_under_rule, renumbered,
                       renumbered_cut, resolve_in, restage_on_retype, retype_effects, retype_of, trimmed, word_gaps)
 from .tools import (reshape_guards, refuse_comment_and_text_edit, refuse_shape_and_analysis,
@@ -717,8 +717,8 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
           'word_ids': word_ids, 'morpheme_ids': morpheme_ids, 'planned_words': planned,
           'words_added': added, 'tokens_changed': changed,
           **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
-                     f'retype {qv(old[:40] + ("…" if len(old) > 40 else ""))} → '
-                     f'{qv(text[:40] + ("…" if len(text) > 40 else ""))}' + (f' ({n} sentences)' if n > 1 else '')
+                     'retype {} → {}'.format(*map(qv, retype_sides(old, text)))
+                     + (f' ({n} sentences)' if n > 1 else '')
                      + f' ({_retype_effects(ws, s, b, old, text, extents, doc.body)})')}
     moved = restage_on_retype(ws, doc, s, op, f'{ws.doc_label(doc.id)} {ref}')
     refuse_retype_under_rule(ws, op, f'{ws.doc_label(doc.id)} {ref}', s.index)
@@ -750,7 +750,7 @@ def t_retype_sentence(ws: Workspace, document: str, ref: str, text: str) -> str:
     if shifted:
         note += f' Values planned earlier stay on their words: {", ".join(shifted)}.'
     if planned is not None:
-        said = listing(s, planned, other_listings(ws, s, planned), later(ws, NO_EXACT_LISTED))
+        said = listing(s, planned, other_listings(ws, s, planned), later(ws, NO_EXACT_LISTED), held_by(ws))
         # Shown now, it stays in the model's context whatever the plan does.
         note_listing(ws, doc, s, planned)
         return f'{note}{gone_words(s, planned)} {said}'
@@ -778,6 +778,38 @@ def _take_back_retype(ws: Workspace, doc, s, ref: str, prev) -> str:
     held = held_changes(ws)
     return (f'Took back the planned retype of s{s.index}: it keeps its text. The plan now holds {held} '
             f'change{"s" if held != 1 else ""}.')
+
+
+#: How much of each side of a retype its card line shows, in code points,
+#: and at most how far before the first difference a cut there starts.
+RETYPE_SHOWN, RETYPE_BEFORE = 40, 20
+
+
+def retype_sides(old: str, new: str) -> tuple:
+    """The two texts of a retype as its card line shows them, each cut to
+    :data:`RETYPE_SHOWN` with an ellipsis where text is left out. Cut from
+    the start while the first difference is inside what is shown. Past it,
+    where both cuts would read the same (2026-12-07, a change at word 9),
+    both are cut from the start of the word before the one the difference
+    is in, at most :data:`RETYPE_BEFORE` before it, after an ellipsis. A
+    cut never falls inside a character a person sees as one."""
+    def cut(text: str, at: int) -> str:
+        part = clip_caption(text[at:], RETYPE_SHOWN)
+        return ('…' if at else '') + part + ('…' if at + len(part) < len(text) else '')
+    d = 0
+    while d < min(len(old), len(new)) and old[d] == new[d]:
+        d += 1
+    if d < max(len(clip_caption(old, RETYPE_SHOWN)), len(clip_caption(new, RETYPE_SHOWN))):
+        return cut(old, 0), cut(new, 0)
+    at = d
+    while at > 0 and not old[at - 1].isspace():
+        at -= 1
+    while at > 0 and old[at - 1].isspace():
+        at -= 1
+    while at > 0 and not old[at - 1].isspace():
+        at -= 1
+    at = character_start(old, max(at, d - RETYPE_BEFORE))
+    return cut(old, at), cut(new, at)
 
 
 def _word_extents(ws: Workspace, doc) -> List[tuple]:

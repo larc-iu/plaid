@@ -25,7 +25,7 @@ refused, never written on another word.
 
 from difflib import SequenceMatcher
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from plaid_client.workflows.igt.ignored import is_token_ignored
 from plaid_client.workflows.igt.word_breaks import is_js_space, is_kept_out
@@ -34,7 +34,7 @@ from ..core.bidi import qv
 from ..core.refs import read_ref, same_form
 from ..core.tools import ToolError
 from ..core.workspace import WORDS, print_part
-from .project import Morpheme, Word, resolve, split_sentences
+from .project import Morpheme, Word, render_word, resolve, split_sentences
 
 #: The key of a value planned on a word of a retyped sentence.
 PLANNED = 'planned_word'
@@ -347,21 +347,49 @@ def later(ws, said) -> str:
     return next_step(ws, *said)
 
 
-def listing(s, planned: List[Dict[str, Any]], earlier=(), then: str = NO_EXACT_LISTED[0]) -> str:
+def held_by(ws) -> Callable[[Word, int], str]:
+    """What a word holds, as a read prints it after its form
+    (``project.render_word``), for :func:`listing`: '' when nothing."""
+    def held(w: Word, n: int) -> str:
+        line = render_word(w, ws.project, n, name=ws.link_name)
+        return line.split(' | ', 1)[1] if ' | ' in line else ''
+    return held
+
+
+def listing(s, planned: List[Dict[str, Any]], earlier=(), then: str = NO_EXACT_LISTED[0],
+            held: Optional[Callable[[Word, int], str]] = None) -> str:
     """The planned words of sentence ``s`` as the retype's answer lists
     them: each as a reference ready to copy, the one :func:`exact_ref`
     finds, so each listed reference stages on the word it lists. A word no
     reference names exactly is listed by its number alone, which a value
     cannot be planned by, and ``then`` says what to do instead.
-    ``earlier`` as :func:`is_exact` takes it."""
+    ``earlier`` as :func:`is_exact` takes it.
+
+    Where a new word is spelled like another word of the sentence once
+    retyped, which of them is new is easy to lose (2026-12-07, a second
+    "∅" given the old one's values). Each word of that form is then listed
+    with what it holds: a kept one with its values as a read prints them
+    (``held``, :func:`held_by`), a new one with none."""
     n = s.index
     if not planned:
         return f's{n} has no words once retyped.'
     none = []
+    alike = {k for k, p in enumerate(planned, start=1)
+             if any(same_form(p['surface'], q['surface']) for j, q in enumerate(planned, start=1) if j != k)
+             and any(same_form(p['surface'], q['surface']) and q['word_id'] is None for q in planned)}
+    by_id = {w.id: w for w in s.words}
+
+    def holds(k: int, p: Dict[str, Any]) -> str:
+        if p['word_id'] is None:
+            return ' (new with no values)' if k in alike else ' (new)'
+        if k not in alike or held is None or p['word_id'] not in by_id:
+            return ''
+        got = held(by_id[p['word_id']], n)
+        return f' (kept with {got})' if got else ' (kept with no values)'
 
     def one(k: int, p: Dict[str, Any]) -> str:
         ref = exact_ref(s, planned, k, earlier)
-        new = ' (new)' if p['word_id'] is None else ''
+        new = holds(k, p)
         if ref is None:
             none.append(k)
             return f'w{k} {qv(p["surface"])}{new} (no exact reference in this plan)'
@@ -722,10 +750,10 @@ def planned_ref(ws, doc, ref: str, where: str):
                                                       for i, p in enumerate(planned, start=1)])
         wi = _word_by_form(shown, ref, r).index
     if not 1 <= wi <= len(planned):
-        raise ToolError(f'{ref}: {listing(s, planned, earlier, then)}', kind='not-found')
+        raise ToolError(f'{ref}: {listing(s, planned, earlier, then, held_by(ws))}', kind='not-found')
     if r.form and not same_form(r.form, planned[wi - 1]['surface']):
         raise ToolError(f'{ref}: s{s.index}.w{wi} is {qv(planned[wi - 1]["surface"])} once retyped, not '
-                        f'{qv(r.form)}. {listing(s, planned, earlier, then)}', kind='not-found')
+                        f'{qv(r.form)}. {listing(s, planned, earlier, then, held_by(ws))}', kind='not-found')
     if not is_exact(s, planned[wi - 1], r, earlier):
         # A reference naming one word in one numbering and another in
         # another: the model may mean either (REV-DAY-S-4, a value by the
