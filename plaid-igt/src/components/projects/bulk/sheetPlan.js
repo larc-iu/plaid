@@ -79,7 +79,7 @@ export function readSheet(text, name = '') {
 // ---- the plan -----------------------------------------------------------------------
 
 /** What Excel writes in a cell a formula failed in. Such a cell is skipped. */
-export const SPREADSHEET_ERRORS = Object.freeze([
+const SPREADSHEET_ERRORS = Object.freeze([
   '#NAME?',
   '#VALUE!',
   '#REF!',
@@ -184,7 +184,7 @@ const morphemeReading = (found, field, value) => {
 };
 
 /** A preview row's id: one token and one field. */
-export const changeId = (tokenId, layerId) => `${tokenId}|${layerId}`;
+const changeId = (tokenId, layerId) => `${tokenId}|${layerId}`;
 
 /**
  * One document's part of a spreadsheet: its rows (`sheetRows`, readSheet's,
