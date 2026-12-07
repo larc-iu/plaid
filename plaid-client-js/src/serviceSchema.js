@@ -24,8 +24,15 @@
  *         min?, max?, step?, slider?,   // number (slider: drag, don't type)
  *         placeholder?, multiline?,     // string
  *         scope?, role? }               // field: 'Sentence' | 'Word' | 'Morpheme'
- *     ]
+ *     ],
+ *     regions?: true,                   // transcribe: takes `regions` (below)
  *   }
+ *
+ * A `transcribe` service declaring `regions: true` takes `regions` in a
+ * request: the stretches a person proposed as segments, each
+ * `{timeBegin, timeEnd, speaker?}` in seconds. It transcribes each on its own
+ * and writes the text there, at those times, and without them it transcribes
+ * the whole recording.
  *
  * A `field` parameter names one of the project's annotation fields at its
  * `scope`. A UI that knows the project offers those fields to choose from; to
@@ -183,6 +190,16 @@ export const TASKS = Object.freeze({
 export function servesTask(service, task) {
   const declared = service?.extras?.tasks;
   return Array.isArray(declared) && declared.includes(task);
+}
+
+/**
+ * Does `service` take `regions` in a transcribe request, as its declared
+ * `extras.regions` says?
+ * @param {{extras?: {regions?: boolean}}} service
+ * @returns {boolean}
+ */
+export function takesRegions(service) {
+  return service?.extras?.regions === true;
 }
 
 /**

@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   TASKS,
   servesTask,
+  takesRegions,
   filterServicesByTask,
   getParamSchema,
   getServiceSummary,
@@ -38,6 +39,15 @@ const tokService = {
 test('servesTask prefers the declared tasks array', () => {
   assert.equal(servesTask(tokService, TASKS.TOKENIZE), true);
   assert.equal(servesTask(tokService, TASKS.PARSE), false);
+});
+
+test('takesRegions reads only a declared regions: true', () => {
+  assert.equal(takesRegions({ extras: { tasks: ['transcribe'], regions: true } }), true);
+  assert.equal(takesRegions({ extras: { tasks: ['transcribe'], regions: 'yes' } }), false);
+  assert.equal(takesRegions({ extras: { tasks: ['transcribe'] } }), false);
+  assert.equal(takesRegions(null), false);
+  // Recased from what a Python service declares, unchanged.
+  assert.equal(takesRegions({ extras: transformResponse({ regions: true }) }), true);
 });
 
 test('servesTask reads only the declared tasks array', () => {

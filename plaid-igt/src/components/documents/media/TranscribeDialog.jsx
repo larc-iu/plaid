@@ -3,6 +3,7 @@ import { ServiceSpotDialog } from '@ui/components/services/ServiceSpotDialog.jsx
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { ChannelChecklist } from './ChannelChecklist.jsx';
 import { useChosenChannels } from './useChosenChannels.js';
+import { regionCount } from './transcribeRegions.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Transcription: the button in the Transcript header and the dialog behind it.
@@ -11,7 +12,8 @@ import { t } from '@ui/lib/i18n.js';
 // a speaker on each channel, the channels to transcribe, one request each.
 // Speech detection by a service takes no write lock, so its run is said here
 // (`isProcessing`) and keeps Run disabled: refused after Run, the dialog would
-// already be gone (REV-RUN-5).
+// already be gone (REV-RUN-5). A method that takes regions fills the proposed
+// segments instead, and the dialog says how many (transcribeRegions.js).
 export function TranscribeDialog({ mediaOps, readOnly = false }) {
   const { writeLock } = useDocumentCtx();
   const {
@@ -21,13 +23,22 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
     isProcessing,
     channelSpeakers,
     channelCount,
+    vad,
   } = mediaOps;
   const channels = useChosenChannels(channelSpeakers, channelCount);
+  const filled = regionCount(transcribeSpot.service, vad?.proposals, channels.chosen);
   return (
     <ServiceSpotDialog
       label={t('Transcribe')}
       icon={Mic}
-      description={t('Segments and their text are written to this document.')}
+      description={
+        filled
+          ? t(
+              'Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.',
+              { n: filled },
+            )
+          : t('Segments and their text are written to this document.')
+      }
       spot={transcribeSpot}
       onRun={() => handleTranscribe({ channels: channels.chosen })}
       writeLock={writeLock}

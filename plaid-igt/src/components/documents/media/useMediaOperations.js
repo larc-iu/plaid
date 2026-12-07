@@ -2,6 +2,7 @@ import { useEffect, useCallback, useMemo, useRef, useState, useSyncExternalStore
 import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { transcribeNotice } from './transcribeNotice.js';
+import { regionsFor } from './transcribeRegions.js';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import {
   notifySuccess,
@@ -983,12 +984,17 @@ export const useMediaOperations = () => {
   // carrying `channel` and `speaker` beside the ids, so the service hears
   // that channel alone and writes the speaker on every segment. Null runs
   // the whole recording as it always did.
+  // A service that takes regions is sent the run's proposals as `regions`
+  // (transcribeRegions.js), and fills them at their own times.
+  const proposals = vad.proposals;
   const handleTranscribe = useCallback(
     async ({ channels = null } = {}) => {
       const service = transcribeSpot.service;
       if (!service) return;
       const runs = channels?.length ? channels : [null];
       const nameOf = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
+      // Read once, as the run starts: the proposals it fills.
+      const regionsOf = (run) => regionsFor(service, proposals, run);
 
       const serviceId = service.serviceId;
       const documentId = doc.document.id;
@@ -1081,6 +1087,7 @@ export const useMediaOperations = () => {
                     }
                   : said;
               };
+              const regions = regionsOf(run);
               const result = await requestService(
                 project.id,
                 documentId,
@@ -1094,6 +1101,7 @@ export const useMediaOperations = () => {
                   alignmentTokenLayerId: alignmentTokenLayer.id,
                   sentenceTokenLayerId: sentenceTokenLayer.id,
                   ...(run ? { channel: run.channel, speaker: run.speaker || '' } : {}),
+                  ...(regions.length ? { regions } : {}),
                 },
                 {
                   successMessage: t('Transcription complete'),
@@ -1142,7 +1150,16 @@ export const useMediaOperations = () => {
         lock.release();
       }
     },
-    [doc, project, requestService, isProcessing, transcribeSpot, acquireWriteLock, stopTranscribe],
+    [
+      doc,
+      project,
+      requestService,
+      isProcessing,
+      transcribeSpot,
+      acquireWriteLock,
+      stopTranscribe,
+      proposals,
+    ],
   );
 
   // Speech detection: the built-in runs in this tab, a service returns regions

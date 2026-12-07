@@ -309,5 +309,10 @@
   "{x} to discard it": "{x} pour l’abandonner",
   "Looking for a transcription service.": "Recherche d’un service de transcription.",
   "No transcription service is online for this project.": "Aucun service de transcription n’est en ligne pour ce projet.",
-  "{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}": "{n, plural, one {Le texte d’une ligne de transcription} other {Le texte de {n} lignes de transcription}}"
+  "{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}": "{n, plural, one {Le texte d’une ligne de transcription} other {Le texte de {n} lignes de transcription}}",
+  "Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.": "Le texte est écrit dans {n, plural, one {# segment proposé} other {# segments proposés}}.",
+  "No speech found in the proposed segments.": "Aucune parole trouvée dans les segments proposés.",
+  "Every segment heard overlaps one already here. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "Chaque segment entendu en chevauche un déjà présent. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
+  "Added {added, plural, one {# segment} other {# segments}}. Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}. {skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
+  "Added {added, plural, one {# segment} other {# segments}}. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}."
 }

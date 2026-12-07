@@ -758,6 +758,111 @@ describe('useMediaOperations: detecting speech', () => {
   });
 });
 
+// A transcription service that takes regions is sent the proposals on
+// screen, a channel's own for a run over that channel, and one that does not
+// is sent none (transcribeRegions.js).
+describe('useMediaOperations: transcribing inside the proposed segments', () => {
+  const WITH_REGIONS = [
+    {
+      serviceId: 'asr-r',
+      serviceName: 'Regional',
+      online: true,
+      extras: { tasks: ['transcribe'], regions: true },
+    },
+    SERVICES[1],
+  ];
+  // Detection proposes `found` (by channel when the input names one), and a
+  // transcription reports nothing added.
+  const serving = (services, found) =>
+    fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => services),
+        requestService: vi.fn(async (_p, serviceId, input) =>
+          serviceId === 'det-1'
+            ? { segments: found.filter((r) => (r.channel ?? null) === (input.channel ?? null)) }
+            : { segmentsAdded: 0, segmentsSkipped: 0 },
+        ),
+      },
+    });
+  const transcriptions = (client) =>
+    client.messages.requestService.mock.calls.filter((c) => c[1] !== 'det-1').map((c) => c[2]);
+  const detect = async (h, channels) => {
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleDetectSpeech(channels ? { channels } : undefined);
+      await settle();
+    });
+  };
+  const transcribe = async (h, channels) => {
+    await h.step(async () => {
+      await h.api.handleTranscribe(channels ? { channels } : undefined);
+      await settle();
+    });
+  };
+
+  it('sends every proposal, with its times and speaker, to a service that takes them', async () => {
+    const client = serving(WITH_REGIONS, [
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 4, timeEnd: 6 },
+    ]);
+    const h = await mountMedia({ client });
+    await detect(h);
+    expect(h.api.transcribeSpot.service?.serviceId).toBe('asr-r');
+    await transcribe(h);
+    const [input] = transcriptions(client);
+    expect(input.regions).toEqual([
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 4, timeEnd: 6 },
+    ]);
+    await h.unmount();
+  });
+
+  it('sends none to a service that does not declare it', async () => {
+    const client = serving(SERVICES, [{ timeBegin: 1, timeEnd: 3 }]);
+    const h = await mountMedia({ client });
+    await detect(h);
+    await transcribe(h);
+    const [input] = transcriptions(client);
+    expect(input).not.toHaveProperty('regions');
+    await h.unmount();
+  });
+
+  it('sends none when there are no proposals, so the whole recording is heard', async () => {
+    const client = serving(WITH_REGIONS, []);
+    const h = await mountMedia({ client });
+    await transcribe(h);
+    const [input] = transcriptions(client);
+    expect(input).not.toHaveProperty('regions');
+    await h.unmount();
+  });
+
+  it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
+    const client = serving(WITH_REGIONS, [
+      { timeBegin: 1, timeEnd: 3, channel: 0 },
+      { timeBegin: 2, timeEnd: 4, channel: 0 },
+    ]);
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      storedMetadata: { channelSpeakers: ['Ana', 'Ben'] },
+    });
+    const h = await mountMedia({ doc, client });
+    const channels = [
+      { channel: 0, speaker: 'Ana' },
+      { channel: 1, speaker: 'Ben' },
+    ];
+    await detect(h, channels);
+    await transcribe(h, channels);
+    const [ana, ben] = transcriptions(client);
+    expect(ana).toMatchObject({ channel: 0, speaker: 'Ana' });
+    expect(ana.regions).toEqual([
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 2, timeEnd: 4, speaker: 'Ana' },
+    ]);
+    expect(ben).toMatchObject({ channel: 1, speaker: 'Ben' });
+    expect(ben).not.toHaveProperty('regions');
+    await h.unmount();
+  });
+});
+
 // The recording is fetched whole and handed to the element after the tab
 // opens, and the transcript rows draw before it arrives. A seek or a play made
 // on an element with no file yet is lost: the playhead is put back to 0 when
