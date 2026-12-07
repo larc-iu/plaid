@@ -47,6 +47,7 @@ from plaid_client.provenance import (
     VALUE_PROBS_KEY,
     FORM_PROBS_KEY,
     read_value_probs,
+    same_stored_value,
     WriterPolicy,
 )
 from plaid_client.constraints import value_set_allows, violation_count_of, violations_of
@@ -137,6 +138,7 @@ __all__ = [
     "VALUE_PROBS_KEY",
     "FORM_PROBS_KEY",
     "read_value_probs",
+    "same_stored_value",
     "WriterPolicy",
     "PLAID_NAMESPACE",
     "ROLE_KEY",

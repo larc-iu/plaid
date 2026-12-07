@@ -195,6 +195,7 @@ export {
   VALUE_PROBS_KEY,
   FORM_PROBS_KEY,
   readValueProbs,
+  sameStoredValue,
   writerPolicy,
 } from "./provenance.js";
 // Lexicon entry forms are stored without affix or clitic markers, the marker

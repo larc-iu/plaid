@@ -26,11 +26,13 @@ The write contract every machine writer must follow:
    material unless explicitly told to overwrite (an explicit, per-run,
    user-facing opt-in — for services, a declared boolean ``overwrite``
    parameter). A contributor's work is a person's work.
-3. A verifier who accepts machine or contributed material as it is verifies
-   it: the gesture, or an edit that leaves the value as it was, stamps
-   ``{'provConfirmed': True}`` (see :func:`verify_on_edit`). A verifier who
-   changes the value makes the entity theirs: every provenance key goes, and
-   it reads as a value they typed (:meth:`WriterPolicy.value_edit_stamp`). A
+3. A verifier who accepts machine or contributed material verifies it: the
+   accept gesture stamps ``{'provConfirmed': True}`` (see
+   :func:`verify_on_edit`). A verifier who changes the value makes the entity
+   theirs: every provenance key goes, and it reads as a value they typed
+   (:meth:`WriterPolicy.value_edit_stamp`). An edit that leaves the value as
+   it was (:func:`same_stored_value`) is never a change: ``value_edit_stamp``
+   confirms it, and an editor may write nothing for it instead. A
    contributor's edit of anything marks it contributed: the edit merges
    :func:`stamp_contributed` and drops any earlier confirmation (see
    :func:`contribute_on_edit`). Who is a contributor is the PROJECT's call,
@@ -113,6 +115,7 @@ wire and in every language, by design.
 """
 
 import math
+import unicodedata
 
 PROV_KEY = 'prov'
 PROV_SOURCE_KEY = 'provSource'
@@ -380,6 +383,18 @@ def read_value_probs(metadata, key=VALUE_PROBS_KEY):
 
 # --- the writer's policy: what a person's writes carry --------------------------
 
+def same_stored_value(a, b):
+    """Whether two values are the same as core stores them. Core composes
+    every string it is sent (Unicode NFC), so a value typed decomposed is the
+    value already held. The test for :meth:`WriterPolicy.value_edit_stamp`'s
+    ``changes``: ``changes=not same_stored_value(held, typed)``. Anything not
+    a string compares with ``==``."""
+    if a == b:
+        return True
+    return (isinstance(a, str) and isinstance(b, str)
+            and unicodedata.normalize('NFC', a) == unicodedata.normalize('NFC', b))
+
+
 class WriterPolicy:
     """What one writer's writes carry and what their review gestures act on,
     given who they are: ``contributor_id`` is their user id when their work is
@@ -412,9 +427,11 @@ class WriterPolicy:
                          prob=None):
         """The fragment a person's edit of a VALUE merges. ``changes`` says
         the new value differs from the one the entity holds, and the caller
-        must know it: the policy never sees the old value. An edit that
-        ``changes`` nothing is :meth:`edit_stamp`: a verifier confirms what
-        needs review, a contributor marks it contributed.
+        must know it: the policy never sees the old value.
+        :func:`same_stored_value` is the test, so a value in another Unicode
+        form is no change. An edit that ``changes`` nothing is
+        :meth:`edit_stamp`: a verifier confirms what needs review, a
+        contributor marks it contributed.
 
         A VERIFIER's change makes the entity theirs: every provenance key it
         held is removed (:meth:`repoint_stamp`), so it reads as a value typed

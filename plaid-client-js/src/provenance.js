@@ -26,13 +26,14 @@
  *      verified material unless explicitly told to overwrite (an explicit,
  *      per-run, user-facing opt-in — for services, a declared boolean
  *      `overwrite` parameter). A contributor's work is a person's work.
- *   3. A verifier who accepts machine or contributed material as it is
- *      verifies it: the gesture, or an edit that leaves the value as it
- *      was, stamps { provConfirmed: true } (see verifyOnEdit). A verifier
- *      who changes the value makes the entity theirs: every provenance key
- *      goes, and it reads as a value they typed (writerPolicy's
- *      valueEditStamp). A contributor's edit of anything marks it
- *      contributed: the edit
+ *   3. A verifier who accepts machine or contributed material verifies
+ *      it: the accept gesture stamps { provConfirmed: true } (see
+ *      verifyOnEdit). A verifier who changes the value makes the entity
+ *      theirs: every provenance key goes, and it reads as a value they
+ *      typed (writerPolicy's valueEditStamp). An edit that leaves the value
+ *      as it was (sameStoredValue) is never a change: valueEditStamp
+ *      confirms it, and an editor may write nothing for it instead. A
+ *      contributor's edit of anything marks it contributed: the edit
  *      merges stampContributed(userId) and drops any earlier confirmation
  *      (see contributeOnEdit). Who is a contributor is the PROJECT's call,
  *      recorded once for every app (see "Review" below); a service running
@@ -453,6 +454,19 @@ export const readValueProbs = (metadata, key = VALUE_PROBS_KEY) => {
   return entries.length ? Object.fromEntries(entries) : null;
 };
 
+/**
+ * Whether two values are the same as core stores them. Core composes every
+ * string it is sent (Unicode NFC), so a value typed decomposed is the value
+ * already held. The test for valueEditStamp's `changes`:
+ * `changes: !sameStoredValue(held, typed)`. Anything not a string compares
+ * with ===.
+ * @param {*} a
+ * @param {*} b
+ */
+export const sameStoredValue = (a, b) =>
+  a === b ||
+  (typeof a === 'string' && typeof b === 'string' && a.normalize('NFC') === b.normalize('NFC'));
+
 // ---- the writer's policy: what a person's writes carry ----
 
 /**
@@ -516,7 +530,8 @@ export const writerPolicy = (contributorId = null) => {
     /**
      * The fragment a person's edit of a VALUE merges. `changes` says the new
      * value differs from the one the entity holds, and the caller must
-     * know it: the policy never sees the old value. An edit that `changes`
+     * know it: the policy never sees the old value. sameStoredValue is the
+     * test, so a value in another Unicode form is no change. An edit that `changes`
      * nothing is editStamp: a verifier confirms what needs review, a
      * contributor marks it contributed.
      *

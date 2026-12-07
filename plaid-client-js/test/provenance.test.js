@@ -6,7 +6,7 @@ import {
   serviceSource, userSource,
   REVIEW_KEY, readReview, reviewsAnyone, projectRole, isReviewed, withReviewedUser, writerPolicy,
   DEFAULT_CONFIDENCE_THRESHOLD, readConfidenceThreshold, machineProb, isDoubtful,
-  VALUE_PROBS_KEY, FORM_PROBS_KEY, readValueProbs,
+  VALUE_PROBS_KEY, FORM_PROBS_KEY, readValueProbs, sameStoredValue,
 } from '../src/provenance.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -368,4 +368,28 @@ test('machineProb and isDoubtful read only unreviewed machine values', () => {
   assert.equal(machineProb({}), null);
   assert.equal(machineProb(stampInferred('service:x')), null);
   assert.equal(machineProb({ ...machine, provProb: NaN }), null);
+});
+
+// The same cases as plaid-client-py's test_same_stored_value. Core composes
+// what it stores (NFC), so a value typed decomposed is the value held, and a
+// caller passes `changes: !sameStoredValue(held, typed)`.
+test('sameStoredValue: the same value in another Unicode form is the same', () => {
+  const nfc = 'caf' + String.fromCodePoint(0xe9);
+  const nfd = 'cafe' + String.fromCodePoint(0x301);
+  assert.notEqual(nfc, nfd);
+  assert.equal(sameStoredValue(nfc, nfd), true);
+  assert.equal(sameStoredValue(nfd, nfd), true);
+  assert.equal(sameStoredValue(nfc, 'cafe'), false);
+  assert.equal(sameStoredValue('NOUN', 'NOUN'), true);
+  assert.equal(sameStoredValue('NOUN', 'noun'), false);
+  assert.equal(sameStoredValue(null, null), true);
+  assert.equal(sameStoredValue(null, ''), false);
+  assert.equal(sameStoredValue(null, nfc), false);
+  // What the policy then gives a verifier's NFD re-entry of a machine value:
+  // a confirmation, not a clearing.
+  const M = { prov: 'inferred', provSource: 'service:x', provProb: 0.7 };
+  assert.deepEqual(
+    writerPolicy(null).valueEditStamp(M, { changes: !sameStoredValue(nfc, nfd), value: nfd }),
+    { provConfirmed: true },
+  );
 });

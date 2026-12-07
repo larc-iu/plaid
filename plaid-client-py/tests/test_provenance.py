@@ -20,7 +20,7 @@ from plaid_client.provenance import (
     is_protected, needs_review, verify_on_edit, contribute_on_edit,
     service_source, user_source,
     REVIEW_KEY, read_review, reviews_anyone, project_role, is_reviewed, with_reviewed_user, WriterPolicy,
-    VALUE_PROBS_KEY, FORM_PROBS_KEY, read_value_probs,
+    VALUE_PROBS_KEY, FORM_PROBS_KEY, read_value_probs, same_stored_value,
 )
 from plaid_client.metadata_ops import apply_metadata_ops, metadata_ops
 
@@ -283,3 +283,22 @@ def test_confidence_threshold_and_doubtful_values_match_the_js_client():
     assert machine_prob({**m, 'prov': 'contributed'}) is None
     assert machine_prob(stamp_inferred('service:x')) is None
     assert machine_prob({**m, 'provProb': float('nan')}) is None
+
+
+# The same cases as plaid-client-js's sameStoredValue test. Core composes what
+# it stores (NFC), so a value typed decomposed is the value held.
+def test_same_stored_value():
+    nfc = 'caf' + chr(0xe9)
+    nfd = 'cafe' + chr(0x301)
+    assert nfc != nfd
+    assert same_stored_value(nfc, nfd)
+    assert same_stored_value(nfd, nfd)
+    assert not same_stored_value(nfc, 'cafe')
+    assert same_stored_value('NOUN', 'NOUN')
+    assert not same_stored_value('NOUN', 'noun')
+    assert same_stored_value(None, None)
+    assert not same_stored_value(None, '')
+    assert not same_stored_value(None, nfc)
+    m = {'prov': 'inferred', 'provSource': 'service:x', 'provProb': 0.7}
+    assert WriterPolicy(None).value_edit_stamp(
+        m, changes=not same_stored_value(nfc, nfd), value=nfd) == {'provConfirmed': True}
