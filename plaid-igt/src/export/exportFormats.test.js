@@ -380,6 +380,92 @@ const ROWS = {
       reads: ['media'],
     },
   },
+  srt: {
+    screens: {
+      vocabularyTsvs: false,
+      zipNote: null,
+    },
+    document: {
+      filename: 'Alpha-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.srt': 'e3b0c44298fc',
+        'media/Alpha.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+    noMedia: {
+      filename: 'Alpha.srt',
+      type: 'text/plain;charset=utf-8',
+      files: 'e3b0c44298fc',
+      reads: [],
+    },
+    project: {
+      filename: 'Proj-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.srt': 'e3b0c44298fc',
+        'documents/Beta.srt': 'e3b0c44298fc',
+        'media/Alpha.wav': '4bf5122f3445',
+        'media/Beta.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+    noVocabularies: {
+      filename: 'Proj-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.srt': 'e3b0c44298fc',
+        'documents/Beta.srt': 'e3b0c44298fc',
+        'media/Alpha.wav': '4bf5122f3445',
+        'media/Beta.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+  },
+  vtt: {
+    screens: {
+      vocabularyTsvs: false,
+      zipNote: null,
+    },
+    document: {
+      filename: 'Alpha-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.vtt': '73420fdc0673',
+        'media/Alpha.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+    noMedia: {
+      filename: 'Alpha.vtt',
+      type: 'text/vtt;charset=utf-8',
+      files: '73420fdc0673',
+      reads: [],
+    },
+    project: {
+      filename: 'Proj-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.vtt': '73420fdc0673',
+        'documents/Beta.vtt': '73420fdc0673',
+        'media/Alpha.wav': '4bf5122f3445',
+        'media/Beta.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+    noVocabularies: {
+      filename: 'Proj-export.zip',
+      type: null,
+      files: {
+        'documents/Alpha.vtt': '73420fdc0673',
+        'documents/Beta.vtt': '73420fdc0673',
+        'media/Alpha.wav': '4bf5122f3445',
+        'media/Beta.wav': '4bf5122f3445',
+      },
+      reads: ['media'],
+    },
+  },
   latex: {
     screens: {
       vocabularyTsvs: false,

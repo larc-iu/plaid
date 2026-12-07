@@ -12,6 +12,7 @@ import { defaultCldfOptions } from './cldf.js';
 import { defaultElanOptions } from './elan.js';
 import { defaultLatexOptions } from './latexBook.js';
 import { defaultTextGridOptions } from './textgrid.js';
+import { defaultSubtitleOptions } from './subtitles.js';
 import { isLangTag, parseFieldName } from '../domain/fieldNames.js';
 import { msg } from '@ui/lib/i18n.js';
 
@@ -139,6 +140,28 @@ export const EXPORT_FORMATS = [
     // TextGrid names no recording, so the recording is named after the
     // document, as the TextGrid is, and an import pairs the two by name.
     options: (layers) => defaultTextGridOptions(layers),
+  },
+  // Subtitles, one cue per time-aligned segment (subtitles.js). The recording
+  // rides in the zip under the document's name, as the subtitle file does, so
+  // a video player finds the two together.
+  {
+    ...FORMAT_DEFAULTS,
+    id: 'srt',
+    label: msg('SubRip subtitles (.srt)'),
+    ext: 'srt',
+    defaultName: 'SubRip', // i18n-ignore: a stored preset name
+    media: true,
+    options: () => defaultSubtitleOptions(),
+  },
+  {
+    ...FORMAT_DEFAULTS,
+    id: 'vtt',
+    label: msg('WebVTT subtitles (.vtt)'),
+    ext: 'vtt',
+    defaultName: 'WebVTT', // i18n-ignore: a stored preset name
+    media: true,
+    bareType: 'text/vtt;charset=utf-8',
+    options: () => defaultSubtitleOptions(),
   },
   {
     ...FORMAT_DEFAULTS,

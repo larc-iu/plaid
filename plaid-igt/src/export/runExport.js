@@ -41,6 +41,7 @@ import { buildItemNumbers, exampleKey } from '../domain/vocabDictionary.js';
 import { buildContextRows } from '../components/projects/search/searchRunner.js';
 import { buildEafDocument } from './elan.js';
 import { buildTextGrid } from './textgrid.js';
+import { buildSubtitles } from './subtitles.js';
 import { readHeaderDuration } from '../domain/media/mediaDuration.js';
 import { serializeVocabTsv } from './vocabTsv.js';
 import { buildCldfDataset } from './cldf.js';
@@ -139,6 +140,8 @@ const DOCUMENT_WRITERS = {
   ),
   textgrid: (igtDoc, { preset, layers, context }) =>
     buildTextGrid(igtDoc, intersectSelection(preset.options || {}, layers), context),
+  srt: (igtDoc, { preset, context }) => buildSubtitles(igtDoc, 'srt', preset.options, context),
+  vtt: (igtDoc, { preset, context }) => buildSubtitles(igtDoc, 'vtt', preset.options, context),
   // Drop tier names that no longer exist in the project configuration.
   plaintext: (igtDoc, { preset, layers }) =>
     serializeDocumentPlain(igtDoc, intersectSelection(preset.options || {}, layers)),
@@ -839,7 +842,7 @@ export async function runExport({
     data: docFiles[i].data,
   }));
 
-  if (format.id === 'elan' || format.id === 'textgrid') entries.push(...mediaEntries);
+  if (['elan', 'textgrid', 'srt', 'vtt'].includes(format.id)) entries.push(...mediaEntries);
 
   if (format.archive) {
     const vocabNames = dedupeFilenames(

@@ -23,6 +23,7 @@ import { CldfOptions } from '@/components/export/CldfOptions.jsx';
 import { FlextextOptions } from '@/components/export/FlextextOptions.jsx';
 import { ElanOptions } from '@/components/export/ElanOptions.jsx';
 import { TextGridOptions } from '@/components/export/TextGridOptions.jsx';
+import { SubtitleOptions } from '@/components/export/SubtitleOptions.jsx';
 import { NativeOptions } from '@/components/export/NativeOptions.jsx';
 import { LatexOptions } from '@/components/export/LatexOptions.jsx';
 import { t } from '@ui/lib/i18n.js';
@@ -51,6 +52,12 @@ const OPTIONS_EDITORS = {
   ),
   textgrid: ({ options, layers, onChange }) => (
     <TextGridOptions options={options} layers={layers} onChange={onChange} />
+  ),
+  srt: ({ options, layers, onChange }) => (
+    <SubtitleOptions options={options} layers={layers} onChange={onChange} />
+  ),
+  vtt: ({ options, layers, onChange }) => (
+    <SubtitleOptions options={options} layers={layers} onChange={onChange} />
   ),
   latex: ({ options, layers, project, onChange }) => (
     <LatexOptions

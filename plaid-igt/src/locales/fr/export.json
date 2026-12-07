@@ -117,7 +117,7 @@
   "This format always produces a .zip dataset (one CSV per CLDF component table) whatever the scope. Whether the lexicon is included is set in the preset.": "Ce format produit toujours un jeu de données .zip (un CSV par table de composant CLDF), quelle que soit la portée. L’inclusion du lexique se règle dans le préréglage.",
   "This format always produces a .zip of LaTeX source, one chapter per document, whatever the scope.": "Ce format produit toujours un .zip de source LaTeX, un chapitre par document, quelle que soit la portée.",
   "This format produces one .flextext for the whole run. With the lexicon included (set in the preset) it becomes a .zip pairing that file with the lexicon as LIFT.": "Ce format produit un seul .flextext pour tout l’export. Avec le lexique inclus (réglé dans le préréglage), il devient un .zip qui associe ce fichier au lexique en LIFT.",
-  "This project has no export presets yet. A preset fixes the format (plain text, FLEx, CLDF, ELAN, Praat, a LaTeX book, or a lossless Plaid IGT archive) and which fields to include. A maintainer creates one under Manage export presets.": "Ce projet n’a pas encore de préréglage d’export. Un préréglage fixe le format (texte brut, FLEx, CLDF, ELAN, Praat, un livre LaTeX ou une archive Plaid IGT sans perte) et les champs à inclure. Un mainteneur en crée un sous Gérer les préréglages d’export.",
+  "This project has no export presets yet. A preset fixes the format (plain text, FLEx, CLDF, ELAN, Praat, subtitles, a LaTeX book, or a lossless Plaid IGT archive) and which fields to include. A maintainer creates one under Manage export presets.": "Ce projet n’a pas encore de préréglage d’export. Un préréglage fixe le format (texte brut, FLEx, CLDF, ELAN, Praat, sous-titres, un livre LaTeX ou une archive Plaid IGT sans perte) et les champs à inclure. Un mainteneur en crée un sous Gérer les préréglages d’export.",
   "This project has no language identity yet": "Ce projet n’a pas encore d’identité linguistique",
   "Two vocabularies are named \"{name}\". Rename one to export as CLDF.": "Deux vocabulaires s’appellent « {name} ». Renommez-en un pour exporter en CLDF.",
   "Two vocabularies are named \"{name}\". Rename one to export as a Plaid IGT archive.": "Deux vocabulaires s’appellent « {name} ». Renommez-en un pour exporter en archive Plaid IGT.",
@@ -163,5 +163,15 @@
   "{name} <muted>(orthography)</muted>": "{name} <muted>(orthographe)</muted>",
   "{name} <muted>(sentence)</muted>": "{name} <muted>(phrase)</muted>",
   "{name} <muted>(word)</muted>": "{name} <muted>(mot)</muted>",
-  "All [entries]": "Toutes"
+  "All [entries]": "Toutes",
+  "Cue text": "Texte des sous-titres",
+  "Writes the speaker of each segment before its text.": "Écrit le locuteur de chaque segment avant son texte.",
+  "Bundles the recording, named as the subtitle file.": "Joint l’enregistrement, nommé comme le fichier de sous-titres.",
+  "One cue per time-aligned segment. With a sentence field, each cue shows that field for every sentence its segment overlaps. Segments with no time or no text are left out.": "Un sous-titre par segment aligné dans le temps. Avec un champ de phrase, chaque sous-titre montre ce champ pour toutes les phrases que son segment chevauche. Les segments sans temps ou sans texte sont omis.",
+  "SubRip subtitles (.srt)": "Sous-titres SubRip (.srt)",
+  "WebVTT subtitles (.vtt)": "Sous-titres WebVTT (.vtt)",
+  "{n, plural, one {# segment with no time was left out.} other {# segments with no time were left out.}}": "{n, plural, one {# segment sans temps a été omis.} other {# segments sans temps ont été omis.}}",
+  "{n, plural, one {# segment shorter than a millisecond was left out.} other {# segments shorter than a millisecond were left out.}}": "{n, plural, one {# segment de moins d’une milliseconde a été omis.} other {# segments de moins d’une milliseconde ont été omis.}}",
+  "{n, plural, one {# segment with no {field} was left out.} other {# segments with no {field} were left out.}}": "{n, plural, one {# segment sans {field} a été omis.} other {# segments sans {field} ont été omis.}}",
+  "{n, plural, one {# segment with no text was left out.} other {# segments with no text were left out.}}": "{n, plural, one {# segment sans texte a été omis.} other {# segments sans texte ont été omis.}}"
 }

@@ -206,7 +206,7 @@ export const ExportRunner = ({
       ) : presets.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t(
-            'This project has no export presets yet. A preset fixes the format (plain text, FLEx, CLDF, ELAN, Praat, a LaTeX book, or a lossless Plaid IGT archive) and which fields to include. A maintainer creates one under Manage export presets.',
+            'This project has no export presets yet. A preset fixes the format (plain text, FLEx, CLDF, ELAN, Praat, subtitles, a LaTeX book, or a lossless Plaid IGT archive) and which fields to include. A maintainer creates one under Manage export presets.',
           )}
         </p>
       ) : (
