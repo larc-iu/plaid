@@ -9,7 +9,8 @@ import tempfile
 import shutil
 import whisper
 from typing import List, Dict, Any
-from plaid_client.workflows.asr import ASRModel, Alignment, AlignmentProcessor, extract_channel
+from plaid_client.workflows.asr import (ASRModel, Alignment, AlignmentProcessor, SamplesRecording,
+                                        apart, extract_channel, read_regions, transcribe_regions)
 from plaid_client import BaseService, TASKS, Param, service_source, PROV_DETAIL_KEY, ROLES, find_by_role
 from plaid_client.service import Refusal, held_run, progress_heartbeat
 from plaid_client.workflows.requester import requester_of
@@ -38,6 +39,11 @@ annotations already in the document stay as they are.
 A recording with a speaker on each channel is transcribed one channel at a
 time: the app sends one request per channel, this service hears that channel
 alone, and each segment it writes carries the channel's speaker.
+
+When the document has proposed segments (from speech detection), the app sends
+them, and this service hears each one on its own and writes its text there, at
+the proposal's own times. A proposal it hears nothing in stays a proposal.
+Without proposals the whole recording is transcribed.
 
 Tokens this service creates carry provenance metadata (`prov`/`provSource`).
 """
@@ -126,6 +132,12 @@ class WhisperASRModel(ASRModel):
                 # Not cached; drop the reference so it can be reclaimed.
                 del model
 
+    def open_recording(self, audio_path: str):
+        """The recording as Whisper hears it (mono, 16 kHz, through Whisper's
+        own loader, the one its transcription of a file uses), so a segment
+        can be cut from any file Whisper reads."""
+        return SamplesRecording(whisper.load_audio(audio_path), 16000)
+
     def get_model_info(self) -> Dict[str, Any]:
         """Return information about the Whisper model."""
         return {
@@ -147,6 +159,8 @@ class WhisperASRService(BaseService):
             description='Automatic speech recognition using OpenAI\'s Whisper',
             tasks=[TASKS.TRANSCRIBE],
             summary=SUMMARY,
+            # Takes the proposed segments a request names (see regions.py).
+            regions=True,
             parameters=[
                 Param.enum('model_size', 'Model size', WHISPER_MODEL_SIZES, default='base',
                            description='Larger models are more accurate but slower and use more memory.'),
@@ -197,6 +211,9 @@ class WhisperASRService(BaseService):
         channel = request_data.get('channel')
         channel = int(channel) if channel is not None and channel != '' else None
         speaker = (request_data.get('speaker') or '').strip() or None
+        # The proposed segments to transcribe inside, or None for the whole
+        # recording (or channel).
+        regions = read_regions(request_data.get('regions'))
         requester = requester_of(self.client, request_data)
         
         # Validate required parameters
@@ -230,7 +247,7 @@ class WhisperASRService(BaseService):
                 run.result = self._transcribe(document_id, text_layer_id, alignment_token_layer_id,
                                               sentence_token_layer_id, model_size, language,
                                               requester, temp_dir, response_helper, model,
-                                              channel=channel, speaker=speaker)
+                                              channel=channel, speaker=speaker, regions=regions)
 
         finally:
             # Clean up temporary files. Reporting a failure is BaseService's
@@ -242,7 +259,7 @@ class WhisperASRService(BaseService):
 
     def _transcribe(self, document_id, text_layer_id, alignment_token_layer_id,
                     sentence_token_layer_id, model_size, language, requester, temp_dir,
-                    response_helper, model=None, channel=None, speaker=None):
+                    response_helper, model=None, channel=None, speaker=None, regions=None):
         """Read, transcribe and write, under the caller's lock. The result."""
         # Get the document, to learn whether it has a recording
         response_helper.progress(5, "Fetching document…")
@@ -270,6 +287,15 @@ class WhisperASRService(BaseService):
             response_helper.progress(32, f"Taking out channel {channel + 1}…")
             audio_file = extract_channel(audio_file, channel, temp_dir)
 
+        def write(alignments):
+            return self._write(document_id, full_document, alignments, text_layer_id,
+                               alignment_token_layer_id, sentence_token_layer_id, language,
+                               speaker, requester, response_helper)
+
+        if regions:
+            return self._transcribe_within(regions, audio_file, write, document_id, model_size,
+                                           language, model, speaker, temp_dir, response_helper)
+
         # Transcribe audio with ASR model. One blocking call with nothing to
         # poll inside it, and the longest stretch of this service by far: an
         # hour of audio is an hour of silence on the wire, which the
@@ -294,6 +320,64 @@ class WhisperASRService(BaseService):
         # stopped mid-transcription lands here, and stops before writing.
         response_helper.progress(70, f"Found {len(alignments)} segments…")
 
+        # The channel's speaker, on every segment heard on it.
+        if speaker:
+            for alignment in alignments:
+                alignment.metadata = {**(alignment.metadata or {}), 'speaker': speaker}
+        tokens_created = write(alignments)
+        return {
+            "document_id": document_id,
+            "status": "success",
+            "tokens_created": tokens_created,
+            "segments_transcribed": len(alignments),
+            # What the app counts for the person: the segments put into the
+            # transcript, and the ones heard but skipped because a segment
+            # already here holds their time.
+            "segments_added": tokens_created,
+            "segments_skipped": max(0, len(alignments) - tokens_created),
+        }
+
+    def _transcribe_within(self, regions, audio_file, write, document_id, model_size, language,
+                           model, speaker, temp_dir, response_helper):
+        """Transcribe each region on its own and write its text at its own
+        times (``transcribe_regions``). Overlapping regions that could not
+        stand together are skipped, the later one."""
+        kept, overlapping = apart(regions, speaker)
+        response_helper.progress(36, "Reading the recording…")
+        with progress_heartbeat(response_helper, 36, "Reading the recording…"):
+            recording = self.asr_model.open_recording(audio_file)
+
+        def hear(clip_path):
+            return self.asr_model.transcribe_with_alignments(
+                clip_path, model_size=model_size, language=language, model=model)
+
+        written, heard, empty = transcribe_regions(
+            recording, kept, hear, write, temp_dir, response_helper,
+            speaker=speaker, detail_key=PROV_DETAIL_KEY)
+        if not heard:
+            # A stop pressed during the last region ends the run as stopped.
+            response_helper.raise_if_cancelled()
+            return {"document_id": document_id, "status": "success", "reason": "no-speech",
+                    "tokens_created": 0, "segments_transcribed": 0, "segments_added": 0,
+                    "segments_skipped": overlapping, "segments_empty": empty}
+        return {
+            "document_id": document_id,
+            "status": "success",
+            "tokens_created": written,
+            "segments_transcribed": heard,
+            "segments_added": written,
+            # Proposals that overlap one another, and ones a segment already
+            # here holds the time of.
+            "segments_skipped": overlapping + heard - written,
+            # Proposals the model heard nothing in: they stay proposals.
+            "segments_empty": empty,
+        }
+
+    def _write(self, document_id, full_document, alignments, text_layer_id,
+               alignment_token_layer_id, sentence_token_layer_id, language, speaker,
+               requester, response_helper):
+        """Write ``alignments`` as new segments, stamped machine-made, in one
+        batch. The number of segments created."""
         # Process alignments using the alignment processor. Created tokens
         # are stamped machine-made (provenance convention). Nothing already
         # there is deleted: each new segment's sentence is split out.
@@ -307,10 +391,7 @@ class WhisperASRService(BaseService):
         for alignment in alignments:
             scores = (alignment.metadata or {}).get(PROV_DETAIL_KEY) or {}
             alignment.metadata = {**(alignment.metadata or {}), PROV_DETAIL_KEY:
-                                  self.stamp_detail(requester, **scores)}
-            # The channel's speaker, on every segment heard on it.
-            if speaker:
-                alignment.metadata['speaker'] = speaker
+                                  self.stamp_detail(requester, **{'model': None, **scores})}
         # The word layer, whose "Tokenize new text" gives the transcribed
         # text its words, as typed text gets them.
         text_layer = next((tl for tl in full_document.get("text_layers") or []
@@ -319,24 +400,13 @@ class WhisperASRService(BaseService):
         with response_helper.critical():
             with self.client.operation(audit_msg,
                                        kind='service-run', ref=service_source(self.service_id)):
-                tokens_created = self.alignment_processor.process_alignments(
+                return self.alignment_processor.process_alignments(
                     self.client, document_id, alignments, text_layer_id,
                     alignment_token_layer_id, sentence_token_layer_id, response_helper,
                     prov_source=service_source(self.service_id),
                     lock_percent=72,
                     word_token_layer_id=(word_layer or {}).get("id"),
                 )
-        return {
-            "document_id": document_id,
-            "status": "success",
-            "tokens_created": tokens_created,
-            "segments_transcribed": len(alignments),
-            # What the app counts for the person: the segments put into the
-            # transcript, and the ones heard but skipped because a segment
-            # already here holds their time.
-            "segments_added": tokens_created,
-            "segments_skipped": max(0, len(alignments) - tokens_created),
-        }
 
 
 def main():

@@ -170,7 +170,8 @@ class Param:
         return p
 
 
-def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False):
+def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
+                 regions=False):
     """Assemble a standardized self-description ``extras`` dict.
 
     Args:
@@ -183,6 +184,12 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             request and delivers it with the request (``delegated_token``), so
             the service's reads and writes run under that user's permissions
             and are attributed to them; readers may drive such a service.
+        regions: Declare that a ``transcribe`` service takes ``regions`` in a
+            request: stretches of the recording, each ``{time_begin,
+            time_end, speaker?}`` in seconds, which it transcribes one by one
+            into a segment each at those times. An app with proposed segments
+            sends them to such a service only. See
+            ``plaid_client.workflows.asr.regions``.
     """
     extras = {'schema_version': 1, 'tasks': list(tasks or [])}
     if summary is not None:
@@ -190,6 +197,8 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
     extras['parameters'] = list(parameters or [])
     if delegation:
         extras['delegation'] = True
+    if regions:
+        extras['regions'] = True
     if extra:
         extras.update(extra)
     return extras

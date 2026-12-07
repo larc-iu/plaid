@@ -402,6 +402,8 @@ class BaseService(ABC):
             ``self.client``) for everything done for the request, so the work
             runs under the requester's permissions and is attributed to them.
             Readers may drive a delegating service.
+        regions: A ``transcribe`` service that takes ``regions`` in a
+            request and transcribes inside them (see ``build_extras``).
     """
 
     def __init__(self, service_id: str, service_name: str, description: str, *,
@@ -409,7 +411,8 @@ class BaseService(ABC):
                  summary: Optional[str] = None,
                  parameters: Optional[List[Dict[str, Any]]] = None,
                  extras: Optional[Dict[str, Any]] = None,
-                 delegation: bool = False):
+                 delegation: bool = False,
+                 regions: bool = False):
         self.service_id = service_id
         self.service_name = service_name
         self.description = description
@@ -418,7 +421,7 @@ class BaseService(ABC):
         self.version = _own_version(type(self))
         self.extras = build_extras(tasks=tasks or [], summary=summary,
                                    parameters=parameters, extra=extras,
-                                   delegation=delegation)
+                                   delegation=delegation, regions=regions)
         # Registered, so the admin Services tab says which version is connected.
         self.extras['version'] = self.version
         self.client: Optional[PlaidClient] = None

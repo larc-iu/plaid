@@ -64,6 +64,19 @@ class ASRModel(ABC):
         """
         pass
     
+    def open_recording(self, audio_path: str):
+        """The recording at ``audio_path``, opened so that a stretch of it
+        can be cut out for :meth:`transcribe_with_alignments` (transcription
+        inside a person's segments, see ``regions.py``). The answer has a
+        ``duration`` in seconds and ``clip(start, end, out_path)``.
+
+        The default reads a PCM WAV and refuses anything else, since no
+        decoder ships with the client. A model that decodes other files
+        itself answers a ``SamplesRecording`` of what it decoded.
+        """
+        from .regions import WavRecording
+        return WavRecording(audio_path)
+
     @abstractmethod
     def get_model_info(self) -> Dict[str, Any]:
         """

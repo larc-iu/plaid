@@ -64,9 +64,38 @@ def _write_mono_wav(path, samples_int16, rate):
         out.write(data)
 
 
-def _extract_wav_channel(path, channel, out_path):
+def _decode(raw, tag, bits, channels, refused):
+    """The samples of ``raw`` (whole frames of a WAV of ``channels``
+    channels) as 16-bit integers, one column per channel. ``refused`` is
+    the Refusal raised for a sample format this does not read."""
     import numpy as np
 
+    if tag == WAV_FLOAT and bits == 32:
+        samples = np.frombuffer(raw, dtype='<f4').reshape(-1, channels)
+        return np.clip(np.rint(samples * 32767), -32768, 32767).astype('<i2')
+    if tag == WAV_FLOAT and bits == 64:
+        samples = np.frombuffer(raw, dtype='<f8').reshape(-1, channels)
+        return np.clip(np.rint(samples * 32767), -32768, 32767).astype('<i2')
+    if tag != WAV_PCM:
+        raise refused
+    if bits == 16:
+        return np.frombuffer(raw, dtype='<i2').reshape(-1, channels)
+    if bits == 8:
+        samples = np.frombuffer(raw, dtype='u1').reshape(-1, channels)
+        return ((samples.astype('<i2') - 128) << 8).astype('<i2')
+    if bits == 24:
+        block = np.frombuffer(raw, dtype='u1').reshape(-1, channels, 3)
+        value = (block[:, :, 0].astype('<i4') | (block[:, :, 1].astype('<i4') << 8)
+                 | (block[:, :, 2].astype('<i4') << 16))
+        value = np.where(value >= 1 << 23, value - (1 << 24), value)
+        return (value >> 8).astype('<i2')
+    if bits == 32:
+        samples = np.frombuffer(raw, dtype='<i4').reshape(-1, channels)
+        return (samples >> 16).astype('<i2')
+    raise refused
+
+
+def _extract_wav_channel(path, channel, out_path):
     with open(path, 'rb') as f:
         header = _read_wav_header(f)
         if header is None:
@@ -81,29 +110,8 @@ def _extract_wav_channel(path, channel, out_path):
         frames = data_size // (width * channels)
         f.seek(offset)
         raw = f.read(frames * width * channels)
-    if tag == WAV_FLOAT and bits == 32:
-        samples = np.frombuffer(raw, dtype='<f4').reshape(-1, channels)[:, channel]
-        mono = np.clip(np.rint(samples * 32767), -32768, 32767).astype('<i2')
-    elif tag == WAV_FLOAT and bits == 64:
-        samples = np.frombuffer(raw, dtype='<f8').reshape(-1, channels)[:, channel]
-        mono = np.clip(np.rint(samples * 32767), -32768, 32767).astype('<i2')
-    elif bits == 16:
-        mono = np.frombuffer(raw, dtype='<i2').reshape(-1, channels)[:, channel]
-    elif bits == 8:
-        samples = np.frombuffer(raw, dtype='u1').reshape(-1, channels)[:, channel]
-        mono = ((samples.astype('<i2') - 128) << 8).astype('<i2')
-    elif bits == 24:
-        block = np.frombuffer(raw, dtype='u1').reshape(-1, channels, 3)[:, channel, :]
-        value = (block[:, 0].astype('<i4') | (block[:, 1].astype('<i4') << 8)
-                 | (block[:, 2].astype('<i4') << 16))
-        value = np.where(value >= 1 << 23, value - (1 << 24), value)
-        mono = (value >> 8).astype('<i2')
-    elif bits == 32:
-        samples = np.frombuffer(raw, dtype='<i4').reshape(-1, channels)[:, channel]
-        mono = (samples >> 16).astype('<i2')
-    else:
-        raise Refusal(f'Channel {channel + 1} cannot be read from this WAV ({bits}-bit samples).')
-    _write_mono_wav(out_path, mono, rate)
+    refused = Refusal(f'Channel {channel + 1} cannot be read from this WAV ({bits}-bit samples).')
+    _write_mono_wav(out_path, _decode(raw, tag, bits, channels, refused)[:, channel], rate)
     return True
 
 
