@@ -1568,10 +1568,23 @@ def _docs_of(rows: List[list]) -> set:
     return {e['document'] for r in rows for e in r if isinstance(e, dict) and e.get('document')}
 
 
+def equal_value(pattern: str, regex: bool, whole: bool, case_sensitive: bool) -> Optional[str]:
+    """The value a replacement's pattern matches by equality, or None. Text
+    typed as text (not a regex), matched against the whole value with case
+    counting, matches exactly the values equal to it, and canonically
+    equivalent ones, as the engine's equality compares them too. Sent as an
+    equality its index serves it: an anchored regex read every value of the
+    layer, 0.9 to 1.9 s against 1 ms on production (SQLPERF 2c). The one
+    difference is a value stored as a JSON number, which a literal such as
+    "3" no longer matches (igt and the assistant write only strings)."""
+    return pattern if (not regex and whole and case_sensitive) else None
+
+
 def q_replace_matches(ws: Workspace, f, spec: Dict[str, Any], cap: int,
-                      cond: Optional[Dict[str, Any]] = None) -> List[list]:
-    """The (span, token) rows whose value matches ``spec``, ``cap + 1`` at most
-    so the caller can tell a capped read from a full one.
+                      cond: Optional[Dict[str, Any]] = None, equal: Optional[str] = None) -> List[list]:
+    """The (span, token) rows whose value matches ``spec``, or equals
+    ``equal`` when it is given (:func:`equal_value`), ``cap + 1`` at most so
+    the caller can tell a capped read from a full one.
 
     The engine applies the pattern, so only matches come back: reading every
     value of the field and matching here meant a field with more values than
@@ -1580,7 +1593,10 @@ def q_replace_matches(ws: Workspace, f, spec: Dict[str, Any], cap: int,
     """
     c = ws.corpus
     layer = c.scope_layer(f.scope)
-    where = [c.span('?s', f.layer_id, value=spec), ['covers', '?s', '?t'], ['token', '?t', {'layer': layer}]]
+    # A list of one: a list's member is always a literal, where a bare value
+    # that begins with `?` is read as a variable.
+    value = spec if equal is None else [equal]
+    where = [c.span('?s', f.layer_id, value=value), ['covers', '?s', '?t'], ['token', '?t', {'layer': layer}]]
     where += target_condition(c, cond, '?t', f.scope)
     return c.entities(where, ['?s', '?t'], cap + 1, [['?t.doc'], ['?t.begin']])
 
@@ -1616,11 +1632,11 @@ def q_replace_changes(ws: Workspace, f, rep, rows: List[list]) -> List[Dict[str,
 
 
 def q_replace_in_field(ws: Workspace, f, rep, spec: Dict[str, Any], cap: int,
-                       cond: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+                       cond: Optional[Dict[str, Any]] = None, equal: Optional[str] = None) -> List[Dict[str, Any]]:
     """The edits a replacement would make, or a refusal when more values match
     than one pass may consider. ``cond``: only values on a word that meets it
-    (:func:`target_condition`)."""
-    rows = q_replace_matches(ws, f, spec, cap, cond)
+    (:func:`target_condition`). ``equal`` as :func:`q_replace_matches` takes it."""
+    rows = q_replace_matches(ws, f, spec, cap, cond, equal)
     if len(rows) > cap:
         raise ToolError(f'More than {cap} {f.name} values match, which is more than one pass may '
                         f'consider. Narrow it (a document, a stricter pattern) and go in passes.', kind='too-large')

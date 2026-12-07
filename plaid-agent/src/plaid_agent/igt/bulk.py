@@ -177,7 +177,7 @@ CANDIDATE_MAX = 20000
 
 
 def _scoped_replace(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dict[str, Any]]:
-    from .queries import q_replace_in_field, q_morpheme_forms, rx
+    from .queries import equal_value, q_replace_in_field, q_morpheme_forms, rx
     rep = _replacer(a['pattern'], a.get('replacement') or '', bool(a.get('regex')), bool(a.get('whole')),
                     bool(a.get('case_sensitive')))
     spec = rx(a['pattern'], regex=bool(a.get('regex')), whole=bool(a.get('whole')),
@@ -186,7 +186,8 @@ def _scoped_replace(ws: Workspace, a: Dict[str, Any], cap: int) -> List[Dict[str
     if _names_morpheme_forms(ws, a['field']):
         return q_morpheme_forms(ws, rep, spec, cap, cond, getattr(ws, RULES_BEFORE, None) or [])
     f = ws.project.field(a['field'])
-    found = q_replace_in_field(ws, f, rep, spec, cap, cond)
+    equal = equal_value(a['pattern'], bool(a.get('regex')), bool(a.get('whole')), bool(a.get('case_sensitive')))
+    found = q_replace_in_field(ws, f, rep, spec, cap, cond, equal)
     return found + _chained(ws, f, rep, found, a.get('document'), cond)
 
 
