@@ -2893,6 +2893,140 @@ describe('Time_Subdivision words on time slots with no value', () => {
   });
 });
 
+// Three tiers of the same shape: an utterance tier T, a Time_Subdivision word
+// tier W under it and a gloss tier G under the words. `words` is
+// [[id, value, slot1, slot2]], glossed "g-" plus the value.
+const subdivided = (slots, utterances, words) =>
+  slotEaf({
+    types: { u: null, wd: 'Time_Subdivision', ge: 'Symbolic_Association' },
+    slots,
+    tiers: [
+      { id: 'T', type: 'u', anns: utterances },
+      { id: 'W', type: 'wd', parent: 'T', anns: words },
+      {
+        id: 'G',
+        type: 'ge',
+        parent: 'W',
+        anns: words.map(([id, value]) => ({ id: `g${id}`, value: `g-${value}`, ref: id })),
+      },
+    ],
+  });
+
+describe('the rules that place a time-aligned child', () => {
+  it('places words listed out of order in the file in slot order', () => {
+    const xml = subdivided(
+      [
+        ['ts1', 0],
+        ['ts2', null],
+        ['ts3', 700],
+        ['ts4', 1500],
+      ],
+      [['a1', 'los perros corren', 'ts1', 'ts4']],
+      [
+        ['w3', 'corren', 'ts3', 'ts4'],
+        ['w1', 'los', 'ts1', 'ts2'],
+        ['w2', 'perros', 'ts2', 'ts3'],
+      ],
+    );
+    const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
+    expect(wordsOf(doc)).toEqual(['los', 'perros', 'corren']);
+    expect(doc.words.map((w) => w.fields.G)).toEqual(['g-los', 'g-perros', 'g-corren']);
+    expect(doc.warnings).toEqual([]);
+  });
+
+  it('places a child whose end slot is past its parent in no parent, and says so', () => {
+    const xml = subdivided(
+      [
+        ['t1', 0],
+        ['x1', null],
+        ['t2', 1000],
+        ['t3', 1000],
+        ['t4', 2000],
+      ],
+      [
+        ['a1', 'aa bb', 't1', 't2'],
+        ['a2', 'cc', 't3', 't4'],
+      ],
+      [
+        ['w1', 'aa', 't1', 'x1'],
+        ['w2', 'bb', 'x1', 't4'],
+        ['w3', 'cc', 't3', 't4'],
+      ],
+    );
+    const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
+    expect(wordsOf(doc)).toEqual(['aa', 'cc']);
+    expect(doc.words.map((w) => w.fields.G)).toEqual(['g-aa', 'g-cc']);
+    expect(doc.warnings).toContain('W: skipped 1 annotation that lies in no annotation of T.');
+  });
+
+  it('places no child whose slots run backwards, rather than one in two utterances', () => {
+    // The inner slots listed after everything else, which ELAN does not do:
+    // the last word of the first utterance would otherwise run from a late
+    // slot back to its parent's end and lie in every later utterance too.
+    const xml = subdivided(
+      [
+        ['t1', 0],
+        ['t2', 1000],
+        ['t3', 1000],
+        ['t4', 2000],
+        ['x1', null],
+        ['x2', null],
+        ['y1', null],
+      ],
+      [
+        ['a1', 'aa bb cc', 't1', 't2'],
+        ['a2', 'cc ee', 't3', 't4'],
+      ],
+      [
+        ['w1', 'aa', 't1', 'x1'],
+        ['w2', 'bb', 'x1', 'x2'],
+        ['w3', 'cc', 'x2', 't2'],
+        ['w4', 'cc', 't3', 'y1'],
+        ['w5', 'ee', 'y1', 't4'],
+      ],
+    );
+    const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
+    expect(doc.words).toEqual([]);
+    expect(doc.warnings).toEqual(['W: skipped 5 annotations that lie in no annotation of T.']);
+  });
+
+  it('places a child whose middle is on the boundary of two parents in the later one only', () => {
+    const xml = eafXml({
+      types: { u: null, seg: 'Included_In' },
+      tiers: [
+        {
+          id: 'Spch',
+          type: 'u',
+          anns: [
+            ['s1', 'one', 0, 1000],
+            ['s2', 'two', 1000, 2000],
+          ],
+        },
+        {
+          id: 'Seg',
+          type: 'seg',
+          parent: 'Spch',
+          anns: [
+            ['g1', 'one', 0, 900],
+            ['g2', 'two', 900, 1100],
+          ],
+        },
+      ],
+    });
+    const parsed = [readEaf(xml, 'x.eaf')];
+    const { nodes } = compareSchemas(parsed);
+    const roles = Object.fromEntries(
+      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
+    );
+    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    expect(doc.alignments.map((a) => [a.begin, a.timeBegin, a.timeEnd])).toEqual([
+      [0, 0, 0.9],
+      [4, 0.9, 1.1],
+    ]);
+    expect(doc.warnings).toEqual([]);
+  });
+});
+
 describe('losses the import names', () => {
   it('counts what hangs under an empty utterance', () => {
     const xml = eafXml({
@@ -3006,6 +3140,13 @@ describe('TIME_UNITS', () => {
   it('reads milliseconds, written or by default', () => {
     expect(readEaf(file('milliseconds'), 'x.eaf').tiers[0].annotations[0].endMs).toBe(25);
     expect(readEaf(file(null), 'x.eaf').tiers[0].annotations[0].endMs).toBe(25);
+  });
+
+  it('reads milliseconds in any case and with spaces around, and an empty value', () => {
+    for (const units of ['Milliseconds', ' milliseconds ', 'MILLISECONDS', '']) {
+      const xml = file(null).replace('<HEADER/>', `<HEADER TIME_UNITS="${units}"/>`);
+      expect(readEaf(xml, 'x.eaf').tiers[0].annotations[0].endMs).toBe(25);
+    }
   });
 
   it('refuses a file timed in video frames', () => {

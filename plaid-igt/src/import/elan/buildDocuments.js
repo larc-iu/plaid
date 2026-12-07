@@ -395,17 +395,23 @@ export const defaultFieldName = (node) => {
  * in two neighbours. Otherwise by TIME_ORDER: the child's slots between the
  * parent's own. ELAN writes the inner boundaries of a Time_Subdivision as
  * slots with no time, between the slots the first and last child share with
- * their parent, so the words of a tier nobody aligned are found this way.
+ * their parent, so the words of a tier nobody aligned are found this way. A
+ * child whose start slot does not come before its end slot lies in nothing.
+ * A zero-length annotation at its parent's end lies in no parent either.
  */
+const isTimed = (a) => a.beginMs != null && a.endMs != null;
+const isSlotted = (a) => a.slotIndex != null && a.endSlotIndex != null;
 function liesIn(child, parent) {
-  const timed = (a) => a.beginMs != null && a.endMs != null;
-  if (timed(child) && timed(parent)) {
+  if (isTimed(child) && isTimed(parent)) {
     const mid = (child.beginMs + child.endMs) / 2;
     return mid >= parent.beginMs && mid < parent.endMs;
   }
-  const slots = [child.slotIndex, child.endSlotIndex, parent.slotIndex, parent.endSlotIndex];
-  if (slots.some((i) => i == null)) return false;
-  return child.slotIndex >= parent.slotIndex && child.endSlotIndex <= parent.endSlotIndex;
+  if (!isSlotted(child) || !isSlotted(parent)) return false;
+  return (
+    child.slotIndex < child.endSlotIndex &&
+    child.slotIndex >= parent.slotIndex &&
+    child.endSlotIndex <= parent.endSlotIndex
+  );
 }
 
 /** Resolve the mapping to role → the schema nodes holding it. */
@@ -856,6 +862,11 @@ function buildGroup(files, nodes, roles, options = {}) {
     const counted = (tier) => mappedTiers.has(tier.id) && !utteranceTierIds.has(tier.id);
     const filled = (ann) => String(ann.value ?? '').trim() !== '';
     const tierById = new Map(eaf.tiers.map((tier) => [tier.id, tier]));
+    // A tier named as the other warnings name it, by its row in Tiers.
+    const labelOf = (tier) => {
+      const node = nodes.find((n) => n.tierIds?.includes(tier.id));
+      return node ? nodeLabel(node) : tier.baseName || tier.id;
+    };
     const timeChildTiers = new Map();
     for (const tier of eaf.tiers) {
       const st = stereotypeOf(eaf, tier);
@@ -897,7 +908,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             out.push(
               t(
                 '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
-                { tier: tier.id, n, parent: parent.id },
+                { tier: labelOf(tier), n, parent: labelOf(parent) },
               ),
             );
           }
@@ -907,7 +918,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           out.push(
             t(
               '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
-              { tier: tier.id, n: dangling },
+              { tier: labelOf(tier), n: dangling },
             ),
           );
         }
@@ -917,7 +928,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             out.push(
               t(
                 '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
-                { tier: tier.id, n, type: tier.typeRef },
+                { tier: labelOf(tier), n, type: tier.typeRef },
               ),
             );
           }

@@ -235,7 +235,10 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // EAF allows times in video frames as well, but ELAN itself only writes and
   // reads milliseconds, and an NTSC frame is no whole number of them. A file
   // in frames is refused rather than read as milliseconds.
-  if (timeUnits && timeUnits !== 'milliseconds') {
+  const units = String(timeUnits ?? '')
+    .trim()
+    .toLowerCase();
+  if (units && units !== 'milliseconds') {
     throw new EafError(
       t('{file} gives its times in {units}. Only a file timed in milliseconds can be imported.', {
         file: fileName,
