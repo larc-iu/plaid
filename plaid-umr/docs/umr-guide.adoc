@@ -215,7 +215,8 @@ A dashed colored border marks a node that waits for a person to look at it:
 * **Amber** is a node made by a member whose work the project reviews.
 
 Hovering the node shows where it came from.
-Editing the node makes it yours.
+A new concept makes the node yours, and a new role does the same for a relation.
+Any other edit of a node, such as an attribute or its words, accepts it as it stands.
 **Accept** on its menu, or **Ctrl/Cmd+Enter**, accepts it as it stands with its relation to its parent.
 
 Two buttons beside a sentence do the whole graph.

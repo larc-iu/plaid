@@ -479,7 +479,7 @@ The grid distinguishes four states:
 
 | **Typed by you**
 | Plain
-| A value a person entered. A marked value you have edited or confirmed keeps only a thin violet underline.
+| A value a person entered, including one typed or picked over a marked value. A marked value you confirmed as it was keeps only a thin violet underline.
 
 | **Machine-made**
 | **Violet italic**
@@ -505,8 +505,10 @@ A value that a field's tagset refuses is underlined in red, and a closed tagset 
 
 === Reviewing marked values
 
-Editing a marked value confirms it, so the violet and amber italics disappear as you work through a document.
-Three keys do the same a word at a time:
+Changing a marked value makes it yours, plain like any value you type.
+Confirming one accepts it as it is.
+Either way the violet and amber italics disappear as you work through a document, and History keeps what was there before.
+Three keys review a word at a time:
 
 * **Ctrl/Cmd+Enter** accepts everything proposed on a word and moves to the next.
 * **Ctrl/Cmd+Backspace** discards a word's proposal.
@@ -2421,6 +2423,7 @@ What a chosen row writes:
 
 * A row with no entry leaves the link as it is.
 * A sense with no gloss leaves the gloss as it is.
+* A row that changes the gloss or the link makes it yours, with no machine mark, even when an analysis service weighed that row. Where the field or the link was empty, a service's row is written as the service's and confirmed.
 * Chosen in the popover, a sense keeps a value a person wrote that is not the linked sense's own, and fills the other fields with a lexicon field that are empty or hold an unconfirmed proposal.
 
 [[_ref_search]]

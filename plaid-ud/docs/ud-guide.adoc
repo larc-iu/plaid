@@ -323,7 +323,9 @@ Hovering a cell or a relation names its state and who produced it.
 When the parser gave its confidence, hovering also shows the percentage.
 A value below the project's confidence threshold, 50% unless the project sets another, gets a heavier, darker mark, or a thicker arc in the tree.
 
-Any edit you make to a marked cell or relation confirms it and clears the mark, even typing the same value again.
+A new value you enter in a marked cell or relation makes it yours, plain like any value you type, even when it is one of the parser's alternatives.
+Typing or picking the value that is already there confirms it.
+Either way the mark clears, and History keeps what the parser wrote.
 Moving through a cell with **Tab** or an arrow key, or leaving it with **Escape**, confirms nothing.
 If your own work is reviewed, the mark stays on what you enter or accept until someone else confirms it.
 
@@ -464,7 +466,7 @@ Anyone who can search can preview, and applying is for maintainers.
 
 Some things to know before applying:
 
-* The changes count as yours. A rule that changes a value a parser wrote confirms it, the same as editing it by hand.
+* The changes count as yours. A value a parser wrote that the rule changes becomes yours, the same as a value you type by hand.
 * A sentence the rule would leave with a word of two heads, or with a cycle, is an error in the preview and is not changed.
 * Where a vocabulary is closed (see <<_closed_lists>>), a sentence in which the rule writes a value off the list is refused.
 * Each document's changes are one entry in its history. To undo a rewrite, restore the document to the entry before it (see <<_restore>>).

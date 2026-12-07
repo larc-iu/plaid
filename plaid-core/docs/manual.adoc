@@ -1252,8 +1252,12 @@ Plaid records these distinctions in a few metadata keys, which put every annotat
 | **human** | _no provenance keys_ | A verifier made it.
 | **machine** | `prov: "inferred"`, `provSource: "<producer>"` | An algorithm or service made it, and nobody has vouched for it yet.
 | **contributed** | `prov: "contributed"`, `provSource: "user:<userId>"` | A contributor made it, and no verifier has vouched for it yet.
-| **verified** | either of the above, plus `provConfirmed: true` | A verifier confirmed or edited it.
+| **verified** | either of the above, plus `provConfirmed: true` | A verifier confirmed it as it was.
 |===
+
+A verifier who changes a value makes it their own, so it goes back to the human state with no provenance keys at all, as if they had typed it from scratch.
+That holds when they pick one of the producer's own alternatives too.
+What the machine wrote before stays in the document's History.
 
 Who counts as a contributor is the project's decision, recorded under the `plaid` config namespace:
 
@@ -1294,9 +1298,10 @@ A maintainer sets the threshold on Plaid IGT's Services settings page, and it is
 Without it the threshold is 0.5.
 Both clients read it with `readConfidenceThreshold` / `read_confidence_threshold` and test a value with `isDoubtful` / `is_doubtful`.
 
-`provDetail` describes the original prediction and is kept after a person edits the value.
+`provDetail` describes the original prediction.
+It stays when a verifier confirms the value and when a contributor edits it, and it goes with the other keys when a verifier changes the value.
 `provProb` always belongs to the value the entity holds now.
-When a person picks another value the producer weighed, the app writes that value's probability, and when the producer never weighed the new value the app removes `provProb`.
+When a contributor picks another value the producer weighed, the app writes that value's probability, and when the producer never weighed the new value the app removes `provProb`.
 So once `provConfirmed` is set, do not present `provProb` as the machine's confidence in the value.
 
 === The write contract
@@ -1305,7 +1310,7 @@ Every machine writer, whether a service, a built-in rule or an importer, is expe
 
 1. A machine writer may freely create new material and freely **replace machine-made, unverified material**, its own or another machine's.
 2. A machine writer must **never modify or delete human-made, contributed or verified material** unless the user asks it to for that run. For services, this is a boolean `overwrite` parameter, off by default.
-3. **A verifier's edit of a machine-made or contributed annotation verifies it**, and so does an explicit accept. **A contributor's edit of any annotation marks it contributed.**
+3. **A verifier who accepts a machine-made or contributed annotation as it is verifies it**, by an explicit accept or by an edit that leaves the value as it was. **A verifier who changes the value makes the annotation their own**, with every provenance key removed. **A contributor's edit of any annotation marks it contributed.**
 
 Rule 3 lets an editor show proposals apart from checked work, with the marking fading as a verifier works through the material.
 Both clients offer helpers: `stampInferred(source)` / `stamp_inferred(source)` builds the keys to add to everything a service creates, and `isProtected(metadata)` / `is_protected(metadata)` checks rule 2.
