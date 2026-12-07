@@ -172,6 +172,8 @@ describe('SpreadsheetPanel', () => {
       await wait();
       await wait();
     });
+    // Focus moves to what the preview found.
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Preview');
     const text = view.container.textContent;
     expect(text).toContain('1 skipped');
     expect(text).toContain('Not found: 1');
