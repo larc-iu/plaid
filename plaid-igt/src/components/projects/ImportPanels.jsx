@@ -178,11 +178,12 @@ export const ProjectNameField = ({ id, value, onChange, disabled }) => (
 /**
  * A whole run whose record could not be cleared: the project holds everything
  * and opens once **Try again** clears it (`onRetry`, answering whether it did).
+ * `title` replaces the line for a run that is not an import (Copy project).
  */
-export const FinishPending = ({ onRetry }) => {
+export const FinishPending = ({ onRetry, title = null }) => {
   const [busy, setBusy] = useState(false);
   return (
-    <Panel tone="error" title={t('The import finished but could not be marked done.')}>
+    <Panel tone="error" title={title ?? t('The import finished but could not be marked done.')}>
       <Button
         variant="outline"
         size="sm"
@@ -221,8 +222,8 @@ const barWidth = (pct) => Math.min(100, Math.max(0, Math.round(pct ?? 0)));
  * happened to carry the word "cancel" as one the person had asked for, and
  * threw away the only explanation of it.
  *
- * `stoppedTitle` and `failedTitle` name the run on a screen that is not an
- * import (Copy project).
+ * `stoppedTitle`, `failedTitle` and `unfinishedText` name the run on a
+ * screen that is not an import (Copy project).
  */
 export const ImportRunPanel = ({
   stage,
@@ -230,6 +231,7 @@ export const ImportRunPanel = ({
   stopped = false,
   stoppedTitle = null,
   failedTitle = null,
+  unfinishedText = null,
   unfinished = null,
   client = null,
   onDeleted,
@@ -253,6 +255,7 @@ export const ImportRunPanel = ({
               project={unfinished}
               canManage
               onDeleted={onDeleted}
+              notFinished={unfinishedText}
             />
           </div>
         )}

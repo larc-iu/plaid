@@ -193,3 +193,120 @@ test('a project is copied whole as a new project of its own', async ({ page }) =
   const original = await snapshotProject(client, projectId);
   expect(stableStringify(original)).toBe(stableStringify(before));
 });
+
+// The unfinished-import record a project read carries (igtConfig.js).
+const importRecord = (project) => project.config?.igt?.import ?? null;
+
+// The projects made since `before` (a set of ids), each kept for afterAll.
+const madeSince = async (client, before) => {
+  const fresh = (await client.projects.list()).filter((p) => !before.has(p.id));
+  for (const p of fresh) if (!made.includes(p.id)) made.push(p.id);
+  return fresh;
+};
+
+// The copy started from the General settings with `copyName`, its
+// recording's read held back by `holdMs` so it can be left or stopped.
+async function startCopy(page, source, copyName, holdMs) {
+  await page.route('**/api/v1/documents/*/media', async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, holdMs));
+    await route.continue().catch(() => {});
+  });
+  await seedAuth(page);
+  await page.goto('/#/projects');
+  await expect(page.getByText(source.name)).toBeVisible({ timeout: 15_000 });
+  await page.goto(`/#/projects/${source.projectId}/general`);
+  await page.getByRole('button', { name: 'Copy project' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name for the copy').fill(copyName);
+  const reading = page.waitForRequest(
+    (r) => r.method() === 'GET' && /\/documents\/[^/]+\/media$/.test(r.url()),
+  );
+  await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
+  await reading;
+  return dialog;
+}
+
+test('a copy left by Back finishes without moving the person or saying so', async ({ page }) => {
+  test.setTimeout(180_000);
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
+  const source = await buildSource(stamp);
+  const before = new Set((await source.client.projects.list()).map((p) => p.id));
+  const copyName = `Left copy ${stamp}`;
+  const wanted = (await source.client.projects.listDocuments(source.projectId)).length;
+  await startCopy(page, source, copyName, 4000);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/projects\/?$/);
+  // The copy finishes on its own: its record goes.
+  await expect
+    .poll(
+      async () => {
+        const [copy] = await madeSince(source.client, before);
+        if (!copy) return 'none';
+        // Whole: every document made, and the record cleared after them.
+        const docs = await source.client.projects.listDocuments(copy.id);
+        if (docs.length < wanted) return 'running';
+        const read = await source.client.projects.get(copy.id);
+        return importRecord(read) ? 'running' : 'done';
+      },
+      { timeout: 120_000 },
+    )
+    .toBe('done');
+  await page.waitForTimeout(2000);
+  await expect(page).toHaveURL(/#\/projects\/?$/);
+  await expect(page.getByText(`Copied to “${copyName}”`)).toHaveCount(0);
+});
+
+test('a copy left by Back that then fails shows in the list as an unfinished import', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
+  const source = await buildSource(stamp);
+  const before = new Set((await source.client.projects.list()).map((p) => p.id));
+  const copyName = `Failed copy ${stamp}`;
+  // The copy's last write on its first document is refused.
+  await page.route(/\/api\/v1\/documents\/[^/]+\/metadata(\?|$)/, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 500, json: { error: 'refused by the test' } })
+      : route.continue(),
+  );
+  await startCopy(page, source, copyName, 3000);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/projects\/?$/);
+  // The run stops at the refusal and leaves its record.
+  await expect
+    .poll(async () => (await madeSince(source.client, before)).length, { timeout: 60_000 })
+    .toBe(1);
+  const [copy] = await madeSince(source.client, before);
+  await page.waitForTimeout(6000);
+  expect(importRecord(await source.client.projects.get(copy.id))).toBeTruthy();
+  await expect(page).toHaveURL(/#\/projects\/?$/);
+  await page.reload();
+  const row = page.getByRole('row').filter({ hasText: copyName });
+  await expect(row).toContainText('Import did not finish', { timeout: 15_000 });
+});
+
+test('Stop part way leaves a copy that Delete takes, and the original stays', async ({ page }) => {
+  test.setTimeout(180_000);
+  const stamp = `${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
+  const source = await buildSource(stamp);
+  const before = new Set((await source.client.projects.list()).map((p) => p.id));
+  const snapshot = stableStringify(await snapshotProject(source.client, source.projectId));
+  const copyName = `Stopped copy ${stamp}`;
+  const dialog = await startCopy(page, source, copyName, 3000);
+  await dialog.getByRole('button', { name: 'Stop' }).click();
+  await expect(dialog.getByText('Copy stopped')).toBeVisible({ timeout: 30_000 });
+  await expect(
+    dialog.getByText('This copy did not finish. Delete it and copy again.'),
+  ).toBeVisible();
+  const left = await madeSince(source.client, before);
+  expect(left).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.locator('#delete-project-confirm').fill(copyName);
+  await page.getByRole('button', { name: 'Delete project' }).click();
+  await expect(page.getByText(`Deleted “${copyName}”`)).toBeVisible({ timeout: 15_000 });
+  const ids = new Set((await source.client.projects.list()).map((p) => p.id));
+  expect(ids.has(left[0].id)).toBe(false);
+  expect(stableStringify(await snapshotProject(source.client, source.projectId))).toBe(snapshot);
+  await expect(dialog.getByRole('button', { name: 'Copy', exact: true })).toBeEnabled();
+});

@@ -43,6 +43,8 @@ import { t } from '@ui/lib/i18n.js';
 //                   onEntriesMade }) => the engine's result, with `imported`
 //                   and maybe `warnings`. `onEntriesMade(vocabId, n)` is
 //                   awaited after each chunk of entries the engine makes.
+//   `start` answers the run's result with `finishPending`, or null when the
+//   run stopped or failed.
 // How long the run waits before each further try of the record clear, in ms.
 const RETRY_WAITS = [500, 1500, 3000];
 
@@ -142,7 +144,8 @@ export function useProjectImportRun({ client, kind, notify = true }) {
           t('Import complete'),
         );
       }
-      return res;
+      // `finishPending` here too: the state is not seen by the caller's await.
+      return { ...res, finishPending: !cleared };
     } catch (e) {
       const cancelled = e instanceof ImportCancelled;
       if (!cancelled) console.error(`${kind} import failed:`, e);

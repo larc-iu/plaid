@@ -7,9 +7,12 @@
 // only deleted, as an archive import that stops does.
 //
 // The dialog cannot be closed while the copy runs. It goes to the new project
-// once the copy is whole, and stays to show the warnings when there are any.
+// once the copy is whole, and stays to show the warnings when there are any,
+// or Try again when the copy could not be marked done. A copy left by Back
+// runs on and ends without a word: no toast and no move, only the project in
+// the list, or the unfinished import there when it did not finish.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Copy } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -26,7 +29,6 @@ import {
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { freeDocumentName } from '@ui/lib/documentNames.js';
-import { nameKey } from '@ui/lib/nameKey.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -43,9 +45,6 @@ import { FinishPending, ImportRunPanel } from '../ImportPanels';
 // How much of the bar reading the project takes. The rest is the import.
 const READ_SHARE = 30;
 
-// Project names as the copy compares them: composed, and case aside.
-const fold = (name) => nameKey(name.trim()).toLowerCase();
-
 /**
  * The card and its dialog. `project` is the page's project read. Draws
  * nothing for someone who cannot manage it.
@@ -59,22 +58,29 @@ export const CopyProjectCard = ({ project }) => {
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  // The names of the projects listed when the dialog opened, folded.
-  const [taken, setTaken] = useState(() => new Set());
   // Whether the dialog's name is still being read.
   const [readingNames, setReadingNames] = useState(false);
   // While the project is read: {label, pct}.
   const [reading, setReading] = useState(null);
   const [readError, setReadError] = useState(null);
   const stopRef = useRef(false);
+  // Whether the card is still on screen: a copy left by Back ends silently.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   if (!canManageProject(project, user)) return null;
 
   const running = !!reading || run.stage === 'running';
   const done = run.stage === 'done';
   const trimmed = name.trim();
-  const nameTaken = !!trimmed && taken.has(fold(trimmed));
-  const canCopy = !!trimmed && !nameTaken && !readingNames && !running && !run.unfinished;
+  // A blank name is refused. A name another project has is not, as New
+  // project does not refuse one.
+  const canCopy = !!trimmed && !readingNames && !running && !run.unfinished;
 
   // The dialog opens with its name already in the field: the first free
   // "<name> (2)" among the projects listed, as a document copy does it.
@@ -86,7 +92,6 @@ export const CopyProjectCard = ({ project }) => {
     } catch {
       // No names to steer clear of: the field opens blank for the reader to fill.
     }
-    setTaken(new Set((names ?? []).map(fold)));
     setName(names ? freeDocumentName(project.name ?? '', names) : '');
     setReadError(null);
     if (run.stage === 'done') run.setStage('pick');
@@ -122,6 +127,7 @@ export const CopyProjectCard = ({ project }) => {
           }),
       });
     } catch (e) {
+      if (!mounted.current) return;
       setReading(null);
       if (!(e instanceof ExportCancelled)) {
         console.error('Reading the project to copy failed:', e);
@@ -145,8 +151,8 @@ export const CopyProjectCard = ({ project }) => {
         return { ...ran, warnings: [...readWarnings, ...(ran.warnings || [])] };
       },
     });
-    if (!res) return;
-    if (res.warnings?.length) return;
+    if (!res || !mounted.current) return;
+    if (res.warnings?.length || res.finishPending) return;
     notifySuccess(t('Copied to “{name}”', { name: copyName }));
     navigate(`/projects/${run.projectIdRef.current}`);
   };
@@ -165,7 +171,7 @@ export const CopyProjectCard = ({ project }) => {
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">
           {t(
-            'A new project with this one’s texts, analyses, vocabularies and media. History and members are not copied.',
+            'A new project with this one’s texts, analyses, comments, vocabularies and media. History and members are not copied.',
           )}
         </p>
         <Button
@@ -192,15 +198,8 @@ export const CopyProjectCard = ({ project }) => {
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => isEnter(e) && copy()}
               disabled={running || done || !!run.unfinished}
-              aria-invalid={nameTaken ? true : undefined}
-              aria-describedby={nameTaken ? 'copy-project-name-taken' : undefined}
               autoFocus
             />
-            {nameTaken && (
-              <p id="copy-project-name-taken" role="alert" className="text-sm text-destructive">
-                {t('A project named “{name}” exists.', { name: trimmed })}
-              </p>
-            )}
           </div>
 
           {readError && (
@@ -216,6 +215,7 @@ export const CopyProjectCard = ({ project }) => {
             stopped={run.stopped}
             stoppedTitle={t('Copy stopped')}
             failedTitle={t('Failed to copy')}
+            unfinishedText={t('This copy did not finish. Delete it and copy again.')}
             unfinished={run.unfinished}
             client={client}
             onDeleted={run.clearUnfinished}
@@ -229,7 +229,12 @@ export const CopyProjectCard = ({ project }) => {
             }
           />
 
-          {done && run.finishPending && <FinishPending onRetry={run.retryFinish} />}
+          {done && run.finishPending && (
+            <FinishPending
+              onRetry={run.retryFinish}
+              title={t('The copy finished but could not be marked done.')}
+            />
+          )}
 
           {done && run.results && run.results.warnings?.length > 0 && (
             <Notice tone="warning" className="p-3">

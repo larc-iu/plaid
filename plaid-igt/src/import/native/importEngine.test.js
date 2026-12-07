@@ -16,6 +16,7 @@ import {
   makeOtherAppProject,
 } from '../../export/testFixtures.js';
 import { CHUNK } from '../../domain/bulk.js';
+import { ImportCancelled } from '../stamps.js';
 import { importOtherLayerData, noOtherLayers } from './otherLayers.js';
 import { REFERENCE_KINDS } from './references.js';
 import { getIgtLayerInfo } from '../../domain/layerInfo.js';
@@ -1101,10 +1102,36 @@ describe('runNativeImport (full archive)', () => {
       throw new Error('gone');
     };
     const client = stubClient();
+    let uploads = 0;
+    client.documents.uploadMedia = async () => {
+      uploads += 1;
+    };
     const result = await runNativeImport({ client, projectId: 'newp', archive });
-    expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]).toContain('media upload failed');
+    expect(result.warnings).toEqual([
+      '"Doc One": the recording could not be read from the original project. gone',
+    ]);
+    expect(uploads).toBe(0);
     expect(lastDocumentCall(client)[0]).toBe('documents.setMetadata');
+  });
+
+  it('stops after a recording is read when Stop came during the read', async () => {
+    const archive = buildArchive();
+    archive.documents[0].mediaBytes = null;
+    let stop = false;
+    archive.documents[0].loadMedia = async (checkStop) => {
+      expect(typeof checkStop).toBe('function');
+      stop = true;
+      return new File([adpcmFixture('ima-mono.ref.wav')], 'Doc One.wav');
+    };
+    const client = stubClient();
+    let uploads = 0;
+    client.documents.uploadMedia = async () => {
+      uploads += 1;
+    };
+    await expect(
+      runNativeImport({ client, projectId: 'newp', archive, shouldStop: () => stop }),
+    ).rejects.toBeInstanceOf(ImportCancelled);
+    expect(uploads).toBe(0);
   });
 
   it('writes autoAnalysis config from the schema', async () => {

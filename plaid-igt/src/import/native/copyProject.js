@@ -14,8 +14,9 @@
 // reads are in the copy or not according to when they landed, and nothing is
 // locked.
 
-import { runExport } from '../../export/runExport.js';
+import { READ_RETRY_DELAYS_MS, readAgainOnBlip, runExport } from '../../export/runExport.js';
 import { extensionForMediaType } from '../../domain/media/mediaTypes.js';
+import { t } from '@ui/lib/i18n.js';
 import { readNativeFiles } from './readArchive.js';
 
 /** The native archive as a preset, with its recordings named in it. */
@@ -28,10 +29,16 @@ const noRecording = async () => ({ bytes: new Uint8Array(0), ext: '', mime: '' }
 /**
  * A recording of the project being copied as the File an archive's would be:
  * its bytes, and the name the export would give it, extension and all, from
- * which the import tells what kind of recording it is.
+ * which the import tells what kind of recording it is. Read as the export
+ * reads one, tried again after a blip (`readAgainOnBlip`). `checkStop` is the
+ * import's, called between the tries.
  */
-const recordingLoader = (client, documentId, mediaFile) => async () => {
-  const blob = await client.documents.getMedia(documentId, { timeout: null });
+const recordingLoader = (client, documentId, mediaFile, retryDelaysMs) => async (checkStop) => {
+  const blob = await readAgainOnBlip(
+    () => client.documents.getMedia(documentId, { timeout: null }),
+    retryDelaysMs,
+    checkStop ?? (() => {}),
+  );
   const stem = mediaFile.split('/').at(-1);
   return new File([blob], `${stem}${extensionForMediaType(blob.type)}`);
 };
@@ -43,7 +50,25 @@ const recordingLoader = (client, documentId, mediaFile) => async () => {
  * ExportCancelled when `shouldStop` says so, and what the export throws.
  * `onProgress` hears the export's progress.
  */
-export async function readProjectArchive({ client, project, shouldStop, onProgress }) {
+export async function readProjectArchive({
+  client,
+  project,
+  shouldStop,
+  onProgress,
+  retryDelaysMs = READ_RETRY_DELAYS_MS,
+}) {
+  // The export refuses two vocabularies of one name too, in its own words.
+  // The import tells them apart by name (ruled a user error, 2026-09-17).
+  const vocabs = project.vocabs || [];
+  // name-ok: the archive keys a vocabulary by its name, as runExport's check.
+  const twin = vocabs.find((v, i) => vocabs.findIndex((w) => w.name === v.name) !== i);
+  if (twin) {
+    throw new Error(
+      t('Two vocabularies are named "{name}". Rename one to copy the project.', {
+        name: twin.name,
+      }),
+    );
+  }
   const { files, warnings } = await runExport({
     client,
     project,
@@ -61,7 +86,9 @@ export async function readProjectArchive({ client, project, shouldStop, onProgre
   );
   for (const doc of archive.documents) {
     // An archive document's id is the id of the document it was read from.
-    if (doc.mediaFile) doc.loadMedia = recordingLoader(client, doc.data.id, doc.mediaFile);
+    if (doc.mediaFile) {
+      doc.loadMedia = recordingLoader(client, doc.data.id, doc.mediaFile, retryDelaysMs);
+    }
   }
   return { archive, warnings };
 }

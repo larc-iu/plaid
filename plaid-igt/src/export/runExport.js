@@ -83,11 +83,12 @@ const languageTag = (lang) => lang?.tag || lang?.iso639P3 || null;
 // jittered), since an export fails on any read it cannot make and one blip
 // would otherwise throw away a long run. The client itself retries a GET only
 // on a 503, and the recording is read with plain fetch.
-const READ_RETRY_DELAYS_MS = [1000, 3000, 9000];
+export const READ_RETRY_DELAYS_MS = [1000, 3000, 9000];
 const passing = (error) =>
   isUnreachable(error) || /fetch failed|ECONNRESET|socket hang up/i.test(String(error?.message));
 
-async function readAgainOnBlip(read, delaysMs, checkStop) {
+// A project copy reads each recording through this too (copyProject.js).
+export async function readAgainOnBlip(read, delaysMs, checkStop) {
   for (let i = 0; ; i += 1) {
     try {
       return await read();
@@ -309,9 +310,11 @@ function harvestExampleSentences(igtDoc, docId, tokenIds, out) {
  * onProgress({ done, total, name }) fires before each document fetch, and
  * once more with `writing: true` when every document is read.
  * fetchMedia is injectable for tests.
- * Returns { filename, blob, warnings: [string] }. With `zip: false` a run
- * that would make a zip returns its files instead, `{ files: [{ path, data }],
- * warnings }`, as the project copy reads them (import/native/copyProject.js).
+ * Returns { filename, blob, warnings: [string] }. With `zip: false` the
+ * native archive, or any run whose result is the plain zip of its documents,
+ * returns its files instead, `{ files: [{ path, data }], warnings }`, as the
+ * project copy reads them (import/native/copyProject.js). The FLEx, LaTeX and
+ * CLDF zips do not take the option.
  */
 export async function runExport({
   client,

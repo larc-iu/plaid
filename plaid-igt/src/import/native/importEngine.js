@@ -444,6 +444,7 @@ async function importNativeDocument({
   mediaName,
   // In place of the bytes: an async function that reads the recording as a
   // File when its turn comes, so a project copy holds one recording at a time.
+  // It is handed the run's stop check, for the pauses between its tries.
   loadMedia = null,
   index = 0,
   total = 1,
@@ -899,30 +900,48 @@ async function importNativeDocument({
   if (mediaBytes || loadMedia) {
     check();
     progress(msg('Uploading media'));
-    try {
-      const file = loadMedia ? await loadMedia() : new File([mediaBytes], mediaName || 'media');
-      // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
-      const ready = await prepareRecording(file);
-      if (ready.refused) {
+    let file = null;
+    if (loadMedia) {
+      try {
+        file = await loadMedia(check);
+        check();
+      } catch (err) {
+        if (err instanceof ImportCancelled) throw err;
         warnings.push(
-          t('"{name}": {reason} Not uploaded.', { name: docData.name, reason: ready.refused }),
-        );
-      } else {
-        if (ready.convertedFrom) {
-          warnings.push(convertedNote([{ name: ready.file.name, from: ready.convertedFrom }]));
-        }
-        await client.documents.uploadMedia(docId, ready.file);
-      }
-    } catch (err) {
-      warnings.push(
-        t(
-          '"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.',
-          {
+          t('"{name}": the recording could not be read from the original project. {reason}', {
             name: docData.name,
             reason: humanizeError(err),
-          },
-        ),
-      );
+          }),
+        );
+      }
+    } else {
+      file = new File([mediaBytes], mediaName || 'media');
+    }
+    if (file) {
+      try {
+        // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
+        const ready = await prepareRecording(file);
+        if (ready.refused) {
+          warnings.push(
+            t('"{name}": {reason} Not uploaded.', { name: docData.name, reason: ready.refused }),
+          );
+        } else {
+          if (ready.convertedFrom) {
+            warnings.push(convertedNote([{ name: ready.file.name, from: ready.convertedFrom }]));
+          }
+          await client.documents.uploadMedia(docId, ready.file);
+        }
+      } catch (err) {
+        warnings.push(
+          t(
+            '"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.',
+            {
+              name: docData.name,
+              reason: humanizeError(err),
+            },
+          ),
+        );
+      }
     }
   }
 

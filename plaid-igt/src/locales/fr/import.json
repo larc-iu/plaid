@@ -197,5 +197,6 @@
   "“{type}” on morphemes": "« {type} » sur les morphèmes",
   "“{type}” on sentences": "« {type} » sur les phrases",
   "“{type}” on texts": "« {type} » sur les textes",
-  "“{type}” on words": "« {type} » sur les mots"
+  "“{type}” on words": "« {type} » sur les mots",
+  "\"{name}\": the recording could not be read from the original project. {reason}": "« {name} » : l’enregistrement n’a pas pu être lu dans le projet d’origine. {reason}"
 }

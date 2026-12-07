@@ -375,8 +375,10 @@
   "Reading the project…": "Lecture du projet…",
   "Reading “{name}” ({done}/{total})": "Lecture de « {name} » ({done}/{total})",
   "Copy project": "Copier le projet",
-  "A new project with this one’s texts, analyses, vocabularies and media. History and members are not copied.": "Un nouveau projet avec les textes, analyses, vocabulaires et médias de celui-ci. L’historique et les membres ne sont pas copiés.",
-  "A project named “{name}” exists.": "Un projet nommé « {name} » existe.",
   "Copy stopped": "Copie arrêtée",
-  "Copied with {n, plural, one {# warning} other {# warnings}}": "Copié avec {n, plural, one {# avertissement} other {# avertissements}}"
+  "Copied with {n, plural, one {# warning} other {# warnings}}": "Copié avec {n, plural, one {# avertissement} other {# avertissements}}",
+  "A new project with this one’s texts, analyses, comments, vocabularies and media. History and members are not copied.": "Un nouveau projet avec les textes, analyses, commentaires, vocabulaires et médias de celui-ci. L’historique et les membres ne sont pas copiés.",
+  "Two vocabularies are named \"{name}\". Rename one to copy the project.": "Deux vocabulaires s’appellent « {name} ». Renommez-en un pour copier le projet.",
+  "This copy did not finish. Delete it and copy again.": "Cette copie n’a pas abouti. Supprimez-la et copiez à nouveau.",
+  "The copy finished but could not be marked done.": "La copie s’est achevée mais n’a pas pu être marquée comme terminée."
 }

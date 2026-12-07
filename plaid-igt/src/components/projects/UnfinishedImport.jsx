@@ -52,10 +52,19 @@ async function whatItLeft(client, project) {
  * offers Try again, as the import page did before a reload.
  *
  * `project` is `{id, name}`, with `config` when the caller has it.
+ * `notFinished` replaces the line a maintainer reads, for a run that is not
+ * an import (Copy project).
  * `onDeleted` runs once the project is gone, `onFinished` once Try again has
  * cleared the record (the page is loaded again when it is not given).
  */
-export const UnfinishedImport = ({ client, project, canManage, onDeleted, onFinished }) => {
+export const UnfinishedImport = ({
+  client,
+  project,
+  canManage,
+  onDeleted,
+  onFinished,
+  notFinished = null,
+}) => {
   const [open, setOpen] = useState(false);
   const [left, setLeft] = useState({ added: [], whole: false });
   const [busy, setBusy] = useState(false);
@@ -136,7 +145,7 @@ export const UnfinishedImport = ({ client, project, canManage, onDeleted, onFini
     <div className="flex flex-col items-start gap-2">
       <p>
         {canManage
-          ? t('This import did not finish. Delete it and import again.')
+          ? (notFinished ?? t('This import did not finish. Delete it and import again.'))
           : t('This import did not finish. A project maintainer can delete it.')}
       </p>
       {left.added.map((a, i) => (
