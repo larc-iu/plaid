@@ -80,7 +80,9 @@
     :middleware [pra/wrap-login-required]}
 
    [""
-    {:get {:summary "List/search users, keyset-paginated by display name"
+    {:get {:summary (str "List/search users, keyset-paginated by display name. For an admin, each "
+                         "entry also has <body>last-seen-at</body>, when that user last made a "
+                         "request with their own sign-in or named API token, or null.")
            ;; The roster is locked down to admins (it was an account-
            ;; enumeration surface for any authenticated caller). It's now also
            ;; open to project MAINTAINERS, who need to find users to grant
@@ -93,8 +95,14 @@
            ;; 1000).
            :middleware [pra/wrap-user-directory-access]
            :parameters {:query (into [:map [:q {:optional true} string?]] pagination/query-params)}
-           :handler (fn [{db :db {query :query} :parameters}]
-                      (pagination/list-response query (fn [opts] (user/get-all db (assoc opts :q (:q query))))))}
+           ;; An admin's read also gives each account's `last-seen-at`. A
+           ;; maintainer's does not: when someone was last online is not
+           ;; theirs to know. A scoped token's record is never an admin's.
+           :handler (fn [{db :db {query :query} :parameters :as request}]
+                      (let [admin? (user/admin? (:user/record request))]
+                        (pagination/list-response query (fn [opts] (user/get-all db (assoc opts
+                                                                                           :q (:q query)
+                                                                                           :last-seen? admin?))))))}
      :post {:summary (str "Create a new user. The <body>email</body> becomes the account's ID and is "
                           "what they log in with; it can never be changed afterwards. "
                           "<body>display-name</body> is optional and defaults to the local part of "

@@ -178,6 +178,9 @@
     ;; The standing users survive the wipe above, so their avatar_hash has to
     ;; be cleared by hand to match the now-empty user_avatars table.
     (jdbc/execute! tx ["UPDATE users SET avatar_hash = NULL"])
+    ;; Likewise when they were last seen, which `reset-in-memory-state!`
+    ;; forgets in memory.
+    (jdbc/execute! tx ["UPDATE users SET last_seen_at = NULL"])
     ;; And a display name one deftest gives a standing user must not reach
     ;; the next namespace, which reads the name the account started with.
     (doseq [u preserved-test-users]
@@ -216,8 +219,11 @@
   ;; consistent.
   (try (require 'plaid.server.locks
                 'plaid.server.events
-                'plaid.rest-api.v1.rate-limit)
+                'plaid.rest-api.v1.rate-limit
+                'plaid.sql.last-seen)
        (catch Exception _))
+  (when-let [reset (requiring-resolve 'plaid.sql.last-seen/reset-state!)]
+    (reset))
   ;; locks: Agent B will add a public `reset-state!` that wipes the
   ;; `^:private` locks atom. Until then, fall back to poking the var
   ;; directly so the regression test in this PR still passes.

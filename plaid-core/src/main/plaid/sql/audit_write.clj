@@ -377,10 +377,12 @@
     0))
 
 (def ^:private secret-columns
-  "Columns that hold a credential's verifier, by table. They never go into an
-  audit post-image: the audit log is readable by more people and kept far
-  longer than the row itself, and nothing reads the verifier back from it."
-  {"users"   #{:password_hash}
+  "Columns that never go into an audit post-image, by table. Those that hold a
+  credential's verifier: the audit log is readable by more people and kept far
+  longer than the row itself, and nothing reads the verifier back from it. And
+  `users.last_seen_at`, which is not audited (`plaid.sql.last-seen`) and would
+  otherwise ride along on any audited change to the row."
+  {"users"   #{:password_hash :last_seen_at}
    "invites" #{:code_hash}})
 
 (defn- redact-secrets

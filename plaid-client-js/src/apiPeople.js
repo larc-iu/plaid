@@ -126,7 +126,8 @@ export function usersApi(client) {
       }),
     /**
      * List (or search) users. Transparently follows pagination cursors and
-     * returns the full flat array. Admin-or-maintainer only.
+     * returns the full flat array. Admin-or-maintainer only. For an admin,
+     * each user also has `lastSeenAt`.
      * @param {object} [opts]
      * @param {string} [opts.q] - Filter to users whose display name contains this text, or whose email starts with it (contains it, when the text holds an at sign), case-insensitive
      * @returns {Promise<User[]>}

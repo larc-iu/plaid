@@ -1027,6 +1027,9 @@ class UsersResource(_Resource):
     def list(self, *, q: str | None = None) -> Any:
         """List (or search) users. Admin-or-maintainer only.
 
+        For an admin, each user also has ``last_seen_at``: when they last made
+        a request with their own sign-in or named API token, or None if never.
+
         Transparently follows server-side pagination cursors and returns the
         full flat list.
 

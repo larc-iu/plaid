@@ -746,6 +746,9 @@
  * @property {boolean} isAdmin
  * @property {string | null} deactivatedAt
  * @property {string | null} avatarHash
+ * @property {string | null} [lastSeenAt] - When the user last made a request
+ *   with their own sign-in or named API token, null if never. Only in an
+ *   admin's `users.list`, `listPage` and `iterPages`.
  */
 
 /**

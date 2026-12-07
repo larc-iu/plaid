@@ -8,6 +8,7 @@
             [plaid.server.events] ; Start the events system
             [plaid.server.project-removal :as project-removal]
             [plaid.server.sql :as sql]
+            [plaid.sql.last-seen :as last-seen]
             [taoensso.timbre :as log]))
 
 ;; https://github.com/ptaoussanis/sente/blob/master/src/taoensso/sente/server_adapters/jetty9.clj
@@ -40,12 +41,16 @@
     (reset! project-removal/purge-history? true)
     (project-removal/resume! sql/datasource)
     (project-removal/start-sweeps! sql/datasource)
+    ;; Writes when each user was last seen once a minute, and what is left
+    ;; when the server stops. See `plaid.sql.last-seen`.
+    (last-seen/start! sql/datasource)
     (log/info "Starting server on port" port "with max body size" max-body-bytes "bytes")
     (some-> (server-config/media-heap-warning max-file-size-mb (.maxMemory (Runtime/getRuntime)))
             log/warn)
     (let [stop-server (http-kit/run-server middleware http-kit-config-with-max-body)]
       (fn []
-        (stop-server))))
+        (stop-server)
+        (last-seen/stop! sql/datasource))))
 
   :stop
   (http-server))

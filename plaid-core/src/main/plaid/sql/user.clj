@@ -8,6 +8,7 @@
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
+            [plaid.sql.last-seen :as last-seen]
             [plaid.sql.operation :as op :refer [submit-operation!]]
             [plaid.sql.pagination :as pagination]
             [plaid.sql.service-registry :as service-registry])
@@ -69,7 +70,11 @@
      ;; pixels live in `user_avatars`, and only this digest is on the user row, so
      ;; clients can tell whether to render an image (and build a cache-busting
      ;; URL) without a second request. See `plaid.media.avatar`.
-     :user/avatar-hash      (:avatar_hash row)}))
+     :user/avatar-hash      (:avatar_hash row)
+     ;; When the user last made a request, as last written. Not in
+     ;; `public-keys`: only an admin's list of accounts gives it
+     ;; (`get-all`'s `:last-seen?`), merged with the time in memory.
+     :user/last-seen-at     (:last_seen_at row)}))
 
 ;; reads ---------------------------------------------------------------------------
 
@@ -119,18 +124,25 @@
   two the searcher happens to know. Not any part of the email: a one-letter
   search such as \"c\" matched every account by its \".com\". The text is
   matched as typed, so `_` and `%` in it are not wildcards, and in any script
-  and either composition (`display-name-matches`)."
+  and either composition (`display-name-matches`).
+
+  `:last-seen?` adds `:user/last-seen-at`, when the user last made a request
+  (`plaid.sql.last-seen`), to every entry. Only an admin's read asks for it."
   ([db]
    (->> (psc/q db {:select [:*] :from [:users] :order-by [:display_name :id]})
         (map row->user)
         (map #(select-keys % public-keys))))
-  ([db {:keys [limit cursor-vals q]}]
+  ([db {:keys [limit cursor-vals q last-seen?]}]
    (pagination/paginate db (cond-> {:from :users
                                     :order-by [:display_name :id]
                                     :limit limit
                                     :cursor-vals cursor-vals
-                                    :row->entity (fn [row] (-> (row->user row)
-                                                               (select-keys public-keys)))}
+                                    :row->entity (fn [row]
+                                                   (let [u (row->user row)]
+                                                     (cond-> (select-keys u public-keys)
+                                                       last-seen? (assoc :user/last-seen-at
+                                                                         (last-seen/latest (:user/id u)
+                                                                                           (:user/last-seen-at u))))))}
                              (not (clojure.string/blank? q))
                              (assoc :base-where
                                     (let [q (normalize-id q)

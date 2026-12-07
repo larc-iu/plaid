@@ -12,6 +12,7 @@
             [plaid.sql.common :as psc]
             [plaid.sql.crud :as crud]
             [plaid.sql.job :as job]
+            [plaid.sql.last-seen :as last-seen]
             [plaid.sql.operation :as op]
             [plaid.sql.project :as prj]
             [plaid.sql.user :as user]
@@ -876,6 +877,11 @@
                                     (vreset! {:user (:user/id token-data)
                                               :token (or api-token-id
                                                          (when link? (:link/api-token token-data)))}))
+                            ;; The person is here: their own session or
+                            ;; named token, not a service on a delegated or
+                            ;; job token, nor a link anyone could open.
+                            (when-not (or link? scope)
+                              (last-seen/touch! (:user/id token-data)))
                             (binding [*token-scope* scope]
                               (handler (cond-> (assoc request
                                                       :jwt-data token-data

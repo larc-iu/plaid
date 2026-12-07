@@ -1546,6 +1546,9 @@ A project's roles also say what each person may do with the project's vocabulari
 
 Admins and the maintainers of any project may list and search every account on the server (`GET /api/v1/users`), so that they can add members.
 Anyone may create a project and so become a maintainer, which means every user can search the accounts.
+An admin's list also gives each account's `last-seen-at`: when that person last made a request with their own sign-in or named API token, or null if never.
+A service working for them with a delegated token does not count.
+The server writes these times once a minute, so a crash can lose the last minute of them, and they are not recorded in the audit log.
 
 A request for a project, document or vocabulary that does not exist answers 404 to an admin.
 Anyone else gets the same 403 they would get for one that exists but is not theirs.
