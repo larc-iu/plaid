@@ -49,7 +49,7 @@ import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { t, tx } from '@ui/lib/i18n.js';
 
 export const ImportElanProject = () => {
-  useDocumentTitle(t('Import from ELAN or Praat'));
+  useDocumentTitle(t('Import from ELAN, Praat or subtitles'));
   const { client: session } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
@@ -139,7 +139,7 @@ export const ImportElanProject = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".eaf,.TextGrid,audio/*,video/*"
+        accept=".eaf,.TextGrid,.srt,.vtt,audio/*,video/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -148,9 +148,9 @@ export const ImportElanProject = () => {
         }}
       />
       <div className="flex flex-col gap-6">
-        <ImportHeader title={t('Import from ELAN or Praat')}>
+        <ImportHeader title={t('Import from ELAN, Praat or subtitles')}>
           {tx(
-            'Create a project from a set of <a>ELAN</a> annotation files or Praat TextGrids. Every file becomes one document. A tier must mean the same thing in every file.',
+            'Create a project from a set of <a>ELAN</a> annotation files, Praat TextGrids or subtitles (.srt, .vtt). Every file becomes one document. A tier must mean the same thing in every file.',
             {
               a: (c) => (
                 <a
@@ -170,10 +170,10 @@ export const ImportElanProject = () => {
           <FileDropZone
             onFiles={handleFiles}
             hint={t(
-              'Drop your .eaf or Praat .TextGrid files and their recordings here, or choose them below.',
+              'Drop your .eaf, Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
             )}
             onChoose={() => fileInputRef.current?.click()}
-            chooseLabel={t('Choose .eaf or .TextGrid files and recordings')}
+            chooseLabel={t('Choose .eaf, .TextGrid, .srt or .vtt files and recordings')}
           />
         )}
 

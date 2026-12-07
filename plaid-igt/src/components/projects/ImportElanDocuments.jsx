@@ -83,7 +83,7 @@ const elanLink = (c) => (
 );
 
 export const ImportElanDocuments = () => {
-  useDocumentTitle(t('Add ELAN or Praat documents'));
+  useDocumentTitle(t('Add documents from ELAN, Praat or subtitles'));
   const { client: session } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
@@ -412,7 +412,7 @@ export const ImportElanDocuments = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".eaf,.TextGrid,audio/*,video/*"
+        accept=".eaf,.TextGrid,.srt,.vtt,audio/*,video/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -422,7 +422,7 @@ export const ImportElanDocuments = () => {
       />
       <div className="flex flex-col gap-6">
         <ImportHeader
-          title={t('Add ELAN or Praat documents')}
+          title={t('Add documents from ELAN, Praat or subtitles')}
           crumbs={[
             { label: t('Projects'), to: '/projects', fixed: true },
             {
@@ -444,10 +444,10 @@ export const ImportElanDocuments = () => {
           <FileDropZone
             onFiles={handleFiles}
             hint={t(
-              'Drop your .eaf or Praat .TextGrid files and their recordings here, or choose them below.',
+              'Drop your .eaf, Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
             )}
             onChoose={() => fileInputRef.current?.click()}
-            chooseLabel={t('Choose .eaf or .TextGrid files and recordings')}
+            chooseLabel={t('Choose .eaf, .TextGrid, .srt or .vtt files and recordings')}
           />
         )}
 

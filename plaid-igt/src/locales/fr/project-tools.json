@@ -31,7 +31,7 @@
   "Checking values…": "Vérification des valeurs…",
   "Checks every value in the project against its field's tagset, and looks for zero morphs written the wrong way. Values from imports and services are not held to closed lists.": "Vérifie chaque valeur du projet d’après le jeu d’étiquettes de son champ, et cherche les morphes zéro mal écrits. Les valeurs venues d’imports et de services ne sont pas tenues aux listes fermées.",
   "Choose different files": "Choisir d’autres fichiers",
-  "Choose one or more .eaf or .TextGrid files.": "Choisissez un ou plusieurs fichiers .eaf ou .TextGrid.",
+  "Choose one or more .eaf, .TextGrid, .srt or .vtt files.": "Choisissez un ou plusieurs fichiers .eaf, .TextGrid, .srt ou .vtt.",
   "Cleared": "Effacé",
   "Clears the value.": "Efface la valeur.",
   "Conversion stopped": "Conversion arrêtée",

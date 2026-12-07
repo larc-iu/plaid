@@ -702,7 +702,8 @@ function buildGroup(files, nodes, roles, options = {}) {
   }
 
   for (const eaf of files) {
-    const docWarnings = [];
+    // What the reader of a subtitle file could not read comes first.
+    const docWarnings = [...(eaf.warnings || [])];
 
     // Both indexes are built ONCE per file. tierOfAnnotation used to be rebuilt
     // inside the per-utterance loop, which re-scanned every annotation in the

@@ -144,11 +144,11 @@ export const NewDocument = ({ projectId, client, canManage }) => {
                 </span>
                 <span className="flex-1">
                   <span className="block text-sm font-medium">
-                    {t('Import from ELAN or Praat')}
+                    {t('Import from ELAN, Praat or subtitles')}
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {t(
-                      'One document per .eaf or .TextGrid file, with its tiers, speakers and time alignment.',
+                      'One document per .eaf, .TextGrid, .srt or .vtt file, with its tiers, speakers and time alignment.',
                     )}
                   </span>
                 </span>

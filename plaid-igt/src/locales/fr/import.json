@@ -198,5 +198,9 @@
   "“{type}” on sentences": "« {type} » sur les phrases",
   "“{type}” on texts": "« {type} » sur les textes",
   "“{type}” on words": "« {type} » sur les mots",
-  "\"{name}\": the recording could not be read from the original project. {reason}": "« {name} » : l’enregistrement n’a pas pu être lu dans le projet d’origine. {reason}"
+  "\"{name}\": the recording could not be read from the original project. {reason}": "« {name} » : l’enregistrement n’a pas pu être lu dans le projet d’origine. {reason}",
+  "{file} holds no subtitle cues.": "{file} ne contient aucun sous-titre.",
+  "{n, plural, one {# NOTE, STYLE or REGION block was not imported.} other {# NOTE, STYLE or REGION blocks were not imported.}}": "{n, plural, one {# bloc NOTE, STYLE ou REGION n’a pas été importé.} other {# blocs NOTE, STYLE ou REGION n’ont pas été importés.}}",
+  "{n, plural, one {# block with no time line was not imported.} other {# blocks with no time line were not imported.}}": "{n, plural, one {# bloc sans ligne de temps n’a pas été importé.} other {# blocs sans ligne de temps n’ont pas été importés.}}",
+  "{n, plural, one {# cue names more than one voice. Its first is its speaker.} other {# cues name more than one voice. The first in each is its speaker.}}": "{n, plural, one {# sous-titre nomme plus d’une voix. La première est son locuteur.} other {# sous-titres nomment plus d’une voix. La première de chacun est son locuteur.}}"
 }

@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react';
 import { readEaf } from '@/import/elan/readEaf';
 import { readTextGridFile, preferTiers } from '@/import/elan/readTextGrid';
+import { readSubtitles } from '@/import/subtitles/readSubtitles';
 import { readTextFile } from '@ui/lib/textFile.js';
 import {
   canonicalOf,
@@ -23,10 +24,11 @@ import { fieldWorksFieldNames } from '@/import/elan/tierNaming';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { t } from '@ui/lib/i18n.js';
 
-// An annotation file: an .eaf, or a Praat TextGrid, which readTextGrid reads
-// into the same shape.
-const EAF = /\.(eaf|textgrid)$/i;
+// An annotation file: an .eaf, or a Praat TextGrid or subtitles, which
+// readTextGrid and readSubtitles read into the same shape.
+const EAF = /\.(eaf|textgrid|srt|vtt)$/i;
 const TEXTGRID = /\.textgrid$/i;
+const SUBTITLES = /\.(srt|vtt)$/i;
 
 /** Split a picked file list into the annotation files and everything else. */
 export const partitionPicked = (fileList) => {
@@ -182,14 +184,16 @@ export function useElanBatch({
     }
     if (!eafs.length) {
       if (chosen.length) return false; // media added to an existing batch
-      throw new Error(t('Choose one or more .eaf or .TextGrid files.'));
+      throw new Error(t('Choose one or more .eaf, .TextGrid, .srt or .vtt files.'));
     }
     const parsed = [];
     for (const file of eafs) {
       parsed.push(
         TEXTGRID.test(file.name)
           ? await readTextGridFile(file)
-          : readEaf(await readTextFile(file, file.name), file.name),
+          : SUBTITLES.test(file.name)
+            ? readSubtitles(await readTextFile(file, file.name), file.name)
+            : readEaf(await readTextFile(file, file.name), file.name),
       );
     }
     adoptBatch(parsed);
