@@ -1,3 +1,4 @@
+import { sameStoredValue } from '@larc-iu/plaid-client';
 import { splitChainText } from '@/domain/affixMarkers';
 import { composeAppend, composePending } from '@/domain/compose';
 import { ZERO_MORPH } from '@/domain/zeroMorph';
@@ -397,7 +398,7 @@ export const morphForm = {
     if (!this._stillFocusedCell(el)) return;
     const next = el.value;
     this._syncCellClasses(el, next);
-    if (next === (el.dataset.orig ?? '')) return;
+    if (sameStoredValue(next, el.dataset.orig ?? '')) return;
     this._runKeepingFocus(el, next, () =>
       this.doc.labelled(label?.(next), () => this.doc.updateMorphemeForm(morphId, next)),
     );

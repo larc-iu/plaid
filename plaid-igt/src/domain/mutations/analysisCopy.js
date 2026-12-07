@@ -338,9 +338,10 @@ export const analysisCopyMutations = {
     // Prediction extras (provenance convention): when the pieces carry a
     // provenance stamp (machine, or a contributor's), each copied span also
     // records the value it was given as provDetail.value and each copied
-    // morpheme its segment as provDetail.form. The entity may be edited later;
-    // that copy is what tells an accepted-as-is copy from a corrected one once
-    // it is verified. A verifier's replace (empty stamp) records nothing.
+    // morpheme its segment as provDetail.form, what a contributor's later
+    // edit is measured against. A verifier's correction clears it with every
+    // other provenance key. A verifier's replace (empty stamp) records
+    // nothing.
     // Links need nothing: the item id is the guess.
     const machine = !!stamp?.[PROV.key];
     const withDetail = (detail) =>

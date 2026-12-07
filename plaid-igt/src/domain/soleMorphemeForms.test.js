@@ -89,6 +89,58 @@ describe('a Baseline save respells a sole morpheme spelled as its word', () => {
   });
 });
 
+// The followed form is a value change like respellWord's and Bulk Edit
+// Respell's, so it carries the same stamp (REV-PROVEDIT-2a): a verifier's
+// makes a machine morpheme plain, a contributor's marks it contributed and
+// takes the producer's probability for the new form when it weighed one.
+describe('a followed form carries the writer value edit stamp', () => {
+  const MACHINE = {
+    prov: 'inferred',
+    provSource: 'service:m',
+    provProb: 0.7,
+    provDetail: { form: 'cat', formProbs: { cat: 0.7, chat: 0.2 } },
+  };
+  const follow = async (config, user) => {
+    const raw = RAW();
+    morph(raw, 'm-2').metadata = { form: 'cat', ...MACHINE };
+    const server = segmentServer(raw);
+    const doc = makeIgtDoc({
+      raw: structuredClone(server.stored),
+      client: server.client,
+      project: { id: 'proj-1', vocabs: [], config },
+      user,
+    });
+    const gaps = [{ start: 5, end: 5, value: 'h' }];
+    expect(
+      await doc.editBaselineText({ base: 'the cat sat dog', digest: server.digest, gaps }),
+    ).toBe(true);
+    while (doc.isSaving) await new Promise((r) => setTimeout(r, 0));
+    return { server, doc };
+  };
+
+  it("a verifier's respell leaves the morpheme plain", async () => {
+    const { server, doc } = await follow({ plaid: {} });
+    expect(morph(server.stored, 'm-2').metadata).toEqual({ form: 'chat' });
+    expect(morph(doc._raw, 'm-2').metadata).toEqual({ form: 'chat' });
+  });
+
+  it("a contributor's respell marks it contributed, with the new form's probability", async () => {
+    const { server, doc } = await follow(
+      { plaid: { review: { users: ['wren@example.com'] } } },
+      { id: 'wren@example.com' },
+    );
+    const want = {
+      form: 'chat',
+      prov: 'contributed',
+      provSource: 'user:wren@example.com',
+      provProb: 0.2,
+      provDetail: MACHINE.provDetail,
+    };
+    expect(morph(server.stored, 'm-2').metadata).toEqual(want);
+    expect(morph(doc._raw, 'm-2').metadata).toEqual(want);
+  });
+});
+
 describe('followedForms', () => {
   const info = (body) => ({
     primaryTokenLayer: { tokens: [{ id: 'w', begin: 0, end: [...body].length }] },

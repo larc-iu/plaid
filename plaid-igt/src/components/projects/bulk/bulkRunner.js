@@ -23,7 +23,12 @@ import { extractAnalysis, analysisSignature } from '@/domain/analysisMemory';
 import { isChangedElsewhere, statusOf } from '@ui/lib/errors.js';
 import { atVersion } from '@ui/domain/atVersion.js';
 import { t } from '@ui/lib/i18n.js';
-import { metadataOps, FORM_PROBS_KEY, VALUE_PROBS_KEY } from '@larc-iu/plaid-client';
+import {
+  metadataOps,
+  sameStoredValue,
+  FORM_PROBS_KEY,
+  VALUE_PROBS_KEY,
+} from '@larc-iu/plaid-client';
 import { buildMatchSpec, hitsByDocQueries } from '../search/searchQueries.js';
 import {
   collectRespellRows,
@@ -261,7 +266,7 @@ export async function applyRespell(
         { op: 'set', path: ['form'], value: m.new },
         ...metadataOps(
           writer.valueEditStamp(m.metadata, {
-            changes: m.old !== m.new,
+            changes: !sameStoredValue(m.old, m.new),
             value: m.new,
             probsKey: FORM_PROBS_KEY,
           }),
@@ -397,7 +402,7 @@ export async function applyField(
   const stampOps = (r) =>
     metadataOps(
       writer.valueEditStamp(r.metadata, {
-        changes: r.old !== r.new,
+        changes: !sameStoredValue(r.old, r.new),
         value: r.new,
         probsKey: r.kind === 'morphForm' ? FORM_PROBS_KEY : VALUE_PROBS_KEY,
       }),

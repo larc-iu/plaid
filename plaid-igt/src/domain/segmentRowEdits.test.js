@@ -522,3 +522,81 @@ describe('two pages edit the same row (Q1)', () => {
     expect(mine.body).toBe(server.body);
   });
 });
+
+// A transcriber's segment (REV-PROVEDIT-2b, the owner's ruling of 2026-12-07):
+// its text is its value, so a verifier's rewrite of it makes the segment
+// theirs, every provenance key gone, and a contributor's marks it
+// contributed. A trim of its times or a new speaker changes no value and
+// confirms it.
+describe('a transcriber segment edited by a person', () => {
+  const MACHINE = { prov: 'inferred', provSource: 'service:asr', provProb: 0.8 };
+  const machineRaw = () => {
+    const raw = RAW();
+    const a2 = layer(raw, 'alignL').tokens.find((t) => t.id === 'a-2');
+    a2.metadata = { ...a2.metadata, ...MACHINE };
+    return raw;
+  };
+  const meta = (raw) => layer(raw, 'alignL').tokens.find((t) => t.id === 'a-2').metadata;
+
+  it("a verifier's new text makes it plain, keeping the times", async () => {
+    const server = segmentServer(machineRaw());
+    const doc = open(server);
+    expect(
+      await doc.editAlignment('a-2', {
+        text: 'two!',
+        timeBegin: 1,
+        timeEnd: 2,
+        edits: { over: 'two', gaps: [{ start: 3, end: 3, value: '!' }] },
+      }),
+    ).toBe(true);
+    await idle(doc);
+    expect(meta(server.stored)).toEqual({ timeBegin: 1, timeEnd: 2 });
+    expect(meta(doc._raw)).toEqual({ timeBegin: 1, timeEnd: 2 });
+  });
+
+  it("a contributor's new text marks it contributed", async () => {
+    const raw = machineRaw();
+    const server = segmentServer(raw);
+    const doc = makeIgtDoc({
+      raw: structuredClone(server.stored),
+      client: server.client,
+      user: { id: 'wren@example.com' },
+      project: {
+        id: 'proj-1',
+        vocabs: [],
+        config: { plaid: { review: { users: ['wren@example.com'] } } },
+      },
+    });
+    expect(
+      await doc.editAlignment('a-2', {
+        text: 'two!',
+        timeBegin: 1,
+        timeEnd: 2,
+        edits: { over: 'two', gaps: [{ start: 3, end: 3, value: '!' }] },
+      }),
+    ).toBe(true);
+    await idle(doc);
+    expect(meta(server.stored)).toEqual({
+      timeBegin: 1,
+      timeEnd: 2,
+      prov: 'contributed',
+      provSource: 'user:wren@example.com',
+    });
+  });
+
+  it("a verifier's trim or new speaker confirms it", async () => {
+    const server = segmentServer(machineRaw());
+    const doc = open(server);
+    expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 1.2, timeEnd: 1.9 })).toBe(true);
+    await idle(doc);
+    expect(meta(server.stored)).toMatchObject({
+      ...MACHINE,
+      provConfirmed: true,
+      timeBegin: 1.2,
+      timeEnd: 1.9,
+    });
+    expect(await doc.updateAlignmentSpeaker('a-2', 'B')).toBe(true);
+    await idle(doc);
+    expect(meta(server.stored)).toMatchObject({ ...MACHINE, provConfirmed: true, speaker: 'B' });
+  });
+});

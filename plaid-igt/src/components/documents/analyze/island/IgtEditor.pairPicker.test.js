@@ -37,7 +37,8 @@ const ITEMS = [
 // `text` is another body and its words, `ignorePunctuation` the ignored-token
 // rule setup gives a project, `lexicon: false` a project with no lexicon, and
 // `inlineFields` the lexicon fields an entry's detail line shows, and
-// `linked: false` leaves m-2 with no link.
+// `linked: false` leaves m-2 with no link. `glossValue` is m-2's model gloss
+// (null for none) and `linkItem` the sense its model link names.
 function mount({
   hold = false,
   tagset = null,
@@ -50,6 +51,8 @@ function mount({
   lexicon: hasLexicon = true,
   inlineFields = ['gloss'],
   linked = true,
+  glossValue = 'feline',
+  linkItem = 'c1',
 } = {}) {
   const raw = buildRawDoc({
     ...(text ?? {
@@ -70,15 +73,15 @@ function mount({
     wordLayer.config.plaid.ignoredTokens = { type: 'unicodePunctuation', whitelist: [] };
   }
   const gloss = raw.textLayers[0].tokenLayers[2].spanLayers[0];
-  if (analyzed) {
+  if (analyzed && glossValue != null) {
     gloss.spans.push({
       id: 'sp-2',
       tokens: ['m-2'],
-      value: 'feline',
+      value: glossValue,
       metadata: {
         ...MACHINE,
         provDetail: {
-          value: 'feline',
+          value: glossValue,
           valueProbs: { feline: 0.6, jazzman: 0.3 },
           valueLinks: [
             { value: 'feline', item: 'c1', prob: 0.6 },
@@ -133,7 +136,7 @@ function mount({
                     {
                       id: 'l-2',
                       tokens: ['m-2'],
-                      vocabItem: { id: 'c1', layer: 'v1', form: 'cat' },
+                      vocabItem: { id: linkItem, layer: 'v1', form: 'cat' },
                       metadata: MACHINE,
                     },
                   ]
@@ -389,6 +392,88 @@ describe('a pick from Alt+Down', () => {
     expect(morph(doc).vocabItem.id).toBe('c1');
     expect(kinds(client).some((k) => k.startsWith('vocabLinks'))).toBe(false);
   });
+});
+
+// One Alt+Down pick of the row "jazzman" (the sense c2) on m-2 by a verifier,
+// from each state the morpheme can be in before it: what the gloss and the
+// link are left as (REV-PROVEDIT Q6). The value is plain wherever the pick
+// replaced one and confirmed where it filled an empty gloss or kept the one
+// there. The link is plain wherever it replaced one, confirmed where it kept
+// the one there, and adopted where it filled an empty slot from the model's
+// row, while a lexicon row's link (no model gloss) is a person's. Pinned as
+// it is, so a change of rule shows here.
+describe('what one pick leaves, by the state before it', () => {
+  const CASES = [
+    // With no model gloss there is no producer's row: the row is the
+    // lexicon's sense, adopted into the empty gloss, and its link is a
+    // person's.
+    {
+      why: 'empty gloss, no link',
+      glossValue: null,
+      linked: false,
+      gloss: { prov: 'inferred', provSource: 'vocab:entry', provConfirmed: true },
+      link: undefined,
+    },
+    {
+      why: 'model gloss feline, no link',
+      linked: false,
+      gloss: {},
+      link: { prov: 'inferred', provSource: 'service:m', provConfirmed: true },
+    },
+    {
+      why: 'empty gloss, model link to c1',
+      glossValue: null,
+      gloss: { prov: 'inferred', provSource: 'vocab:entry', provConfirmed: true },
+      link: undefined,
+    },
+    { why: 'model gloss feline, model link to c1', gloss: {}, link: undefined },
+    {
+      why: 'model gloss jazzman, model link to c1',
+      glossValue: 'jazzman',
+      gloss: { prov: 'inferred', provSource: 'service:m', provConfirmed: true },
+      link: undefined,
+    },
+    {
+      why: 'model gloss feline, model link to c2 already',
+      linkItem: 'c2',
+      gloss: {},
+      link: 'confirmed',
+    },
+  ];
+  for (const { why, gloss, link, ...opts } of CASES) {
+    it(why, async () => {
+      const { doc, client } = mount(opts);
+      await settle(4);
+      const el = cell('ma:m-2:Gloss');
+      openAlts(el);
+      await settle(4);
+      // The row of the value jazzman with the sense c2 (cat₁.₂), not the
+      // current pair's row, which may hold jazzman with c1.
+      const row = [...document.querySelectorAll('.igt-alts__item')].find(
+        (r) =>
+          r.querySelector('.igt-pair__value')?.textContent.trim() === 'jazzman' &&
+          /1\.2/.test(r.querySelector('.igt-pair__entry')?.textContent ?? ''),
+      );
+      click(row);
+      await settle(6);
+      const m = morph(doc);
+      expect(m.annotations.Gloss.value).toBe('jazzman');
+      expect(m.vocabItem.id).toBe('c2');
+      const held = m.annotations.Gloss.metadata ?? {};
+      if (Object.keys(gloss).length) expect(held).toMatchObject(gloss);
+      else expect(held).toEqual({});
+      const made = client.calls.find((c) => c.kind === 'vocabLinks.create');
+      if (link === 'confirmed') {
+        expect(made).toBeUndefined();
+        const patch = client.calls.find((c) => c.kind === 'vocabLinks.patchMetadata');
+        expect(patch.args[1]).toEqual([{ op: 'set', path: ['provConfirmed'], value: true }]);
+      } else if (link === undefined) {
+        expect(made.args[2]).toBeUndefined();
+      } else {
+        expect(made.args[2]).toMatchObject(link);
+      }
+    });
+  }
 });
 
 describe('a pick from the chip', () => {

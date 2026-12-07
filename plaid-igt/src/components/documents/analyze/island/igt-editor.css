@@ -699,8 +699,8 @@
    amber; verified keeps a quiet solid violet underline so "somebody else
    wrote this, a person vouched" stays visible without shouting. Human values
    render plain. (These must follow .igt-field--filled: same specificity,
-   source order decides.) A verifier's edit confirms a marked value;
-   Ctrl+Enter confirms a whole word at once. */
+   source order decides.) A verifier's new value makes a marked cell plain,
+   theirs, and Ctrl+Enter confirms a whole word at once. */
 .igt-field--machine {
   color: var(--igt-violet);
   font-style: italic;

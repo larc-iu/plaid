@@ -418,7 +418,8 @@ const SegmentRow = memo(function SegmentRow({
   const noteId = `transcript-conflict-${index}`;
 
   // A segment somebody else proposed: a transcriber service's (machine) or a
-  // contributor's. Editing it as a verifier confirms it, so the tag goes.
+  // contributor's. A verifier's rewrite of its text makes it theirs, and a
+  // trim or a speaker change confirms it. Either way the tag goes.
   const state = provState(token.metadata);
   const proposed =
     state === PROV_STATES.MACHINE

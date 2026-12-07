@@ -1,4 +1,4 @@
-import { PROV } from '@larc-iu/plaid-client';
+import { PROV, sameStoredValue } from '@larc-iu/plaid-client';
 import { listAlternatives } from '@/domain/glossGuess';
 import {
   isValueAllowed,
@@ -638,7 +638,9 @@ export const cells = {
     // A pair row (pairPicker.js) writes its link too, so it goes even when
     // the value stays: a link changes, or the pick confirms what is there.
     const pair = adopted?.pair ?? null;
-    if (next === (el.dataset.orig ?? '') && !pair) return;
+    // The same value in another Unicode form is no change: core stores it
+    // composed, as it is held.
+    if (sameStoredValue(next, el.dataset.orig ?? '') && !pair) return;
     // What this write says about a guess the cell showed, recorded once the
     // write lands (a refused save is no answer).
     const answer = this._guessAnswer(el, next);

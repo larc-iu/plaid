@@ -617,7 +617,11 @@ export const alignmentMutations = {
   // (`_showRowEdit`), and the segment is set over the new text, so it keeps
   // its id, and the words inside keep what the text rules keep of them. The
   // times and the speaker are written only where they differ from the
-  // segment's, with the writer's stamp.
+  // segment's. The text is the segment's value, and here it changed, so the
+  // write carries the writer's value edit stamp: a verifier's rewrite makes
+  // a transcriber's segment theirs, every provenance key gone, and a
+  // contributor's marks it contributed. Times or a speaker alone confirm
+  // (updateAlignmentBounds, updateAlignmentSpeaker).
   //
   // `asked`, the loss the row asked about and was answered Save anyway for
   // (or the loss it found and asked nothing about): the write goes only while
@@ -698,7 +702,7 @@ export const alignmentMutations = {
       if (!replannedMetadata(mine, was, found.segment.metadata)) {
         return { conflict: { stored: over, mine: next } };
       }
-      const patch = rowPatch(mine, was, this.editStamp(found.segment.metadata));
+      const patch = rowPatch(mine, was, this.valueEditStamp(found.segment.metadata));
       // The segment as this write would leave it, held to the cross-talk rule
       // on the document as stored: a speaker given elsewhere meanwhile may
       // make the overlap a same-voice one.
@@ -723,7 +727,7 @@ export const alignmentMutations = {
       segmentId: existingAlignmentId,
       ...plan,
       typed: next,
-      patch: rowPatch(mine, was, this.editStamp(was)),
+      patch: rowPatch(mine, was, this.valueEditStamp(was)),
       speaker,
       replan,
       recheck: timed ? this._sameRecording(seen, 'Segment edit') : null,

@@ -208,3 +208,25 @@ describe('Bulk Edit carries the probability of a value the producer weighed', ()
     ]);
   });
 });
+
+// Core stores every string composed (NFC), so a replace that only decomposes
+// the value held changes nothing, and a verifier's confirms it (REV-PROVEDIT-1).
+describe('Bulk Edit takes the same value in another Unicode form as no change', () => {
+  it("a verifier's replace of NFC with NFD confirms, it does not clear", async () => {
+    const NFC = 'caf' + String.fromCodePoint(0xe9);
+    const NFD = 'cafe' + String.fromCodePoint(0x301);
+    const doc = docWithMachineWork();
+    doc._raw.textLayers[0].tokenLayers[1].spanLayers[0].spans[0].value = NFC;
+    const rows = collectFieldRows(doc, wordTarget, (v) => (v === NFC ? NFD : null));
+    expect(rows.map((r) => [r.old, r.new])).toEqual([[NFC, NFD]]);
+    const client = Object.assign(makeFakeClient(), strictMode());
+    await applyField(
+      client,
+      { rows, versions: { [doc.id]: 1 } },
+      { writer: writerPolicy(null), label: 'Replace' },
+    );
+    expect(sent(client, 'spans.bulkUpdate')).toEqual([
+      { id: 'sp-1', value: NFD, metadata: [{ op: 'set', path: ['provConfirmed'], value: true }] },
+    ]);
+  });
+});

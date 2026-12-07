@@ -17,6 +17,7 @@ import {
   mergeMetadata,
   metadataOps,
   createdId,
+  sameStoredValue,
   FORM_PROBS_KEY,
 } from '@larc-iu/plaid-client';
 import { isClitic, isValidMorphType } from '../affixMarkers.js';
@@ -46,7 +47,7 @@ import { t, msg } from '@ui/lib/i18n.js';
 const formStamped = (doc, morpheme, form) => ({
   form,
   ...(doc.valueEditStamp(morpheme?.metadata, {
-    changes: (morpheme?.metadata?.form ?? null) !== form,
+    changes: !sameStoredValue(morpheme?.metadata?.form ?? null, form),
     value: form,
     probsKey: FORM_PROBS_KEY,
   }) || {}),

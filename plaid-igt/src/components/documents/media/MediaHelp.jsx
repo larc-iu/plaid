@@ -203,7 +203,8 @@ export function MediaHelp() {
           tx('a row marked <machine>machine</machine> was made by a service', {
             machine: (c) => <span className="text-[color:var(--plaid-machine)]">{c}</span>,
           }),
-          t('editing or trimming it confirms it'),
+          t('rewriting its text makes it yours, unmarked'),
+          t('trimming it or changing its speaker confirms it'),
         ]}
       />
     </div>

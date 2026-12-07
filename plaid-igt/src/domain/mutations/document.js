@@ -14,7 +14,9 @@ import {
   gapsToOps,
   isReservedMetadataKey,
   metadataOps,
+  sameStoredValue,
   wasReplayed,
+  FORM_PROBS_KEY,
 } from '@larc-iu/plaid-client';
 import { lineSentenceRanges } from '../../utils/tokenizationUtils.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
@@ -298,22 +300,34 @@ export const documentMutations = {
   // A word with one morpheme whose form spelled the whole word, respelled by
   // the edit, gets its morpheme's form respelled with it (Luke, H17), after
   // the edit and in the same operation. `before` is `soleForms` of the
-  // document as it was.
+  // document as it was. The new form carries the writer's value edit stamp,
+  // as respellWord and Bulk Edit's Respell give it: a verifier's makes a
+  // machine morpheme theirs, a contributor's marks it contributed.
   async _followSoleForms(before) {
     const writes = followedForms(before, this.layerInfo, this.body);
     if (!writes.length) return;
+    const held = new Map(
+      (this.layerInfo.morphemeTokenLayer?.tokens || []).map((m) => [m.id, m.metadata]),
+    );
+    const ops = new Map(
+      writes.map(({ id, form }) => {
+        const metadata = held.get(id);
+        const stamp = this.valueEditStamp(metadata, {
+          changes: !sameStoredValue(metadata?.form ?? null, form),
+          value: form,
+          probsKey: FORM_PROBS_KEY,
+        });
+        return [id, [{ op: 'set', path: ['form'], value: form }, ...metadataOps(stamp || {})]];
+      }),
+    );
     for (let i = 0; i < writes.length; i += FORM_CHUNK) {
       await this._client.tokens.bulkUpdate(
-        writes.slice(i, i + FORM_CHUNK).map(({ id, form }) => ({
-          id,
-          metadata: [{ op: 'set', path: ['form'], value: form }],
-        })),
+        writes.slice(i, i + FORM_CHUNK).map(({ id }) => ({ id, metadata: ops.get(id) })),
       );
     }
-    const forms = new Map(writes.map(({ id, form }) => [id, form]));
     this._applyRawPatch((next, infoNext) => {
       for (const m of infoNext.morphemeTokenLayer?.tokens || []) {
-        if (forms.has(m.id)) m.metadata = { ...m.metadata, form: forms.get(m.id) };
+        if (ops.has(m.id)) m.metadata = applyMetadataOps(m.metadata || {}, ops.get(m.id));
       }
     });
   },

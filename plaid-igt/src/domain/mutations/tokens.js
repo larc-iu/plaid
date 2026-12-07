@@ -40,6 +40,7 @@ import {
   createdId,
   createdIds,
   wasReplayed,
+  sameStoredValue,
   FORM_PROBS_KEY,
 } from '@larc-iu/plaid-client';
 import {
@@ -169,7 +170,7 @@ export const tokenMutations = {
           { op: 'set', path: ['form'], value },
           ...metadataOps(
             this.valueEditStamp(morpheme.metadata, {
-              changes: (morpheme.metadata?.form ?? null) !== value,
+              changes: !sameStoredValue(morpheme.metadata?.form ?? null, value),
               value,
               probsKey: FORM_PROBS_KEY,
             }) || {},

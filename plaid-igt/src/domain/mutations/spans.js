@@ -5,7 +5,7 @@
 // (refuse + return false) so a misconfigured-field edit reports failure
 // rather than silently "succeeding".
 
-import { mergeMetadata, metadataOps, createdId } from '@larc-iu/plaid-client';
+import { mergeMetadata, metadataOps, createdId, sameStoredValue } from '@larc-iu/plaid-client';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -47,9 +47,10 @@ export const planSpan = (doc, targetLayer, targetTokenId, value, metadata, prob 
   if (existing) {
     // Re-committing the value already there is a no-op (user decision
     // 2026-08-26: retyping does not confirm a machine span; the editor guards
-    // this too, this keeps the rule for every caller). A caller fragment
-    // (a machine writer re-stamping) still writes.
-    if (!metadata && existing.value === value) return null;
+    // this too, this keeps the rule for every caller). The same value in
+    // another Unicode form is the same value, since core stores it composed.
+    // A caller fragment (a machine writer re-stamping) still writes.
+    if (!metadata && sameStoredValue(existing.value, value)) return null;
     // No caller fragment = a human edit, which carries the writer's stamp.
     const fragment = metadata || doc.valueEditStamp(existing.metadata, { value, prob });
     // Only the fragment's keys are sent, so a key written elsewhere since

@@ -11,9 +11,11 @@
 // TWO RULES.
 //
 // Provenance follows the material. Reshaping a token is a person editing
-// machine material, which is exactly what `doc.editStamp` is for: a verifier's
-// edit confirms it and keeps the origin, a contributor's marks it contributed,
-// and it is null when the material was already a person's. Both halves of a
+// machine material, which is exactly what `doc.editStamp` is for: it changes
+// no value, so a verifier's reshape confirms it and keeps the origin (a
+// verifier's change of a value is another rule, valueEditStamp), a
+// contributor's marks it contributed, and it is null when the material was
+// already a person's. Both halves of a
 // split get it, so one word never renders as two different kinds of thing; the
 // survivor of a merge gets it too. Where merged tokens disagree, the one that
 // most needs review wins, because the whole point of the mark is that
