@@ -296,7 +296,7 @@ export class UmrDocument extends DocumentModel {
     const writes = targets.map((n) => ({
       id: n.id,
       value: concept,
-      ops: this._valueEditStampOps(n.metadata),
+      ops: this._valueEditStampOps(n.metadata, n.concept !== concept),
     }));
     this._showValues(writes);
     const who = targets.length === 1 ? targets[0].var : `${targets.length} nodes`;
@@ -333,8 +333,8 @@ export class UmrDocument extends DocumentModel {
 
   // ----- who is writing (provenance) -----
   // `contributorId` and `writer` are DocumentModel's. Every mutation below
-  // reads the writer's policy: a create carries `createStamp`, an edit merges
-  // `editStamp`.
+  // reads the writer's policy: a create carries `createStamp`, an edit of a
+  // value merges `valueEditStamp`, any other edit `editStamp`.
   //
   // It matters most in this app, where the Draft button writes whole
   // sentences a person then corrects node by node: without the stamp a
@@ -349,9 +349,10 @@ export class UmrDocument extends DocumentModel {
     return metadataOps(this.writer.editStamp(metadata));
   }
 
-  // The same for an edit of the VALUE (a concept, a role, a relation): when
-  // it `changes`, the producer's provProb, which was the probability of the
-  // value replaced, goes too (the writer's valueEditStamp).
+  // The same for an edit of the VALUE (a concept, a role, a relation). When
+  // it `changes` the value, a verifier's makes the item theirs, every
+  // provenance key gone, and a contributor's drops the producer's provProb,
+  // the probability of the value replaced (the writer's valueEditStamp).
   _valueEditStampOps(metadata, changes = true) {
     return metadataOps(this.writer.valueEditStamp(metadata, { changes }));
   }
@@ -1122,8 +1123,10 @@ export class UmrDocument extends DocumentModel {
     const label = msg('Failed to change the concept');
     if (!this._canWrite(label)) return false;
     // A person's edit carries the writer's stamp (write-contract rule 3): a
-    // verifier's confirms a drafted node, a contributor's marks it
-    // contributed. Value and stamp land in ONE optimistic patch and ONE
+    // verifier's new concept makes a drafted node theirs, every provenance
+    // key gone, and an entry change that keeps the concept confirms it. A
+    // contributor's marks it contributed. Value and stamp land in ONE
+    // optimistic patch and ONE
     // batch, as ud's cell edit does, so the tint clears with the value and
     // the document's version bumps once.
     const ops = [
@@ -1617,7 +1620,8 @@ export class UmrDocument extends DocumentModel {
     }
     const label = msg('Failed to change the relation');
     if (!this._canWrite(label)) return false;
-    // Relabelling a drafted edge settles it, as re-typing a cell does in ud.
+    // Relabelling a drafted edge makes it the person's, as a new value
+    // typed in a cell does in ud.
     const ok = await this._writeValue(
       'relation',
       edge.id,

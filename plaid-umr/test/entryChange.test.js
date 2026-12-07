@@ -127,8 +127,8 @@ test('taking the new value changes the one node, stamped, as one operation', asy
   assert.equal(await doc.takeEntryValue(node.id), true);
   assert.equal(byVar(doc, 's1v').concept, 'ver-02');
   assert.equal(byVar(doc, 's2v').concept, 'ver-01');
-  // A person's edit: it settles the drafted node, and keeps the entry.
-  assert.equal(provState(byVar(doc, 's1v').metadata), PROV_STATES.VERIFIED);
+  // A person's new value: the drafted node is theirs, and keeps the entry.
+  assert.equal(provState(byVar(doc, 's1v').metadata), PROV_STATES.HUMAN);
   assert.equal(byVar(doc, 's1v').metadata.umr.entry, 'ver');
   assert.deepEqual(operations(calls), ['Take ver-02 from the entry ver for s1v']);
   assert.deepEqual(

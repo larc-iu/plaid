@@ -78,8 +78,12 @@ test('a relabel of a drafted node sends the update and its stamp in one batch', 
     ['spans.patchMetadata', node.id],
   ]);
   const stamp = calls.find((c) => c.name === 'spans.patchMetadata').args[1];
-  // The writer's stamp: a drafted node a person relabels is settled.
-  assert.deepEqual(stamp, [{ op: 'set', path: ['provConfirmed'], value: true }]);
+  // The writer's stamp: a drafted node a person relabels is theirs, every
+  // provenance key gone (the owner's ruling of 2026-12-07).
+  assert.deepEqual(stamp, [
+    { op: 'delete', path: ['prov'] },
+    { op: 'delete', path: ['provSource'] },
+  ]);
   assert.deepEqual(
     requests.map((r) => [r.name, ...r.args]),
     [['batch', 2]],

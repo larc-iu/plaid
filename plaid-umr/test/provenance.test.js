@@ -125,10 +125,24 @@ test("a contributor's new node and its edge are contributed", async () => {
 
 // The point of the whole convention in this app: the Draft button writes a
 // whole sentence, and a node a person then corrects must stop reading as
-// machine output.
-test("a person's edit of a drafted node confirms it, on the wire and in the graph", async () => {
+// machine output. A new concept is the person's own (the owner's ruling of
+// 2026-12-07): every provenance key goes.
+test("a person's new concept for a drafted node makes it theirs, on the wire and in the graph", async () => {
+  const { doc, calls } = load({ machine: true });
+  const node = byVar(doc, 's1c');
+  assert.equal(await doc.setConcept(node.id, 'nation'), true);
+  const patch = calls.filter((c) => c.name === 'spans.patchMetadata').at(-1).args[1];
+  assert.deepEqual(
+    patch.filter((o) => o.op === 'delete').map((o) => o.path[0]),
+    [PROV.key, PROV.sourceKey],
+  );
+  assert.equal(provState(doc.node(node.id).metadata), PROV_STATES.HUMAN);
+  assert.equal(doc.node(node.id).metadata[PROV.sourceKey], undefined);
+});
+
+// Every other edit of a drafted node keeps its concept, so it confirms it.
+test("a person's other edits of a drafted node confirm it, on the wire and in the graph", async () => {
   const cases = {
-    setConcept: (doc, n) => doc.setConcept(n.id, 'nation'),
     setVariable: (doc, n) => doc.setVariable(n.id, `s${n.sentence}zz`),
     setAttrs: (doc, n) => doc.setAttrs(n.id, [{ rel: ':aspect', value: 'state' }]),
     setAnchor: (doc, n) => doc.setAnchor(n.id, [doc.sentence(n.sentence).words[3].id]),
@@ -146,9 +160,12 @@ test("a person's edit of a drafted node confirms it, on the wire and in the grap
   }
 });
 
-test("a person's edit of a drafted edge confirms it", async () => {
+test("a person's move of a drafted edge confirms it, and a new role makes it theirs", async () => {
+  const relabelled = load({ machine: true });
+  const first = [...byVar(relabelled.doc, 's1l').out].sort((a, b) => a.order - b.order)[1];
+  assert.equal(await relabelled.doc.setRole(first.id, ':manner'), true);
+  assert.equal(provState(relabelled.doc.edge(first.id).metadata), PROV_STATES.HUMAN);
   const cases = {
-    setRole: (doc, e) => doc.setRole(e.id, ':manner'),
     shiftEdge: (doc, e) => doc.shiftEdge(e.id, -1),
   };
   for (const [name, run] of Object.entries(cases)) {
@@ -279,7 +296,7 @@ test('a service write nobody has touched stays machine-made', async () => {
   const edited = byVar(doc, 's1c');
   const untouched = byVar(doc, 's1p');
   assert.equal(await doc.setConcept(edited.id, 'nation'), true);
-  assert.equal(provState(doc.node(edited.id).metadata), PROV_STATES.VERIFIED);
+  assert.equal(provState(doc.node(edited.id).metadata), PROV_STATES.HUMAN);
   // Its neighbour is exactly as the service left it.
   assert.equal(provState(doc.node(untouched.id).metadata), PROV_STATES.MACHINE);
   assert.equal(doc.node(untouched.id).metadata[PROV.confirmedKey], undefined);
@@ -486,11 +503,14 @@ test('discarding writes nothing at a past state', async () => {
 });
 
 // provProb is the probability of the value an entity holds: a concept or a
-// role a person changes drops the producer's, and the rest of what the
-// producer recorded stays, as in igt and ud.
-test("a changed concept or role drops the producer's provProb", async () => {
+// role a contributor changes drops the producer's, and the rest of what the
+// producer recorded stays, as in igt and ud. A verifier's change drops every
+// key (above).
+test("a contributor's changed concept or role drops the producer's provProb", async () => {
   const { doc } = load({
     machine: true,
+    user: { id: CONTRIBUTOR },
+    project: REVIEWED_PROJECT,
     edit: (raw) => {
       const nodes = raw.textLayers[0].tokenLayers.find((l) => l.config?.umr?.nodes);
       const concepts = nodes.spanLayers[0];
