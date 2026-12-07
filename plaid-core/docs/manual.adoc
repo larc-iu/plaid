@@ -1310,7 +1310,7 @@ Every machine writer, whether a service, a built-in rule or an importer, is expe
 
 1. A machine writer may freely create new material and freely **replace machine-made, unverified material**, its own or another machine's.
 2. A machine writer must **never modify or delete human-made, contributed or verified material** unless the user asks it to for that run. For services, this is a boolean `overwrite` parameter, off by default.
-3. **A verifier who accepts a machine-made or contributed annotation as it is verifies it**, by an explicit accept or by an edit that leaves the value as it was. **A verifier who changes the value makes the annotation their own**, with every provenance key removed. **A contributor's edit of any annotation marks it contributed.**
+3. **A verifier who accepts a machine-made or contributed annotation verifies it**, with the editor's accept gesture. **A verifier who changes the value makes the annotation their own**, with every provenance key removed. **A contributor's edit of any annotation marks it contributed.** An edit that leaves the value as it was is never a change: some editors take it as an accept, and others write nothing for it.
 
 Rule 3 lets an editor show proposals apart from checked work, with the marking fading as a verifier works through the material.
 Both clients offer helpers: `stampInferred(source)` / `stamp_inferred(source)` builds the keys to add to everything a service creates, and `isProtected(metadata)` / `is_protected(metadata)` checks rule 2.

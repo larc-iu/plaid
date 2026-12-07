@@ -326,7 +326,8 @@ Segments typed in the transcript go onto one line of the baseline.
 === Machine transcription
 
 **Transcribe**, also in the **Transcript** header, has a transcription service write segments and their text into the document (see <<_services>>).
-Its segments are marked as machine-made until you edit or confirm them.
+Its segments are marked as machine-made until you confirm or change them.
+Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 Everything already in the document stays, so running it again adds only what is new.
 To transcribe from scratch, clear the text on the Baseline tab first.
 
