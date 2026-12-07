@@ -331,6 +331,13 @@ Rewriting a segment's text makes it yours, and trimming it or changing its speak
 Everything already in the document stays, so running it again adds only what is new.
 To transcribe from scratch, clear the text on the Baseline tab first.
 
+When the recording has speech-detection proposals (see <<_speech_detection>>), a method that supports them fills the proposals instead of transcribing the whole recording, and the dialog says how many.
+Each proposal is transcribed on its own, and its text becomes a segment with the proposal's times and speaker.
+A proposal with no speech found in it stays a proposal.
+On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
+To transcribe the whole recording instead, discard the proposals first.
+If the run fails or is stopped partway, the proposals transcribed before then are segments, and the rest stay proposals.
+
 == Timeline
 
 The timeline shows the same segments against the waveform.
@@ -361,7 +368,7 @@ A proposal is a stretch of time with no text, dashed on the timeline and in the 
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row discards it, and **Discard** in the detection dialog discards them all.
 
-Proposals are kept with the document, so they can be transcribed another day or by someone else.
+Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Transcribe** (see <<_machine_transcription>>).
 **Detect** replaces them.
 Detection leaves alone any stretch that already has a segment, so you can run it again after using some of what it proposed.
 
