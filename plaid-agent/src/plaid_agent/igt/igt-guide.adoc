@@ -1593,6 +1593,8 @@ Five formats are supported:
 | A project recreated exactly, with its vocabularies, media, comments, and guidelines.
 |===
 
+To make a copy of a project in one step, use **Copy project** in its settings (see <<_general>>).
+
 What each format carries and leaves out is in the reference chapter, under <<_ref_importing>>.
 
 === Importing from FLEx
@@ -1785,8 +1787,12 @@ It has five sections, listed down the left side.
 
 == General
 
-The project's name, its languages, the **Research** and **Project plaid** switches, and the option to delete the project.
+The project's name, its languages, the **Research** and **Project plaid** switches, and the options to copy and to delete the project.
 Deleting a project deletes its vocabularies with it, and is refused while another project links one of them.
+
+**Copy project** makes a new project from this one, named in its dialog, as exporting the project as a Plaid IGT archive and importing that archive would make it: its texts, analyses, time alignment, media, comments, guidelines, settings and fields, and its vocabularies as vocabularies of the copy's own.
+History, assistant conversations, members and invitations are not copied, and whoever copies the project is the copy's maintainer.
+A copy that stops before it finishes is an unfinished import (see <<_unfinished_imports>>).
 
 Two languages are recorded: the **object language**, which the baseline text is in, and the **meta language**, which glosses and translations are written in.
 Each has a name, an ISO 639-3 code, a Glottocode, and a **writing system tag**, the label FLEx and ELAN files carry on their text (`oni`, `pmy`, `en`).
