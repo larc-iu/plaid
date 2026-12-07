@@ -168,6 +168,27 @@
     (psc/execute! db {:update :documents :set {:version [:+ :version 1]} :where [:= :id (str d2)]})
     (is (= 7 (kept-n)))))
 
+(deftest a-count-read-inside-a-batch-is-never-kept
+  ;; The batch bumps d1 and reads the count on its own connection, then rolls
+  ;; back. A metadata write then moves d1 to the version the batch had, with
+  ;; no change of count. A count kept from inside the batch would answer now.
+  (let [{:keys [w d1 t1]} (world!)
+        version #(:version (psc/q1 db {:select [:version] :from [:documents] :where [:= :id (str d1)]}))
+        kept-n #(get (totals (:results (first (ask admin-request per-layer)))) w)
+        before (version)]
+    (is (= 6 (kept-n)))
+    (let [resp (api-call admin-request {:method :post :path "/api/v1/batch"
+                                        :body [{:path "/api/v1/tokens" :method "POST"
+                                                :body {:token-layer-id w :text t1 :begin 12 :end 14}}
+                                               {:path "/api/v1/query" :method "POST" :body per-layer}
+                                               {:path (str "/api/v1/tokens/" (random-uuid)) :method "DELETE"}]})]
+      (is (<= 400 (:status resp))))
+    (is (= before (version)))
+    (fix/assert-ok (h/update-text-metadata admin-request t1 {"note" "x"}))
+    (is (= (inc before) (version)))
+    (is (= 6 (kept-n)))
+    (is (= 6 (get (totals (same! "after the rollback and the metadata write")) w)))))
+
 (deftest other-shapes-run-in-full
   (let [{:keys [w]} (world!)]
     (doseq [body [(assoc per-layer :limit 10)
@@ -175,6 +196,7 @@
                   (assoc per-layer :where [["token" "?t" {"layer" "?l" "doc" {"var" "?d"}}]]
                          :return {:group ["?l" "?d"] :aggregates [["count"]]})
                   (assoc per-layer :where [["token" "?t" {"layer" "?l"}] ["token-layer" "?l" {"name" "Words"}]])
-                  (assoc per-layer :where [["token" "?t" {"layer" w}]] :return {:group [] :aggregates [["count"]]})]]
+                  (assoc per-layer :where [["token" "?t" {"layer" w}]] :return {:group [] :aggregates [["count"]]})
+                  (assoc per-layer :where [["token" "?t" {"layer" "?l" "value" {"regex" "a"}}]])]]
       (testing (pr-str body)
         (is (false? (second (ask admin-request body))))))))
