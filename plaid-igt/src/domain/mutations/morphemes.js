@@ -34,14 +34,15 @@ import {
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 
-// A person's edit of a morpheme carries the writer's edit stamp (provenance
-// write-contract rule 3): a verifier's edit confirms a machine-made or
-// contributed segmentation, a contributor's marks it contributed. Merged into
-// the same metadata patch; null-safe for a verifier's own morphemes. A new
-// morpheme a person makes carries the create stamp likewise. When the form
-// changes, provProb becomes the producer's probability for the new form when
-// it weighed one (provDetail.formProbs), and goes when it did not (the
-// writer's valueEditStamp).
+// A person's edit of a morpheme's form carries the writer's value edit stamp
+// (provenance write-contract rule 3): a verifier's new form makes a
+// machine-made or contributed morpheme theirs, every provenance key gone,
+// and a form left as it was confirms it. A contributor's marks it
+// contributed, and their new form takes the producer's probability for it
+// when it weighed one (provDetail.formProbs), and none when it did not (the
+// writer's valueEditStamp). Merged into the same metadata patch; null-safe
+// for a verifier's own morphemes. A new morpheme a person makes carries the
+// create stamp likewise.
 const formStamped = (doc, morpheme, form) => ({
   form,
   ...(doc.valueEditStamp(morpheme?.metadata, {

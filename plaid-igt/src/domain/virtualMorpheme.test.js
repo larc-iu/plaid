@@ -451,11 +451,9 @@ describe('setMorphemePair', () => {
       'batch.submit',
     ]);
     expect(morphOf(doc).annotations.Gloss.value).toBe('sold');
-    // An ordinary edit: it verifies the span and keeps the producer's record.
-    expect(morphOf(doc).annotations.Gloss.metadata).toMatchObject({
-      provSource: 'service:m',
-      provConfirmed: true,
-    });
+    // An ordinary edit: the verifier's new value is theirs, every provenance
+    // key gone, while the link it leaves as it is is confirmed.
+    expect(morphOf(doc).annotations.Gloss.metadata ?? {}).toEqual({});
     expect(morphOf(doc).vocabItem.prov).toBe('verified');
   });
 

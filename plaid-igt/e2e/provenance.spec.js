@@ -1,4 +1,9 @@
-import PlaidClient, { ROLES, stampInferred, cpLength } from '@larc-iu/plaid-client';
+import PlaidClient, {
+  ROLES,
+  stampInferred,
+  cpLength,
+  PROVENANCE_KEYS,
+} from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { isWrite } from '../../plaid-ui/e2e/writeDelay.js';
 import { getFixture, roleOf } from './fixtureProject.js';
@@ -110,24 +115,45 @@ const writes = (page) => {
   return seen;
 };
 
-test('A2-03/05: editing a machine gloss verifies it in one batch; clearing deletes the span', async ({
+// The owner's ruling of 2026-12-07: accepting a machine value as it is
+// confirms it, and a reviewer's new value typed over it is theirs, plain.
+test('A2-03/05: accepting a machine gloss confirms it, typing over it makes it plain in one batch; clearing deletes the span', async ({
   page,
 }) => {
   await openAnalyze(page);
   const cell = page.locator(`.igt-field[data-cell-key="ma:${ids.m[0]}:Gloss"]`);
   await expect(cell).toHaveClass(/igt-field--machine/);
   await expect(cell).toHaveAttribute('title', /machine-made, unverified/);
+  await cell.click();
+  await page.keyboard.press('Control+Enter');
+  await expect(cell).toHaveClass(/igt-field--verified/);
+  await expect(cell).toHaveAttribute('title', /machine-made, confirmed/);
+  await expect
+    .poll(async () => (await client.spans.get(ids.alphaGloss)).metadata?.provConfirmed)
+    .toBe(true);
+
   const seen = writes(page);
   await cell.click();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('FIX');
   await page.keyboard.press('Enter');
-  await expect(cell).toHaveClass(/igt-field--verified/);
+  await expect(cell).not.toHaveClass(/igt-field--(machine|verified|contributed)/);
+  await expect(cell).not.toHaveAttribute('title', /machine|confirmed/);
   // The cell changes before the write lands, and the next edit queues behind
   // it, so wait for the server to have this one.
   await expect.poll(async () => (await client.spans.get(ids.alphaGloss)).value).toBe('FIX');
-  expect(seen, 'one atomic batch (update + setMetadata)').toEqual(['POST /api/v1/batch']);
+  expect(seen, 'one atomic batch (update + patchMetadata)').toEqual(['POST /api/v1/batch']);
+  const stored = await client.spans.get(ids.alphaGloss);
+  expect(
+    Object.keys(stored.metadata || {}).filter((k) => PROVENANCE_KEYS.includes(k)),
+    'no provenance key is left on the span',
+  ).toEqual([]);
   await expect(cell).toHaveValue('FIX');
+  // Persisted: a reload shows the value plain.
+  await openAnalyze(page);
+  await expect(page.locator(`.igt-field[data-cell-key="ma:${ids.m[0]}:Gloss"]`)).not.toHaveClass(
+    /igt-field--(machine|verified|contributed)/,
+  );
 
   seen.length = 0;
   await cell.click();

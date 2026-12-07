@@ -7,9 +7,9 @@ import { applyField, applyRespell } from './bulkRunner.js';
 
 // A field replace is a person's edit of every value it changes, so each value
 // carries the writer's stamp in the same entry, as a typed edit does: a
-// verifier's confirms machine work, a contributor's marks it contributed, and
-// provProb becomes the producer's probability for the new value, none when it
-// never weighed it.
+// verifier's makes machine work theirs, every provenance key gone, and a
+// contributor's marks it contributed, with provProb the producer's
+// probability for the new value, none when it never weighed it.
 
 const MACHINE = { prov: 'inferred', provSource: 'service:m', provProb: 0.6 };
 
@@ -40,14 +40,15 @@ const sent = (client, kind) =>
   client.calls.filter((c) => c.kind === kind).flatMap((c) => c.args[0]);
 
 describe('Bulk Edit replace stamps through the writer', () => {
-  it("a verifier's replace of a machine value confirms it and drops provProb", async () => {
+  it("a verifier's replace of a machine value makes it plain", async () => {
     const client = await run(wordTarget, writerPolicy(null));
     expect(sent(client, 'spans.bulkUpdate')).toEqual([
       {
         id: 'sp-1',
         value: 'dog',
         metadata: [
-          { op: 'set', path: ['provConfirmed'], value: true },
+          { op: 'delete', path: ['prov'] },
+          { op: 'delete', path: ['provSource'] },
           { op: 'delete', path: ['provProb'] },
         ],
       },
@@ -72,7 +73,8 @@ describe('Bulk Edit replace stamps through the writer', () => {
         id: 'm-2',
         metadata: [
           { op: 'set', path: ['form'], value: 'dog' },
-          { op: 'set', path: ['provConfirmed'], value: true },
+          { op: 'delete', path: ['prov'] },
+          { op: 'delete', path: ['provSource'] },
           { op: 'delete', path: ['provProb'] },
         ],
       },
@@ -110,14 +112,15 @@ describe('Bulk Edit Respell stamps the morpheme forms it respells', () => {
     return client;
   };
 
-  it("a verifier's respell confirms a machine form and drops provProb", async () => {
+  it("a verifier's respell makes a machine form plain", async () => {
     const client = await respell(writerPolicy(null));
     expect(sent(client, 'tokens.bulkUpdate')).toEqual([
       {
         id: 'm-2',
         metadata: [
           { op: 'set', path: ['form'], value: 'dog' },
-          { op: 'set', path: ['provConfirmed'], value: true },
+          { op: 'delete', path: ['prov'] },
+          { op: 'delete', path: ['provSource'] },
           { op: 'delete', path: ['provProb'] },
         ],
       },
@@ -138,7 +141,8 @@ describe('Bulk Edit Respell stamps the morpheme forms it respells', () => {
 });
 
 // R5: provProb is the producer's probability for the value now held, so a
-// replace or respell to a value the producer weighed carries its number.
+// contributor's replace or respell to a value the producer weighed carries
+// its number. A verifier's carries none (above).
 describe('Bulk Edit carries the probability of a value the producer weighed', () => {
   const WEIGHED = {
     ...MACHINE,
@@ -157,24 +161,26 @@ describe('Bulk Edit carries the probability of a value the producer weighed', ()
     await applyField(
       client,
       { rows, versions: { [doc.id]: 1 } },
-      { writer: writerPolicy(null), label: 'Replace' },
+      { writer: writerPolicy('ann@x.com'), label: 'Replace' },
     );
     return client;
   };
+  const CONTRIB = [
+    { op: 'set', path: ['prov'], value: 'contributed' },
+    { op: 'set', path: ['provSource'], value: 'user:ann@x.com' },
+    { op: 'delete', path: ['provConfirmed'] },
+  ];
 
   it('a field replace reads valueProbs', async () => {
     const [entry] = sent(await replace(wordTarget), 'spans.bulkUpdate');
-    expect(entry.metadata).toEqual([
-      { op: 'set', path: ['provConfirmed'], value: true },
-      { op: 'set', path: ['provProb'], value: 0.3 },
-    ]);
+    expect(entry.metadata).toEqual([...CONTRIB, { op: 'set', path: ['provProb'], value: 0.3 }]);
   });
 
   it('a morpheme form replace reads formProbs', async () => {
     const [entry] = sent(await replace({ kind: 'morpheme' }), 'tokens.bulkUpdate');
     expect(entry.metadata).toEqual([
       { op: 'set', path: ['form'], value: 'dog' },
-      { op: 'set', path: ['provConfirmed'], value: true },
+      ...CONTRIB,
       { op: 'set', path: ['provProb'], value: 0.25 },
     ]);
   });
@@ -192,12 +198,12 @@ describe('Bulk Edit carries the probability of a value the producer weighed', ()
     await applyRespell(
       client,
       { rows, lexiconRows: [], versions: { [doc.id]: 1 } },
-      { writer: writerPolicy(null), includeMorphemes: true, label: 'Respell' },
+      { writer: writerPolicy('ann@x.com'), includeMorphemes: true, label: 'Respell' },
     );
     const [entry] = sent(client, 'tokens.bulkUpdate');
     expect(entry.metadata).toEqual([
       { op: 'set', path: ['form'], value: 'dog' },
-      { op: 'set', path: ['provConfirmed'], value: true },
+      ...CONTRIB,
       { op: 'set', path: ['provProb'], value: 0.1 },
     ]);
   });

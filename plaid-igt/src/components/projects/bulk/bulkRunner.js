@@ -260,7 +260,11 @@ export async function applyRespell(
       metadata: [
         { op: 'set', path: ['form'], value: m.new },
         ...metadataOps(
-          writer.valueEditStamp(m.metadata, { value: m.new, probsKey: FORM_PROBS_KEY }),
+          writer.valueEditStamp(m.metadata, {
+            changes: m.old !== m.new,
+            value: m.new,
+            probsKey: FORM_PROBS_KEY,
+          }),
         ),
       ],
     }));
@@ -381,10 +385,10 @@ const clears = (row) => row.kind === 'span' && blank(row.new);
 //
 // `writer` is the person's writerPolicy. Each value carries its stamp in the
 // same entry, read from the entity as the send found it: a verifier's
-// replace confirms machine and contributed values, a contributor's marks
-// them contributed, and a changed value carries the producer's probability for
-// the new value when it weighed one, and none when it did not, as a typed edit
-// does.
+// replace makes machine and contributed values theirs, every provenance key
+// gone, and a contributor's marks them contributed, with the producer's
+// probability for the new value when it weighed one and none when it did
+// not, as a typed edit does.
 export async function applyField(
   client,
   { rows, versions, replan },
@@ -393,6 +397,7 @@ export async function applyField(
   const stampOps = (r) =>
     metadataOps(
       writer.valueEditStamp(r.metadata, {
+        changes: r.old !== r.new,
         value: r.new,
         probsKey: r.kind === 'morphForm' ? FORM_PROBS_KEY : VALUE_PROBS_KEY,
       }),

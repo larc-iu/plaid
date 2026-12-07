@@ -129,14 +129,15 @@ describe('span (annotation) mutations', () => {
     expect(doc.sentences[0].tokens[0].annotations.POS.value).toBe('NOUN');
   });
 
-  it('a human edit of a machine-made span verifies it (provConfirmed merged)', async () => {
+  // The owner's ruling of 2026-12-07: a verifier's new value is theirs.
+  it('a human edit of a machine-made span makes it plain (every provenance key removed)', async () => {
     const raw = buildRawDoc();
     raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
       {
         id: 'sp-1',
         tokens: ['w-1'],
         value: 'DET',
-        metadata: { prov: 'inferred', provSource: 'service:stanza-parser' },
+        metadata: { prov: 'inferred', provSource: 'service:stanza-parser', note: 'kept' },
       },
     ];
     const doc = makeDoc({ raw });
@@ -145,15 +146,11 @@ describe('span (annotation) mutations', () => {
     const patch = doc.client.calls.find((c) => c.kind === 'spans.patchMetadata');
     expect(patch).toBeTruthy();
     // Only the stamp's keys are sent, never the whole map.
-    expect(patch.args[1].map((o) => o.path[0])).toEqual(['provConfirmed']);
-    const onServer = { prov: 'inferred', provSource: 'service:stanza-parser' };
-    expect(applyMetadataOps(onServer, patch.args[1])).toEqual({
-      prov: 'inferred',
-      provSource: 'service:stanza-parser',
-      provConfirmed: true,
-    });
-    // The optimistic patch carries the verified metadata too.
-    expect(doc.sentences[0].tokens[0].annotations.POS.metadata.provConfirmed).toBe(true);
+    expect(patch.args[1].map((o) => o.path[0])).toEqual(['prov', 'provSource']);
+    const onServer = { prov: 'inferred', provSource: 'service:stanza-parser', note: 'kept' };
+    expect(applyMetadataOps(onServer, patch.args[1])).toEqual({ note: 'kept' });
+    // The optimistic patch shows the plain metadata too.
+    expect(doc.sentences[0].tokens[0].annotations.POS.metadata).toEqual({ note: 'kept' });
   });
 
   it('a human edit of a human span stays a plain update (no metadata write)', async () => {
@@ -183,7 +180,7 @@ describe('span (annotation) mutations', () => {
     expect(doc.sentences[0].tokens[0].annotations.POS.metadata.provConfirmed).toBeUndefined();
   });
 
-  it('a human edit of an already-verified span stays a plain update', async () => {
+  it('a human edit of an already-verified span makes it plain too', async () => {
     const raw = buildRawDoc();
     raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
       {
@@ -195,7 +192,11 @@ describe('span (annotation) mutations', () => {
     ];
     const doc = makeDoc({ raw });
     await doc.updateTokenSpan('w-1', 'POS', 'NOUN');
-    expect(kinds(doc.client)).not.toContain('spans.patchMetadata');
+    const patch = doc.client.calls.find((c) => c.kind === 'spans.patchMetadata');
+    expect(
+      applyMetadataOps({ prov: 'inferred', provSource: 'x', provConfirmed: true }, patch.args[1]),
+    ).toEqual({});
+    expect(doc.sentences[0].tokens[0].annotations.POS.metadata ?? {}).toEqual({});
   });
 
   it('updateMorphemeSpan upserts on the morpheme', async () => {

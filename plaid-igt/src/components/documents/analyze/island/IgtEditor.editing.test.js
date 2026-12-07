@@ -153,11 +153,13 @@ describe('a value picked from the list', () => {
     expect(cell('ma:m-1:Gloss').value).toBe('');
   });
 
-  it('over a stored machine value is a correction: the value changes, its provenance stays, and it is verified', async () => {
+  it("over a stored machine value is a correction: the value changes and is the person's own", async () => {
     // Stamping the pick's own born-verified fragment over a model's span
     // replaced provSource and provDetail with the picker's, while provProb kept
     // the model's number: a span that said "precedent, 80% sure". A person
-    // choosing a different value for a model's span is an ordinary edit of it.
+    // choosing a different value for a model's span is an ordinary edit of it,
+    // and a verifier's new value carries no provenance (the owner's ruling of
+    // 2026-12-07), an alternative the model weighed included.
     const { doc } = mount();
     await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', MACHINE);
     await settle(6);
@@ -168,9 +170,12 @@ describe('a value picked from the list', () => {
     await settle(6);
     const span = glossOf(doc);
     expect(span.value).toBe('NOM');
-    // The model weighed NOM, so the span carries its probability for it
-    // (R5), and the prediction stays as history.
-    expect(span.metadata).toEqual({ ...MACHINE, provProb: 0.2, provConfirmed: true });
+    expect(span.metadata ?? {}).toEqual({});
+    const after = cell('ma:m-1:Gloss');
+    for (const mark of ['machine', 'verified', 'contributed', 'doubtful'])
+      expect(after.classList.contains(`igt-field--${mark}`)).toBe(false);
+    // The title is the value alone, with no provenance.
+    expect(after.title).toBe('NOM');
   });
 });
 
@@ -350,7 +355,7 @@ describe('as a contributor', () => {
 });
 
 describe('as a verifier over contributed work', () => {
-  it('sees it as a review stop, and editing it confirms it with the contributor kept as its source', async () => {
+  it("sees it as a review stop, and a new value typed over it is the verifier's own", async () => {
     const { doc } = mount();
     await doc.updateMorphemeSpan('m-1', 'Gloss', 'PL', CONTRIBUTED);
     await settle(6);
@@ -364,9 +369,11 @@ describe('as a verifier over contributed work', () => {
     type(c, 'NOM');
     key(c, 'Enter');
     await settle(6);
-    expect(glossOf(doc).metadata).toEqual({ ...CONTRIBUTED, provConfirmed: true });
-    expect(cell('ma:m-1:Gloss').classList.contains('igt-field--verified')).toBe(true);
-    expect(cell('ma:m-1:Gloss').title).toBe('NOM: contributed, confirmed');
+    expect(glossOf(doc).metadata ?? {}).toEqual({});
+    expect(cell('ma:m-1:Gloss').classList.contains('igt-field--verified')).toBe(false);
+    expect(cell('ma:m-1:Gloss').classList.contains('igt-field--contributed')).toBe(false);
+    expect(cell('ma:m-1:Gloss').title).toBe('NOM');
+    expect(editor._wordHasUnverified('w-1')).toBe(false);
   });
 
   it('Ctrl+Enter accepts it as is', async () => {

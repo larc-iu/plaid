@@ -36,7 +36,8 @@ const ITEMS = [
 // that weighed both senses. `hold` keeps every batch until `release()`.
 // `text` is another body and its words, `ignorePunctuation` the ignored-token
 // rule setup gives a project, `lexicon: false` a project with no lexicon, and
-// `inlineFields` the lexicon fields an entry's detail line shows.
+// `inlineFields` the lexicon fields an entry's detail line shows, and
+// `linked: false` leaves m-2 with no link.
 function mount({
   hold = false,
   tagset = null,
@@ -48,6 +49,7 @@ function mount({
   ignorePunctuation = false,
   lexicon: hasLexicon = true,
   inlineFields = ['gloss'],
+  linked = true,
 } = {}) {
   const raw = buildRawDoc({
     ...(text ?? {
@@ -125,16 +127,17 @@ function mount({
           v1: {
             ...lexicon,
             items: structuredClone(items),
-            vocabLinks: analyzed
-              ? [
-                  {
-                    id: 'l-2',
-                    tokens: ['m-2'],
-                    vocabItem: { id: 'c1', layer: 'v1', form: 'cat' },
-                    metadata: MACHINE,
-                  },
-                ]
-              : [],
+            vocabLinks:
+              analyzed && linked
+                ? [
+                    {
+                      id: 'l-2',
+                      tokens: ['m-2'],
+                      vocabItem: { id: 'c1', layer: 'v1', form: 'cat' },
+                      metadata: MACHINE,
+                    },
+                  ]
+                : [],
           },
         }
       : {},
@@ -323,7 +326,28 @@ describe('a pick from Alt+Down', () => {
       'vocabLinks.create',
       'batch.submit',
     ]);
-    // The link adopts the producer's suggestion.
+    // A verifier's pick over the model's pair is their own: the gloss and
+    // the link that replaces the model's carry no provenance (the owner's
+    // ruling of 2026-12-07).
+    const link = client.calls.find((c) => c.kind === 'vocabLinks.create');
+    expect(link.args[2]).toBeUndefined();
+    expect(morph(doc).annotations.Gloss.metadata ?? {}).toEqual({});
+    expect(morph(doc).vocabItem.prov).toBe('human');
+  });
+
+  it("adopts the producer's link where the morpheme had none", async () => {
+    const { doc, client } = mount({ linked: false });
+    await settle(4);
+    const el = cell('ma:m-2:Gloss');
+    openAlts(el);
+    await settle(4);
+    const jazzman = [...document.querySelectorAll('.igt-alts__item')].find(
+      (r) => r.querySelector('.igt-pair__value')?.textContent.trim() === 'jazzman',
+    );
+    click(jazzman);
+    await settle(6);
+    expect(morph(doc).annotations.Gloss.value).toBe('jazzman');
+    expect(morph(doc).annotations.Gloss.metadata ?? {}).toEqual({});
     const link = client.calls.find((c) => c.kind === 'vocabLinks.create');
     expect(link.args[2]).toMatchObject({ provSource: 'service:m', provConfirmed: true });
   });

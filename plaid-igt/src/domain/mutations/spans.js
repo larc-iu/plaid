@@ -22,12 +22,14 @@ export const findSpanLayer = (doc, scope, fieldName) => {
 // (see the shared provenance helpers), merged over any existing metadata on
 // the update path; human edits pass none and get the document's stamp for
 // the writer: a new span carries doc.createStamp, and an edit merges
-// doc.editStamp (write-contract rule 3: a verifier's edit of a machine-made
-// or contributed span verifies it, keeping provSource for history; a
-// contributor's edit marks the span contributed).
+// doc.valueEditStamp (write-contract rule 3: a verifier's new value makes a
+// machine-made or contributed span theirs, every provenance key gone, a
+// picked alternative too; a contributor's edit marks the span contributed).
+// A value re-committed as it was writes nothing (below), so it confirms
+// nothing either: confirming is the accept gesture's.
 //
-// provProb is the producer's probability for the value the span holds,
-// however it was entered (R5): a value the producer weighed, picked or typed,
+// For a contributor, provProb is the producer's probability for the value
+// the span holds (R5): a value the producer weighed, picked or typed,
 // carries its probability from the span's provDetail.valueProbs, and a value
 // it never weighed carries none. `prob`, given by a pick of an alternative
 // that names its own number (a valueLinks entry), is used instead.

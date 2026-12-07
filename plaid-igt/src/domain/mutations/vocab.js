@@ -381,7 +381,8 @@ export const vocabMutations = {
    *
    * `field` and `value` are the picker field and its new value (no field: the
    * link alone), `metadata` the span's stamp (an adoption on an empty field,
-   * else null for an ordinary write, which verifies a machine value).
+   * else null for an ordinary write, which makes a machine value the
+   * writer's own when it changes it).
    * `itemId` is the entry the row names, undefined to leave the link as it
    * is, `linkStamp` the new link's stamp (null: the writer's own). `fill`
    * holds other fields the pick sets, `[{ field, value, metadata }]`.

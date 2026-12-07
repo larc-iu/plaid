@@ -1,11 +1,17 @@
 // provProb is the producer's probability for the value a span holds, however
-// it was entered (R5, Luke 2026-10-24, superseding PICKER-REAL's "a typed
-// value carries none"): a value the producer weighed carries its probability,
-// picked or typed, and a value it never weighed carries none.
+// a contributor entered it (R5, Luke 2026-10-24, superseding PICKER-REAL's "a
+// typed value carries none"): a value the producer weighed carries its
+// probability, picked or typed, and a value it never weighed carries none. A
+// verifier's new value carries no provenance at all (the owner's ruling of
+// 2026-12-07), so the number matters only for a contributor's.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc, settle } from './test-helpers.js';
 
-const machineGloss = () => {
+// Wren's work is reviewed in these projects unless `verifier` says otherwise.
+const review = (verifier) =>
+  verifier ? { plaid: {} } : { plaid: { review: { users: ['wren@example.com'] } } };
+
+const machineGloss = ({ verifier = false } = {}) => {
   const raw = buildRawDoc();
   const gloss = raw.textLayers[0].tokenLayers[2].spanLayers[0];
   gloss.spans.push({
@@ -22,7 +28,7 @@ const machineGloss = () => {
   const client = makeFakeClient({ reloadDoc: structuredClone(raw) });
   const doc = makeIgtDoc({
     raw,
-    project: { id: 'proj-1', vocabs: [], config: { plaid: {} } },
+    project: { id: 'proj-1', vocabs: [], config: review(verifier) },
     vocabularies: {},
     client,
     user: { id: 'wren@example.com' },
@@ -39,7 +45,7 @@ describe('provProb follows the value', () => {
     await doc.updateMorphemeSpan('m-1', 'Gloss', '1sg-ERG');
     await settle(4);
     expect(glossMeta(doc).provProb).toBeUndefined();
-    expect(glossMeta(doc).provConfirmed).toBe(true);
+    expect(glossMeta(doc).prov).toBe('contributed');
     expect(glossMeta(doc).provDetail.valueProbs.was).toBe(0.62);
   });
 
@@ -48,7 +54,7 @@ describe('provProb follows the value', () => {
     await doc.updateMorphemeSpan('m-1', 'Gloss', 'cop');
     await settle(4);
     expect(glossMeta(doc).provProb).toBe(0.04);
-    expect(glossMeta(doc).provConfirmed).toBe(true);
+    expect(glossMeta(doc).prov).toBe('contributed');
   });
 
   it('a pick sets the picked alternative’s', async () => {
@@ -56,7 +62,7 @@ describe('provProb follows the value', () => {
     await doc.setMorphemePair('m-1', { field: 'Gloss', value: 'cop', prob: 0.04 });
     await settle(4);
     expect(glossMeta(doc).provProb).toBe(0.04);
-    expect(glossMeta(doc).provConfirmed).toBe(true);
+    expect(glossMeta(doc).prov).toBe('contributed');
   });
 
   it('a pick from a value list carries its probability through the span updater', async () => {
@@ -65,11 +71,25 @@ describe('provProb follows the value', () => {
     await settle(4);
     expect(glossMeta(doc).provProb).toBe(0.04);
   });
+
+  it("a verifier's typed or picked value carries no provenance at all", async () => {
+    for (const write of [
+      (doc) => doc.updateMorphemeSpan('m-1', 'Gloss', '1sg-ERG'),
+      (doc) => doc.updateMorphemeSpan('m-1', 'Gloss', 'cop'),
+      (doc) => doc.setMorphemePair('m-1', { field: 'Gloss', value: 'cop', prob: 0.04 }),
+      (doc) => doc.updateMorphemeSpan('m-1', 'Gloss', 'cop', null, { adopted: true, prob: 0.04 }),
+    ]) {
+      const { doc } = machineGloss({ verifier: true });
+      await write(doc);
+      await settle(4);
+      expect(glossMeta(doc) ?? {}).toEqual({});
+    }
+  });
 });
 
 // A morpheme's provProb is the producer's probability for its form (CWoMP
 // writes one per morpheme), so a form a person changes drops it too.
-const machineMorpheme = () => {
+const machineMorpheme = ({ verifier = false } = {}) => {
   const raw = buildRawDoc();
   raw.textLayers[0].tokenLayers[2].tokens[0].metadata = {
     form: 'the',
@@ -81,7 +101,7 @@ const machineMorpheme = () => {
   const client = makeFakeClient({ reloadDoc: structuredClone(raw) });
   const doc = makeIgtDoc({
     raw,
-    project: { id: 'proj-1', vocabs: [], config: { plaid: {} } },
+    project: { id: 'proj-1', vocabs: [], config: review(verifier) },
     vocabularies: {},
     client,
     user: { id: 'wren@example.com' },
@@ -97,7 +117,7 @@ describe('provProb follows a morpheme form', () => {
     await doc.updateMorphemeForm('m-1', 'thy');
     await settle(4);
     expect(morphemeMeta(doc).provProb).toBeUndefined();
-    expect(morphemeMeta(doc).provConfirmed).toBe(true);
+    expect(morphemeMeta(doc).prov).toBe('contributed');
     expect(morphemeMeta(doc).provDetail.form).toBe('the');
   });
 
@@ -106,7 +126,7 @@ describe('provProb follows a morpheme form', () => {
     await doc.updateMorphemeForm('m-1', 'thee');
     await settle(4);
     expect(morphemeMeta(doc).provProb).toBe(0.2);
-    expect(morphemeMeta(doc).provConfirmed).toBe(true);
+    expect(morphemeMeta(doc).prov).toBe('contributed');
   });
 
   it('a re-typed form that changes nothing keeps it', async () => {
@@ -114,7 +134,22 @@ describe('provProb follows a morpheme form', () => {
     await doc.updateMorphemeForm('m-1', 'the');
     await settle(4);
     expect(morphemeMeta(doc).provProb).toBe(0.7);
-    expect(morphemeMeta(doc).provConfirmed).toBe(true);
+    expect(morphemeMeta(doc).prov).toBe('contributed');
+  });
+
+  it("a verifier's new form carries no provenance, one left as it was is confirmed", async () => {
+    const typed = machineMorpheme({ verifier: true });
+    await typed.doc.updateMorphemeForm('m-1', 'thee');
+    await settle(4);
+    expect(morphemeMeta(typed.doc)).toEqual({ form: 'thee' });
+    const kept = machineMorpheme({ verifier: true });
+    await kept.doc.updateMorphemeForm('m-1', 'the');
+    await settle(4);
+    expect(morphemeMeta(kept.doc)).toMatchObject({
+      prov: 'inferred',
+      provConfirmed: true,
+      provProb: 0.7,
+    });
   });
 
   it('a split drops it from the piece whose form changed', async () => {

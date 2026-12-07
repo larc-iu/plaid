@@ -990,7 +990,8 @@ export const cells = {
     if (keys.is('analyze.accept', e)) {
       // Ctrl+Enter: accept a machine-made value as is (the sentence
       // counterpart of the word gesture) and hop to the same field of the
-      // next sentence. An edited value commits instead, which verifies it.
+      // next sentence. An edited value commits instead, which makes it the
+      // person's own.
       // Like the word gesture, it holds position when there is nothing to
       // accept rather than hopping on a silent no-op.
       e.preventDefault();
@@ -1009,8 +1010,9 @@ export const cells = {
         return;
       }
       if (!unchanged) {
-        // An edited value commits on the way out, which verifies it. That is
-        // an edit, not an accept, and it wears the value it typed.
+        // An edited value commits on the way out, which makes it the
+        // person's own. That is an edit, not an accept, and it wears the
+        // value it typed.
         if (!this._navMove(el, 'next')) el.blur();
         return;
       }

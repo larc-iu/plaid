@@ -168,7 +168,11 @@ export const tokenMutations = {
       ? [
           { op: 'set', path: ['form'], value },
           ...metadataOps(
-            this.valueEditStamp(morpheme.metadata, { value, probsKey: FORM_PROBS_KEY }) || {},
+            this.valueEditStamp(morpheme.metadata, {
+              changes: (morpheme.metadata?.form ?? null) !== value,
+              value,
+              probsKey: FORM_PROBS_KEY,
+            }) || {},
           ),
         ]
       : null;

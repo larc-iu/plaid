@@ -214,8 +214,10 @@ export const pairPicker = {
    * names none leaves the link as it is) and its value (a row with none
    * leaves the value, or writes `typed`, what the cell holds). The value is
    * stamped as adopting the row's suggestion when the field was empty, and
-   * the link as adopting the producer's when the row is the producer's,
-   * unless the row was found by a typed search (`searched`). From the chip
+   * the link as adopting the producer's when the row is the producer's and
+   * the morpheme had no link, unless the row was found by a typed search
+   * (`searched`). Over a value or a link already there, a verifier's pick is
+   * their own. From the chip
    * (`fill`) the sense also fills the other paired fields that are empty or
    * hold a machine value nobody confirmed. One History label for both doors.
    */
@@ -231,8 +233,13 @@ export const pairPicker = {
         ? this.doc.adoptStamp(row.source, { value })
         : null;
     const named = row.named && row.itemId ? row.itemId : undefined;
+    // A verifier's pick over a link already there is their own link, as
+    // their pick over a stored value is their own value (the writer's
+    // valueEditStamp): only a link made where there was none adopts the
+    // producer's. A contributor's adoption is a contribution either way.
+    const replacesLink = morph.vocabItem != null && !this.doc.isContributor;
     const linkStamp =
-      named && row.linkChange && row.linkSource && !searched
+      named && row.linkChange && row.linkSource && !searched && !replacesLink
         ? this.doc.adoptStamp(row.linkSource, { vocabItem: row.itemId })
         : null;
     const fills = fill ? this._senseFillsFor(morph, word, field, row) : [];
