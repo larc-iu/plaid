@@ -876,16 +876,24 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
+A maintainer can save either view with **Download CSV**, on the line that gives the count.
+From **Frequencies** the file holds every value counted, with its count.
+From **Hits** the file has one row per hit: a word, a morpheme, or a sentence, depending on what was searched.
+Each row has the document, the sentence number, the context, the values of every field at that level, and a link that opens the sentence in Analyze.
+The last three columns, **Plaid ID**, **Document ID** and **Check**, let the file come back through Bulk Edit (see <<_update_from_a_spreadsheet>>).
+Lexicon hits have no download, and a search with more than 20,000 hits has to be narrowed first.
+
 = Bulk Edit
 
 The **Bulk Edit** tab (maintainers) changes many places at once, the way FieldWorks' Change Spelling does.
 You describe the change, preview every place it would touch, tick the ones you mean, and apply them as one action in the history.
-There are four operations:
+There are five operations:
 
 * **Respell words**: change the spelling of a word everywhere it occurs, keeping its morphemes, glosses, links, and other annotations. Optionally respell the same string inside morpheme forms and lexicon entry forms too.
 * **Replace in a field**: find and replace across one field's values, as plain text or a regular expression, or across morpheme forms.
 * **Re-analyze a word**: give every occurrence of a word the same analysis, chosen from the analyses it already has in the project.
 * **Merge lexicon entries**: fold duplicate entries into one, moving every link and reference to the survivor.
+* **Update from a spreadsheet**: write the values of a downloaded hits file back to its words, morphemes, or sentences.
 
 Respelling and replacing match the way Search does: a match **contains** the text, **is exactly** it, or **matches** a regular expression.
 Contains ignores case, and keeps each match's capitals when both boxes are typed in small letters: `ka` to `ga` makes `Kalamang` `Galamang`.
@@ -902,6 +910,36 @@ When **Apply** stops partway, the message says what was written, and **Apply** a
 
 Respelling a lexicon entry and merging entries need a maintainer of the project the entry's vocabulary belongs to.
 Entries of any other vocabulary are listed and left as they are, as *maintainers only*, or as *read only* when its project is one you cannot open.
+
+== Update from a spreadsheet
+
+This takes back a file saved with **Download CSV** from Search's **Hits** view, after values were added or corrected in a spreadsheet.
+It suits a pass over many hits at once, such as marking each one as a true or a false match in a field of its own.
+The field has to exist first: add it under **Settings → Annotation** before uploading.
+
+**Choose file** reads the file, which must be saved as CSV or tab-separated text in UTF-8, with commas, semicolons or tabs.
+Each column the file has beyond the fixed ones is listed with its first values, and starts as **Leave out**.
+Pick a field under **Write to** for each column that should write.
+Only the columns given a field write, and two columns cannot write to the same field.
+
+Each row is found by its **Plaid ID** in the document named by **Document ID**, never by its position or its text.
+A blank cell changes nothing: to clear a value, use the grid or **Replace in a field**.
+A cell equal to the value already there writes nothing, and leaves an unconfirmed machine value unconfirmed.
+A new value is written as one you typed would be.
+
+The preview lists what would be skipped, by reason, with the file's line numbers:
+
+* **Changed since download**: the word, morpheme, or sentence was respelled, or any of its fields was edited by anyone, after the file was saved. Download again for current values.
+* **Not found**: the row's token is no longer in the document.
+* **Document not found**: the document was deleted, or is not one you can open.
+* **Listed twice**: the same Plaid ID is on more than one row. Every such row is skipped.
+* **Not a word field** (or morpheme, sentence): the column was given a field at another level than the row.
+* **Not in the tagset**: the field's closed or mixed tagset refuses the value.
+* **Spreadsheet error**: the cell holds an error such as `#NAME?`.
+
+A value that starts with `=`, `+`, `-` or `@` is saved with an apostrophe in front, so a spreadsheet does not read it as a formula, and the apostrophe is removed again on upload.
+A spreadsheet can still change a value on opening, such as `007` into `7` or `3-4` into a date. The preview shows such a change, and its tick can be cleared.
+A file can have at most 20,000 rows.
 
 = Tagsets
 
