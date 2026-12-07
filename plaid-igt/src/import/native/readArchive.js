@@ -71,6 +71,15 @@ export function readNativeArchive(bytes) {
   } catch {
     throw new ArchiveError(t('Not a zip archive'));
   }
+  return readNativeFiles(entries);
+}
+
+/**
+ * The archive's files read as `readNativeArchive` reads them once unzipped:
+ * `{ path: bytes or text }`. A project copy hands over the files its export
+ * wrote, as text, without zipping them (copyProject.js).
+ */
+export function readNativeFiles(entries) {
   if (!entries['project.json']) {
     throw new ArchiveError(t('Not a Plaid IGT archive. The project.json file is missing'));
   }
@@ -78,7 +87,7 @@ export function readNativeArchive(bytes) {
     if (!entries[path]) throw new ArchiveError(t('Archive entry missing: {path}', { path }));
     let text;
     try {
-      text = decodeText(entries[path]);
+      text = typeof entries[path] === 'string' ? entries[path] : decodeText(entries[path]);
     } catch (e) {
       if (e instanceof NotUtf8FileError)
         throw new ArchiveError(t('{path} is not UTF-8.', { path }));

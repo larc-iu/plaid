@@ -52,3 +52,26 @@ export function documentLabel(progress, fallbackTotal) {
   if (total) return t('{doc} ({n}/{total})', { doc, n, total });
   return doc;
 }
+
+/**
+ * The archive import's `onProgress`, as its bar shows it: the vocabularies
+ * from 15 to 30, the documents from 30 to 100 (setup takes the first 15).
+ * The archive import and Copy project both show it.
+ */
+export const nativeImportProgress = (setProgress, totalDocs) => (p) => {
+  if (p.phase === 'vocabulary') {
+    setProgress({
+      label: t('Importing vocabulary "{name}" ({done}/{total})', {
+        name: p.name,
+        done: p.done,
+        total: p.total,
+      }),
+      pct: 15 + (p.total ? (p.done / p.total) * 15 : 15),
+    });
+  } else if (p.phase === 'document') {
+    setProgress({
+      label: documentLabel(p, totalDocs),
+      pct: 30 + documentFraction(p, totalDocs) * 70,
+    });
+  }
+};

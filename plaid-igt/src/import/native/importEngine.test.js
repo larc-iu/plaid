@@ -1069,6 +1069,44 @@ describe('runNativeImport (full archive)', () => {
     expect(lastDocumentCall(client)[2]).toEqual({ Source: 'notes', custom: { k: 1 } });
   });
 
+  // A project copy reads each recording when its document is made, not
+  // while the archive is read (copyProject.js).
+  it('reads a recording from loadMedia when its document is made', async () => {
+    const archive = buildArchive();
+    archive.documents[0].mediaBytes = null;
+    const order = [];
+    archive.documents[0].loadMedia = async () => {
+      order.push('read');
+      return new File([adpcmFixture('ima-mono.ref.wav')], 'Doc One.wav');
+    };
+    const client = stubClient();
+    const create = client.documents.create;
+    client.documents.create = async (...args) => {
+      order.push('document');
+      return create(...args);
+    };
+    client.documents.uploadMedia = async (id, file) => {
+      order.push(`upload ${file.name}`);
+      return {};
+    };
+    const result = await runNativeImport({ client, projectId: 'newp', archive });
+    expect(order).toEqual(['document', 'read', 'upload Doc One.wav']);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('warns and finishes the document when loadMedia fails', async () => {
+    const archive = buildArchive();
+    archive.documents[0].mediaBytes = null;
+    archive.documents[0].loadMedia = async () => {
+      throw new Error('gone');
+    };
+    const client = stubClient();
+    const result = await runNativeImport({ client, projectId: 'newp', archive });
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('media upload failed');
+    expect(lastDocumentCall(client)[0]).toBe('documents.setMetadata');
+  });
+
   it('writes autoAnalysis config from the schema', async () => {
     const { client } = await run();
     expect(callsOf(client, 'projects.setConfig')[0].slice(1)).toEqual([

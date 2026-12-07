@@ -309,7 +309,9 @@ function harvestExampleSentences(igtDoc, docId, tokenIds, out) {
  * onProgress({ done, total, name }) fires before each document fetch, and
  * once more with `writing: true` when every document is read.
  * fetchMedia is injectable for tests.
- * Returns { filename, blob, warnings: [string] }.
+ * Returns { filename, blob, warnings: [string] }. With `zip: false` a run
+ * that would make a zip returns its files instead, `{ files: [{ path, data }],
+ * warnings }`, as the project copy reads them (import/native/copyProject.js).
  */
 export async function runExport({
   client,
@@ -321,6 +323,7 @@ export async function runExport({
   shouldStop = () => false,
   fetchMedia = fetchDocumentMedia,
   retryDelaysMs = READ_RETRY_DELAYS_MS,
+  zip = true,
 }) {
   const checkStop = () => {
     if (shouldStop()) throw new ExportCancelled();
@@ -913,6 +916,7 @@ export async function runExport({
     });
   }
   checkStop();
+  if (!zip) return { files: entries, warnings };
   return {
     filename: `${stem}-export.zip`,
     blob: await assembleZip(entries),

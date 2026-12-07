@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { zipSync } from 'fflate';
-import { readNativeArchive, ArchiveError } from './readArchive.js';
+import { readNativeArchive, readNativeFiles, ArchiveError } from './readArchive.js';
 
 const enc = new TextEncoder();
 const zipOf = (entries) =>
@@ -30,6 +30,20 @@ describe('readNativeArchive', () => {
     expect(archive.vocabularies[0].data).toEqual({ id: 'v1', items: [] });
     expect(archive.documents[0].data).toEqual({ id: 'd1', sentences: [] });
     expect([...archive.documents[0].mediaBytes]).toEqual([7, 8]);
+  });
+
+  it('reads the files unzipped and as text, as a project copy hands them over', () => {
+    const files = {
+      'project.json': JSON.stringify(MANIFEST),
+      'vocabularies/Lex.json': JSON.stringify({ id: 'v1', name: 'Kafe\u0301', items: [] }),
+      'documents/A.json': JSON.stringify({ id: 'd1', sentences: [] }),
+    };
+    const archive = readNativeFiles(files);
+    expect(archive.vocabularies[0].data.name).toBe('Kaf\u00e9');
+    expect(archive.documents[0].data).toEqual({ id: 'd1', sentences: [] });
+    expect(archive.documents[0].mediaFile).toBe('media/A.wav');
+    expect(archive.documents[0].mediaBytes).toBeNull();
+    expect(() => readNativeFiles({})).toThrow(ArchiveError);
   });
 
   it('tolerates a missing media entry (null bytes)', () => {

@@ -24,7 +24,7 @@ import { deriveSetupData, runNativeImport } from '../../import/native/importEngi
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { t } from '@ui/lib/i18n.js';
 
-import { documentFraction, documentLabel } from '../../import/progress';
+import { nativeImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { NATIVE_IMPORT_KIND } from '@/domain/importFinish';
@@ -84,32 +84,14 @@ export const ImportNativeProject = () => {
     start({
       source: archive.manifest?.project?.name ?? null,
       setupData: () => deriveSetupData(archive.manifest, projectName.trim(), archive.vocabularies),
-      run: ({ projectId, shouldStop, setProgress }) => {
-        const totalDocs = archive.documents.length;
-        return runNativeImport({
+      run: ({ projectId, shouldStop, setProgress }) =>
+        runNativeImport({
           client,
           projectId,
           archive,
           shouldStop,
-          onProgress: (p) => {
-            if (p.phase === 'vocabulary') {
-              setProgress({
-                label: t('Importing vocabulary "{name}" ({done}/{total})', {
-                  name: p.name,
-                  done: p.done,
-                  total: p.total,
-                }),
-                pct: 15 + (p.total ? (p.done / p.total) * 15 : 15),
-              });
-            } else if (p.phase === 'document') {
-              setProgress({
-                label: documentLabel(p, totalDocs),
-                pct: 30 + documentFraction(p, totalDocs) * 70,
-              });
-            }
-          },
-        });
-      },
+          onProgress: nativeImportProgress(setProgress, archive.documents.length),
+        }),
     });
 
   const manifest = archive?.manifest;

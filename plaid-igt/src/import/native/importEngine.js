@@ -442,6 +442,9 @@ async function importNativeDocument({
   itemIdMap,
   mediaBytes,
   mediaName,
+  // In place of the bytes: an async function that reads the recording as a
+  // File when its turn comes, so a project copy holds one recording at a time.
+  loadMedia = null,
   index = 0,
   total = 1,
   onProgress,
@@ -893,12 +896,13 @@ async function importNativeDocument({
   }
 
   // Media, from the archive bytes.
-  if (mediaBytes) {
+  if (mediaBytes || loadMedia) {
     check();
     progress(msg('Uploading media'));
     try {
+      const file = loadMedia ? await loadMedia() : new File([mediaBytes], mediaName || 'media');
       // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
-      const ready = await prepareRecording(new File([mediaBytes], mediaName || 'media'));
+      const ready = await prepareRecording(file);
       if (ready.refused) {
         warnings.push(
           t('"{name}": {reason} Not uploaded.', { name: docData.name, reason: ready.refused }),
@@ -1154,6 +1158,7 @@ async function runNativeImportImpl({ client, projectId, archive, onProgress, sho
       docIdMap,
       mediaBytes: doc.mediaBytes,
       mediaName: doc.mediaFile ? doc.mediaFile.split('/').at(-1) : null,
+      loadMedia: doc.loadMedia ?? null,
       index: i,
       total: archive.documents.length,
       onProgress,
