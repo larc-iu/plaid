@@ -414,6 +414,52 @@ function liesIn(child, parent) {
   );
 }
 
+/**
+ * The parent each annotation of a time-aligned child tier lies in, found once
+ * for a pair of tiers rather than by scanning the child tier per parent. The
+ * annotations of one tier do not overlap, so a child has one candidate: the
+ * last parent starting at or before its midpoint, else the last starting at
+ * or before its start slot. liesIn decides. `childrenOf` maps a parent's id
+ * to its children in order (by start time, or by slot when one has no time),
+ * and `placed` holds every child that has a parent.
+ */
+function placeChildren(childTier, parentTier) {
+  const lastAtOrBefore = (list, keyOf, value) => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (keyOf(list[mid]) <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo ? list[lo - 1] : null;
+  };
+  const byTime = parentTier.annotations.filter(isTimed).sort((a, b) => a.beginMs - b.beginMs);
+  const bySlot = parentTier.annotations.filter(isSlotted).sort((a, b) => a.slotIndex - b.slotIndex);
+  const childrenOf = new Map();
+  const placed = new Set();
+  for (const child of childTier.annotations) {
+    let parent = null;
+    if (isTimed(child)) {
+      const p = lastAtOrBefore(byTime, (a) => a.beginMs, (child.beginMs + child.endMs) / 2);
+      if (p && liesIn(child, p)) parent = p;
+    }
+    if (!parent && isSlotted(child)) {
+      const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
+      if (p && liesIn(child, p)) parent = p;
+    }
+    if (!parent) continue;
+    placed.add(child);
+    if (!childrenOf.has(parent.id)) childrenOf.set(parent.id, []);
+    childrenOf.get(parent.id).push(child);
+  }
+  for (const kids of childrenOf.values()) {
+    if (kids.every(isTimed)) kids.sort((a, b) => a.beginMs - b.beginMs);
+    else kids.sort((a, b) => a.slotIndex - b.slotIndex);
+  }
+  return { childrenOf, placed };
+}
+
 /** Resolve the mapping to role → the schema nodes holding it. */
 function resolveMapping(nodes, roles) {
   const byRole = new Map();
@@ -760,16 +806,20 @@ function buildGroup(files, nodes, roles, options = {}) {
     // as parent. Real corpora use the time-aligned form for words as often as
     // the symbolic one, so getting this wrong loses every word in the file.
     // Contained means liesIn: by the midpoint, or by TIME_ORDER when a time
-    // is missing, and then in that order.
+    // is missing, and then in that order. Placed once per pair of tiers.
+    const placements = new Map();
+    const placementOf = (childTier, parentTier) => {
+      const key = `${childTier.id}\u0000${parentTier.id}`;
+      if (!placements.has(key)) placements.set(key, placeChildren(childTier, parentTier));
+      return placements.get(key);
+    };
     const containedIn = (parentAnn, parentTier, node) => {
       const out = [];
       for (const tier of tiersOfNodes(eaf, [node])) {
         if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
-        for (const ann of tier.annotations) {
-          if (liesIn(ann, parentAnn)) out.push(ann);
-        }
+        out.push(...(placementOf(tier, parentTier).childrenOf.get(parentAnn.id) || []));
       }
-      return out.every((a) => a.beginMs != null)
+      return out.every(isTimed)
         ? out.sort((a, b) => a.beginMs - b.beginMs)
         : out.sort((a, b) => a.slotIndex - b.slotIndex);
     };
@@ -881,7 +931,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const kids = [
         ...(childrenByParent.get(ann.id) || []),
         ...(timeChildTiers.get(tier.id) || []).flatMap((ct) =>
-          ct.annotations.filter((a) => liesIn(a, ann)).map((a) => ({ ann: a, tier: ct })),
+          (placementOf(ct, tier).childrenOf.get(ann.id) || []).map((a) => ({ ann: a, tier: ct })),
         ),
       ];
       return kids.reduce(
@@ -901,9 +951,8 @@ function buildGroup(files, nodes, roles, options = {}) {
         const st = stereotypeOf(eaf, tier);
         const anns = tier.annotations.filter(filled);
         if (parent && st && isAlignableStereotype(st)) {
-          const n = anns.filter(
-            (a) => a.kind === 'alignable' && !parent.annotations.some((p) => liesIn(a, p)),
-          ).length;
+          const { placed } = placementOf(tier, parent);
+          const n = anns.filter((a) => a.kind === 'alignable' && !placed.has(a)).length;
           if (n) {
             out.push(
               t(
