@@ -1144,6 +1144,13 @@ export const useMediaOperations = () => {
         // waiting and the service did not stop working, so keep the record for
         // a reload to rejoin.
         stillOut = error?.pending === true;
+        // A run that failed partway may have written what it did before the
+        // failure (the proposed segments transcribed so far, or the channels
+        // before the one that failed), so the document is read again.
+        if (asked && !stillOut) {
+          lock.report({ percent: null, message: t('Loading the transcript…') });
+          await doc.reload().catch((e) => console.error('Could not reload after a run:', e));
+        }
       } finally {
         if (!stillOut) clearRunRecord(documentId);
         transcribeStopRef.current = null;

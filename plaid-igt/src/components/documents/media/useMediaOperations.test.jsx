@@ -836,6 +836,28 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // A run that fails partway may have written the proposals it had done, so
+  // the document is read again. One still out there is not: it goes on.
+  it('reads the document again after a failed run, and not after one still out', async () => {
+    for (const [error, reloads] of [
+      [new Error('2 of 5 segments were transcribed and written. boom'), 1],
+      [Object.assign(new Error('timed out'), { pending: true }), 0],
+    ]) {
+      const client = fakeClient({
+        messages: {
+          discoverServices: vi.fn(async () => WITH_REGIONS),
+          requestService: vi.fn(async () => {
+            throw error;
+          }),
+        },
+      });
+      const h = await mountMedia({ client });
+      await transcribe(h);
+      expect(h.doc.reload).toHaveBeenCalledTimes(reloads);
+      await h.unmount();
+    }
+  });
+
   it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
     const client = serving(WITH_REGIONS, [
       { timeBegin: 1, timeEnd: 3, channel: 0 },
