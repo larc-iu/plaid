@@ -1548,6 +1548,7 @@ Admins and the maintainers of any project may list and search every account on t
 Anyone may create a project and so become a maintainer, which means every user can search the accounts.
 An admin's list also gives each account's `last-seen-at`: when that person last made a request with their own sign-in or named API token, or null if never.
 A service working for them with a delegated token does not count.
+A script, service or job worker that runs on their named API token does count, so a person whose worker or service is running reads as seen while it runs.
 The server writes these times once a minute, so a crash can lose the last minute of them, and they are not recorded in the audit log.
 
 A request for a project, document or vocabulary that does not exist answers 404 to an admin.

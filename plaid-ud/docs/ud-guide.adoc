@@ -560,7 +560,7 @@ The toast that confirms it also offers **Undo** for fifteen seconds.
 = Activity
 
 A project's maintainers get an **Activity** tab showing who has been working on it, and on what.
-It tallies each person's changes and documents over the last 7, 30 or 90 days, or all time, with when they were last seen.
+It tallies each person's changes and documents over the last 7, 30 or 90 days, or all time, with when they last changed something.
 Below that is the project's history, newest first, each entry linking to the document it changed.
 
 = Assistant

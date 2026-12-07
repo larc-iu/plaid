@@ -5,12 +5,14 @@
   and does not count. The time is held in memory and written at most once a
   minute, so a request writes nothing itself. No one but an admin reads it,
   and the audit log never records it."
-  (:require [clojure.string :as str]
+  (:require [buddy.sign.jwt :as jwt]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [plaid.fixtures :as fix :refer [with-db with-mount-states with-clean-db
                                             with-rest-handler with-admin with-test-users
                                             api-call admin-request user1-request]]
             [plaid.rest-api.v1.auth :as auth]
+            [plaid.rest-api.v1.job-helpers :as jh]
             [plaid.sql.common :as psc]
             [plaid.sql.last-seen :as last-seen]
             [plaid.test-helpers :as h]
@@ -127,3 +129,39 @@
     (is (seq images))
     (is (some #(str/includes? % "Renamed") images))
     (is (not-any? #(str/includes? % "last_seen_at") images))))
+
+(deftest a-job-token-does-not-count
+  (let [{:keys [p d1 st]} (jh/world!)
+        _ (jh/start! st p)
+        job-token (jh/as (-> (jh/claim! jh/worker-a) :body :token))]
+    ;; Starting the job was the starter's own request. Forget it.
+    (last-seen/reset-state!)
+    (is (= 200 (:status (jh/call job-token :get (str "/api/v1/documents/" d1)))))
+    (is (nil? (last-seen/latest "starter@example.com" nil)))))
+
+(deftest a-link-token-does-not-count
+  ;; A picture's URL opens for whoever holds it, so loading it says nothing
+  ;; about whether its owner is there.
+  (let [{:keys [token]} (auth/issue-avatar-token! fix/db "fake-secret" "user1@example.com"
+                                                  (jwt/unsign fix/user1-token "fake-secret"))
+        r (fix/rest-handler (-> (mock/request :get (str "/api/v1/users/user2@example.com/avatar?avatar-token=" token))
+                                (mock/header "accept" "application/edn")))]
+    (is (#{200 404} (:status r)) "the link token was accepted")
+    (is (nil? (last-seen/latest "user1@example.com" nil)))))
+
+(defn- writer-threads []
+  (count (filter #(= "plaid-last-seen" (.getName ^Thread %)) (keys (Thread/getAllStackTraces)))))
+
+(deftest the-writer-starts-once-and-writes-what-is-left-when-it-stops
+  (try
+    (last-seen/start! fix/db)
+    (last-seen/start! fix/db)
+    ;; Scheduling the run makes the executor's thread at once.
+    (is (= 1 (writer-threads)) "a second start leaves one writer")
+    (ping! user1-request)
+    (is (nil? (stored "user1@example.com")))
+    (last-seen/stop! fix/db)
+    (is (string? (stored "user1@example.com")) "stopping writes what is pending")
+    (Thread/sleep 100)
+    (is (zero? (writer-threads)) "and leaves no writer")
+    (finally (last-seen/stop! fix/db))))

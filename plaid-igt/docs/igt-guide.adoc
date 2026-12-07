@@ -1920,13 +1920,13 @@ An administrator sees an **Admin** link in the top bar, covering the whole serve
 | Page | What it is for
 
 | **Users**
-| The account directory: create, edit, deactivate and reactivate accounts, and mint a password-reset link.
+| The account directory: create, edit, deactivate and reactivate accounts, and mint a password-reset link. Its **Last seen** column says when each person last used Plaid.
 
 | **Invites**
 | Every invitation link on the server. It can also create one link that many people use, each creating an account of their own.
 
 | **Activity**
-| The same view described under <<_activity>>, across every project.
+| The same view described under <<_activity>>, across every project, with a **Last seen** column that only administrators see.
 
 | **Projects**
 | Every project on the server, with a way in for an administrator who was never added.
