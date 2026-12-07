@@ -43,7 +43,7 @@ import {
   parseElanFlexTierName,
   parseFlexTierName,
 } from './tierNaming.js';
-import { chainOrder } from './readEaf.js';
+import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
 import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
 import {
   DEFAULT_IGNORED_TOKENS,
@@ -387,6 +387,27 @@ export const defaultFieldName = (node) => {
   return nameKey(fieldOfMorphemeTier(nodeLabel(node)));
 };
 
+/**
+ * Whether a time-aligned child annotation (Time_Subdivision, Included_In)
+ * lies in a parent annotation. With both timed, by the child's midpoint, so
+ * a child whose edge slips a few milliseconds past its parent's still has
+ * one parent: the one its middle is in, the end excluded so a child is never
+ * in two neighbours. Otherwise by TIME_ORDER: the child's slots between the
+ * parent's own. ELAN writes the inner boundaries of a Time_Subdivision as
+ * slots with no time, between the slots the first and last child share with
+ * their parent, so the words of a tier nobody aligned are found this way.
+ */
+function liesIn(child, parent) {
+  const timed = (a) => a.beginMs != null && a.endMs != null;
+  if (timed(child) && timed(parent)) {
+    const mid = (child.beginMs + child.endMs) / 2;
+    return mid >= parent.beginMs && mid < parent.endMs;
+  }
+  const slots = [child.slotIndex, child.endSlotIndex, parent.slotIndex, parent.endSlotIndex];
+  if (slots.some((i) => i == null)) return false;
+  return child.slotIndex >= parent.slotIndex && child.endSlotIndex <= parent.endSlotIndex;
+}
+
 /** Resolve the mapping to role → the schema nodes holding it. */
 function resolveMapping(nodes, roles) {
   const byRole = new Map();
@@ -626,6 +647,8 @@ function buildGroup(files, nodes, roles, options = {}) {
   const ignoredTokens =
     options.ignoredTokens === undefined ? DEFAULT_IGNORED_TOKENS : options.ignoredTokens;
   const { byRole } = resolveMapping(nodes, roles);
+  // The tiers whose values the mapping takes in, for the losses below.
+  const mappedTiers = new Set([...byRole.values()].flat().flatMap((n) => n.tierIds));
 
   const utteranceNodes = byRole.get(ROLES.UTTERANCE) || [];
   if (!utteranceNodes.length) throw new Error(t('No tier is mapped to the sentences.'));
@@ -730,17 +753,19 @@ function buildGroup(files, nodes, roles, options = {}) {
     // annotation whose time interval contains them, on the tier that declares it
     // as parent. Real corpora use the time-aligned form for words as often as
     // the symbolic one, so getting this wrong loses every word in the file.
+    // Contained means liesIn: by the midpoint, or by TIME_ORDER when a time
+    // is missing, and then in that order.
     const containedIn = (parentAnn, parentTier, node) => {
-      if (parentAnn.beginMs === null || parentAnn.endMs === null) return [];
       const out = [];
       for (const tier of tiersOfNodes(eaf, [node])) {
         if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
         for (const ann of tier.annotations) {
-          if (ann.beginMs === null || ann.endMs === null) continue;
-          if (ann.beginMs >= parentAnn.beginMs && ann.endMs <= parentAnn.endMs) out.push(ann);
+          if (liesIn(ann, parentAnn)) out.push(ann);
         }
       }
-      return out.sort((a, b) => a.beginMs - b.beginMs);
+      return out.every((a) => a.beginMs != null)
+        ? out.sort((a, b) => a.beginMs - b.beginMs)
+        : out.sort((a, b) => a.slotIndex - b.slotIndex);
     };
     const childrenOn = (parentAnn, parentTier, nodeList) => {
       if (!nodeList || !nodeList.length) return [];
@@ -824,6 +849,83 @@ function buildGroup(files, nodes, roles, options = {}) {
       };
     };
 
+    // --- what the file holds that no parent reaches ----------------------
+    // Counted on the mapped tiers below the sentences only: an unmapped tier
+    // is counted whole as skipped, and an utterance is read from its own tier.
+    const utteranceTierIds = new Set(utteranceNodes.flatMap((n) => n.tierIds));
+    const counted = (tier) => mappedTiers.has(tier.id) && !utteranceTierIds.has(tier.id);
+    const filled = (ann) => String(ann.value ?? '').trim() !== '';
+    const tierById = new Map(eaf.tiers.map((tier) => [tier.id, tier]));
+    const timeChildTiers = new Map();
+    for (const tier of eaf.tiers) {
+      const st = stereotypeOf(eaf, tier);
+      if (!tier.parentRef || !st || !isAlignableStereotype(st)) continue;
+      if (!timeChildTiers.has(tier.parentRef)) timeChildTiers.set(tier.parentRef, []);
+      timeChildTiers.get(tier.parentRef).push(tier);
+    }
+    // The values on mapped tiers anywhere below one annotation.
+    const lostUnder = (ann, tier, seen = new Set()) => {
+      if (seen.has(ann.id)) return 0;
+      seen.add(ann.id);
+      const kids = [
+        ...(childrenByParent.get(ann.id) || []),
+        ...(timeChildTiers.get(tier.id) || []).flatMap((ct) =>
+          ct.annotations.filter((a) => liesIn(a, ann)).map((a) => ({ ann: a, tier: ct })),
+        ),
+      ];
+      return kids.reduce(
+        (n, k) => n + (counted(k.tier) && filled(k.ann) ? 1 : 0) + lostUnder(k.ann, k.tier, seen),
+        0,
+      );
+    };
+    // Per mapped tier: a time-aligned annotation in no annotation of its
+    // parent tier, a reference to an annotation the file does not have, and a
+    // time-aligned annotation on a dependent tier whose type the file does not
+    // declare, which is read by reference and so never found.
+    const unreadAnnotations = () => {
+      const out = [];
+      for (const tier of eaf.tiers) {
+        if (!counted(tier)) continue;
+        const parent = tier.parentRef ? tierById.get(tier.parentRef) : null;
+        const st = stereotypeOf(eaf, tier);
+        const anns = tier.annotations.filter(filled);
+        if (parent && st && isAlignableStereotype(st)) {
+          const n = anns.filter(
+            (a) => a.kind === 'alignable' && !parent.annotations.some((p) => liesIn(a, p)),
+          ).length;
+          if (n) {
+            out.push(
+              t(
+                '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
+                { tier: tier.id, n, parent: parent.id },
+              ),
+            );
+          }
+        }
+        const dangling = anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)).length;
+        if (dangling) {
+          out.push(
+            t(
+              '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
+              { tier: tier.id, n: dangling },
+            ),
+          );
+        }
+        if (parent && !Object.hasOwn(eaf.linguisticTypes || {}, tier.typeRef)) {
+          const n = anns.filter((a) => a.kind === 'alignable').length;
+          if (n) {
+            out.push(
+              t(
+                '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
+                { tier: tier.id, n, type: tier.typeRef },
+              ),
+            );
+          }
+        }
+      }
+      return out;
+    };
+
     // --- collect the utterances, in the order TIME_ORDER places them -------
     // A text from ELAN's FLEx import is written from its words (textFromWords),
     // as FLEx writes a phrase and as the .flextext importer rebuilds one. Its
@@ -832,7 +934,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // argument's annotations) and joins what the words split ("jama" for
     // "ja-ma"), so no word could be placed in it faithfully.
     const utterances = [];
-    let blankUtterances = 0;
+    const blankUtterances = [];
     let unplacedWords = 0;
     const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
     const speakerOfTier = tierSpeakers(utteranceTiers);
@@ -845,21 +947,31 @@ function buildGroup(files, nodes, roles, options = {}) {
         // zero-width token in the sentence partition (which the server refuses)
         // or a sentence holding nothing but the newline joining its neighbours.
         if (!(rebuilt ? rebuilt.text : String(ann.value ?? '').trim())) {
-          blankUtterances += 1;
+          blankUtterances.push({ ann, tier });
           continue;
         }
         const speaker = tier.participant || speakerOfTier.get(tier.id) || null;
         utterances.push({ ann, tier, speaker, rebuilt });
       }
     }
-    if (blankUtterances) {
+    if (blankUtterances.length) {
       docWarnings.push(
         t(
           'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on the utterance tier.',
-          { n: blankUtterances },
+          { n: blankUtterances.length },
         ),
       );
+      const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
+      if (under) {
+        docWarnings.push(
+          t(
+            'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on the utterance tier.',
+            { n: under },
+          ),
+        );
+      }
     }
+    docWarnings.push(...unreadAnnotations());
     if (unplacedWords) {
       docWarnings.push(
         t(

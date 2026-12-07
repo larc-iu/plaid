@@ -97,6 +97,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   let textBuffer = null; // non-null while inside a value-bearing element
   let propertyName = null;
   let sawRoot = false;
+  let timeUnits = null;
 
   const num = (v) => {
     if (v === undefined || v === null || v === '') return null;
@@ -115,6 +116,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     switch (node.name) {
       case 'ANNOTATION_DOCUMENT':
         sawRoot = true;
+        break;
+      case 'HEADER':
+        timeUnits = a.TIME_UNITS ?? null;
         break;
       case 'TIME_SLOT':
         timeSlots.set(a.TIME_SLOT_ID, num(a.TIME_VALUE));
@@ -228,6 +232,18 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     );
   }
 
+  // EAF allows times in video frames as well, but ELAN itself only writes and
+  // reads milliseconds, and an NTSC frame is no whole number of them. A file
+  // in frames is refused rather than read as milliseconds.
+  if (timeUnits && timeUnits !== 'milliseconds') {
+    throw new EafError(
+      t('{file} gives its times in {units}. Only a file timed in milliseconds can be imported.', {
+        file: fileName,
+        units: timeUnits,
+      }),
+    );
+  }
+
   // Our own exporter names the second tier of a field name for its scope
   // ("Gloss (morpheme)") and says in the HEADER which field it is. Read here so
   // every later step sees the field's own name. The record is keyed by the
@@ -245,12 +261,14 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   //
   // It still has a PLACE: TIME_ORDER lists an unaligned slot where it falls
   // among the others, and ELAN interpolates its time from its neighbours. So
-  // each alignable annotation also gets `slotIndex`, its start slot's
-  // position in TIME_ORDER (see orderUtterances in buildDocuments.js).
+  // each alignable annotation also gets `slotIndex` and `endSlotIndex`, its
+  // start and end slots' positions in TIME_ORDER (see orderUtterances and
+  // liesIn in buildDocuments.js).
   const slotIndexOf = new Map([...timeSlots.keys()].map((id, i) => [id, i]));
   for (const tier of tiers) {
     for (const ann of tier.annotations) {
       ann.slotIndex = ann.slot1 ? (slotIndexOf.get(ann.slot1) ?? null) : null;
+      ann.endSlotIndex = ann.slot2 ? (slotIndexOf.get(ann.slot2) ?? null) : null;
       ann.beginMs = ann.slot1 ? (timeSlots.get(ann.slot1) ?? null) : null;
       ann.endMs = ann.slot2 ? (timeSlots.get(ann.slot2) ?? null) : null;
       delete ann.slot1;

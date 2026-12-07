@@ -2748,3 +2748,333 @@ describe('several recordings on one file', () => {
     expect(build.documents[0].mediaTracks).toBeNull();
   });
 });
+
+// ---- gaps two outside studies pointed at (2026-12-07) ----------------------
+
+// An .eaf written slot by slot, for the shapes eafXml cannot make: time slots
+// two annotations share, slots with no value, a HEADER in other units. `slots`
+// is [[id, ms|null]] in TIME_ORDER, an alignable ann is [id, value, slot1,
+// slot2] and a reference one is {id, value, ref, previous}.
+function slotEaf({ slots, tiers, types, units = null }) {
+  const ann = (a) =>
+    Array.isArray(a)
+      ? `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${a[0]}" TIME_SLOT_REF1="${a[2]}" TIME_SLOT_REF2="${a[3]}"><ANNOTATION_VALUE>${a[1]}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`
+      : `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${a.id}" ANNOTATION_REF="${a.ref}"${a.previous ? ` PREVIOUS_ANNOTATION="${a.previous}"` : ''}><ANNOTATION_VALUE>${a.value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const tierXml = tiers
+    .map(
+      (t) =>
+        `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.type}"${t.parent ? ` PARENT_REF="${t.parent}"` : ''}>${t.anns.map(ann).join('')}</TIER>`,
+    )
+    .join('');
+  const typeXml = Object.entries(types)
+    .map(
+      ([id, constraint]) =>
+        `<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="${id}" TIME_ALIGNABLE="${constraint === null || constraint === 'Included_In' || constraint === 'Time_Subdivision'}"${constraint ? ` CONSTRAINTS="${constraint}"` : ''}/>`,
+    )
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="3.0" FORMAT="3.0">
+<HEADER${units ? ` TIME_UNITS="${units}"` : ''}/>
+<TIME_ORDER>${slots.map(([id, v]) => `<TIME_SLOT TIME_SLOT_ID="${id}"${v === null ? '' : ` TIME_VALUE="${v}"`}/>`).join('')}</TIME_ORDER>
+${tierXml}${typeXml}
+</ANNOTATION_DOCUMENT>`;
+}
+
+const wordsOf = (doc) => doc.words.map((w) => doc.body.slice(w.begin, w.end));
+
+describe('a dependent tier listed before its parent tier', () => {
+  const tiers = [
+    { id: 'T', type: 'u', anns: [['a1', 'los perros', 0, 1000]] },
+    {
+      id: 'W',
+      type: 'wd',
+      parent: 'T',
+      anns: [
+        ['w1', 'los', 'a1', null],
+        ['w2', 'perros', 'a1', 'w1'],
+      ],
+    },
+    {
+      id: 'G',
+      type: 'ge',
+      parent: 'W',
+      anns: [
+        ['g1', 'DET', 'w1', null],
+        ['g2', 'dog.PL', 'w2', null],
+      ],
+    },
+    { id: 'ft', type: 'ge', parent: 'T', anns: [['f1', 'the dogs', 'a1', null]] },
+  ];
+  const types = { u: null, wd: 'Symbolic_Subdivision', ge: 'Symbolic_Association' };
+
+  it('imports the same as with the parent first', () => {
+    const before = buildFrom([[eafXml({ types, tiers }), 'x.eaf']]).build;
+    const after = buildFrom([[eafXml({ types, tiers: [...tiers].reverse() }), 'x.eaf']]).build;
+    expect(wordsOf(after.documents[0])).toEqual(['los', 'perros']);
+    expect(after.documents[0].words.map((w) => w.fields)).toEqual([{ G: 'DET' }, { G: 'dog.PL' }]);
+    expect(after.documents[0].sentences[0].fields).toEqual({ ft: 'the dogs' });
+    const strip = ({ body, sentences, words, alignments, warnings }) => ({
+      body,
+      sentences,
+      words,
+      alignments,
+      warnings,
+    });
+    expect(strip(after.documents[0])).toEqual(strip(before.documents[0]));
+  });
+});
+
+// The EAF format description (MPI, "EAF Annotation Format 3.0 and ELAN",
+// section 2.5): on a Time_Subdivision tier "the first and last child
+// annotations share a time slot with the parent annotation", and the slots
+// between are chained, with no TIME_VALUE until someone aligns them.
+describe('Time_Subdivision words on time slots with no value', () => {
+  const xml = slotEaf({
+    types: { u: null, wd: 'Time_Subdivision', ge: 'Symbolic_Association' },
+    slots: [
+      ['ts1', 0],
+      ['ts2', null],
+      ['ts3', null],
+      ['ts4', 1500],
+      ['ts5', 2000],
+      ['ts6', null],
+      ['ts7', 3000],
+    ],
+    tiers: [
+      {
+        id: 'T',
+        type: 'u',
+        anns: [
+          ['a1', 'los perros corren', 'ts1', 'ts4'],
+          ['a2', 'hola amigo', 'ts5', 'ts7'],
+        ],
+      },
+      {
+        id: 'W',
+        type: 'wd',
+        parent: 'T',
+        anns: [
+          ['w1', 'los', 'ts1', 'ts2'],
+          ['w2', 'perros', 'ts2', 'ts3'],
+          ['w3', 'corren', 'ts3', 'ts4'],
+          ['w4', 'hola', 'ts5', 'ts6'],
+          ['w5', 'amigo', 'ts6', 'ts7'],
+        ],
+      },
+      {
+        id: 'G',
+        type: 'ge',
+        parent: 'W',
+        anns: [
+          { id: 'g1', value: 'DET', ref: 'w1' },
+          { id: 'g3', value: 'run', ref: 'w3' },
+          { id: 'g5', value: 'friend', ref: 'w5' },
+        ],
+      },
+    ],
+  });
+
+  it('places each word in the utterance whose slots enclose its own, in slot order', () => {
+    const { build, nodes, roles } = buildFrom([[xml, 'x.eaf']]);
+    expect(roles[nodes.find((n) => n.baseName === 'W').key]).toBe(ROLES.WORD);
+    const doc = build.documents[0];
+    expect(doc.body).toBe('los perros corren\nhola amigo');
+    expect(wordsOf(doc)).toEqual(['los', 'perros', 'corren', 'hola', 'amigo']);
+    expect(doc.words.map((w) => w.sentenceIndex)).toEqual([0, 0, 0, 1, 1]);
+    expect(doc.words.map((w) => w.fields.G ?? null)).toEqual(['DET', null, 'run', null, 'friend']);
+    expect(doc.warnings).toEqual([]);
+  });
+
+  it('places them in an utterance that has no time either', () => {
+    const unaligned = xml.replace('TIME_VALUE="0"', '').replace('TIME_VALUE="1500"', '');
+    const doc = buildFrom([[unaligned, 'x.eaf']]).build.documents[0];
+    expect(doc.body).toBe('los perros corren\nhola amigo');
+    expect(wordsOf(doc)).toEqual(['los', 'perros', 'corren', 'hola', 'amigo']);
+  });
+});
+
+describe('losses the import names', () => {
+  it('counts what hangs under an empty utterance', () => {
+    const xml = eafXml({
+      types: { u: null, wd: 'Symbolic_Subdivision', ft: 'Symbolic_Association' },
+      tiers: [
+        {
+          id: 'T',
+          type: 'u',
+          anns: [
+            ['a1', 'uno', 0, 500],
+            ['a2', '', 500, 900],
+          ],
+        },
+        {
+          id: 'W',
+          type: 'wd',
+          parent: 'T',
+          anns: [
+            ['w1', 'uno', 'a1', null],
+            ['w2', 'dos', 'a2', null],
+            ['w3', 'tres', 'a2', 'w2'],
+          ],
+        },
+        { id: 'ft', type: 'ft', parent: 'T', anns: [['f2', 'two three', 'a2', null]] },
+      ],
+    });
+    const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
+    expect(doc.body).toBe('uno');
+    expect(doc.warnings).toEqual([
+      'Skipped 1 empty annotation on the utterance tier.',
+      'Skipped 3 annotations under empty annotations on the utterance tier.',
+    ]);
+  });
+
+  it('places a time-aligned child by its midpoint, so one ending past its parent is kept', () => {
+    const xml = eafXml({
+      types: { u: null, seg: 'Included_In' },
+      tiers: [
+        {
+          id: 'Spch',
+          type: 'u',
+          anns: [
+            ['s1', 'one two', 0, 2000],
+            ['s2', 'three', 3000, 4000],
+          ],
+        },
+        {
+          id: 'Seg',
+          type: 'seg',
+          parent: 'Spch',
+          anns: [
+            ['g1', 'one', 0, 1000],
+            ['g2', 'two', 1000, 2010],
+            ['g3', 'three', 2990, 4000],
+            ['g4', 'stray', 2200, 2800],
+          ],
+        },
+      ],
+    });
+    const parsed = [readEaf(xml, 'x.eaf')];
+    const { nodes } = compareSchemas(parsed);
+    const roles = Object.fromEntries(
+      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
+    );
+    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
+      [0, 1],
+      [1, 2.01],
+      [2.99, 4],
+    ]);
+    expect(doc.warnings).toEqual(['Seg: skipped 1 annotation that lies in no annotation of Spch.']);
+  });
+
+  it('counts a reference to an annotation the file does not have', () => {
+    const xml = eafXml({
+      types: { u: null, ft: 'Symbolic_Association' },
+      tiers: [
+        { id: 'T', type: 'u', anns: [['a1', 'hola', 0, 500]] },
+        {
+          id: 'ft',
+          type: 'ft',
+          parent: 'T',
+          anns: [
+            ['f1', 'hello', 'a1', null],
+            ['f2', 'lost', 'a9', null],
+            ['f3', 'lost too', 'a8', null],
+          ],
+        },
+      ],
+    });
+    const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
+    expect(doc.sentences[0].fields).toEqual({ ft: 'hello' });
+    expect(doc.warnings).toEqual([
+      'ft: skipped 2 annotations that refer to an annotation the file does not have.',
+    ]);
+  });
+});
+
+describe('TIME_UNITS', () => {
+  const file = (units) =>
+    slotEaf({
+      types: { u: null },
+      units,
+      slots: [
+        ['ts1', 0],
+        ['ts2', 25],
+      ],
+      tiers: [{ id: 'T', type: 'u', anns: [['a1', 'hola', 'ts1', 'ts2']] }],
+    });
+
+  it('reads milliseconds, written or by default', () => {
+    expect(readEaf(file('milliseconds'), 'x.eaf').tiers[0].annotations[0].endMs).toBe(25);
+    expect(readEaf(file(null), 'x.eaf').tiers[0].annotations[0].endMs).toBe(25);
+  });
+
+  it('refuses a file timed in video frames', () => {
+    expect(() => readEaf(file('PAL-frames'), 'x.eaf')).toThrow(EafError);
+    expect(() => readEaf(file('NTSC-frames'), 'x.eaf')).toThrow(
+      'x.eaf gives its times in NTSC-frames. Only a file timed in milliseconds can be imported.',
+    );
+  });
+});
+
+describe('a tier whose linguistic type is not declared', () => {
+  it('is read as a tier of its own and imported when mapped', () => {
+    const xml = eafXml({
+      types: { u: null, wd: 'Symbolic_Subdivision' },
+      tiers: [
+        { id: 'T', type: 'u', anns: [['a1', 'los perros', 0, 1000]] },
+        {
+          id: 'W',
+          type: 'wd',
+          parent: 'T',
+          anns: [
+            ['w1', 'los', 'a1', null],
+            ['w2', 'perros', 'a1', 'w1'],
+          ],
+        },
+        {
+          id: 'G',
+          type: 'nowhere',
+          parent: 'W',
+          anns: [
+            ['g1', 'DET', 'w1', null],
+            ['g2', 'dog.PL', 'w2', null],
+          ],
+        },
+        { id: 'ft', type: 'nowhere', parent: 'T', anns: [['f1', 'the dogs', 'a1', null]] },
+      ],
+    });
+    const { build, nodes, roles } = buildFrom([[xml, 'x.eaf']]);
+    const roleOf = (name) => roles[nodes.find((n) => n.baseName === name).key];
+    expect(roleOf('G')).toBe(ROLES.WORD_FIELD);
+    expect(roleOf('ft')).toBe(ROLES.SENTENCE_FIELD);
+    const doc = build.documents[0];
+    expect(doc.words.map((w) => w.fields)).toEqual([{ G: 'DET' }, { G: 'dog.PL' }]);
+    expect(doc.sentences[0].fields).toEqual({ ft: 'the dogs' });
+    expect(doc.warnings).toEqual([]);
+  });
+
+  it('names the time-aligned annotations it cannot place under the parent tier', () => {
+    const xml = eafXml({
+      types: { u: null },
+      tiers: [
+        { id: 'T', type: 'u', anns: [['a1', 'los perros', 0, 1000]] },
+        {
+          id: 'S',
+          type: 'nowhere',
+          parent: 'T',
+          anns: [
+            ['s1', 'los', 0, 400],
+            ['s2', 'perros', 400, 1000],
+          ],
+        },
+      ],
+    });
+    const { build, nodes, roles } = buildFrom([[xml, 'x.eaf']]);
+    expect(roles[nodes.find((n) => n.baseName === 'S').key]).toBe(ROLES.SENTENCE_FIELD);
+    const doc = build.documents[0];
+    expect(doc.sentences[0].fields).toEqual({});
+    expect(doc.warnings).toEqual([
+      'S: skipped 2 annotations. Its tier type nowhere is not declared in the file.',
+    ]);
+  });
+});
