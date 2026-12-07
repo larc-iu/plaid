@@ -509,6 +509,7 @@ A value that a field's tagset refuses is underlined in red, and a closed tagset 
 Changing a marked value makes it yours, plain like any value you type.
 Confirming one accepts it as it is.
 Either way the violet and amber italics disappear as you work through a document, and History keeps what was there before.
+**Enter** on a marked value you have not changed accepts that one value and moves to the next cell, so walking down a row with Enter accepts each marked value on the way.
 Three keys review a word at a time:
 
 * **Ctrl/Cmd+Enter** accepts everything proposed on a word and moves to the next.
@@ -2049,7 +2050,7 @@ Moving and editing:
 |===
 | Shortcut | Action
 
-| **Enter** | Move to the next cell in the row, accepting the faint guess if the cell shows one. Of the keys that move one cell, only Enter accepts a guess.
+| **Enter** | Move to the next cell in the row, accepting the faint guess if the cell shows one, or the marked value in it if you have not changed it. Of the keys that move one cell, only Enter accepts anything.
 
 | **Tab** / **Shift+Tab** | Move to the next or previous cell in the row, leaving a guess as it is. **Shift+Enter** moves back the same way.
 
@@ -2063,7 +2064,7 @@ Moving and editing:
 
 | **↑** / **↓** (value list) | Move through the list. **Enter** takes the highlighted row, and **Esc** closes the list.
 
-| **Enter** (sentence field) | Save the value and leave the field. **Shift+Enter** starts a new line, and **Tab** moves to the same field of the next sentence.
+| **Enter** (sentence field) | Save the value and leave the field, accepting a marked value you have not changed. **Shift+Enter** starts a new line, and **Tab** moves to the same field of the next sentence.
 
 | **F2** | Respell the current word in a box over it, its text selected. **Enter** saves, **Esc** or clicking elsewhere cancels.
 
@@ -2108,7 +2109,7 @@ Reviewing:
 | **Ctrl/Cmd+↑** / **↓** | Move between vocabulary links awaiting your review. On one, **Enter** accepts it and **Backspace** removes it.
 |===
 
-A value not in its closed tagset accepts nothing under **Ctrl/Cmd+Enter**, and the caret stays on that cell.
+A value not in its closed tagset accepts nothing under **Enter** or **Ctrl/Cmd+Enter**, and the caret stays on that cell.
 
 Linking:
 
