@@ -394,9 +394,11 @@ const inWriteOrder = (main) =>
     .map(([w]) => w);
 
 // Every span and relation write, each create under an id minted here. A person's edit of a machine or contributed
-// value carries the writer's stamp, in the same batch as the value. A
-// relation whose head moved becomes the person's, as a re-point in the editor
-// does (writer.repointStamp), which also covers a label changed with it.
+// value carries the writer's stamp, in the same batch as the value: a
+// verifier's makes it theirs, as a typed edit does (writer.valueEditStamp).
+// The diff writes only values that changed. A relation whose head moved
+// becomes the person's, as a re-point in the editor does
+// (writer.repointStamp), which also covers a label changed with it.
 function queueMain(b, main, writer, createStamp, lemmaOf) {
   const moved = new Set(
     main.filter((w) => w.op === 'setSource' || w.op === 'setTarget').map((w) => w.id),

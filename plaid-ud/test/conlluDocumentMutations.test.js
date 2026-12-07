@@ -127,7 +127,9 @@ const provClient = () => {
   return client;
 };
 
-test('editing a machine-made annotation verifies it (batched update + patchMetadata)', async () => {
+// The owner's ruling of 2026-12-07: a verifier's new value is theirs, every
+// provenance key gone. The same value typed again still confirms it.
+test('a new value typed over a machine-made annotation makes it plain (batched update + patchMetadata)', async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
   const doc = new ConlluDocument({ raw, client: withOps(client) });
@@ -140,11 +142,28 @@ test('editing a machine-made annotation verifies it (batched update + patchMetad
     client.calls.map((c) => c[0]),
     ['spans.update', 'spans.patchMetadata', 'submit'],
   );
-  assert.deepEqual(client.calls[1][2], [{ op: 'set', path: ['provConfirmed'], value: true }]);
+  assert.deepEqual(client.calls[1][2], [
+    { op: 'delete', path: ['prov'] },
+    { op: 'delete', path: ['provSource'] },
+  ]);
 
-  // The optimistic patch carries value AND verified metadata together.
+  // The optimistic patch carries value AND plain metadata together.
   const after = doc.layerInfo.uposLayer.spans.find((s) => s.id === span.id);
   assert.equal(after.value, 'PROPN');
+  assert.deepEqual(after.metadata ?? {}, {});
+});
+
+test('the same value typed again over a machine-made annotation confirms it', async () => {
+  const raw = rawDocFromConllu(INPUT, 'mut-doc');
+  const client = provClient();
+  const doc = new ConlluDocument({ raw, client: withOps(client) });
+
+  const span = doc.layerInfo.uposLayer.spans.find((s) => s.value === 'NOUN');
+  span.metadata = { prov: 'inferred', provSource: 'service:stanza-parser' };
+
+  assert.equal(await doc.updateAnnotation(span.tokens[0], 'upos', 'NOUN'), true);
+  assert.deepEqual(client.calls[1][2], [{ op: 'set', path: ['provConfirmed'], value: true }]);
+  const after = doc.layerInfo.uposLayer.spans.find((s) => s.id === span.id);
   assert.equal(after.metadata.provConfirmed, true);
   assert.equal(after.metadata.provSource, 'service:stanza-parser'); // origin kept
 });
@@ -392,7 +411,7 @@ test('typing a feature the word does not have creates a span and confirms nothin
   assert.ok(doc.layerInfo.featuresLayer.spans.some((s) => s.value === 'Case=Nom'));
 });
 
-test('editing a machine-made relation verifies it too', async () => {
+test('a new label over a machine-made relation makes it plain too', async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
   const doc = new ConlluDocument({ raw, client: withOps(client) });
@@ -407,6 +426,19 @@ test('editing a machine-made relation verifies it too', async () => {
   );
   const after = doc.layerInfo.relationLayer.relations.find((r) => r.id === rel.id);
   assert.equal(after.value, 'nsubj');
+  assert.deepEqual(after.metadata ?? {}, {});
+});
+
+test('the same label again over a machine-made relation confirms it', async () => {
+  const raw = rawDocFromConllu(INPUT, 'mut-doc');
+  const client = provClient();
+  const doc = new ConlluDocument({ raw, client: withOps(client) });
+
+  const rel = doc.layerInfo.relationLayer.relations.find((r) => r.value === 'det');
+  rel.metadata = { prov: 'inferred', provSource: 'service:stanza-parser' };
+
+  assert.equal(await doc.updateRelation(rel.id, 'det'), true);
+  const after = doc.layerInfo.relationLayer.relations.find((r) => r.id === rel.id);
   assert.equal(after.metadata.provConfirmed, true);
 });
 
@@ -454,7 +486,7 @@ test("a contributor's edit of a confirmed machine annotation marks it contribute
   assert.deepEqual(after.metadata, CONTRIBUTED); // the local copy drops the null key too
 });
 
-test("a contributor's edit of a plain annotation marks it contributed; a verifier's edit of contributed work confirms it", async () => {
+test("a contributor's edit of a plain annotation marks it contributed; a verifier's new value over contributed work is theirs", async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
   const doc = asAnn(raw, client);
@@ -473,7 +505,7 @@ test("a contributor's edit of a plain annotation marks it contributed; a verifie
   span2.metadata = { ...CONTRIBUTED };
   assert.equal(await verifier.updateAnnotation(span2.tokens[0], 'upos', 'PROPN'), true);
   const after = verifier.layerInfo.uposLayer.spans.find((s) => s.id === span2.id);
-  assert.deepEqual(after.metadata, { ...CONTRIBUTED, provConfirmed: true });
+  assert.deepEqual(after.metadata ?? {}, {});
 });
 
 test('confirmTokens: a contributor takes machine proposals as contributions and leaves contributed work alone', async () => {
@@ -686,10 +718,12 @@ test('confirmTokens names a part of a multi-word token by its form', async () =>
 // provProb is the probability of the value an entity holds: a typed value
 // removes it, and a re-typed value, which changes nothing, keeps it
 // (the provenance convention, 2026-10-21). provDetail stays as history.
-test('a typed value drops provProb, on an annotation and on a relation', async () => {
+// provProb follows a contributor's value. A verifier's new value carries no
+// provenance at all (above).
+test("a contributor's typed value drops provProb, on an annotation and on a relation", async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
-  const doc = new ConlluDocument({ raw, client: withOps(client) });
+  const doc = asAnn(raw, client);
   const span = doc.layerInfo.uposLayer.spans.find((s) => s.value === 'NOUN');
   span.metadata = {
     prov: 'inferred',
@@ -698,10 +732,7 @@ test('a typed value drops provProb, on an annotation and on a relation', async (
     provDetail: { model: 'm' },
   };
   assert.equal(await doc.updateAnnotation(span.tokens[0], 'upos', 'PROPN'), true);
-  assert.deepEqual(client.calls[1][2], [
-    { op: 'set', path: ['provConfirmed'], value: true },
-    { op: 'delete', path: ['provProb'] },
-  ]);
+  assert.deepEqual(client.calls[1][2], [...CONTRIBUTE_OPS, { op: 'delete', path: ['provProb'] }]);
   const after = doc.layerInfo.uposLayer.spans.find((s) => s.id === span.id);
   assert.equal(after.metadata.provProb, undefined);
   assert.deepEqual(after.metadata.provDetail, { model: 'm' });
@@ -711,16 +742,16 @@ test('a typed value drops provProb, on an annotation and on a relation', async (
   assert.equal(await doc.updateRelation(rel.id, 'nsubj'), true);
   const relAfter = doc.layerInfo.relationLayer.relations.find((r) => r.id === rel.id);
   assert.equal(relAfter.metadata.provProb, undefined);
-  assert.equal(relAfter.metadata.provConfirmed, true);
+  assert.equal(relAfter.metadata.prov, 'contributed');
 });
 
-// A value the parser weighed carries the parser's probability for it, on a
-// tag and on a relation label, as a pick of a producer's alternative does in
-// igt.
-test("a value the parser weighed carries the parser's probability for it", async () => {
+// A contributor's value the parser weighed carries the parser's probability
+// for it, on a tag and on a relation label, as a pick of a producer's
+// alternative does in igt.
+test("a contributor's value the parser weighed carries the parser's probability for it", async () => {
   const raw = rawDocFromConllu(INPUT, 'mut-doc');
   const client = provClient();
-  const doc = new ConlluDocument({ raw, client: withOps(client) });
+  const doc = asAnn(raw, client);
   const span = doc.layerInfo.uposLayer.spans.find((s) => s.value === 'NOUN');
   span.metadata = {
     prov: 'inferred',
@@ -730,7 +761,7 @@ test("a value the parser weighed carries the parser's probability for it", async
   };
   assert.equal(await doc.updateAnnotation(span.tokens[0], 'upos', 'PROPN'), true);
   assert.deepEqual(client.calls[1][2], [
-    { op: 'set', path: ['provConfirmed'], value: true },
+    ...CONTRIBUTE_OPS,
     { op: 'set', path: ['provProb'], value: 0.2 },
   ]);
 
@@ -744,7 +775,7 @@ test("a value the parser weighed carries the parser's probability for it", async
   assert.equal(await doc.updateRelation(rel.id, 'nmod'), true);
   const relAfter = doc.layerInfo.relationLayer.relations.find((r) => r.id === rel.id);
   assert.equal(relAfter.metadata.provProb, 0.3);
-  assert.equal(relAfter.metadata.provConfirmed, true);
+  assert.equal(relAfter.metadata.prov, 'contributed');
 });
 
 test('a human annotation with a provProb loses it on a typed value too', async () => {

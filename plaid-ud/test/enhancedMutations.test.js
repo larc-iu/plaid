@@ -530,7 +530,7 @@ test('the band relabels an extra without touching the tree', async () => {
   assert.deepEqual(log.at(-1), { op: 'update', id, value: 'nsubj:pass' });
 });
 
-test('relabelling a machine extra verifies it, as an edit of any machine value does', async () => {
+test('relabelling a machine extra makes it plain, as a new value over any machine value does', async () => {
   const { doc, log, lemma, rows } = open();
   const id = await doc.createEnhancedRelation(lemma('leave'), lemma('she'), 'nsubj');
   rows().find((r) => r.id === id).metadata = {
@@ -539,7 +539,7 @@ test('relabelling a machine extra verifies it, as an edit of any machine value d
   };
 
   assert.equal(await doc.updateRelation(id, 'nsubj:xsubj'), true);
-  assert.equal(rows().find((r) => r.id === id).metadata.provConfirmed, true);
+  assert.deepEqual(rows().find((r) => r.id === id).metadata ?? {}, {});
   assert.deepEqual(
     log.slice(-2).map((l) => l.op),
     ['update', 'patch'],

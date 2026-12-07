@@ -1,6 +1,8 @@
 // Provenance in the annotation grid: does *replacing* a machine-made annotation's
-// value verify it (provConfirmed), clear the violet styling, and commit on every
-// gesture (Enter / Tab / arrow-pick / mouse-pick) in the vocab Autocomplete cells?
+// value make it the person's (every provenance key gone, the owner's ruling of
+// 2026-12-07), clear the violet styling, and commit on every gesture (Enter /
+// Tab / arrow-pick / mouse-pick) in the vocab Autocomplete cells? Re-typing the
+// value already there still verifies it (provConfirmed).
 // Also: clearing a cell deletes the span, CoNLL-U export drops prov* keys, and
 // sentence Accept verifies Form spans.
 // Seeds 'the dog runs' with machine-inferred lemma/UPOS/XPOS/feature on "dog"
@@ -8,7 +10,7 @@
 // server state back after each.
 import { createUdLayers } from './seedUdDoc.js';
 import { test, expect, seedAuth, readToken, collectClientErrors, CORE } from './fixtures.js';
-import { PlaidClient, metadataOps } from '@larc-iu/plaid-client';
+import { PlaidClient, metadataOps, PROVENANCE_KEYS } from '@larc-iu/plaid-client';
 
 const MACHINE = { prov: 'inferred', provSource: 'service:test', provDetail: { model: 'm1' } };
 const S = {};
@@ -118,6 +120,8 @@ const spanSettled = (id, until) => settled(() => S.client.spans.get(id), until);
 const relationSettled = (id, until) => settled(() => S.client.relations.get(id), until);
 const holds = (value) => (x) => x.value === value;
 const verified = (x) => x.metadata?.provConfirmed === true;
+// No provenance key at all: a value a person typed.
+const provKeys = (x) => Object.keys(x.metadata || {}).filter((k) => PROVENANCE_KEYS.includes(k));
 const gone = (x) => !!x.error;
 
 test('API: batched(update + patchMetadata) verifies on the server', async () => {
@@ -155,9 +159,9 @@ test('replace UPOS (Autocomplete cell) on dog', async ({ page }) => {
     errors: c.errors.map((e) => e.text),
   });
   expect(span.value).toBe('VERB');
-  expect(span.metadata.provConfirmed).toBe(true);
+  expect(provKeys(span)).toEqual([]);
   expect(after).toBe(before - 1);
-  expect(await cell.getAttribute('title')).toContain('human-verified');
+  expect(await cell.getAttribute('title')).not.toMatch(/machine-made|human-verified/);
 });
 
 test('replace lemma (plain input) on dog', async ({ page }) => {
@@ -178,11 +182,8 @@ test('replace lemma (plain input) on dog', async ({ page }) => {
     errors: c.errors.map((e) => e.text),
   });
   expect(span.value).toBe('doggo');
-  expect(span.metadata.provConfirmed).toBe(true);
-  // Verified, not laundered: a machine annotation a person checks keeps its
-  // origin, so `prov` and `provSource` stay exactly as the service left them.
-  expect(span.metadata.prov).toBe('inferred');
-  expect(span.metadata.provSource).toBe('service:test');
+  // A new value is the person's: no provenance key is left.
+  expect(provKeys(span)).toEqual([]);
   expect(await cell.inputValue()).toBe('doggo');
   // Only this cell stops being violet; the word's other machine values stay.
   expect(after).toBe(before - 1);
@@ -237,8 +238,7 @@ test('replace feature value (chip input) on dog', async ({ page }) => {
     errors: c.errors.map((e) => e.text),
   });
   expect(span.value).toBe('Number=Plur');
-  expect(span.metadata.provConfirmed).toBe(true);
-  expect(span.metadata.prov).toBe('inferred');
+  expect(provKeys(span)).toEqual([]);
   // A chip is a span of its own, so the violet chip is the one that clears.
   expect(machineFeats).toBe(0);
 });
@@ -265,9 +265,8 @@ test('replace deprel label (tree editor)', async ({ page }) => {
     errors: c.errors.map((e) => e.text),
   });
   expect(rel.value).toBe('nmod');
-  expect(rel.metadata.provConfirmed).toBe(true);
-  expect(rel.metadata.prov).toBe('inferred');
-  // The marking that says "machine-made, unreviewed" goes with the review.
+  expect(provKeys(rel)).toEqual([]);
+  // The marking that says "machine-made, unreviewed" goes with the new label.
   expect(cls).toContain('tree-deprel-text--marked');
   expect(classAfter).not.toContain('--marked');
 });
@@ -278,12 +277,10 @@ const resetUpos = async () => {
   await S.client.spans.patchMetadata(S.uposDog, metadataOps({ ...MACHINE, provConfirmed: null }));
 };
 /** What every one of the gestures below has to have done. */
-const expectVerified = (got, before) => {
+const expectPlain = (got, before) => {
   expect(got.server.value).toBe('VERB');
-  expect(got.server.metadata.provConfirmed).toBe(true);
-  // Verified, not laundered: the origin stays where the service put it.
-  expect(got.server.metadata.prov).toBe('inferred');
-  expect(got.server.metadata.provSource).toBe('service:test');
+  // A new value is the person's: no provenance key is left.
+  expect(provKeys(got.server)).toEqual([]);
   expect(got.cellValue).toBe('VERB');
   // Counted against a reading taken in this test, not against 0: the specs
   // share one seeded project and run in file order.
@@ -291,8 +288,8 @@ const expectVerified = (got, before) => {
 };
 
 // `until` is what says the gesture's write has landed. It is a predicate rather
-// than a value because one of these gestures re-types the value the span
-// already holds, where the only change is that it is now verified.
+// than a value because one gesture re-types the value the span already holds,
+// where the only change is that it is now verified.
 const readUpos = async (page, c, until = holds('VERB')) => {
   const span = await spanSettled(S.uposDog, until);
   return {
@@ -318,7 +315,7 @@ test('upos: Ctrl+A, type, Enter, then Tab', async ({ page }) => {
   await page.keyboard.press('Tab');
   const got = await readUpos(page, c);
   dump('upos-enter-tab', got);
-  expectVerified(got, before);
+  expectPlain(got, before);
 });
 
 test('upos: Ctrl+A, type, Tab', async ({ page }) => {
@@ -331,7 +328,7 @@ test('upos: Ctrl+A, type, Tab', async ({ page }) => {
   await page.keyboard.press('Tab');
   const got = await readUpos(page, c);
   dump('upos-tab', got);
-  expectVerified(got, before);
+  expectPlain(got, before);
 });
 
 test('upos: type prefix, ArrowDown, Enter (option submit), then Tab', async ({ page }) => {
@@ -347,7 +344,7 @@ test('upos: type prefix, ArrowDown, Enter (option submit), then Tab', async ({ p
   const fin = await readUpos(page, c);
   dump('upos-arrow-enter', { afterEnter: mid, afterTab: fin });
   expect(mid.server.value).toBe('VERB');
-  expect(mid.server.metadata.provConfirmed).toBe(true);
+  expect(provKeys(mid.server)).toEqual([]);
   expect(fin.server.value).toBe('VERB');
 });
 
@@ -367,8 +364,8 @@ test('upos: click cell, mouse-pick option, click away', async ({ page }) => {
   const fin = await readUpos(page, c);
   dump('upos-mouse-pick', { afterPick: mid, afterClickAway: fin });
   // The pick alone commits, and clicking away does not undo or repeat it.
-  expectVerified(mid, before);
-  expectVerified(fin, before);
+  expectPlain(mid, before);
+  expectPlain(fin, before);
 });
 
 test('upos: Ctrl+A, type, Enter, click away', async ({ page }) => {
@@ -383,7 +380,7 @@ test('upos: Ctrl+A, type, Enter, click away', async ({ page }) => {
   await page.mouse.click(5, 5);
   const got = await readUpos(page, c);
   dump('upos-enter-clickaway', got);
-  expectVerified(got, before);
+  expectPlain(got, before);
 });
 
 test('export skips reserved provenance keys on sentence tokens', async ({ page }) => {

@@ -116,9 +116,20 @@ function stubClient(...raws) {
   return withOps(c);
 }
 
-const setup = ({ provProb } = {}) => {
+// `reviewed` lists ann@x.com in the project's review lists, so her rewrite is
+// a contributor's (ANN).
+const ANN = { id: 'ann@x.com', isAdmin: false };
+const CONTRIBUTE_OPS = [
+  { op: 'set', path: ['prov'], value: 'contributed' },
+  { op: 'set', path: ['provSource'], value: 'user:ann@x.com' },
+  { op: 'delete', path: ['provConfirmed'] },
+];
+// The upos span of "a", the one a parser tagged.
+const parserTagged = (raw) =>
+  raw.textLayers[0].tokenLayers[2].spanLayers.find((l) => l.config.ud.upos).spans[3];
+const setup = ({ provProb, reviewed = false } = {}) => {
   const raw = rawDocFromConllu(CONLLU, 'doc1');
-  // "a" was tagged by a parser: the verifier's rewrite confirms it.
+  // "a" was tagged by a parser: the verifier's rewrite makes it theirs.
   const aUpos = raw.textLayers[0].tokenLayers[2].spanLayers.find((l) => l.config.ud.upos).spans[3];
   aUpos.metadata = {
     prov: 'inferred',
@@ -133,6 +144,7 @@ const setup = ({ provProb } = {}) => {
     writers: [],
     readers: [],
     textLayers: raw.textLayers,
+    ...(reviewed ? { writers: [ANN.id], config: { plaid: { review: { users: [ANN.id] } } } } : {}),
   };
   return { raw, client, project, layerInfo: getUdLayerInfo(raw) };
 };
@@ -193,7 +205,7 @@ test('plan: a rule that fails on a sentence yields an error row, nothing else', 
   assert.equal(plan.rows[0].writes, null);
 });
 
-test('apply: updates carry the verifier stamp, all under one operation', async () => {
+test("apply: updates carry the verifier's stamp, all under one operation", async () => {
   const { client, project, layerInfo } = setup();
   const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
   const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
@@ -206,44 +218,61 @@ test('apply: updates carry the verifier stamp, all under one operation', async (
     ['spans.update', 'spans.update', 'spans.patchMetadata'],
   );
   assert.deepEqual(client.calls[1].args[1], 'PRON');
-  // The machine-made tag is confirmed by the person's rewrite.
+  // The machine-made tag the person's rewrite changed is theirs now, every
+  // provenance key gone (the owner's ruling of 2026-12-07).
   assert.equal(client.calls[2].args[0], client.calls[1].args[0]);
-  assert.deepEqual(client.calls[2].args[1], [{ op: 'set', path: ['provConfirmed'], value: true }]);
+  assert.deepEqual(client.calls[2].args[1], [
+    { op: 'delete', path: ['prov'] },
+    { op: 'delete', path: ['provSource'] },
+  ]);
 });
 
-// provProb is the probability of the value a span holds, so a rewrite that
-// changes the value removes it, as a typed edit does.
-test("apply: a rewritten value drops the replaced value's provProb", async () => {
+// provProb is the probability of the value a span holds, so a contributor's
+// rewrite that changes the value removes it, as a typed edit does.
+test("apply: a contributor's rewritten value drops the replaced value's provProb", async () => {
+  const { raw, client, project, layerInfo } = setup({ provProb: 0.9, reviewed: true });
+  const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
+  const plan = await planRewrite(client, { project, user: ANN, layerInfo, grs });
+  await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
+  // A contributor's rewrite stamps "the" too, so read the parser's tag's patch.
+  const patch = client.calls.find(
+    (c) => c.op === 'spans.patchMetadata' && c.args[0] === parserTagged(raw).id,
+  );
+  assert.deepEqual(patch.args[1], [...CONTRIBUTE_OPS, { op: 'delete', path: ['provProb'] }]);
+});
+
+test("apply: a verifier's rewritten value drops every provenance key", async () => {
   const { client, project, layerInfo } = setup({ provProb: 0.9 });
   const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
   const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
   await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
   const patch = client.calls.find((c) => c.op === 'spans.patchMetadata');
   assert.deepEqual(patch.args[1], [
-    { op: 'set', path: ['provConfirmed'], value: true },
+    { op: 'delete', path: ['prov'] },
+    { op: 'delete', path: ['provSource'] },
     { op: 'delete', path: ['provProb'] },
   ]);
 });
 
 // R5 and REV-PROV-2: provProb is the parser's probability for the value now
-// held, however it was entered, so a rewrite to a value the parser weighed
-// carries the parser's number for it, as the editor does.
+// held, however a contributor entered it, so their rewrite to a value the
+// parser weighed carries the parser's number for it, as the editor does.
 test('apply: a rewrite to a value the parser weighed carries its probability', async () => {
-  const { raw, client, project, layerInfo } = setup({ provProb: 0.9 });
+  const { raw, client, project, layerInfo } = setup({ provProb: 0.9, reviewed: true });
   const aUpos = raw.textLayers[0].tokenLayers[2].spanLayers.find((l) => l.config.ud.upos).spans[3];
   aUpos.metadata.provDetail = { valueProbs: { DET: 0.9, PRON: 0.08 } };
   const grs = parseGrs('pattern { X [upos=DET] } commands { X.upos = PRON }');
-  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const plan = await planRewrite(client, { project, user: ANN, layerInfo, grs });
   await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
-  const patch = client.calls.find((c) => c.op === 'spans.patchMetadata');
+  const patch = client.calls.find((c) => c.op === 'spans.patchMetadata' && c.args[0] === aUpos.id);
   assert.deepEqual(patch.args[1], [
-    { op: 'set', path: ['provConfirmed'], value: true },
+    ...CONTRIBUTE_OPS,
     { op: 'set', path: ['provProb'], value: 0.08 },
   ]);
 });
 
 test('apply: a relabel to a label the parser weighed carries its probability', async () => {
-  const { raw, client, project, layerInfo } = setup();
+  const { raw, client, project, layerInfo } = setup({ reviewed: true });
   for (const r of getUdLayerInfo(raw).relationLayer.relations) {
     if (r.value === 'det')
       r.metadata = {
@@ -254,13 +283,13 @@ test('apply: a relabel to a label the parser weighed carries its probability', a
       };
   }
   const grs = parseGrs('pattern { e: H -[det]-> D } commands { e.label = nmod }');
-  const plan = await planRewrite(client, { project, user: null, layerInfo, grs });
+  const plan = await planRewrite(client, { project, user: ANN, layerInfo, grs });
   await applyRewrite(client, { rows: plan.rows, docs: plan.docs, label: 'Rewrite' });
   const patches = client.calls.filter((c) => c.op === 'relations.patchMetadata');
   assert.ok(patches.length > 0);
   for (const p of patches)
     assert.deepEqual(p.args[1], [
-      { op: 'set', path: ['provConfirmed'], value: true },
+      ...CONTRIBUTE_OPS,
       { op: 'set', path: ['provProb'], value: 0.15 },
     ]);
 });

@@ -1402,9 +1402,9 @@ export class ConlluDocument extends DocumentModel {
     if (cleared && made?.words.some((w) => w.id === tokenId)) return true;
     if (cleared && field !== 'lemma') {
       // Clearing a UPOS/XPOS/Form cell DELETES the span (like removing a
-      // feature) rather than leaving a null-valued span behind — which would
-      // keep carrying the machine's provenance, so a value later typed from
-      // scratch by a human would read as "machine-made, human-verified".
+      // feature) rather than leaving a null-valued span behind, which would
+      // still count as an annotation and carry the machine's provenance on a
+      // value nobody holds.
       // Lemma is the exception: dependency relations hang off lemma spans,
       // so a cleared lemma keeps its (null-valued) span.
       if (!existingSpan) return true;
@@ -1442,8 +1442,10 @@ export class ConlluDocument extends DocumentModel {
     }
     if (existingSpan) {
       // A person's edit carries the writer's stamp (provenance write
-      // contract rule 3): a verifier's confirms a machine-made or contributed
-      // span, a contributor's marks it contributed. Value and metadata land
+      // contract rule 3): a verifier's new value makes a machine-made or
+      // contributed span theirs, every provenance key gone, and the same
+      // value typed again confirms it. A contributor's marks it
+      // contributed. Value and metadata land
       // in ONE optimistic patch (single _dataVersion bump, so the styling
       // changes with the value, no double repaint) and one atomic batch
       // (single document-version bump, OCC-safe).
@@ -2037,9 +2039,9 @@ export class ConlluDocument extends DocumentModel {
     if (spaced && stored?.value !== deprel) return this.refuse(spaced);
     const label = msg('Failed to update relation');
     if (!this._canWrite(label)) return false;
-    // Human edit of a machine relation verifies it (provenance write
-    // contract) — same shape as updateAnnotation: one optimistic patch,
-    // one atomic batch.
+    // A person's new label makes a machine relation theirs, and the same
+    // label again confirms it (provenance write contract, as
+    // updateAnnotation): one optimistic patch, one atomic batch.
     const existing = dependencyRelationLayers(this.layerInfo)
       .flatMap((layer) => layer.relations || [])
       .find((r) => r.id === relationId);
