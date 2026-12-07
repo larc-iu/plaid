@@ -302,6 +302,17 @@
 ;; Run 1: the rows the audit log names, at the unit's first write to each
 ;; ============================================================
 
+;; A unit's own audit rows are read by its operations' ids, through their
+;; index whatever the planner statistics say. On sampled ones (one row per
+;; operation, thousands per table) SQLite read every audit row about
+;; documents (`idx_audit_writes_target`), or a document's whole history once
+;; per chunk (`idx_audit_writes_document_ts`), taking 11 to 35 s on
+;; production where the operations' own rows take milliseconds (SQLPERF 2a).
+(def ^:private by-op
+  "A FROM item for `audit_writes`, read through `idx_audit_writes_op_seq`
+  (op_id, seq). Every query that names it has an `op_id IN` term."
+  [[:raw "audit_writes INDEXED BY idx_audit_writes_op_seq"]])
+
 (defn- beyond [[ts sq]]
   [:or [:> :ts ts] [:and [:= :ts ts] [:> :seq sq]]])
 
@@ -359,17 +370,22 @@
 ;; Run 2: an import's rows the log names late or not at all
 ;; ============================================================
 
+(defn- created-documents-chunk
+  "The audit rows that created a document, among those of the operations
+  `op-ids`."
+  [op-ids]
+  {:select [:target_id :op_id]
+   :from [by-op]
+   :where [:and
+           [:in :op_id (vec op-ids)]
+           [:= :target_table "documents"]
+           [:= :change_type "insert"]]})
+
 (defn- created-documents
   "`[{:doc id-string :op creating-op-id}]`, by document id: the documents the
   unit created."
   [db op-ids]
-  (->> (psc/in-chunks #(psc/q db {:select [:target_id :op_id]
-                                  :from [:audit_writes]
-                                  :where [:and
-                                          [:in :op_id (vec %)]
-                                          [:= :target_table "documents"]
-                                          [:= :change_type "insert"]]})
-                      op-ids)
+  (->> (psc/in-chunks #(psc/q db (created-documents-chunk %)) op-ids)
        (map (fn [r] {:doc (str (:target_id r)) :op (:op_id r)}))
        (sort-by :doc)))
 
@@ -532,6 +548,19 @@
     (:n (psc/q1 db {:select [[[:count :*] :n]] :from [[(assoc sql-map :limit cap) :c]]}))
     0))
 
+(defn- unit-rows-chunk
+  "The rows the operations `op-ids` wrote that the first run lists, each
+  once, within `narrow` (nil: all)."
+  [op-ids narrow]
+  {:select-distinct [:target_table :target_id]
+   :from [by-op]
+   :where (cond-> [:and
+                   [:in :op_id (vec op-ids)]
+                   [:>= :seq 0]
+                   [:<> :change_type bump]
+                   [:in :target_table tables]]
+            narrow (conj narrow))})
+
 (defn over?
   "Whether unit `unit-id` wrote more than `ceiling` rows, in the document or
   vocabulary the options narrow it to as `changes-page` does: the rows the
@@ -573,15 +602,7 @@
         run-1 (reduce (fn [n chunk]
                         (if (> n ceiling)
                           (reduced n)
-                          (+ n (capped-count db {:select-distinct [:target_table :target_id]
-                                                 :from [:audit_writes]
-                                                 :where (cond-> [:and
-                                                                 [:in :op_id (vec chunk)]
-                                                                 [:>= :seq 0]
-                                                                 [:<> :change_type bump]
-                                                                 [:in :target_table tables]]
-                                                          narrow (conj narrow))}
-                                             (- cap n)))))
+                          (+ n (capped-count db (unit-rows-chunk chunk narrow) (- cap n)))))
                       0
                       (partition-all ops-per-step (map :id ops)))
         ;; run 2: the rows `lazy-ids` reads, recorded late or never
