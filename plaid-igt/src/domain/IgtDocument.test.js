@@ -2995,6 +2995,63 @@ describe('the built-in tokenizer', () => {
   });
 });
 
+describe('confirmWordCell', () => {
+  const machine = { prov: 'inferred', provSource: 'service:x' };
+  const raw = () => {
+    const r = buildRawDoc();
+    r.textLayers[0].tokenLayers[2].tokens[0].metadata = { form: 'the', ...machine };
+    r.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
+      { id: 'pos-1', tokens: ['w-1'], value: 'DET', metadata: { ...machine } },
+    ];
+    r.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'gl-1', tokens: ['m-1'], value: 'DEF', metadata: { ...machine } },
+    ];
+    return r;
+  };
+  const SET = [{ op: 'set', path: ['provConfirmed'], value: true }];
+
+  it('confirms one span and leaves the rest of the word', async () => {
+    const doc = makeDoc({ raw: raw() });
+    expect(await doc.confirmWordCell({ spanId: 'gl-1' })).toBe(true);
+    const sent = doc.client.calls.filter((c) => c.kind.endsWith('patchMetadata'));
+    expect(sent.map((c) => [c.kind, ...c.args])).toEqual([['spans.patchMetadata', 'gl-1', SET]]);
+    const w = doc.sentences[0].tokens[0];
+    expect(w.morphemes[0].annotations.Gloss.metadata).toMatchObject({
+      ...machine,
+      provConfirmed: true,
+    });
+    expect(w.morphemes[0].annotations.Gloss.value).toBe('DEF');
+    expect(w.annotations.POS.metadata.provConfirmed).toBeUndefined();
+    expect(w.morphemes[0].metadata.provConfirmed).toBeUndefined();
+    const begun = doc.client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(begun).toEqual([['Accept Gloss', { kind: 'review' }]]);
+  });
+
+  it('confirms a morpheme form on its token', async () => {
+    const doc = makeDoc({ raw: raw() });
+    expect(await doc.confirmWordCell({ morphemeId: 'm-1' })).toBe(true);
+    const sent = doc.client.calls.filter((c) => c.kind.endsWith('patchMetadata'));
+    expect(sent.map((c) => [c.kind, ...c.args])).toEqual([['tokens.patchMetadata', 'm-1', SET]]);
+    const w = doc.sentences[0].tokens[0];
+    expect(w.morphemes[0].metadata.provConfirmed).toBe(true);
+    expect(w.morphemes[0].annotations.Gloss.metadata.provConfirmed).toBeUndefined();
+    const begun = doc.client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(begun).toEqual([['Accept morpheme form', { kind: 'review' }]]);
+  });
+
+  it('is a no-op for a person’s, a confirmed or an unknown cell', async () => {
+    const r = raw();
+    r.textLayers[0].tokenLayers[1].spanLayers[0].spans[0].metadata = {};
+    r.textLayers[0].tokenLayers[2].spanLayers[0].spans[0].metadata.provConfirmed = true;
+    const doc = makeDoc({ raw: r });
+    expect(await doc.confirmWordCell({ spanId: 'pos-1' })).toBe(true);
+    expect(await doc.confirmWordCell({ spanId: 'gl-1' })).toBe(true);
+    expect(await doc.confirmWordCell({ spanId: 'nope' })).toBe(true);
+    expect(await doc.confirmWordCell({ morphemeId: 'm-2' })).toBe(true);
+    expect(kinds(doc.client).filter((k) => k.endsWith('patchMetadata'))).toEqual([]);
+  });
+});
+
 describe('confirmSentenceSpan', () => {
   const machine = { prov: 'inferred', provSource: 'service:llm-translator' };
   const withTranslation = (metadata) => {

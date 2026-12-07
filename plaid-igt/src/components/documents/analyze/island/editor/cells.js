@@ -267,7 +267,9 @@ export const cells = {
     // 2026-08-26, reaffirmed 2026-09-13). Shift+Enter is a step backwards, and
     // nobody backing out of a cell means to commit what it shows; in FLEx the
     // same chord is "move on without approving", so a hand trained there was
-    // writing guesses it meant to skip.
+    // writing guesses it meant to skip. A written value awaiting review is
+    // accepted by the same plain Enter (review.js _maybeConfirmCell).
+    if (this._maybeConfirmCell(e)) return;
     if (isEnter(e) && !e.shiftKey) this._maybeConfirmGuess(e.target);
     if (isEnter(e)) {
       // Commit and advance to the next cell in the same tier (the "fill a row
@@ -1029,6 +1031,9 @@ export const cells = {
       });
       return;
     }
+    // Plain Enter on a proposed value nobody changed accepts it, then leaves
+    // the field as Enter always does (review.js _maybeConfirmCell).
+    if (this._maybeConfirmCell(e)) return;
     if (isEnter(e) && !e.shiftKey) {
       e.preventDefault();
       e.target.blur();

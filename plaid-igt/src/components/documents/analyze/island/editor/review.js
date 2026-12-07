@@ -1,3 +1,4 @@
+import { sameStoredValue } from '@larc-iu/plaid-client';
 import { notifyError, notifyInfo } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { keys } from '@/lib/keymap.js';
@@ -86,7 +87,8 @@ export const review = {
   // cell). The two look identical on screen by design, so splitting the
   // gesture by which of them a cell holds would only be the data model showing
   // through. The scope split is the real one, and it stays: plain Enter is one
-  // cell then the next cell, Ctrl+Enter is one word then the next word.
+  // cell then the next cell (a guess written, or a written value accepted,
+  // _maybeConfirmCell), Ctrl+Enter is one word then the next word.
   //
   // The hop skips the rest of the current word (just accepted wholesale) but
   // does NOT happen when there was nothing to accept: hopping on a no-op reads
@@ -151,6 +153,57 @@ export const review = {
       }
     });
     return true;
+  },
+
+  // Plain Enter on a cell holding a value this writer reviews, unchanged:
+  // accept that one cell, then Enter moves on as it always does (Luke,
+  // 2026-12-07). The rest of the word stays as it was. A cell typed into
+  // commits on the way out instead, which makes the value the person's own,
+  // and a plain or confirmed cell only moves. Nothing records an event, as
+  // the word accept records none for what it confirms. True when Enter must
+  // stay: the value is off its closed list, which the toast names, as the
+  // word accept refuses it.
+  _maybeConfirmCell(e) {
+    const el = e.target;
+    if (!isEnter(e) || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (this.readOnly || el.disabled) return false;
+    if (el.value === '' || !sameStoredValue(el.value, el.dataset.orig ?? '')) return false;
+    if (!this._isReviewable(el, 'igt-field')) return false;
+    const accept = this._cellAccept(el);
+    if (!accept) return false;
+    if (this._refuseOffList([el], t('Nothing accepted in {field}', { field: accept.field }), el)) {
+      e.preventDefault();
+      return true;
+    }
+    accept.run();
+    // The word accept's pulse, on the one cell.
+    this._pulse(el.closest('.igt-cell, .igt-morph-cell, .igt-morph-form, .igt-sentence-anno'));
+    return false;
+  },
+
+  // What accepting this one cell writes: its field's name (for a refusal's
+  // title) and the confirm, or null for a cell with nothing to confirm on
+  // its own (an orthography). Read from what the cell is bound to, never
+  // from its key.
+  _cellAccept(el) {
+    const sid = el.dataset.confirmSentence;
+    if (sid) {
+      const field = el.dataset.fieldName;
+      return field ? { field, run: () => this.doc.confirmSentenceSpan(sid, field) } : null;
+    }
+    const [kind, ...rest] = (el.dataset.tier ?? '').split(':');
+    const id = el.igtEntityIds?.[0];
+    if (!id) return null;
+    if (kind === 'wa' || kind === 'ma') {
+      return { field: rest.join(':'), run: () => this.doc.confirmWordCell({ spanId: id }) };
+    }
+    if (kind === 'mf') {
+      return {
+        field: t('Morpheme form'),
+        run: () => this.doc.confirmWordCell({ morphemeId: id }),
+      };
+    }
+    return null;
   },
 
   // Every cell in this word's column that is showing a guess right now, as

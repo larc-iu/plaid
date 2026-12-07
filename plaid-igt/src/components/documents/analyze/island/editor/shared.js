@@ -196,11 +196,13 @@ export const PULSE_CLASS = 'igt-confirmed';
 // is whether the person looking is one, whose Ctrl+Enter takes machine
 // proposals only. `readOnly`: the person cannot write here (a reader, a
 // History version), so the title names no key.
-// `accepts`: what the key accepts. A word's cells go together, a sentence
-// field goes alone.
+// `accepts`: what the keys accept. Enter accepts the one cell and the accept
+// key the whole word, while on a sentence field both accept the field alone.
+// A word form (`ACCEPTS_FORM`) is no cell, so only the accept key takes it.
 // It is a kind the message selects on, never words put into it.
 const ACCEPTS_WORD = 'word';
 export const ACCEPTS_FIELD = 'field';
+const ACCEPTS_FORM = 'form';
 export const provTitle = (
   value,
   state,
@@ -219,11 +221,11 @@ export const provTitle = (
     }
     return note
       ? t(
-          '{value}: machine-made, unverified, {note}. Edit to fix, {key} to accept {accepts, select, field {it as is} other {the whole word}}',
+          '{value}: machine-made, unverified, {note}. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
           { value, note, key, accepts },
         )
       : t(
-          '{value}: machine-made, unverified. Edit to fix, {key} to accept {accepts, select, field {it as is} other {the whole word}}',
+          '{value}: machine-made, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} other {Enter to accept it, {key} to accept the whole word}}',
           { value, key, accepts },
         );
   }
@@ -232,7 +234,7 @@ export const provTitle = (
     return readOnly
       ? t('{value}: contributed, unverified', { value })
       : t(
-          '{value}: contributed, unverified. Edit to fix, {key} to accept {accepts, select, field {it as is} other {the whole word}}',
+          '{value}: contributed, unverified. Edit to fix, {accepts, select, field {Enter or {key} to accept it as is} form {{key} to accept the whole word} other {Enter to accept it, {key} to accept the whole word}}',
           { value, key, accepts },
         );
   }
@@ -254,7 +256,8 @@ export const tokenProvTitle = (value, state, origin, contributor, readOnly = fal
         });
   }
   if (state === PROV_STATES.CONTRIBUTED) {
-    return provTitle(value, state, origin, contributor, null, readOnly);
+    // A word form is no cell, so no Enter accepts it alone.
+    return provTitle(value, state, origin, contributor, null, readOnly, ACCEPTS_FORM);
   }
   return t(
     '{value}: {origin, select, contributed {contributed} other {machine-tokenized}}, confirmed',

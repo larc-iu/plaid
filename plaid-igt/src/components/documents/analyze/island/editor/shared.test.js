@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { PROV, PROV_STATES } from '@larc-iu/plaid-client';
-import { anchoredPos, provTitle } from './shared.js';
+import { anchoredPos, provTitle, tokenProvTitle } from './shared.js';
 import { chrome } from './chrome.js';
 
 // Where the grid's floating surfaces sit. All three (the popover, the row menu,
@@ -87,6 +87,19 @@ describe('the provenance tooltip', () => {
     );
     expect(provTitle('kai', PROV_STATES.MACHINE, PROV.INFERRED, false)).toMatch(
       / to accept the whole word$/,
+    );
+  });
+});
+
+// Enter accepts one cell. A word form is no cell, so its title names the
+// word's key alone.
+describe('the tooltip of a contributed word form', () => {
+  it('names only the accept key', () => {
+    expect(tokenProvTitle('kai', PROV_STATES.CONTRIBUTED, PROV.CONTRIBUTED, false)).toBe(
+      'kai: contributed, unverified. Edit to fix, Ctrl+Enter to accept the whole word',
+    );
+    expect(provTitle('kai', PROV_STATES.CONTRIBUTED, PROV.CONTRIBUTED, false)).toBe(
+      'kai: contributed, unverified. Edit to fix, Enter to accept it, Ctrl+Enter to accept the whole word',
     );
   });
 });

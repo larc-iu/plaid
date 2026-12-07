@@ -42,6 +42,7 @@
   "Enter {field}": "Saisir {field}",
   "Entry not found": "Entrée introuvable",
   "Failed to accept link": "Échec de l’acceptation du lien",
+  "Failed to accept morpheme form": "Échec de l’acceptation de la forme du morphème",
   "Failed to accept multi-word expression": "Échec de l’acceptation de l’expression polylexicale",
   "Failed to accept word analysis": "Échec de l’acceptation de l’analyse du mot",
   "Failed to accept {field}": "Échec de l’acceptation : {field}",

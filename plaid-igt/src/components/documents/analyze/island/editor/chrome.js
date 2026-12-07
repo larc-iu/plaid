@@ -446,6 +446,7 @@ export const chrome = {
             ${t("plain: a person's")} ·
             ${tlit(
               {
+                enter,
                 accept: kbd('analyze.accept'),
                 discard: kbd('analyze.discard'),
                 prev: kbd('analyze.prevUnverified'),
@@ -453,7 +454,7 @@ export const chrome = {
               },
               (m) =>
                 t(
-                  "{accept} to accept a word's proposal, {discard} to discard it, {prev} and {next} to jump between them",
+                  "{enter} to accept a cell, {accept} to accept a word's proposal, {discard} to discard it, {prev} and {next} to jump between them",
                   m,
                 ),
             )}</span

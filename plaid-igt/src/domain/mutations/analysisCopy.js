@@ -33,6 +33,7 @@ import { EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './equalsRule.js';
 import { entryMorphTypesOf } from '../vocabLookup.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
+import { writeLabel } from '../writeLabel.js';
 
 // Entities per chunk. A chunk is one atomic batch, and the writes inside it go
 // to the BULK endpoints, so its op count is a handful (one per entity kind,
@@ -1061,6 +1062,49 @@ export const analysisCopyMutations = {
       },
       undefined,
       { kind: live.length ? 'guess-adoption' : 'review' },
+    );
+  },
+
+  // Confirm ONE cell of a word as it is (plain Enter on it), the one-cell
+  // counterpart of confirmWordAnalysis. `spanId` names a word's or a
+  // morpheme's field, `morphemeId` a morpheme's form, whose provenance is the
+  // morpheme token's own. The value stays and this writer's confirm stamp is
+  // merged over it, by the same policy as the word accept (confirmStamp).
+  // Nothing else on the word is touched. No-op (true) when the cell holds
+  // nothing this writer reviews.
+  async confirmWordCell({ spanId = null, morphemeId = null } = {}) {
+    const findSpan = (info) => {
+      for (const scope of ['word', 'morpheme']) {
+        for (const sl of info.spanLayers?.[scope] || []) {
+          const s = (sl.spans || []).find((x) => x.id === spanId);
+          if (s) return { span: s, field: sl.name };
+        }
+      }
+      return null;
+    };
+    const findMorpheme = (info) =>
+      (info.morphemeTokenLayer?.tokens || []).find((x) => x.id === morphemeId) ?? null;
+    const found = spanId ? findSpan(this.layerInfo) : null;
+    const entity = spanId ? found?.span : morphemeId ? findMorpheme(this.layerInfo) : null;
+    const confirm = entity ? this.confirmStamp(entity.metadata) : null;
+    if (!confirm) return true;
+    const label = spanId
+      ? writeLabel(msg('Failed to accept {field}'), { field: found.field })
+      : msg('Failed to accept morpheme form');
+    if (!this._canWrite(label)) return false;
+    this._applyRawPatch((next, infoNext) => {
+      const target = spanId ? findSpan(infoNext)?.span : findMorpheme(infoNext);
+      if (target) target.metadata = mergeMetadata(target.metadata, confirm);
+    });
+    const ops = metadataOps(confirm);
+    return this._queueWrite(
+      label,
+      () =>
+        spanId
+          ? this._client.spans.patchMetadata(settledId(spanId), ops)
+          : this._client.tokens.patchMetadata(settledId(morphemeId), ops),
+      undefined,
+      { kind: 'review' },
     );
   },
 };

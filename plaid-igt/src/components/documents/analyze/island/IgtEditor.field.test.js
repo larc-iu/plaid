@@ -211,7 +211,7 @@ describe('the title of a machine-made sentence field', () => {
 
   it('names the key once, and no word', () => {
     expect(sentenceCell()).toBe(
-      'cat: machine-made, unverified. Edit to fix, Ctrl+Enter to accept it as is',
+      'cat: machine-made, unverified. Edit to fix, Enter or Ctrl+Enter to accept it as is',
     );
   });
 
