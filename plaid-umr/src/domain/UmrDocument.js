@@ -1126,9 +1126,8 @@ export class UmrDocument extends DocumentModel {
     // verifier's new concept makes a drafted node theirs, every provenance
     // key gone, and an entry change that keeps the concept confirms it. A
     // contributor's marks it contributed. Value and stamp land in ONE
-    // optimistic patch and ONE
-    // batch, as ud's cell edit does, so the tint clears with the value and
-    // the document's version bumps once.
+    // optimistic patch and ONE batch, as ud's cell edit does, so the tint
+    // clears with the value and the document's version bumps once.
     const ops = [
       ...(entryChanges ? umrOps(entryRecord(entry, this._lexicon)) : []),
       ...this._valueEditStampOps(node.metadata, node.concept !== concept),
