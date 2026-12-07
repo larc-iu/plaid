@@ -159,6 +159,26 @@ test('a blank sorts as the smallest value, not pinned to the bottom', async ({ p
   expect(flipped[0]).not.toBe('Never');
 });
 
+test('the accounts and the activity say when each person was last seen', async ({ page }) => {
+  // The page's own requests are the signed-in admin's, so their account reads
+  // a moment ago. The column is blank only for an account that never came.
+  const { userId } = readToken();
+  await openTab(page, 'users');
+  await expect(page.getByRole('button', { name: 'Last seen' })).toBeVisible({ timeout: 15000 });
+  await page.getByPlaceholder('Search accounts…').fill(userId);
+  const heads = (await page.locator('thead th').allTextContents()).map((h) => h.trim());
+  const col = heads.indexOf('Last seen') + 1;
+  expect(col).toBeGreaterThan(0);
+  const mine = page.locator('tbody tr').filter({ hasText: userId }).first();
+  await expect(mine.locator(`td:nth-child(${col})`)).toHaveText(/now|second|minute/);
+
+  // In Activity the time of the last change keeps its own name beside it.
+  await openTab(page, 'activity');
+  await expect(page.getByRole('button', { name: 'Last seen' }).first()).toBeVisible({
+    timeout: 20000,
+  });
+});
+
 test('an empty list says so once, without a bar saying zero', async ({ page }) => {
   // "0 links" above "No invitation links yet." is the empty state twice. This
   // has to run against a list with no title, search or actions of its own,

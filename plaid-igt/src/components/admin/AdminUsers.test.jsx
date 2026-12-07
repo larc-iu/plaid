@@ -135,3 +135,36 @@ describe('the private data column', () => {
     await unmount();
   });
 });
+
+describe('the last seen column', () => {
+  it('shows when each account last made a request, blank for never, and sorts never as oldest', async () => {
+    localStorage.clear();
+    const client = fakeClient();
+    client.users.list = vi.fn(async () => [
+      { ...USERS[0], lastSeenAt: new Date(Date.now() - 2 * 86400000).toISOString() },
+      { ...USERS[1], lastSeenAt: null },
+      { id: 'cy@example.com', displayName: 'Cy', lastSeenAt: new Date().toISOString() },
+    ]);
+    const { container, step, unmount } = await at('/admin?tab=users', client);
+    await step(async () => {});
+    const heads = [...container.querySelectorAll('th')].map((th) => th.textContent.trim());
+    const col = heads.indexOf('Last seen');
+    expect(col).toBeGreaterThan(-1);
+    const rows = () => [...container.querySelectorAll('tbody tr')];
+    const cell = (name) =>
+      rows()
+        .find((tr) => tr.textContent.includes(name))
+        .querySelectorAll('td')[col];
+    expect(cell('Ada Lovelace').textContent).toBe('2 days ago');
+    expect(cell('Ada Lovelace').querySelector('span').title).not.toBe('');
+    expect(cell('bob@example.com').textContent).toBe('');
+
+    const header = container.querySelectorAll('th')[col].querySelector('button');
+    await step(() => header.click());
+    const order = () =>
+      rows().map((tr) => tr.querySelectorAll('td')[1].textContent.trim().split('@')[0]);
+    // Ascending: never first, then the oldest.
+    expect(order()).toEqual(['bob', 'ada', 'cy']);
+    await unmount();
+  });
+});

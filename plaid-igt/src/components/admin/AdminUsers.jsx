@@ -123,6 +123,18 @@ export const AdminUsers = ({ client, currentUser }) => {
         </div>
       ),
     },
+    // When the account last made a request of any kind, blank for never.
+    {
+      key: 'lastSeen',
+      label: t('Last seen'),
+      sort: (u) => (u.lastSeenAt ? new Date(u.lastSeenAt).getTime() : null),
+      className: 'text-muted-foreground',
+      render: (u) => (
+        <span className="whitespace-nowrap" title={fullTimestamp(u.lastSeenAt)}>
+          {timeAgo(u.lastSeenAt)}
+        </span>
+      ),
+    },
     {
       key: 'privateData',
       label: t('Private data'),

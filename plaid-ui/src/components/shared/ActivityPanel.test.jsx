@@ -29,7 +29,7 @@ const row = (name, changes) => ({
   byDay: [],
 });
 
-const panel = (client, projectId) => (
+const panel = (client, projectId, extra = {}) => (
   <MemoryRouter>
     <ActivityPanel
       client={client}
@@ -37,6 +37,7 @@ const panel = (client, projectId) => (
       roster={[]}
       projectHref={() => '/p'}
       documentHref={() => '/d'}
+      {...extra}
     />
   </MemoryRouter>
 );
@@ -100,5 +101,41 @@ describe('the people table', () => {
     // None is a blank cell.
     expect(cells('bea')[col].textContent).toBe('');
     await view.unmount();
+  });
+});
+
+describe('the last seen column', () => {
+  it('is there only when the panel is given the times, in both tables', async () => {
+    localStorage.clear();
+    const d = deferredClient();
+    const view = await renderComponent(panel(d.client, 'A'));
+    await view.step(async () => d.settle('A', [row('ada', 9)]));
+    expect(texts(view.container, 'th')).not.toContain('Last seen');
+    // The time of the last change keeps its own name.
+    expect(texts(view.container, 'th')).toContain('Last change');
+    await view.unmount();
+
+    const seen = new Map([
+      ['ada', new Date(Date.now() - 3 * 3600000).toISOString()],
+      ['cy', null],
+    ]);
+    const d2 = deferredClient();
+    const view2 = await renderComponent(
+      panel(d2.client, 'B', { roster: [{ id: 'cy', displayName: 'cy' }], lastSeen: seen }),
+    );
+    await view2.step(async () => d2.settle('B', [row('ada', 9)]));
+    const tables = [...view2.container.querySelectorAll('table')];
+    expect(tables).toHaveLength(2);
+    const cell = (table, name) => {
+      const heads = [...table.querySelectorAll('th')].map((th) => th.textContent);
+      const tr = [...table.querySelectorAll('tbody tr')].find((r) => r.textContent.includes(name));
+      return tr.querySelectorAll('td')[heads.indexOf('Last seen')];
+    };
+    // Someone who worked in the window.
+    expect(cell(tables[0], 'ada').textContent).toBe('3 hours ago');
+    expect(cell(tables[0], 'ada').querySelector('span').title).not.toBe('');
+    // Someone who did not, and never made a request: a blank cell.
+    expect(cell(tables[1], 'cy').textContent).toBe('');
+    await view2.unmount();
   });
 });

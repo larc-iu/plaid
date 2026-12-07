@@ -57,9 +57,26 @@ const Sparkline = ({ byDay, days = 14 }) => {
   );
 };
 
+// When each person last made a request of any kind, as a cell. Blank for
+// never.
+const LastSeenCell = ({ at }) => (
+  <span className="whitespace-nowrap" title={fullTimestamp(at)}>
+    {timeAgo(at)}
+  </span>
+);
+
 // The two href builders are AuditFeed's, passed straight through so a mounting
-// app names its own routes once.
-export const ActivityPanel = ({ client, projectId, roster, projectHref, documentHref }) => {
+// app names its own routes once. `lastSeen`, a Map of user id to when that
+// person last made a request, adds a "Last seen" column to both tables. Only
+// the admin view has it: the server gives it to admins alone.
+export const ActivityPanel = ({
+  client,
+  projectId,
+  roster,
+  lastSeen,
+  projectHref,
+  documentHref,
+}) => {
   const [range, setRange] = useState('30');
   // "all" has no number, and a sparkline needs one: 30 days is as far back as
   // the widest fixed window goes, so it is what "all" draws.
@@ -170,8 +187,8 @@ export const ActivityPanel = ({ client, projectId, roster, projectHref, document
       render: (row) => row.documents.toLocaleString(),
     },
     {
-      key: 'lastSeen',
-      label: t('Last seen'),
+      key: 'lastChange',
+      label: t('Last change'),
       sort: (row) => (row.lastTs ? new Date(row.lastTs).getTime() : null),
       className: 'text-muted-foreground',
       render: (row) => (
@@ -185,6 +202,19 @@ export const ActivityPanel = ({ client, projectId, roster, projectHref, document
       ),
     },
   ];
+
+  const seenAt = (id) => (id && lastSeen?.get(id)) || null;
+  const lastSeenColumn = (idOf) => ({
+    key: 'lastSeen',
+    label: t('Last seen'),
+    sort: (r) => {
+      const at = seenAt(idOf(r));
+      return at ? new Date(at).getTime() : null;
+    },
+    className: 'text-muted-foreground',
+    render: (r) => <LastSeenCell at={seenAt(idOf(r))} />,
+  });
+  if (lastSeen) tallyColumns.push(lastSeenColumn((row) => row.user?.id));
 
   const quietColumns = [
     {
@@ -213,6 +243,7 @@ export const ActivityPanel = ({ client, projectId, roster, projectHref, document
       render: (m) => m.id,
     },
   ];
+  if (lastSeen) quietColumns.push(lastSeenColumn((m) => m.id));
 
   return (
     <div className="flex flex-col gap-4">
