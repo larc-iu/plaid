@@ -509,7 +509,7 @@ A value that a field's tagset refuses is underlined in red, and a closed tagset 
 Changing a marked value makes it yours, plain like any value you type.
 Confirming one accepts it as it is.
 Either way the violet and amber italics disappear as you work through a document, and History keeps what was there before.
-**Enter** on a marked value you have not changed accepts that one value and moves to the next cell, so walking down a row with Enter accepts each marked value on the way.
+**Enter** on a marked value you have not changed accepts that one value and moves to the next cell, so walking along a row with Enter accepts each marked value on the way.
 Three keys review a word at a time:
 
 * **Ctrl/Cmd+Enter** accepts everything proposed on a word and moves to the next.
