@@ -14,11 +14,21 @@
   A count is kept in memory per layer, document and pattern, beside the
   document's version, which every write to the document moves on (strict mode
   rests on it), and the number of the layer's tokens there. A read whose
-  signature matches answers from it, so a list read again costs one grouped
-  count and a read of the versions. Only committed state is kept: a read on a
-  transaction's connection (inside a `/batch`) neither reads nor fills the
-  cache, since what it sees may still roll back while a later write lands on
-  the same version and count.
+  signature matches answers from it, so a list read again costs a read of the
+  versions. Only committed state is kept: a read on a transaction's connection
+  (inside a `/batch`) neither reads nor fills the cache, since what it sees may
+  still roll back while a later write lands on the same version and count.
+
+  The number of a layer's tokens in a document is kept the same way, under no
+  pattern, beside the document's version and creation time (`plain-counts`).
+  It is what the project list's query of tokens per layer reads
+  (`layer-totals`), and the signature above takes it from there. Every write
+  that adds, removes or moves a token of a document bumps that document's
+  version in its own transaction, a document restored from history comes back
+  at a version past every one it had, and an id is never used twice except
+  after a project is purged, whose documents come back with a new creation
+  time. The versions are read before the tokens are counted, so a count is
+  never older than the version it is kept beside.
 
   A surface matches as the query language's REGEXP decides
   (`plaid.query.clauses/canonical-finder`): as stored, or in NFC with the pattern
@@ -58,7 +68,8 @@
              (refuse! 400 (str "invalid regex: " (.getMessage e))))))))
 
 (defonce ^:private cache
-  ;; [layer doc pattern] -> [[token count, document version] count]
+  ;; [layer doc pattern] -> [[token count, document version] count], and
+  ;; [layer doc nil] -> [[document version, created at] token count]
   (java.util.concurrent.ConcurrentHashMap.))
 
 (def ^:private cache-cap 200000)
@@ -67,6 +78,62 @@
   "A read's rows as vectors, ids as strings, nothing coerced."
   [db sql-map]
   (jdbc/execute! db (psc/format-sql sql-map) {:builder-fn rs/as-unqualified-arrays}))
+
+(defn- plain-counts
+  "How many tokens of each layer of `layers` (`[[layer-id project-id]]`) each
+  document of its project holds, as `[[layer-id document-id n]]` with n > 0.
+  `cached?` false reads them all now, true answers what it can from the
+  cache and counts the rest, one read per layer."
+  [db layers cached?]
+  (if-not cached?
+    (vec (rest (rows db {:select [:token_layer_id :document_id [[:count :*]]]
+                         :from [:tokens]
+                         :where [:in :token_layer_id (mapv first layers)]
+                         :group-by [:token_layer_id :document_id]})))
+    ;; The versions first: a count read after them is never older.
+    (let [docs (group-by second (rest (rows db {:select [:id :project_id :version :created_at]
+                                                :from [:documents]
+                                                :where [:in :project_id (vec (distinct (map second layers)))]})))
+          ^java.util.Map cache cache
+          out (java.util.ArrayList.)]
+      (when (> (.size cache) cache-cap) (.clear cache))
+      (doseq [[layer project] layers]
+        (let [ds (docs project)
+              known (into {} (keep (fn [[doc _ version created]]
+                                     (let [[sig n] (.get cache [layer doc nil])]
+                                       (when (= sig [version created]) [doc n]))))
+                          ds)
+              missing (vec (remove known (map first ds)))
+              counted (into {} (mapcat (fn [chunk]
+                                         (rest (rows db {:select [:document_id [[:count :*]]]
+                                                         :from [:tokens]
+                                                         :where [:and [:= :token_layer_id layer]
+                                                                 [:in :document_id (vec chunk)]]
+                                                         :group-by [:document_id]})))
+                                       (partition-all 500 missing)))]
+          (doseq [[doc _ version created] ds
+                  :when (not (contains? known doc))]
+            (.put cache [layer doc nil] [[version created] (get counted doc 0)]))
+          (doseq [[doc n] (concat known counted)
+                  :when (pos? n)]
+            (.add out [layer doc n]))))
+      (vec out))))
+
+(defn layer-totals
+  "How many tokens each token layer of the projects `scope` (project ids)
+  holds, as `[[layer-id n]]` with n > 0, by layer id: what a query of
+  tokens grouped by their layer answers (`plaid.sql.query.exec`). Read on
+  `conn`, which must not hold a transaction, from the cache where the
+  documents have not moved."
+  [conn scope]
+  (let [layers (vec (rest (rows conn {:select [:id :project_id] :from [:token_layers]
+                                      :where [:in :project_id (vec scope)]})))]
+    (if (empty? layers)
+      []
+      (->> (plain-counts conn layers true)
+           (reduce (fn [m [layer _ n]] (update m layer (fnil + 0) n)) {})
+           (sort-by key)
+           (mapv vec)))))
 
 (defn- count-doc
   "The tokens of `layer` in `doc` whose surface `matches?`, read now: the
@@ -100,8 +167,8 @@
         projects (resolve/effective-scope db user-id nil)
         ids (vec (distinct (map str/lower-case layer-ids)))
         layers (if (and (seq ids) (seq projects))
-                 (mapv first (rest (rows db {:select [:id] :from [:token_layers]
-                                             :where [:and [:in :id ids] [:in :project_id (vec projects)]]})))
+                 (vec (rest (rows db {:select [:id :project_id] :from [:token_layers]
+                                      :where [:and [:in :id ids] [:in :project_id (vec projects)]]})))
                  [])
         deadline (+ (System/currentTimeMillis) (long *timeout-ms*))
         ;; A route's :db is the datasource, except inside a batch, where it is
@@ -109,15 +176,10 @@
         cached? (not (instance? java.sql.Connection db))]
     (if (empty? layers)
       []
-      (let [groups (rest (rows db {:select [:token_layer_id :document_id [[:count :*]]]
-                                   :from [:tokens]
-                                   :where [:in :token_layer_id layers]
-                                   :group-by [:token_layer_id :document_id]}))
+      (let [groups (plain-counts db layers cached?)
             versions (into {} (rest (rows db {:select [:d.id :d.version]
                                               :from [[:documents :d]]
-                                              :where [:in :d.project_id
-                                                      {:select [:project_id] :from [:token_layers]
-                                                       :where [:in :id layers]}]})))
+                                              :where [:in :d.project_id (vec (distinct (map second layers)))]})))
             out (java.util.ArrayList.)]
         (when (> (.size ^java.util.Map cache) cache-cap) (.clear ^java.util.Map cache))
         (doseq [[layer doc cnt] groups]

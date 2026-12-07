@@ -497,6 +497,27 @@
 
 (declare run-query)
 
+(defn- tokens-per-layer?
+  "Whether `branches` are the project list's word count, and nothing more:
+  one clause `[:token ?t {:layer ?l}]` grouped by `?l` with a count, scoped
+  by project ids or not at all (plaid-ui's `wordCountsByProject`). That
+  count is answered from the counts `plaid.sql.token-counts` keeps per
+  document, and every other query runs as it is written."
+  [branches]
+  (let [[b & more] branches
+        [[head t {:keys [layer] :as cmap}] & clauses] (:where b)]
+    (and (nil? more)
+         (nil? clauses)
+         (= :token head)
+         (symbol? t)
+         (symbol? layer)
+         (not= t layer)
+         (= {:layer layer} cmap)
+         (= {:group [layer] :aggregates [[:count]]} (:return b))
+         (= {t :token layer :token-layer} (::ast/var-kinds b))
+         (every? #{:where :return :scope ::ast/var-kinds} (keys b))
+         (every? #{:project-ids} (keys (:scope b))))))
+
 (defn run
   "Execute a query. `raw` is the (JSON- or EDN-dialect) request body. See
   `run-query` for the result envelope.
@@ -528,13 +549,22 @@
         col-kws (mapv keyword cols)
         ;; exec owns the limit policy: compile every branch without its own
         ;; :limit, then apply the effective limit once at assembly.
-        hqs (mapv (fn [b] (qc/compile-query (qr/resolve-query db user-id (dissoc b :limit)))) branches)]
+        resolved (mapv (fn [b] (qr/resolve-query db user-id (dissoc b :limit))) branches)
+        hqs (mapv qc/compile-query resolved)]
     (cond
       (clauses/aggregate? head)
       (let [plan (qc/aggregate-plan (first hqs))
             lim (min (or (:limit head) agg-group-cap) agg-group-cap)
             {:keys [hq read-kws labels]} (aggregate-query hqs plan (inc lim))
-            rows (run-heavy db (fn [conn] (psc/q conn hq)) deadline)
+            ;; Never inside a batch: the counts kept are of committed state.
+            kept? (and (tokens-per-layer? branches)
+                       (not (instance? java.sql.Connection db)))
+            layer-totals (when kept? (requiring-resolve 'plaid.sql.token-counts/layer-totals))
+            rows (run-heavy db (fn [conn]
+                                 (if kept?
+                                   (mapv #(zipmap read-kws %) (layer-totals conn (::qr/scope (first resolved))))
+                                   (psc/q conn hq)))
+                            deadline)
             truncated? (> (count rows) lim)
             rows (vec (take lim rows))]
         {:return :aggregate
