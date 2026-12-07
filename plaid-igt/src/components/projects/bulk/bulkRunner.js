@@ -13,10 +13,11 @@
 
 import { IgtDocument, loadProjectVocabularies, rebaseVocabLinks } from '@/domain/IgtDocument';
 import { readLayerIds } from '@/domain/documentReads';
-import { readAll } from '@ui/lib/documentReads.js';
+import { readAll, readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '@/domain/vocabLookup';
 import { readIgnoredTokens } from '@/domain/igtConfig';
-import { chunk } from '@/domain/bulk';
+import { chunk, withMintedIds } from '@/domain/bulk';
+import { planSheetDoc, repeatedIds, valuesNow } from './sheetPlan.js';
 import { dropPrecedent } from '@/domain/precedentCache';
 import { readVocabulary } from '@/domain/vocabCache';
 import { extractAnalysis, analysisSignature } from '@/domain/analysisMemory';
@@ -465,6 +466,161 @@ export async function applyField(
   });
   return stoppedOrDone(
     { changed, skipped, ...(cleared ? { cleared } : {}), ...(failed ? { failed } : {}) },
+    changed,
+  );
+}
+
+// ---- spreadsheet --------------------------------------------------------------
+
+/**
+ * A spreadsheet's plan (sheetPlan.js): `sheet` is readSheet's, `targets` the
+ * mapped columns. Each document the file names is read once, four at a time,
+ * with every field, and a document that cannot be read (deleted, or not this
+ * person's) skips its rows. Returns { rows, skips, blanks, unchanged, docs,
+ * versions, replan }, `skips` with each one's `docId`.
+ */
+export async function planSheet(client, project, sheet, targets, onProgress) {
+  const twice = repeatedIds(sheet.rows);
+  const byDoc = new Map();
+  const skips = [];
+  for (const r of sheet.rows) {
+    if (!r.id || !r.docId) {
+      skips.push({ reason: 'missing', line: r.line, id: r.id, docId: r.docId });
+      continue;
+    }
+    if (!byDoc.has(r.docId)) byDoc.set(r.docId, []);
+    byDoc.get(r.docId).push(r);
+  }
+  const layers = readLayerIds(project);
+  const read = (docId) => client.documents.get(docId, true, undefined, layers ?? undefined);
+  const docOf = (raw) =>
+    new IgtDocument({ raw, project, vocabularies: {}, client, projectId: project.id });
+  const rows = [];
+  const docs = [];
+  let blanks = 0;
+  let unchanged = 0;
+  const ids = [...byDoc.keys()];
+  let done = 0;
+  for await (const { id, value, error } of readInOrder(ids, read)) {
+    onProgress?.((done += 1), ids.length);
+    if (error) {
+      if (!unreadable(error)) throw error;
+      for (const r of byDoc.get(id))
+        skips.push({ reason: 'document', line: r.line, id: r.id, docId: id });
+      continue;
+    }
+    const doc = docOf(value);
+    docs.push(doc);
+    const part = planSheetDoc(doc, byDoc.get(id), targets, twice);
+    rows.push(...part.rows);
+    skips.push(...part.skips.map((s) => ({ ...s, docId: id })));
+    blanks += part.blanks;
+    unchanged += part.unchanged;
+  }
+  // One document read again and planned from the same rows, for a document
+  // that changed between Preview and Apply.
+  const replan = async (docId) => {
+    const doc = docOf(await read(docId));
+    const mine = byDoc.get(docId) || [];
+    return {
+      version: doc.raw?.version,
+      rows: planSheetDoc(doc, mine, targets, twice).rows,
+      now: valuesNow(doc, mine, targets),
+    };
+  };
+  return { rows, skips, blanks, unchanged, docs, versions: versionsOf(docs), replan };
+}
+
+// A spreadsheet's change still reads as the preview showed it.
+const sameSheetChange = (a, b) => a.kind === b.kind && a.old === b.old && a.new === b.new;
+
+// Write the selected changes of a spreadsheet, one document at a time, each
+// document's in one batch at the version the preview read: a changed value
+// is a span update, a value for a token with none is a new span, one request
+// per field. A document changed since the preview is read again, and only the
+// changes whose rows still check as downloaded are written (see
+// sendDocument). The whole run is one operation, a bulk edit.
+//
+// `writer` is the person's writerPolicy, as for Replace in a field: a changed
+// value carries valueEditStamp, and a new span the create stamp. Returns {
+// changed, created, docsChanged, skipped, failed? }, `created` how many of
+// `changed` were new spans. Rows that landed or were skipped are marked
+// `applied`, as Replace's are.
+export async function applySheet(
+  client,
+  { rows, versions, replan },
+  { writer, label, onProgress },
+) {
+  let changed = 0;
+  let created = 0;
+  let docsChanged = 0;
+  let skipped = 0;
+  let failed = null;
+  const send = (planned) =>
+    client.batched(async (b) => {
+      const updates = planned.filter((r) => r.kind === 'update');
+      for (const part of chunk(updates)) {
+        b.spans.bulkUpdate(
+          part.map((r) => {
+            const ops = metadataOps(
+              writer.valueEditStamp(r.metadata, {
+                changes: !sameStoredValue(r.old, r.new),
+                value: r.new,
+                probsKey: VALUE_PROBS_KEY,
+              }),
+            );
+            return { id: r.spanId, value: r.new, ...(ops.length ? { metadata: ops } : {}) };
+          }),
+        );
+      }
+      // The bulk create takes one field per request.
+      const byLayer = new Map();
+      for (const r of planned.filter((x) => x.kind === 'create')) {
+        if (!byLayer.has(r.layerId)) byLayer.set(r.layerId, []);
+        byLayer.get(r.layerId).push(r);
+      }
+      for (const [layerId, creates] of byLayer) {
+        for (const part of chunk(creates)) {
+          b.spans.bulkCreate(
+            withMintedIds(
+              part.map((r) => ({
+                spanLayerId: layerId,
+                tokens: [r.tokenId],
+                value: r.new,
+                ...(writer.createStamp ? { metadata: { ...writer.createStamp } } : {}),
+              })),
+            ),
+          );
+        }
+      }
+    });
+  await writeAcrossDocuments(client, label, 'spreadsheet', async () => {
+    const byDoc = rowsByDoc(rows.filter((r) => !r.applied));
+    let n = 0;
+    for (const [docId, docRows] of byDoc) {
+      onProgress?.((n += 1), byDoc.size);
+      const out = await sendDocument(client, {
+        docId,
+        version: versions?.[docId],
+        rows: docRows,
+        replan,
+        same: sameSheetChange,
+        landed: landedValue,
+        send,
+      }).catch((error) => {
+        failed = { docName: docRows[0]?.docName ?? null, error };
+        return null;
+      });
+      if (!out) return;
+      docRows.forEach((r) => (r.applied = true));
+      if (out.sent.length) docsChanged += 1;
+      changed += out.sent.length;
+      created += out.sent.filter((r) => r.kind === 'create').length;
+      skipped += out.skipped.length;
+    }
+  });
+  return stoppedOrDone(
+    { changed, created, docsChanged, skipped, ...(failed ? { failed } : {}) },
     changed,
   );
 }

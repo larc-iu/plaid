@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Replace, ReplaceAll, Wand2, Merge } from 'lucide-react';
+import { Replace, ReplaceAll, Wand2, Merge, FileSpreadsheet } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
@@ -8,6 +8,7 @@ import { FieldPanel } from './FieldPanel.jsx';
 import { MergePanel } from './MergePanel.jsx';
 import { ReanalyzePanel } from './ReanalyzePanel.jsx';
 import { RespellPanel } from './RespellPanel.jsx';
+import { SpreadsheetPanel } from './SpreadsheetPanel.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { useClientApart } from '@/hooks/useClientApart';
 import { t } from '@ui/lib/i18n.js';
@@ -22,13 +23,20 @@ import { t } from '@ui/lib/i18n.js';
 // and match logic in bulkPlan.js. This file is the forms, the row list, and
 // the confirm step.
 
-const ICONS = { respell: Replace, field: ReplaceAll, reanalyze: Wand2, merge: Merge };
+const ICONS = {
+  respell: Replace,
+  field: ReplaceAll,
+  reanalyze: Wand2,
+  merge: Merge,
+  sheet: FileSpreadsheet,
+};
 
 const PANELS = {
   respell: RespellPanel,
   field: FieldPanel,
   reanalyze: ReanalyzePanel,
   merge: MergePanel,
+  sheet: SpreadsheetPanel,
 };
 
 const OP_IDS = OPERATIONS.map((o) => o.id);

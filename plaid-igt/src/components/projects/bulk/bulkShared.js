@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { notifyError, notifyWarning, humanizeError } from '@/utils/feedback';
 import { isUnknownOutcome } from '@ui/lib/errors.js';
 import { msg, t } from '@ui/lib/i18n.js';
+import { readTagsetName, resolveTagset } from '@/domain/tagsets';
 
 // What every Bulk Edit panel shares: the run state machine and the toasts.
 
@@ -79,6 +80,20 @@ export const notifyStopped = (failed, done, skipped = '') => {
       ? t('{done}. No answer for the lexicon entries, which may or may not be changed.', { done })
       : t('{done} before the lexicon entries failed.', { done });
   notifyWarning(`${said}${skipped}`, t('Stopped early'));
+};
+
+// The tagset governing a field Bulk Edit writes (a search domain), with its
+// name, or null. Only annotation fields have one: a morpheme form is a form,
+// not an annotation. A bulk write is a write like any other, so an enforcing
+// tagset bites here too, or the rule could be bypassed from inside the app
+// that enforces it.
+export const tagsetForTarget = (target, layerInfo, project) => {
+  if (!target || target.kind !== 'span') return null;
+  const layer = (layerInfo?.spanLayers?.[target.scope] || []).find((l) => l.id === target.layerId);
+  if (!layer) return null;
+  const ts = resolveTagset(layer.config, project?.config);
+  // The name rides along so the warning can say which list refused the values.
+  return ts ? { ...ts, name: readTagsetName(layer.config) } : null;
 };
 
 // ---- shared bits ----------------------------------------------------------------

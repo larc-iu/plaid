@@ -12,17 +12,11 @@ import {
   SelectLabel,
 } from '@ui/components/ui/select';
 import { notifySuccess, notifyWarning } from '@/utils/feedback';
-import {
-  isValueAllowed,
-  readingTagset,
-  readTagsetName,
-  resolveTagset,
-  tagsetEnforces,
-} from '@/domain/tagsets';
+import { isValueAllowed, readingTagset, tagsetEnforces } from '@/domain/tagsets';
 import { MATCH_TYPES, searchDomains } from '../search/searchQueries.js';
 import { blank, buildReplacer } from './bulkPlan.js';
 import { planField, applyField } from './bulkRunner.js';
-import { notifyStopped, skippedNote, useRun, useWriter } from './bulkShared.js';
+import { notifyStopped, skippedNote, tagsetForTarget, useRun, useWriter } from './bulkShared.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { scopeTextClass } from '@/domain/scopeColors';
 import {
@@ -37,18 +31,6 @@ import { usePreviewFocus } from './usePreviewFocus.js';
 import { fieldApplyLabel } from '@/domain/editLabels.js';
 
 // Field replace: find and replace inside one annotation field.
-// The tagset governing a replace target, or null. Only annotation fields have
-// one: a morpheme form is a form, not an annotation. A bulk replace is a write
-// like any other, so an enforcing tagset has to bite here too — otherwise the
-// rule is bypassable from inside the app that enforces it.
-const tagsetForTarget = (target, layerInfo, project) => {
-  if (!target || target.kind !== 'span') return null;
-  const layer = (layerInfo?.spanLayers?.[target.scope] || []).find((l) => l.id === target.layerId);
-  if (!layer) return null;
-  const ts = resolveTagset(layer.config, project?.config);
-  // The name rides along so the warning can say which list refused the values.
-  return ts ? { ...ts, name: readTagsetName(layer.config) } : null;
-};
 
 // "3 values replaced and 2 cleared in Gloss", or with `will`, "… will be
 // replaced …". A clear is a row whose replacement leaves nothing. `field` is

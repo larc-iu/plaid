@@ -164,6 +164,9 @@ export const parseTable = (text, name) => {
   return { delimiter, rows: parseDelimited(text, delimiter) };
 };
 
+/** The files a spreadsheet saves in its own format, which are not text. */
+export const SPREADSHEET_FILE = /\.(xlsx|xlsm|xlsb|xls|ods|numbers)$/i;
+
 /** How the delimiter reads in the UI. */
 export const delimiterName = (d) =>
   d === '\t' ? 'tab-separated' : d === ';' ? 'semicolon-separated' : 'comma-separated';

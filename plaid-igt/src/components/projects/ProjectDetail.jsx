@@ -321,7 +321,12 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
     body = (
       <>
         <SectionHeader title={tc('noun', 'Search')} />
-        <ProjectSearch project={project} projectId={projectId} client={client} />
+        <ProjectSearch
+          project={project}
+          projectId={projectId}
+          client={client}
+          canManage={canManage}
+        />
       </>
     );
   } else if (active === 'bulk' && canManage) {

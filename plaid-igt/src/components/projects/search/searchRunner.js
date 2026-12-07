@@ -15,7 +15,16 @@ import { buildMatchSpec, hitsQueries, hitsByDocQueries, freqQueries } from './se
 import { buildItemNumbers, itemLabel } from '@/domain/vocabDictionary';
 import { readVocabulary } from '@/domain/vocabCache';
 import { readLayerIds } from '@/domain/documentReads';
+import { readAll } from '@ui/lib/documentReads.js';
 import { t } from '@ui/lib/i18n.js';
+import {
+  CSV_ROW_CAP,
+  hasTranslation,
+  hitLevel,
+  hitsHeader,
+  hitsRows,
+  levelLayers,
+} from './hitsCsv.js';
 
 const MAX_DOCS = 12;
 const MAX_FREQ_ROWS = 200;
@@ -293,6 +302,78 @@ export async function runHitsSearch(
   };
 }
 
+// ---- hits as a spreadsheet -------------------------------------------------
+
+/** A download refused for having more hits than a file takes. */
+export class TooManyHitsError extends Error {
+  constructor(n) {
+    super(`${n} hits`);
+    this.name = 'TooManyHitsError';
+  }
+}
+
+/**
+ * Every hit of a search as a spreadsheet's rows: { header, rows }, rows in
+ * hitsHeader's order (hitsCsv.js). Unlike the Hits view, every document with
+ * a hit is read (four at a time, `onProgress(done, total)`), with all its hit
+ * ids. More than CSV_ROW_CAP hits by the exact grouped counts throws
+ * TooManyHitsError before any document is read. `linkOf(docId, sentenceId)`
+ * is the absolute address of a sentence in Analyze.
+ */
+export async function runHitsDownload(
+  client,
+  project,
+  layerInfo,
+  domain,
+  queryText,
+  matchType,
+  { onProgress, linkOf },
+) {
+  const level = hitLevel(domain);
+  if (!level) throw new Error(`No download for ${domain?.kind}`);
+  const spec = buildMatchSpec(queryText, matchType);
+  const counts = new Map();
+  for (const r of await runAll(client, hitsByDocQueries(domain, spec))) {
+    for (const [docId, n] of r?.results || [])
+      counts.set(String(docId), (counts.get(String(docId)) || 0) + n);
+  }
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  if (total > CSV_ROW_CAP) throw new TooManyHitsError(total);
+  const docIds = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+
+  // The text, sentences, words, the morphemes for a morpheme's hits, the
+  // fields at the hit's level and the sentence fields (the translation).
+  const spans = [
+    ...levelLayers(layerInfo, level).map((l) => l.id),
+    ...levelLayers(layerInfo, 'sentence').map((l) => l.id),
+  ];
+  const all = readLayerIds(project, { spans });
+  const morphemes = layerInfo?.morphemeTokenLayer?.id;
+  const layers = all && level !== 'morpheme' ? all.filter((id) => id !== morphemes) : all;
+  const translation = level !== 'sentence' && hasTranslation(layerInfo);
+  const perDoc = await readAll(
+    docIds,
+    async (docId) => {
+      const [raw, idResults] = await Promise.all([
+        client.documents.get(docId, true, undefined, layers ?? undefined),
+        runAll(client, hitsQueries(domain, spec, docId, { limit: CSV_ROW_CAP })),
+      ]);
+      const hitIds = new Set();
+      for (const r of idResults) for (const row of r?.results || []) hitIds.add(String(row[0]));
+      const doc = new IgtDocument({
+        raw,
+        project,
+        vocabularies: {},
+        client,
+        projectId: project.id,
+      });
+      return hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf });
+    },
+    { onProgress },
+  );
+  return { header: hitsHeader(layerInfo, level, translation), rows: perDoc.flat() };
+}
+
 // ---- frequencies mode ------------------------------------------------------
 
 export async function runFreqSearch(client, domain, queryText, matchType) {
@@ -349,5 +430,7 @@ export async function runFreqSearch(client, domain, queryText, matchType) {
     totalValues: rows.length,
     totalHits: rows.reduce((a, [, n]) => a + n, 0),
     rows: rows.slice(0, MAX_FREQ_ROWS),
+    // Every row, for the download.
+    allRows: rows,
   };
 }

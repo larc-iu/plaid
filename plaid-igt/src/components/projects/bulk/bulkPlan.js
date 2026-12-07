@@ -3,7 +3,7 @@
 // checkbox-per-match preview and the runner can turn into writes. No client,
 // no React.
 //
-// The four operations, and what their rows are:
+// The operations, and what their rows are:
 //   respell    — word tokens whose surface form changes under a substitution
 //                (plus the morpheme forms and lexicon entries that should
 //                follow the respelling);
@@ -11,7 +11,8 @@
 //   reanalyze  — every occurrence of one word form, with its current analysis,
 //                so one analysis can be applied to all of them;
 //   merge      — lexicon entries folded into one survivor (no rows here: the
-//                server moves the links).
+//                server moves the links);
+//   sheet      — field values read from a hits spreadsheet (sheetPlan.js).
 //
 // Match semantics are the Search tab's (searchQueries.js): `contains` is a
 // case-insensitive literal, `exact` is whole-value equality (canonically
@@ -48,6 +49,13 @@ export const OPERATIONS = [
     id: 'merge',
     label: msg('Merge lexicon entries'),
     blurb: msg('Fold duplicate entries into one. Every linked word or morpheme follows.'),
+  },
+  {
+    id: 'sheet',
+    label: msg('Update from a spreadsheet'),
+    blurb: msg(
+      'Write values from a downloaded hits file back to those words, morphemes or sentences.',
+    ),
   },
 ];
 

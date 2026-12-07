@@ -127,7 +127,7 @@ const formlessAlone = (layer, spec, doc) => {
 const wordsOnly = (domain) =>
   domain.wordValue ? [['token', '?t', { value: domain.wordValue }]] : [];
 
-const HIT_LIMIT = 500;
+const DEFAULT_HIT_LIMIT = 500;
 
 // One query per (vocabulary, token layer) of a lexicon domain, the linked
 // token held to that layer. `token` is the token clause's other constraints.
@@ -153,8 +153,9 @@ const lexiconQueries = (domain, spec, token, rest) =>
 // a group headed "24 hits" whose body read "could not be located (it may have
 // changed since the search)". Nothing had changed; the ids were never asked
 // for. Per document the cap is per document, so a group is empty only when
-// that one document really has more than HIT_LIMIT hits.
-export function hitsQueries(domain, spec, docId) {
+// that one document really has more than HIT_LIMIT hits. `limit` overrides
+// HIT_LIMIT, for a download that wants every hit.
+export function hitsQueries(domain, spec, docId, { limit: HIT_LIMIT = DEFAULT_HIT_LIMIT } = {}) {
   if (domain.kind === 'token') {
     return [
       {

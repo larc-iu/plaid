@@ -58,6 +58,7 @@ import {
   makeValueNormalizer,
   makeRefusal,
   serializeImportReport,
+  SPREADSHEET_FILE,
 } from '@/import/vocabBulk';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
@@ -360,9 +361,6 @@ const LegendEntry = ({ term, children }) => (
     <dd className="inline text-muted-foreground">{children}</dd>
   </div>
 );
-
-// The files a spreadsheet saves in its own format, which are not text.
-const SPREADSHEET_FILE = /\.(xlsx|xlsm|xlsb|xls|ods|numbers)$/i;
 
 const TEXT_INPUT_TYPES = new Set(['text', 'number', 'search', '']);
 const isTextField = (el) =>

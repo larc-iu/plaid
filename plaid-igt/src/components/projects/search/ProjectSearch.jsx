@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
-import { FileText } from 'lucide-react';
+import { Download, FileText } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { SearchInput, ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
@@ -19,7 +19,9 @@ import { isQueryTimeout } from '@ui/lib/errors.js';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { MATCH_TYPES, searchDomains } from './searchQueries.js';
 import { PatternError } from '@ui/domain/javaRegex.js';
-import { runHitsSearch, runFreqSearch } from './searchRunner.js';
+import { runHitsSearch, runFreqSearch, runHitsDownload, TooManyHitsError } from './searchRunner.js';
+import { CSV_ROW_CAP, freqCsv, hitLevel, toSpreadsheetCsv } from './hitsCsv.js';
+import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { MarkedText } from '@ui/components/shared/MarkedText.jsx';
 import { hitTo, rememberCaret } from './hitLinks.js';
@@ -31,7 +33,30 @@ import { NoteLine } from './NoteLine.jsx';
 // own direction kept inside a line in the page's.
 const searched = (query) => <bdi className="whitespace-pre-wrap">{query}</bdi>;
 
-export const ProjectSearch = ({ project, projectId, client }) => {
+// The absolute address that opens a sentence in Analyze, for a downloaded
+// row: off location.origin and pathname, since the packaged app is served
+// under /igt/ and the routes live in the hash (as the grid's Copy link).
+const sentenceHref = (projectId) => (docId, sentenceId) => {
+  const { origin, pathname } = window.location;
+  return `${`${origin}${pathname}`.replace(/\/$/, '')}/#${hitTo(projectId, docId, sentenceId)}`;
+};
+
+// A spreadsheet saved as a download.
+const saveCsv = (text, name) =>
+  saveBlob(new Blob([text], { type: 'text/csv;charset=utf-8' }), `${sanitizeFilename(name)}.csv`);
+
+// `Download CSV` on a view's count line. Disabled with `refusal` as its title,
+// which a disabled button cannot show itself.
+const DownloadButton = ({ busyText, refusal, onClick }) => (
+  <span className="ml-auto" title={refusal || undefined}>
+    <Button variant="outline" size="sm" disabled={!!busyText || !!refusal} onClick={onClick}>
+      <Download className="h-3.5 w-3.5" />
+      {busyText || t('Download CSV')}
+    </Button>
+  </span>
+);
+
+export const ProjectSearch = ({ project, projectId, client, canManage = false }) => {
   const layerInfo = useMemo(() => getIgtLayerInfo(project), [project]);
   const domains = useMemo(
     () => searchDomains(layerInfo, project.vocabs),
@@ -57,6 +82,8 @@ export const ProjectSearch = ({ project, projectId, client }) => {
   const [mode, setMode] = useState(ran.mode);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  // What a download running says it is doing, else null.
+  const [downloading, setDownloading] = useState(null);
 
   // Write what a run used, replacing rather than pushing: a search is where
   // you already are, not somewhere you went, so Back leaves the tab.
@@ -106,7 +133,7 @@ export const ProjectSearch = ({ project, projectId, client }) => {
           : await runHitsSearch(client, project, layerInfo, domain, queryText, matchType);
       // The query it was for, as searched, for the line that says it found
       // nothing (a stray space then shows).
-      setResult({ ...r, query: queryText });
+      setResult({ ...r, query: queryText, domain, matchType });
     } catch (err) {
       // The box and the URL now say this query, so the last one's hits go.
       setResult(null);
@@ -129,6 +156,48 @@ export const ProjectSearch = ({ project, projectId, client }) => {
     } finally {
       setBusy(false);
     }
+  };
+
+  // Every hit of the search on screen as a spreadsheet, for a maintainer.
+  const downloadHits = async () => {
+    if (downloading || !result) return;
+    const { domain: searchedIn, query, matchType: how } = result;
+    setDownloading(t('Reading {done} of {total}…', { done: 0, total: result.totalDocs }));
+    try {
+      const { header, rows } = await runHitsDownload(
+        client,
+        project,
+        layerInfo,
+        searchedIn,
+        query,
+        how,
+        {
+          onProgress: (done, total) =>
+            setDownloading(t('Reading {done} of {total}…', { done, total })),
+          linkOf: sentenceHref(projectId),
+        },
+      );
+      saveCsv(toSpreadsheetCsv(header, rows), `hits ${searchedIn.label} ${how} ${query}`); // i18n-ignore: a file name
+    } catch (err) {
+      if (!(err instanceof TooManyHitsError)) console.error('Download failed:', err);
+      notifyError(
+        err instanceof TooManyHitsError
+          ? t('Over 20,000 hits. Narrow the search.')
+          : humanizeError(err, t('Try again or simplify the query.')),
+        t('Failed to download'),
+      );
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  // The frequency table as a spreadsheet: every value the search counted.
+  const downloadFreq = () => {
+    const { domain: searchedIn, query, matchType: how } = result;
+    saveCsv(
+      freqCsv(result.allRows ?? result.rows),
+      `frequencies ${searchedIn.label} ${how} ${query}`,
+    ); // i18n-ignore: a file name
   };
 
   const switchMode = (m) => {
@@ -224,17 +293,28 @@ export const ProjectSearch = ({ project, projectId, client }) => {
       {/* Results */}
       {result?.mode === 'hits' && (
         <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            {result.truncated
-              ? t(
-                  '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}} (capped, so refine your search for exact totals)',
-                  { n: result.totalHits, docs: result.totalDocs },
-                )
-              : t(
-                  '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}}',
-                  { n: result.totalHits, docs: result.totalDocs },
-                )}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">
+              {result.truncated
+                ? t(
+                    '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}} (capped, so refine your search for exact totals)',
+                    { n: result.totalHits, docs: result.totalDocs },
+                  )
+                : t(
+                    '{n, plural, one {# hit} other {# hits}} in {docs, plural, one {# document} other {# documents}}',
+                    { n: result.totalHits, docs: result.totalDocs },
+                  )}
+            </p>
+            {canManage && result.totalHits > 0 && hitLevel(result.domain) && (
+              <DownloadButton
+                busyText={downloading}
+                refusal={
+                  result.totalHits > CSV_ROW_CAP ? t('Over 20,000 hits. Narrow the search.') : null
+                }
+                onClick={downloadHits}
+              />
+            )}
+          </div>
           {result.groups.map((g) => (
             <div key={g.docId} className="rounded-lg border bg-card">
               <div className="flex items-center gap-2 border-b bg-muted/50 px-4 py-2">
@@ -310,12 +390,15 @@ export const ProjectSearch = ({ project, projectId, client }) => {
 
       {result?.mode === 'freq' && (
         <div className="rounded-lg border bg-card p-4">
-          <p className="mb-3 text-sm text-muted-foreground">
-            {t(
-              '{n, plural, one {# distinct value} other {# distinct values}} · {total, plural, one {# total occurrence} other {# total occurrences}}',
-              { n: result.totalValues, total: result.totalHits },
-            )}
-          </p>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">
+              {t(
+                '{n, plural, one {# distinct value} other {# distinct values}} · {total, plural, one {# total occurrence} other {# total occurrences}}',
+                { n: result.totalValues, total: result.totalHits },
+              )}
+            </p>
+            {canManage && result.rows.length > 0 && <DownloadButton onClick={downloadFreq} />}
+          </div>
           {result.rows.length === 0 ? (
             <p className="break-words py-6 text-center text-sm text-muted-foreground">
               {tx('No matches for “{query}”.', { query: searched(result.query) })}

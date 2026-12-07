@@ -50,6 +50,15 @@ describe('ProjectBulkEdit', () => {
     await unmount();
   });
 
+  it('offers Update from a spreadsheet last, at op=sheet', async () => {
+    const { container, unmount } = await mount('/projects/p1?tab=bulk&op=sheet');
+    const tabs = all(container, '[role="tablist"] a');
+    expect(tabs.at(-1).textContent.trim()).toBe('Update from a spreadsheet');
+    expect(tabs.at(-1).getAttribute('href')).toContain('op=sheet');
+    expect(container.textContent).toContain('Choose file');
+    await unmount();
+  });
+
   it('writes no op for the activity that is the default', async () => {
     const { container, unmount } = await mount('/projects/p1?tab=bulk');
     const respell = hrefs(container)[0];
