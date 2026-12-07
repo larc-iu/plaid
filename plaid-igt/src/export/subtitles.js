@@ -100,7 +100,8 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   let textless = 0;
   const cues = [];
   for (const seg of igtDoc.alignmentTokens || []) {
-    if (!hasValidTimes(seg)) {
+    // A negative time is no time a subtitle can hold.
+    if (!hasValidTimes(seg) || seg.metadata.timeBegin < 0) {
       untimed += 1;
       continue;
     }

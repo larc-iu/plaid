@@ -142,6 +142,28 @@ describe('readSubtitles, SubRip', () => {
     expect(doc.warnings).toEqual(['1 block with no time line was not imported.']);
   });
 
+  it('starts a new cue at a later time line with no blank line, its number not text', () => {
+    const text = '1\n00:00:01,000 --> 00:00:02,000\nuno\n2\n00:00:03,000 --> 00:00:04,000\ndos\n';
+    expect(segments(build(text, 'a.srt').doc)).toEqual([
+      ['uno', 1, 2, null],
+      ['dos', 3, 4, null],
+    ]);
+  });
+
+  it('keeps a line holding --> that is no time line as text', () => {
+    const text = '1\n00:00:01,000 --> 00:00:02,000\nTom --> Jerry\n';
+    expect(segments(build(text, 'a.srt').doc)).toEqual([['Tom --> Jerry', 1, 2, null]]);
+  });
+
+  it('reads a line of 40,000 unclosed tags quickly', () => {
+    const line = '<v '.repeat(40000);
+    for (const name of ['a.vtt', 'a.srt']) {
+      const started = performance.now();
+      readSubtitles(`00:01.000 --> 00:02.000\n${line}{\\${line}\n`, name);
+      expect(performance.now() - started).toBeLessThan(500);
+    }
+  });
+
   it('refuses a file with no cues', () => {
     expect(() => readSubtitles('hello\n\nworld\n', 'a.srt')).toThrow(EafError);
     expect(() => readSubtitles('', 'a.srt')).toThrow('a.srt holds no subtitle cues.');
@@ -197,6 +219,27 @@ describe('readSubtitles, WebVTT', () => {
     ]);
   });
 
+  it('starts a new cue at a later time line with no blank line, the line before it text', () => {
+    // WebVTT ends a cue at any line holding "-->", so the "2" between is the
+    // first cue's last line, as a browser shows it.
+    const text = '1\n00:01.000 --> 00:02.000\nuno\n2\n00:03.000 --> 00:04.000\ndos\n';
+    expect(segments(build(text, 'a.vtt').doc)).toEqual([
+      ['uno 2', 1, 2, null],
+      ['dos', 3, 4, null],
+    ]);
+  });
+
+  it('reads a time line right after header lines as a cue', () => {
+    const text = 'WEBVTT\nKind: captions\n00:01.000 --> 00:02.000\nuno\n';
+    expect(segments(build(text, 'a.vtt').doc)).toEqual([['uno', 1, 2, null]]);
+  });
+
+  it('leaves a numeric reference to a surrogate or a control character as written', () => {
+    const text = '00:01.000 --> 00:02.000\na&#xD800;b&#1;c&#x7F;d&#x85;e&#9;f\n';
+    const [cue] = readSubtitles(text, 'a.vtt').tiers[0].annotations;
+    expect(cue.value).toBe('a&#xD800;b&#1;c&#x7F;d&#x85;e\tf');
+  });
+
   it('keeps overlapping cues of two speakers, and names the first voice of a cue with two', () => {
     const text = [
       'WEBVTT',
@@ -213,6 +256,25 @@ describe('readSubtitles, WebVTT', () => {
 });
 
 describe('subtitles round trip', () => {
+  it('vtt: a text holding --> comes back whole, also with no blank line before the next cue', () => {
+    const body = 'a --> b\nc';
+    const written = buildSubtitles(
+      {
+        body,
+        sortedSentences: [],
+        alignmentTokens: [makeAlignmentToken('a', 0, 7, 1, 2), makeAlignmentToken('b', 8, 9, 3, 4)],
+      },
+      'vtt',
+    );
+    expect(written).toContain('a --&gt; b');
+    for (const text of [written, written.replace(/\n\n(?=00:)/g, '\n')]) {
+      expect(segments(build(text, 'a.vtt').doc)).toEqual([
+        ['a --> b', 1, 2, null],
+        ['c', 3, 4, null],
+      ]);
+    }
+  });
+
   // Three segments: two speakers talking at once, and a line with characters
   // WebVTT escapes.
   const body = 'hola amigo\nqué tal\nTom & <Jerry> --> ok';

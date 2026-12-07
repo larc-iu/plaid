@@ -602,7 +602,9 @@ export async function runExport({
         let candidate = `${stem}${mediaExt}`;
         [candidate] = dedupeFilenames([...usedMediaNames, candidate]).slice(-1);
         usedMediaNames.add(candidate);
-        mediaFile = `media/${candidate}`;
+        // A video player finds a subtitle file only in the recording's own
+        // folder, under the recording's name, so there the two sit together.
+        mediaFile = `${format.mediaBesideDocument ? 'documents' : 'media'}/${candidate}`;
         mediaType = mime || '';
         // Already-compressed audio/video — store, don't deflate.
         mediaEntry = { path: mediaFile, data: bytes, opts: { level: 0 } };

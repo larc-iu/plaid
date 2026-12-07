@@ -1734,7 +1734,7 @@ Eight formats are supported:
 | One TextGrid per document, bundled into a `.zip` with its recording when it has one. Only time-aligned sentences go out (see <<_exporting_to_praat>>).
 
 | **Subtitles** (`.srt`, `.vtt`)
-| SubRip or WebVTT, one file per document, bundled into a `.zip` with its recording when it has one. Each time-aligned segment is a cue.
+| SubRip or WebVTT, one file per document, bundled into a `.zip` with its recording beside it under the same name when it has one, as a video player expects. Each time-aligned segment is a cue.
 
 | **LaTeX book** (`.zip`)
 | LaTeX source for a book of the texts, to compile with LuaLaTeX (see <<_latex_book>>).

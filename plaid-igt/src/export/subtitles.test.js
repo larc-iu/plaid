@@ -140,6 +140,23 @@ describe('buildSubtitles', () => {
     ]);
   });
 
+  it('counts a negative begin or end as no time, so no invalid time is written', () => {
+    const { warnings, context } = warned();
+    const out = buildSubtitles(
+      doc([
+        makeAlignmentToken('a', 0, 7, -1, 2),
+        makeAlignmentToken('b', 8, 12, -3, -2),
+        makeAlignmentToken('ok', 13, 19, 0, 1),
+      ]),
+      'vtt',
+      {},
+      context,
+    );
+    expect(out).toBe('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\ncuatro\n');
+    expect(out).not.toContain('-0');
+    expect(warnings).toEqual(['2 segments with no time were left out.']);
+  });
+
   it('writes a sentence field for each sentence the segment overlaps, repeated over a sentence of two', () => {
     const { warnings, context } = warned();
     const out = buildSubtitles(

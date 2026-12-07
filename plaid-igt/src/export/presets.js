@@ -51,6 +51,7 @@ const FORMAT_DEFAULTS = {
   vocabularyTsvs: false,
   archive: false,
   keepsMediaName: false,
+  mediaBesideDocument: false,
   dataset: false,
   bareType: 'text/plain;charset=utf-8',
   zipNote: null,
@@ -142,8 +143,8 @@ export const EXPORT_FORMATS = [
     options: (layers) => defaultTextGridOptions(layers),
   },
   // Subtitles, one cue per time-aligned segment (subtitles.js). The recording
-  // rides in the zip under the document's name, as the subtitle file does, so
-  // a video player finds the two together.
+  // sits beside the subtitle file in documents/, under the same name, since a
+  // video player looks for subtitles only in the recording's own folder.
   {
     ...FORMAT_DEFAULTS,
     id: 'srt',
@@ -151,6 +152,7 @@ export const EXPORT_FORMATS = [
     ext: 'srt',
     defaultName: 'SubRip', // i18n-ignore: a stored preset name
     media: true,
+    mediaBesideDocument: true,
     options: () => defaultSubtitleOptions(),
   },
   {
@@ -160,6 +162,7 @@ export const EXPORT_FORMATS = [
     ext: 'vtt',
     defaultName: 'WebVTT', // i18n-ignore: a stored preset name
     media: true,
+    mediaBesideDocument: true,
     bareType: 'text/vtt;charset=utf-8',
     options: () => defaultSubtitleOptions(),
   },

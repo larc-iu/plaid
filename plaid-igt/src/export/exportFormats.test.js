@@ -390,7 +390,7 @@ const ROWS = {
       type: null,
       files: {
         'documents/Alpha.srt': 'e3b0c44298fc',
-        'media/Alpha.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },
@@ -406,8 +406,8 @@ const ROWS = {
       files: {
         'documents/Alpha.srt': 'e3b0c44298fc',
         'documents/Beta.srt': 'e3b0c44298fc',
-        'media/Alpha.wav': '4bf5122f3445',
-        'media/Beta.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
+        'documents/Beta.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },
@@ -417,8 +417,8 @@ const ROWS = {
       files: {
         'documents/Alpha.srt': 'e3b0c44298fc',
         'documents/Beta.srt': 'e3b0c44298fc',
-        'media/Alpha.wav': '4bf5122f3445',
-        'media/Beta.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
+        'documents/Beta.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },
@@ -433,7 +433,7 @@ const ROWS = {
       type: null,
       files: {
         'documents/Alpha.vtt': '73420fdc0673',
-        'media/Alpha.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },
@@ -449,8 +449,8 @@ const ROWS = {
       files: {
         'documents/Alpha.vtt': '73420fdc0673',
         'documents/Beta.vtt': '73420fdc0673',
-        'media/Alpha.wav': '4bf5122f3445',
-        'media/Beta.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
+        'documents/Beta.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },
@@ -460,8 +460,8 @@ const ROWS = {
       files: {
         'documents/Alpha.vtt': '73420fdc0673',
         'documents/Beta.vtt': '73420fdc0673',
-        'media/Alpha.wav': '4bf5122f3445',
-        'media/Beta.wav': '4bf5122f3445',
+        'documents/Alpha.wav': '4bf5122f3445',
+        'documents/Beta.wav': '4bf5122f3445',
       },
       reads: ['media'],
     },

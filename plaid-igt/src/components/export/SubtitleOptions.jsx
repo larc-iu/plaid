@@ -39,7 +39,7 @@ export const SubtitleOptions = ({ options, layers, onChange }) => {
         />
         <Toggle
           label={t('Include media files')}
-          description={t('Bundles the recording, named as the subtitle file.')}
+          description={t('Bundles the recording beside the subtitle file, under the same name.')}
           checked={options.includeMedia !== false}
           onChange={(v) => set({ includeMedia: v })}
         />

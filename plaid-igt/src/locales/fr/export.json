@@ -166,7 +166,7 @@
   "All [entries]": "Toutes",
   "Cue text": "Texte des sous-titres",
   "Writes the speaker of each segment before its text.": "Écrit le locuteur de chaque segment avant son texte.",
-  "Bundles the recording, named as the subtitle file.": "Joint l’enregistrement, nommé comme le fichier de sous-titres.",
+  "Bundles the recording beside the subtitle file, under the same name.": "Joint l’enregistrement à côté du fichier de sous-titres, sous le même nom.",
   "One cue per time-aligned segment. With a sentence field, each cue shows that field for every sentence its segment overlaps. Segments with no time or no text are left out.": "Un sous-titre par segment aligné dans le temps. Avec un champ de phrase, chaque sous-titre montre ce champ pour toutes les phrases que son segment chevauche. Les segments sans temps ou sans texte sont omis.",
   "SubRip subtitles (.srt)": "Sous-titres SubRip (.srt)",
   "WebVTT subtitles (.vtt)": "Sous-titres WebVTT (.vtt)",

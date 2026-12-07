@@ -77,24 +77,29 @@ const decodeEntities = (s) =>
   s.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+));/g, (all, dec, hex, name) => {
     if (dec || hex) {
       const cp = dec ? Number(dec) : parseInt(hex, 16);
-      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : all;
+      // A surrogate, or a control character other than tab, is no character
+      // of text, so its reference stays as written.
+      const control = (cp < 0x20 && cp !== 0x09) || (cp >= 0x7f && cp <= 0x9f);
+      const surrogate = cp >= 0xd800 && cp <= 0xdfff;
+      return cp > 0 && cp <= 0x10ffff && !control && !surrogate ? String.fromCodePoint(cp) : all;
     }
     return ENTITIES[name] ?? all;
   });
 
-const VOICE = /<v(?:\.[^\s>]*)?(?:[ \t]+([^>]*))?>/g;
+// No pattern here crosses a "<", so an unclosed one cannot make it slow.
+const VOICE = /<v(?:\.[^\s<>]*)?(?:[ \t]+([^<>]*))?>/g;
 
 // A WebVTT cue's text and speaker, and how many voices it names.
 function vttText(raw) {
   const voices = [...raw.matchAll(VOICE)].map((m) => decodeEntities(m[1] ?? '').trim());
   const named = voices.filter(Boolean);
-  const text = decodeEntities(raw.replace(/<[^>]*>/g, ''));
+  const text = decodeEntities(raw.replace(/<[^<>]*>/g, ''));
   return { text, speaker: named[0] ?? '', voices: new Set(named).size };
 }
 
 // A SubRip cue's text with its tags and style marks taken out.
 const srtText = (raw) => ({
-  text: raw.replace(/\{\\[^}]*\}/g, '').replace(/<\/?[a-zA-Z][^>]*>/g, ''),
+  text: raw.replace(/\{\\[^{}]*\}/g, '').replace(/<\/?[a-zA-Z][^<>]*>/g, ''),
   speaker: '',
   voices: 0,
 });
@@ -121,6 +126,28 @@ export function readSubtitles(text, fileName = 'file.srt') {
     } else block.push(line);
   }
   if (block.length) blocks.push(block);
+
+  // A later time line inside a block starts a new cue, as WebVTT rules for
+  // any line holding "-->". In SubRip a bare number on the line before it is
+  // that cue's number.
+  const cut = (b) => {
+    const out = [];
+    let start = 0;
+    let own = timeLine(b[0]) ? 0 : b.length > 1 && timeLine(b[1]) ? 1 : -1;
+    for (let i = 1; i < b.length; i += 1) {
+      if (i <= own || !timeLine(b[i])) continue;
+      const from =
+        !vtt && i - 1 > Math.max(own, start) && /^\d+$/.test(b[i - 1].trim()) ? i - 1 : i;
+      out.push(b.slice(start, from));
+      start = from;
+      own = i;
+    }
+    out.push(b.slice(start));
+    return out;
+  };
+  const split = blocks.flatMap(cut);
+  blocks.length = 0;
+  blocks.push(...split);
 
   if (vtt && blocks.length && /^WEBVTT(?:[ \t]|$)/.test(blocks[0][0])) {
     // The header block, unless the cue right after "WEBVTT" was written with
