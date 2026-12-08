@@ -44,12 +44,17 @@ const Sparkline = ({ byDay, days = 14 }) => {
   }
   const peak = Math.max(1, ...cells.map(([, n]) => n));
   return (
-    <div className="flex h-6 items-end gap-px" aria-hidden="true">
+    // One width whatever the window, so the column does not grow to 90 bars'
+    // worth and the times beside it line up down the table.
+    <div
+      className={`flex h-6 w-40 shrink-0 items-end ${days > 30 ? '' : 'gap-px'}`}
+      aria-hidden="true"
+    >
       {cells.map(([date, n]) => (
         <div
           key={date}
           title={`${date}: ${n}`}
-          className="w-1.5 bg-primary/70"
+          className="min-w-0 flex-1 bg-primary/70"
           style={{ height: `${n === 0 ? 4 : Math.max(12, (n / peak) * 100)}%` }}
         />
       ))}
@@ -170,6 +175,7 @@ export const ActivityPanel = ({
     {
       key: 'delegated',
       label: t('By services and jobs'),
+      headerClassName: 'whitespace-nowrap',
       sort: (row) => row.delegatedChanges,
       align: 'right',
       className: 'tabular-nums',
@@ -193,8 +199,8 @@ export const ActivityPanel = ({
           {/* As many days as the window actually covers. Fixed at 14, a
               "Last 7 days" view drew seven bars that were flat by
               construction, which reads as "this person stopped working". */}
+          <span className="w-32 shrink-0 whitespace-nowrap">{timeAgo(row.lastTs)}</span>
           <Sparkline byDay={row.byDay} days={sparkDays} />
-          <span className="whitespace-nowrap">{timeAgo(row.lastTs)}</span>
         </div>
       ),
     },
