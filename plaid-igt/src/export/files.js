@@ -37,11 +37,13 @@ const FILES_AT_ONCE = 4;
 
 // One file as a one-file archive: its local header and data, its central
 // directory record, and the 22-byte end record (no comment, no zip64).
-function zipOne({ path, data, opts }) {
+function zipOne({ path, data, opts }, mtime) {
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   return new Promise((resolve, reject) => {
-    zip({ [path]: opts ? [bytes, opts] : bytes }, { level: 6 }, (err, out) =>
-      err ? reject(err) : resolve(out),
+    zip(
+      { [path]: opts ? [bytes, opts] : bytes },
+      mtime ? { level: 6, mtime } : { level: 6 },
+      (err, out) => (err ? reject(err) : resolve(out)),
     );
   });
 }
@@ -95,9 +97,11 @@ function joinZips(parts) {
  * files: [{ path, data: string | Uint8Array, opts? }] → zip Blob, the entries
  * in the order given. Per-entry `opts` override the default compression —
  * media entries pass { level: 0 } since audio/video is already compressed.
- * Paths are unique (dedupeFilenames).
+ * Paths are unique (dedupeFilenames). `mtime` (a Date) is the time every
+ * entry is stamped with, in the local time zone as zip has it. Without it
+ * fflate stamps each entry with the time it is zipped.
  */
-export async function assembleZip(files) {
-  const parts = await readAll(files, zipOne, { inFlight: FILES_AT_ONCE });
+export async function assembleZip(files, { mtime = null } = {}) {
+  const parts = await readAll(files, (f) => zipOne(f, mtime), { inFlight: FILES_AT_ONCE });
   return new Blob([joinZips(parts)], { type: 'application/zip' });
 }

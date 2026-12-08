@@ -48,11 +48,16 @@
 // authors and dates ARE kept (a comparison decides what to ignore), and so is
 // the whole config of every layer and vocabulary.
 //
-// It runs in Node and in a browser alike, against a real core or the
-// converter's stand-in for one: recordings are hashed with Web Crypto, which
-// both have, rather than node:crypto.
+// It reads a project as it reads (view/reads.js): `snapshotProject` reads it
+// from a server (or the converter's stand-in for one) through a client, and
+// `snapshotOfReads` takes one already read, or planned by an importer and
+// read with no server (the converter's planReads.js), so every project is
+// snapshotted by the same code. It runs in Node and in a browser alike:
+// recordings are hashed with Web Crypto, which both have, rather than
+// node:crypto.
 
 import { stableStringify } from './stable.js';
+import { readProject } from '../domain/readProject.js';
 
 export { stableStringify };
 
@@ -67,17 +72,11 @@ const sortByKey = (rows, keyOf) =>
 const roleOf = (layer) => layer?.config?.plaid?.role ?? null;
 const layerLabel = (layer) => roleOf(layer) ?? `name=${layer.name}`;
 
-async function readMedia(client, documentId) {
-  // No timeout: a long recording takes longer than the client's default.
-  const data = await client.documents.getMedia(documentId, { timeout: null });
-  let bytes;
-  if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
-  else if (ArrayBuffer.isView(data))
-    bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  else if (data && typeof data.arrayBuffer === 'function')
-    bytes = new Uint8Array(await data.arrayBuffer());
-  else throw new Error(`unrecognized media response for document ${documentId}`);
-  return { bytes: bytes.byteLength, sha256: await sha256Hex(bytes) };
+/** A document's recording, its size and hash. */
+async function recordingOf(reads, documentId) {
+  const m = reads.media?.get(documentId);
+  if (!m) throw new Error(`no recording read for document ${documentId}`);
+  return { bytes: m.bytes.byteLength, sha256: await sha256Hex(m.bytes) };
 }
 
 /** The SHA-256 of `bytes` as lowercase hex. */
@@ -100,7 +99,16 @@ function itemFields(vocabConfig) {
  * presence is still recorded).
  */
 export async function snapshotProject(client, projectId, { media = true } = {}) {
-  const project = await client.projects.get(projectId);
+  return snapshotOfReads(await readProject(client, projectId, { media }), { media });
+}
+
+/**
+ * Snapshot a project as it reads (view/reads.js). With `media: false` a
+ * recording is recorded as there and not hashed, and `reads.media` is not
+ * looked at.
+ */
+export async function snapshotOfReads(reads, { media = true } = {}) {
+  const { project } = reads;
 
   // ---- layers ---------------------------------------------------------------
   const layerKeyById = new Map();
@@ -132,9 +140,7 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
   for (const [id, key] of layerKeyById) named.set(id, marker('layer', key));
 
   // ---- vocabularies: items first, since documents refer to them ----------------
-  const vocabsRaw = await Promise.all(
-    (project.vocabs || []).map((v) => client.vocabLayers.get(v.id, true)),
-  );
+  const vocabsRaw = reads.vocabularies || [];
   const itemKeyById = new Map();
   // A vocabulary key carries its ordinal among the linked vocabularies of that
   // name, as a document key does: core does not make names unique.
@@ -156,7 +162,7 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
   const itemRef = (id) => (id == null ? null : (itemKeyById.get(id) ?? `missing-item:${id}`));
 
   // ---- documents ----------------------------------------------------------------
-  const docRefs = await client.projects.listDocuments(projectId);
+  const docRefs = reads.documents || [];
   const docNameById = new Map();
   const tokenKeyById = new Map();
   const spanRefById = new Map();
@@ -174,8 +180,8 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
     named.set(ref.id, marker('document', `${ref.name}#${n}`));
   }
 
-  for (const ref of docRefs) {
-    const raw = await client.documents.get(ref.id, true);
+  for (const raw of docRefs) {
+    const ref = raw;
     const docName = docNameById.get(ref.id);
     const texts = [];
     const tokens = [];
@@ -301,7 +307,7 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
       key: docName,
       name: ref.name,
       metadata: raw.metadata || {},
-      media: raw.mediaUrl ? (media ? await readMedia(client, ref.id) : { present: true }) : null,
+      media: raw.mediaUrl ? (media ? await recordingOf(reads, ref.id) : { present: true }) : null,
       texts: sortByKey(texts, (t) => t.layer),
       tokens: sortByKey(tokens, (t) => t.key),
       spans: sortByKey(snapSpans, (sp) => sp.key),
@@ -338,7 +344,7 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
     edited: !!c.edited,
   });
   const docByKey = new Map(documents.map((d) => [d.key, d]));
-  const projectComments = await client.comments.list(projectId);
+  const projectComments = reads.comments || [];
   const unplaced = [];
   for (const c of projectComments) {
     const doc = c.documentId ? docByKey.get(docNameById.get(c.documentId)) : null;
@@ -372,7 +378,7 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
       }
       return { key: itemKeyById.get(it.id), form: it.form, metadata: md };
     });
-    const comments = (await client.comments.listInVocab(v.id)).map(snapComment);
+    const comments = (reads.vocabComments?.[v.id] || []).map(snapComment);
     vocabularies.push({
       key: vocabKeyById.get(v.id),
       name: v.name,
@@ -382,13 +388,11 @@ export async function snapshotProject(client, projectId, { media = true } = {}) 
     });
   }
 
-  const guidelines = (await client.guidelines.list(projectId, { includeBodies: true })).map(
-    (g) => ({
-      title: g.title,
-      body: g.body ?? '',
-      pinned: !!g.pinned,
-    }),
-  );
+  const guidelines = (reads.guidelines || []).map((g) => ({
+    title: g.title,
+    body: g.body ?? '',
+    pinned: !!g.pinned,
+  }));
 
   // Each app's service defaults name their fields by span layer id.
   const config = { ...(project.config || {}) };
