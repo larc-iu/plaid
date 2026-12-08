@@ -372,9 +372,7 @@
                                                                            :span-layers [{:id (id) :name "New field"
                                                                                           :config {:igt {:scope "Word"}}}]}]}]}}
                 "a cell of P" {:project {:id (:project p-ids)
-                                         :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]}}
-                "documents into an unknown project" {:project {:id (id)} :documents [(igt-document (assoc p-ids :project (id)) :name "Lost")]}
-                "documents into P on Q's layers" {:project {:id (:project p-ids)} :documents [(igt-document q-ids :name "Astray")]}}
+                                         :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]}}}
         outcomes (atom {})]
     (doseq [[caller [role request-fn]] (callers p-ids q-ids)
             [what body] bodies]
@@ -382,6 +380,21 @@
                             :world #(world! p-ids q-ids role)
                             :request-fn request-fn)]
         (swap! outcomes assoc [caller what] (:status r))))
+    (testing "a body that reaches past its own project is refused whole, 403 to all but an admin"
+      (doseq [[caller [role request-fn]] (callers p-ids q-ids)
+              [what body] {"documents into an unknown project"
+                           {:project {:id (id)} :documents [(igt-document (assoc p-ids :project (id)) :name "Lost")]}
+                           "documents into P on Q's layers"
+                           {:project {:id (:project p-ids)} :documents [(igt-document q-ids :name "Astray")]}}]
+        (fixtures/reset-db! fixtures/db)
+        (world! p-ids q-ids role)
+        (let [caller-fn (request-fn)
+              before (table-counts)
+              r (send-import caller-fn body)]
+          (swap! outcomes assoc [caller what] (:status r))
+          (is (contains? #{400 403} (:status r)) (str caller ", " what ": " (pr-str (:body r))))
+          (when (= "admin" caller) (is (= 400 (:status r))))
+          (is (= before (table-counts))))))
     (testing "the outcomes are the small routes' (shown for the report)"
       (is (= 201 (@outcomes ["writer" "documents into P"])))
       (is (= 403 (@outcomes ["writer" "a field into P"])))
@@ -432,3 +445,87 @@
     (is (= 400 (:status (send-import admin-request {:project {:id (id) :name "X" :colour "red"}}))))
     (is (= 400 (:status (send-import admin-request {:project {:id (id) :name "X"} :documents [{:id (id) :name "D" :txt "?"}]}))))
     (is (= 0 (count-rows :projects)))))
+
+;; ---------------------------------------------------------------------------
+;; Size, shape and one project
+
+(defn- many-tokens [ids n]
+  (let [d (igt-document ids)]
+    (assoc-in d [:text-layers 0 :token-layers 3 :tokens]
+              (vec (for [i (range n)] {:id (id) :begin 0 :end 7 :metadata {:timeBegin i :timeEnd i}})))))
+
+(deftest a-body-past-the-row-cap-is-refused-before-writing
+  (let [ids (ids)
+        body {:project (igt-project ids) :documents [(many-tokens ids (inc imports/max-import-rows))]}
+        r (send-import admin-request body)]
+    (is (= 413 (:status r)))
+    (is (= imports/max-import-rows (get-in r [:body :import-rows])))
+    (is (< imports/max-import-rows (get-in r [:body :rows])))
+    (is (string? (get-in r [:body :error])))
+    (is (= 0 (count-rows :projects)))
+    (testing "the cap is published"
+      (is (= imports/max-import-rows
+             (get-in (get-json admin-request "/api/v1/info") [:body :limits :import-rows]))))))
+
+(deftest config-is-for-what-the-import-makes
+  (let [ids (ids)
+        _ (is (= 201 (:status (send-import admin-request {:project (igt-project ids)}))))
+        r (send-import admin-request {:project {:id (:project ids) :config {:igt {:k 2}}}})]
+    (is (= 400 (:status r)))
+    (is (= "project" (get-in r [:body :at])))
+    (let [r (send-import admin-request {:project {:id (:project ids)
+                                                  :text-layers [{:id (:text-layer ids) :config {:igt {:k 2}}}]}})]
+      (is (= 400 (:status r)))
+      (is (= "project.text-layers[0]" (get-in r [:body :at]))))))
+
+(deftest a-parent-comes-before-its-children
+  (testing "a token layer listed before the parent the body makes for it"
+    (let [ids (ids)
+          r (send-import admin-request (update-in {:project (igt-project ids)} [:project :text-layers 0 :token-layers]
+                                                  (fn [ls] (vec (cons (second ls) (cons (first ls) (drop 2 ls)))))))]
+      (is (= 400 (:status r)))
+      (is (re-find #"List a parent layer before its children" (get-in r [:body :error])))
+      (is (= 0 (count-rows :projects)))))
+  (testing "a document listing word tokens before its sentences"
+    (let [ids (ids)
+          d (update-in (igt-document ids) [:text-layers 0 :token-layers]
+                       (fn [ls] (vec (cons (second ls) (cons (first ls) (drop 2 ls))))))
+          r (send-import admin-request {:project (igt-project ids) :documents [d]})]
+      (is (= 400 (:status r)))
+      (is (= "documents[0].text-layers[0].token-layers[0]" (get-in r [:body :at])))
+      (is (re-find #"before those of its parent layer" (get-in r [:body :error])))
+      (is (= 0 (count-rows :projects))))))
+
+(deftest an-import-writes-into-one-project
+  ;; user1 maintains P and Q, so each part alone would pass its gate.
+  (let [p-ids (ids) q-ids (ids)]
+    (is (= :ok (:status (small-routes admin-request {:project (igt-project p-ids)}))))
+    (is (= :ok (:status (small-routes admin-request {:project (igt-project q-ids :name "Q") :documents [(igt-document q-ids)]}))))
+    (doseq [p [p-ids q-ids]]
+      (rest-handler (admin-request :post (str "/api/v1/projects/" (:project p) "/maintainers/user1@example.com"))))
+    (let [before (table-counts)
+          q-doc (:doc (psc/q1 fixtures/db {:select [[:id :doc]] :from [:documents]
+                                           :where [:= :project_id (:project q-ids)]}))]
+      (testing "a new layer under another project's layer"
+        (let [r (send-import user1-request {:project {:id (:project p-ids)
+                                                      :text-layers [{:id (:text-layer q-ids)
+                                                                     :token-layers [{:id (id) :name "Elsewhere"}]}]}})]
+          (is (= 403 (:status r)))
+          (is (= "project.text-layers[0]" (get-in r [:body :at])))))
+      (testing "a document of another project to delete"
+        (is (some? q-doc))
+        (let [r (send-import user1-request {:project {:id (:project p-ids)} :deleted-documents [(str q-doc)]})]
+          (is (= 403 (:status r)))
+          (is (= "deleted-documents[0]" (get-in r [:body :at])))))
+      (is (= before (table-counts))))))
+
+(deftest a-config-key-with-a-slash-is-stored-whole
+  (let [ids (ids)
+        body {:project (assoc (igt-project ids) :config {(keyword "ns/x") {(keyword "k/y") 1}})}
+        small (do (is (= :ok (:status (small-routes admin-request body))))
+                  (:config (:body (get-json admin-request (str "/api/v1/projects/" (:project ids))))))]
+    (fixtures/reset-db! fixtures/db)
+    (is (= 201 (:status (send-import admin-request body))))
+    (let [mine (:config (:body (get-json admin-request (str "/api/v1/projects/" (:project ids)))))]
+      (is (= small mine))
+      (is (= {"ns/x" {"k/y" 1}} (select-keys (stringify-keys mine) ["ns/x"]))))))

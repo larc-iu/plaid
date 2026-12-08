@@ -10,6 +10,7 @@
   Unauthenticated on purpose. These are the shape of the API, not secrets, and
   a client needs them before it has a session to ask with."
   (:require [plaid.rest-api.v1.batch :as batch]
+            [plaid.rest-api.v1.imports :as imports]
             [plaid.query.ast :as query-ast]
             [plaid.query.desugar :as query-desugar]
             [plaid.sql.announcement :as announcement]
@@ -37,6 +38,9 @@
         {:media-file-bytes       (mb->bytes (-> config :plaid.media/config :max-file-size-mb))
          :json-body-bytes        (mb->bytes (-> config :plaid.server.http-server :max-json-body-mb))
          :batch-operations       batch/max-batch-ops
+         ;; The most rows one import creates (`POST /imports`), so an
+         ;; importer sizes its requests before sending.
+         :import-rows            imports/max-import-rows
          :metadata-depth         metadata/max-metadata-depth
          :metadata-key-count     metadata/max-metadata-key-count
          :metadata-string-length metadata/max-metadata-string-length

@@ -33,7 +33,16 @@
             [plaid.rest-api.v1.batch :as batch]
             [plaid.server.log-buffer :as log-buffer]
             [plaid.sql.common :as psc]
-            [plaid.sql.constraints.layer :as lc]))
+            [plaid.sql.constraints.layer :as lc]
+            [plaid.sql.user :as user]))
+
+(def max-import-rows
+  "The most rows one import may create: its documents, texts, tokens, spans
+  and relations. Chosen so one request holds the write lock about two
+  seconds on a modest machine, as `/batch` stops at `batch/max-batch-ops`
+  operations. A document past it is refused, to be split by the person.
+  Published in `/api/v1/info` as `import-rows`."
+  10000)
 
 (def bulk-chunk
   "Rows per bulk create, as the app's importers send them. A partitioning
@@ -165,7 +174,9 @@
 (defn- seg
   "One path segment, percent-encoded as the clients encode it."
   [x]
-  (-> (java.net.URLEncoder/encode (if (keyword? x) (name x) (str x)) "UTF-8")
+  ;; A keyword's whole text: a JSON key `ns/x` decodes to the keyword :ns/x,
+  ;; whose `name` alone is `x`.
+  (-> (java.net.URLEncoder/encode (if (keyword? x) (subs (str x) 1) (str x)) "UTF-8")
       (str/replace "+" "%20")))
 
 (defn- op
@@ -338,6 +349,177 @@
                      :overlap_mode)))))))
 
 ;; ============================================================
+;; What is refused before anything is written
+;; ============================================================
+
+(defn- sum [xs] (reduce + 0 xs))
+
+(defn import-rows
+  "The rows `body` creates that count toward `max-import-rows`: each
+  document, its texts, tokens, spans and relations."
+  [{:keys [documents]}]
+  (sum (for [d documents]
+         (inc (sum (for [tl (:text-layers d)]
+                     (+ (if (:text tl) 1 0)
+                        (sum (for [kl (:token-layers tl)]
+                               (+ (count (:tokens kl))
+                                  (sum (for [sl (:span-layers kl)]
+                                         (+ (count (:spans sl))
+                                            (sum (for [rl (:relation-layers sl)]
+                                                   (count (:relations rl)))))))))))))))))
+
+(defn- refusal [status at error]
+  {:status status :body {:error error :at at}})
+
+(defn- config-on-existing
+  "The refusal of `config` on a project or layer the body names but does not
+  make: such a cell is written only through `set-config`, compared with what
+  was read."
+  [{:keys [project]}]
+  (let [check (fn [at {:keys [name config]}]
+                (when (and (seq config) (nil? name))
+                  (refusal 400 at (str "config is written only on a project or layer this import makes. "
+                                       "On one that exists, use set-config with the value read."))))]
+    (or (check "project" project)
+        (first (for [[ti tl] (map-indexed vector (:text-layers project))
+                     :let [at (str "project.text-layers[" ti "]")]
+                     r (cons (check at tl)
+                             (for [[ki kl] (map-indexed vector (:token-layers tl))
+                                   :let [at (str at ".token-layers[" ki "]")]
+                                   r (cons (check at kl)
+                                           (for [[si sl] (map-indexed vector (:span-layers kl))
+                                                 :let [at (str at ".span-layers[" si "]")]
+                                                 r (cons (check at sl)
+                                                         (for [[ri rl] (map-indexed vector (:relation-layers sl))]
+                                                           (check (str at ".relation-layers[" ri "]") rl)))]
+                                             r))]
+                               r))
+                     :when r]
+                 r)))))
+
+(defn- parent-listed-after
+  "The refusal of a token layer the body makes listed before the parent the
+  body makes for it: a layer is made in the order it is listed."
+  [{:keys [project]}]
+  (first (for [[ti tl] (map-indexed vector (:text-layers project))
+               :let [layers (vec (:token-layers tl))
+                     place (into {} (map-indexed (fn [i kl] [(str (:id kl)) i]) layers))]
+               [ki kl] (map-indexed vector layers)
+               :let [parent (some-> (:parent-token-layer kl) str)]
+               :when (and (:name kl) parent (> (get place parent -1) ki))]
+           (refusal 400 (str "project.text-layers[" ti "].token-layers[" ki "]")
+                    (str "Token layer " (:id kl) " is listed before its parent " parent
+                         ". List a parent layer before its children.")))))
+
+(defn refusal-before-writing
+  "Why `body` is refused before anything is written, or nil: past the row
+  cap (413), `config` on what exists, or a token layer before its parent."
+  [body]
+  (let [rows (import-rows body)]
+    (if (> rows max-import-rows)
+      {:status 413
+       :body {:error (str "This import holds " rows " rows, more than the " max-import-rows
+                          " one request may hold. Send its documents in several requests, "
+                          "and split a document past that into smaller ones.")
+              :import-rows max-import-rows
+              :rows rows}}
+      (or (config-on-existing body)
+          (parent-listed-after body)))))
+
+(defn- layer-project
+  "The project of the layer or document `id` names, read in `tx`, or nil
+  when none is stored."
+  [tx id]
+  (let [k (str id)]
+    (some (fn [table]
+            (some-> (psc/q1 tx {:select [:project_id] :from [table] :where [:= :id k]}) :project_id str))
+          [:text_layers :token_layers :span_layers :relation_layers :documents])))
+
+(defn- refusal-in-store
+  "Why `body` is refused given what is stored (read in `tx`), or nil: a
+  layer or document it names that is in another project, since an import
+  writes into one project, or a document listing a token layer's tokens
+  before those of its parent layer, since tokens are made in the order they
+  are listed and nest in what is made before them."
+  [tx admin? {:keys [project deleted-documents documents]}]
+  (let [pid (str (:id project))
+        made (set (for [tl (:text-layers project)
+                        x (cons tl (for [kl (:token-layers tl)
+                                         y (cons kl (for [sl (:span-layers kl)
+                                                          z (cons sl (:relation-layers sl))]
+                                                      z))]
+                                     y))
+                        :when (:name x)]
+                    (str (:id x))))
+        parent-made (into {} (for [tl (:text-layers project)
+                                   kl (:token-layers tl)
+                                   :when (:name kl)]
+                               [(str (:id kl)) (some-> (:parent-token-layer kl) str)]))
+        named (concat
+               (for [[ti tl] (map-indexed vector (:text-layers project))
+                     [at x] (cons [(str "project.text-layers[" ti "]") tl]
+                                  (for [[ki kl] (map-indexed vector (:token-layers tl))
+                                        :let [at (str "project.text-layers[" ti "].token-layers[" ki "]")]
+                                        y (cons [at kl]
+                                                (for [[si sl] (map-indexed vector (:span-layers kl))
+                                                      :let [at (str at ".span-layers[" si "]")]
+                                                      z (cons [at sl]
+                                                              (for [[ri rl] (map-indexed vector (:relation-layers sl))]
+                                                                [(str at ".relation-layers[" ri "]") rl]))]
+                                                  z))]
+                                    y))
+                     :when (nil? (:name x))]
+                 [at (:id x)])
+               (for [[i id] (map-indexed vector deleted-documents)]
+                 [(str "deleted-documents[" i "]") id])
+               (for [[di d] (map-indexed vector documents)
+                     [ti tl] (map-indexed vector (:text-layers d))
+                     :let [at (str "documents[" di "].text-layers[" ti "]")]
+                     [at' id] (cons [at (:id tl)]
+                                    (for [[ki kl] (map-indexed vector (:token-layers tl))
+                                          :let [at (str at ".token-layers[" ki "]")]
+                                          y (cons [at (:id kl)]
+                                                  (for [[si sl] (map-indexed vector (:span-layers kl))
+                                                        :let [at (str at ".span-layers[" si "]")]
+                                                        z (cons [at (:id sl)]
+                                                                (for [[ri rl] (map-indexed vector (:relation-layers sl))]
+                                                                  [(str at ".relation-layers[" ri "]") (:id rl)]))]
+                                                    z))]
+                                      y))
+                     :when (not (made (str id)))]
+                 [at' id]))
+        cache (atom {})
+        project-of (fn [id] (let [k (str id)]
+                              (if (contains? @cache k)
+                                (@cache k)
+                                (let [v (layer-project tx k)] (swap! cache assoc k v) v))))
+        parent-of (fn [id]
+                    (let [k (str id)]
+                      (if (contains? parent-made k)
+                        (parent-made k)
+                        (some-> (psc/q1 tx {:select [:parent_token_layer_id] :from [:token_layers] :where [:= :id k]})
+                                :parent_token_layer_id str))))]
+    (or (first (for [[at id] named
+                     :let [p (project-of id)]
+                     :when (and p (not= p pid))]
+                 ;; 403 to all but an admin, as a gate answers an id the caller
+                 ;; may not reach, so the answer says nothing of the other
+                 ;; project to someone outside it.
+                 (refusal (if admin? 400 403) at
+                          (str "An import writes into one project, and " id
+                               " is not in project " pid "."))))
+        (first (for [[di d] (map-indexed vector documents)
+                     [ti tl] (map-indexed vector (:text-layers d))
+                     :let [layers (vec (:token-layers tl))
+                           place (into {} (map-indexed (fn [i kl] [(str (:id kl)) i]) layers))]
+                     [ki kl] (map-indexed vector layers)
+                     :let [parent (parent-of (:id kl))]
+                     :when (and parent (> (get place parent -1) ki))]
+                 (refusal 400 (str "documents[" di "].text-layers[" ti "].token-layers[" ki "]")
+                          (str "The tokens of layer " (:id kl) " are listed before those of its parent layer "
+                               parent ". List a parent layer's tokens before its children's.")))))))
+
+;; ============================================================
 ;; The handler
 ;; ============================================================
 
@@ -366,6 +548,8 @@
   "Run the requests in order on `tx`. Answers 201 with the project's id and
   each document's id and stored name, or throws the first refusal."
   [request body tx]
+  (when-let [r (refusal-in-store tx (user/admin? (:user/record request)) body)]
+    (throw (ex-info "batch-failed" {:plaid.batch/failure r})))
   (let [ops (compile-import body (partitioning-layers tx body))
         doc-ids (set (map (comp str :id) (:documents body)))]
     (loop [ops ops names {}]
@@ -389,6 +573,7 @@
   it), and the layer constraints are checked once at its end."
   [{:keys [parameters db] :as request}]
   (let [body (:body parameters)
+        early (refusal-before-writing body)
         pending batch/*pending-key*]
     (cond
       ;; An import is a transaction of its own, which a batch cannot hold.
@@ -406,6 +591,9 @@
            (empty? (get-in body [:project :config]))
            (empty? (get-in body [:project :set-config])))
       {:status 400 :body {:error "This import writes nothing."}}
+
+      (some? early)
+      early
 
       :else
       (batch/with-atomic-tx

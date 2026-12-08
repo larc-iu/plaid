@@ -1141,15 +1141,26 @@ client.imports.ingest({
 })
 ----
 
-A project or layer with a `name` is made.
+A project or layer with a `name` is made, with the `config` and `constraints` the body gives it.
 One without a name is an existing one, named by its id, which may take new layers under it and config cells in `set_config`, each `{namespace, key, value, expected}`.
-A cell is written only if it still holds `expected`, so an import planned from what the client read is refused with a 409 when the project changed since.
+A cell is written only if it still holds `expected` (null for a key that is absent), so an import planned from what the client read is refused with a 409 when the project changed since.
+`config` is refused on something that exists: there, only `set_config` writes.
 `deleted_documents` are deleted before the documents are written, which is how an import replaces a document it made before.
+Everything a body names belongs to its one project, and a layer or document of another is refused.
+
+Parts are written in the order the body lists them, so a parent comes before its children: a token layer before the token layers that nest in it, in the project and in each document's list of token layers, and a layer before what it holds.
+A document's `free_name: true` gives it the first free name if its own is taken in the project (`Story (2)`, `Story (3)`), where without it a taken name is refused.
+An answer of 201 holds `project_id` and, for each document, its `id` and the `name` it was stored under.
 
 Each part is written by the same request the routes above take for it, with every check those make, and the layer constraints are checked once at the end.
 So an import is refused exactly where those requests would be, with the same status and body, plus `at`, which names the part of the body the refusal came from.
+A closed tag list lets an import's own off-list values in only when the request says it is an import, as any write does: the operation's `group-kind=import` (`with_operation(..., kind="import")` in the clients).
 A refused import writes nothing.
-The whole import is one transaction, which holds the write lock while it runs, so a client sends a large import as several requests between documents, each under the server's JSON body cap and each atomic on its own.
+
+One request is one transaction and holds the write lock while it runs, so its size is capped.
+It may create at most 10,000 rows (documents, texts, tokens, spans and relations), `import-rows` in `/api/v1/info`, and its body is held to the server's JSON body cap, `json-body-bytes`.
+A larger import is sent as several requests of whole documents, the first with the project, each atomic on its own, and a document past the cap on its own has to be split before it is imported.
+A body over the row cap is refused with a 413 that names the cap (`import-rows`) and the rows it holds (`rows`).
 An import cannot go in a batch, and a key the body does not name is refused rather than dropped.
 
 == Retrying a write
