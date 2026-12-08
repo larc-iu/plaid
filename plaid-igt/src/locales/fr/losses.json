@@ -214,7 +214,6 @@
   "This format has no place for the settings another Plaid app keeps on {n, plural, one {# lexicon} other {# lexicons}}.": "Ce format n’a pas de place pour les réglages qu’une autre application Plaid garde sur {n, plural, one {# lexique} other {# lexiques}}.",
   "This format has no place for {n, plural, one {# comment on a relation} other {# comments on relations}}.": "Ce format n’a pas de place pour {n, plural, one {# commentaire sur une relation} other {# commentaires sur des relations}}.",
   "{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept} and loses {lost}.": "{present, plural, one {Sur le # type de données de ce projet} other {Sur les # types de données de ce projet}}, ce format en garde {kept} et en perd {lost}.",
-  "{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept}, {changed} of them changed, and loses {lost}.": "{present, plural, one {Sur le # type de données de ce projet} other {Sur les # types de données de ce projet}}, ce format en garde {kept}, {changed, plural, one {dont # modifié} other {dont # modifiés}}, et en perd {lost}.",
   "What this format keeps has not been checked.": "Ce que ce format garde n’a pas été vérifié.",
   "Only the {n, plural, one {# kind of data} other {# kinds of data}} Plaid checks for are counted.": "Seuls les {n, plural, one {# type de données} other {# types de données}} que Plaid vérifie sont comptés.",
   "{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read.": "{n, plural, one {# valeur non lue} other {# valeurs non lues}} sur {tiers, plural, one {# tier} other {# tiers}}.",
@@ -234,5 +233,6 @@
   "{n, plural, one {# row} other {# rows}} not written.": "{n, plural, one {# ligne non écrite} other {# lignes non écrites}}.",
   "{n, plural, one {# row} other {# rows}} with values left out.": "{n, plural, one {# ligne} other {# lignes}} avec des valeurs laissées de côté.",
   "{n, plural, one {# message from the import} other {# messages from the import}}.": "{n, plural, one {# message de l’import} other {# messages de l’import}}.",
-  "{n, plural, one {# value} other {# values}} in {fields, plural, one {# field} other {# fields}} left out of the export.": "{n, plural, one {# valeur laissée} other {# valeurs laissées}} hors de l’export, dans {fields, plural, one {# champ} other {# champs}}."
+  "{n, plural, one {# value} other {# values}} in {fields, plural, one {# field} other {# fields}} left out of the export.": "{n, plural, one {# valeur laissée} other {# valeurs laissées}} hors de l’export, dans {fields, plural, one {# champ} other {# champs}}.",
+  "{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept} unchanged, changes {changed} and loses {lost}.": "{present, plural, one {Sur le # type de données de ce projet} other {Sur les # types de données de ce projet}}, ce format en garde {kept} sans changement, en modifie {changed} et en perd {lost}."
 }

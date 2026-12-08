@@ -316,6 +316,22 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/parity.mjs"))
 
+(defn run-convert-losses!
+  "The converter's loss report against what its conversions really lose:
+  every made-up fixture and the fidelity kitchen sink's archives converted
+  to every format that reads back, read back, and compared with the report
+  (plaid-convert/e2e/losses.mjs). Boots a private core for the kitchen sink."
+  []
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step "Converter losses: the loss report says what a conversion loses")
+  (p/shell {:dir "plaid-igt"}
+           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/losses.mjs"))
+
 (defn run-convert-browser!
   "The converter's browser build in Chromium, its downloads compared with
   the Node build's output for the same files (plaid-convert/e2e/browser.mjs)."

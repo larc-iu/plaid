@@ -26,6 +26,7 @@ describe('what a conversion loses is what its loss report says', () => {
       if (TIMED_TARGETS.has(to) && !TIMED_SOURCES.has(from)) continue;
       it(`${from} to ${to}`, async () => {
         const result = await checkLosses({ caseName: from, from, files, to });
+        expect(result.readBackFailed).toBeUndefined();
         const unknown = [];
         for (const d of result.disagreements) {
           const known = knownDisagreement(from, to, d.id);

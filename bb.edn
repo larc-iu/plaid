@@ -39,6 +39,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-convert-parity!)}
 
+  convert-losses
+  {:doc "Run the converter's loss report against reality: every import format's made-up fixture and the fidelity kitchen sink's archives (built on a private plaid-core booted from source, as `bb fidelity` boots one) converted to every format the converter reads back, read back, and the catalog's counts compared with what the loss report said each format loses (plaid-convert/e2e/losses.mjs). Fails on a disagreement plaid-convert/test/losses.js does not list with its reason, and on a listed one that no longer occurs. Under a minute. Prereqs as for `bb fidelity`. Nightly runs it after the converter parity."
+   :requires ([pipeline :as pl])
+   :task (pl/run-convert-losses!)}
+
   convert-browser
   {:doc "Run the converter's browser build in Playwright's Chromium: both builds made fresh, the browser build served from a subfolder of a local static server on 127.0.0.1 beside a minimal page whose Content Security Policy is a meta tag, the made-up fixtures chosen in its file input, and each conversion's download compared with what the Node build gives for the same files (plaid-convert/e2e/browser.mjs). Needs plaid-igt installed with its Chromium (`npx playwright install chromium` there). No core. Nightly runs it after the converter parity."
    :requires ([pipeline :as pl])

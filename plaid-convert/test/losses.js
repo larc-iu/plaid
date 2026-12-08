@@ -10,7 +10,10 @@
 //   lost     the list says carried: false. Wrong if the feature comes back,
 //            unless the reading import's own setup makes it (`bare`).
 //   kept     carried: true. Wrong if it is gone or fewer come back.
-//   changed  carried: 'changed'. Wrong only if it is gone.
+//   changed  carried: 'changed'. Never wrong: the report counts it apart
+//            from what is kept, since a change can take every instance away
+//            (`how` may say so). What a change took away whole is listed in
+//            `emptied`, for the owner of the list.
 //
 // A list checked as an export only (FLEx) says what the file holds where
 // FieldWorks reads it, and Plaid's own .flextext reader reads less (no LIFT):
@@ -54,28 +57,90 @@ const BARE = new Set(FEATURES.filter((f) => f.bare).map((f) => f.key));
  */
 export const DISAGREEMENTS = [
   {
-    from: 'flextext|fwbackup',
-    to: 'cldf|elan',
-    id: 'project.documentMetadataFields',
-    why: 'Changed, and its `how` says a field no document fills does not come back: the FLEx import switches on fields its texts leave empty. For the owner: the lists call it changed, and here every such field is gone.',
-  },
-  {
-    from: 'flextext|fwbackup',
-    to: 'cldf',
-    id: 'project.languageMeta',
-    why: 'Changed, and its `how` says a meta language with only a tag is not written: the FLEx import names the analysis language by its tag alone. For the owner: the list calls it changed, and here it is gone.',
-  },
-  {
-    from: 'flextext',
-    to: 'cldf',
-    id: 'token.morphTypeOnMorpheme',
-    why: 'Changed, and its `how` says only the joint survives: with no clitic in the text, no morph type comes back. For the owner: the list calls it changed, and here every one is gone.',
-  },
-  {
     from: 'fwbackup',
     to: 'cldf',
     id: 'item.multilingualValue',
     why: 'LOSS-LIST ERROR OR EXPORT BUG, for the owner: a sense under a headword keeps its gloss in a second writing system ("gloss (fr)") in no column, since the export writes such values on EntryTable rows only, so it does not come back. The list says carried.',
+  },
+  // The kitchen sink's. Each "kept" one lies on data another feature's loss
+  // takes away, which a count cannot tell apart and the fidelity round trip,
+  // comparing whole snapshots, attributes to that other feature.
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'cldf',
+    id: 'document.sameFileName',
+    why: 'Kept, but one of the two documents has no text (document.noText, lost), and a CLDF dataset holds no text without examples, so the pair is gone.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'cldf',
+    id: 'document.metadataLang',
+    why: 'Kept, but the value lies under a name no field is switched on for (document.metadataUnconfigured, lost by ruling).',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'cldf',
+    id: 'span.offTagset',
+    why: 'Kept: the value comes back, but the tag list it lay outside does not (project.tagset, lost), so nothing can lie outside one.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'cldf',
+    id: 'span.delimitedValue',
+    why: 'Kept: the value comes back whole, but the tag list whose delimiters split it does not (project.tagsetDelimiters, lost).',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'elan',
+    id: 'document.partlyAligned',
+    why: 'Kept, but the partly aligned document has sentences and no words, and its one segment does not come back. Not traced further: for the owner of the ELAN list.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'elan',
+    id: 'token.segmentedWord',
+    why: 'Kept, but one word comes back with one morpheme fewer (21 morphemes, 20 back, CLDF the same), where a morpheme form was empty or absent (token.morphemeFormEmpty, token.morphemeFormAbsent, both changed). Not traced further: for the owner of the ELAN list.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'elan',
+    id: 'token.morphTypeOnMorpheme',
+    why: 'Lost, and the list says why: a morpheme written after "=" comes back as an enclitic, which the count sees as a morph type come back.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'flextext',
+    id: 'span.provSource',
+    why: 'Lost, and what comes back is the .flextext reader’s own: it names the import as the source of the values it reads.',
+  },
+  {
+    nightly: true,
+    from: 'native-main',
+    to: 'cldf',
+    id: 'layers.fieldLang',
+    why: 'Lost, and what comes back is the CLDF reader’s own: it gives fields the writing system of the dataset’s languages.',
+  },
+  {
+    nightly: true,
+    from: 'native-udOnly',
+    to: 'cldf',
+    id: 'token.unanalyzedWord',
+    why: 'Kept, but the reading import writes the default ignored-tokens rule (layers.ignoredTokens*, lost), under which a word of punctuation is skipped and no longer counts as unanalyzed.',
+  },
+  {
+    nightly: true,
+    from: 'native-udOnly',
+    to: 'cldf|elan',
+    id: 'token.wordEdgePunctuation',
+    why: 'Kept, but the reading import writes the default ignored-tokens rule, under which the word is skipped, and a skipped word is not counted.',
   },
 ];
 
@@ -114,23 +179,24 @@ function readBackFiles(to, files) {
 /** What `verdict` (the list's) and `before`/`after` counts make of a feature, or null when they agree. */
 function judge(id, verdict, before, after, check) {
   if (verdict === 'lost') return after > 0 && !BARE.has(id) ? 'reported lost, came back' : null;
-  if (verdict === 'kept' || verdict === 'changed') {
-    const gone = after === 0;
-    const fewer = verdict === 'kept' && after < before;
-    if (!gone && !fewer) return null;
+  if (verdict === 'changed') return after === 0 ? 'emptied' : null;
+  if (verdict === 'kept') {
+    if (after >= before) return null;
     // A list judged on the export alone: Plaid's reader reads less than FLEx.
     if (check === 'export') return 'unread';
-    return gone ? `reported ${verdict}, gone` : 'reported kept, fewer came back';
+    return after === 0 ? 'reported kept, gone' : 'reported kept, fewer came back';
   }
   return null;
 }
 
 /**
  * Convert `files` from `from` to `to`, read the output back and compare.
- * Returns `{caseName, to, list, check, rows, disagreements, unread, vanished}`:
- * `rows` every feature of the source `{id, verdict, before, after}`,
- * `disagreements` and `unread` those judged so, `vanished` what a format
- * with no list lost. `null` when `to` is not read back by anything.
+ * Returns `{caseName, to, list, check, rows, disagreements, unread, emptied,
+ * vanished}`: `rows` every feature of the source `{id, verdict, before,
+ * after}`, `disagreements`, `unread` and `emptied` those judged so,
+ * `vanished` what a format with no list lost. `{readBackFailed}` with the
+ * reason when the output does not read back, and `null` when `to` is not
+ * read back by anything.
  */
 export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   const back = READ_BACK[to];
@@ -141,11 +207,18 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   const listId = EXPORT_LOSS_LISTS[to];
   const list = listId ? LOSS_LISTS[listId] : null;
   const core = memCore();
-  const again = await importFiles(core.client, {
-    from: back,
-    files: readBackFiles(to, converted.files),
-    choices: { name: { value: `${caseName} again` } },
-  });
+  let again;
+  try {
+    again = await importFiles(core.client, {
+      from: back,
+      files: readBackFiles(to, converted.files),
+      choices: { name: { value: `${caseName} again` } },
+    });
+  } catch (e) {
+    // The converter's own reader refuses what its writer wrote: a finding
+    // of its own, and nothing to compare.
+    return { caseName, to, list: listId, readBackFailed: e.message };
+  }
   const after = new Map(
     projectFeatures(await snapshotProject(core.client, again.projectId, { media: false }), {
       settings: report.settings,
@@ -179,8 +252,9 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
     list: listId,
     check: list?.check ?? null,
     rows,
-    disagreements: judged.filter((r) => r.judged && r.judged !== 'unread'),
+    disagreements: judged.filter((r) => r.judged && !['unread', 'emptied'].includes(r.judged)),
     unread: judged.filter((r) => r.judged === 'unread'),
+    emptied: judged.filter((r) => r.judged === 'emptied'),
     vanished: list ? [] : rows.filter((r) => r.after < r.before),
     warnings: again.warnings,
   };

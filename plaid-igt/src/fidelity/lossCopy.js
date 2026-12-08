@@ -1403,7 +1403,7 @@ const SENTENCES = {
     '{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept} and loses {lost}.',
   ),
   summaryChanged: msg(
-    '{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept}, {changed} of them changed, and loses {lost}.',
+    '{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept} unchanged, changes {changed} and loses {lost}.',
   ),
   noList: msg('What this format keeps has not been checked.'),
   scope: msg(

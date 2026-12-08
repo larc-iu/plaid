@@ -141,9 +141,10 @@ export function fieldsLeftOut(snapshot, options = {}) {
 
 /**
  * What export format `to` does with `features` (projectFeatures'): `summary`
- * counts, with `checked` false when the format has no loss list, `lost` (each
- * feature with its `sentence` and the list's `kind` of loss), `changed` (kept,
- * changed, ids and counts only), `unknown` (no verdict: every feature when
+ * counts (`kept` unchanged, `changed`, `lost`, `unknown`, adding up to
+ * `present`), with `checked` false when the format has no loss list, `lost`
+ * (each feature with its `sentence` and the list's `kind` of loss), `changed`
+ * (ids and counts only), `unknown` (no verdict: every feature when
  * there is no list), and `groups`, the groups something was lost from, each
  * with its heading and sentence. `sentence` is the summary. `leftOut`
  * (fieldsLeftOut's, given) is said once with its count of values and fields,
@@ -162,7 +163,8 @@ export function targetLosses(features, to, { leftOut = [] } = {}) {
     if (!entry || entry.kind === 'undecided') unknown.push(f.id);
     else if (entry.carried === true) kept += 1;
     else if (entry.carried === 'changed') {
-      kept += 1;
+      // Not counted as kept: a change can take every instance away, as the
+      // list's `how` may say (a field no document fills does not come back).
       changed.push({ id: f.id, group: f.group, unit: f.unit, count: f.count });
     } else lost.push({ ...f, kind: entry.kind, sentence: lostSentence(f) });
   }

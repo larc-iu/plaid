@@ -221,7 +221,8 @@ describe('targetLosses', () => {
     expect(elan.list).toBe('elan');
     expect(elan.summary.checked).toBe(true);
     expect(elan.summary.present).toBe(features.length);
-    expect(elan.summary.kept + elan.summary.lost + elan.summary.unknown).toBe(features.length);
+    const { kept, changed, lost: lostCount, unknown } = elan.summary;
+    expect(kept + changed + lostCount + unknown).toBe(features.length);
     const lost = elan.lost.map((f) => f.id);
     // An .eaf holds no lexicon (formats/elan.js).
     expect(lost).toEqual(expect.arrayContaining(['vocab.linked', 'link.word', 'item.gloss']));

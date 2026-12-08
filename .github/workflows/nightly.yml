@@ -145,6 +145,11 @@ jobs:
         env:
           PLAID_PYTHON: python
         run: bb convert-parity
+      # The converter's loss report against what its conversions really
+      # lose, on the fixtures and the kitchen sink, which a private core
+      # builds. Nightly only, since it boots a core.
+      - name: Run the converter's loss report against reality
+        run: bb convert-losses
       # The converter's browser build in Chromium, served from a subfolder
       # under a meta-tag Content Security Policy, each download compared with
       # the Node build's output for the same files. No core. Its browser goes
