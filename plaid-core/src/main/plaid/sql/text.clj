@@ -271,7 +271,7 @@
                        (psc/q db {:select [:id :name :overlap_mode :parent_token_layer_id :config]
                                   :from [:token_layers]
                                   :where [:= :text_layer_id (:text_layer_id text-row)]}))
-          {:keys [exclusive] :as roles}
+          roles
           (ta/layer-roles (map (fn [r] (ta/layer-of (:id r) (:overlap_mode r) (:parent_token_layer_id r)
                                                     (some-> (:config r) psc/parse-config)))
                                layer-rows))
@@ -386,13 +386,19 @@
        :survivors (let [survivors (into [] (remove #(contains? deleted-set (:token/id %))) new-tokens)]
                     ;; never two tokens of a layer that forbids overlap on one
                     ;; stretch: should a rule above ever leave them, the save
-                    ;; is refused rather than stored
-                    (doseq [[layer ts] (group-by :token/layer (filter #(exclusive (:token/layer %))
+                    ;; is refused rather than stored. The layers come from
+                    ;; `shape`, read for every save of a text with tokens:
+                    ;; `exclusive` comes from layer rows read only for edits
+                    ;; and a whole body, so ops sent as the body were never
+                    ;; checked, and a word \"Tokenize new text\" made around a
+                    ;; zero-width token was stored (REV-C8 F2).
+                    (doseq [:let [no-overlap (into #{} (keep #(when (= "non-overlapping" (:overlap_mode %)) (:id %))) shape)]
+                            [layer ts] (group-by :token/layer (filter #(no-overlap (:token/layer %))
                                                                       (into survivors made)))
                             [x y] (partition 2 1 (sort-by (juxt :token/begin :token/end) ts))]
                       (when (> (:token/end x) (:token/begin y))
                         (throw (ex-info (str "The change would leave two tokens of layer \""
-                                             (or (some #(when (= layer (:id %)) (:name %)) layer-rows) layer)
+                                             (or (some #(when (= layer (:id %)) (:name %)) shape) layer)
                                              "\" over the same text, which the layer does not allow.")
                                         {:code 409 :id eid :layer layer}))))
                     survivors)})))
