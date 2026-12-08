@@ -1,0 +1,439 @@
+(ns plaid.rest-api.v1.imports
+  "`POST /imports`: a project, or an addition to one, written in one
+  transaction from a description of what it holds.
+
+  The body is shaped like core's own reads. A project is its layer tree
+  (text layers, their token layers, span layers under those, relation layers
+  under those) with each layer's config and constraints. A document is the
+  deep document read: under each text layer it writes to, its text, and
+  under each token layer its tokens, under each span layer its spans, under
+  each relation layer its relations. Every id is minted by the client.
+
+  NOTHING HERE DECIDES A RULE. The body is turned into the same requests the
+  small routes take (`compile-import`), each is run through the router as a
+  `/batch` runs its operations (`plaid.rest-api.v1.batch`), and the layer
+  constraints are checked once after the last of them. So every gate, every
+  check and every answer is the small route's own: who may create a project
+  or write to one, scoped tokens, 403 and 404, id claims, NFC and code point
+  offsets, overlap modes, nesting, constraints with the import exemption,
+  names and metadata. A refusal answers the failing request's status and
+  body, with `at` added to say which part of the body it came from, and
+  nothing is written. One request is one transaction, so a client splits
+  what does not fit the JSON body cap into several requests.
+
+  A layer, project or vocabulary with a `name` is made, and one without is
+  an existing one named by its id, which may take new layers under it and
+  config cells. A config cell on something that exists is written only if it
+  still holds what the client read (`set-config`, each with its `expected`
+  value), so an import planned from a snapshot of the project is refused
+  with a 409 when the project changed under it, rather than merged."
+  (:require [clojure.string :as str]
+            [malli.core :as m]
+            [malli.transform :as mt]
+            [plaid.rest-api.v1.batch :as batch]
+            [plaid.server.log-buffer :as log-buffer]
+            [plaid.sql.common :as psc]
+            [plaid.sql.constraints.layer :as lc]))
+
+(def bulk-chunk
+  "Rows per bulk create, as the app's importers send them. A partitioning
+  layer's tokens go in one request, since each bulk call must tile the
+  text."
+  500)
+
+;; ============================================================
+;; The body
+;; ============================================================
+
+(def ^:private config-map
+  "A config: `{namespace {key value}}`, opaque below the keys."
+  [:map-of :keyword [:map-of :keyword any?]])
+
+(def ^:private constraint-map
+  "Constraints by declaring namespace: `{namespace [rule ...]}`."
+  [:map-of :keyword [:sequential any?]])
+
+(def ^:private set-config
+  "Config cells to write on something that exists, each written only if it
+  still holds `expected` (null for a key that is absent)."
+  [:sequential
+   [:map {:closed true}
+    [:namespace string?]
+    [:key string?]
+    [:value any?]
+    [:expected {:optional true} any?]]])
+
+(def ^:private layer-envelope
+  [[:id :uuid]
+   [:name {:optional true} string?]
+   [:config {:optional true} config-map]
+   [:set-config {:optional true} set-config]])
+
+(def ^:private relation-layer
+  (into [:map {:closed true}] (conj layer-envelope [:constraints {:optional true} constraint-map])))
+
+(def ^:private span-layer
+  (into [:map {:closed true}]
+        (conj layer-envelope
+              [:constraints {:optional true} constraint-map]
+              [:relation-layers {:optional true} [:sequential relation-layer]])))
+
+(def ^:private token-layer
+  (into [:map {:closed true}]
+        (conj layer-envelope
+              [:overlap-mode {:optional true} [:enum "any" "non-overlapping" "partitioning"]]
+              [:parent-token-layer {:optional true} [:maybe :uuid]]
+              [:constraints {:optional true} constraint-map]
+              [:span-layers {:optional true} [:sequential span-layer]])))
+
+(def ^:private text-layer
+  (into [:map {:closed true}]
+        (conj layer-envelope [:token-layers {:optional true} [:sequential token-layer]])))
+
+(def ^:private project
+  [:map {:closed true}
+   [:id :uuid]
+   [:name {:optional true} string?]
+   [:config {:optional true} config-map]
+   [:set-config {:optional true} set-config]
+   [:text-layers {:optional true} [:sequential text-layer]]])
+
+(def ^:private metadata [:map-of :keyword any?])
+
+(def ^:private document
+  [:map {:closed true}
+   [:id :uuid]
+   [:name string?]
+   [:metadata {:optional true} metadata]
+   [:free-name {:optional true} boolean?]
+   [:text-layers {:optional true}
+    [:sequential
+     [:map {:closed true}
+      [:id :uuid]
+      [:text {:optional true}
+       [:map {:closed true}
+        [:id :uuid]
+        [:body string?]
+        [:token-edges {:optional true} [:sequential :int]]
+        [:metadata {:optional true} metadata]]]
+      [:token-layers {:optional true}
+       [:sequential
+        [:map {:closed true}
+         [:id :uuid]
+         [:tokens {:optional true}
+          [:sequential
+           [:map {:closed true}
+            [:id :uuid]
+            [:begin :int]
+            [:end :int]
+            [:precedence {:optional true} [:maybe :int]]
+            [:metadata {:optional true} metadata]]]]
+         [:span-layers {:optional true}
+          [:sequential
+           [:map {:closed true}
+            [:id :uuid]
+            [:spans {:optional true}
+             [:sequential
+              [:map {:closed true}
+               [:id :uuid]
+               [:tokens [:sequential :uuid]]
+               [:value {:optional true} any?]
+               [:metadata {:optional true} metadata]]]]
+            [:relation-layers {:optional true}
+             [:sequential
+              [:map {:closed true}
+               [:id :uuid]
+               [:relations {:optional true}
+                [:sequential
+                 [:map {:closed true}
+                  [:id :uuid]
+                  [:source :uuid]
+                  [:target :uuid]
+                  [:value {:optional true} any?]
+                  [:metadata {:optional true} metadata]]]]]]]]]]]]]]]]])
+
+(def body-schema
+  [:map {:closed true}
+   [:project project]
+   [:deleted-documents {:optional true} [:sequential :uuid]]
+   [:documents {:optional true} [:sequential document]]])
+
+;; ============================================================
+;; From the body to the small routes' requests
+;; ============================================================
+
+(defn- seg
+  "One path segment, percent-encoded as the clients encode it."
+  [x]
+  (-> (java.net.URLEncoder/encode (if (keyword? x) (name x) (str x)) "UTF-8")
+      (str/replace "+" "%20")))
+
+(defn- op
+  "One request, with `at` saying which part of the body it writes."
+  [at method path body]
+  (cond-> {:at at :method method :path path}
+    (some? body) (assoc :body body)))
+
+(defn- config-ops
+  "A new entity's config, one cell per request as the clients write it."
+  [at kind id config]
+  (for [[ns cells] config
+        [k v] cells
+        :when (some? v)]
+    ;; A cell whose value is JSON null is an absent key: nothing to write.
+    (op at "put" (str "/api/v1/" kind "/" (seg id) "/config/" (seg ns) "/" (seg k)) v)))
+
+(defn- set-config-ops
+  "Cells on an existing entity, each compared and set."
+  [at kind id cells]
+  (for [{:keys [namespace key value expected]} cells]
+    (op at "put"
+        (str "/api/v1/" kind "/" (seg id) "/config/" (seg namespace) "/" (seg key) "?if-unchanged=true")
+        {:expected expected :value value})))
+
+(defn- constraint-ops [at kind id constraints]
+  (for [[ns rules] constraints]
+    (op at "put" (str "/api/v1/" kind "/" (seg id) "/constraints/" (seg ns))
+        {:constraints rules :expected nil})))
+
+(defn- layer-ops
+  "A layer and what it holds: when it has a name it is made (`create-body`
+  is its create request's body), then its config, its constraints, and the
+  layers under it (`children`)."
+  [at kind {:keys [id name config set-config constraints]} create-body children]
+  (concat
+   (when name [(op at "post" (str "/api/v1/" kind) (merge {:id (str id) :name name} create-body))])
+   (config-ops at kind id config)
+   (set-config-ops at kind id set-config)
+   (constraint-ops at kind id constraints)
+   children))
+
+(defn- project-ops [{:keys [id name config set-config text-layers]}]
+  (let [at "project"]
+    (concat
+     (when name [(op at "post" "/api/v1/projects" {:id (str id) :name name})])
+     (config-ops at "projects" id config)
+     (set-config-ops at "projects" id set-config)
+     (for [[ti tl] (map-indexed vector text-layers)
+           :let [at (str "project.text-layers[" ti "]")]
+           o (layer-ops
+              at "text-layers" tl {:project-id (str id)}
+              (for [[ki kl] (map-indexed vector (:token-layers tl))
+                    :let [at (str at ".token-layers[" ki "]")]
+                    o (layer-ops
+                       at "token-layers" kl
+                       (cond-> {:text-layer-id (str (:id tl))}
+                         (:overlap-mode kl) (assoc :overlap-mode (:overlap-mode kl))
+                         (:parent-token-layer kl) (assoc :parent-token-layer-id (str (:parent-token-layer kl))))
+                       (for [[si sl] (map-indexed vector (:span-layers kl))
+                             :let [at (str at ".span-layers[" si "]")]
+                             o (layer-ops
+                                at "span-layers" sl {:token-layer-id (str (:id kl))}
+                                (for [[ri rl] (map-indexed vector (:relation-layers sl))
+                                      o (layer-ops (str at ".relation-layers[" ri "]")
+                                                   "relation-layers" rl
+                                                   {:span-layer-id (str (:id sl))} nil)]
+                                  o))]
+                         o))]
+                o))]
+       o))))
+
+(defn- with-metadata [m metadata]
+  (cond-> m (seq metadata) (assoc :metadata metadata)))
+
+(defn- bulk-ops
+  "Bulk creates of `rows` on `path`, `bulk-chunk` to a request unless
+  `whole?`."
+  [at path rows whole?]
+  (for [part (if whole? [rows] (partition-all bulk-chunk rows))
+        :when (seq part)]
+    (op at "post" path (vec part))))
+
+(defn- document-ops
+  "A document and every row under it. `partitioning?` says whether a token
+  layer id names a partitioning layer, whose tokens go in one request."
+  [di {:keys [id name metadata free-name text-layers]} partitioning?]
+  (let [at (str "documents[" di "]")
+        doc (str id)]
+    (concat
+     [(op at "post" "/api/v1/documents"
+          (cond-> (with-metadata {:id doc :project-id nil :name name} metadata)
+            free-name (assoc :free-name true)))]
+     (for [[ti tl] (map-indexed vector text-layers)
+           :let [at (str at ".text-layers[" ti "]")
+                 {text-id :id :keys [body token-edges] :as text} (:text tl)]
+           o (concat
+              (when text
+                [(op (str at ".text") "post" "/api/v1/texts"
+                     (cond-> (with-metadata {:id (str text-id) :text-layer-id (str (:id tl))
+                                             :document-id doc :body body}
+                               (:metadata text))
+                       (seq token-edges) (assoc :token-edges token-edges)))])
+              (for [[ki kl] (map-indexed vector (:token-layers tl))
+                    :let [at (str at ".token-layers[" ki "]")
+                          layer (str (:id kl))]
+                    o (concat
+                       (bulk-ops (str at ".tokens") "/api/v1/tokens/bulk"
+                                 (for [{:keys [id begin end precedence metadata]} (:tokens kl)]
+                                   (cond-> (with-metadata {:id (str id) :token-layer-id layer
+                                                           :text (str text-id) :begin begin :end end}
+                                             metadata)
+                                     (some? precedence) (assoc :precedence precedence)))
+                                 (partitioning? (:id kl)))
+                       (for [[si sl] (map-indexed vector (:span-layers kl))
+                             :let [at (str at ".span-layers[" si "]")]
+                             o (concat
+                                (bulk-ops (str at ".spans") "/api/v1/spans/bulk"
+                                          (for [{:keys [id tokens value metadata] :as s} (:spans sl)]
+                                            (cond-> (with-metadata {:id (str id) :span-layer-id (str (:id sl))
+                                                                    :tokens (mapv str tokens)}
+                                                      metadata)
+                                              (contains? s :value) (assoc :value value)))
+                                          false)
+                                (for [[ri rl] (map-indexed vector (:relation-layers sl))
+                                      o (bulk-ops (str at ".relation-layers[" ri "].relations")
+                                                  "/api/v1/relations/bulk"
+                                                  (for [{:keys [id source target value metadata] :as r} (:relations rl)]
+                                                    (cond-> (with-metadata {:id (str id) :relation-layer-id (str (:id rl))
+                                                                            :source (str source) :target (str target)}
+                                                              metadata)
+                                                      (contains? r :value) (assoc :value value)))
+                                                  false)]
+                                  o))]
+                         o))]
+                o))]
+       o))))
+
+(defn compile-import
+  "The requests that write `body`, in order: the project and its layers,
+  the documents it replaces, then each document. `partitioning?` says
+  whether a token layer id names a partitioning layer (one in the body, or
+  one already stored)."
+  [{:keys [project deleted-documents documents]} partitioning?]
+  (let [pid (str (:id project))]
+    (concat
+     (project-ops project)
+     (for [[i id] (map-indexed vector deleted-documents)]
+       (op (str "deleted-documents[" i "]") "delete" (str "/api/v1/documents/" (seg id)) nil))
+     (for [[di d] (map-indexed vector documents)
+           o (document-ops di d partitioning?)]
+       (cond-> o
+         (= "/api/v1/documents" (:path o)) (assoc-in [:body :project-id] pid))))))
+
+(defn- partitioning-layers
+  "The partitioning token layers the body makes, and a reader of the mode of
+  one already stored, read in `tx`."
+  [tx {:keys [project]}]
+  (let [made (into {}
+                   (for [tl (:text-layers project)
+                         kl (:token-layers tl)
+                         :when (:name kl)]
+                     [(str (:id kl)) (= "partitioning" (:overlap-mode kl))]))]
+    (fn [id]
+      (let [k (str id)]
+        (if (contains? made k)
+          (made k)
+          (= "partitioning"
+             (some-> (psc/q1 tx {:select [:overlap_mode] :from [:token_layers] :where [:= :id k]})
+                     :overlap_mode)))))))
+
+;; ============================================================
+;; The handler
+;; ============================================================
+
+(defn- unknown-keys
+  "The paths of keys in the body as sent (`raw`, before coercion drops what
+  the schema does not name) that the schema does not name. Every other route
+  drops such a key; an import refuses it, since a misspelled key there would
+  leave out a part of the project without a word."
+  [raw]
+  (let [decoded (m/decode body-schema raw (mt/json-transformer))]
+    (seq (for [e (:errors (m/explain body-schema decoded))
+               :when (= ::m/extra-key (:type e))]
+           (str/join "." (map #(if (keyword? %) (name %) (str %)) (:in e)))))))
+
+(defn- refused
+  "Throw out of the transaction with the failing request's answer, `at`
+  added to a map body."
+  [response at]
+  (throw (ex-info "batch-failed"
+                  {:plaid.batch/failure
+                   {:status (:status response)
+                    :body (let [b (:body response)]
+                            (if (map? b) (assoc b :at at) {:error (str b) :at at}))}})))
+
+(defn- run-import
+  "Run the requests in order on `tx`. Answers 201 with the project's id and
+  each document's id and stored name, or throws the first refusal."
+  [request body tx]
+  (let [ops (compile-import body (partitioning-layers tx body))
+        doc-ids (set (map (comp str :id) (:documents body)))]
+    (loop [ops ops names {}]
+      (if-let [{:keys [at] :as o} (first ops)]
+        (let [response (batch/process-batch-operation (:rest-handler request) request (dissoc o :at) tx)]
+          (when (>= (:status response) 300) (refused response at))
+          (recur (rest ops)
+                 (if (and (= "/api/v1/documents" (:path o)) (= "post" (:method o)))
+                   (let [id (get-in o [:body :id])]
+                     (cond-> names
+                       (doc-ids id) (assoc id (or (get-in response [:body :name]) (get-in o [:body :name])))))
+                   names)))
+        {:status 201
+         :body {:project-id (str (get-in body [:project :id]))
+                :documents (vec (for [d (:documents body)]
+                                  {:id (str (:id d)) :name (names (str (:id d)))}))}}))))
+
+(defn import-handler
+  "See the namespace docstring. The transaction shell is `/batch`'s
+  (`batch/with-atomic-tx`, an Idempotency-Key looked up and stored inside
+  it), and the layer constraints are checked once at its end."
+  [{:keys [parameters db] :as request}]
+  (let [body (:body parameters)
+        pending batch/*pending-key*]
+    (cond
+      ;; An import is a transaction of its own, which a batch cannot hold.
+      (get request log-buffer/sub-request-key)
+      {:status 400 :body {:error "An import cannot be part of a batch. Send it on its own."}}
+
+      (unknown-keys (:body-params request))
+      {:status 400 :body {:error (str "This import names what core does not read: "
+                                      (str/join ", " (take 10 (unknown-keys (:body-params request)))))}}
+
+      (and (nil? (get-in body [:project :name]))
+           (empty? (:documents body))
+           (empty? (:deleted-documents body))
+           (empty? (get-in body [:project :text-layers]))
+           (empty? (get-in body [:project :config]))
+           (empty? (get-in body [:project :set-config])))
+      {:status 400 :body {:error "This import writes nothing."}}
+
+      :else
+      (batch/with-atomic-tx
+        db
+        (fn [tx]
+          (or (when pending ((:check pending) tx))
+              (let [response (binding [batch/*pending-key* nil]
+                               (lc/check-batch! tx (:user/id request) #(run-import request body tx)))]
+                (when pending ((:store! pending) tx response))
+                response)))))))
+
+(def import-routes
+  ["/imports"
+   {:plaid/idempotency :batch
+    :post {:summary (str "Write a project, or an addition to one, in one transaction. "
+                         "<body>project</body> is the project's layer tree as core reads it (text layers, token layers "
+                         "with <body>overlap-mode</body> and <body>parent-token-layer</body>, span layers, relation layers), "
+                         "each with <body>config</body> and <body>constraints</body>. A project or layer with a "
+                         "<body>name</body> is made, one without is an existing one named by its id, which may take new "
+                         "layers and <body>set-config</body> cells, each written only if it still holds its "
+                         "<body>expected</body> value (else 409). <body>deleted-documents</body> are deleted first. "
+                         "Each of <body>documents</body> is a deep document read: under each text layer its text, under "
+                         "each token layer its tokens, under each span layer its spans, under each relation layer its "
+                         "relations. Every id is the client's. Each part is written by the request the small routes "
+                         "take, with their gates and checks, and the layer constraints are checked once at the end. "
+                         "A refusal answers that request's status and body with <body>at</body>, the part of the body "
+                         "it came from, and nothing is written. Answers 201 with <body>project-id</body> and each "
+                         "document's <body>id</body> and stored <body>name</body>.")
+           :parameters {:body body-schema}
+           :handler import-handler}}])
+

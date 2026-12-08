@@ -1107,6 +1107,51 @@ client.spans.bulk_update([
 A bulk delete skips ids that are already gone.
 A bulk update with an id that does not exist is refused whole.
 
+=== Imports
+
+An importer that makes a project, or adds documents to one, can describe what it makes and send it as one request: `POST /api/v1/imports`, `imports.ingest` in both clients.
+The body is shaped like core's own reads.
+`project` is the project's layer tree as a project read gives it, each layer with its config and constraints, and each of `documents` is a deep document read: under each text layer its text, under each token layer its tokens, and so on down to relations.
+Every id is the client's own.
+
+[,python]
+----
+client.imports.ingest({
+    "project": {
+        "id": project_id, "name": "Stories",
+        "text_layers": [{
+            "id": text_layer_id, "name": "Main Text",
+            "token_layers": [{"id": sentences_id, "name": "Sentences", "overlap_mode": "partitioning",
+                              "span_layers": [{"id": translation_id, "name": "Translation"}]}],
+        }],
+    },
+    "documents": [{
+        "id": document_id, "name": "First story",
+        "text_layers": [{
+            "id": text_layer_id,
+            "text": {"id": text_id, "body": "One. Two."},
+            "token_layers": [{
+                "id": sentences_id,
+                "tokens": [{"id": s1, "begin": 0, "end": 5}, {"id": s2, "begin": 5, "end": 9}],
+                "span_layers": [{"id": translation_id,
+                                 "spans": [{"id": span_id, "tokens": [s1], "value": "Eins."}]}],
+            }],
+        }],
+    }],
+})
+----
+
+A project or layer with a `name` is made.
+One without a name is an existing one, named by its id, which may take new layers under it and config cells in `set_config`, each `{namespace, key, value, expected}`.
+A cell is written only if it still holds `expected`, so an import planned from what the client read is refused with a 409 when the project changed since.
+`deleted_documents` are deleted before the documents are written, which is how an import replaces a document it made before.
+
+Each part is written by the same request the routes above take for it, with every check those make, and the layer constraints are checked once at the end.
+So an import is refused exactly where those requests would be, with the same status and body, plus `at`, which names the part of the body the refusal came from.
+A refused import writes nothing.
+The whole import is one transaction, which holds the write lock while it runs, so a client sends a large import as several requests between documents, each under the server's JSON body cap and each atomic on its own.
+An import cannot go in a batch, and a key the body does not name is refused rather than dropped.
+
 == Retrying a write
 
 A write's answer can be lost after the server stored it, for instance when the connection drops or the laptop goes to sleep.

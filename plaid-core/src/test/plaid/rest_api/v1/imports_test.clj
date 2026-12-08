@@ -1,0 +1,434 @@
+(ns plaid.rest-api.v1.imports-test
+  "`POST /imports`. A project made in one request is the project the small
+  routes make, a refusal of any part leaves nothing behind, and what the
+  small routes refuse is refused here with the same status and body (with
+  `at` added), for every rule and every kind of caller.
+
+  The parity tests send the same body twice on the same database state: once
+  as the small routes take it (each request `compile-import` makes, on its
+  own, as a client sends them, until one is refused) and once as one import.
+  The database is reset between the two, so both meet the same ids."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing use-fixtures]]
+            [clojure.walk :refer [stringify-keys]]
+            [ring.mock.request :as mock]
+            [plaid.rest-api.v1.auth :as auth]
+            [plaid.rest-api.v1.imports :as imports]
+            [plaid.sql.common :as psc]
+            [plaid.fixtures :as fixtures
+             :refer [with-db with-mount-states with-rest-handler rest-handler
+                     with-admin with-test-users admin-request user1-request]]))
+
+(use-fixtures :once with-db with-mount-states with-rest-handler with-admin with-test-users)
+(use-fixtures :each fixtures/with-clean-db)
+
+(defn- id [] (str (psc/new-uuid)))
+
+(defn- as-token [token]
+  (fn [method path]
+    (-> (mock/request method path)
+        (mock/header "accept" "application/edn")
+        (mock/header "Authorization" (str "Bearer " token)))))
+
+(defn- answer [resp]
+  {:status (:status resp)
+   :headers (:headers resp)
+   :body (let [b (:body resp)
+               text (if (string? b) b (some-> b slurp))]
+           (when-not (str/blank? text) (read-string text)))})
+
+(defn- send-import [request-fn body & {:keys [query key]}]
+  (answer (rest-handler (cond-> (-> (request-fn :post (str "/api/v1/imports" (when query (str "?" query))))
+                                    (mock/json-body body))
+                          key (mock/header "idempotency-key" key)))))
+
+(defn- get-json [request-fn path]
+  (answer (rest-handler (request-fn :get path))))
+
+(defn- small-routes
+  "What the small routes answer to `body`: each request `compile-import`
+  makes for it, sent on its own, until one is refused. The refusal, or
+  `{:status :ok}`."
+  [request-fn body & {:keys [query]}]
+  (loop [ops (imports/compile-import body (constantly true))]
+    (if-let [{:keys [method path body]} (first ops)]
+      (let [path (cond-> path
+                   query (str (if (str/includes? path "?") "&" "?") query))
+            resp (answer (rest-handler (cond-> (request-fn (keyword method) path)
+                                         (some? body) (mock/json-body body))))]
+        (if (>= (:status resp) 300)
+          (select-keys resp [:status :body])
+          (recur (rest ops))))
+      {:status :ok})))
+
+(defn- count-rows [table]
+  (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [table]})))
+
+(defn- table-counts []
+  (into {} (for [t [:projects :documents :texts :text_layers :token_layers :span_layers
+                    :relation_layers :tokens :spans :relations :operations]]
+             [t (count-rows t)])))
+
+;; ---------------------------------------------------------------------------
+;; Bodies
+
+(defn- ids []
+  (into {} (for [k [:project :text-layer :sentences :words :morphemes :alignment
+                    :translation :gloss :pos]]
+             [k (id)])))
+
+(defn- igt-project
+  "A project shaped as Plaid IGT sets one up: sentences, words, morphemes,
+  time alignment, a translation on the sentences, a gloss on the words, and
+  a part of speech with a closed list."
+  [ids & {:keys [name] :or {name "Imported"}}]
+  {:id (:project ids)
+   :name name
+   :config {:igt {:initialized true :documentMetadata [{:name "Speaker"}]}}
+   :text-layers
+   [{:id (:text-layer ids) :name "Main Text" :config {:plaid {:role "baseline"}}
+     :token-layers
+     [{:id (:sentences ids) :name "Sentences" :overlap-mode "partitioning"
+       :config {:plaid {:role "sentence"}}
+       :span-layers [{:id (:translation ids) :name "Translation"
+                      :config {:igt {:scope "Sentence"}}
+                      :constraints {:igt [{:type "single-span"}]}}]}
+      {:id (:words ids) :name "Main Tokens" :overlap-mode "non-overlapping"
+       :parent-token-layer (:sentences ids)
+       :config {:plaid {:role "word"}}
+       :constraints {:igt [{:type "single-link"}]}
+       :span-layers [{:id (:gloss ids) :name "Gloss" :config {:igt {:scope "Word"}}
+                      :constraints {:igt [{:type "single-span"}]}}
+                     {:id (:pos ids) :name "POS" :config {:igt {:scope "Word"}}
+                      :constraints {:igt [{:type "single-span"}
+                                          {:type "value-set" :values ["N" "V"] :delimiters "" :parts "all"}]}}]}
+      {:id (:morphemes ids) :name "Main Morphemes" :overlap-mode "any"
+       :parent-token-layer (:words ids)
+       :config {:plaid {:role "morpheme"}}
+       :constraints {:igt [{:type "coextensive"} {:type "single-link"}]}}
+      {:id (:alignment ids) :name "Time Alignment" :overlap-mode "non-overlapping"
+       :config {:plaid {:role "time-alignment"}}}]}]})
+
+(defn- igt-document
+  "One document: 'ab cd. ef' in two sentences, three words, a morpheme on
+  the first, one alignment token, a translation on each sentence, a gloss on
+  each word and a part of speech on the first."
+  [ids & {:keys [name] :or {name "Story"}}]
+  (let [s1 (id) s2 (id) w1 (id) w2 (id) w3 (id)]
+    {:id (id) :name name :metadata {:Speaker "A"}
+     :text-layers
+     [{:id (:text-layer ids)
+       :text {:id (id) :body "ab cd. ef"}
+       :token-layers
+       [{:id (:sentences ids)
+         :tokens [{:id s1 :begin 0 :end 7} {:id s2 :begin 7 :end 9}]
+         :span-layers [{:id (:translation ids)
+                        :spans [{:id (id) :tokens [s1] :value "one"}
+                                {:id (id) :tokens [s2] :value "two"}]}]}
+        {:id (:words ids)
+         :tokens [{:id w1 :begin 0 :end 2 :metadata {:Ortho "AB"}}
+                  {:id w2 :begin 3 :end 5}
+                  {:id w3 :begin 7 :end 9}]
+         :span-layers [{:id (:gloss ids)
+                        :spans [{:id (id) :tokens [w1] :value "x"}
+                                {:id (id) :tokens [w2] :value "y"}
+                                {:id (id) :tokens [w3] :value "z"}]}
+                       {:id (:pos ids) :spans [{:id (id) :tokens [w1] :value "N"}]}]}
+        {:id (:morphemes ids)
+         :tokens [{:id (id) :begin 0 :end 2 :precedence 1 :metadata {:form "ab"}}]}
+        {:id (:alignment ids)
+         :tokens [{:id (id) :begin 0 :end 7 :metadata {:timeBegin 0.5 :timeEnd 1.25}}]}]}]}))
+
+(defn- tokens-of [doc layer-index] (get-in doc [:text-layers 0 :token-layers layer-index :tokens]))
+
+;; ---------------------------------------------------------------------------
+;; The happy path
+
+(deftest makes-a-project-in-one-request
+  (let [ids (ids)
+        doc (igt-document ids)
+        r (send-import admin-request {:project (igt-project ids) :documents [doc]})]
+    (is (= 201 (:status r)) (pr-str (:body r)))
+    (is (= {:project-id (:project ids) :documents [{:id (:id doc) :name "Story"}]} (:body r)))
+    (testing "the project reads back as the small routes would have made it"
+      (let [p (:body (get-json admin-request (str "/api/v1/projects/" (:project ids))))
+            tl (first (:project/text-layers p))
+            [s w] (:text-layer/token-layers tl)
+            layer (fn [x] (:body (get-json admin-request (str "/api/v1/token-layers/" (:token-layer/id x)))))]
+        (is (= "Imported" (:project/name p)))
+        (is (= (stringify-keys {:igt {:initialized true :documentMetadata [{:name "Speaker"}]}})
+               (stringify-keys (:config p))))
+        (is (= ["Sentences" "Main Tokens" "Main Morphemes" "Time Alignment"]
+               (map :token-layer/name (:text-layer/token-layers tl))))
+        (is (= :partitioning (keyword (:token-layer/overlap-mode (layer s)))))
+        (is (= (:sentences ids) (str (:token-layer/parent-token-layer (layer w)))))
+        (is (= (stringify-keys {:igt [{:type "single-link"}]}) (stringify-keys (:constraints w))))))
+    (testing "the document holds every row"
+      (let [d (:body (get-json admin-request (str "/api/v1/documents/" (:id doc) "?include-body=true")))
+            tl (first (:document/text-layers d))
+            [s w m a] (:text-layer/token-layers tl)]
+        (is (= "ab cd. ef" (-> tl :text-layer/text :text/body)))
+        (is (= {"Speaker" "A"} (stringify-keys (:metadata d))))
+        (is (= [[0 7] [7 9]] (map (juxt :token/begin :token/end) (:token-layer/tokens s))))
+        (is (= ["one" "two"] (map :span/value (-> s :token-layer/span-layers first :span-layer/spans))))
+        (is (= 3 (count (:token-layer/tokens w))))
+        (is (= 1 (count (:token-layer/tokens m))))
+        (is (= {"timeBegin" 0.5 "timeEnd" 1.25} (stringify-keys (:metadata (first (:token-layer/tokens a))))))))))
+
+(deftest history-shows-one-operation
+  (let [ids (ids)
+        gid (str (random-uuid))
+        r (send-import admin-request {:project (igt-project ids) :documents [(igt-document ids)]}
+                       :query (str "group-id=" gid "&group-kind=import&group-message=Import%20ELAN%20corpus&group-ref=format:elan"))
+        groups (psc/q fixtures/db {:select [:group_id [[:count :*] :n]] :from [:operations] :group-by [:group_id]})
+        group (psc/q1 fixtures/db {:select [:*] :from [:operation_groups]})]
+    (is (= 201 (:status r)))
+    (is (= 1 (count groups)) "every write is filed under the one group")
+    (is (= gid (str (:group_id (first groups)))))
+    (is (= ["import" "Import ELAN corpus" "format:elan"] [(:kind group) (:message group) (:ref group)]))))
+
+(deftest an-addition-to-an-existing-project
+  (let [ids (ids)
+        _ (is (= 201 (:status (send-import admin-request {:project (igt-project ids) :documents [(igt-document ids)]}))))
+        old-doc (:id (first (:documents (:body (send-import admin-request {:project {:id (:project ids)} :documents [(igt-document ids :name "Two")]})))))
+        field (id)
+        r (send-import admin-request
+                       {:project {:id (:project ids)
+                                  :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]
+                                  :text-layers [{:id (:text-layer ids)
+                                                 :token-layers [{:id (:words ids)
+                                                                 :set-config [{:namespace "igt" :key "orthographies"
+                                                                               :value [{:name "IPA"}] :expected nil}]
+                                                                 :span-layers [{:id field :name "Note"
+                                                                                :config {:igt {:scope "Word"}}}]}]}]}
+                        :deleted-documents [old-doc]
+                        :documents [(igt-document ids :name "Fresh")]})]
+    (testing "new layers under existing ones, cells compared and set, a document replaced"
+      (is (= 201 (:status r)) (pr-str (:body r)))
+      (is (= ["Fresh"] (map :name (get-in r [:body :documents]))))
+      (is (= 2 (count-rows :documents)))
+      (is (= 1 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:span_layers] :where [:= :name "Note"]})))))
+    (testing "free-name takes the first free name"
+      (let [r (send-import admin-request {:project {:id (:project ids)}
+                                          :documents [(assoc (igt-document ids :name "story") :free-name true)]})]
+        (is (= 201 (:status r)))
+        (is (= ["story (2)"] (map :name (get-in r [:body :documents]))))))
+    (testing "a cell that no longer holds what was read refuses the whole addition"
+      (let [before (table-counts)
+            r (send-import admin-request
+                           {:project {:id (:project ids)
+                                      :set-config [{:namespace "igt" :key "languages" :value {:object "y"} :expected nil}]}
+                            :documents [(igt-document ids :name "Three")]})]
+        (is (= 409 (:status r)))
+        (is (= "project" (get-in r [:body :at])))
+        (is (= before (table-counts)))))
+    (testing "a document to replace that is gone refuses it"
+      (let [before (table-counts)
+            r (send-import admin-request {:project {:id (:project ids)} :deleted-documents [old-doc]
+                                          :documents [(igt-document ids :name "Four")]})]
+        (is (<= 400 (:status r) 499))
+        (is (= "deleted-documents[0]" (get-in r [:body :at])))
+        (is (= before (table-counts)))))))
+
+;; ---------------------------------------------------------------------------
+;; Refusals: the small routes' own, nothing left behind
+
+(defn- same-refusal
+  "Send `body` through the small routes and as one import from the same
+  database state (`world` builds it after each reset), as the caller
+  `(request-fn)`. Asserts both answer the same status and, on a refusal, the
+  same body (`at` aside), and that a refused import leaves the tables as
+  they were. Answers the import's answer."
+  [label body & {:keys [world request-fn query] :or {world (constantly nil) request-fn (constantly admin-request)}}]
+  (fixtures/reset-db! fixtures/db)
+  (world)
+  (let [small (small-routes (request-fn) body :query query)]
+    (fixtures/reset-db! fixtures/db)
+    (world)
+    (let [caller (request-fn)
+          before (table-counts)
+          r (send-import caller body :query query)]
+      (testing label
+        (is (= (:status small) (if (= 201 (:status r)) :ok (:status r)))
+            (str "small " (pr-str small) " import " (pr-str (:body r))))
+        (when (not= :ok (:status small))
+          (is (= (:body small) (dissoc (:body r) :at)))
+          (is (string? (get-in r [:body :error])))
+          (is (= before (table-counts)) "the import wrote nothing")))
+      r)))
+
+(defn- with-doc [ids f] {:project (igt-project ids) :documents [(f (igt-document ids))]})
+
+(deftest the-small-routes-refusals
+  (let [ids (ids)]
+    (same-refusal "a token past the end of its text: 400"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :tokens 2 :end] 99)))
+    (same-refusal "two words overlapping on a non-overlapping layer"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :tokens 1 :begin] 1)))
+    (same-refusal "sentences that do not tile the text"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 0 :tokens 1 :end] 8)))
+    (same-refusal "a word across two sentences"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :tokens 2 :begin] 5)))
+    (same-refusal "a zero-width word"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :tokens 2 :end] 7)))
+    (same-refusal "a morpheme narrower than its word on a coextensive layer: 422 with violations"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 2 :tokens 0 :end] 1)))
+    (same-refusal "two glosses on one word: 422 with violations"
+                  (with-doc ids (fn [d]
+                                  (update-in d [:text-layers 0 :token-layers 1 :span-layers 0 :spans]
+                                             conj {:id (id) :tokens [(:id (first (tokens-of d 1)))] :value "w"}))))
+    (same-refusal "an off-list part of speech written by a person: 422"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :span-layers 1 :spans 0 :value] "ADJ")))
+    (let [r (same-refusal "an off-list part of speech an import wrote: taken, as the small routes take it"
+                          (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :span-layers 1 :spans 0 :value] "ADJ"))
+                          :query (str "group-id=" (random-uuid) "&group-kind=import"))]
+      (is (= 201 (:status r))))
+    (same-refusal "a span on a token that does not exist"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :span-layers 0 :spans 0 :tokens] [(id)])))
+    (same-refusal "an id that is not a UUIDv7: 400"
+                  (with-doc ids #(assoc % :id (str (random-uuid)))))
+    (same-refusal "an id already used: 409 id-taken"
+                  (let [d (igt-document ids)]
+                    {:project (igt-project ids)
+                     :documents [d (assoc (igt-document ids :name "Other") :id (:id d))]}))
+    (same-refusal "two documents of one name: 422 name-taken"
+                  {:project (igt-project ids) :documents [(igt-document ids) (igt-document ids)]})
+    (same-refusal "a document name of nothing but spaces: 400"
+                  (with-doc ids #(assoc % :name "   ")))
+    (same-refusal "a metadata key past its length: 400"
+                  (with-doc ids #(assoc % :metadata {(keyword (apply str (repeat 201 "k"))) 1})))
+    (same-refusal "a metadata key with a control character: 400"
+                  (with-doc ids #(assoc-in % [:text-layers 0 :token-layers 1 :tokens 0 :metadata] {(keyword "a\u0001b") 1})))
+    (same-refusal "a project name of nothing but spaces: 400"
+                  {:project (assoc (igt-project ids) :name " ")})
+    (same-refusal "a nested layer that partitions: 400"
+                  {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layers 1 :overlap-mode] "partitioning")})
+    (same-refusal "an unknown constraint type: 400"
+                  {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layers 1 :constraints] {:igt [{:type "nonsense"}]})})))
+
+(deftest a-body-is-stored-composed-with-code-point-offsets
+  ;; A decomposed acute, and a Gothic letter (two UTF-16 units, one code
+  ;; point): the text is composed, and the offsets count code points.
+  (let [ids (ids)
+        body (str "ka" "́" " " "𐌰" "a. ef")
+        doc (fn [d] (-> d
+                        (assoc-in [:text-layers 0 :text :body] body)
+                        (assoc-in [:text-layers 0 :token-layers]
+                                  [{:id (:sentences ids) :tokens [{:id (id) :begin 0 :end 7} {:id (id) :begin 7 :end 9}]}
+                                   {:id (:words ids) :tokens [{:id (id) :begin 0 :end 2} {:id (id) :begin 3 :end 5}
+                                                              {:id (id) :begin 7 :end 9}]}])))
+        b (with-doc ids doc)
+        read-back (fn []
+                    (let [d (:body (get-json admin-request (str "/api/v1/documents/" (get-in b [:documents 0 :id]) "?include-body=true")))
+                          tl (first (:document/text-layers d))]
+                      [(-> tl :text-layer/text :text/body)
+                       (mapv (fn [l] (mapv (juxt :token/begin :token/end) (:token-layer/tokens l)))
+                             (take 2 (:text-layer/token-layers tl)))]))]
+    (is (= :ok (:status (small-routes admin-request b))))
+    (let [small (read-back)]
+      (fixtures/reset-db! fixtures/db)
+      (is (= 201 (:status (send-import admin-request b))))
+      (is (= small (read-back)))
+      (is (= "ká" (subs (first small) 0 2)) "composed"))))
+
+;; ---------------------------------------------------------------------------
+;; Authorization, for each kind of caller
+
+(defn- world!
+  "Project P made by admin with one document, user1 holding `role` on it
+  (or none), and project Q of admin's that user1 holds nothing on."
+  [p-ids q-ids role]
+  (is (= :ok (:status (small-routes admin-request {:project (igt-project p-ids) :documents [(igt-document p-ids :name "Kept")]}))))
+  (is (= :ok (:status (small-routes admin-request {:project (igt-project q-ids :name "Q")}))))
+  (when role
+    (rest-handler (admin-request :post (str "/api/v1/projects/" (:project p-ids) "/" role "/user1@example.com")))))
+
+(defn- callers
+  "Each kind of caller: `[role-of-user1-on-P (fn [] request-fn)]`. user1
+  with a role on P or none, scoped tokens for P and Q held by a writer of
+  P, admin, admin scoped to Q, and named API tokens."
+  [p-ids q-ids]
+  (let [named (fn [] (let [r (answer (rest-handler (-> (user1-request :post "/api/v1/users/user1@example.com/tokens")
+                                                       (mock/json-body {:name "script"}))))]
+                       (as-token (get-in r [:body :token]))))]
+    {"admin" [nil (constantly admin-request)]
+     "maintainer" ["maintainers" (constantly user1-request)]
+     "writer" ["writers" (constantly user1-request)]
+     "reader" ["readers" (constantly user1-request)]
+     "nobody" [nil (constantly user1-request)]
+     "writer's token for P" ["writers" (fn [] (as-token (auth/issue-delegated-token! fixtures/db "fake-secret" "user1@example.com" [(:project p-ids)])))]
+     "writer's token for Q" ["writers" (fn [] (as-token (auth/issue-delegated-token! fixtures/db "fake-secret" "user1@example.com" [(:project q-ids)])))]
+     "admin's token for Q" [nil (fn [] (as-token (auth/issue-delegated-token! fixtures/db "fake-secret" "admin@example.com" [(:project q-ids)])))]
+     "writer's API token" ["writers" named]
+     "maintainer's API token" ["maintainers" named]}))
+
+(deftest every-caller-meets-the-small-routes-gates
+  (let [p-ids (ids) q-ids (ids)
+        bodies {"a new project" {:project (igt-project (ids) :name "New")}
+                "documents into P" {:project {:id (:project p-ids)} :documents [(igt-document p-ids :name "Added")]}
+                "a field into P" {:project {:id (:project p-ids)
+                                            :text-layers [{:id (:text-layer p-ids)
+                                                           :token-layers [{:id (:words p-ids)
+                                                                           :span-layers [{:id (id) :name "New field"
+                                                                                          :config {:igt {:scope "Word"}}}]}]}]}}
+                "a cell of P" {:project {:id (:project p-ids)
+                                         :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]}}
+                "documents into an unknown project" {:project {:id (id)} :documents [(igt-document (assoc p-ids :project (id)) :name "Lost")]}
+                "documents into P on Q's layers" {:project {:id (:project p-ids)} :documents [(igt-document q-ids :name "Astray")]}}
+        outcomes (atom {})]
+    (doseq [[caller [role request-fn]] (callers p-ids q-ids)
+            [what body] bodies]
+      (let [r (same-refusal (str caller ", " what) body
+                            :world #(world! p-ids q-ids role)
+                            :request-fn request-fn)]
+        (swap! outcomes assoc [caller what] (:status r))))
+    (testing "the outcomes are the small routes' (shown for the report)"
+      (is (= 201 (@outcomes ["writer" "documents into P"])))
+      (is (= 403 (@outcomes ["writer" "a field into P"])))
+      (is (= 201 (@outcomes ["maintainer" "a field into P"])))
+      (is (= 403 (@outcomes ["reader" "documents into P"])))
+      (is (= 403 (@outcomes ["writer's token for Q" "documents into P"])))
+      (is (= 201 (@outcomes ["writer's token for P" "documents into P"]))))
+    ;; The table, for whoever wants to read it.
+    (when-let [f (System/getenv "PLAID_IMPORT_AUTH_OUT")]
+      (spit f (pr-str (into (sorted-map) @outcomes))))))
+
+;; ---------------------------------------------------------------------------
+;; Idempotency, batches, empty bodies
+
+(deftest an-idempotency-key-writes-once
+  (let [ids-1 (ids)
+        body {:project (igt-project ids-1) :documents [(igt-document ids-1)]}
+        first-r (send-import admin-request body :key "import-key-0001")
+        after (table-counts)
+        again (send-import admin-request body :key "import-key-0001")]
+    (is (= 201 (:status first-r)))
+    (is (= 201 (:status again)))
+    (is (= "true" (get-in again [:headers "Idempotent-Replayed"])))
+    (is (= (:body first-r) (:body again)))
+    (is (= after (table-counts)) "the resend wrote nothing")
+    (testing "the same key for another import is refused"
+      (let [r (send-import admin-request {:project (igt-project (ids) :name "Else")} :key "import-key-0001")]
+        (is (= 422 (:status r)))
+        (is (= after (table-counts)))))
+    (testing "a refused import keeps no answer: its key runs again"
+      (let [bad {:project (igt-project (ids) :name " ")}
+            r1 (send-import admin-request bad :key "import-key-0002")
+            r2 (send-import admin-request bad :key "import-key-0002")]
+        (is (= 400 (:status r1) (:status r2)))
+        (is (nil? (get-in r2 [:headers "Idempotent-Replayed"])))))))
+
+(deftest an-import-is-not-a-batch-operation
+  (let [ids (ids)
+        r (answer (rest-handler (-> (admin-request :post "/api/v1/batch")
+                                    (mock/json-body [{:path "/api/v1/imports" :method "post"
+                                                      :body {:project (igt-project ids)}}]))))]
+    (is (= 400 (:status r)))
+    (is (= 0 (count-rows :projects)))))
+
+(deftest a-body-that-writes-nothing-or-is-misshapen
+  (is (= 400 (:status (send-import admin-request {:project {:id (id)}}))))
+  (testing "an unknown key is refused, not dropped"
+    (is (= 400 (:status (send-import admin-request {:project {:id (id) :name "X" :colour "red"}}))))
+    (is (= 400 (:status (send-import admin-request {:project {:id (id) :name "X"} :documents [{:id (id) :name "D" :txt "?"}]}))))
+    (is (= 0 (count-rows :projects)))))

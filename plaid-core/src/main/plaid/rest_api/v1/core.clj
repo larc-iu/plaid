@@ -33,6 +33,7 @@
             [plaid.rest-api.v1.audit :refer [audit-routes]]
             [plaid.rest-api.v1.operation-group :refer [operation-group-routes]]
             [plaid.rest-api.v1.batch :refer [batch-routes]]
+            [plaid.rest-api.v1.imports :refer [import-routes]]
             [plaid.rest-api.v1.idempotency :as idempotency]
             [plaid.rest-api.v1.vocab-layer :as vocab-layer :refer [vocab-layer-routes]]
             [plaid.rest-api.v1.vocab-item :refer [vocab-item-routes]]
@@ -156,6 +157,9 @@
              admin-routes
              operation-group-routes
              ["" {:plaid/token-scope pra/each-operation-token-scope :plaid/raw-text true} batch-routes]
+             ;; An import is run as a batch is: each of its writes goes back
+             ;; through the router, gated and composed by its own route.
+             ["" {:plaid/token-scope pra/each-operation-token-scope :plaid/raw-text true} import-routes]
              vocab-item-routes
              vocab-link-routes
              comment-routes
