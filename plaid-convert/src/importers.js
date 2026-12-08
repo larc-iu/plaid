@@ -946,8 +946,9 @@ function reviewLexicon(source, answers, { limits }) {
         },
         onProgress,
       );
-      const { warnings, notRead: rows, notes } = outcome(added);
-      return { projectId, warnings, notRead: rows, notes };
+      // The rows' counts and the note are the review's already, made by the
+      // same plan over the same new vocabulary.
+      return { projectId, warnings: outcome(added).warnings, notRead: [], notes: [] };
     },
   };
 }
