@@ -132,7 +132,8 @@ const browser = {
     },
     rollupOptions: {
       treeshake,
-      output: { chunkFileNames: 'plaid-convert-[name]-[hash].js' },
+      // Whitespace too: Vite's library mode keeps it for ES output.
+      output: { chunkFileNames: 'plaid-convert-[name]-[hash].js', minify: true },
     },
   },
 };
