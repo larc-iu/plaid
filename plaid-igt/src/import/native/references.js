@@ -151,27 +151,27 @@ export function archivedIds(docData) {
 }
 
 /**
- * Every metadata map a document file holds on something other than the
- * document itself: its text, tokens, annotations, relations and links,
- * wherever the file keeps them.
+ * Whether any metadata map a document file holds on something other than the
+ * document itself (its text, tokens, annotations, relations and links,
+ * wherever the file keeps them) has a string that passes `test`. A plain walk
+ * that stops at the first, since every document of an archive is walked: a
+ * generator over every map took about a second on 18,000 sentences.
  */
-function* entityMetadata(docData) {
-  function* walk(node) {
-    if (Array.isArray(node)) {
-      for (const v of node) yield* walk(v);
-      return;
+function entityMetadataHolds(docData, test) {
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.some(walk);
+    if (!isPlainObject(node)) return false;
+    for (const k in node) {
+      if (k === 'metadata' ? holdsString(node[k], test) : walk(node[k])) return true;
     }
-    if (!isPlainObject(node)) return;
-    for (const [k, v] of Object.entries(node)) {
-      if (k === 'metadata') yield v;
-      else yield* walk(v);
-    }
-  }
+    return false;
+  };
   for (const [k, v] of Object.entries(docData || {})) {
     // The document's own metadata, and the comments, which carry none.
     if (k === 'metadata' || k === 'comments') continue;
-    yield* walk(v);
+    if (walk(v)) return true;
   }
+  return false;
 }
 
 // How a patch is sent, by the kind of entity it is for. Three kinds take many
@@ -274,7 +274,7 @@ export async function relinkDocumentReferences({ client, documents, docIdMap, ch
     // What is in it. A reference to the document itself was known when it
     // was written.
     const namesAnother = (s) => archived.has(s) && s !== docData.id;
-    if (![...entityMetadata(docData)].some((m) => holdsString(m, namesAnother))) continue;
+    if (!entityMetadataHolds(docData, namesAnother)) continue;
     const raw = await client.documents.get(docId, true);
     const patches = Object.fromEntries(
       REFERENCE_KINDS.filter((k) => k !== 'document').map((k) => [k, []]),
