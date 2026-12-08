@@ -161,7 +161,12 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
   if (!name || !name.trim()) throw new Error(t('Document name is required'));
   if (!conlluText || !conlluText.trim()) throw new Error(t('No content to import'));
 
-  const parsedData = composed(parseCoNLLU(conlluText));
+  // Every string the parser returns is a piece of the file, and a piece of a
+  // composed text is composed, so a file already composed is not walked.
+  const parsedData =
+    conlluText === conlluText.normalize('NFC')
+      ? parseCoNLLU(conlluText)
+      : composed(parseCoNLLU(conlluText));
   if (parsedData.sentences.length === 0) {
     throw new Error(t('No valid sentences found in CoNLL-U data'));
   }
