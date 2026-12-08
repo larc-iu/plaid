@@ -29,7 +29,6 @@ import { fakeClient, refusal } from '../../../plaid-client-js/src/testing.js';
 import { transformResponse } from '../../../plaid-client-js/src/transforms.js';
 import { applyMetadataOps } from '../../../plaid-client-js/src/metadataOps.js';
 import { uuidv7 } from '../../../plaid-client-js/src/ids.js';
-import CASEFOLD_TABLE from '../../../plaid-core/resources/casefold.txt?raw';
 import { Store } from './store.js';
 import { compileImport } from './imports.js';
 import {
@@ -38,9 +37,10 @@ import {
   assertStorable,
   metadataShapeError,
   validMetadataKey,
-} from './limits.js';
-import { composeBody, composeData } from './compose.js';
-import { configAsServed, decoded, inHashOrder, metadataAsServed } from './order.js';
+} from '../served/limits.js';
+import { composeBody, composeData } from '../served/compose.js';
+import { configAsServed, decoded, inHashOrder, metadataAsServed } from '../served/order.js';
+import { LIMITS, byString, byUtf8, foldName, mediaTypeOf } from '../served/server.js';
 import {
   bad,
   checkBulkTokens,
@@ -65,27 +65,6 @@ export class StandInGap extends Error {
 /** The user every request is made as: the only one there is. */
 export const STAND_IN_USER = 'converter@localhost';
 
-export const LIMITS = {
-  announcementBodyLength: 20000,
-  announcementTitleLength: 200,
-  batchOperations: 1000,
-  commentBodyLength: 10000,
-  guidelineBodyLength: 20000,
-  guidelineTitleLength: 100,
-  importBodyBytes: 16777216,
-  jsonBodyBytes: 10485760,
-  lockExpirationMs: 60000,
-  mediaFileBytes: 209715200,
-  metadataDepth: 10,
-  metadataKeyCount: 500,
-  metadataStringLength: 10240,
-  metadataTotalBytes: 1048576,
-  passwordMinLength: 8,
-  queryBranches: 128,
-  queryClauseDepth: 64,
-  userDataValueBytes: 5242880,
-};
-
 // The query parameters every write may carry, which the stand-in reads or
 // may ignore: the operation group, an audit label and the strict-mode claim.
 const WRITE_PARAMS = [
@@ -101,41 +80,12 @@ const WRITE_PARAMS = [
 const UUID7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-export const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 const cpLength = (s) => {
   let n = 0;
   for (const _ of s) n += 1;
   return n;
 };
-// A document name as core compares names (`plaid.sql.document-names/fold`):
-// composed, folded by Python's full `str.casefold`, composed again. The
-// table is core's own resources/casefold.txt, read here as it is.
-const CASE_FOLDS = new Map(
-  CASEFOLD_TABLE.split('\n')
-    .filter((line) => line.trim() && !line.startsWith('#'))
-    .map((line) => {
-      const [cp, ...to] = line.trim().split(' ');
-      return [parseInt(cp, 16), String.fromCodePoint(...to.map((t) => parseInt(t, 16)))];
-    }),
-);
-export const foldName = (s) => {
-  let out = '';
-  for (const ch of s.normalize('NFC')) out += CASE_FOLDS.get(ch.codePointAt(0)) ?? ch;
-  return out.normalize('NFC');
-};
-const utf8 = new TextEncoder();
-// UTF-16 order is UTF-8 byte order but where a surrogate meets a character
-// from U+E000 up, so the bytes are compared only for such strings.
-const WIDE = /[\uD800-\uFFFF]/;
-export const byUtf8 = (a, b) => {
-  if (!WIDE.test(a) && !WIDE.test(b)) return a < b ? -1 : a > b ? 1 : 0;
-  const x = utf8.encode(a);
-  const y = utf8.encode(b);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
-  return x.length - y.length;
-};
-
 /**
  * A new stand-in. Returns `{client, store, gaps, kinds}`: the client to hand
  * to app code, the rows, every gap met, and how many of each request kind it
@@ -1837,56 +1787,6 @@ export function memCore() {
   client.requests.push = () => 0;
 
   return { client, store: S, gaps, kinds };
-}
-
-// The type a recording is stored and served under, read from its first bytes
-// as core's content detection reads the common ones, and from the file name
-// where core's detection cannot tell either (an MP3 that starts with padding,
-// WebM, Matroska, Ogg Opus). Core uses Apache Tika, which knows far more
-// formats: one the stand-in cannot tell is a gap, never a guess.
-const ascii = (b, at, n) => String.fromCharCode(...b.slice(at, at + n));
-const BY_EXTENSION = {
-  mp4: 'video/mp4',
-  mp3: 'audio/mpeg',
-  wav: 'audio/wav',
-  mov: 'video/quicktime',
-  avi: 'video/x-msvideo',
-  mkv: 'video/x-matroska',
-  webm: 'video/webm',
-  aac: 'audio/aac',
-  m4a: 'audio/mp4',
-  ogg: 'audio/ogg',
-  flac: 'audio/flac',
-};
-export function mediaTypeOf(b, name, gap) {
-  const ext = (name || '').split('.').pop().toLowerCase();
-  if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WAVE') {
-    if (ascii(b, 12, 4) === 'fmt ') {
-      const tag = b[20] | (b[21] << 8);
-      const coding = tag === 0xfffe && b.length >= 46 ? b[44] | (b[45] << 8) : tag;
-      const bits = b[34] | (b[35] << 8);
-      if (![1, 3, 6, 7].includes(coding) || (coding === 3 && bits === 64)) {
-        throw refusal(415, {
-          error:
-            'WAV encoded this way cannot be played in a browser. Only PCM, 32-bit float, A-law and mu-law WAV are accepted.',
-        });
-      }
-    }
-    return 'audio/wav';
-  }
-  if (ascii(b, 0, 4) === 'fLaC') return 'audio/flac';
-  if (ascii(b, 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
-  if (ascii(b, 4, 4) === 'ftyp') {
-    const brand = ascii(b, 8, 4);
-    if (brand.startsWith('M4A')) return 'audio/mp4';
-    if (brand === 'qt  ') return 'video/quicktime';
-    return 'video/mp4';
-  }
-  const named = ['ogg', 'webm', 'mkv', 'mp3'].includes(ext) && BY_EXTENSION[ext];
-  if ((ascii(b, 0, 4) === 'OggS' || (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf)) && named) {
-    return named;
-  }
-  throw gap(`the media type of ${name} is not modelled`);
 }
 
 // The digest of each text a deep read serves, filled in after the read.

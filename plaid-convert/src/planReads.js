@@ -16,9 +16,10 @@
 // read (relations, vocabularies, links, comments, guidelines) is refused with
 // a StandInGap, so the converter fails loudly rather than exporting less.
 
-import { composeBody, composeData } from './core/compose.js';
-import { configAsServed, decoded, metadataAsServed } from './core/order.js';
-import { byString, byUtf8, foldName, mediaTypeOf, StandInGap } from './core/memCore.js';
+import { composeBody, composeData } from './served/compose.js';
+import { configAsServed, decoded, metadataAsServed } from './served/order.js';
+import { byString, byUtf8, foldName, mediaTypeOf } from './served/server.js';
+import { StandInGap } from './core/memCore.js';
 import { mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
 import { mediaFailedNote } from '../../plaid-igt/src/import/project.js';
 

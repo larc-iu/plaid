@@ -40,7 +40,8 @@ import {
   lossReport,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
-import { LIMITS, memCore } from './core/memCore.js';
+import { memCore } from './core/memCore.js';
+import { LIMITS } from './served/server.js';
 import { readsOfPlan, servableMedia } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';

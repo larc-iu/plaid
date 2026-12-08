@@ -4,7 +4,9 @@
 // (metadata keys and the shape caps). Lengths are Java's, in UTF-16 units,
 // where core counts with `count`.
 
-import { bad } from './rules.js';
+import { refused } from './server.js';
+
+const bad = (error) => refused(400, { error });
 
 const MAX_NAME = 500;
 const MAX_KEY = 200;
