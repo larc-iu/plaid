@@ -182,6 +182,12 @@ async function validateCldf(dir, label, files) {
   }
   const at = `${label} CLDF (pycldf)`;
   if (!metadata) return { label: at, state: 'fail', detail: 'the dataset has no metadata.json' };
+  // A Python without pycldf is a missing validator, as a missing Python is:
+  // asked by an import of its own, since the validate run would fail either way.
+  const has = await tool(PYTHON, ['-c', 'import pycldf']);
+  if (has.missing || !has.ok) {
+    return { label: at, state: MISSING, detail: has.missing || 'pycldf is not installed' };
+  }
   const result = await tool(PYTHON, ['-m', 'pycldf', 'validate', metadata]);
   if (result.missing) return { label: at, state: MISSING, detail: result.missing };
   // pycldf leaves with 0 and a warning for some findings, so anything it says
