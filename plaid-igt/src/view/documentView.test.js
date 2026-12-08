@@ -173,6 +173,29 @@ describe('documentView: purity', () => {
       vocabularies: { [makeMultilingualVocab().id]: makeMultilingualVocab() },
     }),
     'another app’s layers': () => ({ raw: makeOtherAppRaw(), project: makeOtherAppProject() }),
+    'links between sentences': () => ({
+      raw: buildRawDoc({
+        body: 'a. b. c.',
+        sentences: [
+          { id: 's-1', begin: 0, end: 3 },
+          { id: 's-2', begin: 3, end: 6 },
+          { id: 's-3', begin: 6, end: 8 },
+        ],
+        words: [
+          { id: 'w-1', begin: 0, end: 1 },
+          { id: 'w-2', begin: 3, end: 4 },
+          { id: 'w-3', begin: 6, end: 7 },
+        ],
+        links: {
+          ends: [
+            { id: 'e-3', sentence: 's-3' },
+            { id: 'e-1', sentence: 's-1' },
+          ],
+          relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+        },
+      }),
+      project,
+    }),
   };
   it.each(Object.keys(cases))(
     'changes nothing it is handed, and answers the same twice: %s',
@@ -218,6 +241,29 @@ describe('IgtDocument reads as the view does', () => {
       vocabularies: { [makeMultilingualVocab().id]: makeMultilingualVocab() },
     }),
     'another app’s layers': () => ({ raw: makeOtherAppRaw(), project: makeOtherAppProject() }),
+    'links between sentences': () => ({
+      raw: buildRawDoc({
+        body: 'a. b. c.',
+        sentences: [
+          { id: 's-1', begin: 0, end: 3 },
+          { id: 's-2', begin: 3, end: 6 },
+          { id: 's-3', begin: 6, end: 8 },
+        ],
+        words: [
+          { id: 'w-1', begin: 0, end: 1 },
+          { id: 'w-2', begin: 3, end: 4 },
+          { id: 'w-3', begin: 6, end: 7 },
+        ],
+        links: {
+          ends: [
+            { id: 'e-3', sentence: 's-3' },
+            { id: 'e-1', sentence: 's-1' },
+          ],
+          relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+        },
+      }),
+      project,
+    }),
   };
   it.each(Object.keys(cases))('%s', (name) => {
     const view = documentView(cases[name]());
@@ -241,9 +287,15 @@ describe('IgtDocument reads as the view does', () => {
       'sentenceIndexLookup',
       'alignmentTokens',
       'knownSpeakers',
+      'sentenceLinks',
       'vocabularies',
     ]) {
       expect(asData(view[key]), key).toEqual(asData(doc[key]));
+    }
+    if (name === 'links between sentences') {
+      expect(view.sentenceLinks).toEqual([
+        { id: 'r-1', source: 's-3', target: 's-1', label: 'paraphrase of', metadata: null },
+      ]);
     }
     for (const s of view.sortedSentences) {
       for (const tok of s.tokens) {
