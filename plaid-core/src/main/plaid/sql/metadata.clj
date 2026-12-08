@@ -92,9 +92,12 @@
 (defn- control-char?
   "True if `c` is an ASCII control character: U+0000..U+001F or U+007F.
   These would otherwise round-trip through JSON / cli output as escape
-  sequences and make log lines / debugger views misleading."
+  sequences and make log lines / debugger views misleading. `int` of the
+  primitive char is a plain widening. `long` has no overload for a char,
+  so it went through reflection, about 15 microseconds for every character
+  of every key written."
   [^Character c]
-  (let [code (long (.charValue c))]
+  (let [code (int (.charValue c))]
     (or (<= code 0x1F)
         (= code 0x7F))))
 

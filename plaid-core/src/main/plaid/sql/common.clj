@@ -252,7 +252,7 @@
 ;; Time
 ;; ============================================================
 
-(def ^:private iso-instant-9
+(def ^:private ^java.time.format.DateTimeFormatter iso-instant-9
   "ISO-8601 instant formatter with a FIXED 9 fractional digits. We can't
   use `Instant.toString` (the obvious choice): it omits the fractional
   part on an exact-second instant and varies the digit count otherwise,
