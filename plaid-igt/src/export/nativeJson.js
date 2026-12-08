@@ -57,6 +57,12 @@ import {
 } from '../domain/otherLayers.js';
 import { byCodePoint } from '../view/order.js';
 import { discoverExportLayers } from './exportLayers.js';
+import {
+  findSentenceLinkLayers,
+  isSentenceLinkLayer,
+  linkLabelsOf,
+  sentenceLinksOf,
+} from '../domain/sentenceLinks.js';
 import { IMPORT_STAMP_KEYS } from '../import/stamps.js';
 import { NATIVE_ITEM_KEY } from '../import/lexicon.js';
 
@@ -115,9 +121,12 @@ export function buildProjectFile({
 }) {
   const { textLayer, wordLayer, sentenceLayer, morphemeLayer, alignmentLayer } = igtLayers(project);
   const fields = discoverExportLayers(project);
-  const allSpanLayers = [wordLayer, sentenceLayer, morphemeLayer, alignmentLayer].flatMap(
-    (tl) => tl?.spanLayers || [],
-  );
+  // The sentence-link layers are not fields: their labels go in
+  // `schema.sentenceLinks` and the links in each document's `sentenceLinks`.
+  const allSpanLayers = [wordLayer, sentenceLayer, morphemeLayer, alignmentLayer]
+    .flatMap((tl) => tl?.spanLayers || [])
+    .filter((sl) => !isSentenceLinkLayer(sl));
+  const linkLayers = findSentenceLinkLayers(sentenceLayer);
   const spanLayers = allSpanLayers.map((sl) => ({
     id: sl.id,
     name: sl.name,
@@ -198,6 +207,9 @@ export function buildProjectFile({
       serviceDefaults: igtConfig('serviceDefaults'),
       compose: igtConfig('compose'),
       exportPresets: igtConfig('export'),
+      // The labels links between sentences may take, null for a project
+      // without the links layer.
+      sentenceLinks: linkLayers.links ? { labels: linkLabelsOf(linkLayers.links) } : null,
     },
     layers: {
       baselineText: textLayer?.id ?? null,
@@ -297,6 +309,8 @@ function describeOtherLayers(textLayer) {
   const spanLayers = [];
   for (const [role, layer] of own) {
     for (const sl of layer.spanLayers || []) {
+      // This app's own, carried in IGT terms (`sentenceLinks`).
+      if (isSentenceLinkLayer(sl)) continue;
       const scope = readScope(sl.config);
       const rest = configWithout(sl.config, [IGT_NAMESPACE]);
       const relationLayers = relationLayerRows(sl);
@@ -657,6 +671,8 @@ function completenessSweep(layerInfo, ctx) {
   const extraSpans = [];
   for (const tl of [wordLayer, sentenceLayer, morphemeLayer, alignmentLayer]) {
     for (const sl of tl?.spanLayers || []) {
+      // A link's ends are carried as the link's sentences (`sentenceLinks`).
+      if (isSentenceLinkLayer(sl)) continue;
       const scope = readScope(sl.config);
       for (const s of sl.spans || []) {
         const tokens = s.tokens || [];
@@ -724,7 +740,7 @@ function otherLayerData(layerInfo) {
   for (const rl of tokenLayers.flatMap((tl) =>
     (tl.spanLayers || []).flatMap((sl) => sl.relationLayers || []),
   )) {
-    if (!rl.relations?.length) continue;
+    if (!rl.relations?.length || isSentenceLinkLayer(rl)) continue;
     relations.push({
       layer: rl.id,
       relations: rl.relations.map((r) => {
@@ -846,6 +862,11 @@ export function serializeDocumentNative(
   linkIndex.extras.sort(byOrder);
   const text = layerInfo.primaryTextLayer?.text;
   const other = otherLayerData(layerInfo);
+  // Links between two of the document's sentences, by sentence id.
+  const sentenceLinks = sentenceLinksOf(layerInfo).map((l) =>
+    withMetadata({ id: l.id, source: l.source, target: l.target, label: l.label }, l.metadata),
+  );
+  const linkIds = new Set(sentenceLinks.map((l) => l.id));
 
   // What this file has a node for: the tree, the alignment, the sweep's
   // leftovers, and other apps' layers. A comment anchored anywhere else is
@@ -865,7 +886,7 @@ export function serializeDocumentNative(
       case 'span':
         return spanIds.has(id);
       case 'relation':
-        return other.ids.relation.has(id);
+        return other.ids.relation.has(id) || linkIds.has(id);
       default:
         return false;
     }
@@ -895,6 +916,7 @@ export function serializeDocumentNative(
     extraVocabLinks: linkIndex.extras,
     extraSpans,
     orphanTokens,
+    ...(sentenceLinks.length ? { sentenceLinks } : {}),
     ...(other.data ? { otherLayers: other.data } : {}),
     ...(nodes.length ? { comments: nodes } : {}),
   };

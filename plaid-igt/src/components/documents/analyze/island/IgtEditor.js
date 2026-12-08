@@ -53,6 +53,7 @@ import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
 import { redraw } from './editor/redraw.js';
 import { readPageSize } from './editor/pageSize.js';
+import { sentenceLinks } from './editor/sentenceLinks.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
 import { keys } from '@/lib/keymap.js';
 import { onOnlineChange } from '@ui/lib/retrying.js';
@@ -78,6 +79,7 @@ export class IgtEditor {
       onAskAssistant = null,
       page = 0,
       onPageChange = null,
+      onSentenceLink = null,
     } = {},
   ) {
     // Event handlers handed to lit templates, bound so `this` survives.
@@ -121,6 +123,10 @@ export class IgtEditor {
     this.onNavigateTab = onNavigateTab;
     this.onOpenAutoAnalyze = onOpenAutoAnalyze;
     this.onAskAssistant = onAskAssistant;
+    // Opens the page's popover for a link between sentences
+    // (editor/sentenceLinks.js), told `{mode, sentenceId, linkId?, anchor}`.
+    // Without it no sentence offers Link and no chip offers a change.
+    this.onSentenceLink = onSentenceLink;
     // The page of sentences turned to, which the page around keeps in its URL
     // (`?page=`), so a reload and Back open the same page. The number is a
     // page at the reader's own size (_perPage): a shared link, or a history
@@ -1049,6 +1055,7 @@ Object.assign(
   conflicts,
   respell,
   redraw,
+  sentenceLinks,
 );
 
 // ---------------------------------------------------------------------------

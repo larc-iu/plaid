@@ -1387,6 +1387,80 @@
    Same row-label treatment as the grid labels (scope accent border, same
    label column width) so Translation etc. read as rows of the same record
    rather than a detached footer. */
+/* ---- Links between sentences (editor/sentenceLinks.js) ----
+   A row under the sentence fields, labelled as they are, in the sentence's
+   scope colour. Each chip states one link and is a real link to the other
+   sentence: plain text that underlines on hover, as a link does. Its change
+   button (▾) is an opener. The chips wrap at any width, and follow the
+   sentence's direction, each chip's text taking its own. */
+.igt-sentence-links {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: var(--igt-badge-gutter);
+}
+.igt-sentence-links__label {
+  flex: 0 0 var(--igt-label-w);
+  min-width: var(--igt-label-w);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--igt-green);
+  border-inline-start: 3px solid var(--igt-green);
+  padding-inline-start: 8px;
+  white-space: nowrap;
+}
+.igt-sentence-links__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.igt-slink {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  font-size: 12px;
+  border: 1px solid var(--igt-line);
+  border-radius: 999px;
+  background: var(--igt-surface);
+}
+.igt-slink__go {
+  padding: 1px 8px;
+  color: inherit;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.igt-slink__go:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.igt-slink__go:focus-visible,
+.igt-slink__edit:focus-visible {
+  outline: 2px solid var(--igt-blue);
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+.igt-slink__edit {
+  font: inherit;
+  font-size: 10px;
+  padding-inline: 6px;
+  color: var(--igt-gray-500);
+  background: transparent;
+  border: 0;
+  border-inline-start: 1px dotted var(--igt-line);
+  cursor: pointer;
+}
+.igt-slink__edit:hover {
+  color: inherit;
+  background: var(--igt-hover);
+  border-start-end-radius: 999px;
+  border-end-end-radius: 999px;
+}
+
 .igt-sentence-annos {
   margin-top: 6px;
   display: flex;

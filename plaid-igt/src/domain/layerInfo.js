@@ -17,6 +17,7 @@ import {
   findMorphemeTokenLayer,
   readScope,
 } from './igtConfig.js';
+import { findSentenceLinkLayers } from './sentenceLinks.js';
 
 export function getIgtLayerInfo(raw) {
   const textLayers = raw?.textLayers || [];
@@ -41,6 +42,12 @@ export function getIgtLayerInfo(raw) {
     if (readScope(sl.config) === 'Sentence') spanLayers.sentence.push(sl);
   });
 
+  // The links between sentences (domain/sentenceLinks.js): the span layer
+  // holding a link's ends and the relation layer of links, found by their
+  // `igt.sentenceLinks` mark. Neither is a field.
+  const { ends: sentenceLinkEnds, links: sentenceLinks } =
+    findSentenceLinkLayers(sentenceTokenLayer);
+
   return {
     primaryTextLayer,
     primaryTokenLayer,
@@ -48,5 +55,7 @@ export function getIgtLayerInfo(raw) {
     alignmentTokenLayer,
     morphemeTokenLayer,
     spanLayers,
+    sentenceLinkEnds,
+    sentenceLinks,
   };
 }

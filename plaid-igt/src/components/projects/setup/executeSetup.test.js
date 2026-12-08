@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { PLAID_NAMESPACE, ROLE_KEY, ROLES } from '@larc-iu/plaid-client';
 import { executeProjectSetup } from './executeSetup.js';
 import { IGT_NAMESPACE } from '../../../domain/igtConfig.js';
+import { DEFAULT_LINK_LABELS, LINK_ENDS_LAYER_NAME } from '../../../domain/sentenceLinks.js';
 
 // Setup makes a vocabulary inside the project, in one request: core links it
 // to its home as it makes it, so a resume finds it among the project's
@@ -14,22 +15,38 @@ import { IGT_NAMESPACE } from '../../../domain/igtConfig.js';
 // says its overlap mode and parent. A stub that said more let a resume match
 // on fields the real project read never carries.
 const stub = (project, tokenLayerShapes = {}) => {
-  const calls = { created: [], config: [], linked: [], shifted: [] };
+  // What is written to the sentence-link layers goes to `links`, apart from
+  // the fields' calls the other tests look at.
+  const calls = { created: [], config: [], linked: [], shifted: [], links: [] };
+  const linkLayerIds = new Set();
   let n = 0;
   const id = (kind) => `${kind}-${++n}`;
   const make =
     (kind) =>
     async (...args) => {
       const name = args[kind === 'project' ? 0 : 1];
+      if (kind === 'relation' || (kind === 'span' && name === LINK_ENDS_LAYER_NAME)) {
+        linkLayerIds.add(args[3]?.id);
+        calls.links.push({ op: 'create', kind, name, under: args[0] });
+        return { id: args[3]?.id };
+      }
       // `under` is what it was created on: the project for a text layer, the
       // text layer for a token layer, the token layer for a span layer.
       calls.created.push({ kind, name, under: kind === 'project' ? null : args[0] });
       return { id: id(kind) };
     };
   const setConfig = (kind) => async (layerId, ns, key, value) => {
+    if (linkLayerIds.has(layerId)) {
+      calls.links.push({ op: 'config', kind, ns, key, value });
+      return;
+    }
     calls.config.push({ kind, id: layerId, ns, key, value });
   };
   const setConstraints = (kind) => async (layerId, ns, constraints, _audit, options) => {
+    if (linkLayerIds.has(layerId)) {
+      calls.links.push({ op: 'rules', kind, ns, constraints, options });
+      return { constraints: { [ns]: constraints } };
+    }
     (calls.constraints ??= []).push({ kind, id: layerId, ns, constraints, options });
     return { constraints: { [ns]: constraints } };
   };
@@ -73,6 +90,11 @@ const stub = (project, tokenLayerShapes = {}) => {
       repairConstraints,
       shift: async (layerId, direction) => calls.shifted.push({ id: layerId, direction }),
     },
+    relationLayers: {
+      create: make('relation'),
+      setConfig: setConfig('relation'),
+      setConstraints: setConstraints('relation'),
+    },
     vocabLayers: {
       // `create(projectId, name, auditMessage, { id })`: the project first and
       // the minted id in the options. A call in the old order (`create(name,
@@ -111,6 +133,76 @@ const run = (client, resumeProjectId) =>
   });
 
 const madeOf = (calls, kind) => calls.created.filter((c) => c.kind === kind);
+
+describe('executeProjectSetup makes the sentence-link layers', () => {
+  it('makes both under the sentence layer in one batch, with their marks, the default labels and their rules', async () => {
+    const { client, calls } = stub({ id: 'p1', config: {}, textLayers: [], vocabs: [] });
+    let batches = 0;
+    const batched = client.batched;
+    client.batched = async (fn) => {
+      const before = calls.links.length;
+      await batched(fn);
+      if (calls.links.length > before) batches += 1;
+      return [];
+    };
+    const result = await run(client, 'p1');
+    expect(result.failures).toEqual([]);
+    expect(batches).toBe(1);
+    const sentenceLayer = calls.created.find((c) => c.kind === 'token' && c.name === 'Sentences');
+    expect(sentenceLayer).toBeTruthy();
+    const [ends, endsMark, endsRules, links, linksMark, labels, linksRules] = calls.links;
+    expect(ends).toMatchObject({ op: 'create', kind: 'span', name: 'Sentence link ends' });
+    expect(endsMark).toEqual({
+      op: 'config',
+      kind: 'span',
+      ns: 'igt',
+      key: 'sentenceLinks',
+      value: 'ends',
+    });
+    expect(endsRules.constraints).toEqual([{ type: 'single-span' }]);
+    expect(links).toMatchObject({ op: 'create', kind: 'relation', name: 'Sentence links' });
+    expect(linksMark).toMatchObject({ key: 'sentenceLinks', value: 'links' });
+    expect(labels).toMatchObject({ key: 'labels', value: [...DEFAULT_LINK_LABELS] });
+    expect(linksRules.constraints).toEqual([
+      { type: 'value-set', values: [...DEFAULT_LINK_LABELS] },
+    ]);
+  });
+
+  it('makes none when a run before it made them', async () => {
+    const project = {
+      id: 'p1',
+      config: {},
+      vocabs: [],
+      textLayers: [
+        {
+          id: 'tl',
+          name: 'Main Text',
+          config: { [PLAID_NAMESPACE]: { [ROLE_KEY]: ROLES.BASELINE } },
+          tokenLayers: [
+            {
+              id: 'tk-sent',
+              name: 'Sentences',
+              config: { [PLAID_NAMESPACE]: { [ROLE_KEY]: ROLES.SENTENCE } },
+              spanLayers: [
+                {
+                  id: 'sl-ends',
+                  name: 'Whatever',
+                  config: { igt: { sentenceLinks: 'ends' } },
+                  relationLayers: [
+                    { id: 'rl', name: 'Anything', config: { igt: { sentenceLinks: 'links' } } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { client, calls } = stub(project);
+    await run(client, 'p1');
+    expect(calls.links).toEqual([]);
+  });
+});
 
 describe('executeProjectSetup finishes what an interrupted run started', () => {
   it('makes its text layer in one batch with its role, and leaves an untagged "Main Text" alone', async () => {

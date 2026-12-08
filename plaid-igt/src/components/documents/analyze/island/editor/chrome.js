@@ -775,7 +775,8 @@ export const chrome = {
         </span>
         <div class="igt-sentence__tools">
           <div class="igt-sentence__toolrow" dir="ltr">
-            ${this._assistantControl(sentence, index)} ${this._copyControl(sentence, ctx)}
+            ${this._assistantControl(sentence, index)} ${this._linkControl(sentence, index)}
+            ${this._copyControl(sentence, ctx)}
           </div>
         </div>
         <div class="igt-grid">
@@ -804,7 +805,7 @@ export const chrome = {
             )}
           </div>
         </div>
-        ${this._sentenceAnnos(sentence, index, ctx)}
+        ${this._sentenceAnnos(sentence, index, ctx)} ${this._sentenceLinkRow(sentence, index)}
       </div>
     `;
   },

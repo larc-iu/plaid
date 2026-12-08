@@ -1,0 +1,132 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { fakeClient, refusal } from '../../../../../plaid-client-js/src/testing.js';
+import { buildRawDoc } from '@/domain/test-helpers.js';
+import { DEFAULT_LINK_LABELS } from '@/domain/sentenceLinks';
+
+// Settings → Annotation → Sentence links: the labels a link between two
+// sentences may take. A project made before sentence links shows the default
+// list and writes nothing until a maintainer presses Set up. Each change is
+// one batch: the list and the rule that holds the links to it.
+
+const notifyError = vi.fn();
+vi.mock('@/utils/feedback', () => ({
+  notifySuccess: vi.fn(),
+  notifyError: (...args) => notifyError(...args),
+  notifyInfo: vi.fn(),
+  humanizeError: (e) => String(e),
+}));
+const { SentenceLinksSettings } = await import('./SentenceLinksSettings.jsx');
+
+beforeEach(() => notifyError.mockReset());
+
+// A project read: buildRawDoc's layers are the shape a project read gives.
+const projectWith = (links) => {
+  const doc = buildRawDoc({ links });
+  return { id: 'proj-1', config: {}, textLayers: doc.textLayers };
+};
+
+const open = async (project, answer) => {
+  const client = fakeClient({ answer });
+  const onProjectUpdate = vi.fn();
+  const view = await renderComponent(
+    <SentenceLinksSettings
+      project={project}
+      projectId="proj-1"
+      client={client}
+      onProjectUpdate={onProjectUpdate}
+    />,
+  );
+  return { client, view, onProjectUpdate };
+};
+
+const rows = (c) => [...c.querySelectorAll('[data-link-label]')].map((r) => r.dataset.linkLabel);
+const button = (c, text) =>
+  [...c.querySelectorAll('button')].find((b) => b.textContent.includes(text));
+const writes = (client) =>
+  client.calls.filter((c) => !['beginOperation', 'batch.submit'].includes(c.kind));
+const type = (input, value) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+describe('a project made before sentence links', () => {
+  it('shows the default labels and writes nothing until Set up', async () => {
+    const { client, view } = await open(projectWith(undefined));
+    expect(rows(view.container)).toEqual([...DEFAULT_LINK_LABELS]);
+    expect(writes(client)).toEqual([]);
+    expect(view.container.textContent).toContain('Sentence links are not set up in this project.');
+    await view.step(() => button(view.container, 'Set up sentence links').click());
+    expect(writes(client).map((c) => c.kind)).toEqual([
+      'spanLayers.create',
+      'spanLayers.setConfig',
+      'spanLayers.setConstraints',
+      'relationLayers.create',
+      'relationLayers.setConfig',
+      'relationLayers.setConfig',
+      'relationLayers.setConstraints',
+    ]);
+    expect(writes(client)[0].args[0]).toBe('sentL');
+    expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+  });
+});
+
+describe('a project with sentence links', () => {
+  const labels = ['ungrammatical form of', 'paraphrase of'];
+  const project = () => projectWith({ labels });
+
+  it('adds a label, saving the list and its rule in one batch over what it read', async () => {
+    const { client, view, onProjectUpdate } = await open(project());
+    expect(rows(view.container)).toEqual(labels);
+    const input = view.container.querySelector('input');
+    await view.step(() => type(input, 'response to'));
+    await view.step(() => button(view.container, 'Add label').click());
+    const [config, rules] = writes(client);
+    expect(config.kind).toBe('relationLayers.setConfig');
+    expect(config.args.slice(0, 4)).toEqual([
+      'links-1',
+      'igt',
+      'labels',
+      [...labels, 'response to'],
+    ]);
+    expect(config.args[5]).toEqual({ expected: labels });
+    expect(rules.kind).toBe('relationLayers.setConstraints');
+    expect(rules.args[2]).toEqual([{ type: 'value-set', values: [...labels, 'response to'] }]);
+    expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+    expect(onProjectUpdate).toHaveBeenCalled();
+  });
+
+  it('does not add a label listed already, whatever its case', async () => {
+    const { client, view } = await open(project());
+    await view.step(() => type(view.container.querySelector('input'), 'Paraphrase Of'));
+    expect(button(view.container, 'Add label').disabled).toBe(true);
+    expect(view.container.textContent).toContain('This label is listed already.');
+    expect(writes(client)).toEqual([]);
+  });
+
+  it('moves a label down', async () => {
+    const { client, view } = await open(project());
+    await view.step(() =>
+      view.container.querySelector('[aria-label="Move ungrammatical form of down"]').click(),
+    );
+    expect(writes(client)[0].args[3]).toEqual(['paraphrase of', 'ungrammatical form of']);
+  });
+
+  it('says how many links use a label the server refuses to take away', async () => {
+    const { view } = await open(project(), ({ kind }) => {
+      if (kind === 'relationLayers.setConstraints') {
+        throw refusal(422, {
+          error: 'refused',
+          violations: [{ constraint: 'value-set', value: 'paraphrase of' }],
+          'violation-count': 3,
+        });
+      }
+      return undefined;
+    });
+    await view.step(() =>
+      view.container.querySelector('[aria-label="Remove paraphrase of"]').click(),
+    );
+    expect(notifyError).toHaveBeenCalledWith('3 links use paraphrase of.', 'Labels not saved');
+  });
+});

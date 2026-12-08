@@ -1,0 +1,366 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { buildRawDoc, makeFakeClient, makeIgtDoc, resetIds, settle } from './test-helpers.js';
+import { getIgtLayerInfo } from './layerInfo.js';
+import { igtFields } from './igtConstraints.js';
+import {
+  DEFAULT_LINK_LABELS,
+  exampleGroups,
+  findSentenceLinkLayers,
+  linkLabelsOf,
+  linkRefusal,
+  LINK_REFUSALS,
+  sentenceLinksOf,
+} from './sentenceLinks.js';
+
+// Links between two sentences of one document: how they are found and read,
+// the rules a new one keeps, what each action writes, what a sentence merge
+// or a reset does to them on screen, and how the LaTeX book groups them.
+
+beforeEach(() => resetIds());
+
+// Three sentences, "a. b. c.", with the link layers.
+const BODY = 'a. b. c.';
+const SENTENCES = [
+  { id: 's-1', begin: 0, end: 3 },
+  { id: 's-2', begin: 3, end: 6 },
+  { id: 's-3', begin: 6, end: 8 },
+];
+const WORDS = [
+  { id: 'w-1', begin: 0, end: 1 },
+  { id: 'w-2', begin: 3, end: 4 },
+  { id: 'w-3', begin: 6, end: 7 },
+];
+const raw = (links = {}) =>
+  buildRawDoc({ body: BODY, sentences: SENTENCES, words: WORDS, links: { ...links } });
+
+// The writes a client was asked for, by kind, without the operation bookkeeping.
+const writes = (client) =>
+  client.calls.map((c) => c.kind).filter((k) => k !== 'beginOperation' && k !== 'batch.submit');
+const callOf = (client, kind) => client.calls.find((c) => c.kind === kind);
+
+describe('finding the link layers', () => {
+  it('finds both by their mark, whatever they are called, and neither is a field', () => {
+    const doc = raw();
+    const sentenceLayer = doc.textLayers[0].tokenLayers[0];
+    sentenceLayer.spanLayers.at(-1).name = 'Translation';
+    sentenceLayer.spanLayers.at(-1).relationLayers[0].name = 'Gloss';
+    const info = getIgtLayerInfo(doc);
+    expect(info.sentenceLinkEnds.id).toBe('ends-1');
+    expect(info.sentenceLinks.id).toBe('links-1');
+    expect(igtFields(info).map((l) => l.id)).toEqual(['wsl-0', 'msl-0', 'ssl-0']);
+  });
+
+  it('finds none on a layer named like them that carries no mark', () => {
+    const doc = buildRawDoc({ sentFields: ['Sentence links'] });
+    expect(findSentenceLinkLayers(doc.textLayers[0].tokenLayers[0])).toEqual({
+      ends: null,
+      links: null,
+    });
+  });
+
+  it('offers the default labels in a project without the layers, and the stored ones after', () => {
+    expect(linkLabelsOf(null)).toEqual([...DEFAULT_LINK_LABELS]);
+    const info = getIgtLayerInfo(raw({ labels: ['response to'] }));
+    expect(linkLabelsOf(info.sentenceLinks)).toEqual(['response to']);
+  });
+});
+
+describe('reading the links', () => {
+  it('reads each link as its two sentences and its label', () => {
+    const info = getIgtLayerInfo(
+      raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    );
+    expect(sentenceLinksOf(info)).toEqual([
+      { id: 'r-1', source: 's-3', target: 's-1', label: 'paraphrase of', metadata: null },
+    ]);
+  });
+
+  it('leaves out a link whose end is not on a sentence of the document', () => {
+    const info = getIgtLayerInfo(
+      raw({
+        ends: [{ id: 'e-1', sentence: 's-1' }],
+        relations: [{ id: 'r-1', source: 'e-gone', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    );
+    expect(sentenceLinksOf(info)).toEqual([]);
+  });
+});
+
+describe('the rules a new link keeps', () => {
+  const ctx = {
+    sentenceIds: new Set(['s-1', 's-2', 's-3']),
+    links: [{ id: 'r', source: 's-1', target: 's-2', label: 'variant of' }],
+    labels: ['variant of', 'paraphrase of'],
+  };
+  it('refuses a sentence linked to itself', () => {
+    expect(linkRefusal(ctx, 's-3', 's-3', 'variant of')).toBe(LINK_REFUSALS.self);
+  });
+  it('refuses a second link between two sentences, in either direction, whatever its label', () => {
+    expect(linkRefusal(ctx, 's-1', 's-2', 'paraphrase of')).toBe(LINK_REFUSALS.twice);
+    expect(linkRefusal(ctx, 's-2', 's-1', 'variant of')).toBe(LINK_REFUSALS.twice);
+  });
+  it('refuses a label the list does not hold, and a sentence the document does not', () => {
+    expect(linkRefusal(ctx, 's-1', 's-3', 'response to')).toBe(LINK_REFUSALS.label);
+    expect(linkRefusal(ctx, 's-1', 's-9', 'variant of')).toBe(LINK_REFUSALS.missing);
+  });
+  it('lets a sentence link to several and be linked from several', () => {
+    expect(linkRefusal(ctx, 's-1', 's-3', 'variant of')).toBeNull();
+    expect(linkRefusal(ctx, 's-3', 's-2', 'paraphrase of')).toBeNull();
+  });
+});
+
+describe('linkSentences', () => {
+  it('makes an end on each sentence and the link in one batch, shown before the answer', async () => {
+    const doc = makeIgtDoc({ raw: raw() });
+    const done = doc.linkSentences('s-3', 's-1', 'ungrammatical form of');
+    expect(doc.sentenceLinks).toEqual([
+      expect.objectContaining({ source: 's-3', target: 's-1', label: 'ungrammatical form of' }),
+    ]);
+    expect(await done).toBe(true);
+    await settle();
+    expect(writes(doc.client)).toEqual(['spans.create', 'spans.create', 'relations.create']);
+    expect(doc.client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+    const [endA, endB] = doc.client.calls.filter((c) => c.kind === 'spans.create');
+    expect(endA.args.slice(0, 3)).toEqual(['ends-1', ['s-3'], null]);
+    expect(endB.args.slice(0, 3)).toEqual(['ends-1', ['s-1'], null]);
+    const rel = callOf(doc.client, 'relations.create');
+    expect(rel.args[0]).toBe('links-1');
+    expect(rel.args[1]).toBe(endA.args[5].id);
+    expect(rel.args[2]).toBe(endB.args[5].id);
+    expect(rel.args[3]).toBe('ungrammatical form of');
+    // A person's link: no metadata, so no provenance stamp.
+    expect(rel.args[4]).toBeUndefined();
+    expect(doc.client.operations.map((o) => o.message)).toEqual(['Link sentences']);
+  });
+
+  it('uses the end a sentence has already', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-2', sentence: 's-2' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-2', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.linkSentences('s-3', 's-1', 'paraphrase of')).toBe(true);
+    await settle();
+    expect(writes(doc.client)).toEqual(['spans.create', 'relations.create']);
+    expect(callOf(doc.client, 'relations.create').args[2]).toBe('e-1');
+    expect(doc.sentenceLinks.map((l) => [l.source, l.target])).toEqual([
+      ['s-2', 's-1'],
+      ['s-3', 's-1'],
+    ]);
+  });
+
+  it('stamps nothing for a contributor either', async () => {
+    const doc = makeIgtDoc({
+      raw: raw(),
+      user: { id: 'c@x.org' },
+      project: { id: 'proj-1', vocabs: [], config: { plaid: { review: { users: ['c@x.org'] } } } },
+    });
+    expect(doc.isContributor).toBe(true);
+    expect(await doc.linkSentences('s-2', 's-1', 'paraphrase of')).toBe(true);
+    await settle();
+    expect(callOf(doc.client, 'relations.create').args[4]).toBeUndefined();
+    for (const c of doc.client.calls.filter((x) => x.kind === 'spans.create')) {
+      expect(c.args[3]).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['itself', 's-1', 's-1', 'paraphrase of', LINK_REFUSALS.self],
+    ['a label not listed', 's-1', 's-2', 'response to', LINK_REFUSALS.label],
+  ])('refuses a link to %s and writes nothing', async (_what, a, b, label, refusal) => {
+    const doc = makeIgtDoc({ raw: raw() });
+    const onError = vi.fn();
+    doc.onError = onError;
+    expect(await doc.linkSentences(a, b, label)).toBe(false);
+    expect(writes(doc.client)).toEqual([]);
+    expect(doc.sentenceLinks).toEqual([]);
+    expect(onError).toHaveBeenCalledWith(refusal);
+  });
+
+  it('refuses two sentences linked already in the other direction', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-2', sentence: 's-2' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-2', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.linkSentences('s-1', 's-2', 'ungrammatical form of')).toBe(false);
+    expect(writes(doc.client)).toEqual([]);
+  });
+
+  it('writes nothing through a past state of the document', async () => {
+    const client = makeFakeClient();
+    const doc = makeIgtDoc({ raw: raw(), client, asOf: '2026-10-01T00:00:00Z' });
+    expect(await doc.linkSentences('s-2', 's-1', 'paraphrase of')).toBe(false);
+    expect(writes(client)).toEqual([]);
+  });
+
+  it('refuses in a project without the link layers', async () => {
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({ body: BODY, sentences: SENTENCES, words: WORDS }),
+    });
+    expect(await doc.linkSentences('s-2', 's-1', 'paraphrase of')).toBe(false);
+    expect(writes(doc.client)).toEqual([]);
+  });
+});
+
+describe('relabelSentenceLink and removeSentenceLink', () => {
+  const linked = () =>
+    raw({
+      ends: [
+        { id: 'e-1', sentence: 's-1' },
+        { id: 'e-2', sentence: 's-2' },
+        { id: 'e-3', sentence: 's-3' },
+      ],
+      relations: [
+        { id: 'r-1', source: 'e-2', target: 'e-1', value: 'paraphrase of' },
+        { id: 'r-2', source: 'e-3', target: 'e-1', value: 'paraphrase of' },
+      ],
+    });
+
+  it('relabels with one update, and refuses a label not listed', async () => {
+    const doc = makeIgtDoc({ raw: linked() });
+    expect(await doc.relabelSentenceLink('r-1', 'ungrammatical form of')).toBe(true);
+    await settle();
+    expect(writes(doc.client)).toEqual(['relations.update']);
+    expect(callOf(doc.client, 'relations.update').args.slice(0, 2)).toEqual([
+      'r-1',
+      'ungrammatical form of',
+    ]);
+    expect(doc.sentenceLinks.find((l) => l.id === 'r-1').label).toBe('ungrammatical form of');
+    expect(doc.client.operations.map((o) => o.message)).toEqual(['Change the sentence link']);
+    expect(await doc.relabelSentenceLink('r-1', 'response to')).toBe(false);
+  });
+
+  it('removes the link and the end that held no other, keeping the shared one', async () => {
+    const doc = makeIgtDoc({ raw: linked() });
+    expect(await doc.removeSentenceLink('r-1')).toBe(true);
+    await settle();
+    expect(writes(doc.client)).toEqual(['relations.delete', 'spans.bulkDelete']);
+    expect(callOf(doc.client, 'spans.bulkDelete').args[0]).toEqual(['e-2']);
+    expect(doc.sentenceLinks.map((l) => l.id)).toEqual(['r-2']);
+    expect(doc.layerInfo.sentenceLinkEnds.spans.map((s) => s.id)).toEqual(['e-1', 'e-3']);
+    expect(doc.client.operations.map((o) => o.message)).toEqual(['Remove the sentence link']);
+  });
+});
+
+describe('what a sentence merge and a reset show of the links', () => {
+  it('moves the merged-away sentence’s end to the survivor when it has none', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.mergeSentence('s-3')).toBe(true);
+    expect(doc.sentenceLinks).toEqual([
+      expect.objectContaining({ id: 'r-1', source: 's-2', target: 's-1' }),
+    ]);
+  });
+
+  it('keeps the survivor’s links and drops the merged-away one’s when both have some', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-2', sentence: 's-2' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [
+          { id: 'r-1', source: 'e-1', target: 'e-3', value: 'paraphrase of' },
+          { id: 'r-2', source: 'e-2', target: 'e-3', value: 'paraphrase of' },
+        ],
+      }),
+    });
+    expect(await doc.mergeSentence('s-2')).toBe(true);
+    expect(doc.sentenceLinks.map((l) => l.id)).toEqual(['r-1']);
+    expect(doc.layerInfo.sentenceLinkEnds.spans.map((s) => s.id)).toEqual(['e-1', 'e-3']);
+  });
+
+  it('drops a link between the two merged sentences', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-2', sentence: 's-2' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-2', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.mergeSentence('s-2')).toBe(true);
+    expect(doc.sentenceLinks).toEqual([]);
+  });
+
+  it('keeps the links on the first part of a split', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.splitSentence(2)).toBe(true);
+    expect(doc.sentenceLinks).toEqual([expect.objectContaining({ source: 's-3', target: 's-1' })]);
+  });
+
+  it('deletes every link with Reset to single sentence', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [{ id: 'r-1', source: 'e-3', target: 'e-1', value: 'paraphrase of' }],
+      }),
+    });
+    expect(await doc.clearSentences()).toBe(true);
+    await settle();
+    expect(doc.sentenceLinks).toEqual([]);
+    const deleted = doc.client.calls.find((c) => c.kind === 'spans.bulkDelete').args[0];
+    expect(deleted).toEqual(expect.arrayContaining(['e-1', 'e-3']));
+  });
+});
+
+describe('exampleGroups', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const l = (source, target) => ({ source, target });
+  it('leaves an unlinked sentence its own example, in document order', () => {
+    expect(exampleGroups(ids, [])).toEqual([['a'], ['b'], ['c'], ['d'], ['e']]);
+  });
+  it('prints the sentence linked to first, where it is, and the linked one after it', () => {
+    // b is an ungrammatical form of d.
+    expect(exampleGroups(ids, [l('b', 'd')])).toEqual([['a'], ['c'], ['d', 'b'], ['e']]);
+  });
+  it('makes one example of a chain and of a sentence linked to two others', () => {
+    // a to b to c: c is the one that links to nothing.
+    expect(exampleGroups(ids, [l('a', 'b'), l('b', 'c')])).toEqual([['c', 'a', 'b'], ['d'], ['e']]);
+    // e linked to both b and d: b is the first that links to nothing.
+    expect(exampleGroups(ids, [l('e', 'b'), l('e', 'd')])).toEqual([['a'], ['b', 'd', 'e'], ['c']]);
+  });
+  it('starts a group in which every sentence links to another at its first sentence', () => {
+    expect(exampleGroups(ids, [l('b', 'd'), l('d', 'b')])).toEqual([
+      ['a'],
+      ['b', 'd'],
+      ['c'],
+      ['e'],
+    ]);
+  });
+});

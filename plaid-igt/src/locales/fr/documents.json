@@ -389,5 +389,19 @@
   "{field} of \"{word}\" in sentence {n}": "{field} de « {word} » dans la phrase {n}",
   "{field} of morpheme \"{form}\" in sentence {n}": "{field} du morphème « {form} » dans la phrase {n}",
   "{field} of morpheme \"{form}\" of \"{word}\" in sentence {n}": "{field} du morphème « {form} » de « {word} » dans la phrase {n}",
-  "{field} of morpheme {k} of \"{word}\" in sentence {n}": "{field} du morphème {k} de « {word} » dans la phrase {n}"
+  "{field} of morpheme {k} of \"{word}\" in sentence {n}": "{field} du morphème {k} de « {word} » dans la phrase {n}",
+  "Link sentence {n} to another sentence": "Lier la phrase {n} à une autre phrase",
+  "{label} {n}": "{label} {n}",
+  "{n} is {label} this": "{n} est {label} celle-ci",
+  "Go to sentence {n}": "Aller à la phrase {n}",
+  "Change the link between sentences {a} and {b}": "Modifier le lien entre les phrases {a} et {b}",
+  "Change or remove": "Modifier ou retirer",
+  "Link sentence {n}": "Lier la phrase {n}",
+  "This project lists no labels.": "Ce projet n’a aucun libellé.",
+  "Number or words": "Numéro ou mots",
+  "Find a sentence": "Trouver une phrase",
+  "No sentence matches.": "Aucune phrase ne correspond.",
+  "{n, plural, one {# more sentence} other {# more sentences}}. Type to narrow.": "{n, plural, one {# autre phrase} other {# autres phrases}}. Tapez pour affiner.",
+  "Enter to link · Esc to cancel": "Entrée pour lier · Échap pour annuler",
+  "{a} is {label} {b}": "{a} est {label} {b}"
 }

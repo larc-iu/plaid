@@ -66,6 +66,7 @@ import {
   SUBSTRATE_TOKEN_LAYERS,
   substratePlaidConfig,
 } from '../../../domain/igtSubstrate.js';
+import { findSentenceLinkLayers, queueSentenceLinkLayers } from '../../../domain/sentenceLinks.js';
 import { t } from '../../../../../plaid-ui/src/lib/i18n.js';
 
 // ONE RULE FOR "COMPLETE". A vocabulary takes two requests: a create, and the
@@ -433,6 +434,29 @@ async function executeProjectSetupImpl({
           }
         }
         siblings.set(parentId, order);
+      }
+    }
+  }
+
+  // Step 6a: the layers that hold links between sentences, with the default
+  // labels (domain/sentenceLinks.js), made in one batch with their marks and
+  // rules. Found by their mark when an earlier run made them.
+  if (igt && sentenceTokenLayerId) {
+    const sentenceLayer = (existingProject?.textLayers || [])
+      .flatMap((tl) => tl.tokenLayers || [])
+      .find((tl) => tl.id === sentenceTokenLayerId);
+    if (!findSentenceLinkLayers(sentenceLayer).links) {
+      try {
+        let made;
+        await client.batched((b) => {
+          made = queueSentenceLinkLayers(b, sentenceTokenLayerId);
+        });
+        resources.sentenceLinks = made;
+      } catch (linksError) {
+        console.warn('Failed to create the sentence link layers:', linksError);
+        failures.push(
+          t('Sentence links could not be set up: {error}', { error: linksError.message }),
+        );
       }
     }
   }

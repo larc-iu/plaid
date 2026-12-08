@@ -28,6 +28,8 @@ import { documentMutations } from './mutations/document.js';
 import { alignmentMutations } from './mutations/alignment.js';
 import { analysisCopyMutations } from './mutations/analysisCopy.js';
 import { pendingMutations } from './mutations/pending.js';
+import { sentenceLinkMutations } from './mutations/sentenceLinks.js';
+import { sentenceLinksOf } from './sentenceLinks.js';
 import { linkFootprint, linksUntouched, tokenIdsOf } from './linkRebase.js';
 import { linkChangedTo } from '@ui/lib/cellConflict.js';
 import { buildItemNumbers, itemLabel } from './vocabDictionary.js';
@@ -45,6 +47,7 @@ const MIXINS = [
   documentMutations,
   alignmentMutations,
   analysisCopyMutations,
+  sentenceLinkMutations,
 ];
 
 // A patch's own copy of the vocabularies, made as the patch reads it, as the
@@ -303,6 +306,12 @@ export class IgtDocument extends DocumentModel {
   // the marks importers and the Media tab leave are not among them.
   get storedMetadata() {
     return storedMetadataOf(this._raw);
+  }
+
+  // The links between this document's sentences (domain/sentenceLinks.js),
+  // `[{id, source, target, label, metadata}]`.
+  get sentenceLinks() {
+    return this._derived('sentenceLinks', () => sentenceLinksOf(this.layerInfo));
   }
 
   get document() {

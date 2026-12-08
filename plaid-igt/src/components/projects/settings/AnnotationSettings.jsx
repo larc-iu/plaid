@@ -5,6 +5,7 @@ import { loadAttested } from '../validate/attested.js';
 import { TagsetsSettings } from './TagsetsSettings.jsx';
 import { FieldsSettings } from './FieldsSettings.jsx';
 import { DocumentMetadataSettings } from './DocumentMetadataSettings.jsx';
+import { SentenceLinksSettings } from './SentenceLinksSettings.jsx';
 import { Card } from '@ui/components/ui/card';
 
 // Everything a tagset can govern: the interlinear tiers, the values they may
@@ -99,6 +100,16 @@ export const AnnotationSettings = ({ project, projectId, client, onProjectUpdate
           client={client}
           tagsetNames={tagsetNames}
           violations={violations}
+          onProjectUpdate={onProjectUpdate}
+        />
+      </Card>
+
+      {/* The labels a link from one sentence to another may take. */}
+      <Card className="p-6">
+        <SentenceLinksSettings
+          project={project}
+          projectId={projectId}
+          client={client}
           onProjectUpdate={onProjectUpdate}
         />
       </Card>

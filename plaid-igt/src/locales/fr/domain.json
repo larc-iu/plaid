@@ -282,5 +282,13 @@
   "Undone [toast]": "Annulé",
   "Only a maintainer may create these fields. Nothing was written.": "Seul un mainteneur peut créer ces champs. Rien n’a été écrit.",
   "The fields this plan adds to were changed since it was made, so nothing was written. Ask the assistant to plan it again.": "Les champs que ce plan complète ont changé depuis sa création, rien n’a donc été écrit. Demandez à l’assistant de le planifier de nouveau.",
-  "Morphemes are turned off in this project, so a Morpheme field is not created.": "Les morphèmes sont désactivés dans ce projet, le champ de morphème n’est donc pas créé."
+  "Morphemes are turned off in this project, so a Morpheme field is not created.": "Les morphèmes sont désactivés dans ce projet, le champ de morphème n’est donc pas créé.",
+  "A sentence cannot be linked to itself.": "Une phrase ne peut pas être liée à elle-même.",
+  "These sentences are linked already.": "Ces phrases sont déjà liées.",
+  "This label is not in the project’s list.": "Ce libellé n’est pas dans la liste du projet.",
+  "Link not found": "Lien introuvable",
+  "Failed to link sentences": "Échec de la liaison des phrases",
+  "Failed to change the sentence link": "Échec de la modification du lien entre phrases",
+  "Failed to remove the sentence link": "Échec du retrait du lien entre phrases",
+  "Sentence links could not be set up: {error}": "Les liens entre phrases n’ont pas pu être configurés : {error}"
 }

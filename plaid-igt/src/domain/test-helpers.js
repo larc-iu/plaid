@@ -95,6 +95,37 @@ export function buildRawDoc(opts = {}) {
     end: s.end,
   }));
 
+  // The sentence-link layers as setup makes them (domain/sentenceLinks.js),
+  // when `opts.links` asks: `{labels, ends: [{id, sentence}], relations:
+  // [{id, source, target, value}]}`, ends by the sentence each is on.
+  const linkLayers = opts.links
+    ? [
+        {
+          id: 'ends-1',
+          name: 'Sentence link ends',
+          config: { igt: { sentenceLinks: 'ends' } },
+          spans: (opts.links.ends || []).map((e) => ({
+            id: e.id,
+            tokens: [e.sentence],
+            value: null,
+          })),
+          relationLayers: [
+            {
+              id: 'links-1',
+              name: 'Sentence links',
+              config: {
+                igt: {
+                  sentenceLinks: 'links',
+                  labels: opts.links.labels ?? ['ungrammatical form of', 'paraphrase of'],
+                },
+              },
+              relations: opts.links.relations || [],
+            },
+          ],
+        },
+      ]
+    : [];
+
   return {
     id: 'doc-1',
     name: 'Test Doc',
@@ -113,7 +144,7 @@ export function buildRawDoc(opts = {}) {
             overlapMode: 'partitioning',
             config: { plaid: { role: ROLES.SENTENCE } },
             tokens: sentenceTokens,
-            spanLayers: sentSpanLayers,
+            spanLayers: [...sentSpanLayers, ...linkLayers],
             vocabs: [],
           },
           {
@@ -170,6 +201,7 @@ const writeAnswers = (opts) => ({
   'tokens.bulkCreate': (body) => ({ ids: (body || []).map(() => nextId('tok')) }),
   'tokens.bulkUpdate': (body) => ({ count: (body || []).length }),
   'spans.create': () => ({ id: nextId('span') }),
+  'relations.create': () => ({ id: nextId('rel') }),
   'spans.bulkCreate': (body) => ({ ids: (body || []).map(() => nextId('span')) }),
   'spans.bulkUpdate': (body) => ({ count: (body || []).length }),
   'vocabLinks.create': () => ({ id: nextId('link') }),

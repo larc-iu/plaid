@@ -23,10 +23,35 @@ import { t, msg } from '@ui/lib/i18n.js';
 import { countSplitLoss, dropRelations } from '@ui/domain/annotationLoss.js';
 import { chunk } from '../bulk.js';
 import { collectMweLinks } from '../mwe.js';
+import { linkEndOn } from '../sentenceLinks.js';
 
-// The sentence spans a reset deletes: every value on one of `sentenceIds`.
+// What the server's rules do to the sentence links of a merge of `goneId`
+// into `keptId`, shown at once: the merged-away sentence's link end moves to
+// the survivor, unless the survivor has one of its own, in which case the
+// merged-away one goes with its links (the end layer's single-span rule
+// keeps the survivor's own span).
+const mergeLinkEnds = (infoNext, keptId, goneId) => {
+  const ends = infoNext.sentenceLinkEnds;
+  const gone = linkEndOn(ends, goneId);
+  if (!gone) return;
+  if (!linkEndOn(ends, keptId)) {
+    gone.tokens = [keptId];
+    return;
+  }
+  ends.spans = ends.spans.filter((sp) => sp.id !== gone.id);
+  const links = infoNext.sentenceLinks;
+  if (links?.relations) {
+    links.relations = links.relations.filter((r) => r.source !== gone.id && r.target !== gone.id);
+  }
+};
+
+// The sentence spans a reset deletes: every value on one of `sentenceIds`,
+// and every sentence's link end, which takes its links with it.
 const sentenceSpanIds = (info, sentenceIds) =>
-  (info.spanLayers?.sentence || []).flatMap((sl) =>
+  [
+    ...(info.spanLayers?.sentence || []),
+    ...(info.sentenceLinkEnds ? [info.sentenceLinkEnds] : []),
+  ].flatMap((sl) =>
     (sl.spans || [])
       .filter((sp) => (sp.tokens || []).some((tok) => sentenceIds.has(tok)))
       .map((sp) => sp.id),
@@ -116,6 +141,7 @@ export const sentenceMutations = {
       // wrote over the other's.
       reparentSpans(infoNext.spanLayers?.sentence, new Set([sentenceId]), prev.id);
       applyMergeRules(infoNext, null, prev.id, beginOf, own, 'sentence');
+      mergeLinkEnds(infoNext, prev.id, sentenceId);
     });
     return this._queueWrite(label, () =>
       this._client.batched(async (b) => {
@@ -312,6 +338,12 @@ export const sentenceMutations = {
       (infoNext.spanLayers?.sentence || []).forEach((sl) => {
         if (Array.isArray(sl.spans)) sl.spans = sl.spans.filter((sp) => !gone.has(sp.id));
       });
+      const ends = infoNext.sentenceLinkEnds;
+      if (Array.isArray(ends?.spans)) ends.spans = ends.spans.filter((sp) => !gone.has(sp.id));
+      const links = infoNext.sentenceLinks;
+      if (Array.isArray(links?.relations)) {
+        links.relations = links.relations.filter((r) => !gone.has(r.source) && !gone.has(r.target));
+      }
     });
     return this._queueWrite(label, () =>
       this._client.batched(async (b) => {

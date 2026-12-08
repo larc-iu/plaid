@@ -4,6 +4,7 @@ import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { heldBy } from '@ui/components/services/runHeld.js';
 import { IgtEditor } from './island/IgtEditor.js';
 import { AutoAnalyzeDialog } from './AutoAnalyzeDialog.jsx';
+import { SentenceLinkPopover } from './SentenceLinkPopover.jsx';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useAuth } from '../../../contexts/AuthContext.jsx';
 import { canEditVocabularyEntries } from '@ui/domain/permissions.js';
@@ -43,6 +44,9 @@ export const AnalyzeIsland = () => {
   // The island's Auto-analyze toolbar button opens this React-side modal
   // (service discovery + param forms are React machinery).
   const [autoAnalyzeOpen, setAutoAnalyzeOpen] = useState(false);
+  // A sentence's Link action and a link chip's change button open this
+  // React-side popover, anchored on the control pressed.
+  const [linkRequest, setLinkRequest] = useState(null);
 
   // What the island asks of the page, read through refs because the island is
   // built once. goToTab changes with the query string it closes over, and a
@@ -74,6 +78,18 @@ export const AnalyzeIsland = () => {
 
   // A citation in the panel into this document, while the grid is up.
   useEffect(() => onSentenceFocus((req) => editorRef.current?.focusSentence(req)), []);
+
+  // A link to another sentence of this document followed with the grid up (a
+  // link chip): the page wrote the handoff as the URL changed, and the island
+  // built before it has to be told. The sentence the island was built on it
+  // found for itself.
+  const focusParam = params.get('focusSentence');
+  const focusSeenRef = useRef(focusParam);
+  useEffect(() => {
+    if (!focusParam || focusParam === focusSeenRef.current) return;
+    focusSeenRef.current = focusParam;
+    if (doc) editorRef.current?.focusSentence({ documentId: doc.id, focus: focusParam });
+  }, [focusParam, doc]);
 
   // Adding an entry and changing a linked entry's type are for a writer of
   // the vocabulary's project, wherever they stand: for a vocabulary this
@@ -125,6 +141,7 @@ export const AnalyzeIsland = () => {
         if (tab) goToTabRef.current?.(tab);
       },
       onOpenAutoAnalyze: () => setAutoAnalyzeOpen(true),
+      onSentenceLink: (request) => setLinkRequest(request),
       onAskAssistant: (subject) => {
         if (subject) askRef.current(subject);
       },
@@ -189,6 +206,9 @@ export const AnalyzeIsland = () => {
       <div ref={hostRef} className="igt-island" style={{ display: doc ? 'block' : 'none' }} />
       {doc && (
         <AutoAnalyzeDialog open={autoAnalyzeOpen} onOpenChange={setAutoAnalyzeOpen} doc={doc} />
+      )}
+      {doc && linkRequest && (
+        <SentenceLinkPopover doc={doc} request={linkRequest} onClose={() => setLinkRequest(null)} />
       )}
     </div>
   );

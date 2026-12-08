@@ -477,6 +477,7 @@ describe('buildProjectFile', () => {
       serviceDefaults: null,
       compose: null,
       exportPresets: null,
+      sentenceLinks: null,
     });
     expect(out.layers).toMatchObject({
       baselineText: 'tl1',

@@ -96,6 +96,10 @@ export const redraw = {
       this._copyMenu,
       this._copiedFlash,
       this._linkFlash,
+      // The links between sentences with the numbers their sentences have
+      // now, and whether this view may change them (sentenceLinks.js).
+      this._linksDigest(),
+      this._canLink(),
       // While a multi-word expression's popover is open, a click on a word
       // of any sentence starts a selection there (mwe.js _onWordFormClick),
       // and every word shows it.
