@@ -32,12 +32,15 @@
 //   stable sort over the read's order.
 // - a field value is the FIRST span of its layer over the token, in the
 //   read's order of spans (core's: by id).
+// - `sentenceLinks`: the links between two of the document's sentences, in
+//   the read's order of relations (core's: by id).
 // - `vocabularies`: the vocabularies handed in, in their order, then any the
 //   document's links name that were not handed in, in the order the read
 //   names them. Each carries the document's links, in read order, each once.
 
 import { byCodePoint } from './order.js';
 import { getIgtLayerInfo } from '../domain/layerInfo.js';
+import { sentenceLinksOf } from '../domain/sentenceLinks.js';
 import { deriveAlignmentTokens, deriveDocumentData, deriveSentences } from '../domain/derive.js';
 import { readSpeakers } from '../domain/igtConfig.js';
 import { readChannelSpeakers } from '../domain/media/channelSpeakers.js';
@@ -145,7 +148,7 @@ export function foldDocumentLinks(raw, vocabularies) {
  * `{id, name, raw, project, layerInfo, document, body, storedMetadata,
  * textDirection, sentences, sortedSentences, tokenLookup, sentenceLookup,
  * tokenPositionMaps, sentenceIndexLookup, findSentenceForToken,
- * alignmentTokens, knownSpeakers, vocabularies}`
+ * alignmentTokens, knownSpeakers, sentenceLinks, vocabularies}`
  */
 export function documentView({ raw, project = null, vocabularies = {} }) {
   const layerInfo = layerInfoOf(raw);
@@ -173,6 +176,8 @@ export function documentView({ raw, project = null, vocabularies = {} }) {
     findSentenceForToken: bundle.findSentenceForToken,
     alignmentTokens,
     knownSpeakers: speakersOf(project, alignmentTokens, storedMetadata),
+    // `[{id, source, target, label, metadata}]` (domain/sentenceLinks.js).
+    sentenceLinks: sentenceLinksOf(layerInfo),
     vocabularies: vocabs,
   };
 }

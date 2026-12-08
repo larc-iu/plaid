@@ -14,6 +14,7 @@ import {
   SPLIT_ON_SPACE_KEY,
 } from '@larc-iu/plaid-client';
 import { morphemeLayerConstraints, wordLayerConstraints } from './igtConstraints.js';
+import { plannedSentenceLinkLayers } from './sentenceLinks.js';
 
 // The text layer's name is internal (it is matched by role, never surfaced),
 // so it is also what identifies one setup made before it was tagged.
@@ -65,6 +66,27 @@ export const substratePlaidConfig = (role) => ({
   [PRESERVE_ON_SPLIT_KEY]: [...PROVENANCE_KEYS],
   ...(role === ROLES.WORD ? { [SPLIT_ON_SPACE_KEY]: true } : {}),
 });
+
+/**
+ * The labels setup gives the sentence-link layers for `setupData`: false
+ * for none (an archive of a project that had no such layers), the list it
+ * names (an archive's), or undefined for the defaults in the app's language.
+ */
+export const linkLabelsFor = (setupData) =>
+  setupData?.sentenceLinks === false ? false : (setupData?.sentenceLinks?.labels ?? undefined);
+
+/**
+ * The layers setup makes under a substrate token layer that are no field,
+ * as planned layers (PLAN-SHAPE.md), for the layer `tokenLayerId` of `role`:
+ * under the sentence layer, the two that hold links between sentences
+ * (domain/sentenceLinks.js), their ids derived from the sentence layer's,
+ * with `linkLabels` (linkLabelsFor). None anywhere else, and none when
+ * `linkLabels` is false.
+ */
+export const substrateSpanLayers = (role, tokenLayerId, linkLabels) =>
+  role === ROLES.SENTENCE && linkLabels !== false
+    ? [plannedSentenceLinkLayers(tokenLayerId, linkLabels)]
+    : [];
 
 /** The text layer's `plaid` config. */
 export const baselinePlaidConfig = () => ({ [ROLE_KEY]: ROLES.BASELINE });

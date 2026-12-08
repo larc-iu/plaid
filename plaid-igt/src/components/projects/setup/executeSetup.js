@@ -63,6 +63,7 @@ import { withSentenceRoles } from '../../../domain/sentenceRole.js';
 import {
   BASELINE_LAYER_NAME,
   documentMetadataConfig,
+  linkLabelsFor,
   SUBSTRATE_TOKEN_LAYERS,
   substratePlaidConfig,
 } from '../../../domain/igtSubstrate.js';
@@ -438,11 +439,13 @@ async function executeProjectSetupImpl({
     }
   }
 
-  // Step 6a: the layers that hold links between sentences, with the default
-  // labels (domain/sentenceLinks.js), made in one batch with their marks and
-  // rules. Found by their mark when an earlier run made them. An archive of
-  // a project that had none says so (`sentenceLinks: false`), and gets none.
-  if (igt && sentenceTokenLayerId && setupData.sentenceLinks !== false) {
+  // Step 6a: the layers that hold links between sentences, as the setup
+  // table describes them (igtSubstrate.js, substrateSpanLayers), made in one
+  // batch with their marks and rules, with the labels setup is given or the
+  // defaults in the app's language. Found by their mark when an earlier run
+  // made them. `sentenceLinks: false` gets none.
+  const linkLabels = linkLabelsFor(setupData);
+  if (igt && sentenceTokenLayerId && linkLabels !== false) {
     const sentenceLayer = (existingProject?.textLayers || [])
       .flatMap((tl) => tl.tokenLayers || [])
       .find((tl) => tl.id === sentenceTokenLayerId);
@@ -450,7 +453,7 @@ async function executeProjectSetupImpl({
       try {
         let made;
         await client.batched((b) => {
-          made = queueSentenceLinkLayers(b, sentenceTokenLayerId);
+          made = queueSentenceLinkLayers(b, sentenceTokenLayerId, linkLabels);
         });
         resources.sentenceLinks = made;
       } catch (linksError) {

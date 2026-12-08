@@ -18,6 +18,7 @@ import {
 import { REFERENCE_KINDS } from './references.js';
 import { checkPlan } from '../planShape.js';
 import { deriveSetupData, planNativeProject, planVocabRelink } from './plan.js';
+import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 
 const VOCAB = {
   id: 'vocab1',
@@ -248,6 +249,17 @@ describe('deriveSetupData', () => {
       schema: { ...base.schema, ignoredTokens: { type: 'blacklist', blacklist: ['.'] } },
     };
     expect(deriveSetupData(withBl, 'x').fields.ignoredTokens).toBeUndefined();
+  });
+
+  it('hands setup no link layers for null, the archive’s labels, or nothing for an archive from before', () => {
+    const base = buildArchive().manifest;
+    const withLinks = (sentenceLinks) => ({ ...base, schema: { ...base.schema, sentenceLinks } });
+    expect(deriveSetupData(withLinks(null), 'x').sentenceLinks).toBe(false);
+    expect(deriveSetupData(withLinks({ labels: ['a'] }), 'x').sentenceLinks).toEqual({
+      labels: ['a'],
+    });
+    const { sentenceLinks: _gone, ...before } = base.schema;
+    expect('sentenceLinks' in deriveSetupData({ ...base, schema: before }, 'x')).toBe(false);
   });
 });
 
@@ -695,5 +707,114 @@ describe('planNativeProject, what the old engine did one write at a time', () =>
       (role) => ({ role }),
     );
     expect(plan(made).project.textLayers[0].tokenLayerOrder).toBeUndefined();
+  });
+});
+
+describe('planNativeProject, links between sentences', () => {
+  // The fixture document with a second sentence after its first, and the
+  // archive's `schema.sentenceLinks` as given (deleted when undefined).
+  const linkedArchive = (sentenceLinks, links = []) => {
+    const archive = buildArchive();
+    if (sentenceLinks === undefined) delete archive.manifest.schema.sentenceLinks;
+    else archive.manifest.schema.sentenceLinks = sentenceLinks;
+    const data = archive.documents[0].data;
+    const first = data.sentences[0];
+    data.sentences.push({
+      id: 'sent-two',
+      begin: first.end,
+      end: first.end,
+      fields: [],
+      words: [],
+    });
+    data.sentenceLinks = links;
+    return archive;
+  };
+  const sentenceLayerOf = (p) =>
+    p.project.textLayers[0].tokenLayers.find((tl) => tl.config?.plaid?.role === 'sentence');
+  const endsOf = (p) =>
+    (sentenceLayerOf(p).spanLayers || []).find((sl) => sl.config?.igt?.sentenceLinks === 'ends');
+  const docEnds = (doc, endsId) =>
+    doc.textLayers[0].tokenLayers.flatMap((l) => l.spanLayers || []).find((sl) => sl.id === endsId);
+
+  it('makes the two layers with the archive’s labels and each link with an end on each sentence', () => {
+    const archive = linkedArchive({ labels: ['variant of', 'response to'] });
+    const data = archive.documents[0].data;
+    const [first, second] = data.sentences.map((s) => s.id);
+    data.sentenceLinks = [{ id: 'link-1', source: second, target: first, label: 'variant of' }];
+    data.comments = [{ id: 'c1', anchor: { type: 'relation', id: 'link-1' }, body: 'why?' }];
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    const ends = endsOf(p);
+    const { endsId, linksId } = linkLayerIds(sentenceLayerOf(p).id);
+    expect(ends.id).toBe(endsId);
+    expect(ends.constraints).toEqual({ igt: [{ type: 'single-span' }] });
+    expect(ends.relationLayers[0]).toMatchObject({
+      id: linksId,
+      config: { igt: { sentenceLinks: 'links', labels: ['variant of', 'response to'] } },
+      constraints: { igt: [{ type: 'value-set', values: ['variant of', 'response to'] }] },
+    });
+    const [doc] = p.documents;
+    const sentenceIds = doc.textLayers[0].tokenLayers
+      .find((l) => l.id === sentenceLayerOf(p).id)
+      .tokens.map((t) => t.id);
+    const planted = docEnds(doc, endsId);
+    // One end on each sentence, the link's source first.
+    expect(planted.spans.map((s) => s.tokens)).toEqual([[sentenceIds[1]], [sentenceIds[0]]]);
+    const [relation] = planted.relationLayers[0].relations;
+    expect(planted.relationLayers[0].id).toBe(linksId);
+    expect(relation).toMatchObject({
+      source: planted.spans[0].id,
+      target: planted.spans[1].id,
+      value: 'variant of',
+    });
+    // A comment on the link stays on it.
+    expect(doc.comments[0]).toMatchObject({ entityType: 'relation', entityId: relation.id });
+    expect(p.warnings).toEqual([]);
+  });
+
+  it('makes no link layers for an archive that says the project had none (null), and skips its links', () => {
+    const archive = linkedArchive(null);
+    const data = archive.documents[0].data;
+    const [first, second] = data.sentences.map((s) => s.id);
+    data.sentenceLinks = [{ id: 'link-1', source: second, target: first, label: 'x' }];
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    expect(endsOf(p)).toBeUndefined();
+    expect(p.warnings.map((w) => w.text)).toEqual([
+      '"Doc One": 1 sentence link skipped. This project has no sentence links.',
+    ]);
+  });
+
+  it('makes the layers with the default labels for an archive from before the key', () => {
+    const p = plan(linkedArchive(undefined));
+    expect(checkPlan(p)).toEqual([]);
+    expect(endsOf(p).relationLayers[0].config.igt.labels).toEqual([...DEFAULT_LINK_LABELS]);
+    expect(docEnds(p.documents[0], endsOf(p).id)).toBeUndefined();
+  });
+
+  it('adds a label a link uses to the end of a list that lacks it, so the rule holds', () => {
+    const archive = linkedArchive({ labels: ['variant of'] });
+    const data = archive.documents[0].data;
+    const [first, second] = data.sentences.map((s) => s.id);
+    data.sentenceLinks = [{ id: 'link-1', source: second, target: first, label: 'echo of' }];
+    const links = endsOf(plan(archive)).relationLayers[0];
+    expect(links.config.igt.labels).toEqual(['variant of', 'echo of']);
+    expect(links.constraints.igt).toEqual([
+      { type: 'value-set', values: ['variant of', 'echo of'] },
+    ]);
+  });
+
+  it('skips a link whose sentence is not in the document, and says so', () => {
+    const archive = linkedArchive({ labels: ['variant of'] });
+    const [first] = archive.documents[0].data.sentences.map((s) => s.id);
+    archive.documents[0].data.sentenceLinks = [
+      { id: 'link-1', source: 'elsewhere', target: first, label: 'variant of' },
+    ];
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    expect(docEnds(p.documents[0], endsOf(p).id)).toBeUndefined();
+    expect(p.warnings.map((w) => w.text)).toEqual([
+      '"Doc One": 1 sentence link skipped (a sentence it joins is not in this document)',
+    ]);
   });
 });

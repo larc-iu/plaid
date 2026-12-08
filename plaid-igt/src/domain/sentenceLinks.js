@@ -168,29 +168,60 @@ const linkEndsConstraints = () => [{ type: 'single-span' }];
 export const linksConstraints = (labels) => [{ type: 'value-set', values: [...labels] }];
 
 /**
- * Queue on batch `b` the two layers under the sentence token layer
- * `sentenceLayerId`, each with its mark and its rules, the links layer with
- * `labels`. They are new and empty, so no data can refuse the rules, and no
- * failure after the batch leaves them without them. Returns `{endsId, linksId}`.
+ * The two layers under the sentence token layer `sentenceLayerId` as data,
+ * in the shape a planned project holds them (PLAN-SHAPE.md): the ends span
+ * layer with its mark and rule, and under it the links relation layer with
+ * its mark, `labels` and the rule over them. Under the ids `linkLayerIds`
+ * derives unless given. What setup's table makes (domain/igtSubstrate.js),
+ * what a planned import makes, and what a first link queues.
  */
-export const queueSentenceLinkLayers = (
-  b,
+export const plannedSentenceLinkLayers = (
   sentenceLayerId,
   labels = defaultLinkLabels(),
   { endsId, linksId } = linkLayerIds(sentenceLayerId),
-) => {
-  b.spanLayers.create(sentenceLayerId, LINK_ENDS_LAYER_NAME, undefined, { id: endsId });
-  b.spanLayers.setConfig(endsId, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINK_ENDS);
-  b.spanLayers.setConstraints(endsId, IGT_NAMESPACE, linkEndsConstraints(), undefined, {
-    expected: null,
-  });
-  b.relationLayers.create(endsId, LINKS_LAYER_NAME, undefined, { id: linksId });
-  b.relationLayers.setConfig(linksId, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINKS);
-  b.relationLayers.setConfig(linksId, IGT_NAMESPACE, LINK_LABELS_KEY, [...labels]);
-  b.relationLayers.setConstraints(linksId, IGT_NAMESPACE, linksConstraints(labels), undefined, {
-    expected: null,
-  });
-  return { endsId, linksId };
+) => ({
+  id: endsId,
+  name: LINK_ENDS_LAYER_NAME,
+  config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINK_ENDS } },
+  constraints: { [IGT_NAMESPACE]: linkEndsConstraints() },
+  relationLayers: [
+    {
+      id: linksId,
+      name: LINKS_LAYER_NAME,
+      config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINKS, [LINK_LABELS_KEY]: [...labels] } },
+      constraints: { [IGT_NAMESPACE]: linksConstraints(labels) },
+    },
+  ],
+});
+
+/**
+ * Queue on batch `b` the two layers under the sentence token layer
+ * `sentenceLayerId` as `plannedSentenceLinkLayers` describes them, each with
+ * its mark and its rules, the links layer with `labels`. They are new and
+ * empty, so no data can refuse the rules, and no failure after the batch
+ * leaves them without them. Returns `{endsId, linksId}`.
+ */
+export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = defaultLinkLabels(), ids) => {
+  const ends = plannedSentenceLinkLayers(sentenceLayerId, labels, ids);
+  const [links] = ends.relationLayers;
+  b.spanLayers.create(sentenceLayerId, ends.name, undefined, { id: ends.id });
+  for (const [ns, cells] of Object.entries(ends.config)) {
+    for (const [key, value] of Object.entries(cells))
+      b.spanLayers.setConfig(ends.id, ns, key, value);
+  }
+  for (const [ns, rules] of Object.entries(ends.constraints)) {
+    b.spanLayers.setConstraints(ends.id, ns, rules, undefined, { expected: null });
+  }
+  b.relationLayers.create(ends.id, links.name, undefined, { id: links.id });
+  for (const [ns, cells] of Object.entries(links.config)) {
+    for (const [key, value] of Object.entries(cells)) {
+      b.relationLayers.setConfig(links.id, ns, key, value);
+    }
+  }
+  for (const [ns, rules] of Object.entries(links.constraints)) {
+    b.relationLayers.setConstraints(links.id, ns, rules, undefined, { expected: null });
+  }
+  return { endsId: ends.id, linksId: links.id };
 };
 
 /**

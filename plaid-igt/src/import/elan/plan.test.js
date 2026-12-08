@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { deriveSetupData, doneForRetry, planElanAddition, planElanProject } from './plan.js';
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
+import { linkLayerIds } from '../../domain/sentenceLinks.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -121,9 +122,18 @@ describe('planElanProject', () => {
     expect(w.config.igt.orthographies).toEqual([{ name: 'IPA' }]);
     expect(w.config.plaid.ignoredTokens).toEqual(storedIgnoredTokens(defaultIgnoredTokensSetup()));
     expect(w.config.plaid.splitOnSpace).toBe(true);
-    expect(s.spanLayers.map((l) => l.name)).toEqual(['Translation']);
+    // The field, then the layers that hold links between sentences, under
+    // the ids derived from the sentence layer's.
+    expect(s.spanLayers.map((l) => l.name)).toEqual(['Translation', 'Sentence link ends']);
     expect(s.spanLayers[0].config.igt).toMatchObject({ scope: 'Sentence', lang: 'en' });
     expect(s.spanLayers[0].constraints).toEqual({ igt: [{ type: 'single-span' }] });
+    const { endsId, linksId } = linkLayerIds(s.id);
+    expect(s.spanLayers[1]).toMatchObject({
+      id: endsId,
+      config: { igt: { sentenceLinks: 'ends' } },
+      constraints: { igt: [{ type: 'single-span' }] },
+      relationLayers: [{ id: linksId, config: { igt: { sentenceLinks: 'links' } } }],
+    });
     expect(plan.project.config.igt).toMatchObject({
       initialized: true,
       documentMetadata: [{ name: 'Source' }],

@@ -280,11 +280,16 @@ linked sentence. The archive carries the links, not the spans, and a span on a
 sentence that holds no link is not carried. Neither layer is a field, so neither
 appears in `schema.fields`, `extraSpans` or `otherLayers`.
 
-On import, setup makes both layers. `schema.sentenceLinks.labels` is written over
-the default labels setup gave them, with the rule that holds the links to it, and
-then each document's links are made once its sentences exist: a span on each
-linked sentence, one per sentence, then the relations. A link naming a sentence
-the archive does not hold is skipped and counted in a warning.
+On import, the project the archive is planned into holds both layers, as every
+new project does, with `schema.sentenceLinks.labels` as their list and the rule
+that holds the links to it. A label a link uses that the list lacks joins the end
+of the list. An archive from before the key gets the default labels, and `null`
+makes neither layer, so a link in such an archive is skipped and counted in a
+warning.
+
+Each document's links are planned with its sentences: a span on each linked
+sentence, one per sentence, then the relations. A link naming a sentence the
+document does not hold is skipped and counted in a warning.
 
 ## Other apps' layers
 

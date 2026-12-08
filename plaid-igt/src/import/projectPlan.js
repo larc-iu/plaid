@@ -28,8 +28,10 @@ import {
   BASELINE_LAYER_NAME,
   baselinePlaidConfig,
   documentMetadataConfig,
+  linkLabelsFor,
   SUBSTRATE_TOKEN_LAYERS,
   substratePlaidConfig,
+  substrateSpanLayers,
 } from '../domain/igtSubstrate.js';
 import { proposeServiceFieldDefaults } from '../domain/serviceFieldDefaults.js';
 import { entryRolesByKey } from '../domain/lexiconField.js';
@@ -43,7 +45,8 @@ const SCOPE_PARENT = { Sentence: ROLES.SENTENCE, Word: ROLES.WORD, Morpheme: ROL
  * its baseline text layer, the substrate's token layers with their config
  * and rules (domain/igtSubstrate.js), a span layer per field with its
  * config and rules, the orthographies and the ignored-token rule on the word
- * layer, the service defaults the fields propose, `initialized`, and the
+ * layer, the sentence-link layers (igtSubstrate.js's substrateSpanLayers),
+ * the service defaults the fields propose, `initialized`, and the
  * vocabularies (made, seeded as setup seeds them, or borrowed). A
  * substrate-only setup (an archive of a project IGT never set up) is the
  * shared layers it names and the vocabularies, unseeded.
@@ -96,6 +99,15 @@ export function planNewProject(setupData, { mint = uuidv7 } = {}) {
       lexiconField: field.lexiconField ?? null,
       sentenceRole: field.sentenceRole ?? null,
     });
+  }
+
+  // The layers that are no field, after the fields as setup makes them: the
+  // links between sentences under the sentence layer.
+  for (const layer of SUBSTRATE_TOKEN_LAYERS) {
+    const tokenLayer = byRole[layer.role];
+    tokenLayer.spanLayers.push(
+      ...substrateSpanLayers(layer.role, tokenLayer.id, linkLabelsFor(setupData)),
+    );
   }
 
   if (setupData.fields?.ignoredTokens) {

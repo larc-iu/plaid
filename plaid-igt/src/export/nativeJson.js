@@ -61,7 +61,6 @@ import {
   findSentenceLinkLayers,
   isSentenceLinkLayer,
   linkLabelsOf,
-  sentenceLinksOf,
 } from '../domain/sentenceLinks.js';
 import { IMPORT_STAMP_KEYS } from '../import/stamps.js';
 import { NATIVE_ITEM_KEY } from '../import/lexicon.js';
@@ -863,7 +862,7 @@ export function serializeDocumentNative(
   const text = layerInfo.primaryTextLayer?.text;
   const other = otherLayerData(layerInfo);
   // Links between two of the document's sentences, by sentence id.
-  const sentenceLinks = sentenceLinksOf(layerInfo).map((l) =>
+  const sentenceLinks = (igtDoc.sentenceLinks || []).map((l) =>
     withMetadata({ id: l.id, source: l.source, target: l.target, label: l.label }, l.metadata),
   );
   const linkIds = new Set(sentenceLinks.map((l) => l.id));

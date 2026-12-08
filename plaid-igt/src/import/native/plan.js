@@ -47,6 +47,7 @@ import {
   TOKENIZE_NEW_TEXT_KEY,
   SHOW_MORPHEMES_KEY,
   findBaselineTextLayer,
+  findSentenceTokenLayer,
   findWordTokenLayer,
   findMorphemeTokenLayer,
   readScope,
@@ -58,6 +59,12 @@ import { NATIVE_ITEM_KEY } from '../lexicon.js';
 import { attributedBody } from './commentAttribution.js';
 import { tokenEdges } from './readArchive.js';
 import { remapIds } from './otherLayers.js';
+import {
+  LINK_LABELS_KEY,
+  findSentenceLinkLayers,
+  linkLabelsOf,
+  linksConstraints,
+} from '../../domain/sentenceLinks.js';
 import { rewriteReferences } from './references.js';
 
 /** The operation an archive import is filed under in History. */
@@ -147,7 +154,14 @@ export function deriveSetupData(manifest, projectName, vocabularies = []) {
       },
     })),
   );
-  return setupDataFor({
+  // The links between sentences: the archive's labels, or no link layers
+  // for a project the archive says had none (`null`), so it exports as it
+  // did. An archive from before the key says nothing, and setup makes them
+  // with the defaults as for any new project.
+  const links = schema.sentenceLinks;
+  const sentenceLinks =
+    links === null ? false : Array.isArray(links?.labels) ? { labels: links.labels } : undefined;
+  const setupData = setupDataFor({
     entryFields,
     projectName,
     orthographies: (schema.orthographies || []).map((o) => o.name),
@@ -161,6 +175,7 @@ export function deriveSetupData(manifest, projectName, vocabularies = []) {
     // The archive's own service defaults are written as they were, or none.
     serviceFieldDefaults: false,
   });
+  return sentenceLinks === undefined ? setupData : { ...setupData, sentenceLinks };
 }
 
 /**
@@ -265,6 +280,22 @@ export function planNativeProject(archive, { projectName, takenSlugs = [], mint 
   const ownLayers = textLayer?.tokenLayers || [];
   const words = findWordTokenLayer(ownLayers);
   const morphemes = findMorphemeTokenLayer(ownLayers);
+  const linkLayers = findSentenceLinkLayers(findSentenceTokenLayer(ownLayers));
+
+  // A label a link of the archive uses and its list lacks joins the end of
+  // the list, so the rule over the list holds for every link it brings.
+  if (linkLayers.links) {
+    const listed = linkLabelsOf(linkLayers.links);
+    const used = archive.documents.flatMap((d) =>
+      (d.data?.sentenceLinks || []).map((l) => l.label).filter((l) => typeof l === 'string'),
+    );
+    const missing = [...new Set(used)].filter((l) => !listed.includes(l));
+    if (missing.length) {
+      const labels = [...listed, ...missing];
+      setCell(linkLayers.links.config, IGT_NAMESPACE, LINK_LABELS_KEY, labels);
+      linkLayers.links.constraints = { [IGT_NAMESPACE]: linksConstraints(labels) };
+    }
+  }
 
   // "Tokenize new text" is on unless the word layer says false, morphemes
   // show unless the morpheme layer says false, and the ignored-tokens rule
@@ -406,6 +437,7 @@ export function planNativeProject(archive, { projectName, takenSlugs = [], mint 
       targets,
       restored,
       hostOf,
+      linkLayers,
       itemIdMap,
       skippedSpanLayers,
       warn,
@@ -903,6 +935,7 @@ function planDocument({
   targets,
   restored,
   hostOf,
+  linkLayers,
   itemIdMap,
   skippedSpanLayers,
   warn,
@@ -1036,6 +1069,7 @@ function planDocument({
       hostOf,
       meta,
     });
+    planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, say, mint, meta });
     if (docData.otherLayers) {
       planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanLayerOf, meta });
     }
@@ -1358,6 +1392,62 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
       );
     }
   }
+}
+
+/**
+ * The document's links between sentences (`docData.sentenceLinks`, by
+ * archive sentence id): a span on each sentence they join, in the order the
+ * links first name them, then each link as a relation between two of them,
+ * in the archive's order, its new id in `maps.relation`. A link whose
+ * sentence the document does not hold, or any link when the project has no
+ * link layers, is reported and skipped.
+ */
+function planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, say, mint, meta }) {
+  const links = docData.sentenceLinks || [];
+  if (!links.length) return;
+  const name = docData.name;
+  if (!linkLayers.ends || !linkLayers.links) {
+    say(
+      t(
+        '"{name}": {n, plural, one {# sentence link} other {# sentence links}} skipped. This project has no sentence links.',
+        { name, n: links.length },
+      ),
+    );
+    return;
+  }
+  const sentenceIds = new Set((docData.sentences || []).map((s) => s.id));
+  const held = (id) => sentenceIds.has(id) && maps.token.has(id);
+  const kept = links.filter((l) => held(l.source) && held(l.target));
+  if (kept.length < links.length) {
+    say(
+      t(
+        '"{name}": {n, plural, one {# sentence link} other {# sentence links}} skipped (a sentence it joins is not in this document)',
+        { name, n: links.length - kept.length },
+      ),
+    );
+  }
+  if (!kept.length) return;
+  const ends = spanLayerOf(targets.sentenceLayerId, linkLayers.ends.id);
+  const endOf = new Map();
+  for (const sentence of new Set(kept.flatMap((l) => [l.source, l.target]))) {
+    const span = { id: mint(), tokens: [maps.token.get(sentence)] };
+    ends.spans.push(span);
+    endOf.set(sentence, span.id);
+  }
+  const relations = kept.map((l) => {
+    const relation = meta(
+      {
+        id: mint(),
+        source: endOf.get(l.source),
+        target: endOf.get(l.target),
+        ...(l.label != null ? { value: l.label } : {}),
+      },
+      l.metadata,
+    );
+    if (l.id != null) maps.relation.set(l.id, relation.id);
+    return relation;
+  });
+  ends.relations.set(linkLayers.links.id, relations);
 }
 
 /**
