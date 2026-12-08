@@ -36,7 +36,7 @@ import {
   joinerBetween,
   morphTypeLabel,
 } from '../domain/affixMarkers.js';
-import { byText, byTextNumeric } from '../view/order.js';
+import { byFolded } from '../view/order.js';
 import { texEscape, texLine } from '../domain/tex.js';
 import { readTagsets } from '../domain/tagsets.js';
 import { SENTENCE_ROLES, readVocabFields } from '../domain/igtConfig.js';
@@ -961,7 +961,7 @@ const tagsetDescriptions = (projectConfig) => {
  */
 export function formatAbbreviations(tags, projectConfig) {
   const described = tagsetDescriptions(projectConfig);
-  const rows = [...new Set(tags)].sort(byTextNumeric).map((tag) => {
+  const rows = [...new Set(tags)].sort(byFolded).map((tag) => {
     const meaning = described.get(tag) ?? LEIPZIG[tag.toUpperCase()] ?? '';
     return `\\PlaidAbbreviation{\\textsc{${tag}}}{${texEscape(texLine(meaning))}}`;
   });
@@ -1187,7 +1187,7 @@ function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers }) {
   const sortKey = (it) => texLine(it.form ?? '');
   listed.sort(
     (a, b) =>
-      byText(sortKey(a), sortKey(b)) ||
+      byFolded(sortKey(a), sortKey(b)) ||
       homographNo(a) - homographNo(b) ||
       position.get(a.id) - position.get(b.id),
   );
@@ -1219,7 +1219,7 @@ function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers }) {
  * vocabularies: the loaded vocabularies ({ id, name, config, items }).
  * choice: latexVocabulary's result. used: the ids of the entries the texts
  * link to. exampleNumbers: exampleKey -> [chapter, example] (exampleNumbersOf).
- * Entries are filed by their form in the root collation (view/order.js),
+ * Entries are filed by their form's folded key (view/order.js, rule 2),
  * whatever language they are written in.
  */
 export function formatVocabulary({

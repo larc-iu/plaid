@@ -977,7 +977,7 @@ describe('the vocabulary chapter', () => {
     expect(balanced(tex)).toBe(true);
   });
 
-  it('sorts every entry by the root collation, whatever its language, and the homographs by their number', () => {
+  it('files every entry by its folded form, whatever its language, and the homographs by their number', () => {
     const tex = vocabularyTex({
       vocabularies: [VOCAB],
       choice: choiceFor({ vocabulary: { scope: 'all' } }),
