@@ -34,7 +34,6 @@
 // CHANGING LANGUAGE RELOADS THE PAGE. Nothing has to subscribe to the
 // language, so t() is a plain function with no hook behind it.
 
-import { Fragment, createElement } from 'react';
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
 import { IntlMessageFormat } from 'intl-messageformat';
@@ -119,27 +118,10 @@ export const tc = (sense, message, values) => {
 /** Marks a message held in a module-level constant. See the note above. */
 export const msg = (message) => message;
 
-const formats = new Map();
-/**
- * The message as React nodes. A `<tag>` in the message is rendered by the
- * function of that name in `values`, which takes the tag's content.
- */
-export const tx = (message, values) => {
-  const lng = i18next.language;
-  const pattern = i18next.getResource(lng, NAMESPACE, message) ?? message;
-  const cacheKey = `${lng}\u0000${pattern}`;
-  let format = formats.get(cacheKey);
-  if (!format) {
-    format = new IntlMessageFormat(pattern, lng);
-    formats.set(cacheKey, format);
-  }
-  const parts = format.format(values);
-  if (!Array.isArray(parts)) return parts;
-  // Each part in a keyed fragment of its own. Children.toArray would key
-  // them too, but React still reports the tag function's element as an
-  // unkeyed child of a list.
-  return parts.map((part, i) => createElement(Fragment, { key: i }, part));
-};
+// tx() lives in i18nMarkup.js, the one part of this layer that needs React,
+// so that code with no React (igt's importers and exporters, the converter)
+// reaches none through t().
+export { tx } from './i18nMarkup.js';
 
 /** The language in use, as a BCP 47 code, for Intl formatters. */
 export const language = () => i18next.language;

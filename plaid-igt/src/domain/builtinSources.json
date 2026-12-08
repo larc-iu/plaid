@@ -27,6 +27,7 @@
     "plaid-ui/src/domain/punctuationClasses.js",
     "plaid-ui/src/domain/setupGuard.js",
     "plaid-ui/src/lib/i18n.js",
+    "plaid-ui/src/lib/i18nMarkup.js",
     "plaid-ui/src/lib/unicodeRanges.js"
   ],
   "precedent": [
@@ -57,6 +58,7 @@
     "plaid-ui/src/domain/punctuationClasses.js",
     "plaid-ui/src/domain/setupGuard.js",
     "plaid-ui/src/lib/i18n.js",
+    "plaid-ui/src/lib/i18nMarkup.js",
     "plaid-ui/src/lib/unicodeRanges.js"
   ]
 }

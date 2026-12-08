@@ -4,7 +4,7 @@
 // not in the list. RefusedValuesNotice shows them in a panel, and a toast
 // says them where no panel can.
 
-import { t, tx, msg } from '@ui/lib/i18n.js';
+import { t, msg } from '@ui/lib/i18n.js';
 
 export const REFUSED_TITLE = msg('Not saved');
 export const REFUSED_LEAD = msg('These values are in use and not in the list:');
@@ -23,12 +23,15 @@ export const countWord = (n, noun = 'annotation') =>
     ? t('{n, plural, one {{n} document} other {{n} documents}}', { n })
     : t('{n, plural, one {{n} annotation} other {{n} annotations}}', { n });
 
-// The values shown, and how many more there are. `values` is text, or nodes
-// with `nodes` set, and so is the answer.
-export const withMore = (f, values, { nodes = false } = {}) => {
+// The values shown, and how many more there are. `values` is text, and so is
+// the answer, unless `more` makes the sentence some other way: the notice
+// passes one that makes React nodes with tx(). This file never calls tx()
+// itself, so the code that only writes text (the importers, the converter)
+// reaches no React through it.
+const moreText = (v) => t('{values}, and {n} more', v);
+export const withMore = (f, values, more = moreText) => {
   if (f.valueCount <= f.values.length) return values;
-  const v = { values, n: f.valueCount - f.values.length };
-  return nodes ? tx('{values}, and {n} more', v) : t('{values}, and {n} more', v);
+  return more({ values, n: f.valueCount - f.values.length });
 };
 
 const valueText = (v) => {

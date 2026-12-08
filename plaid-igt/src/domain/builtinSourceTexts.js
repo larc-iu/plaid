@@ -33,6 +33,7 @@ import s32 from './mutations/spans.js?raw';
 import s33 from './mutations/equalsRule.js?raw';
 import s34 from './writeLabel.js?raw';
 import s35 from '@ui/lib/i18n.js?raw';
+import s37 from '@ui/lib/i18nMarkup.js?raw';
 import s36 from './wordLink.js?raw';
 
 export const SOURCE_TEXTS = {
@@ -66,5 +67,6 @@ export const SOURCE_TEXTS = {
   'plaid-ui/src/domain/punctuationClasses.js': s26,
   'plaid-ui/src/domain/setupGuard.js': s23,
   'plaid-ui/src/lib/i18n.js': s35,
+  'plaid-ui/src/lib/i18nMarkup.js': s37,
   'plaid-ui/src/lib/unicodeRanges.js': s30,
 };

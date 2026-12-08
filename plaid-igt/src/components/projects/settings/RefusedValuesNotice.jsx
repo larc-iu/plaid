@@ -49,7 +49,7 @@ export const RefusedValuesNotice = ({ fields, className }) => (
                 <ValueText v={v} />
               </span>
             )),
-            { nodes: true },
+            (v) => tx('{values}, and {n} more', v),
           ),
           b: (c) => <span className="font-medium">{c}</span>,
         })}

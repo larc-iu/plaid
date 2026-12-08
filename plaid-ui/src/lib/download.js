@@ -1,28 +1,13 @@
 // Files and text the browser hands the reader: a file name safe on every
-// system, a blob saved as a download, and text put on the clipboard.
+// system (filename.js, re-exported here), a blob saved as a download, and
+// text put on the clipboard.
 //
-// No static imports: plain node loads this file (igt's runExport, in the
-// fidelity runs), and the toast library is the apps' dependency, not this
-// package's. copyText reaches notify.js, and the language, when it has
+// No static import but filename.js: plain node loads this file (igt's
+// runExport, in the fidelity runs), and the toast library is the apps'
+// dependency, not this package's. copyText reaches notify.js, and the language, when it has
 // something to say.
 
-/**
- * `name` as a file name every system takes (no extension handling): the
- * characters a path or a zip entry may not hold, and control characters, made
- * spaces, runs of space made one, dots trimmed from either end, and at most
- * 120 code points. `untitled` when nothing is left.
- */
-export function sanitizeFilename(name) {
-  const cleaned = String(name ?? '')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[/\\:*?"<>|\x00-\x1f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^\.+|\.+$/g, '');
-  // Cap by code points so the cut can't strand half a surrogate pair.
-  const capped = [...cleaned].slice(0, 120).join('').trim();
-  return capped === '' ? 'untitled' : capped;
-}
+export { sanitizeFilename } from './filename.js';
 
 /**
  * `blob` saved as the download `name`. The link is in the page while it is
