@@ -142,7 +142,7 @@ export const byUtf8 = (a, b) => {
  */
 // Core's `prune-to-layers`: a layer stays when it is named or holds a named
 // layer, and keeps its own rows only when named.
-export const pruneToLayers = (doc, ids) => {
+const pruneToLayers = (doc, ids) => {
   const known = new Set();
   for (const xl of doc.textLayers) {
     known.add(xl.id);

@@ -69,8 +69,9 @@ export const alignmentOf = (layerInfo) => deriveAlignmentTokens(layerInfo);
 export const sentencesOf = (raw, layerInfo, vocabularies, kept = null) =>
   deriveSentences(raw, layerInfo, vocabularies, kept);
 
-/** 'ltr' or 'rtl': what the document was set to, else what its text says. */
-export const textDirectionOf = (raw, body) => resolveDirection(raw?.metadata, body ?? '');
+// 'ltr' or 'rtl': what the document was set to, else what its text says,
+// read as plaid-ui's DocumentModel reads it for the editor.
+const textDirectionOf = (raw, body) => resolveDirection(raw?.metadata, body ?? '');
 
 /**
  * Speaker names for the document: the project's remembered ones, every

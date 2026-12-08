@@ -276,7 +276,7 @@ function harvestExampleSentences(view, docId, tokenIds, out) {
 }
 
 /** Whether a run of `preset` reads the documents' recordings. */
-export const readsMedia = (preset) => {
+const readsMedia = (preset) => {
   const format = exportFormat(preset.format);
   return !!format.media && preset.options?.includeMedia !== false;
 };

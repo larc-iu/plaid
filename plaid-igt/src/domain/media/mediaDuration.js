@@ -20,8 +20,6 @@
 
 import { mp4Duration, readHeaderDuration, wavDuration } from './headerDuration.js';
 
-export { readHeaderDuration };
-
 const ELEMENT_TIMEOUT_MS = 4000;
 
 /** Ask the browser's own media pipeline, which reads the header and stops. */
