@@ -221,7 +221,7 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   }
   const after = new Map(
     projectFeatures(await snapshotProject(core.client, again.projectId, { media: false }), {
-      settings: report.settings,
+      fromPlaid: report.fromPlaid,
     }).map((f) => [f.id, f.count]),
   );
   const verdictOf = (id) => {

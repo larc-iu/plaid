@@ -136,7 +136,7 @@ export function describeInWorker(
 /**
  * losses() in a new Web Worker: `files` read as format `from` and imported,
  * not exported, and the loss report for every output format on offer,
- * `{from, catalog, scope, settings, features, notRead, targets, warnings,
+ * `{from, catalog, scope, fromPlaid, features, notRead, targets, warnings,
  * notes}`. Takes `choices`, `language`, `onProgress`, `signal` and
  * `workerUrl` as convertInWorker does, and rejects the same ways.
  */

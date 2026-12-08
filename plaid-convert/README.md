@@ -60,7 +60,7 @@ target would lose before one is chosen:
 
 ```js
 const report = await losses(inputs, { from: 'eaf' });
-// {from, catalog, scope, settings, features, notRead, targets, warnings, notes}
+// {from, catalog, scope, fromPlaid, features, notRead, targets, warnings, notes}
 for (const t of report.targets) console.log(t.to, t.sentence);
 ```
 
@@ -86,8 +86,9 @@ for (const t of report.targets) console.log(t.to, t.sentence);
   heading and sentence per group, `leftOut` the values the export's own
   settings leave out (`null` when none).
 - `catalog` and `scope`: how many kinds of data the report knows of, and the
-  sentence saying it counts only those. `settings` says whether Plaid's own
-  project settings count, which they do only from a Plaid IGT archive.
+  sentence saying it counts only those. `fromPlaid` says whether Plaid's own
+  project settings and an import's stamps (the tool named on a value or a
+  link) count, which they do only from a Plaid IGT archive.
 
 Every sentence is in the message language. The report is
 `plaid-igt/src/fidelity/lossReport.js`, read from the same loss lists the

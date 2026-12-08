@@ -67,17 +67,18 @@ const PLACES = 5;
  * document's own, `documents` names up to five of them, `{document, name,
  * count}` with `document` the place in the project's list of documents (by
  * name, from 1), and `inDocuments` says in how many in all. Plaid's own
- * settings (the `settings` group) are left out unless `settings` is true:
- * a project a converter made only has them because it set the project up.
- * An `implicit` feature (lossCopy.js) is always left out.
+ * settings (the `settings` group) and an import's stamps (a `stamp` feature,
+ * lossCopy.js) are left out unless `fromPlaid` is true: a project a
+ * converter made has them only because the conversion set it up and
+ * imported into it. An `implicit` feature is always left out.
  */
-export function projectFeatures(snapshot, { settings = true } = {}) {
+export function projectFeatures(snapshot, { fromPlaid = true } = {}) {
   const documents = snapshot.documents || [];
   const withoutDocuments = { ...snapshot, documents: [] };
   const out = [];
   for (const f of FEATURES) {
-    const { group, unit, implicit } = FEATURE_COPY[f.key];
-    if (implicit || (group === 'settings' && !settings)) continue;
+    const { group, unit, implicit, stamp } = FEATURE_COPY[f.key];
+    if (implicit || (!fromPlaid && (stamp || group === 'settings'))) continue;
     const count = f.detect(snapshot);
     if (!count) continue;
     const feature = { id: f.key, group, unit, count };
@@ -214,12 +215,13 @@ export function targetLosses(features, to, { leftOut = [] } = {}) {
  * export format in `targets` what it loses, with `leftOut[to]` the fields its
  * export's settings leave out (fieldsLeftOut). `catalog` is how many kinds of
  * data the catalog knows, and `scope` says the report counts only those.
+ * `fromPlaid` is recorded as projectFeatures was given it.
  */
-export function lossReport(features, { targets, notRead = [], settings = true, leftOut = {} }) {
+export function lossReport(features, { targets, notRead = [], fromPlaid = true, leftOut = {} }) {
   return {
     catalog: FEATURES.length,
     scope: scopeSentence(FEATURES.length),
-    settings,
+    fromPlaid,
     features,
     notRead: notRead.map((r) => ({
       ...r,

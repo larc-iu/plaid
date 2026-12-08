@@ -122,6 +122,19 @@ describe('the loss report’s sentences', () => {
     );
   });
 
+  it('mark as an import’s stamps only the tool and its details named on a value or a link', () => {
+    const stamps = Object.entries(FEATURE_COPY)
+      .filter(([, c]) => c.stamp)
+      .map(([k]) => k)
+      .sort();
+    expect(stamps).toEqual([
+      'link.provDetail',
+      'link.provSource',
+      'span.provDetail',
+      'span.provSource',
+    ]);
+  });
+
   it('state a count in the language’s own words', () => {
     expect(lostSentence({ id: 'span.wordValue', count: 214 })).toBe(
       'This format has no place for 214 word annotation values.',
@@ -201,9 +214,9 @@ describe('projectFeatures', () => {
     expect(byId['token.morphemeForm']).toBeUndefined();
   });
 
-  it('leaves Plaid’s own settings out when asked to', () => {
+  it('leaves Plaid’s own settings and an import’s stamps out for a project a conversion made', () => {
     expect(projectFeatures(snapshot()).map((f) => f.id)).toContain('project.serviceDefaults');
-    expect(projectFeatures(snapshot(), { settings: false }).map((f) => f.id)).not.toContain(
+    expect(projectFeatures(snapshot(), { fromPlaid: false }).map((f) => f.id)).not.toContain(
       'project.serviceDefaults',
     );
   });
@@ -216,7 +229,7 @@ describe('projectFeatures', () => {
 
 describe('targetLosses', () => {
   it('says what a format with a loss list keeps, changes and loses, by group', () => {
-    const features = projectFeatures(snapshot(), { settings: false });
+    const features = projectFeatures(snapshot(), { fromPlaid: false });
     const elan = targetLosses(features, 'elan');
     expect(elan.list).toBe('elan');
     expect(elan.summary.checked).toBe(true);

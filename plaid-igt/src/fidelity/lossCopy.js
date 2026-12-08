@@ -8,6 +8,11 @@
 // value with no provenance is a person's): the report leaves it out, since
 // what a format loses of it is the other marks, which are reported.
 //
+// A feature marked `stamp` is what an import writes on what it makes (the
+// tool named on a value or a link, "flex-import"): from any source but a
+// Plaid project it is the conversion's own, and the report counts it, as it
+// counts the `settings` group, only for a Plaid project (lossReport.js).
+//
 // The group of a feature puts it under a heading. The `settings` group holds
 // Plaid's own project settings, which a project made by a converter only has
 // because the conversion set the project up: lossReport.js counts them only
@@ -677,6 +682,7 @@ export const FEATURE_COPY = {
     ),
   },
   'span.provSource': {
+    stamp: true,
     group: 'review',
     unit: 'annotation',
     lost: msg(
@@ -691,6 +697,7 @@ export const FEATURE_COPY = {
     ),
   },
   'span.provDetail': {
+    stamp: true,
     group: 'review',
     unit: 'annotation',
     lost: msg(
@@ -727,6 +734,7 @@ export const FEATURE_COPY = {
     ),
   },
   'link.provSource': {
+    stamp: true,
     group: 'review',
     unit: 'link',
     lost: msg(
@@ -741,6 +749,7 @@ export const FEATURE_COPY = {
     ),
   },
   'link.provDetail': {
+    stamp: true,
     group: 'review',
     unit: 'link',
     lost: msg(

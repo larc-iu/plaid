@@ -120,25 +120,25 @@ const presetFor = (project, to, options = {}) => {
 /**
  * The loss report for the project `projectId` on `client`, imported from
  * format `from`, for the export formats `targets`, each exported with its
- * preset and `options` over it. Plaid's own project settings count only
- * when the source is a Plaid IGT archive: from any other format the
- * conversion's own setup made them.
+ * preset and `options` over it. Plaid's own project settings and an
+ * import's stamps count only when the source is a Plaid IGT archive: from
+ * any other format the conversion's own setup and import made them.
  */
 export async function reportLosses(
   client,
   projectId,
   { from, targets, notRead = [], options = {} },
 ) {
-  const settings = from === 'native';
+  const fromPlaid = from === 'native';
   const project = await client.projects.get(projectId);
   const snapshot = await snapshotProject(client, projectId, { media: false });
   const leftOut = Object.fromEntries(
     targets.map((to) => [to, fieldsLeftOut(snapshot, presetFor(project, to, options).options)]),
   );
-  return lossReport(projectFeatures(snapshot, { settings }), {
+  return lossReport(projectFeatures(snapshot, { fromPlaid }), {
     targets,
     notRead,
-    settings,
+    fromPlaid,
     leftOut,
   });
 }
@@ -245,7 +245,7 @@ export async function convert(inputs, { from, to, choices = {}, options = {}, on
 /**
  * The loss report for `inputs` read as format `from` with `choices`, for
  * every output format that can take what was imported, without exporting:
- * `{from, catalog, scope, settings, features, notRead, targets, warnings,
+ * `{from, catalog, scope, fromPlaid, features, notRead, targets, warnings,
  * notes}`, `targets` one report per format in EXPORTS' order (lossReport.js
  * has their shape). Refuses what `convert` refuses before it exports.
  * `onProgress` gets the import's events, then `{stage: 'losses'}`.

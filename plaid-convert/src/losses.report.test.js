@@ -32,15 +32,16 @@ group('a conversion’s loss report', () => {
     expect(times).toMatchObject({ group: 'times', unit: 'segment', count: 4, kind: 'inherent' });
     expect(times.documents).toEqual([{ document: 1, name: 'lake', count: 4 }]);
     expect(times.sentence).toBe('This format has no place for 4 time-aligned segments.');
-    // Plaid's own settings: the conversion's setup made them, so they are not counted.
-    expect(report.settings).toBe(false);
+    // Plaid's own settings and the import's stamps: the conversion made
+    // them, so they are not counted.
+    expect(report.fromPlaid).toBe(false);
     expect(report.features.some((f) => f.group === 'settings')).toBe(false);
   });
 
   it('counts Plaid’s own settings when the source is a Plaid IGT archive', async () => {
     const archive = (await convert(ALL().eaf, { from: 'eaf', to: 'plaid-igt-json' })).files;
     const back = await convert(archive, { from: 'native', to: 'elan' });
-    expect(back.losses.settings).toBe(true);
+    expect(back.losses.fromPlaid).toBe(true);
     expect(back.losses.features.some((f) => f.group === 'settings')).toBe(true);
   });
 
