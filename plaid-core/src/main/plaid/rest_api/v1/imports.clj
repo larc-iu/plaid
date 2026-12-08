@@ -30,9 +30,11 @@
   (:require [clojure.string :as str]
             [malli.core :as m]
             [malli.transform :as mt]
+            [plaid.rest-api.v1.auth :as pra]
             [plaid.rest-api.v1.batch :as batch]
             [plaid.server.log-buffer :as log-buffer]
             [plaid.sql.common :as psc]
+            [plaid.sql.datasource :as psd]
             [plaid.sql.constraints.layer :as lc]
             [plaid.sql.user :as user]))
 
@@ -50,6 +52,31 @@
 (def path
   "This route's path, for the body cap that applies to it alone."
   "/api/v1/imports")
+
+(defonce ^:private reading
+  ;; One import's body is read at a time (`wrap-one-at-a-time`).
+  (java.util.concurrent.Semaphore. 1))
+
+(defn wrap-one-at-a-time
+  "Answer an import that arrives while another is in flight busy at once,
+  before its body is parsed, as a write that cannot take the write lock is
+  answered (`psd/busy-body`), so its client waits and sends it again later
+  and the server never holds two import bodies. The parsed body of a large
+  import takes some twenty times its size in heap, and a waiting client
+  resends its whole body on every try. Server middleware, inside the body
+  cap and outside the router, so nothing has parsed the body yet. The slot
+  is given back however the request ends."
+  [handler]
+  (fn [req]
+    (if-not (and (= path (:uri req)) (= :post (:request-method req)))
+      (handler req)
+      (if (.tryAcquire ^java.util.concurrent.Semaphore reading)
+        (try
+          (handler req)
+          (finally (.release ^java.util.concurrent.Semaphore reading)))
+        {:status 503
+         :headers {"Content-Type" "application/json"}
+         :body (str "{\"error\":\"" (:error psd/busy-body) "\",\"code\":\"" (:code psd/busy-body) "\"}")}))))
 
 (def bulk-chunk
   "Rows per bulk create, as the app's importers send them. A partitioning
@@ -424,7 +451,7 @@
   writes into one project, or a document listing a token layer's tokens
   before those of its parent layer, since tokens are made in the order they
   are listed and nest in what is made before them."
-  [tx admin? {:keys [project deleted-documents documents]}]
+  [tx admin? user-id {:keys [project deleted-documents documents]}]
   (let [pid (str (:id project))
         made (set (for [tl (:text-layers project)
                         x (cons tl (for [kl (:token-layers tl)
@@ -485,12 +512,17 @@
     (or (first (for [[at id] named
                      :let [p (project-of id)]
                      :when (and p (not= p pid))]
-                 ;; 403 to all but an admin, as a gate answers an id the caller
-                 ;; may not reach, so the answer says nothing of the other
-                 ;; project to someone outside it.
-                 (refusal (if admin? 400 403) at
-                          (str "An import writes into one project, and " id
-                               " is not in project " pid "."))))
+                 ;; An admin is told. Anyone else gets the gate's own answer
+                 ;; to an id it cannot resolve, word for word, so an id in
+                 ;; another project reads as one that does not exist.
+                 (if admin?
+                   (refusal 400 at (str "An import writes into one project, and " id
+                                        " is not in project " pid "."))
+                   {:status 403
+                    :body {:error (str "User " user-id " lacks sufficient privileges to write for "
+                                       "the project this entity belongs to")
+                           :unresolved true
+                           :at at}})))
         (first (for [[di d] (map-indexed vector documents)
                      [ti tl] (map-indexed vector (:text-layers d))
                      :let [layers (vec (:token-layers tl))
@@ -531,7 +563,7 @@
   "Run the requests in order on `tx`. Answers 201 with the project's id and
   each document's id and stored name, or throws the first refusal."
   [request body tx]
-  (when-let [r (refusal-in-store tx (user/admin? (:user/record request)) body)]
+  (when-let [r (refusal-in-store tx (user/admin? (:user/record request)) (pra/->user-id request) body)]
     (throw (ex-info "batch-failed" {:plaid.batch/failure r})))
   (let [ops (compile-import body (partitioning-layers tx body))
         doc-ids (set (map (comp str :id) (:documents body)))]

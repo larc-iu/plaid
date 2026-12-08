@@ -676,6 +676,9 @@
         ;; Outside wrap-defaults so static files already carry the
         ;; Content-Type the eligibility check reads.
         wrap-gzip-response
+        ;; One import parsed at a time, answered busy before anything parses
+        ;; the body. Inside the cap, so a body over it is refused first.
+        imports/wrap-one-at-a-time
         ;; JSON body cap sits AFTER wrap-defaults so the upstream
         ;; handlers see Content-Length on raw bytes (not on what a
         ;; downstream parser might inflate). Placed inside wrap-cors

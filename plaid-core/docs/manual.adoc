@@ -1159,9 +1159,23 @@ A refused import writes nothing.
 
 One request is one transaction and holds the write lock while it runs, however long its document takes to write.
 So send one document a request: the first with the project, each later one naming the project by id, each atomic on its own.
-A long document holds the lock for many seconds, and other writes wait for it (the clients keep a write that meets the lock waiting for up to three minutes).
+A long document holds the lock for many seconds, and other writes wait for it.
+A write that cannot take the lock is refused with a 503 whose body carries `"code": "database-busy"`, which says that nothing was written and the same request can be sent again.
+The clients know it by that code, never by its message, and keep such a write waiting for up to three minutes.
 The route's one bound is the size of its body: 32 MB (`import-body-bytes` in `/api/v1/info`), or the server's JSON body cap where that is larger, which holds a document of several thousand sentences with every word glossed and divided into morphemes.
 A body over it is refused with a 413 before anything is read.
+The server reads one import at a time: an import that arrives while another is in flight is answered with the same `database-busy` 503 at once, before its body is read, and its client sends it again later.
+
+The parsed body of a large import takes many times its size in memory.
+On a server started with `-Xmx1g`, one import of a 24 MB body (7,000 glossed sentences) left up to 740 MB in use after a full marking, with collections that could not find room.
+With `-Xmx2g` the same import, and two sent at once, stayed under 600 MB with no such collections.
+So set the server's heap explicitly, at 2 GB or more where it takes large imports, rather than leave it to the JVM's default.
+
+A job's worker sends a heartbeat every 30 seconds, and its lease lapses 120 seconds after the last one that landed.
+A heartbeat is a write, so while an import holds the lock it waits like any other write, and lands once the lock is free.
+If the hold is long enough for the lease to lapse first (from about 90 seconds), the job shows as lapsed meanwhile, but no worker can take it over during the hold, since taking a job over is a write too.
+Once the lock is free, the heartbeat and any idle worker's request for work race for it.
+If the heartbeat lands first the job goes on where it was, and if another worker's request lands first, that worker takes the job up again and the first one stops.
 An import cannot go in a batch, and a key the body does not name is refused rather than dropped.
 
 == Retrying a write

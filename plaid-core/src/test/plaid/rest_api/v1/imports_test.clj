@@ -15,6 +15,8 @@
             [plaid.rest-api.v1.auth :as auth]
             [plaid.rest-api.v1.imports :as imports]
             [plaid.server.middleware :as server-middleware]
+            [plaid.rest-api.v1.middleware :as prm]
+            [plaid.sql.datasource :as psd]
             [plaid.sql.common :as psc]
             [plaid.fixtures :as fixtures
              :refer [with-db with-mount-states with-rest-handler rest-handler
@@ -528,7 +530,11 @@
         (is (some? q-doc))
         (let [r (send-import user1-request {:project {:id (:project p-ids)} :deleted-documents [(str q-doc)]})]
           (is (= 403 (:status r)))
-          (is (= "deleted-documents[0]" (get-in r [:body :at])))))
+          (is (= "deleted-documents[0]" (get-in r [:body :at])))
+          (testing "in the very words an unknown id gets, so it says nothing of the other project"
+            (let [unknown (send-import user1-request {:project {:id (:project p-ids)} :deleted-documents [(id)]})]
+              (is (= 403 (:status unknown)))
+              (is (= (dissoc (:body unknown) :at) (dissoc (:body r) :at)))))))
       (is (= before (table-counts))))))
 
 (deftest a-config-key-with-a-slash-is-stored-whole
@@ -541,3 +547,42 @@
     (let [mine (:config (:body (get-json admin-request (str "/api/v1/projects/" (:project ids)))))]
       (is (= small mine))
       (is (= {"ns/x" {"k/y" 1}} (select-keys (stringify-keys mine) ["ns/x"]))))))
+
+;; ---------------------------------------------------------------------------
+;; One import read at a time, and the busy answer's code
+
+(deftest one-import-body-is-read-at-a-time
+  (let [entered (promise)
+        go-on (promise)
+        handler (imports/wrap-one-at-a-time
+                 (fn [req]
+                   (when (:hold req) (deliver entered true) @go-on)
+                   (when (:boom req) (throw (ex-info "boom" {})))
+                   {:status 201}))
+        req (fn [& {:as extra}] (merge {:uri imports/path :request-method :post} extra))
+        first-one (future (handler (req :hold true)))]
+    @entered
+    (testing "a second import while one is in flight is answered busy at once, with its code"
+      (let [r (handler (req))]
+        (is (= 503 (:status r)))
+        (is (re-find #"\"code\":\"database-busy\"" (:body r)))))
+    (testing "other routes are not held up"
+      (is (= 201 (:status (handler {:uri "/api/v1/documents" :request-method :post})))))
+    (deliver go-on true)
+    (is (= 201 (:status @first-one)))
+    (testing "the slot is given back after a success and after a throw"
+      (is (= 201 (:status (handler (req)))))
+      (is (thrown? Exception (handler (req :boom true))))
+      (is (= 201 (:status (handler (req))))))))
+
+(deftest every-busy-answer-carries-its-code
+  (is (= "database-busy" (:code psd/busy-body)))
+  (testing "a write whose operation met the lock"
+    (is (= {:error "Database busy, please retry" :code "database-busy"}
+           (:body (prm/op-error {:success false :error "Database busy, please retry" :code 503
+                                 :error-body {:code "database-busy"}})))))
+  (testing "a route that threw on the lock"
+    (let [busy (org.sqlite.SQLiteException. "database is locked" org.sqlite.SQLiteErrorCode/SQLITE_BUSY)
+          r ((prm/wrap-sqlite-busy-503 (fn [_] (throw busy))) {:request-method :post :uri "/x"})]
+      (is (= 503 (:status r)))
+      (is (= "database-busy" (get-in r [:body :code]))))))
