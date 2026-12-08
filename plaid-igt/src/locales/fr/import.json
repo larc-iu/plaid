@@ -200,5 +200,5 @@
   "This project has no vocabulary named \"{name}\", so its entries were left out.": "Ce projet n’a pas de vocabulaire nommé « {name} », ses entrées ont donc été laissées de côté.",
   "The lexicon was changed by someone else since the import started. Nothing was imported. Start the import again.": "Le lexique a été modifié par quelqu’un d’autre depuis le début de l’import. Rien n’a été importé. Relancez l’import.",
   "\"{name}\": {n, plural, one {# sentence link} other {# sentence links}} skipped. This project has no sentence links.": "« {name} » : {n, plural, one {# lien entre phrases ignoré} other {# liens entre phrases ignorés}}. Ce projet n’a pas de liens entre phrases.",
-  "\"{name}\": {n, plural, one {# sentence link} other {# sentence links}} skipped (a sentence it joins is not in the archive)": "« {name} » : {n, plural, one {# lien entre phrases ignoré} other {# liens entre phrases ignorés}} (une phrase qu’il relie n’est pas dans l’archive)"
+  "\"{name}\": {n, plural, one {# sentence link} other {# sentence links}} skipped (a sentence it joins is not in this document)": "« {name} » : {n, plural, one {# lien entre phrases ignoré} other {# liens entre phrases ignorés}} (une phrase qu’il relie n’est pas dans ce document)"
 }

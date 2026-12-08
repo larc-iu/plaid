@@ -167,7 +167,6 @@
   "Reading changes, {n, number} so far": "Lecture des modifications, {n, number} jusqu’ici",
   "Remove {word}": "Retirer {word}",
   "Remove “{word}” from the multi-word expression": "Retirer « {word} » de l’expression polylexicale",
-  "Replaces all <strong>{n, number} sentences</strong> with a single sentence spanning the whole text. Sentence-level annotations (e.g. translations) are deleted with their sentences.": "Remplace les <strong>{n, number} phrases</strong> par une seule phrase couvrant tout le texte. Les annotations de niveau phrase (par ex. les traductions) sont supprimées avec leurs phrases.",
   "Reset sentences": "Réinitialiser les phrases",
   "Reset sentences?": "Réinitialiser les phrases ?",
   "Reset to single sentence": "Réinitialisé en une seule phrase",
@@ -391,8 +390,6 @@
   "{field} of morpheme \"{form}\" of \"{word}\" in sentence {n}": "{field} du morphème « {form} » de « {word} » dans la phrase {n}",
   "{field} of morpheme {k} of \"{word}\" in sentence {n}": "{field} du morphème {k} de « {word} » dans la phrase {n}",
   "Link sentence {n} to another sentence": "Lier la phrase {n} à une autre phrase",
-  "{label} {n}": "{label} {n}",
-  "{n} is {label} this": "{n} est {label} celle-ci",
   "Go to sentence {n}": "Aller à la phrase {n}",
   "Change the link between sentences {a} and {b}": "Modifier le lien entre les phrases {a} et {b}",
   "Change or remove": "Modifier ou retirer",
@@ -403,5 +400,8 @@
   "No sentence matches.": "Aucune phrase ne correspond.",
   "{n, plural, one {# more sentence} other {# more sentences}}. Type to narrow.": "{n, plural, one {# autre phrase} other {# autres phrases}}. Tapez pour affiner.",
   "Enter to link · Esc to cancel": "Entrée pour lier · Échap pour annuler",
-  "{a} is {label} {b}": "{a} est {label} {b}"
+  "Replaces all <strong>{n, number} sentences</strong> with a single sentence spanning the whole text. Sentence-level annotations (e.g. translations) and links between sentences are deleted with their sentences.": "Remplace les <strong>{n, number} phrases</strong> par une seule phrase couvrant tout le texte. Les annotations de niveau phrase (par ex. les traductions) et les liens entre phrases sont supprimés avec leurs phrases.",
+  "This sentence → sentence {n}: “{label}”": "Cette phrase → phrase {n} : « {label} »",
+  "Sentence {n} → this sentence: “{label}”": "Phrase {n} → cette phrase : « {label} »",
+  "Sentence {a} → sentence {b}": "Phrase {a} → phrase {b}"
 }

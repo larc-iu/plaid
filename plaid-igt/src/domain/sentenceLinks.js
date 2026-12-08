@@ -94,9 +94,12 @@ export const linksConstraints = (labels) => [{ type: 'value-set', values: [...la
  * `labels`. They are new and empty, so no data can refuse the rules, and no
  * failure after the batch leaves them without them. Returns `{endsId, linksId}`.
  */
-export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = DEFAULT_LINK_LABELS) => {
-  const endsId = uuidv7();
-  const linksId = uuidv7();
+export const queueSentenceLinkLayers = (
+  b,
+  sentenceLayerId,
+  labels = DEFAULT_LINK_LABELS,
+  { endsId = uuidv7(), linksId = uuidv7() } = {},
+) => {
   b.spanLayers.create(sentenceLayerId, LINK_ENDS_LAYER_NAME, undefined, { id: endsId });
   b.spanLayers.setConfig(endsId, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINK_ENDS);
   b.spanLayers.setConstraints(endsId, IGT_NAMESPACE, linkEndsConstraints(), undefined, {
@@ -110,6 +113,30 @@ export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = DEFAULT_LIN
   });
   return { endsId, linksId };
 };
+
+/**
+ * The two layers as a document read holds them, empty, under `endsId` and
+ * `linksId`, for a write that makes them to show them at once.
+ */
+export const sentenceLinkLayersRead = ({ endsId, linksId }, labels = DEFAULT_LINK_LABELS) => ({
+  id: endsId,
+  name: LINK_ENDS_LAYER_NAME,
+  config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINK_ENDS } },
+  spans: [],
+  relationLayers: [
+    {
+      id: linksId,
+      name: LINKS_LAYER_NAME,
+      config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINKS, [LINK_LABELS_KEY]: [...labels] } },
+      relations: [],
+    },
+  ],
+});
+
+/** What a person who may not make the layers is told when a project has none (t() where shown). */
+export const FIRST_LINK_MAINTAINER = msg(
+  'A project maintainer has to make the first sentence link in this project.',
+);
 
 /**
  * The links of a document, read off its layer info (`sentenceLinkEnds`,

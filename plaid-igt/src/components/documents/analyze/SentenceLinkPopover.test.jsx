@@ -122,12 +122,84 @@ describe('making a link', () => {
   });
 });
 
+describe('finding the sentence', () => {
+  // Sentence 3 holds the digit 5 in its text.
+  const many = () => {
+    // 60 sentences: 50 to 59 begin with 5, 15 holds it inside its number.
+    const words = Array.from({ length: 60 }, (_, i) => (i === 2 ? 'kai 5 pele.' : `w${i + 1}x.`));
+    let at = 0;
+    const sentences = words.map((w, i) => {
+      const s = { id: `s-${i + 1}`, begin: at, end: at + w.length + 1 };
+      at += w.length + 1;
+      return s;
+    });
+    return makeIgtDoc({
+      raw: buildRawDoc({
+        body: words.join(' ') + ' ',
+        sentences,
+        words: sentences.map((s, i) => ({ id: `w-${i + 1}`, begin: s.begin, end: s.begin + 2 })),
+        links: { labels: ['variant of'] },
+      }),
+    });
+  };
+
+  it('lists the sentence numbered as typed first, then numbers beginning so, then text holding it', async () => {
+    const doc = many();
+    const spy = vi.spyOn(doc, 'linkSentences');
+    const { view } = await open(doc, { mode: 'create', sentenceId: 's-1' });
+    await view.step(() => type(search(), '5'));
+    expect(choices().map((c) => c.split(' ')[0])).toEqual([
+      '5',
+      ...Array.from({ length: 10 }, (_, i) => String(50 + i)),
+      '3',
+      '15',
+      '25',
+      '35',
+      '45',
+    ]);
+    await view.step(() => key(search(), 'Enter'));
+    expect(spy).toHaveBeenCalledWith('s-1', 's-5', 'variant of');
+    await view.step(() => {});
+  });
+});
+
+describe('a project without the link layers', () => {
+  const bare = (user) =>
+    makeIgtDoc({
+      raw: buildRawDoc({ body: BODY, sentences: SENTENCES, words: WORDS }),
+      user,
+      project: {
+        id: 'proj-1',
+        vocabs: [],
+        config: {},
+        maintainers: ['m@x.org'],
+        writers: ['w@x.org'],
+      },
+    });
+
+  it('tells a writer, plainly, that a maintainer makes the first link', async () => {
+    await open(bare({ id: 'w@x.org' }), { mode: 'create', sentenceId: 's-1' });
+    const said = panel().querySelector('[data-first-link-maintainer]');
+    expect(said.textContent).toBe(
+      'A project maintainer has to make the first sentence link in this project.',
+    );
+    expect(said.className).not.toMatch(/destructive|warning/);
+    expect(panel().querySelector('[role="option"]')).toBeNull();
+  });
+
+  it('offers a maintainer the default labels and the sentences', async () => {
+    await open(bare({ id: 'm@x.org' }), { mode: 'create', sentenceId: 's-1' });
+    expect(panel().querySelector('select').value).toBe('ungrammatical form of');
+    expect(choices().length).toBe(3);
+  });
+});
+
 describe('changing a link', () => {
   it('shows the link and its labels, and gives it the label pressed', async () => {
     const doc = docWith();
     const spy = vi.spyOn(doc, 'relabelSentenceLink');
     const { view } = await open(doc, { mode: 'edit', sentenceId: 's-1', linkId: 'r-1' });
-    expect(panel().textContent).toContain('4 is paraphrase of 1');
+    expect(panel().textContent).toContain('Sentence 4 → sentence 1');
     const pressed = [...panel().querySelectorAll('button[aria-pressed]')];
     expect(pressed.map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
       ['ungrammatical form of', 'false'],

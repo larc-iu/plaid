@@ -9,6 +9,38 @@ import { t } from '@ui/lib/i18n.js';
 // to the other sentence. Choosing the sentence and the label, and changing or
 // removing a link, happen in the page's React popover (SentenceLinkPopover),
 // which the island asks for through `onSentenceLink`.
+// Two arrows, one each way: a link between two sentences, apart from the
+// chain icon beside it that copies an address.
+const LINK_ICON = html`<svg
+  viewBox="0 0 24 24"
+  width="12"
+  height="12"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d="M4 8h14l-3-3M20 16H6l3 3" />
+</svg>`;
+
+// An arrow coming in: the chip on the sentence a link runs to.
+const INCOMING_ICON = html`<svg
+  class="igt-slink__in"
+  viewBox="0 0 24 24"
+  width="11"
+  height="11"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d="M20 12H6m5-5-5 5 5 5" />
+</svg>`;
+
 export const sentenceLinks = {
   // Each sentence's number as the grid shows it, by id.
   _sentenceNumbers() {
@@ -38,14 +70,16 @@ export const sentenceLinks = {
 
   // Whether links can be made here: a writable view of a project that has
   // the layers, and a page that can open the popover.
+  // Whether this view offers Link: a writable view of a page that can open
+  // the popover. A project without the link layers gets them with a
+  // maintainer's first link, and the popover tells anyone else so.
   _canLink() {
-    const info = this.doc.layerInfo;
-    return (
-      !this.readOnly &&
-      !!info?.sentenceLinks?.id &&
-      !!info?.sentenceLinkEnds?.id &&
-      !!this.onSentenceLink
-    );
+    return !this.readOnly && !!this.onSentenceLink;
+  },
+
+  // Whether a chip offers its change button: links exist, so the layers do.
+  _canChangeLinks() {
+    return this._canLink() && !!this.doc.layerInfo?.sentenceLinks?.id;
   },
 
   // The address of sentence `sentenceId` in this view: the URL as it stands
@@ -88,22 +122,22 @@ export const sentenceLinks = {
         title=${t('Link sentence {n} to another sentence', { n: index + 1 })}
         @click=${(e) => this._openSentenceLink(e, { mode: 'create', sentenceId: sentence.id })}
       >
-        ${t('Link')}
+        ${LINK_ICON} ${t('Link')}
       </button>
     `;
   },
 
-  // The links a sentence is in, as chips under it: on the linked sentence the
-  // label and the other's number ("ungrammatical form of 9"), on the sentence
-  // it links to the other's number and the label ("12 is ungrammatical form
-  // of this"). Nothing when it is in none.
+  // The links a sentence is in, as chips under it: on the linked sentence
+  // the label and the other's number ("ungrammatical form of 9"), on the
+  // sentence it links to an incoming arrow, the other's number and the label
+  // ("← 12 ungrammatical form of"). Nothing when it is in none.
   _sentenceLinkRow(sentence, index) {
     const mine = (this.doc.sentenceLinks || []).filter(
       (l) => l.source === sentence.id || l.target === sentence.id,
     );
     if (!mine.length) return nothing;
     const numbers = this._sentenceNumbers();
-    const editable = this._canLink();
+    const editable = this._canChangeLinks();
     return html`
       <div class="igt-sentence-links">
         <span class="igt-sentence-links__label">${t('Links')}</span>
@@ -112,9 +146,18 @@ export const sentenceLinks = {
             const out = l.source === sentence.id;
             const other = out ? l.target : l.source;
             const n = numbers.get(other);
+            // The label is the project's data, shown as stored: the chip
+            // sets it beside the number, in no sentence of the interface's
+            // language, and an arrow says which way the link runs. The full
+            // reading is the chip's accessible name.
             const text = out
-              ? t('{label} {n}', { label: l.label, n })
-              : t('{n} is {label} this', { n, label: l.label });
+              ? html`<span class="igt-slink__label">${l.label}</span>
+                  <span class="igt-slink__n">${n}</span>`
+              : html`${INCOMING_ICON}<span class="igt-slink__n">${n}</span>
+                  <span class="igt-slink__label">${l.label}</span>`;
+            const said = out
+              ? t('This sentence → sentence {n}: “{label}”', { n, label: l.label })
+              : t('Sentence {n} → this sentence: “{label}”', { n, label: l.label });
             return html`<span
               class="igt-slink ${out ? 'igt-slink--out' : 'igt-slink--in'}"
               data-link-id=${l.id}
@@ -123,6 +166,7 @@ export const sentenceLinks = {
                 class="igt-slink__go"
                 href=${this._sentenceHref(other)}
                 dir="auto"
+                aria-label=${said}
                 title=${t('Go to sentence {n}', { n })}
                 @click=${(e) => this._onLinkChipClick(e, other)}
                 >${text}</a

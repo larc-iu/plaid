@@ -28,15 +28,15 @@ const inUseText = (error) => {
   ];
   return t('{n, plural, one {# link uses} other {# links use}} {labels}.', {
     n: violationCountOf(error) ?? values.length,
-    labels: values.join(', '),
+    labels: values.map((v) => `“${v}”`).join(', '),
   });
 };
 
 /**
  * The labels a link between two sentences may take, under Settings →
  * Annotation. Each change is saved at once, as the other lists here are. A
- * project made before sentence links shows the default labels and a Set up
- * button, and nothing is written until it is pressed.
+ * project made before sentence links shows the default labels, and its first
+ * change, like its first link, makes the layers that hold them.
  */
 export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   const info = getIgtLayerInfo(project);
@@ -120,53 +120,40 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
                 <span className="text-sm" dir="auto">
                   {label}
                 </span>
-                {linksLayer && (
-                  <RowControls
-                    name={label}
-                    onUp={() => save(moveItem(labels, index, index - 1))}
-                    onDown={() => save(moveItem(labels, index, index + 1))}
-                    canUp={!saving && index > 0}
-                    canDown={!saving && index < labels.length - 1}
-                    onRemove={() => save(labels.filter((l) => l !== label))}
-                    canRemove={!saving}
-                  />
-                )}
+                <RowControls
+                  name={label}
+                  onUp={() => save(moveItem(labels, index, index - 1))}
+                  onDown={() => save(moveItem(labels, index, index + 1))}
+                  canUp={!saving && index > 0}
+                  canDown={!saving && index < labels.length - 1}
+                  onRemove={() => save(labels.filter((l) => l !== label))}
+                  canRemove={!saving}
+                />
               </div>
             ))}
           </div>
         )}
 
-        {linksLayer ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor={inputId}>{t('Label')}</Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id={inputId}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (isEnter(event)) add();
-                }}
-                className="flex-1"
-              />
-              <Button onClick={add} disabled={!name || duplicate || saving}>
-                <Plus className="h-4 w-4" /> {t('Add label')}
-              </Button>
-            </div>
-            {duplicate && (
-              <p className="text-sm text-muted-foreground">{t('This label is listed already.')}</p>
-            )}
-          </div>
-        ) : (
-          <div className="flex items-center gap-3">
-            <p className="text-sm text-muted-foreground">
-              {t('Sentence links are not set up in this project.')}
-            </p>
-            <Button onClick={() => save(labels)} disabled={saving}>
-              {t('Set up sentence links')}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={inputId}>{t('Label')}</Label>
+          <div className="flex items-center gap-2">
+            <Input
+              id={inputId}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (isEnter(event)) add();
+              }}
+              className="flex-1"
+            />
+            <Button onClick={add} disabled={!name || duplicate || saving}>
+              <Plus className="h-4 w-4" /> {t('Add label')}
             </Button>
           </div>
-        )}
+          {duplicate && (
+            <p className="text-sm text-muted-foreground">{t('This label is listed already.')}</p>
+          )}
+        </div>
       </>
     </div>
   );

@@ -52,12 +52,13 @@ const type = (input, value) => {
 };
 
 describe('a project made before sentence links', () => {
-  it('shows the default labels and writes nothing until Set up', async () => {
+  it('shows the default labels, writes nothing on its own, and makes the layers with its first change', async () => {
     const { client, view } = await open(projectWith(undefined));
     expect(rows(view.container)).toEqual([...DEFAULT_LINK_LABELS]);
     expect(writes(client)).toEqual([]);
-    expect(view.container.textContent).toContain('Sentence links are not set up in this project.');
-    await view.step(() => button(view.container, 'Set up sentence links').click());
+    expect(view.container.textContent).not.toMatch(/set up/i);
+    await view.step(() => type(view.container.querySelector('input'), 'echo of'));
+    await view.step(() => button(view.container, 'Add label').click());
     expect(writes(client).map((c) => c.kind)).toEqual([
       'spanLayers.create',
       'spanLayers.setConfig',
@@ -68,6 +69,7 @@ describe('a project made before sentence links', () => {
       'relationLayers.setConstraints',
     ]);
     expect(writes(client)[0].args[0]).toBe('sentL');
+    expect(writes(client)[5].args[3]).toEqual([...DEFAULT_LINK_LABELS, 'echo of']);
     expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
   });
 });
@@ -127,6 +129,6 @@ describe('a project with sentence links', () => {
     await view.step(() =>
       view.container.querySelector('[aria-label="Remove paraphrase of"]').click(),
     );
-    expect(notifyError).toHaveBeenCalledWith('3 links use paraphrase of.', 'Labels not saved');
+    expect(notifyError).toHaveBeenCalledWith('3 links use “paraphrase of”.', 'Labels not saved');
   });
 });

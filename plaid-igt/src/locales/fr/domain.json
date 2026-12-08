@@ -290,5 +290,7 @@
   "Failed to link sentences": "Échec de la liaison des phrases",
   "Failed to change the sentence link": "Échec de la modification du lien entre phrases",
   "Failed to remove the sentence link": "Échec du retrait du lien entre phrases",
-  "Sentence links could not be set up: {error}": "Les liens entre phrases n’ont pas pu être configurés : {error}"
+  "Sentence links could not be set up: {error}": "Les liens entre phrases n’ont pas pu être configurés : {error}",
+  "A project maintainer has to make the first sentence link in this project.": "Le premier lien entre phrases de ce projet doit être fait par un responsable du projet.",
+  "Someone else just linked this sentence. Try again.": "Quelqu’un d’autre vient de lier cette phrase. Réessayez."
 }

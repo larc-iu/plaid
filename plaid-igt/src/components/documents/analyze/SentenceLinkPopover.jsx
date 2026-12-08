@@ -1,7 +1,8 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
 import { Button } from '@ui/components/ui/button';
-import { linkLabelsOf, linkedAlready } from '@/domain/sentenceLinks';
+import { FIRST_LINK_MAINTAINER, linkLabelsOf, linkedAlready } from '@/domain/sentenceLinks';
+import { makesLinkLayers } from '@/domain/mutations/sentenceLinks';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 
@@ -17,6 +18,20 @@ const firstWords = (points, sentence) => {
   const words = points.slice(sentence.begin, sentence.end).join('').trim().split(/\s+/u);
   const head = words.slice(0, FIRST_WORDS).join(' ');
   return words.length > FIRST_WORDS ? `${head} …` : head;
+};
+
+/**
+ * The sentences `q` finds, best first: the one whose number it is, then those
+ * whose number begins with it, then those whose text holds it, each in
+ * document order.
+ */
+const ranked = (choices, q) => {
+  const exact = choices.filter((c) => String(c.n) === q);
+  const prefix = choices.filter((c) => String(c.n) !== q && String(c.n).startsWith(q));
+  const text = choices.filter(
+    (c) => !String(c.n).startsWith(q) && c.text.toLocaleLowerCase().includes(q),
+  );
+  return [...exact, ...prefix, ...text];
 };
 
 /**
@@ -68,6 +83,9 @@ export const SentenceLinkPopover = ({ doc, request, onClose }) => {
 
 function MakeLink({ doc, request, onDone }) {
   const labels = linkLabelsOf(doc.layerInfo.sentenceLinks);
+  // A project without the link layers gets them with a maintainer's first
+  // link. Anyone else is told so, as a plain fact.
+  const maySetUp = !!doc.layerInfo.sentenceLinks || makesLinkLayers(doc);
   const [label, setLabel] = useState(labels[0] ?? '');
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -89,9 +107,7 @@ function MakeLink({ doc, request, onDone }) {
       );
   }, [doc, sentences, request.sentenceId]);
   const q = query.trim().toLocaleLowerCase();
-  const matching = q
-    ? choices.filter((c) => String(c.n).startsWith(q) || c.text.toLocaleLowerCase().includes(q))
-    : choices;
+  const matching = q ? ranked(choices, q) : choices;
   const shown = matching.slice(0, SHOWN);
   const at = Math.min(active, Math.max(0, shown.length - 1));
 
@@ -117,7 +133,11 @@ function MakeLink({ doc, request, onDone }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
       <div className="font-medium">{t('Link sentence {n}', { n: from })}</div>
-      {labels.length === 0 ? (
+      {!maySetUp ? (
+        <p className="text-muted-foreground" data-first-link-maintainer>
+          {t(FIRST_LINK_MAINTAINER)}
+        </p>
+      ) : labels.length === 0 ? (
         <p className="text-muted-foreground">{t('This project lists no labels.')}</p>
       ) : (
         <>
@@ -217,10 +237,9 @@ function EditLink({ doc, request, onDone }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
       <div className="font-medium" dir="auto">
-        {t('{a} is {label} {b}', {
+        {t('Sentence {a} → sentence {b}', {
           a: number(link.source),
           b: number(link.target),
-          label: link.label,
         })}
       </div>
       <div role="group" aria-label={t('Label')} className="flex flex-col gap-1">

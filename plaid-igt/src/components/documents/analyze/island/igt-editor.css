@@ -1427,12 +1427,29 @@
   background: var(--igt-surface);
 }
 .igt-slink__go {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 1px 8px;
   color: inherit;
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The number is the other sentence's, as the grid numbers it. */
+.igt-slink__n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.igt-slink__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The incoming arrow points at this sentence's side in a right-to-left
+   sentence too. */
+.igt-slink__in:dir(rtl) {
+  transform: scaleX(-1);
 }
 .igt-slink__go:hover {
   text-decoration: underline;

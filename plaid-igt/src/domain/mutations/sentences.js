@@ -25,23 +25,62 @@ import { chunk } from '../bulk.js';
 import { collectMweLinks } from '../mwe.js';
 import { linkEndOn } from '../sentenceLinks.js';
 
-// What the server's rules do to the sentence links of a merge of `goneId`
-// into `keptId`, shown at once: the merged-away sentence's link end moves to
-// the survivor, unless the survivor has one of its own, in which case the
-// merged-away one goes with its links (the end layer's single-span rule
-// keeps the survivor's own span).
-const mergeLinkEnds = (infoNext, keptId, goneId) => {
-  const ends = infoNext.sentenceLinkEnds;
+// What a merge of `goneId` into `keptId` does to the sentence links, so the
+// merged sentence keeps the links of both. When only the merged-away sentence
+// has a link end, the server moves it to the survivor with its links, and
+// nothing is written for it. When both have one, each relation on the
+// merged-away end is pointed at the survivor's end in the merge's own batch,
+// and the end goes. A relation that would then join the survivor to itself,
+// or repeat one the survivor holds (same ends, same label), is deleted.
+// `{goneEnd, keptEnd, moves: [{id, end: 'source'|'target'}], drops: [id]}`,
+// or null when there is nothing to write.
+const planLinkMerge = (info, keptId, goneId) => {
+  const ends = info.sentenceLinkEnds;
   const gone = linkEndOn(ends, goneId);
-  if (!gone) return;
-  if (!linkEndOn(ends, keptId)) {
-    gone.tokens = [keptId];
+  const kept = linkEndOn(ends, keptId);
+  if (!gone || !kept) return null;
+  const relations = info.sentenceLinks?.relations || [];
+  const at = (id) => (id === gone.id ? kept.id : id);
+  const held = new Set(
+    relations
+      .filter((r) => r.source !== gone.id && r.target !== gone.id)
+      .map((r) => `${r.source}\u0000${r.target}\u0000${r.value}`),
+  );
+  const moves = [];
+  const drops = [];
+  for (const r of relations) {
+    if (r.source !== gone.id && r.target !== gone.id) continue;
+    const source = at(r.source);
+    const target = at(r.target);
+    const key = `${source}\u0000${target}\u0000${r.value}`;
+    if (source === target || held.has(key)) {
+      drops.push(r.id);
+      continue;
+    }
+    held.add(key);
+    if (r.source === gone.id) moves.push({ id: r.id, end: 'source' });
+    if (r.target === gone.id) moves.push({ id: r.id, end: 'target' });
+  }
+  return { goneEnd: gone.id, keptEnd: kept.id, moves, drops };
+};
+
+// The same merge shown at once: `plan` as planLinkMerge gave it, and the
+// server's move of a lone merged-away end to the survivor.
+const mergeLinkEnds = (infoNext, keptId, goneId, plan) => {
+  const ends = infoNext.sentenceLinkEnds;
+  if (!plan) {
+    const gone = linkEndOn(ends, goneId);
+    if (gone) gone.tokens = [keptId];
     return;
   }
-  ends.spans = ends.spans.filter((sp) => sp.id !== gone.id);
+  ends.spans = ends.spans.filter((sp) => sp.id !== plan.goneEnd);
   const links = infoNext.sentenceLinks;
-  if (links?.relations) {
-    links.relations = links.relations.filter((r) => r.source !== gone.id && r.target !== gone.id);
+  if (!links?.relations) return;
+  const dropped = new Set(plan.drops);
+  links.relations = links.relations.filter((r) => !dropped.has(r.id));
+  for (const m of plan.moves) {
+    const r = links.relations.find((x) => x.id === m.id);
+    if (r) r[m.end] = plan.keptEnd;
   }
 };
 
@@ -124,6 +163,7 @@ export const sentenceMutations = {
         } else if (onlyOn(sp.tokens, sentenceId)) beginOf.set(sp.id, sentence.begin);
       }
     }
+    const linkPlan = planLinkMerge(info, prev.id, sentenceId);
     this._applyRawPatch((next, infoNext) => {
       const tokens = infoNext.sentenceTokenLayer?.tokens;
       if (!Array.isArray(tokens)) return;
@@ -141,10 +181,20 @@ export const sentenceMutations = {
       // wrote over the other's.
       reparentSpans(infoNext.spanLayers?.sentence, new Set([sentenceId]), prev.id);
       applyMergeRules(infoNext, null, prev.id, beginOf, own, 'sentence');
-      mergeLinkEnds(infoNext, prev.id, sentenceId);
+      mergeLinkEnds(infoNext, prev.id, sentenceId, linkPlan);
     });
     return this._queueWrite(label, () =>
       this._client.batched(async (b) => {
+        // The merged-away sentence's links first, onto the survivor's end.
+        if (linkPlan) {
+          if (linkPlan.drops.length) b.relations.bulkDelete(linkPlan.drops.map(settledId));
+          for (const m of linkPlan.moves) {
+            const to = settledId(linkPlan.keptEnd);
+            if (m.end === 'source') b.relations.setSource(settledId(m.id), to);
+            else b.relations.setTarget(settledId(m.id), to);
+          }
+          b.spans.delete(settledId(linkPlan.goneEnd));
+        }
         b.tokens.merge(settledId(prev.id), settledId(sentenceId));
         if (patch) b.tokens.patchMetadata(settledId(prev.id), metadataOps(patch));
       }),

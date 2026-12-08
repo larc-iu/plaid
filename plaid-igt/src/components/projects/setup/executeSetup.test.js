@@ -168,6 +168,19 @@ describe('executeProjectSetup makes the sentence-link layers', () => {
     ]);
   });
 
+  it('makes none for an archive of a project that had none', async () => {
+    const { client, calls } = stub({ id: 'p1', config: {}, textLayers: [], vocabs: [] });
+    const result = await executeProjectSetup({
+      client,
+      isNewProject: true,
+      resumeProjectId: 'p1',
+      setupData: { ...SETUP_DATA, sentenceLinks: false },
+      onProgress: () => {},
+    });
+    expect(result.failures).toEqual([]);
+    expect(calls.links).toEqual([]);
+  });
+
   it('makes none when a run before it made them', async () => {
     const project = {
       id: 'p1',

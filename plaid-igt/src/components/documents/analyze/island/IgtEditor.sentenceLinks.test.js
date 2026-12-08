@@ -68,7 +68,8 @@ const mount = ({
 const sentenceEl = (host, id) => host.querySelector(`.igt-sentence[data-sentence-id="${id}"]`);
 const chips = (host, id) =>
   [...(sentenceEl(host, id)?.querySelectorAll('.igt-slink') || [])].map((c) => ({
-    text: c.querySelector('.igt-slink__go').textContent.trim(),
+    text: c.querySelector('.igt-slink__go').textContent.replace(/\s+/g, ' ').trim(),
+    said: c.querySelector('.igt-slink__go').getAttribute('aria-label'),
     href: c.querySelector('.igt-slink__go').getAttribute('href'),
     edit: !!c.querySelector('.igt-slink__edit'),
   }));
@@ -89,13 +90,15 @@ describe('a link shows on both of its sentences', () => {
     expect(chips(host, 's-3')).toEqual([
       {
         text: 'ungrammatical form of 1',
+        said: 'This sentence → sentence 1: “ungrammatical form of”',
         href: '#/projects/proj-1/documents/doc-1?tab=analyze&focusSentence=s-1',
         edit: true,
       },
     ]);
     expect(chips(host, 's-1')).toEqual([
       {
-        text: '3 is ungrammatical form of this',
+        text: '3 ungrammatical form of',
+        said: 'Sentence 3 → this sentence: “ungrammatical form of”',
         href: '#/projects/proj-1/documents/doc-1?tab=analyze&focusSentence=s-3',
         edit: true,
       },
@@ -129,7 +132,7 @@ describe('a link shows on both of its sentences', () => {
     expect(await doc.splitSentence(5)).toBe(true);
     await settle();
     expect(chips(host, 's-3')[0].text).toBe('ungrammatical form of 1');
-    expect(chips(host, 's-1')[0].text).toBe('4 is ungrammatical form of this');
+    expect(chips(host, 's-1')[0].text).toBe('4 ungrammatical form of');
     expect(await doc.relabelSentenceLink('r-1', 'paraphrase of')).toBe(true);
     await settle();
     expect(chips(host, 's-3')[0].text).toBe('paraphrase of 1');
@@ -140,7 +143,7 @@ describe('a link shows on both of its sentences', () => {
     doc.linkSentences('s-2', 's-1', 'paraphrase of');
     await settle();
     expect(chips(host, 's-2').map((c) => c.text)).toEqual(['paraphrase of 1']);
-    expect(chips(host, 's-1').map((c) => c.text)).toEqual(['2 is paraphrase of this']);
+    expect(chips(host, 's-1').map((c) => c.text)).toEqual(['2 paraphrase of']);
   });
 });
 
@@ -177,13 +180,13 @@ describe('who may change a link', () => {
 
   it('shows them in a past state of the document the same way', () => {
     const { host } = mount({ asOf: '2026-11-01T00:00:00Z', readOnly: true });
-    expect(chips(host, 's-1').map((c) => c.text)).toEqual(['3 is ungrammatical form of this']);
+    expect(chips(host, 's-1').map((c) => c.text)).toEqual(['3 ungrammatical form of']);
     expect(host.querySelector('.igt-slink__edit')).toBeNull();
   });
 
-  it('offers no Link in a project without the link layers', () => {
+  it('offers Link in a project without the link layers, which its first link makes', () => {
     const { host } = mount({ links: null });
-    expect(host.querySelector('.igt-slink-add')).toBeNull();
+    expect(host.querySelector('.igt-slink-add')).not.toBeNull();
     expect(host.querySelector('.igt-sentence-links')).toBeNull();
   });
 });
@@ -218,7 +221,9 @@ describe('direction and language', () => {
   it('words the chips in French', async () => {
     await i18nTest.switchLanguage('fr', { ...commonFr, ...documentsFr });
     const { host } = mount();
-    expect(chips(host, 's-1')[0].text).toBe('3 est ungrammatical form of celle-ci');
+    // The stored label as data, in no French sentence. The full reading is the name.
+    expect(chips(host, 's-1')[0].text).toBe('3 ungrammatical form of');
+    expect(chips(host, 's-1')[0].said).toBe('Phrase 3 → cette phrase : « ungrammatical form of »');
     expect(sentenceEl(host, 's-2').querySelector('.igt-slink-add').textContent.trim()).toBe('Lier');
   });
 });

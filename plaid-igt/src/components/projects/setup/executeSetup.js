@@ -440,8 +440,9 @@ async function executeProjectSetupImpl({
 
   // Step 6a: the layers that hold links between sentences, with the default
   // labels (domain/sentenceLinks.js), made in one batch with their marks and
-  // rules. Found by their mark when an earlier run made them.
-  if (igt && sentenceTokenLayerId) {
+  // rules. Found by their mark when an earlier run made them. An archive of
+  // a project that had none says so (`sentenceLinks: false`), and gets none.
+  if (igt && sentenceTokenLayerId && setupData.sentenceLinks !== false) {
     const sentenceLayer = (existingProject?.textLayers || [])
       .flatMap((tl) => tl.tokenLayers || [])
       .find((tl) => tl.id === sentenceTokenLayerId);

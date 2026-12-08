@@ -9,8 +9,10 @@ import {
   linkLabelsOf,
   linkRefusal,
   LINK_REFUSALS,
+  FIRST_LINK_MAINTAINER,
   sentenceLinksOf,
 } from './sentenceLinks.js';
+import { refusal } from '../../../plaid-client-js/src/testing.js';
 
 // Links between two sentences of one document: how they are found and read,
 // the rules a new one keeps, what each action writes, what a sentence merge
@@ -208,12 +210,76 @@ describe('linkSentences', () => {
     expect(writes(client)).toEqual([]);
   });
 
-  it('refuses in a project without the link layers', async () => {
-    const doc = makeIgtDoc({
+  const bare = (user, client = makeFakeClient()) =>
+    makeIgtDoc({
       raw: buildRawDoc({ body: BODY, sentences: SENTENCES, words: WORDS }),
+      client,
+      user,
+      project: {
+        id: 'proj-1',
+        vocabs: [],
+        config: {},
+        maintainers: ['m@x.org'],
+        writers: ['w@x.org'],
+      },
     });
+
+  it('makes the layers with a maintainer’s first link, in the same batch, shown at once', async () => {
+    const doc = bare({ id: 'm@x.org' });
+    const done = doc.linkSentences('s-2', 's-1', 'ungrammatical form of');
+    expect(doc.layerInfo.sentenceLinks).toBeTruthy();
+    expect(doc.sentenceLinks).toEqual([
+      expect.objectContaining({ source: 's-2', target: 's-1', label: 'ungrammatical form of' }),
+    ]);
+    expect(await done).toBe(true);
+    await settle();
+    expect(writes(doc.client)).toEqual([
+      'spanLayers.create',
+      'spanLayers.setConfig',
+      'spanLayers.setConstraints',
+      'relationLayers.create',
+      'relationLayers.setConfig',
+      'relationLayers.setConfig',
+      'relationLayers.setConstraints',
+      'spans.create',
+      'spans.create',
+      'relations.create',
+    ]);
+    expect(doc.client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+    expect(doc.client.operations.map((o) => o.message)).toEqual(['Link sentences']);
+    const endsLayer = callOf(doc.client, 'spanLayers.create').args[3].id;
+    expect(callOf(doc.client, 'spans.create').args[0]).toBe(endsLayer);
+  });
+
+  it('refuses a writer who is not a maintainer, with the plain sentence, and writes nothing', async () => {
+    const doc = bare({ id: 'w@x.org' });
+    const onError = vi.fn();
+    doc.onError = onError;
     expect(await doc.linkSentences('s-2', 's-1', 'paraphrase of')).toBe(false);
     expect(writes(doc.client)).toEqual([]);
+    expect(onError).toHaveBeenCalledWith(FIRST_LINK_MAINTAINER);
+  });
+});
+
+describe('two first links on one sentence at once', () => {
+  it('says the other person linked it, from the refusal’s structured violations, as a notice', async () => {
+    const client = makeFakeClient();
+    const doc = makeIgtDoc({ raw: raw(), client });
+    const onError = vi.fn();
+    doc.onError = onError;
+    // Core refuses the second end on the sentence (single-span).
+    client.batched = async () => {
+      throw refusal(422, {
+        error: 'A token has 2 values in "Sentence link ends" (at most 1 is allowed).',
+        violations: [{ constraint: 'single-span', layer: 'ends-1' }],
+        'violation-count': 1,
+      });
+    };
+    await doc.linkSentences('s-2', 's-1', 'paraphrase of');
+    await settle(3);
+    const said = onError.mock.calls.map((c) => c[0]);
+    expect(said).toContain('Someone else just linked this sentence. Try again.');
+    expect(said.join(' ')).not.toMatch(/values in/);
   });
 });
 
@@ -274,7 +340,34 @@ describe('what a sentence merge and a reset show of the links', () => {
     ]);
   });
 
-  it('keeps the survivor’s links and drops the merged-away one’s when both have some', async () => {
+  it('keeps both sentences’ links, moving the merged-away one’s onto the survivor’s end', async () => {
+    const doc = makeIgtDoc({
+      raw: raw({
+        ends: [
+          { id: 'e-1', sentence: 's-1' },
+          { id: 'e-2', sentence: 's-2' },
+          { id: 'e-3', sentence: 's-3' },
+        ],
+        relations: [
+          { id: 'r-1', source: 'e-1', target: 'e-3', value: 'paraphrase of' },
+          { id: 'r-2', source: 'e-3', target: 'e-2', value: 'ungrammatical form of' },
+        ],
+      }),
+    });
+    expect(await doc.mergeSentence('s-2')).toBe(true);
+    expect(doc.sentenceLinks.map((l) => [l.id, l.source, l.target])).toEqual([
+      ['r-1', 's-1', 's-3'],
+      ['r-2', 's-3', 's-1'],
+    ]);
+    expect(doc.layerInfo.sentenceLinkEnds.spans.map((s) => s.id)).toEqual(['e-1', 'e-3']);
+    await settle();
+    // In the merge's own batch, before the merge.
+    expect(writes(doc.client)).toEqual(['relations.setTarget', 'spans.delete', 'tokens.merge']);
+    expect(callOf(doc.client, 'relations.setTarget').args.slice(0, 2)).toEqual(['r-2', 'e-1']);
+    expect(doc.client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+  });
+
+  it('drops a link the move would make a second copy of, same ends and same label', async () => {
     const doc = makeIgtDoc({
       raw: raw({
         ends: [
@@ -285,12 +378,17 @@ describe('what a sentence merge and a reset show of the links', () => {
         relations: [
           { id: 'r-1', source: 'e-1', target: 'e-3', value: 'paraphrase of' },
           { id: 'r-2', source: 'e-2', target: 'e-3', value: 'paraphrase of' },
+          { id: 'r-3', source: 'e-2', target: 'e-3', value: 'variant of' },
         ],
       }),
     });
     expect(await doc.mergeSentence('s-2')).toBe(true);
-    expect(doc.sentenceLinks.map((l) => l.id)).toEqual(['r-1']);
-    expect(doc.layerInfo.sentenceLinkEnds.spans.map((s) => s.id)).toEqual(['e-1', 'e-3']);
+    expect(doc.sentenceLinks.map((l) => [l.id, l.source, l.target, l.label])).toEqual([
+      ['r-1', 's-1', 's-3', 'paraphrase of'],
+      ['r-3', 's-1', 's-3', 'variant of'],
+    ]);
+    await settle();
+    expect(callOf(doc.client, 'relations.bulkDelete').args[0]).toEqual(['r-2']);
   });
 
   it('drops a link between the two merged sentences', async () => {
@@ -305,6 +403,8 @@ describe('what a sentence merge and a reset show of the links', () => {
     });
     expect(await doc.mergeSentence('s-2')).toBe(true);
     expect(doc.sentenceLinks).toEqual([]);
+    await settle();
+    expect(callOf(doc.client, 'relations.bulkDelete').args[0]).toEqual(['r-1']);
   });
 
   it('keeps the links on the first part of a split', async () => {

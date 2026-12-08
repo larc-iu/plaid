@@ -337,7 +337,7 @@ export function DocumentTokenize() {
       >
         <p>
           {tx(
-            'Replaces all <strong>{n, number} sentences</strong> with a single sentence spanning the whole text. Sentence-level annotations (e.g. translations) are deleted with their sentences.',
+            'Replaces all <strong>{n, number} sentences</strong> with a single sentence spanning the whole text. Sentence-level annotations (e.g. translations) and links between sentences are deleted with their sentences.',
             { n: existingSentenceTokens.length, strong },
           )}
         </p>
