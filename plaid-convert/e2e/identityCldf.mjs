@@ -45,13 +45,41 @@ const mask = (s) => String(s).replace(UUID, '#id').replace(TIME, '#time');
 const EXPECTED = [
   {
     case: '^(cldf|real-cldf|own|sheet)',
-    what: '^audit',
+    what: '^audit layer/(assoc|dissoc)-editor-config-pair \\| (Set|Unset) editor config igt/import ',
     why:
-      'A plan writes what setup, the record and the engine wrote in many requests: the same small routes, ' +
-      "under one import operation, one request a document, the import record and the vocabularies' mark " +
-      'written in the first request rather than step by step, each layer and vocabulary config written once ' +
-      'as it ends rather than seeded then merged, and each sense made under its headword rather than placed ' +
-      'by a second update. Compared as the rows written per kind of write.',
+      "The import record and the vocabularies' mark: the old path wrote them as setup ran and cleared " +
+      'them at the end, a plan of one request writes neither, and one of several writes them in its first ' +
+      'request and clears them after its last.',
+  },
+  {
+    case: '^(cldf|real-cldf|own)',
+    what: '^audit vocab-item/bulk-merge \\| Update \\d+ vocab items$',
+    why:
+      'The old engine placed each sense under its headword with a second update once every entry had an ' +
+      'id. A plan makes each sense with its parent and order, so it has no such update.',
+  },
+  {
+    case: '^(cldf|real-cldf|own)',
+    what: '^audit layer/assoc-editor-config-pair \\| Set editor config igt/fields ',
+    why:
+      "Setup seeded a new vocabulary's field list and the engine wrote it again merged. A plan makes the " +
+      'vocabulary with the merged list, one write.',
+  },
+  {
+    case: '^sheet-two-lexicons-into-lexicon$',
+    what: '^warnings$',
+    why:
+      'An addition now says the project has no vocabulary of that name, where the engine said none "was ' +
+      'created", which is true only of a new project (REV-PURE-CLDF nit). Same names, same entries left out.',
+  },
+  {
+    case: '^sheet-lexicon-into-borrowed-as-writer$',
+    what: '^(native|snapshot\\.layers\\.\\d+\\.config\\.igt\\.(lexiconField|orthographies)|audit layer/assoc-editor-config-pair \\| Set editor config igt/(lexiconField|orthographies) )',
+    why:
+      'The scripts made a missing field with its name alone and never listed an orthography. The plan adds ' +
+      'a field as the app adds one to an existing project (planNewFields, the ELAN addition): a Word POS ' +
+      'field gets the Lexicon field its name proposes, and the orthography the sheet fills is listed on ' +
+      'the word layer, so its values show. The Lamkang sheet, all sentence fields, is identical.',
   },
 ];
 
@@ -192,6 +220,14 @@ const SHEETS = {
   'sheet-speaker-into-lake': { base: 'cldf-lake', add: 'cldf-lake-one-text' },
   'sheet-lexicon-into-lexicon': { base: 'cldf-own-lexicon', add: 'cldf-own-lexicon' },
   'sheet-two-lexicons-into-lexicon': { base: 'cldf-own-lexicon', add: 'cldf-own-two-lexicons' },
+  // Into a project that borrows its lexicon from another, by a person who
+  // maintains the project and only writes in the lexicon's home.
+  'sheet-lexicon-into-borrowed-as-writer': {
+    base: 'cldf-lake',
+    add: 'cldf-own-lexicon',
+    borrowFrom: 'cldf-own-lexicon',
+    asWriter: true,
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -457,9 +493,12 @@ async function runSide(tree, outDir, caseNames, real) {
   // ---- The spreadsheet route: a dataset added to a project that exists.
   const { missingFields } = await import(`${tree}/plaid-igt/src/import/elan/fieldTargets.js`);
   const { queueNewField } = await import(`${tree}/plaid-igt/src/domain/igtConstraints.js`);
-  const { findSentenceTokenLayer, findBaselineTextLayer } = await import(
-    `${tree}/plaid-igt/src/domain/igtConfig.js`
-  );
+  const {
+    findSentenceTokenLayer,
+    findWordTokenLayer,
+    findMorphemeTokenLayer,
+    findBaselineTextLayer,
+  } = await import(`${tree}/plaid-igt/src/domain/igtConfig.js`);
   const sheetData = (key) => {
     if (key === 'real-cldf-lamkang-sheet') {
       // As lmk.mjs built it: every column CLDF has no term for, a sentence
@@ -489,6 +528,32 @@ async function runSide(tree, outDir, caseNames, real) {
       baseData.change,
     );
     const projectId = made.projectId;
+    // A lexicon borrowed from a project of its own, and the person who adds.
+    let homeId = null;
+    let as = client;
+    if (kase.borrowFrom) {
+      const homeData = sheetData(kase.borrowFrom);
+      homeId = (
+        await importCldf(`identity ${name} home`, new Uint8Array(homeData.bytes), homeData.change)
+      ).projectId;
+      const [vocab] = (await client.projects.get(homeId)).vocabs;
+      await client.projects.linkVocab(projectId, vocab.id);
+    }
+    if (kase.asWriter) {
+      const email = 'identity-writer@example.com';
+      const exists = await client.users.get(email).then(
+        () => true,
+        () => false,
+      );
+      if (!exists) await client.users.create(email, 'identity-writer-pass', false);
+      await client.projects.addMaintainer(projectId, email);
+      if (homeId) await client.projects.addWriter(homeId, email);
+      as = await PlaidClient.login(
+        process.env.PLAID_FIDELITY_CORE_URL,
+        email,
+        'identity-writer-pass',
+      );
+    }
     const data = sheetData(kase.add);
     const dataset = readCldfDataset(new Uint8Array(data.bytes));
     const options = (data.change ?? ((o) => o))(buildMod.deriveImportOptions(dataset), dataset);
@@ -497,33 +562,39 @@ async function runSide(tree, outDir, caseNames, real) {
     const t0 = performance.now();
     let warnings;
     if (!planned?.planCldfAddition) {
-      let project = await client.projects.get(projectId);
+      let project = await as.projects.get(projectId);
       const missing = missingFields(project, build.schema.fields);
       if (missing.length) {
         const tl = findBaselineTextLayer(project.textLayers);
         const parentOf = {
           Sentence: findSentenceTokenLayer(tl.tokenLayers).id,
+          Word: findWordTokenLayer(tl.tokenLayers).id,
+          Morpheme: findMorphemeTokenLayer(tl.tokenLayers).id,
         };
-        await client.batched((b) => {
+        await as.batched((b) => {
           for (const f of missing) {
             queueNewField(b, parentOf[f.scope], { name: f.name, scope: f.scope }, project.config);
           }
         });
-        project = await client.projects.get(projectId);
+        project = await as.projects.get(projectId);
       }
       engine.resolveTargets(project, build);
-      const result = await engine.runCldfImport({ client, projectId, build });
+      const result = await engine.runCldfImport({ client: as, projectId, build });
       warnings = result.warnings;
     } else {
-      const project = await client.projects.get(projectId);
-      const plan = planned.planCldfAddition(build, { project });
-      const done = await ingestMod.ingestStructure(client, plan, {
+      const project = await as.projects.get(projectId);
+      // Each vocabulary as read, for the time the plan carries.
+      const vocabularies = [];
+      for (const v of project.vocabs || []) vocabularies.push(await as.vocabLayers.get(v.id));
+      const plan = planned.planCldfAddition(build, { project, vocabularies });
+      const done = await ingestMod.ingestStructure(as, plan, {
         operation: planned.CLDF_OPERATION,
       });
       warnings = [...plan.warnings.map((w) => w.text), ...done.warnings];
     }
     return {
       projectId,
+      homeId,
       seconds: (performance.now() - t0) / 1000,
       requests: requests - before,
       warnings: warnings.map(mask),
@@ -551,9 +622,18 @@ async function runSide(tree, outDir, caseNames, real) {
         Object.assign(out, done, { warnings: [] });
         await record(out, done.projectId);
       } else if (sheets[name]) {
-        const done = await addSheet(name, sheets[name]);
+        const { homeId, ...done } = await addSheet(name, sheets[name]);
         Object.assign(out, done);
         await record(out, done.projectId);
+        // The borrowed lexicon's entries, as its home holds them.
+        if (homeId) {
+          const home = await client.projects.get(homeId);
+          const v = await client.vocabLayers.get(home.vocabs[0].id, true);
+          out.homeVocabulary = JSON.parse(
+            mask(stableStringify(v.items.map((it) => ({ form: it.form, metadata: it.metadata })))),
+          );
+          await client.projects.delete(homeId);
+        }
       } else {
         const made = MADE[name]?.() ?? (datasets[name] && { bytes: readFileSync(datasets[name]) });
         if (!made) continue;
@@ -586,7 +666,10 @@ async function runSide(tree, outDir, caseNames, real) {
 const auditTally = (ops) => {
   const t = {};
   for (const o of ops || []) {
-    const k = `${o.type} | ${o.description.replace(/"[^"]*"/g, '"…"')} | ${o.kind ?? '-'} ${o.message ?? '-'}`;
+    // The group (its kind and label) is left out: a plan files every write
+    // under one import operation, where the old path made the project under
+    // setup's and the rest under the import's.
+    const k = `${o.type} | ${o.description.replace(/"[^"]*"/g, '"…"')}`;
     t[k] = (t[k] ?? 0) + o.writes;
   }
   return t;
@@ -636,17 +719,16 @@ function compareCase(name, a, b) {
     };
     walk(a.snapshot, b.snapshot);
   }
-  if (!same(a.audit, b.audit)) {
-    const ta = auditTally(a.audit);
-    const tb = auditTally(b.audit);
-    const keys = [...new Set([...Object.keys(ta), ...Object.keys(tb)])].sort();
-    const tally = keys
-      .filter((k) => ta[k] !== tb[k])
-      .map((k) => `${k}: ${ta[k] ?? 0} -> ${tb[k] ?? 0}`);
-    add(
-      'audit',
-      tally.length ? tally.join('; ') : 'same rows per kind, in another order or grouping',
-    );
+  // Rows written per kind of write, each kind that differs its own
+  // difference, so a known regrouping is listed by kind and a changed count
+  // of any other kind is not.
+  const ta = auditTally(a.audit);
+  const tb = auditTally(b.audit);
+  for (const k of [...new Set([...Object.keys(ta), ...Object.keys(tb)])].sort()) {
+    if (ta[k] !== tb[k]) add(`audit ${k}`, `${ta[k] ?? 0} -> ${tb[k] ?? 0}`);
+  }
+  if (!same(a.homeVocabulary, b.homeVocabulary)) {
+    add('home vocabulary', `base ${show(a.homeVocabulary)} / new ${show(b.homeVocabulary)}`);
   }
   return diffs;
 }
