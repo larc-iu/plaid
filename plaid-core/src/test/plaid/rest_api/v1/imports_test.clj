@@ -273,6 +273,41 @@
         (is (= 201 (:status r)) (pr-str (:body r)))
         (is (= 4 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:vocab_items] :where [:= :vocab_layer_id pv]}))))))))
 
+(deftest an-addition-to-a-vocabulary-read-before
+  (let [ids (ids) vid (id) lex (lexicon vid)
+        _ (is (= 201 (:status (send-import admin-request {:project (assoc (igt-project ids) :vocabs [lex])}))))
+        read-time #(str (:vocab/time-modified (:body (get-json admin-request (str "/api/v1/vocab-layers/" vid)))))
+        t0 (read-time)
+        new-item (id)
+        body (fn [t] {:project {:id (:project ids)
+                                :vocabs [{:id vid :expected {:time-modified t}
+                                          :items [{:id new-item :form "ef"}]
+                                          :set-item-metadata [{:id (item-of lex 2) :metadata {:gloss "z" :note/x 1}}]}]}})]
+    (testing "values set on entries go as the bulk update sets them, compared with the small routes"
+      (let [b (assoc-in (body t0) [:project :vocabs 0 :expected] nil)
+            b (update-in b [:project :vocabs 0] dissoc :expected)
+            small (do (is (= :ok (:status (small-routes admin-request b))))
+                      (get-json admin-request (str "/api/v1/vocab-items/" (item-of lex 2))))]
+        (is (= {"gloss" "z" "note/x" 1} (stringify-keys (:metadata (:body small)))))))
+    (fixtures/reset-db! fixtures/db)
+    (is (= 201 (:status (send-import admin-request {:project (assoc (igt-project ids) :vocabs [lex])}))))
+    (let [t1 (read-time)]
+      (testing "a vocabulary as it was read takes the addition"
+        (let [r (send-import admin-request (body t1))]
+          (is (= 201 (:status r)) (pr-str (:body r)))
+          (is (= {"gloss" "z" "note/x" 1}
+                 (stringify-keys (:metadata (:body (get-json admin-request (str "/api/v1/vocab-items/" (item-of lex 2))))))))))
+      (testing "one changed since it was read refuses the whole import"
+        (let [before (table-counts)
+              r (send-import admin-request (assoc-in (body t1) [:project :vocabs 0 :items 0 :id] (id)))]
+          (is (= 409 (:status r)))
+          (is (= "project.vocabs[0]" (get-in r [:body :at])))
+          (is (= before (table-counts)))))
+      (testing "expected on a vocabulary the import makes"
+        (let [r (send-import admin-request {:project {:id (:project ids)
+                                                      :vocabs [(assoc (lexicon (id) :name "N") :expected {:time-modified nil})]}})]
+          (is (= 400 (:status r))))))))
+
 (deftest a-comment-goes-with-what-it-is-about
   (let [ids (ids)
         vid (id)

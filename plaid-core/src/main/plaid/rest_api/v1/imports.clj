@@ -167,6 +167,9 @@
       [:id :uuid]
       [:form string?]
       [:metadata {:optional true} metadata]]]]
+   [:set-item-metadata {:optional true}
+    [:sequential [:map {:closed true} [:id :uuid] [:metadata metadata]]]]
+   [:expected {:optional true} [:map {:closed true} [:time-modified [:maybe string?]]]]
    [:comments {:optional true} [:sequential comment-entry]]])
 
 (def ^:private guideline
@@ -415,9 +418,10 @@
 
 (defn- vocab-ops
   "The vocabularies: each made (with its config) or linked, its cells, its
-  entries in the order listed, then the comments on them."
+  entries in the order listed, the values set on its entries, then the
+  comments on them."
   [pid vocabs]
-  (for [[vi {:keys [id name link config set-config items comments]}] (map-indexed vector vocabs)
+  (for [[vi {:keys [id name link config set-config items set-item-metadata comments]}] (map-indexed vector vocabs)
         :let [at (str "project.vocabs[" vi "]")]
         o (concat
            (when name [(op at "post" "/api/v1/vocab-layers" {:id (str id) :name name :project-id pid})])
@@ -428,6 +432,12 @@
                      (for [{item :id :keys [form metadata]} items]
                        (with-metadata {:id (str item) :vocab-layer-id (str id) :form form} metadata))
                      false)
+           (for [part (partition-all bulk-chunk set-item-metadata)]
+             (op (str at ".set-item-metadata") "patch" "/api/v1/vocab-items/bulk"
+                 (vec (for [{item :id :keys [metadata]} part]
+                        {:id (str item)
+                         :metadata (vec (for [[k v] metadata]
+                                          {:op "set" :path [(if (keyword? k) (subs (str k) 1) (str k))] :value v}))}))))
            (comment-ops (str at ".comments") comments))]
     o))
 
@@ -542,6 +552,15 @@
                :when error]
            (refusal 400 at error))))
 
+(defn- expected-on-new
+  "The refusal of `expected` on a vocabulary the body makes: there is
+  nothing read to compare."
+  [{:keys [project]}]
+  (first (for [[vi v] (map-indexed vector (:vocabs project))
+               :when (and (:name v) (contains? v :expected))]
+           (refusal 400 (str "project.vocabs[" vi "]")
+                    "expected compares a vocabulary that exists with what was read of it."))))
+
 (defn- document-row-ids
   "Every id document `d` makes: itself, its texts, tokens, spans and
   relations, by kind."
@@ -581,6 +600,7 @@
   (or (config-on-existing body)
       (parent-listed-after body)
       (vocab-misshapen body)
+      (expected-on-new body)
       (comment-astray body)))
 
 (defn- layer-project
@@ -673,6 +693,17 @@
                                        "the project this entity belongs to")
                            :unresolved true
                            :at at}})))
+        (first (for [[vi v] (map-indexed vector (:vocabs project))
+                     :when (contains? v :expected)
+                     :let [stored (:modified_at (psc/q1 tx {:select [:modified_at] :from [:vocab_layers]
+                                                            :where [:= :id (str (:id v))]}))
+                           wanted (get-in v [:expected :time-modified])]
+                     ;; A vocabulary that is gone is left to the writes,
+                     ;; which answer as their routes answer an unknown id.
+                     :when (and (some? (psc/q1 tx {:select [:id] :from [:vocab_layers] :where [:= :id (str (:id v))]}))
+                                (not= (some-> stored str) wanted))]
+                 (refusal 409 (str "project.vocabs[" vi "]")
+                          "This vocabulary was changed by someone else since it was read.")))
         (first (for [[vi v] (map-indexed vector (:vocabs project))
                      :let [made-items (set (map (comp str :id) (:items v)))]
                      [ci {:keys [entity-id]}] (map-indexed vector (:comments v))

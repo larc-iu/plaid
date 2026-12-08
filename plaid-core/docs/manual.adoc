@@ -1151,7 +1151,8 @@ Everything a body names belongs to its one project, and a layer or document of a
 The project part may also hold `vocabs` and `guidelines`.
 A vocabulary with a `name` is made in this project, its home, with its `config` and its `items` (`{id, form, metadata}`), which are made in the order listed, the order a vocabulary read gives them back.
 One with `link: true` and nothing else is another project's vocabulary, borrowed.
-One with neither is a vocabulary of this project, which may take more `items` and `set_config` cells.
+One with neither is a vocabulary of this project, which may take more `items`, `set_config` cells and `set_item_metadata` (`[{id, metadata}]`, each key of `metadata` set on that entry as a bulk update sets it).
+With `expected: {time_modified}`, the time a read of the vocabulary gave, the import is refused with a 409 when the vocabulary changed since (any entry made, changed or deleted, a rename, a config cell), so an addition planned from a read of it never lands on something else.
 A guideline is `{id, title, body, pinned}`.
 A document may also hold `vocab_links`, one list of `{id, vocab_item, tokens, metadata}` (a document read shows each link under every token layer its tokens are on, so a body lists each once), and `comments`, each `{id, entity_type, entity_id, body, anchor_label}` about the document or one of its rows.
 A vocabulary's `comments` are about its entries (`entity_type` `vocab-item`).
