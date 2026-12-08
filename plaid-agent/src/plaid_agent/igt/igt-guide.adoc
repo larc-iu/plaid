@@ -1834,6 +1834,9 @@ Put the recording beside the TextGrid and open both in Praat, then select them t
 CLDF has no place for vocabulary links, the marks that tell machine work from a person's, or most morpheme types.
 These are left out, and the preset lists them before the export runs.
 
+Every lexicon entry and every sense goes out with each of its fields in a column of its own.
+Where several fields hold the gloss, the definition or the part of speech, CLDF's own columns take the one whose language is the project's meta language, else the first.
+
 [[_latex_book]]
 === LaTeX book
 

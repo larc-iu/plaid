@@ -379,46 +379,25 @@ export default {
     },
     {
       keys: ['item.sense', 'item.subsense', 'item.senseOrder', 'item.containerHeadword'],
-      // Each headword's sense rows are its own gloss and definition, when it
-      // has either, then every sense below it with a gloss or definition,
-      // depth first. Two or more rows become sense items right after the
-      // headword, in row order, and the headword gives up its gloss and
-      // definition. One row folds into the headword under its own values.
-      // Senses with no row are gone either way.
+      // Every headword keeps its own values. Every sense below it, depth
+      // first, comes back as a sense of the headword, in that order, taking
+      // the headword's form and holding its own values.
       apply(expected) {
         for (const v of vocabs(expected)) {
           const tree = senseTree(v.items);
           const items = [];
           for (const head of tree.roots) {
-            const md = (head.metadata ??= {});
-            const rows = [];
-            const own = Object.fromEntries(
-              ['gloss', 'definition'].filter((k) => hasValue(md[k])).map((k) => [k, md[k]]),
-            );
-            if (Object.keys(own).length) rows.push(own);
-            for (const sense of descendants(tree, head)) {
-              const smd = sense.metadata || {};
-              if (!hasValue(smd.gloss) && !hasValue(smd.definition)) continue;
-              rows.push(
-                Object.fromEntries(
-                  Object.entries(smd).filter(([k, val]) => !NOT_IN_A_ROW.has(k) && hasValue(val)),
-                ),
-              );
-            }
             items.push(head);
-            if (rows.length >= 2) {
-              delete md.gloss;
-              delete md.definition;
-              rows.forEach((row, i) => {
-                items.push({
-                  key: newKey('sense'),
-                  form: head.form,
-                  metadata: { ...row, parent: head.key, senseOrder: i + 1 },
-                });
+            descendants(tree, head).forEach((sense, i) => {
+              const own = Object.entries(sense.metadata || {}).filter(
+                ([k, val]) => !NOT_IN_A_ROW.has(k) && hasValue(val),
+              );
+              items.push({
+                ...sense,
+                form: head.form,
+                metadata: { ...Object.fromEntries(own), parent: head.key, senseOrder: i + 1 },
               });
-            } else if (rows.length === 1) {
-              for (const [k, val] of Object.entries(rows[0])) if (!hasValue(md[k])) md[k] = val;
-            }
+            });
           }
           v.items = items;
         }

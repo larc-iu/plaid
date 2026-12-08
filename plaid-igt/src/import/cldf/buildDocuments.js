@@ -906,10 +906,30 @@ export function buildCldfDocuments(dataset, options = {}) {
   const sensesByEntry = new Map();
   // A sense row carries what the entry row cannot: its own part of speech,
   // its longer definition, and one `Sense_<field>` column per lexicon field.
-  // The export has always written them, so read them back.
   const senseCustom = (senses ? customColumnsOf(senses) : []).filter((n) => n.startsWith('Sense_'));
+  // Our own export writes every field of an item in a column of its own, on
+  // the item's own row, and CLDF's Description and Part_Of_Speech only repeat
+  // the fields chosen for them, so its lexicon is read from those columns
+  // alone. A headword's own meaning row (its Plaid_ID is the headword's) holds
+  // nothing the entry row does not, and every other row is a sense.
+  const entryPlaidIds = new Map(
+    ownLexicon ? (entries?.rows || []).map((r) => [cell(entries, r, 'id'), r.Plaid_ID ?? '']) : [],
+  );
   for (const row of senses?.rows || []) {
     const key = cell(senses, row, 'entryReference');
+    if (ownLexicon) {
+      const plaidId = row.Plaid_ID ?? '';
+      if (plaidId !== '' && plaidId === entryPlaidIds.get(key)) continue;
+      const metadata = {};
+      for (const name of senseCustom) {
+        const v = row[name] ?? '';
+        const field = decodeColumnName(name.slice('Sense_'.length), true);
+        if (v && !isReservedFieldName(field)) metadata[field] = v;
+      }
+      if (!sensesByEntry.has(key)) sensesByEntry.set(key, []);
+      sensesByEntry.get(key).push({ id: cell(senses, row, 'id'), description: '', metadata });
+      continue;
+    }
     const description = cell(senses, row, 'description');
     if (!description) continue;
     const metadata = {};
@@ -936,7 +956,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const form = cell(entries, row, 'headword');
     if (!form) continue;
     const metadata = {};
-    const pos = cell(entries, row, 'partOfSpeech');
+    const pos = ownLexicon ? '' : cell(entries, row, 'partOfSpeech');
     if (pos) metadata.pos = pos;
     // Our own exporter writes this as the ordinal telling entries spelled
     // alike apart. A foreign dataset may put anything under that name, so it
@@ -952,7 +972,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     // importLexicon clears this off the headword, so the further senses are
     // not folded into a definition here: that wrote a value no vocabulary
     // could ever receive.
-    if (glosses.length) metadata.gloss = glosses[0];
+    if (glosses.length && !ownLexicon) metadata.gloss = glosses[0];
     for (const name of customColumnsOf(entries)) {
       if (name === 'Plaid_ID' || name === 'Vocabulary') continue;
       if (name === 'Homograph' && ordinal) continue;
@@ -977,7 +997,16 @@ export function buildCldfDocuments(dataset, options = {}) {
     // that name a type set it: a headword "-s" is the suffix "s".
     const read = entryForm(metadata.morphType ?? null, form);
     if (read.morphType) metadata.morphType = read.morphType;
-    lexicon.push({ id, form: read.form, metadata, senses: entrySenses, vocabulary });
+    lexicon.push({
+      id,
+      form: read.form,
+      metadata,
+      senses: entrySenses,
+      vocabulary,
+      // Each of its senses is a sense item under it, and it keeps its own
+      // values (see importLexicon).
+      ...(ownLexicon ? { ownSenses: true } : {}),
+    });
   }
 
   // --- schema for the setup wizard ---

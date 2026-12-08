@@ -266,7 +266,7 @@ export default {
       carried: false,
       kind: 'ruled',
       ruling: PARITY_RULING,
-      why: 'Not written. The gloss, definition and part-of-speech columns are filled by role, and the import gives the fields setup seeds and the ones it makes from those columns their roles, so a role on any other field comes back as none.',
+      why: 'Not written. The import gives a role only to the fields project setup seeds and to fields named gloss, definition or pos, so a role on any other field comes back as none.',
     },
     'vocab.fieldLang': {
       carried: false,
@@ -341,8 +341,7 @@ export default {
     },
     'item.sense': {
       carried: 'changed',
-      drops: true,
-      how: 'CLDF has one level of senses. Every sense and subsense of a headword is written as a sense row of that headword, depth first in sense order, and a headword with a gloss or definition of its own writes that as its first sense row. A sense with neither a gloss nor a definition is not written and does not come back. On import a headword with two or more sense rows gets one new sense item per row, in row order, each taking the headword’s form and the row’s gloss, definition, part of speech and fields, while the headword keeps its part of speech and entry fields and gives up its own gloss and definition to its first sense. A headword with exactly one sense row comes back as a single item with no senses, holding that row’s values beneath its own.',
+      how: 'CLDF has one level of senses. Every sense and subsense of a headword is written as a sense row of that headword, depth first in sense order, whatever it holds. On import each comes back as a sense item of its headword, in row order, taking the headword’s form and holding its own values, and the headword keeps its own.',
     },
     'item.subsense': {
       carried: 'changed',
@@ -351,7 +350,7 @@ export default {
     },
     'item.senseOrder': {
       carried: 'changed',
-      how: 'Rewritten. Every sense item made for a headword with two or more sense rows gets senseOrder 1, 2, 3 and on in row order, and no other item gets one.',
+      how: 'Rewritten. The sense items of each headword get senseOrder 1, 2, 3 and on in row order, and no headword gets one.',
     },
     'item.homonyms': carried,
     'item.homographNumber': {
@@ -391,8 +390,7 @@ export default {
     'item.offTagset': carried,
     'item.containerHeadword': {
       carried: 'changed',
-      drops: true,
-      how: 'Comes back as a headword with no gloss or definition of its own over one sense item per written sense row when two or more of its senses are written. When only one is, it comes back merged with that sense as a single item, as item.sense describes.',
+      how: 'Comes back as a headword with no gloss or definition of its own over its senses, flattened as item.sense describes.',
     },
     'item.exampleStale': {
       carried: false,

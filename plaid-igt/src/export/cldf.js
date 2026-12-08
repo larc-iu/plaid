@@ -124,6 +124,9 @@ const columnSchema = (c) => {
   if (c.propertyUrl) out.propertyUrl = term(c.propertyUrl);
   if (c.description) out['dc:description'] = c.description;
   out.datatype = c.datatype || 'string';
+  // A required column whose empty cell is a present, empty value: a sense
+  // with nothing in the field chosen for its Description is still a sense.
+  if (c.emptyIsValue) out.null = [];
   if (c.separator) {
     out.separator = c.separator;
     // A column's `null` defaults to "", so an empty item in a separated list
@@ -262,6 +265,23 @@ const resolveOptions = (options) => ({
   ...(options || {}),
   extras: { ...DEFAULT_CLDF_OPTIONS.extras, ...(options?.extras || {}) },
 });
+
+const sameTag = (a, b) =>
+  typeof a === 'string' &&
+  typeof b === 'string' &&
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Which of several fields holding one role fills the CLDF column for it: the
+ * first whose recorded language (`lang`) is the meta language's writing-system
+ * tag (`languages.meta.tag`), else the first of them. `names` are in the
+ * project's or vocabulary's own field order, and `langOf(name)` is a field's
+ * stored language. A field's name never decides it.
+ */
+function standardField(names, langOf, metaTag) {
+  const list = names || [];
+  return list.find((n) => metaTag && sameTag(langOf(n), metaTag)) ?? list[0] ?? null;
+}
 
 /**
  * Defaults from the fields' stored roles (`layers.fieldRoles`, see
@@ -612,6 +632,15 @@ export function buildCldfDataset({
   }
 
   // --- dictionary (entries + senses) ---
+  //
+  // Every item's every field is written on the item's own row, in a column of
+  // its own: a headword's on its entry row (Entry_<field>), a sense's on its
+  // sense row (Sense_<field>). That is what our own import reads back. CLDF's
+  // own columns (Part_Of_Speech, Description) repeat the field chosen for
+  // each, for every other reader: of the fields holding the part-of-speech,
+  // gloss and definition role, the one in the meta language, else the first
+  // (`standardField`). Choosing the FIRST used to put a second language's
+  // gloss in Description and drop every sense without one.
   const entryRows = [];
   const senseRows = [];
   const extraVocabColumns = new Map();
@@ -620,20 +649,26 @@ export function buildCldfDataset({
   if (o.dictionary) {
     let entryN = 0;
     let senseN = 0;
+    const metaTag = languages?.meta?.tag || '';
     for (const vocab of vocabularies) {
       const specs = exportedVocabFields(readVocabFields(vocab.config));
       const fieldSpecs = Object.fromEntries(specs.map((f) => [f.name, f]));
       const fields = specs.map((f) => f.name);
-      // The columns CLDF names for a gloss, a definition and a part of speech
-      // take the first field holding each role. Every other field, another
-      // language's gloss included, is a column of its own.
-      const [glossKey, definitionKey, posKey] = [
-        ENTRY_ROLES.GLOSS,
-        ENTRY_ROLES.DEFINITION,
-        ENTRY_ROLES.POS,
-      ].map((role) => fieldsWithRole(specs, role)[0]?.name ?? null);
-      const reserved = new Set([glossKey, definitionKey, posKey].filter(Boolean));
-      const valueOf = (m, key) => (key ? m[key] : undefined);
+      const chosen = (role) =>
+        standardField(
+          fieldsWithRole(specs, role).map((f) => f.name),
+          (name) => fieldSpecs[name]?.lang,
+          metaTag,
+        );
+      const glossKey = chosen(ENTRY_ROLES.GLOSS);
+      const definitionKey = chosen(ENTRY_ROLES.DEFINITION);
+      const posKey = chosen(ENTRY_ROLES.POS);
+      const meanings = new Set(
+        specs
+          .filter((f) => f.role === ENTRY_ROLES.GLOSS || f.role === ENTRY_ROLES.DEFINITION)
+          .map((f) => f.name),
+      );
+      const text = (v) => (v === null || v === undefined ? '' : String(v));
       // A reference field holds another entry's id, which means nothing
       // outside this project, so it is written the way the vocabulary shows
       // it: the entry's form and its number.
@@ -641,9 +676,36 @@ export function buildCldfDataset({
       const numbers = buildItemNumbers(vocab.items || []);
       const homographs = buildHomographNumbers(vocab.items || []);
       const refLabel = (id) => itemLabel(byId.get(id), numbers);
+      const writeFields = (row, m, prefix, columns) => {
+        for (const field of fields) {
+          const value = m[field];
+          if (value === null || value === undefined || value === '') continue;
+          const written =
+            fieldSpecs[field]?.type === FIELD_TYPES.ITEM
+              ? (Array.isArray(value) ? value : [value]).map(refLabel).filter(Boolean).join('; ')
+              : String(value);
+          if (written === '') continue;
+          const name = columnName(`${prefix}${field}`);
+          columns.set(name, field);
+          row[name] = written;
+        }
+      };
+      // The gloss, else the definition, for CLDF's Description. Empty when a
+      // sense has neither, which a sense row still is.
+      const describe = (m) => text(m[glossKey]) || text(m[definitionKey]);
+      // The sentences the item's promoted examples point into, when this
+      // export carries the documents they live in.
+      const examplesOf = (item) =>
+        [
+          ...new Set(
+            exampleRefs(item)
+              .map((ref) => exampleIdByToken.get(exampleKey(ref.document, ref.token)))
+              .filter(Boolean),
+          ),
+        ].join(' ');
       // Every headword is an entry; its senses (and theirs, flattened, since
-      // CLDF has no deeper level) are its senses. A headword's own gloss is
-      // its first sense.
+      // CLDF has no deeper level) are its senses. A headword's own gloss or
+      // definition is its first sense.
       const tree = buildSenseTree(vocab.items || []);
       for (const item of tree.roots) {
         entryN += 1;
@@ -653,7 +715,7 @@ export function buildCldfDataset({
           ID: entryId,
           Language_ID: objId,
           Headword: item.form ?? '',
-          Part_Of_Speech: valueOf(meta, posKey) ?? '',
+          Part_Of_Speech: text(posKey ? meta[posKey] : ''),
           // Which of the entries spelled alike this one is, the number igt
           // shows (as LIFT's order and the LaTeX book). Row order alone does
           // not survive a round trip through a tool that reorders.
@@ -661,75 +723,42 @@ export function buildCldfDataset({
           Vocabulary: vocab.name ?? '',
           Plaid_ID: item.id ?? '',
         };
-        for (const field of fields) {
-          if (reserved.has(field)) continue;
-          const value = meta[field];
-          if (value === null || value === undefined || value === '') continue;
-          const written =
-            fieldSpecs[field]?.type === FIELD_TYPES.ITEM
-              ? (Array.isArray(value) ? value : [value]).map(refLabel).filter(Boolean).join('; ')
-              : String(value);
-          if (written === '') continue;
-          const name = columnName(`Entry_${field}`);
-          extraVocabColumns.set(name, field);
-          entry[name] = written;
-        }
+        writeFields(entry, meta, 'Entry_', extraVocabColumns);
         entryRows.push(entry);
 
-        // SenseTable.Description is required, so a sense with nothing to say
-        // is left out rather than written with an empty required cell.
+        // The headword's own meaning, as CLDF readers expect it, when it has
+        // one to describe. Its values are all on the entry row, so the row
+        // carries nothing else, and our import knows it by its Plaid_ID.
         let wrote = 0;
-        for (const sense of [item, ...descendantsOf(tree, item.id)]) {
-          const m = sense.metadata || {};
-          const description = valueOf(m, glossKey) || valueOf(m, definitionKey) || '';
-          if (description === '') continue;
+        const own = describe(meta);
+        if (own !== '') {
           senseN += 1;
           wrote += 1;
-          // The sentences the sense's promoted examples point into, when this
-          // export carries the documents they live in.
-          const examples = [
-            ...new Set(
-              exampleRefs(sense)
-                .map((ref) => exampleIdByToken.get(exampleKey(ref.document, ref.token)))
-                .filter(Boolean),
-            ),
-          ];
+          senseRows.push({
+            ID: `s${senseN}`,
+            Entry_ID: entryId,
+            Description: own,
+            Example_IDs: examplesOf(item),
+            Plaid_ID: item.id ?? '',
+          });
+        }
+        // Every sense below the headword is a sense row, whatever it holds.
+        for (const sense of descendantsOf(tree, item.id)) {
+          const m = sense.metadata || {};
+          senseN += 1;
+          wrote += 1;
           const row = {
             ID: `s${senseN}`,
             Entry_ID: entryId,
-            Description: String(description),
-            // Written whenever there is one: a sense with a definition and no
-            // gloss has it as its Description too, and the import reads the
-            // pair as a definition, not a gloss.
-            Definition: valueOf(m, definitionKey) ? String(valueOf(m, definitionKey)) : '',
-            Example_IDs: examples.join(' '),
+            Description: describe(m),
+            Part_Of_Speech: text(posKey ? m[posKey] : ''),
+            Example_IDs: examplesOf(sense),
+            Plaid_ID: sense.id ?? '',
           };
-          // A sense of its own carries what the entry row cannot: its part of
-          // speech and its own fields. The HEADWORD's are already in the entry
-          // row, so writing them here too would double every column of a
-          // vocabulary with no senses at all.
-          if (sense.id !== item.id) {
-            row.Part_Of_Speech = valueOf(m, posKey) ?? '';
-            for (const field of fields) {
-              if (reserved.has(field)) continue;
-              const value = m[field];
-              if (value === null || value === undefined || value === '') continue;
-              const written =
-                fieldSpecs[field]?.type === FIELD_TYPES.ITEM
-                  ? (Array.isArray(value) ? value : [value])
-                      .map(refLabel)
-                      .filter(Boolean)
-                      .join('; ')
-                  : String(value);
-              if (written === '') continue;
-              const name = `Sense_${field}`;
-              extraSenseColumns.set(name, field);
-              row[name] = written;
-            }
-          }
+          writeFields(row, m, 'Sense_', extraSenseColumns);
           senseRows.push(row);
         }
-        if (!wrote) entriesWithoutSense += 1;
+        if (!wrote && ![...meanings].some((f) => text(meta[f]) !== '')) entriesWithoutSense += 1;
       }
     }
     if (entriesWithoutSense > 0) {
@@ -881,14 +910,16 @@ export function buildCldfDataset({
     columns: [
       col('ID', { required: true, propertyUrl: 'id' }),
       col('Entry_ID', { required: true, propertyUrl: 'entryReference' }),
-      col('Description', { required: true, propertyUrl: 'description' }),
-      // i18n-ignore: written into the dataset
-      col('Definition', { description: 'A longer definition, when the sense also has a gloss.' }),
+      col('Description', { required: true, propertyUrl: 'description', emptyIsValue: true }),
       col('Part_Of_Speech', { propertyUrl: 'partOfSpeech' }),
       col('Example_IDs', { propertyUrl: 'exampleReference', separator: ' ' }),
-      ...[...extraSenseColumns.entries()].map(([name, field]) =>
-        // i18n-ignore: written into the dataset
-        col(name, { description: `Lexicon field "${field}" from the originating Plaid project.` }),
+      // i18n-ignore: written into the dataset
+      col('Plaid_ID', { description: 'The vocabulary item id in the originating Plaid project.' }),
+      ...[...extraSenseColumns.values()].map((field) =>
+        col(`Sense_${field}`, {
+          // i18n-ignore: written into the dataset
+          description: `Lexicon field "${field}" from the originating Plaid project.`,
+        }),
       ),
     ],
   });

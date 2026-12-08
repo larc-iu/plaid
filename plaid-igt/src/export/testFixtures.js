@@ -381,3 +381,73 @@ export const makeOtherAppProject = () => ({
   },
   textLayers: makeOtherAppRaw().textLayers,
 });
+
+/**
+ * A lexicon glossed and defined in two languages, its fields in the order a
+ * FLEx import gives them: the second language's gloss and definition BEFORE
+ * the meta language's (`en`), and filled sparsely. Its senses hold only the
+ * one gloss, only the other, both or neither, and the same for definitions.
+ * Exporting the first gloss-role field as the gloss dropped every sense
+ * without a second-language gloss (REV-CONV4 F1).
+ */
+export const makeMultilingualVocab = () => ({
+  id: 'vm',
+  name: 'Lexicon',
+  config: {
+    igt: {
+      fields: {
+        pos: { role: 'pos', lang: 'en' },
+        'definition (ru)': { role: 'definition', lang: 'ru' },
+        'gloss (ru)': { role: 'gloss', lang: 'ru' },
+        morphType: {},
+        'Note (en)': { lang: 'en' },
+        gloss: { role: 'gloss', lang: 'en' },
+        definition: { role: 'definition', lang: 'en' },
+      },
+    },
+  },
+  items: [
+    { id: 'h1', form: 'a', metadata: { gloss: 'a-en', pos: 'N', morphType: 'stem' } },
+    {
+      id: 'h1both',
+      form: 'a',
+      metadata: {
+        parent: 'h1',
+        senseOrder: 1,
+        gloss: 'both-en',
+        'gloss (ru)': 'both-ru',
+        pos: 'N',
+      },
+    },
+    { id: 'h1en', form: 'a', metadata: { parent: 'h1', senseOrder: 2, gloss: 'only-en' } },
+    {
+      id: 'h1ru',
+      form: 'a',
+      metadata: { parent: 'h1', senseOrder: 3, 'gloss (ru)': 'only-ru', pos: 'V' },
+    },
+    {
+      id: 'h1none',
+      form: 'a',
+      metadata: { parent: 'h1', senseOrder: 4, pos: 'ADJ', 'Note (en)': 'a note' },
+    },
+    { id: 'h2', form: 'b', metadata: { 'gloss (ru)': 'b-ru' } },
+    { id: 'h3', form: 'c', metadata: { 'definition (ru)': 'c-def-ru' } },
+    { id: 'h3en', form: 'c', metadata: { parent: 'h3', senseOrder: 1, definition: 'def-en' } },
+    {
+      id: 'h3both',
+      form: 'c',
+      metadata: {
+        parent: 'h3',
+        senseOrder: 2,
+        definition: 'both-def-en',
+        'definition (ru)': 'both-def-ru',
+      },
+    },
+    {
+      id: 'h3ru',
+      form: 'c',
+      metadata: { parent: 'h3', senseOrder: 3, 'definition (ru)': 'def-ru' },
+    },
+    { id: 'h3none', form: 'c', metadata: { parent: 'h3', senseOrder: 4 } },
+  ],
+});

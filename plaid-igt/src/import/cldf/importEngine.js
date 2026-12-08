@@ -100,6 +100,8 @@ export function resolveTargets(project, build) {
  *
  * A CLDF entry with more than one sense becomes a headword with its senses
  * under it, as the FLEx import does; with one sense, the sense IS the entry.
+ * An entry of our own export (`ownSenses`) keeps its own values, and each of
+ * its sense rows is a sense under it, however few.
  */
 export async function importLexicon({ client, vocabId, lexicon, onProgress, shouldStop }) {
   const check = () => {
@@ -113,14 +115,16 @@ export async function importLexicon({ client, vocabId, lexicon, onProgress, shou
   const places = [];
   const senseKey = (entry, sense) => `${entry.id}/${sense.id}`;
   for (const entry of lexicon) {
-    const split = (entry.senses?.length ?? 0) > 1;
+    const split = (entry.senses?.length ?? 0) > (entry.ownSenses ? 0 : 1);
     if (split) {
       for (const [i, sense] of entry.senses.entries()) {
         places.push({ key: senseKey(entry, sense), parentKey: entry.id, senseOrder: i + 1 });
       }
     }
     const metadata = { ...entry.metadata };
-    if (split) {
+    if (entry.ownSenses) {
+      // Its own values are its own: the entry row holds every one of them.
+    } else if (split) {
       // The senses hold these now, one meaning each.
       delete metadata.gloss;
       delete metadata.definition;

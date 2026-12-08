@@ -7,7 +7,7 @@ import {
   toCsv,
   BASELINE,
 } from './cldf.js';
-import { makeFixtureDoc, makeAlignmentToken } from './testFixtures.js';
+import { makeFixtureDoc, makeAlignmentToken, makeMultilingualVocab } from './testFixtures.js';
 import { splitAnalyzed } from '../import/align.js';
 
 const LAYERS = {
@@ -477,7 +477,7 @@ describe('buildCldfDataset — dictionary', () => {
     ],
   };
 
-  it('fills Description, Definition and Part_Of_Speech from the fields holding those roles', () => {
+  it('fills Description and Part_Of_Speech from the fields holding those roles', () => {
     const vocab = {
       id: 'v9',
       name: 'Roles',
@@ -502,8 +502,15 @@ describe('buildCldfDataset — dictionary', () => {
     const { files } = build({ vocabularies: [vocab] });
     const senses = table(files, 'senses.csv');
     const entries = table(files, 'entries.csv');
-    expect(senses[0]).toMatchObject({ Description: 'dog', Definition: 'a dog' });
-    expect(entries[0]).toMatchObject({ Part_Of_Speech: 'N', Entry_gloss: 'not it' });
+    expect(senses[0]).toMatchObject({ Description: 'dog', Plaid_ID: 'i1' });
+    // Every field is on the headword's own row, under its own name too.
+    expect(entries[0]).toMatchObject({
+      Part_Of_Speech: 'N',
+      Entry_gloss: 'not it',
+      Entry_Meaning: 'dog',
+      Entry_Explanation: 'a dog',
+      Entry_Category: 'N',
+    });
   });
   it('turns vocabulary items into entries and senses', () => {
     const { files } = build({ vocabularies: [vocab] });
@@ -519,10 +526,10 @@ describe('buildCldfDataset — dictionary', () => {
     const senses = table(files, 'senses.csv');
     expect(senses).toHaveLength(2);
     expect(senses[0]).toMatchObject({ ID: 's1', Entry_ID: 'e1', Description: 'dog' });
-    expect(senses[0].Definition).toBe('a canine');
+    expect(entries[0].Entry_definition).toBe('a canine');
   });
 
-  it('writes a definition-only sense with its definition in both columns', () => {
+  it('writes a definition-only sense with its definition as Description and in its own column', () => {
     const { files } = build({
       vocabularies: [
         {
@@ -538,14 +545,115 @@ describe('buildCldfDataset — dictionary', () => {
     expect(senses).toHaveLength(1);
     expect(senses[0]).toMatchObject({
       Description: 'only a definition',
-      Definition: 'only a definition',
+      Sense_definition: 'only a definition',
     });
   });
 
-  it('omits the sense rather than writing an empty required Description', () => {
+  it('writes no meaning row for a lone headword with nothing to describe, and says so', () => {
     const { files, warnings } = build({ vocabularies: [vocab] });
     expect(table(files, 'senses.csv').map((s) => s.Entry_ID)).toEqual(['e1', 'e2']);
     expect(warnings.join(' ')).toMatch(/no gloss or definition/);
+  });
+
+  describe('a lexicon glossed and defined in two languages', () => {
+    // The meta language's fields come AFTER the second language's, as a FLEx
+    // import orders them, and are filled sparsely (makeMultilingualVocab).
+    const LANGS = { ...LANGUAGES, meta: { ...LANGUAGES.meta, tag: 'en' } };
+    const exported = () => build({ languages: LANGS, vocabularies: [makeMultilingualVocab()] });
+
+    it('writes every sense, whichever of the glosses and definitions it holds', () => {
+      const senses = table(exported().files, 'senses.csv');
+      expect(senses.map((s) => [s.Plaid_ID, s.Description])).toEqual([
+        ['h1', 'a-en'],
+        ['h1both', 'both-en'],
+        ['h1en', 'only-en'],
+        ['h1ru', ''],
+        ['h1none', ''],
+        ['h3en', 'def-en'],
+        ['h3both', 'both-def-en'],
+        ['h3ru', ''],
+        ['h3none', ''],
+      ]);
+    });
+
+    it('writes every value of every sense in its own column', () => {
+      const senses = table(exported().files, 'senses.csv');
+      const row = (id) => senses.find((s) => s.Plaid_ID === id);
+      expect(row('h1both')).toMatchObject({
+        Sense_gloss: 'both-en',
+        'Sense_gloss%20(ru)': 'both-ru',
+        Sense_pos: 'N',
+        Part_Of_Speech: 'N',
+      });
+      expect(row('h1ru')).toMatchObject({ 'Sense_gloss%20(ru)': 'only-ru', Part_Of_Speech: 'V' });
+      expect(row('h1none')).toMatchObject({ Part_Of_Speech: 'ADJ', 'Sense_Note%20(en)': 'a note' });
+      expect(row('h3both')).toMatchObject({
+        Sense_definition: 'both-def-en',
+        'Sense_definition%20(ru)': 'both-def-ru',
+      });
+      expect(row('h3ru')['Sense_definition%20(ru)']).toBe('def-ru');
+      const columns = tableSpec(exported().files, 'senses.csv').tableSchema.columns;
+      expect(columns.find((c) => c.name === 'Sense_gloss%20(ru)').titles).toBe('Sense_gloss (ru)');
+    });
+
+    it('writes a headword’s values on its entry row, every gloss among them', () => {
+      const entries = table(exported().files, 'entries.csv');
+      const row = (id) => entries.find((e) => e.Plaid_ID === id);
+      expect(row('h1')).toMatchObject({ Entry_gloss: 'a-en', Entry_pos: 'N', Part_Of_Speech: 'N' });
+      expect(row('h2')['Entry_gloss%20(ru)']).toBe('b-ru');
+      expect(row('h3')['Entry_definition%20(ru)']).toBe('c-def-ru');
+    });
+
+    it('declares an empty Description a present value, so the table stays valid', () => {
+      const description = columnNamed(exported().files, 'senses.csv', 'Description');
+      expect(description).toMatchObject({ required: true, null: [] });
+    });
+
+    it('says nothing about a headword whose only gloss is in another language', () => {
+      expect(exported().warnings.join(' ')).not.toMatch(/no gloss or definition/);
+    });
+  });
+
+  describe('which field CLDF’s own columns repeat', () => {
+    const vocabWith = (fields, metadata) => ({
+      id: 'v',
+      name: 'Lexicon',
+      config: { igt: { fields } },
+      items: [{ id: 'i', form: 'x', metadata }],
+    });
+    const description = (meta, fields, metadata) =>
+      table(
+        build({
+          languages: { ...LANGUAGES, meta: { ...LANGUAGES.meta, ...meta } },
+          vocabularies: [vocabWith(fields, metadata)],
+        }).files,
+        'senses.csv',
+      )[0].Description;
+
+    it('is the one whose stored language is the meta language’s tag, in any case', () => {
+      const fields = {
+        Glosa: { role: 'gloss', lang: 'es' },
+        Gloss: { role: 'gloss', lang: 'EN' },
+      };
+      expect(description({ tag: 'en' }, fields, { Glosa: 'perro', Gloss: 'dog' })).toBe('dog');
+    });
+
+    it('is never decided by a name', () => {
+      // Named as if English, recorded as Russian.
+      const fields = {
+        'gloss (ru)': { role: 'gloss', lang: 'en' },
+        'gloss (en)': { role: 'gloss', lang: 'ru' },
+      };
+      const metadata = { 'gloss (ru)': 'dog', 'gloss (en)': 'собака' };
+      expect(description({ tag: 'en' }, fields, metadata)).toBe('dog');
+    });
+
+    it('is the first holding the role when none is in the meta language', () => {
+      const fields = { Glosa: { role: 'gloss', lang: 'es' }, gloss: { role: 'gloss' } };
+      const metadata = { Glosa: 'perro', gloss: 'dog' };
+      expect(description({ tag: 'en' }, fields, metadata)).toBe('perro');
+      expect(description({ tag: '' }, fields, metadata)).toBe('perro');
+    });
   });
 
   it('writes a headword as one entry with its senses, and its own gloss first', () => {

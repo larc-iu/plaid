@@ -419,6 +419,33 @@ describe('runCldfImport', () => {
     ]);
   });
 
+  it('gives an entry of our own export each of its senses, however few, and its own values', async () => {
+    const client = stubClient();
+    const map = await importLexicon({
+      client,
+      vocabId: 'v1',
+      lexicon: [
+        {
+          id: 'e1',
+          form: 'perro',
+          metadata: { gloss: 'dog', 'gloss (ru)': 'sobaka', definition: 'a canine' },
+          senses: [{ id: 's1', description: '', metadata: { 'gloss (ru)': 'pyos', pos: 'N' } }],
+          ownSenses: true,
+        },
+        { id: 'e2', form: 'gato', metadata: { gloss: 'cat' }, senses: [], ownSenses: true },
+      ],
+    });
+    const items = callsOf(client, 'vocabItems.bulkCreate').flatMap((c) => c.args.body);
+    expect(items.map((i) => i.metadata)).toEqual([
+      { gloss: 'dog', 'gloss (ru)': 'sobaka', definition: 'a canine', cldfEntry: 'e1' },
+      { 'gloss (ru)': 'pyos', pos: 'N', cldfEntry: 'e1/s1' },
+      { gloss: 'cat', cldfEntry: 'e2' },
+    ]);
+    expect(itemPatches(client)).toEqual([
+      { id: map.get('e1/s1'), metadata: place(map.get('e1'), 1) },
+    ]);
+  });
+
   it('keeps the fields the vocabulary already declares, Status included', async () => {
     // Project setup writes Status when it makes a dictionary, and this ran
     // after it: writing the schema over it left the mode on with no Status.

@@ -6,7 +6,7 @@ import { readCldfDataset } from './readDataset.js';
 import { buildCldfDocuments, customColumnChoices, groupingChoices } from './buildDocuments.js';
 import { buildCldfDataset } from '../../export/cldf.js';
 import { alignSurfaces } from '../align.js';
-import { makeFixtureDoc, makeSentence } from '../../export/testFixtures.js';
+import { makeFixtureDoc, makeMultilingualVocab, makeSentence } from '../../export/testFixtures.js';
 
 const OPTIONS = {
   glossField: 'Gloss',
@@ -18,15 +18,15 @@ const OPTIONS = {
   dictionary: false,
 };
 
-const exportThenRead = (documents, options = OPTIONS) => {
+const exportThenRead = (documents, options = OPTIONS, vocabularies = []) => {
   const { files } = buildCldfDataset({
     project: { name: 'Fieldwork' },
     languages: {
       object: { name: 'Spanish', glottocode: 'stan1288', iso639P3: 'spa' },
-      meta: { name: 'English', iso639P3: 'eng' },
+      meta: { name: 'English', iso639P3: 'eng', tag: 'en' },
     },
     documents: documents.map((igtDoc) => ({ igtDoc })),
-    vocabularies: [],
+    vocabularies,
     options,
   });
   const dataset = readCldfDataset(
@@ -320,5 +320,38 @@ describe('custom columns, as the review lists them', () => {
     );
     expect(choice).toBeDefined();
     expect(choice.label).toBe('Sentence_Translation (pmy)');
+  });
+});
+
+// REV-CONV4 F1: a lexicon glossed in two languages, the second language's
+// fields first. Every headword and sense comes back holding every value it
+// had, each under its own field's name.
+describe('a lexicon glossed and defined in two languages', () => {
+  const vocab = makeMultilingualVocab();
+  const { build } = exportThenRead([makeFixtureDoc()], { ...OPTIONS, dictionary: true }, [vocab]);
+  const fieldsOf = (metadata) =>
+    Object.fromEntries(
+      Object.entries(metadata).filter(([k]) => !['parent', 'senseOrder'].includes(k)),
+    );
+  const source = (id) => vocab.items.find((it) => it.id === id);
+
+  it('comes back with every headword and, under it, every sense in order', () => {
+    expect(build.lexicon.map((e) => [e.form, e.senses.length])).toEqual([
+      ['a', 4],
+      ['b', 0],
+      ['c', 4],
+    ]);
+  });
+
+  it('gives each headword and sense exactly the values it had', () => {
+    const [a, b, c] = build.lexicon;
+    expect(a.metadata).toEqual(fieldsOf(source('h1').metadata));
+    expect(b.metadata).toEqual(fieldsOf(source('h2').metadata));
+    expect(c.metadata).toEqual(fieldsOf(source('h3').metadata));
+    const ids = ['h1both', 'h1en', 'h1ru', 'h1none', 'h3en', 'h3both', 'h3ru', 'h3none'];
+    expect([...a.senses, ...c.senses].map((sn) => sn.metadata)).toEqual(
+      ids.map((id) => fieldsOf(source(id).metadata)),
+    );
+    expect(build.lexicon.every((e) => e.ownSenses)).toBe(true);
   });
 });
