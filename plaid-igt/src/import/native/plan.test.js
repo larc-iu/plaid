@@ -251,7 +251,7 @@ describe('deriveSetupData', () => {
   });
 });
 
-describe('planVocabRelink — a dictionary survives the round trip', () => {
+describe('planVocabRelink: a dictionary survives the round trip', () => {
   const vocabData = {
     name: 'Lex',
     fields: [
@@ -337,7 +337,7 @@ describe('planVocabRelink — a dictionary survives the round trip', () => {
   it('never writes back the stale stamp an older archive carries', () => {
     // An archive exported from a project that was itself imported carries
     // somebody else's stamp. The create already overwrote it with this run's,
-    // so the relink must not put the stale one back — and a patch cannot,
+    // so the relink must not put the stale one back. A patch cannot,
     // because both sides of its diff carry this run's.
     const stale = {
       ...vocabData,
@@ -576,5 +576,124 @@ describe('planNativeProject', () => {
     );
     const rows = p.documents[0].textLayers[0].tokenLayers.filter((l) => otherIds.has(l.id));
     expect(rows.some((l) => l.tokens?.length)).toBe(true);
+  });
+});
+
+// ---- what the old engine's tests pinned, asked of the plan -----------------
+
+describe('planNativeProject, what the old engine did one write at a time', () => {
+  const lexOf = (p) => p.project.vocabs.find((v) => v.name === 'Lex');
+  const wordLayerOf = (p) =>
+    p.project.textLayers[0].tokenLayers.find((tl) => tl.config?.plaid?.role === 'word');
+
+  it('stores an entry form without its affix markers, the markers naming its type (R27)', () => {
+    const archive = buildArchive();
+    archive.vocabularies[0].data.items.push({ id: 'item4', form: '-ka', metadata: {} });
+    const made = lexOf(plan(archive)).items.at(-1);
+    expect(made.form).toBe('ka');
+    expect(made.metadata.morphType).toBe('suffix');
+    expect(made.metadata.nativeImportId).toBe('item4');
+  });
+
+  it('gives a vocabulary that listed no fields neither the fields nor the tagsets setup seeds', () => {
+    const archive = buildArchive();
+    archive.vocabularies[0].data.fields = null;
+    const lex = lexOf(plan(archive));
+    expect(lex.config?.igt?.fields).toBeUndefined();
+    expect(lex.config?.igt?.tagsets).toBeUndefined();
+  });
+
+  it('makes an entry whose metadata is at the key cap without its stamp', () => {
+    const archive = buildArchive();
+    const full = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, i]));
+    archive.vocabularies[0].data.items[0].metadata = full;
+    const [first, second] = lexOf(plan(archive)).items;
+    expect(first.metadata.nativeImportId).toBeUndefined();
+    expect(Object.keys(first.metadata)).toHaveLength(500);
+    expect(second.metadata.nativeImportId).toBe('item2');
+  });
+
+  it('turns a guideline core would refuse into a warning and makes the rest', () => {
+    const archive = buildArchive();
+    archive.manifest.guidelines = [
+      { title: '   ', body: 'x' },
+      { title: 'Glossing', body: 'Leipzig.', pinned: true },
+    ];
+    const p = plan(archive);
+    expect(p.project.guidelines.map((g) => g.title)).toEqual(['Glossing']);
+    expect(p.warnings.map((w) => w.text)).toContainEqual(
+      expect.stringMatching(/^Guideline " {3}" could not be created/),
+    );
+  });
+
+  it("makes an unscoped span layer on the token layer an app's annotations sit on, and puts them there", () => {
+    const archive = buildArchive();
+    const data = archive.documents[0].data;
+    const word = data.sentences[0].words[0];
+    archive.manifest.otherLayers = {
+      ...(archive.manifest.otherLayers || {}),
+      spanLayers: [
+        { id: 'old-notes', name: 'Notes', tokenLayer: 'word', config: { ud: { x: 1 } } },
+      ],
+    };
+    data.extraSpans = [
+      ...(data.extraSpans || []),
+      { id: 'old-note1', layer: { id: 'old-notes', name: 'Notes' }, tokens: [word.id], value: 'n' },
+    ];
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    const notes = wordLayerOf(p).spanLayers.find((sl) => sl.name === 'Notes');
+    expect(notes.config).toEqual({ ud: { x: 1 } });
+    const wordRows = p.documents[0].textLayers[0].tokenLayers.find(
+      (l) => l.id === wordLayerOf(p).id,
+    );
+    expect(wordRows.spanLayers.find((sl) => sl.id === notes.id).spans.map((s) => s.value)).toEqual([
+      'n',
+    ]);
+  });
+
+  it('skips with a warning the layers whose parent did not come back', () => {
+    const archive = buildArchive();
+    archive.manifest.otherLayers = {
+      ...(archive.manifest.otherLayers || {}),
+      tokenLayers: [{ id: 'old-orphan', name: 'Orphans', parent: { id: 'old-gone' } }],
+    };
+    const p = plan(archive);
+    expect(p.project.textLayers[0].tokenLayers.map((l) => l.name)).not.toContain('Orphans');
+    expect(p.warnings.map((w) => w.text)).toContain(
+      'Another app\'s annotations "Orphans" skipped (the archive does not describe where they go)',
+    );
+  });
+
+  it('makes the token layers parents first and asks core for the archive’s order after', () => {
+    const archive = buildArchive();
+    archive.manifest.layers.tokenLayerOrder = [
+      { role: 'time-alignment' },
+      { role: 'morpheme' },
+      { role: 'word' },
+      { role: 'sentence' },
+    ];
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    const text = p.project.textLayers[0];
+    const roleOf = new Map(text.tokenLayers.map((l) => [l.id, l.config?.plaid?.role]));
+    expect(text.tokenLayers.map((l) => l.config.plaid.role)).toEqual([
+      'sentence',
+      'word',
+      'morpheme',
+      'time-alignment',
+    ]);
+    expect(text.tokenLayerOrder.map((id) => roleOf.get(id))).toEqual([
+      'time-alignment',
+      'morpheme',
+      'word',
+      'sentence',
+    ]);
+    // An archive ordered as the layers are made needs no moves.
+    const made = buildArchive();
+    made.manifest.layers.tokenLayerOrder = ['sentence', 'word', 'morpheme', 'time-alignment'].map(
+      (role) => ({ role }),
+    );
+    expect(plan(made).project.textLayers[0].tokenLayerOrder).toBeUndefined();
   });
 });

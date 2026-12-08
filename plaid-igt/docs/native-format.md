@@ -403,8 +403,14 @@ entered it. The exporter never rewrites these. Whose work is reviewed
 
 ## Re-import contract
 
-Implemented by `src/import/native/importEngine.js` (UI: Projects → New Project →
-"Import a Plaid IGT archive"); mirrors the FLEx importer's operation inventory:
+Implemented by `src/import/native/plan.js` (UI: Projects → New Project →
+"Import a Plaid IGT archive"), which plans the whole project with nothing
+written, every new id minted up front, and sends it to core's `POST /imports`,
+the project with the first document and each later document in a request of
+its own. The steps below are what the plan holds, in the order core writes
+it. Since every id is known before anything is written, each reference in
+metadata is written as the new id the first time, and what steps 3 and 4 say
+is "corrected" or "written again" is written once, already corrected.
 
 1. Project setup from `schema` (orthographies, fields by scope, document
    metadata; one vocabulary per `vocabularies/*.json`, each made as a vocabulary
@@ -469,8 +475,8 @@ Implemented by `src/import/native/importEngine.js` (UI: Projects → New Project
 6. References in metadata are rewritten throughout (below).
 
 The project carries an import record (`config.igt.import`, `{kind, source,
-startedAt, vocabsMade}`) from the moment it exists until the whole import has
-run. `vocabsMade` lists the vocabularies setup made, each as soon as it exists,
+startedAt, vocabsMade}`) from the request that makes it until the whole import
+has run, the rules put in force and the recordings sent. `vocabsMade` lists the vocabularies setup made, each as soon as it exists,
 and each of those carries `config.igt.import = {projectId}` until the record
 goes. An import that stops leaves both there. A project with the record does not
 open, nor does a vocabulary with the mark: the project is deleted

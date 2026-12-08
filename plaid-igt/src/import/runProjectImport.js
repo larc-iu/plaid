@@ -110,14 +110,15 @@ export async function runProjectImport({
  * `ingestStructure` under `operation`, in requests within `limits` (as
  * `ingestLimitsFor` gives them). A document too large for one request
  * refuses the run before anything is sent (DocumentTooLarge). One request
- * is the whole import, so a failure in it leaves nothing. A structure that
- * takes several carries the import record in the first, which is cleared
- * once the last has landed, so a failure part way leaves a project that
- * does not open, as `runProjectImport` does. `onProjectCreated` is told the
- * project as soon as the first request lands, in every case. The layers
- * hold IGT's rules from the request that made them, so there is nothing to
- * put in force afterwards. A stop once every document is written sends no
- * more recordings and finishes, saying how many were not added.
+ * is the whole import, so a failure in it leaves nothing. A structure with
+ * anything to do after its first request (more requests, `rulesAfter`,
+ * recordings) carries the import record in the first, which is cleared
+ * once the rules are in force and the recordings sent, so a failure or a
+ * closed tab before then leaves a project that does not open, as
+ * `runProjectImport` does. `onProjectCreated` is told the project as soon
+ * as the first request lands, in every case. A stop once every document is
+ * written sends no more recordings and finishes, saying how many were not
+ * added.
  *
  * Answers `{projectId, result, cleared}`, `result` being the structure's
  * `results` with `warnings` (the plan's, then the uploads'),
@@ -138,8 +139,15 @@ export async function runPlannedImport({
   mixQuality = 'full',
 }) {
   const parts = splitForIngest(structure, limits);
-  const several = parts.length > 1;
-  if (several) {
+  // The record goes with the first request whenever anything is to be done
+  // after it: a later request, rules to put in force, recordings to send. A
+  // tab closed before that is done leaves a project that does not open and
+  // is offered for Delete, as the old engines left one.
+  const recorded =
+    parts.length > 1 ||
+    !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
+    !!structure.media?.length;
+  if (recorded) {
     parts[0] = withImportRecord(parts[0], kind, source, structure.results?.entriesAdded);
   }
   for (const w of structure.warnings || []) onWarning(w.text, { document: w.document });
@@ -152,11 +160,10 @@ export async function runPlannedImport({
       if (i === 0) onProjectCreated(structure.project.id);
     },
     onWritten: async () => {
-      for (const w of await putRulesInForce(client, structure.project.id, structure.rulesAfter)) {
+      for (const w of await rulesAfterInForce(client, structure.project.id, structure.rulesAfter)) {
         ruleWarnings.push(w);
         onWarning(w, { document: null });
       }
-      if (several) cleared = await markImportFinished(client, structure.project.id);
     },
     onProgress,
     onWarning,
@@ -164,6 +171,9 @@ export async function runPlannedImport({
     mix,
     mixQuality,
   });
+  // Cleared once the rules and the recordings are done, a stop during the
+  // recordings included: the project is whole but for what was not sent.
+  if (recorded) cleared = await markImportFinished(client, structure.project.id);
   return {
     projectId: structure.project.id,
     result: {
@@ -237,7 +247,7 @@ function withImportRecord(part, kind, source, entriesAdded = null) {
  * plan says). Answers the warnings: each rule left out, or a failure to
  * declare. Never throws: the documents are written whatever the rules do.
  */
-async function putRulesInForce(client, projectId, rulesAfter) {
+async function rulesAfterInForce(client, projectId, rulesAfter) {
   const warnings = [];
   if (rulesAfter?.other?.length) {
     await declareOtherLayerRules({

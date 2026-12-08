@@ -89,30 +89,34 @@ function projectParts(head, maxBytes) {
   const { project } = head;
   const later = [];
   const vocabs = project.vocabs.map(({ items, setItemMetadata, comments, ...vocab }) => {
-    later.push({ id: vocab.id, items: items || [], setItemMetadata, comments });
+    // A borrowed vocabulary stays borrowed in every later request (linking
+    // one already linked changes nothing): without `link` core reads it as
+    // this project's own and refuses it as another project's.
+    const ref = { id: vocab.id, ...(vocab.link ? { link: true } : {}) };
+    later.push({ ref, items: items || [], setItemMetadata, comments });
     return vocab;
   });
   const parts = [{ ...head, project: { ...project, vocabs } }];
   const shell = (vocab) => ({ project: { id: project.id, vocabs: [vocab] } });
-  for (const { id, items, setItemMetadata, comments } of later) {
+  for (const { ref, items, setItemMetadata, comments } of later) {
     let batch = [];
-    let size = bytesOf(shell({ id, items: [] }));
+    let size = bytesOf(shell({ ...ref, items: [] }));
     for (const item of items) {
       const n = bytesOf(item) + 1;
       if (batch.length && size + n > maxBytes) {
-        parts.push(shell({ id, items: batch }));
+        parts.push(shell({ ...ref, items: batch }));
         batch = [];
-        size = bytesOf(shell({ id, items: [] }));
+        size = bytesOf(shell({ ...ref, items: [] }));
       }
       batch.push(item);
       size += n;
     }
-    if (batch.length) parts.push(shell({ id, items: batch }));
+    if (batch.length) parts.push(shell({ ...ref, items: batch }));
     const rest = {
       ...(setItemMetadata?.length ? { setItemMetadata } : {}),
       ...(comments?.length ? { comments } : {}),
     };
-    if (Object.keys(rest).length) parts.push(shell({ id, ...rest }));
+    if (Object.keys(rest).length) parts.push(shell({ ...ref, ...rest }));
   }
   return parts;
 }

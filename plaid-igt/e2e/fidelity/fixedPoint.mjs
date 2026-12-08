@@ -88,7 +88,8 @@ function sortKeys(value) {
 }
 
 // A dictionary address the core already held when an import ran is dropped
-// by that import (importEngine.js slugTakenElsewhere), which is right, and
+// by that import (native/plan.js, from native/run.js's read of the addresses
+// taken), which is right, and
 // which core holds which address is no content of the export. So when the
 // second import ran on a core holding an address the second export names (the
 // first import's, when the source is on another core), the address comes out

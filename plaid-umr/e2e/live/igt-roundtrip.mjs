@@ -36,10 +36,7 @@ import { discoverExportLayers } from '../../../plaid-igt/src/export/exportLayers
 import { newPreset } from '../../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../../plaid-igt/src/export/runExport.js';
 import { readNativeArchive } from '../../../plaid-igt/src/import/native/readArchive.js';
-import {
-  deriveSetupData,
-  runNativeImport,
-} from '../../../plaid-igt/src/import/native/importEngine.js';
+import { runArchiveImport } from '../../../plaid-igt/src/import/native/run.js';
 import { UmrDocument } from '../../src/domain/UmrDocument.js';
 import { adoptSubstrate } from '../../src/domain/umrProjectSetup.js';
 import { parseUmrFile } from '../../src/domain/format/umrFile.js';
@@ -461,15 +458,14 @@ try {
     exported.warnings.join('; '),
   );
   const archive = readNativeArchive(new Uint8Array(await exported.blob.arrayBuffer()));
-  const setupB = await executeProjectSetup({
+  const ran = await runArchiveImport({
     client,
-    isNewProject: true,
-    resumeProjectId: null,
-    setupData: deriveSetupData(archive.manifest, `igt-umr-roundtrip-b-${Date.now() % 1e7}`),
+    archive,
+    projectName: `igt-umr-roundtrip-b-${Date.now() % 1e7}`,
+    onProjectCreated: (id) => made.push(id),
   });
-  if (setupB.failures.length) throw new Error(`setup B failed: ${setupB.failures.join('; ')}`);
-  made.push(setupB.projectId);
-  const imported = await runNativeImport({ client, projectId: setupB.projectId, archive });
+  const setupB = { projectId: ran.projectId };
+  const imported = ran.result;
   check(imported.warnings.length === 0, 'and imports cleanly', imported.warnings.join('; '));
   const projectB = await client.projects.get(setupB.projectId);
   const [{ id: documentB }] = await client.projects.listDocuments(setupB.projectId);

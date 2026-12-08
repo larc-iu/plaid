@@ -94,7 +94,7 @@ def test_no_service_app_or_assistant_replaces_an_entitys_whole_metadata():
     assert len(sources) > 100
     put = re.compile(r'\.(set_metadata|setMetadata)\(')
     found = [str(p.relative_to(repo)) for p in sources if put.search(p.read_text())]
-    # Two importers write the metadata of a document they have just made,
-    # which holds nothing to drop.
-    fresh = ['plaid-igt/src/import/project.js', 'plaid-igt/src/import/native/importEngine.js']
+    # An importer writes the metadata of a document it has just made, which
+    # holds nothing to drop.
+    fresh = ['plaid-igt/src/import/project.js']
     assert sorted(set(found) - set(fresh)) == [], 'patch metadata with path ops (metadata_ops, patch_metadata, bulk_update)'

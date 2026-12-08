@@ -873,3 +873,23 @@
       (fixtures/reset-db! fixtures/db)
       (world! p-ids q-ids nil)
       (is (= 409 (:status (send-import admin-request (body (:vocab q-ids)))))))))
+
+(deftest a-borrowed-lexicon-cut-across-requests
+  ;; The sender cuts a lexicon too large for one request into requests that
+  ;; each name the vocabulary again with `link`. user1 maintains P and writes
+  ;; Q, whose vocabulary P borrows: each request is taken.
+  (let [p-ids (assoc (ids) :vocab (id) :item (id))
+        q-ids (assoc (ids) :vocab (id))
+        part (fn [n] {:project {:id (:project p-ids)
+                                :vocabs [{:id (:vocab q-ids) :link true
+                                          :items (vec (for [i (range n)] {:id (id) :form (str "w" i)}))}]}})]
+    (world! p-ids q-ids "maintainers")
+    (rest-handler (admin-request :post (str "/api/v1/projects/" (:project q-ids) "/writers/user1@example.com")))
+    (is (= 201 (:status (send-import user1-request (part 3)))))
+    (let [r (send-import user1-request (part 2))]
+      (is (= 201 (:status r)) (pr-str (:body r))))
+    (testing "without link, the same entries read as this project's and are refused"
+      (let [r (send-import user1-request (update-in (part 2) [:project :vocabs 0] dissoc :link))]
+        (is (= 403 (:status r)))))
+    (is (= 8 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:vocab_items]
+                                      :where [:= :vocab_layer_id (:vocab q-ids)]}))))))

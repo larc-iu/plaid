@@ -187,7 +187,58 @@ describe('a project made in one request', () => {
     });
     expect(out.result.stopped).toBe(true);
     expect(out.result.warnings).toContain('2 recordings not added.');
-    expect(writes(client)).toEqual(['imports.ingest']);
+    // The record went with the request, since recordings were to follow,
+    // and is cleared once the run is done, a stop included.
+    const [sent] = client.calls.filter((c) => c.kind === 'imports.ingest');
+    expect(sent.args[0].project.config.igt.import).toMatchObject({ kind: 'ELAN' });
+    expect(writes(client)[0]).toBe('imports.ingest');
+    expect(writes(client).at(-1)).toBe('projects.deleteConfig');
+    expect(out.cleared).toBe(true);
+  });
+
+  it('carries the record when rules follow, and clears it after them and the recordings', async () => {
+    const client = fakeClient({
+      answer: ({ kind }) =>
+        kind === 'projects.get' ? { id: 'p', config: {}, textLayers: [], vocabs: [] } : undefined,
+    });
+    const file = new File([new Uint8Array([1])], 'a.wav');
+    const out = await runPlannedImport({
+      client,
+      kind: 'Plaid IGT archive',
+      structure: structure([document('a')], {
+        rulesAfter: { igt: { repair: false } },
+        media: [{ documentId: 'a', name: 'A', file }],
+      }),
+      operation: OPERATION,
+    });
+    const kinds = writes(client);
+    const [sent] = client.calls.filter((c) => c.kind === 'imports.ingest');
+    expect(sent.args[0].project.config.igt.import).toMatchObject({ kind: 'Plaid IGT archive' });
+    expect(kinds.indexOf('documents.uploadMedia')).toBeGreaterThan(0);
+    expect(kinds.at(-1)).toBe('projects.deleteConfig');
+    expect(out.cleared).toBe(true);
+  });
+
+  it('leaves the record when the run ends before the rules (a closed tab), so the project does not open', async () => {
+    const client = fakeClient({
+      answer: ({ kind }) => {
+        if (kind === 'projects.get') throw new Error('the tab closed');
+        return undefined;
+      },
+    });
+    // declareIgtRules reads the project first: the read fails and the rules
+    // are a warning, and the clear (which reads it too) fails, so the record
+    // stays and the run says it was not cleared.
+    const out = await runPlannedImport({
+      client,
+      kind: 'Plaid IGT archive',
+      structure: structure([document('a')], { rulesAfter: { igt: { repair: false } } }),
+      operation: OPERATION,
+    });
+    const [sent] = client.calls.filter((c) => c.kind === 'imports.ingest');
+    expect(sent.args[0].project.config.igt.import).toBeTruthy();
+    expect(writes(client)).not.toContain('projects.deleteConfig');
+    expect(out.cleared).toBe(false);
   });
 });
 
@@ -310,6 +361,20 @@ describe('a plan with a lexicon', () => {
       comments: [{ id: 'c', entityType: 'vocab-item', entityId: 'e0', body: 'hm' }],
     });
     expect(parts.at(-1)).toEqual({ project: { id: 'p' }, documents: [document('a', 3000)] });
+  });
+
+  it('keeps a borrowed vocabulary borrowed in every request its entries are cut into', () => {
+    const plan = withLexicon(0, [document('a', 1000)]);
+    plan.project.vocabs[1] = {
+      id: 'q',
+      link: true,
+      items: Array.from({ length: 50 }, (_, i) => item(i)),
+    };
+    const parts = splitForIngest(plan, { maxBytes: 3000 });
+    const borrowed = parts.filter((p) => p.project.vocabs?.some((v) => v.id === 'q'));
+    expect(borrowed.length).toBeGreaterThan(2);
+    for (const p of borrowed) expect(p.project.vocabs.find((v) => v.id === 'q').link).toBe(true);
+    expect(borrowed.flatMap((p) => p.project.vocabs[0].items || []).length).toBe(50);
   });
 
   it('carries the record naming the vocabularies it makes and the entries it adds, and marks each', async () => {

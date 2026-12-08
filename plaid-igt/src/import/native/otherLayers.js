@@ -45,7 +45,7 @@ export const remapIds = (value, ids) => {
 
 /**
  * Declare again the layer rules the archive carries for the layers
- * `restoreOtherLayers` made or found, once every document is in, so the
+ * the plan made or found (plan.js `restoreOtherLayers`), once every document is in, so the
  * import is never refused by them partway. A rule naming a layer by its
  * archive id names the layer made for it. Rules the stored data still breaks
  * are left out and named in a warning, as are rules the server refuses.
