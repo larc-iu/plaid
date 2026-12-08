@@ -49,6 +49,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-import-identity! (first *command-line-args*) (rest *command-line-args*))}
 
+  export-identity
+  {:doc "The identity proof of a change to the export side: the fidelity kitchen sink, every made-up fixture and with --real the real files under ~/.plaid_fixtures that are there, imported into one private plaid-core, then exported in every format with default and changed presets at three scopes and one as of a past time, by the app's code at the commit given and by the working tree's, clocks stopped, and compared byte for byte, saying which differences are of order alone (plaid-convert/e2e/exportIdentity.mjs). `bb export-identity <commit> [--real] [--only <case>] [--keep]`."
+   :requires ([pipeline :as pl])
+   :task (pl/run-export-identity! (first *command-line-args*) (rest *command-line-args*))}
+
   convert-browser
   {:doc "Run the converter's browser build in Playwright's Chromium: both builds made fresh, the browser build served from a subfolder of a local static server on 127.0.0.1 beside a minimal page whose Content Security Policy is a meta tag, the made-up fixtures chosen in its file input, and each conversion's download compared with what the Node build gives for the same files (plaid-convert/e2e/browser.mjs). Needs plaid-igt installed with its Chromium (`npx playwright install chromium` there). No core. Nightly runs it after the converter parity."
    :requires ([pipeline :as pl])

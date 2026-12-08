@@ -349,6 +349,22 @@
   (step (str "Import identity: " base " against the working tree"))
   (apply p/shell {} "node" "plaid-convert/e2e/identity.mjs" "--base" base args))
 
+(defn run-export-identity!
+  "The identity proof of a change to the export side: every export of the
+  same projects by the app's code at the commit `base` and by the working
+  tree's, compared byte for byte (plaid-convert/e2e/exportIdentity.mjs).
+  `args` are passed on (`--real`, `--only <case>`, `--keep`)."
+  [base args]
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not base (fail "Name the commit to compare with: bb export-identity <commit> [--real]"))
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step (str "Export identity: " base " against the working tree"))
+  (apply p/shell {} "node" "plaid-convert/e2e/exportIdentity.mjs" "--base" base args))
+
 (defn run-convert-browser!
   "The converter's browser build in Chromium, its downloads compared with
   the Node build's output for the same files (plaid-convert/e2e/browser.mjs)."
