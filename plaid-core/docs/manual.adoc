@@ -1181,9 +1181,9 @@ A body over it is refused with a 413 before anything is read.
 The server reads one import at a time: an import that arrives while another is in flight is answered with the same `database-busy` 503 at once, before its body is read, and its client sends it again later.
 
 The parsed body of a large import takes many times its size in memory.
-On a server started with `-Xmx1g`, one import of a 24 MB body (7,000 glossed sentences) left up to 740 MB in use after a full marking, with collections that could not find room.
-With `-Xmx2g` the same import, and two sent at once, stayed under 600 MB with no such collections.
-So set the server's heap explicitly, at 2 GB or more where it takes large imports, rather than leave it to the JVM's default.
+On a server started with `-Xmx1g`, one import at the 16 MB default (4,300 glossed sentences in one document) peaked near 600 MB and finished with no collection that could not find room.
+A 24 MB body on the same heap left up to 740 MB in use after a full marking, with collections that could not find room, and with `-Xmx2g` it stayed under 600 MB.
+So set the server's heap explicitly rather than leave it to the JVM's default, and at 2 GB or more where `max_json_body_mb` is raised above 16.
 
 A job's worker sends a heartbeat every 30 seconds, and its lease lapses 120 seconds after the last one that landed.
 A heartbeat is a write, so while an import holds the lock it waits like any other write, and lands once the lock is free.
