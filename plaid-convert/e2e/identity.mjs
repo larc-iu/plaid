@@ -333,7 +333,7 @@ async function runSide(tree, outDir, caseNames, real) {
   };
   const runMod = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
   const importers = await import(`${tree}/plaid-convert/src/importers.js`);
-  // A FLEx import on a tree that plans it: the review's answers as a plan,
+  // A backup on a tree that plans it: the review's answers as a plan,
   // written by the test-only executor (flexPlanRun.mjs) until POST /imports
   // takes a lexicon.
   const flexPlanned = existsSync(`${tree}/plaid-igt/src/import/flex/plan.js`);
@@ -358,9 +358,9 @@ async function runSide(tree, outDir, caseNames, real) {
   // A case with `limits` is imported as the screen would with a server of
   // that request size, on a tree that plans its imports.
   const importCase = async (kase, choices) => {
-    if (flexPlanned && (kase.from === 'flextext' || kase.from === 'fwbackup')) {
-      return importFlex(kase, choices);
-    }
+    // A .flextext's plan is all POST /imports takes, and goes the screen's
+    // way (importFiles): a backup's, with its lexicon, through the executor.
+    if (flexPlanned && kase.from === 'fwbackup') return importFlex(kase, choices);
     if (!kase.limits || !runMod.runPlannedImport) {
       return importFiles(client, { from: kase.from, files: kase.files, choices });
     }

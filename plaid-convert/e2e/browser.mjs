@@ -105,7 +105,7 @@ const CHOOSE = {
 // running at least once, the heaviest zips on the page's thread too (where
 // fflate's blob: workers meet the page's policy).
 /** The formats imported as a plan (importers.js `plan`), which report no setup. */
-const PLANNED = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
+const PLANNED = new Set(['eaf', 'textgrid', 'srt', 'vtt', 'flextext']);
 
 const CASES = [
   { from: 'fwbackup', to: 'flextext', mode: 'worker' },

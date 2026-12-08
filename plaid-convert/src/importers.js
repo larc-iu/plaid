@@ -22,7 +22,7 @@
 
 import { deriveImportConfig, runImport } from '../../plaid-igt/src/import/flex/importEngine.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
-import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
+import { flexOperation, planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
 import {
   FLEX_FORMATS,
   NEW_LEXICON_ID,
@@ -242,11 +242,32 @@ function reviewFlex(source, answers, { limits }) {
   if (recordings.missing?.length) {
     notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
   }
-  // What reading the files warned of, before anything is written.
-  const readWarnings = () => [
-    ...ir.warnings,
-    ...build.documents.flatMap((d) => d.warnings.map((w) => `${d.name}: ${w}`)),
+  const planned = (opts = {}) =>
+    planFlexProject(
+      source,
+      {
+        projectName: name,
+        texts,
+        analysisWss,
+        posWs,
+        lexiconFields,
+        orthographyNames,
+        variants,
+        recordings,
+        lexicon: flextext ? null : { name: vocabName },
+      },
+      opts,
+    );
+  // What reading the files warned of, before anything is written, as a
+  // plan's warnings: the import's own come after these.
+  const read = [
+    ...ir.warnings.map((text) => ({ text, document: null })),
+    ...build.documents.flatMap((d) =>
+      d.warnings.map((w) => ({ text: `${d.name}: ${w}`, document: d.name })),
+    ),
   ];
+  const readWarnings = () => read.map((w) => w.text);
+  const withReadWarnings = (plan) => ({ ...plan, warnings: [...read, ...plan.warnings] });
   const fieldsOff = flextext ? [] : ir.lexiconFields.filter((f) => !lexiconFields.includes(f.name));
   const notRead = counted([
     { id: 'textsOff', count: build.documents.length - texts.length },
@@ -277,26 +298,27 @@ function reviewFlex(source, answers, { limits }) {
     notes,
     notRead,
     problems: [],
-    // The same answers as a plan (import/flex/plan.js). Not yet what `run`
-    // sends: POST /imports does not take a lexicon yet.
-    flexPlan: ({ mint } = {}) =>
-      planFlexProject(
-        source,
-        {
-          projectName: name,
-          texts,
-          analysisWss,
-          posWs,
-          lexiconFields,
-          orthographyNames,
-          variants,
-          recordings,
-          lexicon: flextext ? null : { name: vocabName },
-        },
-        mint ? { mint } : {},
-      ),
+    // The answers as a plan (import/flex/plan.js), with nothing written.
+    // A .flextext's is what `run` sends and what the converter exports, its
+    // warnings opened by what reading the files said. A backup's is not yet
+    // either: POST /imports does not take a lexicon yet.
+    ...(flextext ? { plan: () => withReadWarnings(planned()) } : {}),
+    flexPlan: ({ mint } = {}) => planned(mint ? { mint } : {}),
     readWarnings,
     run: async (client, { onProgress } = {}) => {
+      if (flextext) {
+        const { projectId, result } = await runPlannedImport({
+          client,
+          kind: FLEX_FORMATS[format].kind,
+          source: source.sourceName,
+          structure: withReadWarnings(planned()),
+          operation: flexOperation(format),
+          limits: ingestLimitsFor(await client.server.limits()),
+          onProgress,
+        });
+        const warnings = result?.warnings ?? [];
+        return { projectId, warnings, notRead: messagesOf(warnings) };
+      }
       const warnings = readWarnings();
       const { projectId, result } = await runProjectImport({
         client,
@@ -306,11 +328,11 @@ function reviewFlex(source, answers, { limits }) {
         setupData: flexSetupData({
           projectName: name,
           config,
-          vocabularies: flextext ? [] : [{ id: NEW_LEXICON_ID, name: vocabName }],
+          vocabularies: [{ id: NEW_LEXICON_ID, name: vocabName }],
         }),
         vocabId: async ({ projectId: id, setup }) =>
-          flextext ? null : madeLexiconId(client, { projectId: id, setup, vocabName }),
-        requireVocab: flextext ? null : lexiconMissing(),
+          madeLexiconId(client, { projectId: id, setup, vocabName }),
+        requireVocab: lexiconMissing(),
         run: ({ projectId: id, vocabId, shouldStop, onEntriesMade }) =>
           runImport({
             operation: FLEX_FORMATS[format].operation,

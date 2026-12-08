@@ -44,12 +44,15 @@ import {
 } from '../../import/flex/choices';
 import { matchKey } from '../../import/elan/buildDocuments';
 import { matchRecordings } from '../../import/flex/recordings';
-import { deriveImportConfig, runImport } from '../../import/flex/importEngine';
+import { runImport } from '../../import/flex/importEngine';
+import { deriveImportConfig } from '../../import/flex/config';
+import { flexOperation, planFlexProject } from '../../import/flex/plan';
+import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { formatBytes } from '@/utils/formatBytes';
 
-import { documentFraction, documentLabel } from '../../import/progress';
+import { documentFraction, documentLabel, plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import { scopeBadgeClass } from '@/domain/scopeColors';
@@ -224,16 +227,34 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
     flextext || (lexiconMode === 'existing' ? !!existingVocab : !!effectiveLexiconName.trim());
 
   const startImport = () => {
-    const vocabName = flextext
-      ? null
-      : lexiconMode === 'existing'
-        ? existingVocab.name
-        : effectiveLexiconName.trim();
+    // A .flextext has no lexicon, so its plan is all POST /imports takes:
+    // planned and sent in one request a text (import/flex/plan.js).
+    if (flextext) {
+      return start({
+        source: parsed.sourceName,
+        planned: () =>
+          planFlexProject(
+            { format, ir: parsed.ir, build: parsed.build },
+            {
+              projectName,
+              texts: selectedTexts,
+              analysisWss: [...selectedWss],
+              posWs,
+              lexiconFields: [...selectedLexFields],
+              orthographyNames: orthoNames,
+              variants: importVariants,
+              recordings,
+            },
+          ),
+        operation: flexOperation(format),
+        limits: ingestLimitsFor(limits),
+        onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
+      });
+    }
+    const vocabName = lexiconMode === 'existing' ? existingVocab.name : effectiveLexiconName.trim();
 
     const config = runConfig(liveConfig, orthoNames, importVariants);
 
-    // With no lexicon to import, the documents take the bar from setup on.
-    const docsFrom = flextext ? 10 : 30;
     return start({
       source: parsed.sourceName,
       setupShare: 0.1,
@@ -241,22 +262,19 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
         flexSetupData({
           projectName,
           config,
-          vocabularies: flextext
-            ? []
-            : [
-                lexiconMode === 'existing'
-                  ? { id: existingVocab.id, name: vocabName, isCustom: false }
-                  : { id: NEW_LEXICON_ID, name: vocabName },
-              ],
+          vocabularies: [
+            lexiconMode === 'existing'
+              ? { id: existingVocab.id, name: vocabName, isCustom: false }
+              : { id: NEW_LEXICON_ID, name: vocabName },
+          ],
         }),
       // The lexicon the run writes into: the one chosen here, or the one
       // setup just created.
       vocabId: async ({ projectId, setup }) => {
-        if (flextext) return null;
         if (lexiconMode === 'existing') return existingVocab.id;
         return madeLexiconId(client, { projectId, setup, vocabName });
       },
-      requireVocab: flextext ? null : lexiconMissing(),
+      requireVocab: lexiconMissing(),
       run: ({ projectId, vocabId, shouldStop, setProgress, onEntriesMade }) => {
         const totalDocs = filteredBuild.documents.length;
         return runImport({
@@ -279,7 +297,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             } else if (p.phase === 'document') {
               setProgress({
                 label: documentLabel(p, totalDocs),
-                pct: docsFrom + documentFraction(p, totalDocs) * (100 - docsFrom),
+                pct: 30 + documentFraction(p, totalDocs) * 70,
               });
             }
           },
