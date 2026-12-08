@@ -142,6 +142,7 @@ const DOCUMENT_WRITERS = {
 // written as English writes it ("1,204 entries") on every machine, where
 // plaid-ui's countOf writes it in the machine's own way.
 const countOf = (n, one, many) =>
+  // i18n-ignore: README text in the .zip, which stays English
   `${n.toLocaleString('en')} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;
 
 // The same note, in the README (which stays English) and among the warnings.
