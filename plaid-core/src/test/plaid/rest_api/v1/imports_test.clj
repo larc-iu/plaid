@@ -14,6 +14,7 @@
             [ring.mock.request :as mock]
             [plaid.rest-api.v1.auth :as auth]
             [plaid.rest-api.v1.imports :as imports]
+            [plaid.server.middleware :as server-middleware]
             [plaid.sql.common :as psc]
             [plaid.fixtures :as fixtures
              :refer [with-db with-mount-states with-rest-handler rest-handler
@@ -449,23 +450,34 @@
 ;; ---------------------------------------------------------------------------
 ;; Size, shape and one project
 
-(defn- many-tokens [ids n]
+(defn- many-tokens
+  "The document with `n` morphemes on its first word, each as wide as it."
+  [ids n]
   (let [d (igt-document ids)]
-    (assoc-in d [:text-layers 0 :token-layers 3 :tokens]
-              (vec (for [i (range n)] {:id (id) :begin 0 :end 7 :metadata {:timeBegin i :timeEnd i}})))))
+    (assoc-in d [:text-layers 0 :token-layers 2 :tokens]
+              (vec (for [i (range n)] {:id (id) :begin 0 :end 2 :precedence (inc i)})))))
 
-(deftest a-body-past-the-row-cap-is-refused-before-writing
+(deftest a-document-is-written-whole-however-many-rows
+  ;; One document, one transaction: no count of rows refuses it.
   (let [ids (ids)
-        body {:project (igt-project ids) :documents [(many-tokens ids (inc imports/max-import-rows))]}
+        body {:project (igt-project ids) :documents [(many-tokens ids 12000)]}
         r (send-import admin-request body)]
-    (is (= 413 (:status r)))
-    (is (= imports/max-import-rows (get-in r [:body :import-rows])))
-    (is (< imports/max-import-rows (get-in r [:body :rows])))
-    (is (string? (get-in r [:body :error])))
-    (is (= 0 (count-rows :projects)))
+    (is (= 201 (:status r)) (pr-str (:body r)))
+    (is (= 12000 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:tokens]
+                                          :where [:= :token_layer_id (:morphemes ids)]}))))))
+
+(deftest the-route-has-a-body-cap-of-its-own
+  (let [handler (server-middleware/wrap-json-body-cap (constantly {:status 200}) (* 10 1024 1024)
+                                                      {imports/path imports/max-import-body-bytes})
+        req (fn [uri bytes] {:uri uri :headers {"content-type" "application/json"
+                                                "content-length" (str bytes)}})
+        twenty-mb (* 20 1024 1024)]
+    (is (= 200 (:status (handler (req "/api/v1/imports" twenty-mb)))))
+    (is (= 413 (:status (handler (req "/api/v1/documents" twenty-mb)))))
+    (is (= 413 (:status (handler (req "/api/v1/imports" (inc imports/max-import-body-bytes))))))
     (testing "the cap is published"
-      (is (= imports/max-import-rows
-             (get-in (get-json admin-request "/api/v1/info") [:body :limits :import-rows]))))))
+      (is (<= imports/max-import-body-bytes
+              (get-in (get-json admin-request "/api/v1/info") [:body :limits :import-body-bytes]))))))
 
 (deftest config-is-for-what-the-import-makes
   (let [ids (ids)

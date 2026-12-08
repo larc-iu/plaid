@@ -1157,10 +1157,11 @@ So an import is refused exactly where those requests would be, with the same sta
 A closed tag list lets an import's own off-list values in only when the request says it is an import, as any write does: the operation's `group-kind=import` (`with_operation(..., kind="import")` in the clients).
 A refused import writes nothing.
 
-One request is one transaction and holds the write lock while it runs, so its size is capped.
-It may create at most 10,000 rows (documents, texts, tokens, spans and relations), `import-rows` in `/api/v1/info`, and its body is held to the server's JSON body cap, `json-body-bytes`.
-A larger import is sent as several requests of whole documents, the first with the project, each atomic on its own, and a document past the cap on its own has to be split before it is imported.
-A body over the row cap is refused with a 413 that names the cap (`import-rows`) and the rows it holds (`rows`).
+One request is one transaction and holds the write lock while it runs, however long its document takes to write.
+So send one document a request: the first with the project, each later one naming the project by id, each atomic on its own.
+A long document holds the lock for many seconds, and other writes wait for it (the clients keep a write that meets the lock waiting for up to three minutes).
+The route's one bound is the size of its body: 32 MB (`import-body-bytes` in `/api/v1/info`), or the server's JSON body cap where that is larger, which holds a document of several thousand sentences with every word glossed and divided into morphemes.
+A body over it is refused with a 413 before anything is read.
 An import cannot go in a batch, and a key the body does not name is refused rather than dropped.
 
 == Retrying a write

@@ -36,13 +36,20 @@
             [plaid.sql.constraints.layer :as lc]
             [plaid.sql.user :as user]))
 
-(def max-import-rows
-  "The most rows one import may create: its documents, texts, tokens, spans
-  and relations. Chosen so one request holds the write lock about two
-  seconds on a modest machine, as `/batch` stops at `batch/max-batch-ops`
-  operations. A document past it is refused, to be split by the person.
-  Published in `/api/v1/info` as `import-rows`."
-  10000)
+(def max-import-body-bytes
+  "The largest body one import takes, in bytes: this route's own bound,
+  larger than the server's JSON cap for every other route, since one
+  request carries a whole document and a document is never cut. Sized to
+  hold a 5,000-sentence document with every word glossed and cut into
+  morphemes (about 18 MB) with room, while the request's live heap (about
+  twenty times the body) stays well inside a small server's memory. The
+  server takes the larger of this and its own JSON cap. Published in
+  `/api/v1/info` as `import-body-bytes`."
+  (* 32 1024 1024))
+
+(def path
+  "This route's path, for the body cap that applies to it alone."
+  "/api/v1/imports")
 
 (def bulk-chunk
   "Rows per bulk create, as the app's importers send them. A partitioning
@@ -352,22 +359,6 @@
 ;; What is refused before anything is written
 ;; ============================================================
 
-(defn- sum [xs] (reduce + 0 xs))
-
-(defn import-rows
-  "The rows `body` creates that count toward `max-import-rows`: each
-  document, its texts, tokens, spans and relations."
-  [{:keys [documents]}]
-  (sum (for [d documents]
-         (inc (sum (for [tl (:text-layers d)]
-                     (+ (if (:text tl) 1 0)
-                        (sum (for [kl (:token-layers tl)]
-                               (+ (count (:tokens kl))
-                                  (sum (for [sl (:span-layers kl)]
-                                         (+ (count (:spans sl))
-                                            (sum (for [rl (:relation-layers sl)]
-                                                   (count (:relations rl)))))))))))))))))
-
 (defn- refusal [status at error]
   {:status status :body {:error error :at at}})
 
@@ -412,19 +403,11 @@
                          ". List a parent layer before its children.")))))
 
 (defn refusal-before-writing
-  "Why `body` is refused before anything is written, or nil: past the row
-  cap (413), `config` on what exists, or a token layer before its parent."
+  "Why `body` is refused before anything is written, or nil: `config` on
+  what exists, or a token layer before its parent."
   [body]
-  (let [rows (import-rows body)]
-    (if (> rows max-import-rows)
-      {:status 413
-       :body {:error (str "This import holds " rows " rows, more than the " max-import-rows
-                          " one request may hold. Send its documents in several requests, "
-                          "and split a document past that into smaller ones.")
-              :import-rows max-import-rows
-              :rows rows}}
-      (or (config-on-existing body)
-          (parent-listed-after body)))))
+  (or (config-on-existing body)
+      (parent-listed-after body)))
 
 (defn- layer-project
   "The project of the layer or document `id` names, read in `tx`, or nil

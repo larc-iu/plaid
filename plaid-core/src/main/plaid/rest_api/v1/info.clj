@@ -38,9 +38,11 @@
         {:media-file-bytes       (mb->bytes (-> config :plaid.media/config :max-file-size-mb))
          :json-body-bytes        (mb->bytes (-> config :plaid.server.http-server :max-json-body-mb))
          :batch-operations       batch/max-batch-ops
-         ;; The most rows one import creates (`POST /imports`), so an
-         ;; importer sizes its requests before sending.
-         :import-rows            imports/max-import-rows
+         ;; The largest body `POST /imports` takes, its own bound, so an
+         ;; importer can say a document is too large before sending it.
+         :import-body-bytes      (max imports/max-import-body-bytes
+                                      (or (mb->bytes (-> config :plaid.server.http-server :max-json-body-mb))
+                                          0))
          :metadata-depth         metadata/max-metadata-depth
          :metadata-key-count     metadata/max-metadata-key-count
          :metadata-string-length metadata/max-metadata-string-length

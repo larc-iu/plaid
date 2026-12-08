@@ -1,5 +1,6 @@
 (ns plaid.server.middleware
   (:require [mount.core :as mount]
+            [plaid.rest-api.v1.imports :as imports]
             [ring.middleware.defaults :refer [wrap-defaults]]
             [ring.middleware.cors :refer [wrap-cors]]
             [ring.util.response :as response]
@@ -524,12 +525,17 @@
 
   Chunked non-multipart bodies are rejected with 411 because their size cannot
   be checked without consuming the stream. Multipart uploads remain governed
-  by http-kit's larger connection-level media cap."
-  [handler max-json-body-bytes]
+  by http-kit's larger connection-level media cap. `caps-by-path` gives a
+  route its own cap by its path (`POST /imports`, which carries a whole
+  document), which must stay under http-kit's connection cap."
+  [handler max-json-body-bytes & [caps-by-path]]
   (fn [{:keys [headers] :as req}]
     (let [ct (or (get headers "content-type") (get headers "Content-Type"))
           cl (parse-long-header (or (get headers "content-length")
-                                    (get headers "Content-Length")))]
+                                    (get headers "Content-Length")))
+          ;; A route with a cap of its own (`POST /imports`, which carries a
+          ;; whole document) is held to that one instead.
+          max-json-body-bytes (get caps-by-path (:uri req) max-json-body-bytes)]
       (cond
         (and (json-content-type? ct)
              (nil? cl)
@@ -675,7 +681,8 @@
         ;; downstream parser might inflate). Placed inside wrap-cors
         ;; because OPTIONS pre-flight requests can't carry a body and
         ;; should never trip this cap.
-        (wrap-json-body-cap max-json-body-bytes)
+        (wrap-json-body-cap max-json-body-bytes
+                            {imports/path (max imports/max-import-body-bytes max-json-body-bytes)})
         (wrap-cors :access-control-allow-origin (map origin-string->exact-pattern allow-origins)
                    :access-control-allow-methods (:access-control-allow-methods cors-config)
                    :access-control-allow-headers (:access-control-allow-headers cors-config)))))
