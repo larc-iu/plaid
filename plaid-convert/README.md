@@ -4,11 +4,13 @@ Converts language-data files between the formats Plaid IGT reads and writes,
 in a browser or in Node, with no server. It runs Plaid IGT's own importers and
 exporters, unchanged. ELAN, TextGrid, SRT and VTT are imported as a plan of
 what a Plaid server would store, read as the project it would make
-(`src/planReads.js`). The other formats are imported into an in-memory
-stand-in for the Plaid server and read out of it once. Either way the
-exporters, the loss report and the snapshot read that project held in memory
-(`reads`), with pure code and no client: the same files, choices and
-`exportedAt` give the same bytes.
+(`src/planReads.js`). The Plaid IGT archive is planned too, and its plan is
+written into an in-memory stand-in for the Plaid server, since the plan reader
+does not read a lexicon yet. The other formats are imported into the stand-in
+by their engines and read out of it once. Either way the exporters, the loss
+report and the snapshot read that project held in memory (`reads`), with pure
+code and no client: the same files, choices and `exportedAt` give the same
+bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -127,7 +129,8 @@ const { files, warnings, notes } = await convert(inputs, { from: 'eaf', to: 'fle
 shown. Inputs may be `{name, bytes}`, File objects or a FileList. `onProgress`
 gets `{stage: 'import', phase, ...}` while the files are read and imported
 (`phase` is `read`, `setup`, `lexicon`, `document` with `index`, `total` and
-`within`, then `done`, and only `read` for a format imported as a plan), then
+`within`, then `done`, only `read` for a format read from its plan, and
+`ingest` with `part` and `parts` for the archive, whose plan is sent), then
 `{stage: 'export', done, total, name}` as each document is written out, then
 `{stage: 'losses'}` while the loss report is made.
 
@@ -257,7 +260,10 @@ bb convert-pack                      # from the root: the tarball in dist-artifa
 `src/core/memCore.js` is the stand-in for the server. It answers the requests
 the importers, setup and exporters make, through plaid-client-js's
 `fakeClient` transport, in the server's shapes and orders, and enforces what
-the server enforces where an import or export depends on it. It throws on a
+the server enforces where an import or export depends on it. It takes an
+import (`POST /imports`) as core does, through its own small routes
+(`src/core/imports.js`, a copy of core's compile kept until the reader reads
+a lexicon). It throws on a
 route, a body key or a query parameter it does not model, and lists each in
 `gaps`: a conversion that met one fails.
 
