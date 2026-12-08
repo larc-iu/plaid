@@ -596,6 +596,19 @@ describe('buildCldfDataset — dictionary', () => {
       expect(row('h3ru')['Sense_definition%20(ru)']).toBe('def-ru');
       const columns = tableSpec(exported().files, 'senses.csv').tableSchema.columns;
       expect(columns.find((c) => c.name === 'Sense_gloss%20(ru)').titles).toBe('Sense_gloss (ru)');
+      // The writing system each field records, for a reader of the dataset.
+      expect(columns.find((c) => c.name === 'Sense_gloss%20(ru)')['dc:description']).toBe(
+        'Lexicon field "gloss (ru)" from the originating Plaid project, in the writing system ru.',
+      );
+      expect(columns.find((c) => c.name === 'Sense_gloss')['dc:description']).toMatch(
+        /in the writing system en\.$/,
+      );
+      const morphType = tableSpec(exported().files, 'entries.csv').tableSchema.columns.find(
+        (c) => c.name === 'Entry_morphType',
+      );
+      expect(morphType['dc:description']).toBe(
+        'Lexicon field "morphType" from the originating Plaid project.',
+      );
     });
 
     it('writes a headword’s values on its entry row, every gloss among them', () => {

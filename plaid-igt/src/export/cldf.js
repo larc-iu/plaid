@@ -401,6 +401,19 @@ const INHERENT_LOSSES = [
 
 // ---- the dataset ------------------------------------------------------------
 
+/**
+ * A lexicon column's description: its field, and the writing system the
+ * field records (`lang`), so a reader can tell which language each column is
+ * in and where the other languages' glosses went.
+ */
+const lexiconColumnDescription = (field, langs) => {
+  const tags = [...langs];
+  // i18n-ignore: written into the dataset
+  const from = `Lexicon field "${field}" from the originating Plaid project`;
+  // i18n-ignore: written into the dataset
+  return tags.length ? `${from}, in the writing system ${tags.join(', ')}.` : `${from}.`;
+};
+
 const metadataColumnName = (raw, used) => {
   const base =
     String(raw ?? '')
@@ -692,7 +705,11 @@ export function buildCldfDataset({
               : String(value);
           if (written === '') continue;
           const name = columnName(`${prefix}${field}`);
-          columns.set(name, field);
+          // The writing system each field records, from every vocabulary
+          // writing the column, said in the column's description.
+          if (!columns.has(name)) columns.set(name, { field, langs: new Set() });
+          const lang = fieldSpecs[field]?.lang;
+          if (lang) columns.get(name).langs.add(lang);
           row[name] = written;
         }
       };
@@ -900,11 +917,8 @@ export function buildCldfDataset({
       col('Vocabulary', { description: 'The Plaid vocabulary layer this entry came from.' }),
       // i18n-ignore: written into the dataset
       col('Plaid_ID', { description: 'The vocabulary item id in the originating Plaid project.' }),
-      ...[...extraVocabColumns.values()].map((field) =>
-        col(`Entry_${field}`, {
-          // i18n-ignore: written into the dataset
-          description: `Lexicon field "${field}" from the originating Plaid project.`,
-        }),
+      ...[...extraVocabColumns.values()].map(({ field, langs }) =>
+        col(`Entry_${field}`, { description: lexiconColumnDescription(field, langs) }),
       ),
     ],
   });
@@ -929,11 +943,8 @@ export function buildCldfDataset({
         description: 'The vocabulary item id in the originating Plaid project.',
         keep: true,
       }),
-      ...[...extraSenseColumns.values()].map((field) =>
-        col(`Sense_${field}`, {
-          // i18n-ignore: written into the dataset
-          description: `Lexicon field "${field}" from the originating Plaid project.`,
-        }),
+      ...[...extraSenseColumns.values()].map(({ field, langs }) =>
+        col(`Sense_${field}`, { description: lexiconColumnDescription(field, langs) }),
       ),
     ],
   });
