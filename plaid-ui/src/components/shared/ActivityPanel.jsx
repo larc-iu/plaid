@@ -49,7 +49,7 @@ const Sparkline = ({ byDay, days = 14 }) => {
         <div
           key={date}
           title={`${date}: ${n}`}
-          className="w-1.5 rounded-sm bg-primary/70"
+          className="w-1.5 bg-primary/70"
           style={{ height: `${n === 0 ? 4 : Math.max(12, (n / peak) * 100)}%` }}
         />
       ))}
@@ -160,11 +160,8 @@ export const ActivityPanel = ({
       label: '',
       headerClassName: 'w-40',
       render: (row) => (
-        <div className="h-1.5 w-full rounded-full bg-muted">
-          <div
-            className="h-1.5 rounded-full bg-primary"
-            style={{ width: `${(row.changes / peak) * 100}%` }}
-          />
+        <div className="h-1.5 w-full bg-muted">
+          <div className="h-1.5 bg-primary" style={{ width: `${(row.changes / peak) * 100}%` }} />
         </div>
       ),
     },
