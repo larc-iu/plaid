@@ -408,3 +408,48 @@ describe('buildDocuments — a sentence timed against a second recording', () =>
     expect(doc.otherRecording).toEqual([]);
   });
 });
+
+// What the import never reads, counted for a conversion's loss report: two
+// allomorphs beyond the lexeme form, one sense of two naming semantic
+// domains, and objects of classes the parser keeps nothing of.
+const UNREAD_FWDATA = `<?xml version="1.0" encoding="utf-8"?>
+<languageproject version="7000072">
+<rt class="LangProject" guid="lp1">
+  <CurVernWss><Uni>tst</Uni></CurVernWss>
+  <CurAnalysisWss><Uni>en</Uni></CurAnalysisWss>
+</rt>
+<rt class="LexEntry" guid="e1">
+  <LexemeForm><objsur guid="a1" t="o" /></LexemeForm>
+  <AlternateForms><objsur guid="a2" t="o" /><objsur guid="a3" t="o" /></AlternateForms>
+  <Senses><objsur guid="s1" t="o" /><objsur guid="s2" t="o" /></Senses>
+  <Pronunciations><objsur guid="pr1" t="o" /></Pronunciations>
+</rt>
+<rt class="MoStemAllomorph" guid="a1" ownerguid="e1"><Form><AUni ws="tst">ab</AUni></Form></rt>
+<rt class="MoStemAllomorph" guid="a2" ownerguid="e1"><Form><AUni ws="tst">aba</AUni></Form></rt>
+<rt class="MoStemAllomorph" guid="a3" ownerguid="e1"><Form><AUni ws="tst">abo</AUni></Form></rt>
+<rt class="LexSense" guid="s1" ownerguid="e1">
+  <Gloss><AUni ws="en">water</AUni></Gloss>
+  <SemanticDomains><objsur guid="d1" t="r" /><objsur guid="d2" t="r" /></SemanticDomains>
+</rt>
+<rt class="LexSense" guid="s2" ownerguid="e1"><Gloss><AUni ws="en">rain</AUni></Gloss></rt>
+<rt class="LexPronunciation" guid="pr1" ownerguid="e1"><Form><AUni ws="tst">ab</AUni></Form></rt>
+<rt class="LexEtymology" guid="et1" ownerguid="e1" />
+<rt class="ReversalIndexEntry" guid="r1" />
+<rt class="ReversalIndexEntry" guid="r2" />
+<rt class="CmPicture" guid="pic1" />
+</languageproject>`;
+
+describe('parseFwdata — what the import never reads', () => {
+  it('counts it, and keeps none of it', () => {
+    const ir = parseFwdata(UNREAD_FWDATA);
+    expect(ir.unread).toEqual({
+      allomorphs: 2,
+      semanticDomains: 1,
+      pronunciations: 1,
+      etymologies: 1,
+      reversals: 2,
+      pictures: 1,
+    });
+    expect(ir.lexicon).toHaveLength(1);
+  });
+});

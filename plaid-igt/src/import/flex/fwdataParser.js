@@ -173,15 +173,27 @@ const SENSE_HANDLED = new Set(['Gloss', 'Definition']);
 
 // --- streaming pass ---------------------------------------------------------
 
+// Classes the import never reads, counted (never kept) so that a conversion
+// can say how many of each the file held: see `unread` in parseFwdata.
+const UNREAD_CLASSES = new Set([
+  'LexPronunciation',
+  'LexEtymology',
+  'ReversalIndexEntry',
+  'CmPicture',
+]);
+
 /**
- * Single pass over the XML. Returns {version, byGuid, byClass, customFields}.
- * byGuid/byClass hold raw element trees for KEEP_CLASSES rt elements only.
+ * Single pass over the XML. Returns {version, byGuid, byClass, customFields,
+ * unreadClasses}. byGuid/byClass hold raw element trees for KEEP_CLASSES rt
+ * elements only, and unreadClasses the number of rt elements of each of
+ * UNREAD_CLASSES.
  */
 function streamCollect(xml) {
   const parser = new SaxesParser();
   const byGuid = new Map();
   const byClass = new Map();
   const customFields = [];
+  const unreadClasses = new Map();
   let version = null;
   let depth = 0;
   let capture = null; // root node of the rt currently being captured
@@ -201,7 +213,10 @@ function streamCollect(xml) {
     if (depth === 1) {
       version = node.attributes.version ?? null;
     } else if (depth === 2) {
-      if (node.name === 'rt' && KEEP_CLASSES.has(node.attributes.class)) {
+      if (node.name === 'rt' && UNREAD_CLASSES.has(node.attributes.class)) {
+        const cls = node.attributes.class;
+        unreadClasses.set(cls, (unreadClasses.get(cls) ?? 0) + 1);
+      } else if (node.name === 'rt' && KEEP_CLASSES.has(node.attributes.class)) {
         capture = { tag: 'rt', attrs: node.attributes, children: [], text: '' };
         stack = [capture];
       } else if (node.name === 'AdditionalFields') {
@@ -233,7 +248,7 @@ function streamCollect(xml) {
   });
 
   parser.write(xml).close();
-  return { version, byGuid, byClass, customFields };
+  return { version, byGuid, byClass, customFields, unreadClasses };
 }
 
 // --- IR assembly -------------------------------------------------------------
@@ -247,11 +262,11 @@ export const pickEn = (m) => (m == null ? null : (m.en ?? Object.values(m)[0] ??
  * Returns {
  *   version, writingSystems: {vernacular, analysis},
  *   wsUsage: {wordForms, wordGloss, morphGloss, freeTranslation, literalTranslation, note},
- *   posWss, posWs, texts, lexicon, lexiconFields, customFields, warnings
+ *   posWss, posWs, texts, lexicon, lexiconFields, customFields, warnings, unread
  * }
  */
 export function parseFwdata(xml) {
-  const { version, byGuid, byClass, customFields } = streamCollect(xml);
+  const { version, byGuid, byClass, customFields, unreadClasses } = streamCollect(xml);
   const warnings = [];
   const cls = (name) => byClass.get(name) ?? [];
   const get = (guid, why) => {
@@ -656,6 +671,18 @@ export function parseFwdata(xml) {
     ...[...posWsSeen].filter((ws) => !writingSystems.analysis.includes(ws)),
   ];
 
+  // What the file holds that nothing here reads, counted for a conversion to
+  // report: allomorphs beyond the lexeme form, the senses that name semantic
+  // domains, and the objects of UNREAD_CLASSES. Nothing in the import reads it.
+  const unread = {
+    allomorphs: cls('LexEntry').reduce((n, e) => n + refGuids(e, 'AlternateForms').length, 0),
+    semanticDomains: cls('LexSense').filter((s) => refGuids(s, 'SemanticDomains').length).length,
+    pronunciations: unreadClasses.get('LexPronunciation') ?? 0,
+    etymologies: unreadClasses.get('LexEtymology') ?? 0,
+    reversals: unreadClasses.get('ReversalIndexEntry') ?? 0,
+    pictures: unreadClasses.get('CmPicture') ?? 0,
+  };
+
   return {
     version,
     writingSystems,
@@ -667,5 +694,6 @@ export function parseFwdata(xml) {
     lexiconFields,
     customFields,
     warnings,
+    unread,
   };
 }

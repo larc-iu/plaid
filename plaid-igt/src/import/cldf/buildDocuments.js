@@ -297,6 +297,21 @@ export function customColumnChoices(dataset) {
     });
 }
 
+/**
+ * The CLDF components the import reads. A dataset's other tables (a
+ * ParameterTable, a FormTable...) are read off the zip and used by nothing,
+ * which a conversion reports. columnChoices.test.js holds this to the
+ * components the import's code names.
+ */
+export const READ_COMPONENTS = Object.freeze([
+  'ExampleTable',
+  'LanguageTable',
+  'ContributionTable',
+  'MediaTable',
+  'EntryTable',
+  'SenseTable',
+]);
+
 /** What the gloss may be scoped to: split into morphemes, or kept whole on the word. */
 export const GLOSS_SCOPES = ['Morpheme', 'Word'];
 

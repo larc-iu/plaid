@@ -2,7 +2,7 @@
 // can name.
 //
 // Each feature has a stable `key`, a sentence saying what it is, and `detect`,
-// which counts it in one project snapshot (src/fidelity/snapshot.js). Three
+// which counts it in one project snapshot (src/fidelity/snapshot.js). Four
 // things lean on this list:
 //
 //   - the kitchen-sink builder (e2e/fidelity/kitchenSink.mjs) has to make every
@@ -12,7 +12,10 @@
 //     that format carries it, and fidelity.test.js fails on a key a format has
 //     not been asked about;
 //   - a round-trip comparison attributes each difference it finds to a key,
-//     and a difference on a key the format says it carries is a bug.
+//     and a difference on a key the format says it carries is a bug;
+//   - the loss report (./lossReport.js) counts each feature in a person's
+//     project and says which a target format has no place for, in the
+//     sentences of ./lossCopy.js, which must name every key here.
 //
 // A feature is `foreign` when plaid-igt never writes it, but another app
 // sharing the project does (plaid-ud's relations, dig4el's unscoped fields).
@@ -128,7 +131,9 @@ const itemStrings = (it) => [
   it.form,
   ...Object.values(it.metadata || {}).filter((v) => typeof v === 'string'),
 ];
-const surfaceOf = (d, t) => cps(baseline(d)).slice(t.begin, t.end).join('');
+// A token's text, from the document's baseline split into code points once
+// (`body`): splitting it again for every token is quadratic on a long text.
+const surfaceIn = (body, t) => body.slice(t.begin, t.end).join('');
 const segmentsIn = (d, sentence) =>
   tokensIn(d, 'time-alignment').filter((a) => sentence.begin <= a.begin && a.end <= sentence.end);
 const PUNCT_EDGE = /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u;
@@ -1000,12 +1005,13 @@ export const FEATURES = [
     key: 'token.wordEdgePunctuation',
     what: 'a word whose own text begins or ends with punctuation',
     detect: (s) =>
-      sum(s, (d) =>
-        count(tokensIn(d, 'word'), (t) => {
-          const text = surfaceOf(d, t);
+      sum(s, (d) => {
+        const body = cps(baseline(d));
+        return count(tokensIn(d, 'word'), (t) => {
+          const text = surfaceIn(body, t);
           return PUNCT_EDGE.test(text) && !isTokenIgnored(text, ignoredConfig(s));
-        }),
-      ),
+        });
+      }),
   },
   {
     key: 'token.sentenceExtraMetadata',
@@ -1081,7 +1087,10 @@ export const FEATURES = [
     key: 'alignment.textAcrossLineBreak',
     what: 'a segment whose text holds a line break or a run of spaces',
     detect: (s) =>
-      sum(s, (d) => count(tokensIn(d, 'time-alignment'), (a) => /\n| {2,}/.test(surfaceOf(d, a)))),
+      sum(s, (d) => {
+        const body = cps(baseline(d));
+        return count(tokensIn(d, 'time-alignment'), (a) => /\n| {2,}/.test(surfaceIn(body, a)));
+      }),
   },
   {
     key: 'alignment.times',
