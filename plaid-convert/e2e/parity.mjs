@@ -1,14 +1,12 @@
-// Parity between the converter's stand-in for core and core itself: the same
-// imports run against a private plaid-core and against the stand-in, then
-// each project is read back by the fidelity suite's `snapshotProject` (ids
-// masked by construction) and exported to every format, and the two sides
-// are compared. A format whose importer plans what it makes (ELAN, TextGrid,
-// SRT, VTT) is not imported into the stand-in: its plan is sent to core's
-// `/imports` on one side and read as the project it would make on the other
-// (src/planReads.js), which is what the converter exports from. Every
-// converter side is snapshotted and exported from what it reads as
-// (`reads`), with no client. Any difference fails the run unless EXCEPTIONS
-// names it with its reason. The import warnings are compared too.
+// Parity between the converter's reading of a plan and core itself: the same
+// imports run against a private plaid-core, as the app sends them, and read
+// with no server as the converter reads them (src/planReads.js), then each
+// project is snapshotted by the fidelity suite's `snapshotProject` and
+// `snapshotOfReads` (ids masked by construction) and exported to every
+// format, and the two sides are compared. The converter's side is
+// snapshotted and exported from what it reads as (`reads`), with no client.
+// Any difference fails the run unless EXCEPTIONS names it with its reason.
+// The import warnings are compared too.
 //
 // The inputs are the made-up fixtures of every import format
 // (test/fixtures.js), and the fidelity kitchen sink built on the core and
@@ -16,7 +14,9 @@
 // comments, guidelines, another app's layers, relations, tagsets, the sense
 // tree, media and provenance. Each fixture is imported a second time with
 // a choice changed from the screen's suggestion (CHOSEN), so the path a
-// person's answers take is compared against core too.
+// person's answers take is compared against core too. Then the scenarios of
+// test/planScenarios.js, each plan sent to core as the app sends one and
+// read back, check that core still gives the outcome the reader gives.
 //
 // Run from plaid-igt, as `bb convert-parity` and the nightly's `bb fidelity` do:
 //   node --import ./e2e/live/aliases.mjs ../plaid-convert/e2e/parity.mjs [--only <case>] [--keep]
@@ -33,11 +33,14 @@ import {
   stableStringify,
 } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
-import { memCore, STAND_IN_USER } from '../src/core/memCore.js';
 import { importFiles } from '../src/importers.js';
 import { EXPORTS, exportProject, exportReads, importWithoutServer } from '../src/convert.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
-import { SCENARIOS } from '../test/scenarios.js';
+import { PLAN_SCENARIOS } from '../test/planScenarios.js';
+import { readsOfPlan } from '../src/planReads.js';
+import { readProject } from '../../plaid-igt/src/domain/readProject.js';
+import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
+import { runPlannedImport } from '../../plaid-igt/src/import/runProjectImport.js';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -48,9 +51,10 @@ const keep = process.argv.includes('--keep');
 const noNative = process.argv.includes('--no-native');
 
 /**
- * The differences that are known, each with why it is not the stand-in's to
- * fix. `case` and `where` are matched against the case name and the
- * difference's path (or the export file's name), as regular expressions.
+ * The differences that are known, each with why the converter differs from
+ * core there by design. `case` and `where` are matched against the case name
+ * and the difference's path (or the export file's name), as regular
+ * expressions.
  */
 const EXCEPTIONS = [];
 
@@ -72,12 +76,8 @@ const maskText = (s, user) =>
     .replace(TIME, '#time')
     .split(user)
     .join('#user')
-    .split(STAND_IN_USER)
-    .join('#user')
-    // Each user's display name, the local part of the address by default.
+    // The user's display name, the local part of the address by default.
     .split(`"${user.split('@')[0]}"`)
-    .join('"#username"')
-    .split(`"${STAND_IN_USER.split('@')[0]}"`)
     .join('"#username"');
 
 /** A snapshot with the users' ids put the same on both sides. */
@@ -112,7 +112,7 @@ const firstDifference = (a, b) => {
   const y = b.split('\n');
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
     if (x[i] !== y[i]) {
-      return `line ${i + 1}: core ${JSON.stringify((x[i] ?? '').slice(0, 160))} / stand-in ${JSON.stringify((y[i] ?? '').slice(0, 160))}`;
+      return `line ${i + 1}: core ${JSON.stringify((x[i] ?? '').slice(0, 160))} / plan ${JSON.stringify((y[i] ?? '').slice(0, 160))}`;
     }
   }
   return 'same lines, different bytes';
@@ -152,37 +152,35 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   const user = core.user;
   const named = { ...choices, name: { value: `${caseName} parity` } };
   let onCore;
-  let onMem;
+  let onPlan;
   try {
     onCore = await importFiles(core.client, { from, files, choices: named });
   } catch (e) {
     report(caseName, 'import', 'core', `core refused the import: ${e.message}`);
     return;
   }
-  // The side core is compared with: the plan as the converter reads it, or
-  // the stand-in.
+  // The side core is compared with: the plan as the converter reads it.
   try {
-    onMem = await importWithoutServer(files, { from, choices: named });
+    onPlan = await importWithoutServer(files, { from, choices: named });
   } catch (e) {
-    report(caseName, 'import', 'stand-in', `the stand-in refused the import: ${e.message}`);
+    report(caseName, 'import', 'plan', `the plan was not read: ${e.message}`);
     return;
   }
-  for (const g of onMem.gaps) report(caseName, 'gap', 'stand-in', g);
 
   const warn = (w) => w.map((x) => maskText(String(x), user));
-  if (stableStringify(warn(onCore.warnings)) !== stableStringify(warn(onMem.warnings))) {
+  if (stableStringify(warn(onCore.warnings)) !== stableStringify(warn(onPlan.warnings))) {
     report(
       caseName,
       'warnings',
       'import',
-      `core ${JSON.stringify(warn(onCore.warnings)).slice(0, 300)} / stand-in ${JSON.stringify(warn(onMem.warnings)).slice(0, 300)}`,
+      `core ${JSON.stringify(warn(onCore.warnings)).slice(0, 300)} / plan ${JSON.stringify(warn(onPlan.warnings)).slice(0, 300)}`,
     );
   }
 
   const a = maskSnapshot(await snapshotProject(core.client, onCore.projectId), user);
-  const b = maskSnapshot(await snapshotOfReads(onMem.reads), user);
+  const b = maskSnapshot(await snapshotOfReads(onPlan.reads), user);
   for (const d of diffSnapshots(a, b, { limit: 50 })) {
-    report(caseName, 'snapshot', d.path, `core ${d.expected} / stand-in ${d.actual}`);
+    report(caseName, 'snapshot', d.path, `core ${d.expected} / plan ${d.actual}`);
   }
 
   for (const to of Object.keys(EXPORTS)) {
@@ -194,7 +192,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
       x = { error: e.message };
     }
     try {
-      y = await exportReads(onMem.reads, to, { exportedAt: new Date().toISOString() });
+      y = await exportReads(onPlan.reads, to, { exportedAt: new Date().toISOString() });
     } catch (e) {
       y = { error: e.message };
     }
@@ -204,7 +202,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
           caseName,
           'export',
           to,
-          `core ${x.error ?? 'exported'} / stand-in ${y.error ?? 'exported'}`,
+          `core ${x.error ?? 'exported'} / plan ${y.error ?? 'exported'}`,
         );
       }
       continue;
@@ -214,7 +212,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
         caseName,
         'export warnings',
         to,
-        `core ${JSON.stringify(warn(x.warnings)).slice(0, 200)} / stand-in ${JSON.stringify(warn(y.warnings)).slice(0, 200)}`,
+        `core ${JSON.stringify(warn(x.warnings)).slice(0, 200)} / plan ${JSON.stringify(warn(y.warnings)).slice(0, 200)}`,
       );
     }
     const ex = exportEntries(x.files, user);
@@ -223,7 +221,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
       if (ex[path] === ey[path]) continue;
       const detail =
         ex[path] === undefined || ey[path] === undefined
-          ? `only on ${ex[path] === undefined ? 'the stand-in' : 'core'}`
+          ? `only on ${ex[path] === undefined ? 'the plan' : 'core'}`
           : firstDifference(ex[path], ey[path]);
       report(caseName, 'export', `${to}:${path}`, detail);
     }
@@ -242,7 +240,7 @@ const t0 = Date.now();
 const core = await coreForRun({ keep });
 try {
   // The user core's writes are made as (core.mjs's admin, or whoever the
-  // token names), masked on both sides with the stand-in's own.
+  // token names), masked.
   core.user = process.env.PLAID_FIDELITY_USER ?? 'fidelity@example.com';
   console.log(`core at ${core.url} (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
 
@@ -288,8 +286,8 @@ try {
       }
     }
     // The sources go before their archives are imported, so that core holds
-    // no more than the stand-in does: a dictionary's address the source
-    // still held would otherwise be taken on core alone.
+    // no more than the plan reader assumes: a dictionary's address the
+    // source still held would otherwise be taken on core alone.
     for (const p of [...built.projects].reverse()) {
       await core.client.projects
         .delete(p.id)
@@ -300,25 +298,37 @@ try {
     if (only && !caseName.startsWith(only)) continue;
     await runCase(core, caseName, input);
   }
-  // The rules, each checked to be core's own outcome on core and on the stand-in.
+  // The plan scenarios, each checked to be core's own outcome: the plans
+  // sent to core as the app sends one and read back, and read by the reader.
   if (!only || only === 'rules') {
-    for (const scenario of SCENARIOS) {
-      const outcome = async (client) => {
+    const onCore = (client) => async (structure) => {
+      const limits = ingestLimitsFor(await client.server.limits());
+      await runPlannedImport({
+        client,
+        kind: 'Scenario',
+        structure,
+        operation: { label: 'Import scenario', kind: 'import', ref: 'format:scenario' },
+        limits,
+      });
+      return readProject(client, structure.project.id, { users: true, tokenLayers: true });
+    };
+    for (const scenario of PLAN_SCENARIOS) {
+      const outcome = async (importPlan) => {
         try {
-          return stableStringify(await scenario.run(client));
+          return stableStringify(await scenario.run(importPlan));
         } catch (e) {
           return `threw ${e.message}`;
         }
       };
       const want = stableStringify(scenario.expect);
-      const onCore = await outcome(core.client);
-      const onMem = await outcome(memCore().client);
-      if (onCore !== want)
-        report('rules', 'core', scenario.name, `expected ${want}, core gave ${onCore}`);
-      if (onMem !== want)
-        report('rules', 'stand-in', scenario.name, `expected ${want}, the stand-in gave ${onMem}`);
+      const fromCore = await outcome(onCore(core.client));
+      const fromPlan = await outcome(readsOfPlan);
+      if (fromCore !== want)
+        report('rules', 'core', scenario.name, `expected ${want}, core gave ${fromCore}`);
+      if (fromPlan !== want)
+        report('rules', 'plan', scenario.name, `expected ${want}, the plan gave ${fromPlan}`);
     }
-    console.log(`  rules: ${SCENARIOS.length} scenarios compared`);
+    console.log(`  rules: ${PLAN_SCENARIOS.length} scenarios compared`);
   }
 } finally {
   await core.stop();

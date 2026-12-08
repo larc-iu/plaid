@@ -7,11 +7,9 @@ import { promisify } from 'node:util';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
-import { importFiles } from './importers.js';
-import { memCore } from './core/memCore.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotOfReads, snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
 import nativeList from '../../plaid-igt/src/fidelity/formats/native.js';
@@ -177,16 +175,9 @@ describe('what a conversion carries', () => {
       await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
       expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
-      // A plan read as it stands (ELAN, .flextext) writes nothing, so reading
-      // is all it reports. A backup's plan and a CLDF plan are sent to the
-      // stand-in's import route, request by request.
-      expect([...phases]).toEqual(
-        ['eaf', 'flextext'].includes(from)
-          ? ['read']
-          : ['fwbackup', 'cldf'].includes(from)
-            ? ['read', 'ingest']
-            : expect.arrayContaining(['read', 'setup', 'document', 'done']),
-      );
+      // A plan is read as it stands and writes nothing, so reading is all
+      // it reports.
+      expect([...phases]).toEqual(['read']);
       const lastImport = seen.findLastIndex((p) => p.stage === 'import');
       expect(seen.slice(lastImport + 1, -1).every((p) => p.stage === 'export')).toBe(true);
       expect(seen.at(-2)).toMatchObject({ stage: 'export' });
@@ -225,17 +216,12 @@ describe('an archive written with no server reads back as it was', () => {
   for (const [from, files] of Object.entries(ALL())) {
     it(`${from} through the Plaid IGT archive`, async () => {
       const named = { name: { value: 'Round trip' } };
-      // A plan read as the project it makes, or the stand-in read out.
+      // Each a plan read as the project it makes.
       const first = await importWithoutServer(files, { from, choices: named });
       const archive = await exportReads(first.reads, 'plaid-igt-json', {
         exportedAt: new Date().toISOString(),
       });
-      const second = memCore();
-      const b = await importFiles(second.client, {
-        from: 'native',
-        files: archive.files,
-        choices: named,
-      });
+      const second = await importWithoutServer(archive.files, { from: 'native', choices: named });
       const source = await snapshotOfReads(first.reads);
       // The import's own marks, which the archive leaves out by design
       // (IMPORT_STAMP_KEYS in plaid-igt/src/import/stamps.js).
@@ -243,12 +229,11 @@ describe('an archive written with no server reads back as it was', () => {
       const { expected, actual } = expectRoundTrip({
         list: nativeList,
         source,
-        actual: await snapshotProject(second.client, b.projectId),
+        actual: await snapshotOfReads(second.reads),
         bare: null,
         sameCore: false,
       });
       expect(diffSnapshots(expected, actual, { limit: 20 })).toEqual([]);
-      expect([...first.gaps, ...second.gaps]).toEqual([]);
     });
   }
 });

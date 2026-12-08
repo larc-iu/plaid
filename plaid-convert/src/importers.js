@@ -92,15 +92,18 @@ import {
 import {
   bulkAddDefaults,
   bulkAddFieldNames,
+  bulkAddParts,
   bulkAddTable,
+  planVocabAddition,
   vocabularyTargets,
 } from '../../plaid-igt/src/import/vocabBulkWrite.js';
+import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/project.js';
 import { runPlannedImport, runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
-import { memCore } from './core/memCore.js';
+import { configAsRead } from './planReads.js';
 
 /**
  * A file as `{name, bytes}`, from a File (or any Blob with a name) or from
@@ -289,10 +292,9 @@ function reviewFlex(source, answers, { limits }) {
     notes,
     notRead,
     problems: [],
-    // A .flextext's plan is read as core would serve it. A backup's is
-    // written into the stand-in by `run`, since the plan reader does not
-    // read a lexicon yet.
-    ...(flextext ? { plan } : {}),
+    // What the import makes, with nothing written: the converter reads it
+    // as the project it would make, and `run` sends it to a server.
+    plan,
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runFlexImport({
         client,
@@ -411,9 +413,10 @@ function reviewCldf(source, answers) {
     notes: [],
     notRead,
     problems,
-    // Planned as the screen plans it, and sent as it sends it. The plan is
-    // not offered as `plan`, since the converter does not read a plan with a
-    // lexicon yet: it goes into the stand-in's import route.
+    // Planned as the screen plans it, and sent as it sends it. What reading
+    // the dataset said comes before the import's own warnings.
+    plan: () => planCldfProject(build, name.trim()),
+    warningsBefore: [...(dataset.warnings || []), ...(build.warnings || [])],
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runPlannedImport({
         client,
@@ -691,18 +694,15 @@ function reviewNative(source, answers) {
     'name',
     nameChoice(nativeProjectName(archive.manifest, source.fileName)),
   );
-  // What the import makes, with nothing written (with no server, no
-  // dictionary address is taken). The converter does not read it as a plan
-  // yet (the plan reader does not read vocabularies,
-  // links, comments, guidelines or relations), so a conversion writes it
-  // into the stand-in, which takes it as core's route does.
-  const nativePlan = () => planNativeProject(archive, { projectName: name.trim() });
+  // What the import makes, with nothing written: with no server, no
+  // dictionary address is taken.
+  const plan = () => planNativeProject(archive, { projectName: name.trim() });
   return {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
     notRead: [],
     problems: [],
-    nativePlan,
+    plan,
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runArchiveImport({
         client,
@@ -748,15 +748,18 @@ async function readLexicon(files) {
   const [table] = files;
   const { rows } = parseTable(decodeText(table.bytes, table.name), table.name);
   if (!rows.length) throw new ChoiceError(`${table.name} holds no rows.`);
-  // The fields a new vocabulary has, read off one made in a scratch stand-in.
-  let fields = [];
-  await withNewLexicon(memCore().client, 'Fields', 'Fields', async (vocabulary) => {
-    fields = bulkAddFieldNames(vocabularyTargets(vocabulary).fields);
-  });
-  return { fileName: table.name, rows, fieldNames: fields };
+  // The fields a new vocabulary has, as setup seeds them and core serves
+  // them.
+  const [vocabulary] = planNewProject(lexiconSetup('Fields', 'Fields'), {
+    mint: () => 'fields',
+  }).vocabs;
+  const fieldNames = bulkAddFieldNames(
+    vocabularyTargets({ config: configAsRead(vocabulary.config) }).fields,
+  );
+  return { fileName: table.name, rows, fieldNames };
 }
 
-function reviewLexicon(source, answers) {
+function reviewLexicon(source, answers, { limits }) {
   const { rows, fieldNames } = source;
   const name = answers.take('name', nameChoice(source.fileName.replace(/\.[^.]+$/, '')));
   const vocabName = answers.take('lexiconName', {
@@ -861,18 +864,76 @@ function reviewLexicon(source, answers) {
   const body = rows.slice(bodyStart(at));
   const ignored = at.mapping.map((m, i) => (m === IGNORE ? i : null)).filter((i) => i !== null);
   const filledCell = (row, i) => String(row.cells[i] ?? '').trim() !== '';
+  const notRead = counted([
+    {
+      id: 'tableColumnsOff',
+      count: ignored.reduce((n, i) => n + body.filter((r) => filledCell(r, i)).length, 0),
+      columns: ignored.length,
+    },
+  ]);
+  const problems = at.mapping.includes(FORM) ? [] : ['No column is the form (choice "columns").'];
+  // What the table's rows make of the new vocabulary, the dialog's
+  // decisions: what the converter says of it, whichever way it goes in.
+  const outcome = (added) => {
+    const reviewed = [...added.plan.review.entries, ...added.plan.review.decisions];
+    const rejected = countRejected(reviewed);
+    const left = added.plan.review.decisions.filter((d) => d.action === 'skip').length;
+    // Each row is one decision: written, or not (already there, or left out).
+    return {
+      warnings: rejected
+        ? [`${rejected} row(s) had values left out (${rejectedFields(reviewed).join(', ')}).`]
+        : [],
+      notRead: counted([
+        { id: 'rowsNotWritten', count: left },
+        { id: 'rowsWithValuesLeftOut', count: rejected },
+      ]),
+      notes: [
+        `${added.created} entr${added.created === 1 ? 'y' : 'ies'} added, ${added.updated} filled in${left ? `, ${left} row(s) not written` : ''}.`,
+      ],
+    };
+  };
+  // The project setup makes, its new vocabulary holding what Bulk Add adds
+  // to it, as the dialog plans it over the vocabulary as core serves it when
+  // new (no entries). A table too large for one Bulk Add is refused, as
+  // the dialog refuses it.
+  const planned = () => {
+    const project = planNewProject(lexiconSetup(name.trim(), lexicon));
+    const [vocab] = project.vocabs;
+    const plan = planVocabAddition(
+      { rows },
+      { ...at, overrides: {} },
+      {
+        vocabulary: {
+          ...vocab,
+          config: configAsRead(vocab.config),
+          project: project.id,
+          items: [],
+        },
+      },
+    );
+    bulkAddParts(plan, ingestLimitsFor(limits));
+    const [added] = plan.project.vocabs;
+    return {
+      structure: {
+        project: { ...project, vocabs: [{ ...vocab, items: added.items }] },
+        documents: [],
+      },
+      ...plan.results,
+      plan,
+    };
+  };
+  const made = problems.length ? null : planned();
+  const told = made ? outcome(made) : { warnings: [], notRead: [], notes: [] };
   return {
     timed: false,
     lexiconOnly: true,
-    notes: [],
-    notRead: counted([
-      {
-        id: 'tableColumnsOff',
-        count: ignored.reduce((n, i) => n + body.filter((r) => filledCell(r, i)).length, 0),
-        columns: ignored.length,
-      },
-    ]),
-    problems: at.mapping.includes(FORM) ? [] : ['No column is the form (choice "columns").'],
+    notes: told.notes,
+    notRead: [...notRead, ...told.notRead],
+    problems,
+    plan: () => made.structure,
+    // The rows a value was left out of are counted in `notRead` already.
+    warningsBefore: told.warnings,
+    warningsCounted: true,
     run: async (client, { onProgress } = {}) => {
       let added = null;
       const { projectId } = await withNewLexicon(
@@ -885,28 +946,8 @@ function reviewLexicon(source, answers) {
         },
         onProgress,
       );
-      const rejected = countRejected([
-        ...added.plan.review.entries,
-        ...added.plan.review.decisions,
-      ]);
-      const warnings = rejected
-        ? [
-            `${rejected} row(s) had values left out (${rejectedFields([...added.plan.review.entries, ...added.plan.review.decisions]).join(', ')}).`,
-          ]
-        : [];
-      const left = added.plan.review.decisions.filter((d) => d.action === 'skip').length;
-      // Each row is one decision: written, or not (already there, or left out).
-      return {
-        projectId,
-        warnings,
-        notRead: counted([
-          { id: 'rowsNotWritten', count: left },
-          { id: 'rowsWithValuesLeftOut', count: rejected },
-        ]),
-        notes: [
-          `${added.created} entr${added.created === 1 ? 'y' : 'ies'} added, ${added.updated} filled in${left ? `, ${left} row(s) not written` : ''}.`,
-        ],
-      };
+      const { warnings, notRead: rows, notes } = outcome(added);
+      return { projectId, warnings, notRead: rows, notes };
     },
   };
 }

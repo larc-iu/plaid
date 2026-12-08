@@ -1,10 +1,8 @@
 // A conversion with no server: the files read by Plaid IGT's own importers,
 // then written by Plaid IGT's own exporters (writeExport.js) with the preset
-// its Export screen makes. A format whose importer plans what it makes (ELAN,
-// TextGrid, SRT and VTT: its review has a `plan`) is written straight from
-// that plan, read as the project it would make (planReads.js). The others
-// are imported into the in-memory stand-in for core, and what it then holds
-// is read out of it once (domain/readProject.js) and written the same way.
+// its Export screen makes. Each importer plans what it makes, and the export
+// is written straight from that plan, read as the project it would make
+// (planReads.js).
 //
 //   const described = await describe(inputs, { from: 'eaf' })
 //   // { from, files, choices, problems, notes, targets }
@@ -33,14 +31,12 @@ import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
 import { readsSource, writeExport } from '../../plaid-igt/src/export/writeExport.js';
-import { readProject } from '../../plaid-igt/src/domain/readProject.js';
 import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
 import {
   fieldsLeftOut,
   lossReport,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
-import { memCore } from './core/memCore.js';
 import { LIMITS } from './served/server.js';
 import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
@@ -92,7 +88,7 @@ export async function describe(inputs, { from, choices = {} } = {}) {
   const source = await readSource(from, inputs);
   const review = reviewSource(source, {
     choices,
-    limits: await memCore().client.server.limits(),
+    limits: { ...LIMITS },
   });
   return {
     from,
@@ -103,17 +99,6 @@ export async function describe(inputs, { from, choices = {} } = {}) {
     targets: targetsOf(review),
   };
 }
-
-/** Whether the stand-in's project holds any token on its time-alignment layer. */
-const isAligned = (store, projectId) => {
-  const layers = new Set(
-    [...store.tokenLayers.values()]
-      .filter((l) => l.project === projectId && l.config?.plaid?.role === 'time-alignment')
-      .map((l) => l.id),
-  );
-  for (const t of store.tokens.values()) if (layers.has(t.layer)) return true;
-  return false;
-};
 
 /** The preset the Export screen makes for `project` and format `to`, `options` laid over its own. */
 const presetFor = (project, to, options = {}) => {
@@ -215,15 +200,6 @@ async function measureBack(to, files, fromPlaid) {
   }
 }
 
-/** Throws when the stand-in met a request it does not model. */
-const checkGaps = (imported) => {
-  if (imported.gaps.length) {
-    throw new Error(
-      `The conversion asked what the stand-in does not model:\n${imported.gaps.join('\n')}`,
-    );
-  }
-};
-
 /** Every format, `{id, label, direction}`. */
 export const listFormats = () => {
   const ids = new Set([...Object.keys(IMPORTS), ...Object.keys(EXPORTS)]);
@@ -293,13 +269,12 @@ export async function exportReads(reads, to, { options = {}, onProgress, exporte
  * `options` over the export preset's. Refuses, with a ChoiceError, a choice
  * not on offer, an import a screen would not run (`describe`'s problems), and
  * a target that cannot take what was read (a format of times when nothing is
- * timed). Throws when the stand-in met a request it does not model, even
- * where the app went on past it, since the output could then differ from
- * what Plaid gives. `onProgress` gets the import's events as
- * `{stage: 'import', phase, ...}` (phase 'read' while the files are read,
- * then those importers.js's setupProgress lists),
- * then the export's as `{stage: 'export', done, total, name}`, then
- * `{stage: 'losses'}` while the loss report is made (`losses` in the result).
+ * timed). Throws a PlanGap when the plan holds what the reader does not
+ * read, since the output could then differ from what Plaid gives.
+ * `onProgress` gets `{stage: 'import', phase: 'read'}` while the files are
+ * read and planned, then the export's events as `{stage: 'export', done,
+ * total, name}`, then `{stage: 'losses'}` while the loss report is made
+ * (`losses` in the result).
  * Where the converter reads the format back (READ_BACK), the report counts
  * what really came back, which `measure: false` leaves out: then the
  * report says what the format's loss list says. `exportedAt` (an ISO time,
@@ -339,7 +314,6 @@ export async function convert(
     options,
     measured: measured ? { [to]: measured } : {},
   });
-  checkGaps(imported);
   return {
     files: exported.files,
     warnings: [...imported.warnings, ...exported.warnings],
@@ -364,7 +338,6 @@ export async function losses(inputs, { from, choices = {}, onProgress } = {}) {
     targets: targetsOf(imported.review).filter((to) => imported.aligned || !TIMED.has(to)),
     notRead: imported.notRead,
   });
-  checkGaps(imported);
   return {
     from,
     ...report,
@@ -396,14 +369,11 @@ const planAligned = (structure) => {
 /**
  * Import `inputs` as format `from` with no server, refusing what `describe`
  * would call a problem and, with `to`, a target that cannot take what was
- * read. A format whose importer plans what it makes is read as the project
- * its plan would make (planReads.js), any other is imported into a fresh
- * stand-in and read out of it. Answers `{reads, projectId, aligned, warnings,
- * notes, notRead, gaps, review}`, `reads` the project as it reads (plaid-igt's
- * view/reads.js), and for the stand-in's formats `client` too, the stand-in's
- * client, and `gaps`, what it met and does not model. `convert` and `losses`
- * export and report from `reads`, and the tests and the parity run compare
- * it with a core.
+ * read. Every importer plans what it makes, and the plan is read as the
+ * project it would make (planReads.js). Answers `{reads, projectId, aligned,
+ * warnings, notes, notRead, review}`, `reads` the project as it reads
+ * (plaid-igt's view/reads.js). `convert` and `losses` export and report from
+ * `reads`, and the tests and the parity run compare it with a core.
  */
 export async function importWithoutServer(inputs, { from, choices = {}, to, onProgress } = {}) {
   onProgress?.({ stage: 'import', phase: 'read' });
@@ -412,39 +382,24 @@ export async function importWithoutServer(inputs, { from, choices = {}, to, onPr
   if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
   const refused = to && refusalOf(review, to);
   if (refused) throw new ChoiceError(refused);
-  if (review.plan) {
-    const structure = review.plan();
-    const { reads, warnings: after } = await readPlan(structure);
-    // In the order the run gives them: the plan's own, then what sending it
-    // said.
-    const warnings = [...(structure.warnings || []).map((w) => w.text), ...after];
-    return {
-      reads,
-      projectId: structure.project.id,
-      aligned: planAligned(structure),
-      warnings,
-      notes: [...review.notes],
-      notRead: [...review.notRead, ...messagesOf(warnings)],
-      gaps: [],
-      review,
-    };
-  }
-  const core = memCore();
-  const imported = await review.run(core.client, {
-    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
-  });
+  const structure = review.plan();
+  const { reads, warnings: after } = await readPlan(structure);
+  // In the order the run gives them: what reading the files said, the
+  // plan's own, then what sending it said.
+  const warnings = [
+    ...(review.warningsBefore || []),
+    ...(structure.warnings || []).map((w) => w.text),
+    ...after,
+  ];
   return {
-    reads: await readProject(core.client, imported.projectId, {
-      users: true,
-      tokenLayers: true,
-    }),
-    client: core.client,
-    projectId: imported.projectId,
-    aligned: isAligned(core.store, imported.projectId),
-    warnings: imported.warnings,
-    notes: [...review.notes, ...(imported.notes ?? [])],
-    notRead: [...review.notRead, ...imported.notRead],
-    gaps: core.gaps,
+    reads,
+    projectId: structure.project.id,
+    aligned: planAligned(structure),
+    warnings,
+    notes: [...review.notes],
+    // A review whose warnings its own counts name already does not count
+    // them again (a table's rows with values left out).
+    notRead: [...review.notRead, ...(review.warningsCounted ? [] : messagesOf(warnings))],
     review,
   };
 }

@@ -16,12 +16,11 @@ import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 const TYPES = new Set(['text', 'bool', 'number', 'one', 'some', 'each']);
 
 /**
- * Import with no server (a plan read as the project it makes, or a fresh stand-in)
- * and read it back as the fidelity snapshot.
+ * Import with no server (a plan read as the project it makes) and read it
+ * back as the fidelity snapshot.
  */
 const imported = async (from, files, choices) => {
   const result = await importWithoutServer(files, { from, choices });
-  expect(result.gaps).toEqual([]);
   return { ...result, snap: await snapshotOfReads(result.reads) };
 };
 
