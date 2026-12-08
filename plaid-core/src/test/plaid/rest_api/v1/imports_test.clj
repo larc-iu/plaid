@@ -758,6 +758,17 @@
               (is (= (dissoc (:body unknown) :at) (dissoc (:body r) :at)))))))
       (is (= before (table-counts))))))
 
+(deftest a-config-cell-of-false-is-stored-false
+  (let [ids (ids)
+        body {:project (-> (igt-project ids)
+                           (assoc-in [:config :plaid] {:tartan false})
+                           (assoc-in [:text-layers 0 :token-layers 1 :config :igt] {:tokenizeNewText false}))}]
+    (is (= 201 (:status (send-import admin-request body))))
+    (let [p (:body (get-json admin-request (str "/api/v1/projects/" (:project ids))))
+          w (second (:text-layer/token-layers (first (:project/text-layers p))))]
+      (is (false? (get-in (stringify-keys (:config p)) ["plaid" "tartan"])))
+      (is (false? (get-in (stringify-keys (:config w)) ["igt" "tokenizeNewText"]))))))
+
 (deftest a-config-key-with-a-slash-is-stored-whole
   (let [ids (ids)
         body {:project (assoc (igt-project ids) :config {(keyword "ns/x") {(keyword "k/y") 1}})}

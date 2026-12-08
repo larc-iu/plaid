@@ -51,8 +51,11 @@
   [original-request operation tx]
   (let [{:keys [uri query-string]} (parse-path-and-query (:path operation))
         method (keyword (str/lower-case (:method operation)))
+        ;; A body of `false` is a body (a config cell set to false), so the
+        ;; test is whether there is one, not whether it is truthy.
+        body? (some? (:body operation))
         headers (merge (select-keys (:headers original-request) ["authorization" "accept"])
-                       (when (:body operation) {"content-type" "application/json"}))]
+                       (when body? {"content-type" "application/json"}))]
     (cond-> {:request-method method
              :uri uri
              :scheme (:scheme original-request)
@@ -70,7 +73,7 @@
              :jwt-data (:jwt-data original-request)
              :secret-key (:secret-key original-request)}
       query-string (assoc :query-string query-string)
-      (:body operation) (assoc :body-params (:body operation)))))
+      body? (assoc :body-params (:body operation)))))
 
 (defn process-batch-operation
   "Process a single batch operation through the rest handler, using the

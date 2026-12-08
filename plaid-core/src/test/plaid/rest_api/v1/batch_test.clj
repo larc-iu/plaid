@@ -4,6 +4,7 @@
   semantics now come from JDBC tx scoping, exercised here through the
   /api/v1/batch endpoint."
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
+            [clojure.walk :as walk]
             [ring.mock.request :as mock]
             [plaid.server.events :as events]
             [plaid.sql.common :as psc]
@@ -343,3 +344,15 @@
             "No operations rows should be added by a rolled-back batch")
         (is (= aw-before aw-after)
             "No audit_writes rows should be added by a rolled-back batch")))))
+
+(deftest a-config-cell-set-to-false-keeps-its-value
+  ;; A body of false is a body: before, a batched write of a false cell
+  ;; reached its route with no body, and stored null.
+  (let [project-id (:id (parse-response-body (rest-handler (-> (admin-request :post "/api/v1/projects")
+                                                               (mock/json-body {:name "False"})))))
+        r (make-batch-request [{:path (str "/api/v1/projects/" project-id "/config/plaid/tartan")
+                                :method "put" :body false}]
+                              admin-token)
+        p (parse-response-body (rest-handler (admin-request :get (str "/api/v1/projects/" project-id))))]
+    (is (= 200 (:status r)))
+    (is (false? (get-in (walk/stringify-keys (:config p)) ["plaid" "tartan"])))))
