@@ -31,10 +31,10 @@
 // structure `describe` returned goes back as it is. Answers are applied in
 // the order of the items, never in the order of an object's keys.
 
+import { nameProblem } from './core/limits.js';
+
 /** A choice refused, with a message fit to show the person. */
 export class ChoiceError extends Error {}
-
-import { nameProblem } from './core/limits.js';
 
 const shown = (v) => JSON.stringify(v);
 const own = (o, k) => Object.hasOwn(o, k);
