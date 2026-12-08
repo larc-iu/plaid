@@ -52,7 +52,8 @@ export const tokenEdges = (v, n, out = new Set()) => {
 // same edges (`tokenEdges`), so the server stores it so too.
 const composedDocument = (data) => {
   const body = data?.baseline?.body;
-  if (typeof body !== 'string') return composed(data);
+  // A body already composed keeps every offset where it is.
+  if (typeof body !== 'string' || body === body.normalize('NFC')) return composed(data);
   const n = [...body].length;
   const { text, at } = composeText(body, tokenEdges(data, n));
   const out = composed(data, at, n);
