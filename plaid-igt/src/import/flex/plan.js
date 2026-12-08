@@ -13,7 +13,6 @@
 // with the same id source give the same plan.
 
 import { confirmedInferred, stampInferred, uuidv7 } from '@larc-iu/plaid-client';
-import { t } from '@ui/lib/i18n.js';
 import { sameConfig } from '@ui/domain/configCells.js';
 import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
@@ -177,17 +176,8 @@ export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
     mint,
   };
   for (const doc of build.documents) {
-    const { document, untimed } = planFlexDocument(doc, ctx);
+    const document = planFlexDocument(doc, ctx);
     out.documents.push(document);
-    if (untimed) {
-      out.warnings.push({
-        text: t(
-          '"{name}": {n} timed sentences were left untimed. This project is not set up for time alignment.',
-          { name: doc.name, n: doc.alignments.length },
-        ),
-        document: doc.name,
-      });
-    }
     if (doc.mediaFile)
       out.media.push({ documentId: document.id, name: doc.name, file: doc.mediaFile });
     results.imported += 1;
@@ -214,8 +204,9 @@ const withMetadata = (row, metadata) =>
  * - a morpheme whose sense or entry is in the lexicon links to that item,
  *   confirmed where a person approved the analysis.
  *
- * Answers `{document, untimed}`, `untimed` true when the text has times and
- * the project no alignment layer to put them on.
+ * The project a plan makes always has an alignment layer, so a text's
+ * sentence times always have somewhere to go (the engine, which wrote into
+ * whatever setup had made, warned when they had none).
  */
 export function planFlexDocument(doc, ctx) {
   const { config, targets, fieldLayers, orthographyNames, senseToItem, senseTypes, vocabId, mint } =
@@ -227,7 +218,7 @@ export function planFlexDocument(doc, ctx) {
     metadata: documentMetadataOf(doc),
     freeName: true,
   };
-  if (!doc.body?.length) return { document, untimed: false };
+  if (!doc.body?.length) return document;
 
   const textId = mint();
   const layer = (id) => ({ id, tokens: [], spanLayers: [] });
@@ -332,21 +323,17 @@ export function planFlexDocument(doc, ctx) {
 
   // Where each sentence sits in its recording, for a text FLEx kept times
   // for: one token per timed sentence.
-  const alignments = doc.alignments || [];
   const alignmentLayer = layer(targets.alignmentLayerId);
-  const untimed = alignments.length > 0 && !targets.alignmentLayerId;
-  if (alignments.length && targets.alignmentLayerId) {
-    alignmentLayer.tokens = alignments.map((a) => ({
-      id: mint(),
-      begin: a.begin,
-      end: a.end,
-      metadata: {
-        timeBegin: a.timeBegin,
-        timeEnd: a.timeEnd,
-        ...(a.speaker ? { speaker: a.speaker } : {}),
-      },
-    }));
-  }
+  alignmentLayer.tokens = (doc.alignments || []).map((a) => ({
+    id: mint(),
+    begin: a.begin,
+    end: a.end,
+    metadata: {
+      timeBegin: a.timeBegin,
+      timeEnd: a.timeEnd,
+      ...(a.speaker ? { speaker: a.speaker } : {}),
+    },
+  }));
 
   document.textLayers = [
     {
@@ -362,5 +349,5 @@ export function planFlexDocument(doc, ctx) {
     },
   ];
   if (vocabLinks.length) document.vocabLinks = vocabLinks;
-  return { document, untimed };
+  return document;
 }
