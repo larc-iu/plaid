@@ -327,12 +327,26 @@ async function main() {
   const describedInNode = async (c) =>
     (await node.describe(fixtures[c.input ?? c.from], { from: c.from })).choices;
 
-  try {
-    await tab.goto(base);
+  // Each case on a page of its own. Chromium drops, silently, the eleventh
+  // download one document starts within about a second (measured with this
+  // page: downloads 11, 22, 33 and so on are lost at 50 ms apart, none at
+  // 100 ms, none when the page is reloaded every ten). On a fast machine the
+  // first ten cases took under a second, so the eleventh case's download never
+  // came (the GitHub nightly of a8c4b87c5). A page of its own per case also
+  // keeps the cases apart. The policy violations a page saw are kept first.
+  const violations = [];
+  const freshPage = async (url = base) => {
+    if (tab.url().startsWith(base)) {
+      violations.push(...(await tab.evaluate(() => window.violations ?? []).catch(() => [])));
+    }
+    await tab.goto(url);
     await tab.waitForFunction(() => window.ready === true);
+  };
 
+  try {
     for (const c of CASES) {
       const label = `convert ${c.input ?? c.from} to ${c.to} (${[c.mode, c.language, c.choose, c.refused && 'refused', c.abort && 'stopped'].filter(Boolean).join(', ')})`;
+      await freshPage();
       const t0 = Date.now();
       await tab.setInputFiles('#files', paths[c.input ?? c.from]);
       const choices = c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {};
@@ -390,7 +404,13 @@ async function main() {
       }
       const download = await settled;
       if (download instanceof Error) {
-        fail(label, `no download: ${download.message}`);
+        // What the page saw and what it tried to save, so that the failure
+        // explains itself.
+        const tried = await tab.evaluate(() => window.downloads);
+        fail(
+          label,
+          `no download: ${download.message.split('\n')[0]}. The page answered ${JSON.stringify({ ...got, progress: got.progress?.length })} and tried to save ${JSON.stringify(tried)}`,
+        );
         done([label, 'FAILED', seconds]);
         continue;
       }
@@ -525,7 +545,7 @@ async function main() {
     // let through.
     if (!blobWorkers.length) fail('zip', 'no blob: worker was started on the page');
 
-    const violations = await tab.evaluate(() => window.violations);
+    violations.push(...(await tab.evaluate(() => window.violations)));
     for (const v of violations) if (!expectedUrl(v)) fail('Content Security Policy', v);
 
     // The same page with a policy that leaves blob: workers out: a zip made on

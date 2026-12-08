@@ -15,7 +15,11 @@ document.addEventListener('securitypolicyviolation', (e) => {
   window.violations.push(`${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`);
 });
 
+// What this page tried to save, for a failure to show.
+window.downloads = [];
+
 const download = ({ name, bytes }) => {
+  window.downloads.push({ name, size: bytes.length });
   const url = URL.createObjectURL(new Blob([bytes]));
   const a = document.createElement('a');
   a.href = url;
