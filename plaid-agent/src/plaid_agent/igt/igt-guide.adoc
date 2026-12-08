@@ -927,11 +927,11 @@ A blank cell changes nothing: to clear a value, use the grid or **Replace in a f
 A cell equal to the value already there writes nothing, and leaves an unconfirmed machine value unconfirmed.
 A new value is written as one you typed would be.
 
-The preview lists what would be skipped, by reason, with the file's line numbers:
+The preview lists the rows that would have written something but are skipped, by reason, with the file's line numbers:
 
-* **Changed since download**: the word, morpheme, or sentence was respelled, or any of its fields was edited by anyone, after the file was saved. Download again for current values.
+* **Changed since download**: the word, morpheme, or sentence was respelled, or any of its fields was edited or confirmed by anyone, after the file was saved. Download again for current values.
 * **Not found**: the row's token is no longer in the document.
-* **Document not found**: the document was deleted, or is not one you can open.
+* **Document not found**: the document was deleted, is not one you can open, belongs to another project, or the cell names no document.
 * **Listed twice**: the same Plaid ID is on more than one row. Every such row is skipped.
 * **Not a word field** (or morpheme, sentence): the column was given a field at another level than the row.
 * **Not in the tagset**: the field's closed or mixed tagset refuses the value.
