@@ -12,12 +12,19 @@ describe('saveStateOf', () => {
     expect(saveStateOf({ isSaving: true, isLocked: true })).toBe('locked');
     expect(saveStateOf({ isSaving: true })).toBe('saving');
   });
+
+  it('puts a lock before a busy server, and a busy server before a plain save', () => {
+    expect(saveStateOf({ isSaving: true, isLocked: true, isBusy: true })).toBe('locked');
+    expect(saveStateOf({ isSaving: true, isBusy: true })).toBe('busy');
+    expect(saveStateOf({ isSaving: false, isBusy: true })).toBe('idle');
+  });
 });
 
 describe('saveStateText', () => {
   it('says each state, and nothing when idle', () => {
     expect(saveStateText('saving')).toBe('Saving…');
     expect(saveStateText('locked')).toBe('In use elsewhere, waiting');
+    expect(saveStateText('busy')).toBe('Server busy, waiting');
     expect(saveStateText('saved')).toBe('Saved ✓');
     expect(saveStateText('idle')).toBe('');
   });

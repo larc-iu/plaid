@@ -176,6 +176,35 @@ describe('the client resending a lost write', () => {
     };
     expect(await doc.set('gloss', 'DOG')).toBe(true);
   });
+
+  it('is busy while the client resends a write the database was too busy for, until it lands', async () => {
+    const { client, doc } = open();
+    const listeners = new Set();
+    client.onRetry = (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    };
+    let answer;
+    const write = client.write;
+    client.write = async (key, value) => {
+      // Known by its code: the words are the server's to change.
+      const busy = Object.assign(new Error('HTTP 503'), {
+        status: 503,
+        method: 'PATCH',
+        responseData: { error: 'Any words at all', code: 'database-busy' },
+      });
+      for (const fn of listeners) fn({ attempt: 5, retries: 4, delay: 2000, error: busy });
+      await new Promise((r) => (answer = r));
+      return write(key, value);
+    };
+    const saved = doc.set('gloss', 'DOG');
+    await flush();
+    expect(doc.isBusy).toBe(true);
+    expect(doc.isOffline).toBe(false);
+    answer();
+    expect(await saved).toBe(true);
+    expect(doc.isBusy).toBe(false);
+  });
 });
 
 describe('a write made offline', () => {

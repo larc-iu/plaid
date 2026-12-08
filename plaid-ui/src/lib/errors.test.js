@@ -506,6 +506,24 @@ describe('a query that took too long or found the server busy', () => {
       'Failed to reach the server. Check your connection and try again.',
     );
   });
+
+  it('says the server is busy for a write refused with the busy code, whatever its words', () => {
+    const busy = (said) =>
+      Object.assign(new Error(`HTTP 503 ${said}`), {
+        status: 503,
+        method: 'PATCH',
+        responseData: { error: said, code: 'database-busy' },
+      });
+    for (const said of ['Database busy, please retry', 'Anything else']) {
+      expect(humanizeError(busy(said))).toBe(
+        'The server is busy with another change. Try again shortly.',
+      );
+    }
+    // A write the server never answered is still the network's.
+    expect(humanizeError(Object.assign(new Error('HTTP 503'), { status: 503 }))).toBe(
+      'Failed to reach the server. Check your connection and try again.',
+    );
+  });
 });
 
 describe('refusalSaid', () => {

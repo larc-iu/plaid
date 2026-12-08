@@ -16,6 +16,7 @@
 
 import {
   isChangedElsewhere,
+  isDatabaseBusy,
   isGone,
   isIdTaken,
   isUnknownOutcome,
@@ -224,6 +225,7 @@ export class DocumentModel {
       reloadDrained: () => this._reloadDrained(),
       onOutOfStep: (err) => this._reportOutOfStep(err),
       onOfflineChange: () => this._emit(),
+      onBusyChange: () => this._emit(),
       // An edit waiting out another's lock says so where a refusal would,
       // and stops saying so once it is sent. A new data version too, since a
       // screen that draws `error` with its data (igt's grid) draws only then.
@@ -335,6 +337,10 @@ export class DocumentModel {
   // to be sent once it has. `error` is LOCKED_WAITING meanwhile.
   get isLocked() {
     return this._writes.isLocked;
+  }
+  // True while an edit waits because another change holds the database.
+  get isBusy() {
+    return this._writes.isBusy;
   }
   // True once a refetch after a refused edit was given up (the server failed
   // it time after time), until a later one lands: what the screen shows may
@@ -1073,8 +1079,10 @@ export class DocumentModel {
       // The client's own first resend of a write whose answer was lost shows
       // the retrying pill at once, not only once the client gives up and the
       // queue's resends begin (about 13 s in).
+      // A refusal because another change holds the database says so too.
       const off = this._client.onRetry?.((info) => {
         if (isUnknownOutcome(info?.error)) this._writes.noteResend();
+        else if (isDatabaseBusy(info?.error)) this._writes.noteBusy();
       });
       try {
         return await this._client.withOperation(operation, send, {

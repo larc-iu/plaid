@@ -43,6 +43,13 @@ export const isPermissionError = (error) => {
 
 const UNREACHABLE = msg('Failed to reach the server. Check your connection and try again.');
 
+// A write the server refused because another change held the database for
+// longer than the client waits (503 with `code: "database-busy"`). The server
+// was reached, so it is not UNREACHABLE. Known by the code, never the words.
+export const isDatabaseBusy = (error) =>
+  statusOf(error) === 503 && error?.responseData?.code === 'database-busy';
+const DATABASE_BUSY = msg('The server is busy with another change. Try again shortly.');
+
 // A failure that is the network's and passes once it is back. The write queue
 // (domain/WriteQueue.js) waits out exactly these, so what a toast calls "Could
 // not reach the server" is what the queue keeps retrying. This file imports
@@ -217,6 +224,7 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
   if (isUnknownOutcome(error)) return t(UNKNOWN_OUTCOME);
   if (isQueryTimeout(error)) return t(TOO_LONG);
   if (statusOf(error) === 503 && QUERY.test(urlOf(error))) return t(BUSY);
+  if (isDatabaseBusy(error)) return t(DATABASE_BUSY);
   if (isUnreachable(error)) return t(UNREACHABLE);
   if (isGone(error)) return t(GONE);
   if (isLockLost(error)) return t('The lock on this document lapsed.');

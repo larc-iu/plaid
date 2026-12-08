@@ -153,7 +153,8 @@
   background: hsl(var(--primary) / 0.08);
 }
 .igt-status[data-state='offline'],
-.igt-status[data-state='locked'] {
+.igt-status[data-state='locked'],
+.igt-status[data-state='busy'] {
   color: var(--igt-gray-600);
   background: var(--igt-gray-100);
 }

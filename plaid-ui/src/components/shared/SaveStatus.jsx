@@ -14,8 +14,9 @@ const SLOW_SAVE_MS = 3000;
  * vocabulary page. An edit is on screen before it is sent, so a save on its
  * way says nothing until it has gone `SLOW_SAVE_MS` without an answer, and
  * then "Saving…" (PB-12). It also says that a write or a refetch is being sent again until the server
- * answers (DocumentModel `isOffline`), or waits for someone else's lock on the
- * document to go (`isLocked`), while editing goes on.
+ * answers (DocumentModel `isOffline`), waits for someone else's lock on the
+ * document to go (`isLocked`), or waits while another change holds the
+ * database (`isBusy`), while editing goes on.
  *
  * Always a live region, empty or not, so a screen reader hears it appear.
  */
@@ -39,7 +40,11 @@ export const SaveStatus = ({ doc }) => {
   // A save simply on its way says nothing here, since the edit shows already,
   // until it has gone unanswered for a while.
   const saving = saveStateOf(doc);
-  const waiting = saving === 'offline' || saving === 'locked' || (saving === 'saving' && late);
+  const waiting =
+    saving === 'offline' ||
+    saving === 'locked' ||
+    saving === 'busy' ||
+    (saving === 'saving' && late);
   const state = waiting ? saving : 'idle';
   return (
     <span

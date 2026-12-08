@@ -133,7 +133,8 @@ export class WriteQueue {
    * refetch is given up for good, the screen still showing what the server
    * may not have. `onOfflineChange(offline)` runs when a refetch starts or
    * stops waiting out the network. `onLockedChange(locked)` runs when a send
-   * starts and stops waiting out another's lock.
+   * starts and stops waiting out another's lock. `onBusyChange(busy)` runs
+   * when a send starts and stops waiting for the database (`noteBusy`).
    */
   constructor({
     onSavingChange = null,
@@ -142,6 +143,7 @@ export class WriteQueue {
     onOutOfStep = null,
     onOfflineChange = null,
     onLockedChange = null,
+    onBusyChange = null,
   } = {}) {
     this._tail = Promise.resolve();
     // Sends waiting or in flight.
@@ -163,6 +165,10 @@ export class WriteQueue {
     this._offline = false;
     this._onLockedChange = onLockedChange;
     this._locked = false;
+    this._onBusyChange = onBusyChange;
+    // Whether the send running now was refused because another change held
+    // the database, and the client is sending it again (`noteBusy`).
+    this._busy = false;
     // Whether `onOutOfStep` has been told since a refetch last landed.
     this._outOfStep = false;
     // Whether a refetch was answered with a status no retry can change
@@ -239,6 +245,28 @@ export class WriteQueue {
   // `isOffline` from now until it is answered.
   noteResend() {
     if (this._count) this._setOffline(true);
+  }
+
+  /**
+   * True while the send running now waits for the database, which another
+   * change holds: the client sends it again until it is free or its wait
+   * runs out (plaid-client-js `isLockBusy`). Editing goes on meanwhile.
+   */
+  get isBusy() {
+    return this._busy;
+  }
+
+  // A send in flight was refused because another change held the database,
+  // and the client sends it again: `isBusy` until that send settles.
+  noteBusy() {
+    if (this._count) this._setBusy(true);
+  }
+
+  _setBusy(busy) {
+    if (this._busy === busy) return;
+    this._busy = busy;
+    if (this._onBusyChange) this._onBusyChange(busy);
+    this._listeners.forEach((fn) => fn());
   }
 
   _setOffline(offline) {
@@ -344,10 +372,12 @@ export class WriteQueue {
       if (signal?.aborted) throw drop(attempt > 0);
       try {
         await send();
+        this._setBusy(false);
         this._setOffline(false);
         this._setLocked(false);
         return;
       } catch (err) {
+        this._setBusy(false);
         if (signal?.aborted) throw drop(true);
         if (resendWhileLocked?.(err)) {
           this._setOffline(false);

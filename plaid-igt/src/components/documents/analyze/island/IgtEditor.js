@@ -571,7 +571,7 @@ export class IgtEditor {
     if (now !== 'idle') {
       this._statusState = now;
       clearTimeout(this._savedTimer);
-    } else if (['saving', 'offline', 'locked'].includes(this._statusState)) {
+    } else if (['saving', 'offline', 'locked', 'busy'].includes(this._statusState)) {
       // Save just finished: flash "Saved" briefly unless it failed (the error
       // banner/toast covers failures), a conflict the cell shows included
       // (`errorCause` without `error`).
