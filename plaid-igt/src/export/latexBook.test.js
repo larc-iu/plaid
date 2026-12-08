@@ -536,7 +536,7 @@ describe('formatChapter', () => {
     const examples = tex.split('\n\n').filter((b) => /^\\(ex|pex)\n/.test(b));
     expect(examples.map((b) => b.split('\n')[0])).toEqual(['\\pex', '\\ex']);
     const [group, alone] = examples;
-    expect(group.match(/\\a\n\\begingl/g)).toHaveLength(2);
+    expect(group.match(/\\a\[label=[ab]\]\n\\begingl/g)).toHaveLength(2);
     expect(group.indexOf('Sentence one.')).toBeLessThan(group.indexOf('Sentence three.'));
     expect(group.trim().endsWith('\\xe')).toBe(true);
     expect(alone).toContain('Sentence two.');

@@ -176,7 +176,7 @@ test('the LaTeX book prints two linked sentences as one example', async ({ page 
   const chapter = strFromU8(zip[Object.keys(zip).find((p) => p.startsWith('texts/'))]);
   const examples = chapter.split('\n\n').filter((b) => /^\\(ex|pex)\n/.test(b));
   expect(examples.map((b) => b.split('\n')[0])).toEqual(['\\pex', '\\ex']);
-  expect(examples[0].match(/\\a\n/g)).toHaveLength(2);
+  expect(examples[0].match(/\\a\[label=[ab]\]\n/g)).toHaveLength(2);
   expect(examples[0].indexOf('pele')).toBeLessThan(examples[0].indexOf('pela'));
   expect(examples[1]).toContain('tuna');
 });

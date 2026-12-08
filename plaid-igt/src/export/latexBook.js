@@ -619,9 +619,15 @@ export function formatExample(sentence, selection, options = {}) {
  */
 function formatExampleGroup(items, selection, options = {}) {
   const out = ['\\pex'];
-  for (const { sentence, speaker } of items) {
-    out.push('\\a', ...glossBlock(sentence, selection, { ...options, speaker }));
-  }
+  // Each part is given its letter (subLetter), so the book and the
+  // vocabulary's references to it agree past z: ExPex's own count runs on
+  // into punctuation there.
+  items.forEach(({ sentence, speaker }, i) => {
+    out.push(
+      `\\a[label=${subLetter(i)}]`,
+      ...glossBlock(sentence, selection, { ...options, speaker }),
+    );
+  });
   out.push('\\xe');
   return out.join('\n');
 }

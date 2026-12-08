@@ -91,15 +91,15 @@ export function makeFixtureDoc({ alignmentTokens = [], mediaUrl = null } = {}) {
 }
 
 /**
- * The fixture document with three sentences, each the fixture's sentence
- * under its own id and translation (one, two, three), and links between them
- * as `[sourceIndex, targetIndex, label]`.
+ * The fixture document with a sentence per word of `words` (one, two, three
+ * by default), each the fixture's sentence under its own id and translation,
+ * and links between them as `[sourceIndex, targetIndex, label]`.
  */
-export function makeLinkedFixtureDoc(links = []) {
+export function makeLinkedFixtureDoc(links = [], words = ['one', 'two', 'three']) {
   const doc = makeFixtureDoc();
   const [base] = doc.sortedSentences;
   const span = (value) => ({ id: `sp-${value}`, value, metadata: {} });
-  doc.sortedSentences = ['one', 'two', 'three'].map((word) => ({
+  doc.sortedSentences = words.map((word) => ({
     ...base,
     id: `s-${word}`,
     annotations: { ...base.annotations, Translation: span(`Sentence ${word}.`) },

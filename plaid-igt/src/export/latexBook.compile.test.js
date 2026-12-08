@@ -100,6 +100,37 @@ describe.skipIf(!haveTex)('the LaTeX book compiled with LuaLaTeX', () => {
     }
   }, 300_000);
 
+  it('letters thirty parts of one example a to z, then aa to ad, as the references do', () => {
+    const sel = latexSelection(defaultLatexOptions(LAYERS), LAYERS);
+    const words = Array.from({ length: 30 }, (_, i) => `s${i + 1}`);
+    const doc = makeLinkedFixtureDoc(
+      words.slice(1).map((_, i) => [i + 1, 0, 'variant of']),
+      words,
+    );
+    const tex = formatChapter(doc, sel);
+    expect(tex).toContain('\\a[label=z]');
+    expect(tex).toContain('\\a[label=ad]');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-latex-'));
+    try {
+      for (const f of buildLatexBook({
+        title: 'Book',
+        texts: [{ name: 'Many', tex }],
+        projectConfig: {},
+      })) {
+        fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
+        fs.writeFileSync(path.join(dir, f.path), f.data);
+      }
+      execFileSync(lualatex, ['-interaction=nonstopmode', 'main.tex'], {
+        cwd: dir,
+        stdio: 'ignore',
+        timeout: 120_000,
+      });
+      expect(fs.readFileSync(path.join(dir, 'main.log'), 'utf8')).not.toMatch(/^! /m);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
   it('links each linked word and morpheme to its entry in the vocabulary, every destination there once', () => {
     const items = [
       { id: 'k1', form: 'kai', metadata: { gloss: 'go' } },
