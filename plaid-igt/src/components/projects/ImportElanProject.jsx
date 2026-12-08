@@ -115,7 +115,18 @@ export const ImportElanProject = () => {
       onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),
       onProgress: (p, setProgress) => {
         if (p.phase === 'ingest') {
-          setProgress({ label: t('Importing documents'), pct: 15 + (p.part / p.parts) * 70 });
+          // One request a document, which can take a while: it is named.
+          setProgress({
+            label: p.doc
+              ? t('{doc}: {step} ({n}/{total})', {
+                  doc: p.doc,
+                  step: t(p.step),
+                  n: p.part + 1,
+                  total: p.parts,
+                })
+              : t('Importing documents'),
+            pct: 15 + (p.part / p.parts) * 70,
+          });
         } else if (p.phase === 'media') {
           const n = (p.index ?? 0) + 1;
           setProgress({

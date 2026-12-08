@@ -268,7 +268,17 @@ export const ImportElanDocuments = () => {
         },
         onProgress: (p) => {
           if (p.phase === 'ingest') {
-            setProgress({ label: t('Importing documents'), pct: 10 + (p.part / p.parts) * 75 });
+            setProgress({
+              label: p.doc
+                ? t('{doc}: {step} ({n}/{total})', {
+                    doc: p.doc,
+                    step: t(p.step),
+                    n: p.part + 1,
+                    total: p.parts,
+                  })
+                : t('Importing documents'),
+              pct: 10 + (p.part / p.parts) * 75,
+            });
           } else if (p.phase === 'media') {
             const n = (p.index ?? 0) + 1;
             setProgress({

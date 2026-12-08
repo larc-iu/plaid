@@ -1703,10 +1703,9 @@ The same holds for a TextGrid.
 ELAN files can also be imported into a project you already have, with **New document → Import from ELAN, Praat or subtitles** on its Documents tab.
 Each tier is written into a field the project already has, or into a new field of its own.
 
-A document is imported whole or not at all.
-One that would hold more than 10,000 rows (its sentences, time segments, words, morphemes and annotations together) is refused before anything is sent, and has to be split into smaller files first.
-That is about 1,100 sentences of six words with a translation each, or about 300 such sentences with every word divided into two glossed morphemes.
-Many files are sent a few documents at a time: if one group fails, a new project is left unfinished and offers **Delete**, and in a project you already have the documents of the groups before it stay.
+Each document is imported whole or not at all, one after another.
+If one fails, a new project is left unfinished and offers **Delete**, and in a project you already have the documents before it stay.
+A long document can take a minute or more to save, and while it does, other people's saves in the same Plaid wait for it.
 
 [[_importing_from_praat]]
 === Importing from Praat

@@ -1,42 +1,39 @@
-// Sending an import structure to core (import/structure.js): its parts, each
-// one request to `POST /imports` and one transaction, then the recordings.
+// Sending an import structure to core (import/structure.js): one request to
+// `POST /imports` per document, each one transaction, then the recordings.
 //
 //   ingestStructure(client, structure, opts) -> {projectId, documents, parts, warnings, recordingsAdded}
 //
-// One request is all or nothing, and holds core's write lock while it runs.
-// So a request carries whole documents up to the server's row budget
-// (`import-rows` in `/api/v1/info`) and its JSON body cap, and a structure
-// past either is cut between documents into several requests, the first with
-// the project. A document is never cut: one past the budget is refused
-// before anything is sent (DocumentTooLarge), and a run that fails part way
-// leaves the documents of the requests before it, each whole. Recordings go
-// up afterwards, one upload per document, as the engines sent them: core's
+// One document, one transaction, whatever its size: the first request
+// carries the project (or what an addition adds to it) and the first
+// document, each later one the next document. A document is never cut, and
+// a run that fails part way leaves the documents of the requests before it,
+// each whole. A request is held to the route's body cap (`import-body-bytes`
+// in `/api/v1/info`), measured in UTF-8 bytes, and a document past it is
+// refused before anything is sent (DocumentTooLarge). Recordings go up
+// afterwards, one upload per document, as the engines sent them: core's
 // uploads are not part of a transaction, and a failed one is a warning, as
 // it always was.
 //
 // Relative imports only: the fidelity drivers and the converter run this
 // from plain node.
 
-import { t } from '../../../plaid-ui/src/lib/i18n.js';
+import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { ImportCancelled } from './stamps.js';
 import { mediaUploadFailure } from './mediaUpload.js';
 import { finishDocument, mixedRecording, uploadRecording } from './project.js';
 
-/** What a request may hold when the server does not say: its default JSON cap, less room. */
-export const DEFAULT_INGEST_BYTES = 9 * 1024 * 1024;
-
-/** The rows a request may create when the server does not say: core's own budget. */
-export const DEFAULT_INGEST_ROWS = 10000;
+/** What a request may hold when the server does not say: core's own cap for the route, less room. */
+export const DEFAULT_INGEST_BYTES = Math.floor(32 * 1024 * 1024 * 0.9);
 
 /**
  * What one request may hold on a server with `limits` (`client.server.limits()`):
- * `{maxBytes, maxRows}`, its JSON body cap less a tenth for the envelope and
- * its row budget, or the defaults where it does not say.
+ * `{maxBytes}`, the import route's body cap (else the server's JSON cap)
+ * less a tenth for the envelope, or the default where it does not say.
  */
-export const ingestLimitsFor = (limits) => ({
-  maxBytes: limits?.jsonBodyBytes ? Math.floor(limits.jsonBodyBytes * 0.9) : DEFAULT_INGEST_BYTES,
-  maxRows: limits?.importRows ?? DEFAULT_INGEST_ROWS,
-});
+export const ingestLimitsFor = (limits) => {
+  const cap = limits?.importBodyBytes ?? limits?.jsonBodyBytes;
+  return { maxBytes: cap ? Math.floor(cap * 0.9) : DEFAULT_INGEST_BYTES };
+};
 
 /** A document too large for one request, refused before anything is sent. */
 export class DocumentTooLarge extends Error {
@@ -55,25 +52,6 @@ export class DocumentTooLarge extends Error {
 const utf8 = new TextEncoder();
 /** The size of `value` as JSON on the wire, in UTF-8 bytes. */
 const bytesOf = (value) => utf8.encode(JSON.stringify(value)).length;
-
-/**
- * The rows a document creates as core counts them against its budget: the
- * document, its texts, tokens, spans and relations.
- */
-export const rowsOf = (document) => {
-  let n = 1;
-  for (const xl of document.textLayers || []) {
-    if (xl.text) n += 1;
-    for (const tl of xl.tokenLayers || []) {
-      n += tl.tokens?.length ?? 0;
-      for (const sl of tl.spanLayers || []) {
-        n += sl.spans?.length ?? 0;
-        for (const rl of sl.relationLayers || []) n += rl.relations?.length ?? 0;
-      }
-    }
-  }
-  return n;
-};
 
 /** The keys of a structure core reads. The rest (media, warnings, results) is the client's. */
 const wire = ({ project, deletedDocuments, documents }) => ({
@@ -94,43 +72,21 @@ const writesAny = ({ project, deletedDocuments }) =>
   );
 
 /**
- * The requests that carry `structure`, in order: the first with the project
- * and the documents it replaces, each later one naming the project by id,
- * documents packed in their order while a request stays within `maxRows`
- * rows (rowsOf) and `maxBytes` bytes of JSON. Throws DocumentTooLarge, before
- * anything is sent, naming each document that is past either alone. None
- * when the structure writes nothing (every file kept as it was).
+ * The requests that carry `structure`, in order, one per document: the
+ * first with the project, the documents it replaces and the first document,
+ * each later one naming the project by id and carrying the next document.
+ * Throws DocumentTooLarge, before anything is sent, naming each document
+ * whose request would be past `maxBytes` bytes of JSON. None when the
+ * structure writes nothing (every file kept as it was).
  */
-export function splitForIngest(
-  structure,
-  { maxBytes = DEFAULT_INGEST_BYTES, maxRows = DEFAULT_INGEST_ROWS } = {},
-) {
-  const first = wire({ ...structure, documents: [] });
-  if (!structure.documents?.length && !writesAny(first)) return [];
-  const sized = (structure.documents || []).map((document) => ({
-    document,
-    rows: rowsOf(document),
-    bytes: bytesOf(document) + 1,
-  }));
-  const envelope = bytesOf(first);
-  const tooLarge = sized.filter((d) => d.rows > maxRows || d.bytes + envelope > maxBytes);
-  if (tooLarge.length) throw new DocumentTooLarge(tooLarge.map((d) => d.document.name));
-  const parts = [first];
-  let bytes = envelope;
-  let rows = 0;
-  for (const { document, rows: n, bytes: b } of sized) {
-    const last = parts.at(-1);
-    if (last.documents?.length && (bytes + b > maxBytes || rows + n > maxRows)) {
-      const next = { project: { id: structure.project.id }, documents: [document] };
-      parts.push(next);
-      bytes = bytesOf(next);
-      rows = n;
-      continue;
-    }
-    (last.documents ??= []).push(document);
-    bytes += b;
-    rows += n;
-  }
+export function splitForIngest(structure, { maxBytes = DEFAULT_INGEST_BYTES } = {}) {
+  const [first, ...rest] = structure.documents || [];
+  const parts = [wire({ ...structure, documents: first ? [first] : [] })];
+  if (!first && !writesAny(parts[0])) return [];
+  for (const document of rest)
+    parts.push({ project: { id: structure.project.id }, documents: [document] });
+  const tooLarge = parts.filter((p) => p.documents?.length && bytesOf(p) > maxBytes);
+  if (tooLarge.length) throw new DocumentTooLarge(tooLarge.map((p) => p.documents[0].name));
   return parts;
 }
 
@@ -177,7 +133,14 @@ export async function ingestStructure(
       const documents = [];
       for (let i = 0; i < parts.length; i += 1) {
         check();
-        onProgress({ phase: 'ingest', part: i, parts: parts.length });
+        // The document this request writes: one request can take a while.
+        onProgress({
+          phase: 'ingest',
+          part: i,
+          parts: parts.length,
+          doc: parts[i].documents?.[0]?.name ?? null,
+          step: msg('Saving…'),
+        });
         const answer = await client.imports.ingest(parts[i]);
         documents.push(...(answer.documents || []));
         await onPart(i, answer);

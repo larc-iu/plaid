@@ -71,7 +71,7 @@ export const LIMITS = {
   commentBodyLength: 10000,
   guidelineBodyLength: 20000,
   guidelineTitleLength: 100,
-  importRows: 10000,
+  importBodyBytes: 33554432,
   jsonBodyBytes: 10485760,
   lockExpirationMs: 60000,
   mediaFileBytes: 209715200,

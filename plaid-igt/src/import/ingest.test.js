@@ -2,11 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { fakeClient } from '../../../plaid-client-js/src/testing.js';
 import {
   DEFAULT_INGEST_BYTES,
-  DEFAULT_INGEST_ROWS,
   DocumentTooLarge,
   ingestLimitsFor,
   ingestStructure,
-  rowsOf,
   splitForIngest,
 } from './ingest.js';
 import { runPlannedImport } from './runProjectImport.js';
@@ -29,24 +27,21 @@ const writes = (client) => client.calls.map((c) => c.kind).filter((k) => k !== '
 const OPERATION = { label: 'Import ELAN corpus', kind: 'import', ref: 'format:elan' };
 
 describe('splitForIngest', () => {
-  it('sends a structure that fits as one request', () => {
-    const parts = splitForIngest(structure([document('a'), document('b')]));
-    expect(parts).toHaveLength(1);
-    expect(parts[0].documents.map((d) => d.id)).toEqual(['a', 'b']);
+  it('sends one document a request, the first with the project, the later ones naming it by id', () => {
+    const parts = splitForIngest(structure([document('a'), document('b'), document('c')]));
+    expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a'], ['b'], ['c']]);
+    expect(parts[0].project.name).toBe('P');
+    expect(parts[1].project).toEqual({ id: 'p' });
     // What core does not read stays on the client.
     expect(Object.keys(parts[0]).sort()).toEqual(['documents', 'project']);
   });
 
-  it('cuts between documents past the size, the later ones naming the project by id', () => {
-    const parts = splitForIngest(
-      structure([document('a', 500), document('b', 500), document('c', 500)]),
-      { maxBytes: 1200 },
-    );
-    expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a', 'b'], ['c']]);
-    expect(parts[1].project).toEqual({ id: 'p' });
+  it('sends a whole document in one request, however large, within the route’s cap', () => {
+    const parts = splitForIngest(structure([document('a', 5_000_000)]));
+    expect(parts).toHaveLength(1);
   });
 
-  it('refuses a document past the size before anything is sent, naming it', () => {
+  it('refuses a document past the cap before anything is sent, naming it', () => {
     const big = structure([document('a', 50), document('b', 5000)]);
     expect(() => splitForIngest(big, { maxBytes: 1000 })).toThrow(DocumentTooLarge);
     try {
@@ -57,41 +52,12 @@ describe('splitForIngest', () => {
     }
   });
 
-  // A document with `n` tokens on one layer: rowsOf counts it, its text and those.
-  const withTokens = (id, n) => ({
-    id,
-    name: id,
-    textLayers: [
-      {
-        id: 't',
-        text: { id: `x${id}`, body: 'ab' },
-        tokenLayers: [
-          {
-            id: 'k',
-            tokens: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, begin: 0, end: 1 })),
-          },
-        ],
-      },
-    ],
-  });
-
-  it('cuts between documents past the row budget, and refuses a document past it alone', () => {
-    expect(rowsOf(withTokens('a', 10))).toBe(12);
-    const docs = [withTokens('a', 10), withTokens('b', 10), withTokens('c', 10)];
-    const parts = splitForIngest(structure(docs), { maxRows: 30 });
-    expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a', 'b'], ['c']]);
-    expect(() => splitForIngest(structure([withTokens('a', 40)]), { maxRows: 30 })).toThrow(
-      DocumentTooLarge,
-    );
-  });
-
   it('measures a request in UTF-8 bytes, not characters', () => {
-    // Meitei Mayek: three bytes a character in UTF-8.
-    const text = '\uABC0'.repeat(400);
-    const docs = ['a', 'b'].map((id) => ({ ...document(id), filler: text }));
-    // 400 characters, 1,200 bytes each: two do not fit in 2,000 bytes.
-    const parts = splitForIngest(structure(docs), { maxBytes: 2000 });
-    expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a'], ['b']]);
+    // Meitei Mayek: three bytes a character in UTF-8. 600 characters fit
+    // 1,000 by characters, not by bytes.
+    const docs = [{ ...document('a'), filler: '\uABC0'.repeat(600) }];
+    expect(() => splitForIngest(structure(docs), { maxBytes: 1000 })).toThrow(DocumentTooLarge);
+    expect(splitForIngest(structure(docs), { maxBytes: 3000 })).toHaveLength(1);
   });
 
   it('sends nothing for an addition that writes nothing', () => {
@@ -101,20 +67,17 @@ describe('splitForIngest', () => {
     expect(splitForIngest({ project: { id: 'p' }, deletedDocuments: ['d'] })).toHaveLength(1);
   });
 
-  it("reads the server's cap, less room, and its row budget", () => {
-    expect(ingestLimitsFor({ jsonBodyBytes: 1000, importRows: 50 })).toEqual({
-      maxBytes: 900,
-      maxRows: 50,
+  it("reads the route's cap, else the server's, less room", () => {
+    expect(ingestLimitsFor({ jsonBodyBytes: 1000, importBodyBytes: 2000 })).toEqual({
+      maxBytes: 1800,
     });
-    expect(ingestLimitsFor(null)).toEqual({
-      maxBytes: DEFAULT_INGEST_BYTES,
-      maxRows: DEFAULT_INGEST_ROWS,
-    });
+    expect(ingestLimitsFor({ jsonBodyBytes: 1000 })).toEqual({ maxBytes: 900 });
+    expect(ingestLimitsFor(null)).toEqual({ maxBytes: DEFAULT_INGEST_BYTES });
   });
 });
 
 describe('runPlannedImport', () => {
-  it('writes a project that fits in one request with no import record, as one operation', async () => {
+  it('writes a project of one document in one request with no import record, as one operation', async () => {
     const client = fakeClient();
     const out = await runPlannedImport({
       client,
@@ -147,7 +110,6 @@ describe('runPlannedImport', () => {
       source: 'x.eaf',
       structure: structure([document('a', 500), document('b', 500)]),
       operation: OPERATION,
-      limits: { maxBytes: 700 },
       onProjectCreated: (id) => {
         created = id;
       },
@@ -177,7 +139,6 @@ describe('runPlannedImport', () => {
         kind: 'ELAN',
         structure: structure([document('a', 500), document('b', 500)]),
         operation: OPERATION,
-        limits: { maxBytes: 700 },
         onProjectCreated: (id) => {
           created = id;
         },
@@ -215,10 +176,10 @@ describe('a project made in one request', () => {
     const out = await runPlannedImport({
       client,
       kind: 'ELAN',
-      structure: structure([document('a'), document('b')], {
+      structure: structure([document('a')], {
         media: [
           { documentId: 'a', name: 'A', file },
-          { documentId: 'b', name: 'B', file },
+          { documentId: 'a', name: 'A2', file },
         ],
       }),
       operation: OPERATION,
@@ -252,6 +213,7 @@ describe('ingestStructure', () => {
       onWarning: (text, { document: d }) => warned.push([d, text]),
     });
     expect(writes(client)).toEqual([
+      'imports.ingest',
       'imports.ingest',
       'documents.uploadMedia',
       'documents.uploadMedia',
