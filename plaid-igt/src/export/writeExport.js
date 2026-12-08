@@ -143,7 +143,7 @@ const DOCUMENT_WRITERS = {
 // plaid-ui's countOf writes it in the machine's own way.
 const countOf = (n, one, many) =>
   // i18n-ignore: README text in the .zip, which stays English
-  `${n.toLocaleString('en')} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;
+  `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;
 
 // The same note, in the README (which stays English) and among the warnings.
 const untypedLine = (n) =>
@@ -196,7 +196,7 @@ const flexReadme = ({ stem, lexicon, docCount, untypedNote = null }) =>
  * asked of `source` once per export (`names` keeps them across documents and
  * vocabularies).
  *
- * Only the native archive carries comments; see the export panels for why no
+ * Only the native archive carries comments. The export panels say why no
  * interchange format does. A comment whose anchor the file cannot represent
  * is dropped by the serializer, which reports the count through `onWarning`.
  *
@@ -357,8 +357,8 @@ export async function writeExport(
   };
   checkStop();
 
-  // Document scope downloads the bare file; project/multi-doc scopes always
-  // produce a zip — and the native archive is a zip at every scope. A CLDF
+  // Document scope downloads the bare file, and project and multi-document
+  // scopes always produce a zip, as the native archive does at every scope. A CLDF
   // dataset is a set of files by definition, so it is always a zip too.
   let wantZip = format.alwaysZip || scope.type !== 'document';
 
@@ -556,7 +556,7 @@ export async function writeExport(
         // folder, under the recording's name, so there the two sit together.
         mediaFile = `${format.mediaBesideDocument ? 'documents' : 'media'}/${candidate}`;
         mediaType = mime || '';
-        // Already-compressed audio/video — store, don't deflate.
+        // Audio and video are compressed already: stored, not deflated.
         mediaEntry = { path: mediaFile, data: bytes, opts: { level: 0 } };
         // A TextGrid covers the recording from start to end, so Praat shows
         // all of it beside the tiers. A WAV or an MP4 says how long it is in
@@ -664,7 +664,7 @@ export async function writeExport(
 
   // What the export is named after: the document when the run covers exactly
   // one, the project otherwise. Which radio the scope came from does not
-  // matter — one document checked under "Selected documents" is the same run
+  // matter: one document checked under "Selected documents" is the same run
   // as "This document", and was landing under the project's name.
   const stem = sanitizeFilename(
     scope.type !== 'project' && docFiles.length === 1

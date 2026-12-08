@@ -25,11 +25,11 @@
 //
 // Within a document read (core's orders, which the exporters write):
 // - text layers, token layers, span layers and relation layers in the
-//   project's order of them;
+//   project's order of them.
 // - a token layer's tokens by begin, then precedence (nulls last), then end,
-//   then id;
-// - a span layer's spans by id, each span's tokens as written;
-// - a relation layer's relations by id;
+//   then id.
+// - a span layer's spans by id, each span's tokens as written.
+// - a relation layer's relations by id.
 // - a token layer's `vocabs`, each with the links whose tokens are on it.
 
 /**

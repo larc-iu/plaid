@@ -31,7 +31,7 @@ export async function mp4Duration(file) {
       let body = at + 8;
       if (size === 1) {
         if (head.byteLength < 16) return null;
-        // 64-bit sizes past 2^53 cannot be a real file; the high word is 0.
+        // 64-bit sizes past 2^53 cannot be a real file: the high word is 0.
         size = head.getUint32(8) * 2 ** 32 + head.getUint32(12);
         body = at + 16;
       } else if (size === 0) {

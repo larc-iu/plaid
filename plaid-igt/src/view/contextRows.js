@@ -31,7 +31,7 @@ export function locateHits(doc, domain, hitIds) {
     return r;
   };
   // `hit` is the token (word or morpheme) that matched, recorded so a row can
-  // name what it found; the mark always covers the word.
+  // name what it found. The mark always covers the word.
   const mark = (r, token, hit = token) => {
     if (!r.marks.some((m) => m.begin === token.begin && m.end === token.end)) {
       r.marks.push({ begin: token.begin, end: token.end });

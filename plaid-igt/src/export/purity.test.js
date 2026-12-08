@@ -9,7 +9,7 @@
 // converter's closure guard (plaid-convert/src/closure.test.js), which builds
 // the bundle instead.
 
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
@@ -34,7 +34,13 @@ const FORBIDDEN_IMPORTS = [
   [/\/(components|hooks)\//, 'a screen or a hook'],
   [/plaid-client-js\/src\/(index|client|http|apiProject|batch)\.js$/, 'the client'],
 ];
-// Uses of the world, read in a module's code with its comments left out.
+// The outside packages the package may use (the owner's decision 2). Any
+// other bare import is a finding.
+const PACKAGES = new Set(['fflate', 'saxes', 'xmlchars', 'intl-messageformat']);
+const packageOf = (spec) =>
+  spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+// Uses of the world, read line by line in a module's code with its comments
+// blanked out.
 const FORBIDDEN_USES = [
   [/\bfetch\s*\(/, 'fetch'],
   [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
@@ -43,68 +49,144 @@ const FORBIDDEN_USES = [
   [/\b(localStorage|sessionStorage)\b/, 'storage'],
   [/\bnavigator\./, 'the browser'],
   [/\bDate\.now\s*\(/, 'the clock'],
-  [/\bnew Date\(\s*\)/, 'the clock'],
+  // `new Date`, `new Date()`: the clock. `new Date(x)` reads x.
+  [/\bnew\s+Date\b(?!\s*\(\s*[^)\s])/, 'the clock'],
+  // `Date()` called without `new` is the time as a string.
+  [/(?<!\bnew\s+)(?<![\w.$])Date\s*\(/, 'the clock'],
   [/\bperformance\.now\s*\(/, 'the clock'],
   [/\bMath\.random\s*\(/, 'chance'],
   [/\b(randomUUID|getRandomValues)\b/, 'chance'],
   [/\buuidv[47]\s*\(/, 'a new id'],
   [/\b(setTimeout|setInterval)\s*\(/, 'a timer'],
-  [
-    /\.localeCompare\(|\bIntl\.Collator\(\s*(\)|undefined|[a-z])|\.toLocale\w*\(\s*(\)|undefined)/,
-    "the person's language",
-  ],
+  // Every Intl constructor, every toLocale call and localeCompare, whatever
+  // their arguments: each follows the machine where the locale it asks for
+  // is not supported, and the ICU version (view/order.js).
+  [/\bIntl\.\w+/, "the person's language"],
+  [/\.toLocale\w*\s*\(/, "the person's language"],
+  [/\.localeCompare\s*\(/, "the person's language"],
 ];
 
-// What the walk finds today, `file: [what]`, each with why it is there.
+/**
+ * `code` with every comment blanked to spaces, its lines kept in place. Read
+ * in one pass, so a comment marker inside a string or another comment (a
+ * `/*.json` in a line comment) starts nothing.
+ */
+function stripComments(code) {
+  let out = '';
+  let i = 0;
+  const blank = (text) => text.replace(/[^\n]/g, ' ');
+  while (i < code.length) {
+    const c = code[i];
+    const next = code[i + 1];
+    if (c === '/' && next === '/') {
+      const end = code.indexOf('\n', i);
+      const stop = end === -1 ? code.length : end;
+      out += blank(code.slice(i, stop));
+      i = stop;
+    } else if (c === '/' && next === '*') {
+      const end = code.indexOf('*/', i + 2);
+      const stop = end === -1 ? code.length : end + 2;
+      out += blank(code.slice(i, stop));
+      i = stop;
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < code.length && code[j] !== c) j += code[j] === '\\' ? 2 : 1;
+      out += code.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** Each forbidden use in `code`: `what | the line, trimmed`. */
+const usesIn = (code) => {
+  const out = [];
+  for (const line of stripComments(code).split('\n')) {
+    for (const [re, what] of FORBIDDEN_USES) {
+      if (re.test(line)) out.push(`${what} | ${line.trim()}`);
+    }
+  }
+  return out;
+};
+
+// What the walk finds today, use by use (`what | the line`), each with why it
+// is there. A new use, even in a file listed here, fails, and so does a
+// listed one that is gone.
+const CLIENT = 'the client package | @larc-iu/plaid-client';
 const KNOWN = {
   // Every module that imports the client package for its pure helpers
   // (provState, provOrigin, cpSlice, ROLES, findByRole, createdIds) reaches
   // the client with them, since the package's index exports both. The
   // package's decision 2 moves those helpers into plaid-convert, which ends
   // these.
-  'plaid-igt/src/domain/affixMarkers.js': ['the client package'],
-  'plaid-igt/src/domain/derive.js': ['the client package'],
-  'plaid-igt/src/domain/mwe.js': ['the client package'],
-  'plaid-igt/src/domain/otherLayers.js': ['the client package'],
-  'plaid-igt/src/export/flextext.js': ['the client package'],
-  'plaid-igt/src/export/nativeJson.js': ['the client package'],
-  'plaid-igt/src/import/lexicon.js': ['the client package'],
-  'plaid-igt/src/view/contextRows.js': ['the client package'],
+  'plaid-igt/src/domain/affixMarkers.js': [CLIENT],
+  'plaid-igt/src/domain/derive.js': [CLIENT],
+  'plaid-igt/src/domain/mwe.js': [CLIENT],
+  'plaid-igt/src/domain/otherLayers.js': [CLIENT],
+  'plaid-igt/src/export/flextext.js': [CLIENT],
+  'plaid-igt/src/export/nativeJson.js': [CLIENT],
+  'plaid-igt/src/import/lexicon.js': [CLIENT],
+  'plaid-igt/src/view/contextRows.js': [CLIENT],
   // The import record's start time (importRecord), a writer's, beside the
   // config readers every exporter uses. Moving the record to the import
   // code ends it.
-  'plaid-igt/src/domain/igtConfig.js': ['the client package', 'the clock'],
-  // withMintedIds, an importer's, beside the chunking a morph type's
-  // reading reaches through keptMorphType.js. Never called by an export.
-  'plaid-igt/src/domain/bulk.js': ['a new id', 'the client package'],
+  'plaid-igt/src/domain/igtConfig.js': [CLIENT, 'the clock | startedAt: new Date().toISOString(),'],
+  // withMintedIds, an importer's, beside the chunking the domain code an
+  // export reads reaches. Never called by an export.
+  'plaid-igt/src/domain/bulk.js': [
+    CLIENT,
+    'a new id | export const withMintedIds = (specs) => specs.map((s) => (s.id ? s : { ...s, id: uuidv7() }));',
+  ],
   // newPreset's id, a new one unless the caller passes it (the converter
   // does), beside the format table every export reads.
-  'plaid-igt/src/export/presets.js': ['a new id', 'the client package'],
-  // The signed-in user's id for an error's wording and the language a
-  // person chose: messages, which the package's decision 3 makes data
-  // rendered outside. Until then the export's warnings are rendered here.
-  'plaid-ui/src/lib/errors.js': ['storage'],
-  'plaid-ui/src/lib/i18n.js': ['storage'],
-  // i18n.js re-exports tx from here, React's half of the language layer.
-  // A bundler leaves it out (the converter's closure guard checks that),
-  // but an import of i18n.js names it. Ends with decision 3.
-  'plaid-ui/src/lib/i18nMarkup.js': ['React or a toast'],
+  'plaid-igt/src/export/presets.js': [CLIENT, 'a new id | id = uuidv4(),'],
   // The tagset editor's order of values and its summaries, in the person's
-  // language, beside the tagset readers the LaTeX book uses. No export
-  // calls them. Moving them to the editor's code ends it.
-  'plaid-igt/src/domain/tagsets.js': ["the person's language"],
+  // language, beside the tagset readers the LaTeX book uses. No export calls
+  // them. Moving them to the editor's code ends these.
+  'plaid-igt/src/domain/tagsets.js': [
+    "the person's language | .sort((a, b) => b.count - a.count || a.part.localeCompare(b.part));",
+    "the person's language | const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });",
+    "the person's language | return [...byValue.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));",
+  ],
+  // The language layer: the signed-in user's id for an error's wording, the
+  // language a person chose, i18next, the list format of a running list, and
+  // tx, React's half, which i18n.js re-exports (a bundler leaves it out, as
+  // the converter's closure guard checks). All of it ends with the package's
+  // decision 3, messages as data rendered outside.
+  'plaid-ui/src/lib/errors.js': [
+    "storage | return globalThis.localStorage?.getItem('userId') || null;",
+  ],
+  'plaid-ui/src/lib/i18n.js': [
+    'a package | i18next',
+    'a package | i18next-icu',
+    'storage | globalThis.localStorage?.setItem(STORE_KEY, code);',
+    'storage | return globalThis.localStorage?.getItem(STORE_KEY) ?? null;',
+    "the person's language | return new Intl.ListFormat(lng, { type: 'conjunction' }).format(names.map(String));",
+  ],
+  'plaid-ui/src/lib/i18nMarkup.js': ['React or a toast | react', 'a package | i18next'],
   // countOf writes a number in the machine's own way, for the English-only
   // screens. The export writes its README's numbers itself (writeExport.js).
-  'plaid-ui/src/lib/plural.js': ["the person's language"],
+  'plaid-ui/src/lib/plural.js': [
+    "the person's language | `${n.toLocaleString()} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;",
+  ],
+  // The plain text export pads columns by grapheme, which Intl.Segmenter
+  // counts. Its rules are not the person's language but they are ICU's, of
+  // the version the browser or Node carries. A grapheme splitter of its own
+  // would end it.
+  'plaid-ui/src/lib/displayWidth.js': [
+    "the person's language | segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });",
+  ],
 };
-
-const stripComments = (code) =>
-  code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
 
 const specifiers = (code) => {
   const out = [];
+  // A statement's own text holds no quote before its source, so a match
+  // never runs across a string.
   const re =
-    /(?:^|\n)\s*(?:import|export)\s[^;]*?\sfrom\s*['"]([^'"]+)['"]|import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+    /(?:^|\n)\s*(?:import|export)\s[^;'"`]*?\sfrom\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
   for (const m of code.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]);
   return out;
 };
@@ -125,10 +207,10 @@ function walk() {
   const found = {};
   const seen = new Set();
   const queue = [...ROOTS];
-  const note = (file, what) => {
+  const note = (file, use) => {
     const key = relative(REPO, file);
     found[key] ??= [];
-    if (!found[key].includes(what)) found[key].push(what);
+    found[key].push(use);
   };
   while (queue.length) {
     const file = queue.pop();
@@ -136,18 +218,21 @@ function walk() {
     seen.add(file);
     if (!/\.(js|mjs|jsx)$/.test(file)) continue;
     const code = stripComments(readFileSync(file, 'utf8'));
-    for (const [re, what] of FORBIDDEN_USES) if (re.test(code)) note(file, what);
+    for (const use of usesIn(code)) note(file, use);
     for (const spec of specifiers(code)) {
       const forbidden = FORBIDDEN_IMPORTS.find(([re]) => re.test(spec));
       if (forbidden) {
-        note(file, forbidden[1]);
+        note(file, `${forbidden[1]} | ${spec}`);
+        continue;
+      }
+      if (!spec.startsWith('.') && !Object.keys(ALIASES).some((a) => spec.startsWith(a))) {
+        if (!PACKAGES.has(packageOf(spec))) note(file, `a package | ${spec}`);
         continue;
       }
       const next = resolveFrom(file, spec);
-      if (!next) continue;
       const bad = FORBIDDEN_IMPORTS.find(([re]) => re.test(next));
       if (bad) {
-        note(file, bad[1]);
+        note(file, `${bad[1]} | ${spec}`);
         continue;
       }
       queue.push(next);
@@ -159,35 +244,58 @@ function walk() {
 
 it('the export code and the view reach no client, screen, network, page, clock, timer or chance', () => {
   const { found, seen } = walk();
+  if (process.env.PURITY_DUMP) {
+    writeFileSync(process.env.PURITY_DUMP, JSON.stringify(found, null, 1));
+  }
   expect(seen.size).toBeGreaterThan(ROOTS.length);
   expect(found).toEqual(
     Object.fromEntries(Object.entries(KNOWN).map(([k, v]) => [k, [...v].sort()])),
   );
 });
 
-it('reads each kind of use it guards against', () => {
-  for (const [re, what] of FORBIDDEN_USES) {
-    const sample = {
-      fetch: 'fetch(url)',
-      XMLHttpRequest: 'new XMLHttpRequest()',
-      'the page': 'document.createElement("a")',
-      'the window': 'window.open()',
-      storage: 'localStorage.getItem(k)',
-      'the browser': 'navigator.language',
-      'the clock': ['Date.now()', 'new Date()', 'performance.now()'],
-      chance: ['Math.random()', 'crypto.randomUUID()'],
-      'a new id': 'uuidv7()',
-      'a timer': 'setTimeout(f, 1)',
-      "the person's language": [
-        'a.localeCompare(b)',
-        'new Intl.Collator(undefined)',
-        'n.toLocaleString()',
-      ],
-    }[what];
-    expect(
-      [sample].flat().some((s) => re.test(s)),
-      what,
-    ).toBe(true);
+// Each kind of use, planted as the review planted them, must be found, and
+// what the rules must leave alone is left alone.
+it('finds every planted use', () => {
+  const plants = {
+    'fetch(url)': 'fetch',
+    'new XMLHttpRequest()': 'XMLHttpRequest',
+    'document.createElement("a")': 'the page',
+    'window.open()': 'the window',
+    'localStorage.getItem(k)': 'storage',
+    'navigator.language': 'the browser',
+    'Date.now()': 'the clock',
+    'const d = new Date();': 'the clock',
+    'const d = new Date;': 'the clock',
+    'const s = Date();': 'the clock',
+    'performance.now()': 'the clock',
+    'Math.random()': 'chance',
+    'crypto.randomUUID()': 'chance',
+    'uuidv7()': 'a new id',
+    'setTimeout(f, 1)': 'a timer',
+    "new Intl.Collator('und')": "the person's language",
+    "new Intl.Collator('en', { numeric: true })": "the person's language",
+    'new Intl.NumberFormat().format(n)': "the person's language",
+    "d.toLocaleDateString('und')": "the person's language",
+    "n.toLocaleString('en')": "the person's language",
+    "a.localeCompare(b, 'und')": "the person's language",
+  };
+  for (const [code, what] of Object.entries(plants)) {
+    expect(usesIn(code), code).toEqual([`${what} | ${code}`]);
   }
-  expect(stripComments('// fetch(x)\nconst a = 1; /* Date.now() */')).not.toMatch(/fetch|Date/);
+  for (const fine of [
+    'new Date(exportedAt)',
+    'new Date(ms).toISOString()',
+    'isDate(x)',
+    'myDate()',
+  ]) {
+    expect(usesIn(fine), fine).toEqual([]);
+  }
+  expect(usesIn('// fetch(x)\nconst a = 1; /* Date.now() */')).toEqual([]);
+  // A block comment's opener inside a line comment opens nothing.
+  expect(usesIn('// see locales/*.json\nfetch(x)\n// */')).toEqual(['fetch | fetch(x)']);
+  expect(usesIn("const s = '// not a comment'; fetch(x)")).toEqual([
+    "fetch | const s = '// not a comment'; fetch(x)",
+  ]);
+  expect(packageOf('@scope/pkg/sub')).toBe('@scope/pkg');
+  expect(PACKAGES.has(packageOf('uuid'))).toBe(false);
 });
