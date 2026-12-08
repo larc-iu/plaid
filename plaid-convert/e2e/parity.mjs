@@ -5,7 +5,8 @@
 // `snapshotOfReads` (ids masked by construction) and exported to every
 // format, and the two sides are compared. The converter's side is
 // snapshotted and exported from what it reads as (`reads`), with no client.
-// Any difference fails the run unless EXCEPTIONS names it with its reason.
+// Any difference fails the run unless EXCEPTIONS names it with its reason,
+// but for a comment's author, which is listed per case (SOURCE_AUTHORS).
 // The import warnings are compared too.
 //
 // The inputs are the made-up fixtures of every import format
@@ -60,6 +61,33 @@ const EXCEPTIONS = [];
 
 const excepted = (caseName, where) =>
   EXCEPTIONS.find((e) => new RegExp(e.case).test(caseName) && new RegExp(e.where).test(where));
+
+// A comment keeps the author its source names (commentSources), where core
+// makes the person who imports the author of every comment. Of the kitchen
+// sink's authors, core's own user is masked on both sides already. The other,
+// its contributor, is put in core's user's place on the plan's side, so the
+// rest is compared as before, and each case this changes is listed.
+const SOURCE_AUTHORS = [{ email: 'contributor@example.com', name: 'Cora Contributor' }];
+const AUTHORS_WHY =
+  "a comment keeps its source's author, where core makes the importer the author of every comment";
+const escaped = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const asImporter = (text, user) =>
+  SOURCE_AUTHORS.reduce(
+    (t, a) =>
+      t
+        // A snapshot's comment, as JSON on one line.
+        .split(`"author":${JSON.stringify(a.email)}`)
+        .join(`"author":${JSON.stringify(user)}`)
+        // An archive's comment, its author's id and name.
+        .replace(
+          new RegExp(
+            `("author": \\{\\s*"id": )${escaped(JSON.stringify(a.email))}(,\\s*"name": )${escaped(JSON.stringify(a.name))}`,
+            'g',
+          ),
+          `$1${JSON.stringify(user)}$2${JSON.stringify(user.split('@')[0])}`,
+        ),
+    text,
+  );
 
 // ---- normalizing what differs by design ---------------------------------------
 
@@ -178,7 +206,11 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   }
 
   const a = maskSnapshot(await snapshotProject(core.client, onCore.projectId), user);
-  const b = maskSnapshot(await snapshotOfReads(onPlan.reads), user);
+  const planSnap = JSON.stringify(await snapshotOfReads(onPlan.reads));
+  const b = maskSnapshot(JSON.parse(asImporter(planSnap, user)), user);
+  // Where the plan's side changes, it is listed.
+  const authored = new Set();
+  if (asImporter(planSnap, user) !== planSnap) authored.add('snapshot');
   for (const d of diffSnapshots(a, b, { limit: 50 })) {
     report(caseName, 'snapshot', d.path, `core ${d.expected} / plan ${d.actual}`);
   }
@@ -217,6 +249,13 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
     }
     const ex = exportEntries(x.files, user);
     const ey = exportEntries(y.files, user);
+    for (const [path, text] of Object.entries(ey)) {
+      const other = asImporter(text, user);
+      if (other !== text) {
+        ey[path] = maskText(other, user);
+        authored.add(`${to}:${path}`);
+      }
+    }
     for (const path of new Set([...Object.keys(ex), ...Object.keys(ey)])) {
       if (ex[path] === ey[path]) continue;
       const detail =
@@ -225,6 +264,15 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
           : firstDifference(ex[path], ey[path]);
       report(caseName, 'export', `${to}:${path}`, detail);
     }
+  }
+  for (const where of authored) {
+    results.push({
+      caseName,
+      kind: 'authors',
+      where,
+      detail: 'comment authors',
+      known: AUTHORS_WHY,
+    });
   }
   // What the case made on core goes, its own vocabularies with it, so the
   // run can be repeated against a core kept up (PLAID_FIDELITY_CORE_URL):
@@ -343,6 +391,12 @@ for (const r of results) {
 }
 const used = new Set(known.map((r) => r.known));
 const stale = EXCEPTIONS.filter((e) => !used.has(e.why));
+// The kitchen sink's contributor wrote comments, so a run of its archive
+// that lists no author has stopped comparing them.
+if (!noNative && !only && !used.has(AUTHORS_WHY)) {
+  console.log(`UNUSED listed difference: ${AUTHORS_WHY}`);
+  stale.push({ why: AUTHORS_WHY });
+}
 for (const e of stale) console.log(`UNUSED exception (${e.case} ${e.where}): ${e.why}`);
 console.log(
   `parity: ${unknown.length} unlisted differences, ${known.length} listed, ${stale.length} unused exceptions (${((Date.now() - t0) / 1000).toFixed(0)}s)`,
