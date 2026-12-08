@@ -55,10 +55,21 @@ const mask = (s) => String(s).replace(UUID, '#id').replace(TIME, '#time');
  */
 const FLEX_CASE = /^(real-)?(flextext|fwbackup)/;
 
+/** Whether a difference `d` ({name, what, detail}) is the known one `e`. */
+const expectedMatches = (e, d) => {
+  if (!new RegExp(e.case).test(d.name) || !new RegExp(e.what).test(d.what)) return false;
+  if (e.detail && !new RegExp(e.detail).test(d.detail)) return false;
+  if (e.fewer) {
+    const m = /^(\d+) -> (\d+)$/.exec(d.detail);
+    if (!m || Number(m[2]) >= Number(m[1])) return false;
+  }
+  return true;
+};
+
 const EXPECTED = [
   {
     case: '^real-native',
-    what: '^audit',
+    what: '^audit$',
     why:
       'An archive goes as a plan: setup, the engine and its patches become one import operation of ' +
       'the same small routes. Each layer is made with its config and no field rule (where setup ' +
@@ -69,7 +80,7 @@ const EXPECTED = [
   },
   {
     case: '.',
-    what: '^audit',
+    what: '^audit$',
     why:
       'One request writes what setup, the record and the engine wrote in many: the operations are those of the ' +
       'same small routes, in the order the structure lists them (each layer with its config and rules, then each ' +
@@ -78,17 +89,28 @@ const EXPECTED = [
       'rows written per kind of write.',
   },
   // A FLEx case's audit is also compared row kind by row kind, whatever
-  // operation a row is filed under (`audit-rows`): only these may differ.
+  // operation a row is filed under (`audit-rows`): only these may differ, and
+  // each only the way its reason says (`detail`, over "old -> new", and
+  // `fewer`, the new count below the old).
   {
     case: FLEX_CASE.source,
-    what: '^audit-rows layer/(assoc|dissoc)-editor-config-pair [|] (Set|Unset) editor config igt/import ',
+    what: '^audit-rows layer/assoc-editor-config-pair [|] Set editor config igt/import ',
+    fewer: true,
     why:
       'The import record (R57) and the mark on the vocabulary it made are written and cleared by the old run. A ' +
-      'plan sent in one request needs none, and one sent in several writes the record in its first request.',
+      'plan sent in one request writes none, and one sent in several writes the record and the mark in its ' +
+      'first request and the finish at the end, fewer writes than the old run.',
+  },
+  {
+    case: FLEX_CASE.source,
+    what: '^audit-rows layer/dissoc-editor-config-pair [|] Unset editor config igt/import ',
+    detail: '^[1-9][0-9]* -> 0$',
+    why: 'The record and the mark the old run cleared: a plan clears them only by deleting the record.',
   },
   {
     case: FLEX_CASE.source,
     what: '^audit-rows layer/assoc-editor-config-pair [|] Set editor config igt/fields ',
+    detail: '^[2-9] -> 1$',
     why:
       "The lexicon's field list is written once, as it ends, where the old run wrote the seeded list at setup, the " +
       'merged list before the items, and the variant fields after them.',
@@ -96,6 +118,7 @@ const EXPECTED = [
   {
     case: FLEX_CASE.source,
     what: '^audit-rows vocab-item/bulk-merge ',
+    detail: '^[1-9][0-9]* -> 0$',
     why:
       "A sense's place under its entry (`parent`, `senseOrder`) and an entry's variants and components are in " +
       'its metadata when it is made, where the old run patched them in after making every item.',
@@ -913,9 +936,7 @@ async function runAll() {
     }
     let unlisted = 0;
     for (const d of all) {
-      const known = EXPECTED.find(
-        (e) => new RegExp(e.case).test(d.name) && new RegExp(e.what).test(d.what),
-      );
+      const known = EXPECTED.find((e) => expectedMatches(e, d));
       if (!known) unlisted += 1;
       console.log(`${known ? 'KNOWN' : 'DIFF '} ${d.name} ${d.what}: ${d.detail}`);
     }
