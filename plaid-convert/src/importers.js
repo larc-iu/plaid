@@ -22,6 +22,7 @@
 
 import { deriveImportConfig, runImport } from '../../plaid-igt/src/import/flex/importEngine.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
+import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
 import {
   FLEX_FORMATS,
   NEW_LEXICON_ID,
@@ -241,6 +242,11 @@ function reviewFlex(source, answers, { limits }) {
   if (recordings.missing?.length) {
     notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
   }
+  // What reading the files warned of, before anything is written.
+  const readWarnings = () => [
+    ...ir.warnings,
+    ...build.documents.flatMap((d) => d.warnings.map((w) => `${d.name}: ${w}`)),
+  ];
   const fieldsOff = flextext ? [] : ir.lexiconFields.filter((f) => !lexiconFields.includes(f.name));
   const notRead = counted([
     { id: 'textsOff', count: build.documents.length - texts.length },
@@ -271,9 +277,27 @@ function reviewFlex(source, answers, { limits }) {
     notes,
     notRead,
     problems: [],
+    // The same answers as a plan (import/flex/plan.js). Not yet what `run`
+    // sends: POST /imports does not take a lexicon yet.
+    flexPlan: ({ mint } = {}) =>
+      planFlexProject(
+        source,
+        {
+          projectName: name,
+          texts,
+          analysisWss,
+          posWs,
+          lexiconFields,
+          orthographyNames,
+          variants,
+          recordings,
+          lexicon: flextext ? null : { name: vocabName },
+        },
+        mint ? { mint } : {},
+      ),
+    readWarnings,
     run: async (client, { onProgress } = {}) => {
-      const warnings = [...ir.warnings];
-      for (const d of build.documents) warnings.push(...d.warnings.map((w) => `${d.name}: ${w}`));
+      const warnings = readWarnings();
       const { projectId, result } = await runProjectImport({
         client,
         onSetupProgress: setupProgress(onProgress),

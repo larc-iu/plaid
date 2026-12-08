@@ -52,6 +52,8 @@ const mask = (s) => String(s).replace(UUID, '#id').replace(TIME, '#time');
  * and `what` are regular expressions over the case name and the
  * difference's kind and path.
  */
+const FLEX_CASE = /^(real-)?(flextext|fwbackup)/;
+
 const EXPECTED = [
   {
     case: '^real-native',
@@ -73,6 +75,29 @@ const EXPECTED = [
       'document), under one import operation, with no import record written and cleared and no rule put in force ' +
       'after the fact (the layers hold their rules from the request that made them). Compared as the multiset of ' +
       'rows written per kind of write.',
+  },
+  // A FLEx case's audit is also compared row kind by row kind, whatever
+  // operation a row is filed under (`audit-rows`): only these may differ.
+  {
+    case: FLEX_CASE.source,
+    what: '^audit-rows layer/(assoc|dissoc)-editor-config-pair [|] (Set|Unset) editor config igt/import ',
+    why:
+      'The import record (R57) and the mark on the vocabulary it made are written and cleared by the old run. A ' +
+      'plan sent in one request needs none, and one sent in several writes the record in its first request.',
+  },
+  {
+    case: FLEX_CASE.source,
+    what: '^audit-rows layer/assoc-editor-config-pair [|] Set editor config igt/fields ',
+    why:
+      "The lexicon's field list is written once, as it ends, where the old run wrote the seeded list at setup, the " +
+      'merged list before the items, and the variant fields after them.',
+  },
+  {
+    case: FLEX_CASE.source,
+    what: '^audit-rows vocab-item/bulk-merge ',
+    why:
+      "A sense's place under its entry (`parent`, `senseOrder`) and an entry's variants and components are in " +
+      'its metadata when it is made, where the old run patched them in after making every item.',
   },
 ];
 
@@ -164,6 +189,26 @@ function realCases() {
     add('real-native-perf-x5', 'native', [join(perf, 'x5.zip')]);
     add('real-native-perf-longdoc40', 'native', [join(perf, 'longdoc40.zip')]);
   }
+  // FLEx: every backup and every .flextext, each a case of its own, named by
+  // its path under the fixtures.
+  const flexName = (f) =>
+    f
+      .slice(FIX.length + 1)
+      .replace(/\.(fwbackup|flextext)$/i, '')
+      .replace(/[^A-Za-z0-9]+/g, '-');
+  for (const f of [
+    ...listFiles(FIX, /\.fwbackup$/i),
+    ...listFiles(join(FIX, 'fwsamples'), /\.fwbackup$/i),
+  ]) {
+    add(`real-fwbackup-${flexName(f)}`, 'fwbackup', [f]);
+  }
+  for (const dir of ['', 'onim', 'onim/control', 'onim/fixed']) {
+    for (const f of listFiles(join(FIX, dir), /\.flextext$/i)) {
+      add(`real-flextext-${flexName(f)}`, 'flextext', [f]);
+    }
+  }
+  // Every .flextext at the top together, as one import of several files.
+  add('real-flextext-all-top', 'flextext', listFiles(FIX, /\.flextext$/i));
   return out;
 }
 
@@ -253,12 +298,64 @@ async function runSide(tree, outDir, caseNames, real) {
       files: [fixtures.eaf('lake.eaf'), fixtures.eaf('lake two.eaf'), fixtures.wav()],
       limits: {},
     },
+    // FLEx, made up: a .flextext, and a backup plain, with the shapes real
+    // projects have, with what the import never reads, and with every
+    // question answered otherwise than suggested.
+    flextext: { from: 'flextext', files: [fixtures.ALL().flextext].flat() },
+    'flextext-chosen': {
+      from: 'flextext',
+      files: [fixtures.ALL().flextext].flat(),
+      choices: { analysisWss: { value: ['fr'] } },
+    },
+    fwbackup: { from: 'fwbackup', files: [fixtures.fwbackup()] },
+    'fwbackup-real-shapes': {
+      from: 'fwbackup',
+      files: [fixtures.fwbackup('Lake.fwbackup', { realShapes: true })],
+    },
+    'fwbackup-unread': {
+      from: 'fwbackup',
+      files: [fixtures.fwbackup('Lake.fwbackup', { unread: true })],
+    },
+    'fwbackup-chosen': {
+      from: 'fwbackup',
+      files: [fixtures.fwbackup('Lake.fwbackup', { realShapes: true })],
+      choices: {
+        analysisWss: { value: ['en'] },
+        lexiconName: { value: 'Lake words' },
+        variants: { value: true },
+      },
+    },
   };
   const runMod = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
   const importers = await import(`${tree}/plaid-convert/src/importers.js`);
+  // A FLEx import on a tree that plans it: the review's answers as a plan,
+  // written by the test-only executor (flexPlanRun.mjs) until POST /imports
+  // takes a lexicon.
+  const flexPlanned = existsSync(`${tree}/plaid-igt/src/import/flex/plan.js`);
+  const flexRun = flexPlanned ? await import(`${tree}/plaid-convert/e2e/flexPlanRun.mjs`) : null;
+  const flexPlan = flexPlanned ? await import(`${tree}/plaid-igt/src/import/flex/plan.js`) : null;
+  const importFlex = async (kase, choices) => {
+    const review = importers.reviewSource(await importers.readSource(kase.from, kase.files), {
+      choices,
+      limits: await client.server.limits(),
+    });
+    if (review.problems.length) throw new Error(review.problems.join('\n'));
+    const plan = review.flexPlan();
+    const done = await flexRun.runFlexPlan(client, plan, {
+      operation: flexPlan.flexOperation(kase.from),
+    });
+    return {
+      projectId: done.projectId,
+      warnings: [...review.readWarnings(), ...done.warnings],
+      notes: review.notes,
+    };
+  };
   // A case with `limits` is imported as the screen would with a server of
   // that request size, on a tree that plans its imports.
   const importCase = async (kase, choices) => {
+    if (flexPlanned && (kase.from === 'flextext' || kase.from === 'fwbackup')) {
+      return importFlex(kase, choices);
+    }
     if (!kase.limits || !runMod.runPlannedImport) {
       return importFiles(client, { from: kase.from, files: kase.files, choices });
     }
@@ -418,8 +515,132 @@ async function runSide(tree, outDir, caseNames, real) {
     );
   }
 
+  // "Add to a lexicon you maintain" (ImportFlexProject.jsx, lexicon mode
+  // existing): a backup imported into a new project that borrows the lexicon
+  // an earlier import made, its entries added to it. The old screen's run on
+  // a tree that does not plan FLEx, the plan on one that does.
+  const choicesMod = await import(`${tree}/plaid-igt/src/import/flex/choices.js`);
+  const { matchRecordings } = await import(`${tree}/plaid-igt/src/import/flex/recordings.js`);
+  const engineMod = flexPlanned
+    ? null
+    : await import(`${tree}/plaid-igt/src/import/flex/importEngine.js`);
+  const intoLexicon = async (files, vocabId, projectName) => {
+    const read = await choicesMod.readFlexFiles(
+      'fwbackup',
+      files.map((f) => new File([f.bytes], f.name)),
+    );
+    const build = choicesMod.buildFlexDocuments('fwbackup', read.ir);
+    const d = choicesMod.flexDefaults(read.ir, build);
+    const recordings = matchRecordings({
+      documents: build.documents,
+      selected: new Set(d.texts),
+      mediaFiles: read.media,
+      maxBytes: null,
+    });
+    const warnings = [
+      ...read.ir.warnings,
+      ...build.documents.flatMap((doc) => doc.warnings.map((w) => `${doc.name}: ${w}`)),
+    ];
+    if (flexPlanned) {
+      const existing = await client.vocabLayers.get(vocabId, true);
+      const plan = flexPlan.planFlexProject(
+        { format: 'fwbackup', ir: read.ir, build },
+        { projectName, recordings, lexicon: { existing } },
+      );
+      const done = await flexRun.runFlexPlan(client, plan, {
+        operation: flexPlan.flexOperation('fwbackup'),
+      });
+      return { projectId: done.projectId, warnings: [...warnings, ...done.warnings] };
+    }
+    const chosen = choicesMod.selectedBuild(build, new Set(d.texts), recordings);
+    const live = engineMod.deriveImportConfig(read.ir, chosen, {
+      analysisWss: d.analysisWss,
+      posWs: d.posWs,
+      lexiconFields: d.lexiconFields,
+    });
+    const config = choicesMod.runConfig(live, d.orthographyNames, d.variants);
+    const vocab = await client.vocabLayers.get(vocabId);
+    const { projectId, result } = await runMod.runProjectImport({
+      client,
+      kind: choicesMod.FLEX_FORMATS.fwbackup.kind,
+      source: files[0].name,
+      setupData: choicesMod.flexSetupData({
+        projectName,
+        config,
+        vocabularies: [{ id: vocab.id, name: vocab.name, isCustom: false }],
+      }),
+      vocabId: vocab.id,
+      run: ({ projectId: id, vocabId: v, shouldStop, onEntriesMade }) =>
+        engineMod.runImport({
+          operation: choicesMod.FLEX_FORMATS.fwbackup.operation,
+          format: 'fwbackup',
+          client,
+          projectId: id,
+          build: chosen,
+          lexicon: read.ir.lexicon,
+          config,
+          vocabId: v,
+          shouldStop,
+          onEntriesMade,
+        }),
+    });
+    return { projectId, warnings: [...warnings, ...(result?.warnings ?? [])] };
+  };
+  const realBackup = (rel) => {
+    const p = join(FIX, rel);
+    return existsSync(p) ? [{ name: basename(p), bytes: new Uint8Array(readFileSync(p)) }] : null;
+  };
+  const intoCases = {
+    // The same lexicon again, with French first: every sense is there already.
+    'fwbackup-into-existing-same': [fixtures.fwbackup('Lake.fwbackup', { realShapes: true })],
+    // Another project's lexicon: every entry is new to it.
+    ...(real && realBackup('fwsamples/Xibe_sjo.fwbackup')
+      ? { 'real-fwbackup-into-existing-Xibe': realBackup('fwsamples/Xibe_sjo.fwbackup') }
+      : {}),
+  };
+  for (const name of caseNames) {
+    if (!intoCases[name]) continue;
+    const out = { name };
+    const first = await importCase(made.fwbackup, { name: { value: `identity ${name} home` } });
+    const home = await client.projects.get(first.projectId);
+    const vocabId = home.vocabs[0].id;
+    const before = requests;
+    const t0 = performance.now();
+    let second;
+    try {
+      second = await intoLexicon(intoCases[name], vocabId, `identity ${name}`);
+    } catch (e) {
+      out.refused = mask(e.message);
+    }
+    if (second) {
+      out.seconds = (performance.now() - t0) / 1000;
+      out.requests = requests - before;
+      out.warnings = second.warnings.map(mask);
+      out.notes = [];
+      const ex = await drivers.exportProject(client, second.projectId, 'native');
+      out.native = [...canonicalExport(ex.bytes, ex.filename)].sort().map(mask);
+      out.snapshot = JSON.parse(
+        mask(stableStringify(await snapshotProject(client, second.projectId))),
+      );
+      out.audit = db
+        .prepare(
+          `SELECT o.op_type AS type, o.description, g.kind, g.message,
+                  (SELECT count(*) FROM audit_writes a WHERE a.op_id = o.id) AS writes
+             FROM operations o LEFT JOIN operation_groups g ON g.id = o.group_id
+            WHERE o.project_id = ? ORDER BY o.ts, o.id`,
+        )
+        .all(second.projectId)
+        .map((r) => ({ ...r, description: mask(r.description ?? '') }));
+      await client.projects.delete(second.projectId);
+    }
+    await client.projects.delete(first.projectId);
+    writeFileSync(join(outDir, `${name}.json`), JSON.stringify(out, null, 1));
+    console.log(`  ${name}: ${out.seconds?.toFixed(1)} s, ${out.requests} requests`);
+  }
+
   for (const name of caseNames) {
     const addition = additions[name];
+    if (intoCases[name]) continue;
     if (addition) {
       const out = { name };
       const made0 = await importFiles(client, {
@@ -516,6 +737,16 @@ const auditTally = (ops) => {
   return t;
 };
 
+/** Rows written per kind of write, whatever operation each is filed under. */
+const auditRows = (ops) => {
+  const t = {};
+  for (const o of ops || []) {
+    const k = `${o.type} | ${o.description.replace(/"[^"]*"/g, '"…"')}`;
+    t[k] = (t[k] ?? 0) + o.writes;
+  }
+  return t;
+};
+
 function compareCase(name, a, b) {
   const diffs = [];
   const add = (what, detail) => diffs.push({ name, what, detail });
@@ -552,6 +783,13 @@ function compareCase(name, a, b) {
       );
     };
     walk(a.snapshot, b.snapshot);
+  }
+  if (FLEX_CASE.test(name)) {
+    const ra = auditRows(a.audit);
+    const rb = auditRows(b.audit);
+    for (const k of [...new Set([...Object.keys(ra), ...Object.keys(rb)])].sort()) {
+      if (ra[k] !== rb[k]) add(`audit-rows ${k}`, `${ra[k] ?? 0} -> ${rb[k] ?? 0}`);
+    }
   }
   const ta = auditTally(a.audit);
   const tb = auditTally(b.audit);
@@ -656,8 +894,16 @@ async function runAll() {
       'add-srt-to-textgrid',
       'add-languages-over-empty-record',
       'add-languages-over-a-name',
+      'flextext',
+      'flextext-chosen',
+      'fwbackup',
+      'fwbackup-real-shapes',
+      'fwbackup-unread',
+      'fwbackup-chosen',
+      'fwbackup-into-existing-same',
       ...(real
         ? [
+            'real-fwbackup-into-existing-Xibe',
             ...Object.keys(realCases()),
             'add-real-textgrid-daakie-to-eaf-daakie',
             'add-real-eaf-demo-main-to-eaf-demo-build',
