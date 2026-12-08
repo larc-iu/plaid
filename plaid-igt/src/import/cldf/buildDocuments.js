@@ -697,6 +697,12 @@ export function buildCldfDocuments(dataset, options = {}) {
         docWarnings.push(t('Example {id}: {warning}', { id: exampleId, warning: w }));
       }
 
+      // Each per-word column split once for the row, not once per word: a
+      // 240-word line split its tags 240 times.
+      const wordColumns = custom
+        .filter((c) => c.scope !== 'Sentence')
+        .map((c) => [c, (row[c.column] ?? '').split('\t')]);
+
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
         if (!span) return;
@@ -714,9 +720,7 @@ export function buildCldfDocuments(dataset, options = {}) {
         const wordFields = {};
         const morphemeLists = new Map();
 
-        for (const c of custom) {
-          if (c.scope === 'Sentence') continue;
-          const values = (row[c.column] ?? '').split('\t');
+        for (const [c, values] of wordColumns) {
           const value = values[wi] ?? '';
           if (c.scope === 'Word' && value) wordFields[c.name] = value;
           if (c.scope === 'Morpheme') morphemeLists.set(c.name, splitAnalyzed(value));
