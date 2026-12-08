@@ -111,7 +111,7 @@
 (deftest wrap-sqlite-busy-503-maps-busy-and-passes-the-rest
   (let [busy (mw/wrap-sqlite-busy-503
               (fn [_] (throw (SQLException. "[SQLITE_BUSY] The database file is locked (database is locked)"))))]
-    (is (= {:status 503 :body {:error "Database busy, please retry"}} (busy {}))))
+    (is (= {:status 503 :body {:error "Database busy, please retry" :code "database-busy"}} (busy {}))))
   (let [boom (SQLException. "UNIQUE constraint failed: projects.id")
         other (mw/wrap-sqlite-busy-503 (fn [_] (throw boom)))]
     (is (thrown? SQLException (other {})) "any other failure is thrown on"))
@@ -130,7 +130,7 @@
       (let [resp (fix/rest-handler (-> (fix/admin-request :put "/api/v1/users/admin@example.com/data/busy-probe")
                                        (mock/json-body {:v 1})))]
         (is (= 503 (:status resp)))
-        (is (= {:error "Database busy, please retry"} (fix/parse-response-body resp))))
+        (is (= {:error "Database busy, please retry" :code "database-busy"} (fix/parse-response-body resp))))
       (finally
         (with-open [st (.createStatement holder)]
           (.execute st "ROLLBACK"))))))
