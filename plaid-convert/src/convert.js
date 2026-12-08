@@ -42,7 +42,7 @@ import {
 } from '../../plaid-igt/src/fidelity/lossReport.js';
 import { memCore } from './core/memCore.js';
 import { LIMITS } from './served/server.js';
-import { readsOfPlan, servableMedia } from './planReads.js';
+import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
@@ -413,11 +413,13 @@ export async function importWithoutServer(inputs, { from, choices = {}, to, onPr
   const refused = to && refusalOf(review, to);
   if (refused) throw new ChoiceError(refused);
   if (review.plan) {
-    const served = await servableMedia(review.plan());
-    const structure = served.structure;
-    const warnings = [...(structure.warnings || []).map((w) => w.text), ...served.warnings];
+    const structure = review.plan();
+    const { reads, warnings: after } = await readPlan(structure);
+    // In the order the run gives them: the plan's own, then what sending it
+    // said.
+    const warnings = [...(structure.warnings || []).map((w) => w.text), ...after];
     return {
-      reads: await readsOfPlan(structure),
+      reads,
       projectId: structure.project.id,
       aligned: planAligned(structure),
       warnings,

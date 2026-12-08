@@ -6,7 +6,7 @@
 // several tokens).
 
 import { describe, expect, it } from 'vitest';
-import { readsOfPlan, servableMedia } from './planReads.js';
+import { readPlan, readsOfPlan } from './planReads.js';
 import { convert } from './convert.js';
 import { eaf, wav } from '../test/fixtures.js';
 
@@ -34,6 +34,7 @@ const project = {
 const doc = (id, name, extra = {}) => ({
   id,
   name,
+  freeName: true,
   textLayers: [{ id: 'tl', text: { id: `x${id}`, body: 'abcdef' }, tokenLayers: [] }],
   ...extra,
 });
@@ -100,30 +101,23 @@ describe('readsOfPlan', () => {
     expect(a).toEqual(b);
   });
 
-  it('refuses what it does not read yet rather than reading less', async () => {
-    const d = doc('d1', 'one', {
-      textLayers: [
-        {
-          id: 'tl',
-          tokenLayers: [
-            {
-              id: 'k',
-              spanLayers: [{ id: 's', relationLayers: [{ id: 'r', relations: [{ id: 'x' }] }] }],
-            },
-          ],
-        },
-      ],
-    });
-    await expect(readsOfPlan({ project, documents: [d] })).rejects.toThrow(/relations/);
+  it('refuses a taken name the plan does not ask to free, as core does', async () => {
+    const d = (id) => ({ ...doc(id, 'apple'), freeName: undefined });
+    await expect(readsOfPlan({ project, documents: [d('d1'), d('d2')] })).rejects.toThrow(
+      /HTTP 422 A document named “apple” already exists/,
+    );
+  });
+
+  it('refuses what it does not read rather than reading less', async () => {
+    await expect(readsOfPlan({ project: { id: 'p' }, documents: [] })).rejects.toThrow(
+      /only a new project/,
+    );
     await expect(
-      readsOfPlan({ project: { ...project, vocabs: [{ id: 'v', name: 'V' }] }, documents: [] }),
-    ).rejects.toThrow(/vocabularies/);
-    await expect(
-      readsOfPlan({ project, documents: [doc('d1', 'one', { vocabLinks: [{ id: 'l' }] })] }),
-    ).rejects.toThrow(/links/);
-    await expect(
-      readsOfPlan({ project, documents: [doc('d1', 'one', { comments: [{ id: 'c' }] })] }),
-    ).rejects.toThrow(/comments/);
+      readsOfPlan({ project: { ...project, vocabs: [{ id: 'v', link: true }] }, documents: [] }),
+    ).rejects.toThrow(/a vocabulary the plan does not make/);
+    await expect(readsOfPlan({ project, deletedDocuments: ['d9'], documents: [] })).rejects.toThrow(
+      /documents to delete/,
+    );
     // A layer the project does not hold, as core would refuse it.
     await expect(
       readsOfPlan({
@@ -133,6 +127,197 @@ describe('readsOfPlan', () => {
         ],
       }),
     ).rejects.toThrow(/token layer the project does not hold/);
+  });
+
+  it('refuses a token past its text as core does', async () => {
+    const d = doc('d1', 'one', {
+      textLayers: [
+        {
+          id: 'tl',
+          text: { id: 'x', body: 'abc' },
+          tokenLayers: [{ id: 'k', tokens: [{ id: 't', begin: 0, end: 4 }] }],
+        },
+      ],
+    });
+    await expect(readsOfPlan({ project, documents: [d] })).rejects.toThrow(
+      'HTTP 400 Token ends beyond the end of its associated text',
+    );
+  });
+});
+
+describe('a plan with a lexicon, links, relations, comments and guidelines', () => {
+  const full = () => ({
+    project: {
+      ...project,
+      textLayers: [
+        {
+          ...project.textLayers[0],
+          tokenLayers: [
+            {
+              ...project.textLayers[0].tokenLayers[0],
+              spanLayers: [
+                {
+                  id: 's',
+                  name: 'S',
+                  config: {},
+                  relationLayers: [{ id: 'r', name: 'R', config: {} }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      vocabs: [
+        {
+          id: 'v2',
+          name: 'Lexicon',
+          config: { igt: { kind: 'lexicon', gone: null } },
+          items: [
+            { id: 'i1', form: 'ab', metadata: { gloss: 'x' } },
+            { id: 'i2', form: 'cd' },
+          ],
+          setItemMetadata: [{ id: 'i2', metadata: { gloss: 'y' } }],
+          comments: [{ id: 'c3', entityType: 'vocab-item', entityId: 'i1', body: 'on an entry' }],
+        },
+        { id: 'v1', name: 'Other', config: {}, items: [] },
+      ],
+      guidelines: [
+        { id: 'g2', title: 'b', body: 'two' },
+        { id: 'g1', title: 'a', body: 'one', pinned: true },
+      ],
+    },
+    documents: [
+      doc('d1', 'one', {
+        textLayers: [
+          {
+            id: 'tl',
+            text: { id: 'x', body: 'abcdef' },
+            tokenLayers: [
+              {
+                id: 'k',
+                tokens: [
+                  { id: 't1', begin: 0, end: 2 },
+                  { id: 't2', begin: 2, end: 4 },
+                ],
+                spanLayers: [
+                  {
+                    id: 's',
+                    spans: [
+                      { id: 's1', tokens: ['t1'], value: 'A' },
+                      { id: 's2', tokens: ['t2'] },
+                    ],
+                    relationLayers: [
+                      {
+                        id: 'r',
+                        relations: [{ id: 'r1', source: 's2', target: 's1', value: 'dep' }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        vocabLinks: [
+          { id: 'l2', vocabItem: 'i2', tokens: ['t2'] },
+          { id: 'l1', vocabItem: 'i1', tokens: ['t1'] },
+        ],
+        comments: [
+          { id: 'c2', entityType: 'token', entityId: 't1', body: 'later' },
+          { id: 'c1', entityType: 'token', entityId: 't2', body: 'earlier' },
+        ],
+      }),
+    ],
+    commentSources: {
+      c1: {
+        author: { id: 'u1', name: 'Ana' },
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-02T00:00:00Z',
+      },
+      c2: { author: { id: 'u2', name: 'Bo' }, createdAt: '2026-02-01T00:00:00Z' },
+    },
+  });
+
+  it('reads each as core serves it', async () => {
+    const reads = await readsOfPlan(full());
+    expect(reads.project.vocabs.map((v) => v.id)).toEqual(['v1', 'v2']);
+    const lexicon = reads.vocabularies.find((v) => v.id === 'v2');
+    expect(lexicon.config).toEqual({ igt: { kind: 'lexicon' } });
+    expect(lexicon.items).toEqual([
+      { id: 'i1', layer: 'v2', form: 'ab', metadata: { gloss: 'x' } },
+      { id: 'i2', layer: 'v2', form: 'cd', metadata: { gloss: 'y' } },
+    ]);
+    const [read] = reads.documents;
+    const k = read.textLayers[0].tokenLayers[0];
+    expect(k.vocabs).toHaveLength(1);
+    expect(k.vocabs[0].vocabLinks.map((l) => l.id)).toEqual(['l1', 'l2']);
+    expect(k.vocabs[0].vocabLinks[0].vocabItem).toEqual({ id: 'i1', layer: 'v2', form: 'ab' });
+    expect(k.spanLayers[0].spans.map((x) => x.value)).toEqual(['A', null]);
+    expect(k.spanLayers[0].relationLayers[0].relations).toEqual([
+      { id: 'r1', source: 's2', target: 's1', value: 'dep' },
+    ]);
+    // The document, its text, its tokens, its spans, its relations, its links.
+    expect(read.version).toBe(6);
+    expect(reads.guidelines.map((g) => [g.title, g.pinned])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+
+  it('keeps the authors and times the source gives its comments', async () => {
+    const reads = await readsOfPlan(full());
+    expect(reads.comments.map((c) => [c.id, c.authorId, c.createdAt, c.updatedAt])).toEqual([
+      ['c1', 'u1', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'],
+      ['c2', 'u2', '2026-02-01T00:00:00Z', null],
+    ]);
+    expect(reads.users).toEqual({ u1: 'Ana', u2: 'Bo' });
+    expect(reads.vocabComments.v2.map((c) => [c.id, c.authorId, c.vocabLayerId])).toEqual([
+      ['c3', null, 'v2'],
+    ]);
+    expect(reads.vocabComments.v1).toEqual([]);
+  });
+
+  it('counts the write that takes the importing mark off a vocabulary when the import is recorded', async () => {
+    const plan = { ...full(), rulesAfter: { other: [] }, media: [{ documentId: 'd9' }] };
+    const [read] = (await readsOfPlan(plan)).documents;
+    expect(read.version).toBe(7);
+  });
+
+  it('puts another app’s rules in force, and does not read one the data breaks', async () => {
+    const rule = (kind, layerId, list) => ({
+      kind,
+      layerId,
+      name: layerId.toUpperCase(),
+      constraints: { app: list },
+      stored: null,
+    });
+    const plan = {
+      ...full(),
+      rulesAfter: {
+        other: [
+          rule('token', 'k', [{ type: 'single-link' }]),
+          rule('span', 's', [{ type: 'single-span' }]),
+        ],
+      },
+    };
+    const { reads, warnings } = await readPlan(plan);
+    const k = reads.project.textLayers[0].tokenLayers[0];
+    expect(k.constraints).toEqual({ app: [{ type: 'single-link' }] });
+    expect(k.spanLayers[0].constraints).toEqual({ app: [{ type: 'single-span' }] });
+    expect(reads.documents[0].textLayers[0].tokenLayers[0].constraints).toEqual(k.constraints);
+    expect(warnings).toEqual([]);
+    // A second link on t1 breaks the first rule, which core would repair.
+    plan.documents[0].vocabLinks.push({ id: 'l3', vocabItem: 'i2', tokens: ['t1'] });
+    await expect(readPlan(plan)).rejects.toThrow(/repairs the data/);
+  });
+
+  it('refuses a document that breaks a rule its layer holds from the start', async () => {
+    const plan = full();
+    plan.project.textLayers[0].tokenLayers[0].constraints = { app: [{ type: 'single-link' }] };
+    plan.documents[0].vocabLinks.push({ id: 'l3', vocabItem: 'i2', tokens: ['t1'] });
+    await expect(readsOfPlan(plan)).rejects.toThrow(
+      'HTTP 422 A token of "K" has 2 vocabulary links (at most 1 is allowed).',
+    );
   });
 });
 
@@ -155,13 +340,15 @@ describe('a recording core would refuse', () => {
     expect(out.warnings.some((w) => /media upload failed/.test(w))).toBe(true);
   });
 
-  it('is dropped from the plan, so nothing reads it', async () => {
-    const { structure, warnings } = await servableMedia({
+  it('is left out of the read, with the app’s warning', async () => {
+    const { reads, warnings } = await readPlan({
       project,
-      documents: [],
+      documents: [doc('d1', 'One')],
       media: [{ documentId: 'd1', name: 'One', file: new File([unplayable().bytes], 'lake.wav') }],
     });
-    expect(structure.media).toEqual([]);
+    expect(reads.media.size).toBe(0);
+    expect(reads.documents[0].mediaUrl).toBeUndefined();
     expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/"One": media upload failed/);
   });
 });

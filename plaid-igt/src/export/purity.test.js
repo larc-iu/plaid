@@ -2,8 +2,9 @@
 // reaches a client, React, a screen or a hook, or touches the network, the
 // page, storage, the clock, a timer or chance. The import graph is walked from
 // every module of src/view and src/export (but runExport.js, the app's shell
-// over a client, and the tests), and each module reached is read for those
-// uses. What is found must be exactly KNOWN: a new use fails, and so does a
+// over a client, and the tests), and from the converter's reading of a plan
+// (plaid-convert's planReads.js, planRules.js and served/), and each module
+// reached is read for those uses. What is found must be exactly KNOWN: a new use fails, and so does a
 // known one that is gone, so the list only ever shrinks. Each known one says
 // why it is there and what would take it out. In the style of the
 // converter's closure guard (plaid-convert/src/closure.test.js), which builds
@@ -21,8 +22,12 @@ const ALIASES = {
   '@ui/': join(REPO, 'plaid-ui/src/'),
 };
 
-const ROOTS = ['view', 'export']
-  .flatMap((d) => readdirSync(join(SRC, d)).map((f) => join(SRC, d, f)))
+const CONVERT = join(REPO, 'plaid-convert/src');
+const ROOTS = [
+  ...['view', 'export'].flatMap((d) => readdirSync(join(SRC, d)).map((f) => join(SRC, d, f))),
+  ...['planReads.js', 'planRules.js', 'planGap.js'].map((f) => join(CONVERT, f)),
+  ...readdirSync(join(CONVERT, 'served')).map((f) => join(CONVERT, 'served', f)),
+]
   .filter((f) => /\.js$/.test(f) && !/\.test\.js$/.test(f))
   .filter((f) => !/\/(runExport|testFixtures)\.js$/.test(f));
 
@@ -139,6 +144,56 @@ const KNOWN = {
   // newPreset's id, a new one unless the caller passes it (the converter
   // does), beside the format table every export reads.
   'plaid-igt/src/export/presets.js': [CLIENT, 'a new id | id = uuidv4(),'],
+  // The converter's reading of a plan decides with the app's own functions,
+  // each pure, beside others in its module that are not (CLIENT as above).
+  // The rule decisions (igtConstraints.js) sit beside queueNewField, which
+  // mints a field layer's id, and pull in bulk.js's withMintedIds. doublesIn
+  // sits beside findDoubles, which sorts its rows for the screen in the
+  // person's language. The upload's warning (mediaFailedNote) sits beside
+  // the import writers in project.js, which mint ids. Moving each pure
+  // function to a module of its own ends these.
+  'plaid-igt/src/domain/igtConstraints.js': [
+    CLIENT,
+    'a new id | const layer = newFieldLayer(field, projectConfig, uuidv7());',
+  ],
+  'plaid-igt/src/domain/bulk.js': [
+    CLIENT,
+    'a new id | export const withMintedIds = (specs) => specs.map((s) => (s.id ? s : { ...s, id: uuidv7() }));',
+  ],
+  'plaid-igt/src/domain/doubles.js': [
+    CLIENT,
+    "the person's language | a.docName.localeCompare(b.docName) ||",
+  ],
+  'plaid-igt/src/import/project.js': [
+    CLIENT,
+    'a new id | const id = uuidv7();',
+    'a new id | { id: uuidv7(), ...(tokenEdges?.length ? { tokenEdges } : {}) },',
+  ],
+  // The warning a rule left out of force gives (notInForceText) lives beside
+  // the settings screen that shows it, and the sender's own warning
+  // (rulesNotSetNote) beside the sender, which runs the setup screen's
+  // executor for the engines that do not plan. Moving the two warnings to
+  // domain code ends these.
+  'plaid-convert/src/planRules.js': [
+    'a screen or a hook | ../../plaid-igt/src/components/projects/settings/refusedValues.js',
+  ],
+  'plaid-igt/src/import/runProjectImport.js': [
+    'a screen or a hook | ../components/projects/settings/refusedValues.js',
+    'a screen or a hook | ../components/projects/setup/executeSetup.js',
+  ],
+  'plaid-igt/src/domain/importFinish.js': [
+    'a screen or a hook | ../components/projects/settings/refusedValues.js',
+  ],
+  // A recording made playable (prepareRecording) asks a browser's player
+  // only where there is a page (`document`): in Node, as the converter
+  // runs, it reads the file's header alone. The probe ends where no player
+  // is asked.
+  'plaid-igt/src/domain/media/playableRecording.js': [
+    'a timer | const timer = setTimeout(() => resolve(true), timeoutMs);',
+    'a timer | const timer = setTimeout(resolve, 100);',
+    'a timer | setTimeout(() => {',
+    "the page | const el = document.createElement(type.startsWith('video/') ? 'video' : 'audio');",
+  ],
   // The tagset editor's order of values and its summaries, in the person's
   // language, beside the tagset readers the LaTeX book uses. No export calls
   // them. Moving them to the editor's code ends these.
@@ -187,7 +242,9 @@ const specifiers = (code) => {
   return out;
 };
 
-const resolveFrom = (file, spec) => {
+const resolveFrom = (file, asked) => {
+  // A bundler's query (`?raw`, a file read as text) names the file it reads.
+  const spec = asked.split('?')[0];
   let base = null;
   if (spec.startsWith('.')) base = resolve(dirname(file), spec);
   for (const [a, to] of Object.entries(ALIASES))
@@ -238,7 +295,7 @@ function walk() {
   return { found, seen };
 }
 
-it('the export code and the view reach no client, screen, network, page, clock, timer or chance', () => {
+it('the export code, the view and the reading of a plan reach no client, screen, network, page, clock, timer or chance', () => {
   const { found, seen } = walk();
   if (process.env.PURITY_DUMP) {
     writeFileSync(process.env.PURITY_DUMP, JSON.stringify(found, null, 1));
