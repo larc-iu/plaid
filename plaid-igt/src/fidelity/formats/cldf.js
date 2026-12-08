@@ -81,7 +81,7 @@ export default {
     projectConfig: ['initialized', 'import'],
     documentMetadata: [],
     tokenMetadata: [],
-    // src/import/cldf/importEngine.js: the CLDF entry id (or entry/sense id) on every item.
+    // src/import/cldf/plan.js: the CLDF entry id (or entry/sense id) on every item.
     itemMetadata: ['cldfEntry'],
   },
   features: {

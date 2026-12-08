@@ -1,7 +1,7 @@
 // "Import CLDF" — create a project from a CLDF dataset (https://cldf.clld.org).
 // Flow: pick file → read + build client-side → review (name, contents, how the
-// gloss is scoped, what to do with columns CLDF has no term for) → run (shared
-// project setup, then the CLDF import engine) → done. A run that stops leaves
+// gloss is scoped, what to do with columns CLDF has no term for) → run (the
+// project the build makes, planned and sent: planCldfProject) → done. A run that stops leaves
 // a project that is only deleted (useProjectImportRun).
 
 import { useMemo, useState } from 'react';
@@ -38,17 +38,19 @@ import {
   groupingChoices,
   SINGLE_TEXT,
 } from '../../import/cldf/buildDocuments';
-import { runCldfImport } from '../../import/cldf/importEngine';
 import {
   CLDF_IMPORT_KIND,
+  CLDF_OPERATION,
   cldfProjectName,
   cldfSource,
-  deriveSetupData,
+  planCldfProject,
 } from '../../import/cldf/plan';
+import { ingestLimitsFor } from '../../import/ingest';
+import { useServerLimits } from '@/hooks/useServerLimits';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 
-import { documentFraction, documentLabel } from '../../import/progress';
+import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 
@@ -71,6 +73,7 @@ export const ImportCldfProject = () => {
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
+  const limits = useServerLimits();
   const [dataset, setDataset] = useState(null);
   const [options, setOptions] = useState(null);
   const [projectName, setProjectName] = useState('');
@@ -120,30 +123,15 @@ export const ImportCldfProject = () => {
   const setColumn = (column, mapping) =>
     setOptions((o) => ({ ...o, customColumns: { ...o.customColumns, [column]: mapping } }));
 
+  // What the import makes, planned from the build this review shows, and
+  // sent one document a request.
   const startImport = () =>
     start({
       source: cldfSource(dataset),
-      setupData: () => deriveSetupData(build, projectName.trim()),
-      run: ({ projectId, shouldStop, setProgress }) =>
-        runCldfImport({
-          client,
-          projectId,
-          build,
-          shouldStop,
-          onProgress: (p) => {
-            if (p.phase === 'lexicon') {
-              setProgress({
-                label: t('Importing lexicon ({done}/{total})', { done: p.done, total: p.total }),
-                pct: 15 + (p.total ? (p.done / p.total) * 15 : 15),
-              });
-            } else if (p.phase === 'document') {
-              setProgress({
-                label: documentLabel(p, build.documents.length),
-                pct: 30 + documentFraction(p, build.documents.length) * 70,
-              });
-            }
-          },
-        }),
+      planned: () => planCldfProject(build, projectName.trim()),
+      operation: CLDF_OPERATION,
+      limits: ingestLimitsFor(limits),
+      onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
     });
 
   const editable = stage === 'review';

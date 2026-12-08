@@ -7,9 +7,8 @@
 // not listed in EXPECTED with its reason. It is identity.mjs's method for
 // the formats whose plans hold vocabularies.
 //
-// Until `POST /imports` takes vocabularies, the new side writes a plan with
-// the test-only planExecutor.mjs (the project part and the documents through
-// `imports.ingest`, the vocabularies through the small routes).
+// The new side sends each plan as its screen does: a new project through
+// runPlannedImport, an addition through ingestStructure.
 //
 //   node plaid-convert/e2e/identityCldf.mjs --base <sha> [--only <case>] [--real] [--keep]
 //
@@ -49,10 +48,10 @@ const EXPECTED = [
     what: '^audit',
     why:
       'A plan writes what setup, the record and the engine wrote in many requests: the same small routes, ' +
-      'under one import operation, with no import record written and cleared, no vocabulary marked and ' +
-      'unmarked as importing, each layer and vocabulary config written once as it ends rather than seeded then ' +
-      'merged, and each sense made under its headword rather than placed by a second update. Compared as the ' +
-      'rows written per kind of write.',
+      "under one import operation, one request a document, the import record and the vocabularies' mark " +
+      'written in the first request rather than step by step, each layer and vocabulary config written once ' +
+      'as it ends rather than seeded then merged, and each sense made under its headword rather than placed ' +
+      'by a second update. Compared as the rows written per kind of write.',
   },
 ];
 
@@ -208,16 +207,19 @@ async function runSide(tree, outDir, caseNames, real) {
   );
   const { readCldfDataset } = await import(`${tree}/plaid-igt/src/import/cldf/readDataset.js`);
   const buildMod = await import(`${tree}/plaid-igt/src/import/cldf/buildDocuments.js`);
-  const engine = await import(`${tree}/plaid-igt/src/import/cldf/importEngine.js`);
+  // The base's engine, or this tree's planner.
   const planned = existsSync(`${tree}/plaid-igt/src/import/cldf/plan.js`)
     ? await import(`${tree}/plaid-igt/src/import/cldf/plan.js`)
     : null;
-  const { runProjectImport } = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
+  const engine = planned ? null : await import(`${tree}/plaid-igt/src/import/cldf/importEngine.js`);
+  const { runProjectImport, runPlannedImport } = await import(
+    `${tree}/plaid-igt/src/import/runProjectImport.js`
+  );
+  const ingestMod = await import(`${tree}/plaid-igt/src/import/ingest.js`);
   const { buildCldfDataset } = await import(`${tree}/plaid-igt/src/export/cldf.js`);
   const testFixtures = await import(`${tree}/plaid-igt/src/export/testFixtures.js`);
   const { parseTable } = await import(`${tree}/plaid-igt/src/import/vocabBulk.js`);
   const bulk = await import(`${tree}/plaid-igt/src/import/vocabBulkWrite.js`);
-  const executor = planned ? await import('./planExecutor.mjs') : null;
   const { zipSync, strToU8 } = await import(`${tree}/plaid-igt/node_modules/fflate/esm/index.mjs`);
   const { DatabaseSync } = await import('node:sqlite');
   const client = new PlaidClient(
@@ -349,15 +351,17 @@ async function runSide(tree, outDir, caseNames, real) {
       });
       return { projectId, warnings: result.warnings, notes: [`imported ${result.imported}`] };
     }
-    const plan = planned.planCldfProject(build, name);
-    const { projectId, warnings } = await executor.executePlan(client, plan, {
+    // As the screen sends it: one document a request, the record in the
+    // first and cleared after the last.
+    const { projectId, result } = await runPlannedImport({
+      client,
+      kind: planned.CLDF_IMPORT_KIND,
+      source: planned.cldfSource(dataset),
+      structure: planned.planCldfProject(build, name),
       operation: planned.CLDF_OPERATION,
+      limits: ingestMod.ingestLimitsFor(await client.server.limits()),
     });
-    return {
-      projectId,
-      warnings: [...plan.warnings.map((w) => w.text), ...warnings],
-      notes: [`imported ${plan.results.imported}`],
-    };
+    return { projectId, warnings: result.warnings, notes: [`imported ${result.imported}`] };
   };
 
   // ---- Bulk Add: a project with a vocabulary of a shape, made the same way
@@ -412,19 +416,14 @@ async function runSide(tree, outDir, caseNames, real) {
       ...(kase.caseInsensitive ? { caseInsensitive: true } : {}),
     };
     const overrides = kase.overrides ?? {};
-    let counts;
-    if (!bulk.planVocabAddition) {
-      const done = await bulk.bulkAddTable(client, { vocabulary, rows, answers, overrides });
-      counts = { created: done.created, updated: done.updated, ...done.plan.counts };
-    } else {
-      const plan = bulk.planVocabAddition({ rows }, { ...answers, overrides }, { vocabulary });
-      const { created, updated } = plan.results;
-      await executor.executePlan(client, plan, {
-        operation: { label: bulk.bulkAddLabel(vocabulary.name), ...bulk.BULK_ADD_GROUP },
-        message: () => bulk.bulkAddMessage(created, updated),
-      });
-      counts = { created, updated, ...plan.counts };
-    }
+    // The dialog's own run on each side: its writes on the base, its plan
+    // sent through the shared sending code on this tree.
+    const done = await bulk.bulkAddTable(client, { vocabulary, rows, answers, overrides });
+    const counts = {
+      created: done.created,
+      updated: done.updated,
+      ...(done.plan.review?.counts ?? done.plan.counts),
+    };
     return {
       projectId,
       seconds: (performance.now() - t0) / 1000,
@@ -518,7 +517,9 @@ async function runSide(tree, outDir, caseNames, real) {
     } else {
       const project = await client.projects.get(projectId);
       const plan = planned.planCldfAddition(build, { project });
-      const done = await executor.executePlan(client, plan, { operation: planned.CLDF_OPERATION });
+      const done = await ingestMod.ingestStructure(client, plan, {
+        operation: planned.CLDF_OPERATION,
+      });
       warnings = [...plan.warnings.map((w) => w.text), ...done.warnings];
     }
     return {

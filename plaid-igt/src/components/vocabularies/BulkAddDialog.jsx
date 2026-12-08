@@ -31,6 +31,7 @@ import {
 import { cn } from '@ui/lib/utils';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { readVocabulary } from '@/domain/vocabCache';
+import { statusOf } from '@ui/lib/errors.js';
 import { followIds, settledId } from '@ui/domain/pendingIds.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
 import { humanizeFieldName } from '@/domain/vocabFields';
@@ -60,21 +61,23 @@ import {
   bulkAddFieldNames,
   bulkAddLabel,
   bulkAddMessage,
-  plannedWrites,
   planVocabAddition,
   tableEntries,
-  writeBulkAdd,
 } from '@/import/vocabBulkWrite';
+import { ingestStructure } from '@/import/ingest';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
 // What a plan writes, as the server gets it: pending ids named by the ids the
 // server gave them. Two plans that write the same are the same import.
 const planWrites = (plan) => {
-  const { specs, updates } = plannedWrites(plan);
+  const [vocab] = plan.project.vocabs;
   return JSON.stringify({
-    creates: specs.map((c) => ({ form: c.form, metadata: followIds(c.metadata ?? {}) })),
-    updates: updates.map((u) => ({ id: settledId(u.id), patch: followIds(u.patch) })),
+    creates: vocab.items.map((c) => ({ form: c.form, metadata: followIds(c.metadata ?? {}) })),
+    updates: vocab.setItemMetadata.map((u) => ({
+      id: settledId(u.id),
+      patch: followIds(u.metadata),
+    })),
   });
 };
 
@@ -535,11 +538,10 @@ export const BulkAddDialog = ({
       existingItems,
     ],
   );
-  const writes = useMemo(() => plannedWrites(plan), [plan]);
   const overrideCount = Object.keys(overrides).length;
   // Open on the rows that need a person. When there are none, the useful first
   // view is what the import will actually do.
-  const needsDecision = plan.decisions.filter(FILTERS.decide.match).length;
+  const needsDecision = plan.review.decisions.filter(FILTERS.decide.match).length;
   const filter = filterChoice ?? (needsDecision ? 'decide' : 'changes');
   const setFilter = (key) => {
     setFilterChoice(key);
@@ -549,12 +551,12 @@ export const BulkAddDialog = ({
   // A value is refused as a row is read (by the row's own morph type) or as
   // the plan lands it (by the morph type of the entry it lands on).
   const rejectedRows = useMemo(
-    () => countRejected([...entries, ...plan.decisions]),
+    () => countRejected([...entries, ...plan.review.decisions]),
     [entries, plan],
   );
   const rejectedIn = useMemo(
     () =>
-      rejectedFields([...entries, ...plan.decisions])
+      rejectedFields([...entries, ...plan.review.decisions])
         .map(fieldDisplayName)
         .join(', '),
     [entries, plan],
@@ -562,7 +564,7 @@ export const BulkAddDialog = ({
   const formColumns = mapping.filter((m) => m === FORM).length;
   const ignoredColumns = mapping.filter((m) => m === IGNORE).length;
   const columnCount = mapping.length;
-  const totalWrites = writes.specs.length + writes.updates.length;
+  const totalWrites = plan.results.created + plan.results.updated;
 
   const reset = () => {
     setStep('source');
@@ -613,7 +615,7 @@ export const BulkAddDialog = ({
 
   const downloadReport = () => {
     saveBlob(
-      new Blob([serializeImportReport(plan.decisions)], {
+      new Blob([serializeImportReport(plan.review.decisions)], {
         type: 'text/tab-separated-values;charset=utf-8',
       }),
       `${sanitizeFilename(vocabularyName || 'vocabulary')}-import-plan.tsv`,
@@ -621,84 +623,46 @@ export const BulkAddDialog = ({
   };
 
   // ---- commit ------------------------------------------------------------
-  // Creates go through the uncapped bulk endpoint in chunks, then the updates
-  // as batched metadata patches. A chunk that fails leaves the earlier ones in
-  // place, which is safe to re-run: the plan is computed against the vocabulary
-  // as it stands, so a second pass sees the landed entries as already present.
-  const readItems = async () => (await readVocabulary(client, vocabularyId))?.items || [];
-  // Refuses when the import planned against `items` would write something
-  // other than the reviewed plan.
-  const sameAsReview = (items) => {
-    const now = planVocabAddition(
-      { rows, entries },
-      { caseInsensitive, strategies, overrides },
-      { ...targets, vocabulary: { ...(vocabulary || {}), id: vocabularyId, items } },
-    );
-    if (planWrites(now) !== planWrites(plan)) throw new ChangedSinceReview();
-  };
-
+  // The plan is sent whole, one transaction: what it writes all lands or
+  // none of it does. In its turn behind the entry saves, the vocabulary is
+  // read again and planned again. When that plan would write something other
+  // than the one reviewed, nothing is sent and the review shows the new one.
+  // Otherwise the new plan is sent, carrying the time of that read, and core
+  // refuses it whole (409) if the vocabulary changed after it: the review is
+  // shown again then too. A resend after a lost answer is the same request
+  // under the same key.
   const runImport = async () => {
     setStep('running');
     setFailure(null);
     setReplanned(false);
-    const { specs: planned, updates } = writes;
-    const total = planned.length + updates.length;
-    let created = 0;
-    let updated = 0;
-    setProgress({ done: 0, total, phase: planned.length ? 'adding' : 'updating' });
+    const total = plan.results.created + plan.results.updated;
+    setProgress({ done: 0, total, phase: plan.results.created ? 'adding' : 'updating' });
+    let done = null;
+    const operation = { label: bulkAddLabel(vocabularyName), ...BULK_ADD_GROUP };
     const { landed, error } = await send(
-      bulkAddLabel(vocabularyName),
-      async (setMessage, specs) => {
-        created = 0;
-        updated = 0;
-        await writeBulkAdd(client, {
-          specs,
-          updates,
-          onProgress: (p) => {
-            created = p.created;
-            updated = p.updated;
-            setProgress({ done: created + updated, total, phase: p.phase });
-          },
-        });
-        setMessage(bulkAddMessage(created, updated));
+      operation.label,
+      async (setMessage, planned) => {
+        await ingestStructure(client, planned, { operation });
+        done = planned.results;
+        setProgress({ done: total, total, phase: 'updating' });
+        setMessage(bulkAddMessage(done.created, done.updated));
       },
       {
-        // The entries are read again in the import's turn, and again before
-        // a resend. When they changed since the review, so that this plan
-        // would now write something else, nothing more is written: the
-        // refusal re-reads the entries and the review shows the plan made
-        // against them. The creates' ids are the plan's, so every send makes
-        // the same ones.
         plan: async () => {
-          sameAsReview(await readItems());
-          return planned;
-        },
-        // On a resend, what this run's first send landed is not a change
-        // since the review: its creates are left out, and an entry its
-        // update filled in counts as the review read it.
-        recheck: async (specs) => {
-          const ours = new Set(specs.map((c) => c.id));
-          const reviewed = new Map(existingItems.map((it) => [settledId(it.id), it]));
-          const patches = new Map(updates.map((u) => [settledId(u.id), followIds(u.patch)]));
-          const filled = (it) => {
-            const patch = patches.get(it.id);
-            return (
-              !!patch &&
-              Object.entries(patch).every(
-                ([k, v]) => JSON.stringify(it.metadata?.[k]) === JSON.stringify(v),
-              )
-            );
-          };
-          const items = (await readItems())
-            .filter((it) => !ours.has(it.id))
-            .map((it) => (filled(it) ? (reviewed.get(it.id) ?? it) : it));
-          sameAsReview(items);
-          return specs;
+          const fresh = await readVocabulary(client, vocabularyId);
+          const now = planVocabAddition(
+            { rows, entries },
+            { caseInsensitive, strategies, overrides },
+            { ...targets, vocabulary: { ...(vocabulary || {}), ...fresh, id: vocabularyId } },
+          );
+          if (planWrites(now) !== planWrites(plan)) throw new ChangedSinceReview();
+          return now;
         },
         ...BULK_ADD_GROUP,
       },
     );
     if (landed) {
+      const { created, updated } = done ?? plan.results;
       await onImported();
       notifySuccess(
         created && updated
@@ -716,19 +680,16 @@ export const BulkAddDialog = ({
       close();
       return;
     }
-    if (error instanceof ChangedSinceReview) {
+    if (error instanceof ChangedSinceReview || statusOf(error) === 409) {
       setReplanned(true);
       setStep('review');
       return;
     }
     console.error('Bulk add failed:', error);
-    // What landed is in the vocabulary now, and the review, if it is opened
-    // again, shows it as already present.
-    if (created || updated) await onImported();
     setFailure({
       message: humanizeError(error, t('The server rejected the import.')),
-      created,
-      updated,
+      created: 0,
+      updated: 0,
     });
   };
 
@@ -1064,7 +1025,7 @@ export const BulkAddDialog = ({
   };
 
   const renderReview = () => {
-    const rows = plan.decisions.filter(FILTERS[filter].match);
+    const rows = plan.review.decisions.filter(FILTERS[filter].match);
     const pages = Math.max(1, Math.ceil(rows.length / PAGE_ROWS));
     const at = Math.min(page, pages - 1);
     const visible = rows.slice(at * PAGE_ROWS, (at + 1) * PAGE_ROWS);
@@ -1103,7 +1064,7 @@ export const BulkAddDialog = ({
                   <option key={key} value={key}>
                     {t('{label} ({n})', {
                       label: t(f.label),
-                      n: n(plan.decisions.filter(f.match).length),
+                      n: n(plan.review.decisions.filter(f.match).length),
                     })}
                   </option>
                 ))}
@@ -1227,7 +1188,7 @@ export const BulkAddDialog = ({
             question of which one wins. */}
         <div className="rounded-md border px-3 py-1">
           {SUMMARY.map(({ kind, tone, label }) =>
-            plan.counts[kind] === 0 ? null : (
+            plan.review.counts[kind] === 0 ? null : (
               <button
                 key={kind}
                 type="button"
@@ -1245,7 +1206,7 @@ export const BulkAddDialog = ({
                     tone === 'muted' && 'text-muted-foreground',
                   )}
                 >
-                  {n(plan.counts[kind])}
+                  {n(plan.review.counts[kind])}
                 </span>
                 <span className="min-w-0 flex-1 text-sm">{t(label)}</span>
               </button>
@@ -1362,14 +1323,14 @@ export const BulkAddDialog = ({
               <Button disabled={!totalWrites} onClick={runImport}>
                 {!totalWrites
                   ? t('Nothing to import')
-                  : writes.specs.length && writes.updates.length
+                  : plan.results.created && plan.results.updated
                     ? t('Add {creates} · update {updates}', {
-                        creates: n(writes.specs.length),
-                        updates: n(writes.updates.length),
+                        creates: n(plan.results.created),
+                        updates: n(plan.results.updated),
                       })
-                    : writes.specs.length
-                      ? t('Add {n}', { n: n(writes.specs.length) })
-                      : t('update {n}', { n: n(writes.updates.length) })}
+                    : plan.results.created
+                      ? t('Add {n}', { n: n(plan.results.created) })
+                      : t('update {n}', { n: n(plan.results.updated) })}
               </Button>
             </>
           )}

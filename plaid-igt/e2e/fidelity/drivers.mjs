@@ -4,10 +4,9 @@
 //
 // Both halves call the app's own code in the order its screens do. Export is
 // `runExport` with the preset the Export presets screen creates
-// (ExportPresetsSettings.jsx), and import is the screen's read, build and
-// setup-data derivation followed by the run that useProjectImportRun makes:
-// project setup, the import record, the engine, the record cleared, or for
-// ELAN and the archive the planned import sent to core (runPlannedImport). Where a
+// (ExportPresetsSettings.jsx), and import is the screen's read and build,
+// planned and sent to core as useProjectImportRun sends it
+// (runPlannedImport). Where a
 // screen asks a question (a CLDF column's mapping, an ELAN tier's role) the
 // runner takes the answer the screen pre-fills.
 //
@@ -20,16 +19,12 @@
 import { File } from 'node:buffer';
 import { unzipSync } from 'fflate';
 import { readLanguages } from '../../src/domain/igtConfig.js';
-import {
-  runPlannedImport,
-  runProjectImport as runImport,
-} from '../../src/import/runProjectImport.js';
+import { runPlannedImport } from '../../src/import/runProjectImport.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
 import { buildCldfDocuments, deriveImportOptions } from '../../src/import/cldf/buildDocuments.js';
-import { runCldfImport } from '../../src/import/cldf/importEngine.js';
-import { deriveSetupData as cldfSetupData } from '../../src/import/cldf/plan.js';
+import { CLDF_OPERATION, cldfSource, planCldfProject } from '../../src/import/cldf/plan.js';
 import { readCldfDataset } from '../../src/import/cldf/readDataset.js';
 import {
   buildElanBatch,
@@ -80,22 +75,6 @@ export const exportProject = (client, projectId, formatId, over = null) =>
 export const exportDocument = (client, projectId, documentId, formatId) =>
   exportScope(client, projectId, formatId, { type: 'document', id: documentId });
 
-// useProjectImportRun's `start`, without the React state: setup, the import
-// record written as soon as the project exists, the engine, and the record
-// cleared (src/import/runProjectImport.js, which the hook runs too).
-async function runProjectImport(client, { kind, source, setupData, vocabId = null, run }) {
-  const { projectId, result, cleared } = await runImport({
-    client,
-    kind,
-    source,
-    setupData,
-    vocabId,
-    run,
-  });
-  if (!cleared) throw new Error('the import record could not be cleared');
-  return { projectId, warnings: result?.warnings ?? [] };
-}
-
 // The archive planned and sent as the screen sends it (native/run.js).
 async function importArchive(client, archive, name, source) {
   const { projectId, result, cleared } = await runArchiveImport({
@@ -116,15 +95,16 @@ async function importNative(client, bytes, name) {
 async function importCldf(client, bytes, name) {
   const dataset = readCldfDataset(bytes);
   const build = buildCldfDocuments(dataset, deriveImportOptions(dataset));
-  const out = await runProjectImport(client, {
+  const { projectId, result, cleared } = await runPlannedImport({
+    client,
     kind: 'CLDF',
-    source: dataset.title ?? null,
-    setupData: cldfSetupData(build, name),
-    vocabId: async ({ projectId }) =>
-      ((await client.projects.get(projectId)).vocabs || [])[0]?.id ?? null,
-    run: (ctx) => runCldfImport({ client, projectId: ctx.projectId, build }),
+    source: cldfSource(dataset),
+    structure: planCldfProject(build, name),
+    operation: CLDF_OPERATION,
+    limits: ingestLimitsFor(await client.server.limits()),
   });
-  return { ...out, warnings: [...(dataset.warnings || []), ...out.warnings] };
+  if (!cleared) throw new Error('the import record could not be cleared');
+  return { projectId, warnings: [...(dataset.warnings || []), ...(result?.warnings ?? [])] };
 }
 
 const EAF = /\.eaf$/i;

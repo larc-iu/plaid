@@ -800,7 +800,7 @@ describe('round trip through the exporter', () => {
   });
 
   it("keeps a lone sense's own facts on the entry, and homograph off the schema", async () => {
-    const { importLexicon } = await import('./importEngine.js');
+    const { planLexiconItems } = await import('./plan.js');
     const vocab = {
       id: 'v1',
       name: 'Lexicon',
@@ -828,27 +828,9 @@ describe('round trip through the exporter', () => {
     });
     const zipped = zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(f.data)])));
     const { lexicon } = buildCldfDocuments(readCldfDataset(zipped));
-    const created = [];
-    let writtenFields = null;
-    const client = {
-      vocabLayers: {
-        get: async () => ({ id: 'v', config: { igt: {} }, items: [] }),
-        setConfig: async (_id, _ns, key, value) => {
-          if (key === 'fields') writtenFields = value;
-        },
-      },
-      vocabItems: {
-        bulkCreate: async (rows) => {
-          created.push(...rows);
-          return { ids: rows.map((_, i) => `n${i}`) };
-        },
-        bulkUpdate: async (body) => ({ count: body.length }),
-      },
-      // A batch is a view of the client with the same bundles, and this fake
-      // writes the same way on either.
-      batched: async (fn) => fn(client),
-    };
-    await importLexicon({ client, vocabId: 'v', lexicon });
+    const { items, fieldKeys } = planLexiconItems(lexicon);
+    const created = items;
+    const writtenFields = Object.fromEntries([...fieldKeys].map((k) => [k, {}]));
     // One sense IS the entry's meaning, so its part of speech rides along.
     expect(created[0].metadata).toMatchObject({ gloss: 'bench', pos: 'noun', homograph: 1 });
     // homograph is structure, never a field the schema declares.

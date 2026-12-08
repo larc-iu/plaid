@@ -205,9 +205,9 @@ describe('planCldfProject', () => {
     ]);
   });
 
-  it('puts two spellings of one name into the first vocabulary of that name, as the engine found it', () => {
-    // One name, composed and decomposed: setup makes both, and the engine
-    // found the first for each.
+  it('puts two spellings of one name into the one vocabulary setup makes for it', () => {
+    // One name, composed and decomposed: setup made one vocabulary, and the
+    // engine found it for each.
     const composed = 'Nom\u00e9s';
     const decomposed = 'Nome\u0301s';
     const build = {
@@ -218,10 +218,7 @@ describe('planCldfProject', () => {
       ],
     };
     const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
-    expect(plan.project.vocabs.map((v) => [v.name, v.items.length])).toEqual([
-      [composed, 4],
-      [decomposed, 0],
-    ]);
+    expect(plan.project.vocabs.map((v) => [v.name, v.items.length])).toEqual([[composed, 4]]);
   });
 
   it("lists a document's recording to be made playable after it is written", () => {

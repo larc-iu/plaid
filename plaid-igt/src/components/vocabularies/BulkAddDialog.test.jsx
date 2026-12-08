@@ -31,12 +31,16 @@ const FIELDS = [
 
 const open = async ({
   existingItems = [],
-  bulkCreate = vi.fn(async () => {}),
+  ingest = vi.fn(async () => ({})),
   onImported,
   onOpenChange = () => {},
   fields = FIELDS,
 } = {}) => {
-  const client = { vocabItems: { bulkCreate, bulkUpdate: vi.fn(async () => {}) } };
+  // The plan goes to core as one import, under the dialog's operation.
+  const client = {
+    imports: { ingest },
+    withOperation: async (_label, fn) => fn(() => {}),
+  };
   const send = async (_label, write, { plan } = {}) => {
     try {
       await write(() => {}, plan ? await plan() : undefined);
@@ -111,8 +115,8 @@ describe('Bulk Add', () => {
   });
 
   it('gives every row the same value for a field no column supplies', async () => {
-    const bulkCreate = vi.fn(async () => {});
-    const { view } = await open({ bulkCreate });
+    const ingest = vi.fn(async () => ({}));
+    const { view } = await open({ ingest });
     mounted = view;
     await paste(view, 'form\tgloss\nperro\tdog\nchat\tcat');
     const add = all(document.body, 'select').find((s) => s.textContent.includes('Add a field…'));
@@ -125,10 +129,11 @@ describe('Bulk Add', () => {
       button('Add 2').click();
       await settle(5);
     });
-    const sent = bulkCreate.mock.calls[0][0];
+    expect(ingest).toHaveBeenCalledTimes(1);
+    const sent = ingest.mock.calls[0][0].project.vocabs[0].items;
     expect(sent.map((c) => c.metadata.source)).toEqual(['Word list', 'Word list']);
     // Each under a minted id (R2-RULES-5).
-    expect(mintedSpecs(sent, 'vocabItems.bulkCreate')).toHaveLength(2);
+    expect(mintedSpecs(sent, 'imports.ingest')).toHaveLength(2);
   });
 
   it('pages through a long review', async () => {
@@ -148,10 +153,10 @@ describe('Bulk Add', () => {
   });
 
   it('keeps everything after a failed import and goes back to the review', async () => {
-    const bulkCreate = vi.fn(async () => {
+    const ingest = vi.fn(async () => {
       throw new Error('The server went away.');
     });
-    const { view } = await open({ bulkCreate });
+    const { view } = await open({ ingest });
     mounted = view;
     await paste(view, 'form\tgloss\nperro\tdog');
     await view.step(() => button('Next: review').click());
@@ -161,6 +166,26 @@ describe('Bulk Add', () => {
     });
     expect(document.body.textContent).toContain('The server went away.');
     await view.step(() => button('Back to review').click());
+    expect(button('Add 1')).toBeTruthy();
+  });
+
+  it('shows the review again when core refuses the import for a vocabulary changed since', async () => {
+    const ingest = vi.fn(async () => {
+      throw Object.assign(new Error('This vocabulary was changed by someone else.'), {
+        status: 409,
+      });
+    });
+    const { view } = await open({ ingest });
+    mounted = view;
+    await paste(view, 'form\tgloss\nperro\tdog');
+    await view.step(() => button('Next: review').click());
+    await view.step(async () => {
+      button('Add 1').click();
+      await settle(5);
+    });
+    expect(document.body.textContent).toContain(
+      'Entries changed since this review. Check the changes again.',
+    );
     expect(button('Add 1')).toBeTruthy();
   });
 

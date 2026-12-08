@@ -9,7 +9,7 @@
 //   resolveIgtTargets   the layers setup made, as the ids the engine writes to
 //   createDocumentShell the document row, its baseline text, and the sentence
 //                       partition over it
-//   writeDocumentLayers its words, morphemes and annotations, and
+//   writeDocumentLayers its words, morphemes and annotations (FLEx), and
 //   finishDocument      its recording
 //
 // They live here so a project-level fact learned by one importer is learned by
@@ -31,7 +31,6 @@ import {
   findMorphemeTokenLayer,
   findSentenceTokenLayer,
   findWordTokenLayer,
-  isOrthographyKey,
   readOrthographies,
   readScope,
 } from '../domain/igtConfig.js';
@@ -329,56 +328,6 @@ export async function writeDocumentLayers({
     await bulkInChunks(withMintedIds(specs), check, (part) => client.spans.bulkCreate(part));
   }
   return { wordIds, morphemeIds };
-}
-
-/**
- * A built document (the shape the CLDF and ELAN builds produce: `sentences[].fields`,
- * `words[].{begin, end, fields, morphemes}`, each morpheme `{form, morphType, fields}`, and
- * `equals`, the "=" records the CLDF build gives a morpheme)
- * written through `writeDocumentLayers`.
- */
-export async function writeBuiltDocument({
-  client,
-  targets,
-  textId,
-  sentenceIds,
-  doc,
-  check,
-  progress,
-}) {
-  const spanLayerFor = (scope, name) => targets.spanLayerByScopeName.get(`${scope}:${name}`);
-  // Orthography values ride in token metadata under their orthography key,
-  // the same convention the editor and the other importers use. Every other
-  // field is a span on its layer.
-  const spansOf = (scope, fields) =>
-    Object.entries(fields || {})
-      .filter(([name, value]) => value && !isOrthographyKey(name))
-      .map(([name, value]) => ({ layerId: spanLayerFor(scope, name), value }));
-  await writeDocumentLayers({
-    client,
-    targets,
-    textId,
-    sentenceIds,
-    sentenceSpans: doc.sentences.map((s) => spansOf('Sentence', s.fields)),
-    words: doc.words.map((w) => ({
-      begin: w.begin,
-      end: w.end,
-      metadata: Object.fromEntries(
-        Object.entries(w.fields).filter(([key]) => isOrthographyKey(key)),
-      ),
-      spans: spansOf('Word', w.fields),
-      morphemes: (w.morphemes || []).map((m) => ({
-        metadata: {
-          ...(m.form != null ? { form: m.form } : {}),
-          ...(m.morphType ? { morphType: m.morphType } : {}),
-          ...(m.equals || {}),
-        },
-        spans: spansOf('Morpheme', m.fields),
-      })),
-    })),
-    check,
-    progress,
-  });
 }
 
 /**

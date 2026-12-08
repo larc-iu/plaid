@@ -47,12 +47,12 @@ import {
   groupingChoices,
   SINGLE_TEXT,
 } from '../../plaid-igt/src/import/cldf/buildDocuments.js';
-import { runCldfImport } from '../../plaid-igt/src/import/cldf/importEngine.js';
 import {
   CLDF_IMPORT_KIND,
+  CLDF_OPERATION,
   cldfProjectName,
   cldfSource,
-  deriveSetupData as cldfSetupData,
+  planCldfProject,
 } from '../../plaid-igt/src/import/cldf/plan.js';
 import {
   ELAN_IMPORT_KIND,
@@ -412,15 +412,18 @@ function reviewCldf(source, answers) {
     notes: [],
     notRead,
     problems,
+    // Planned as the screen plans it, and sent as it sends it. The plan is
+    // not offered as `plan`, since the converter does not read a plan with a
+    // lexicon yet: it goes into the stand-in's import route.
     run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runProjectImport({
+      const { projectId, result } = await runPlannedImport({
         client,
-        onSetupProgress: setupProgress(onProgress),
         kind: CLDF_IMPORT_KIND,
         source: cldfSource(dataset),
-        setupData: cldfSetupData(build, name.trim()),
-        run: ({ projectId: id, shouldStop }) =>
-          runCldfImport({ client, projectId: id, build, shouldStop, onProgress }),
+        structure: planCldfProject(build, name.trim()),
+        operation: CLDF_OPERATION,
+        limits: ingestLimitsFor(await client.server.limits()),
+        onProgress,
       });
       const warnings = [
         ...(dataset.warnings || []),
@@ -883,13 +886,16 @@ function reviewLexicon(source, answers) {
         },
         onProgress,
       );
-      const rejected = countRejected([...added.entries, ...added.plan.decisions]);
+      const rejected = countRejected([
+        ...added.plan.review.entries,
+        ...added.plan.review.decisions,
+      ]);
       const warnings = rejected
         ? [
-            `${rejected} row(s) had values left out (${rejectedFields([...added.entries, ...added.plan.decisions]).join(', ')}).`,
+            `${rejected} row(s) had values left out (${rejectedFields([...added.plan.review.entries, ...added.plan.review.decisions]).join(', ')}).`,
           ]
         : [];
-      const left = added.plan.decisions.filter((d) => d.action === 'skip').length;
+      const left = added.plan.review.decisions.filter((d) => d.action === 'skip').length;
       // Each row is one decision: written, or not (already there, or left out).
       return {
         projectId,

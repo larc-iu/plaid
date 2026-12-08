@@ -24,8 +24,7 @@ import { sameName } from '@ui/lib/nameKey.js';
 import { t } from '@ui/lib/i18n.js';
 import { sameConfig } from '@ui/domain/configCells.js';
 import { IGT_NAMESPACE, readVocabFields } from '../../domain/igtConfig.js';
-import { ENTRY_ROLES, isReservedFieldName, seedDefaultFields } from '../../domain/vocabFields.js';
-import { statusFieldSeed } from '../../domain/vocabDictionary.js';
+import { ENTRY_ROLES, isReservedFieldName } from '../../domain/vocabFields.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import { planNewFields, planOrthographies, resolveIgtTargets, setupDataFor } from '../project.js';
 import { planBuiltDocument, planNewProject } from '../projectPlan.js';
@@ -225,20 +224,6 @@ const mergeFields = (fields, keys) => {
 };
 
 /**
- * A new vocabulary as project setup makes one, with its config (the core
- * fields plus Status and its list, statusFieldSeed) and no items yet.
- */
-const newVocabulary = (name, mint) => {
-  const seed = statusFieldSeed({ fieldsConfig: seedDefaultFields(), tagsets: {} });
-  return {
-    id: mint(),
-    name,
-    config: { [IGT_NAMESPACE]: { tagsets: seed.tagsets, fields: seed.fieldsConfig } },
-    items: [],
-  };
-};
-
-/**
  * The lexicon of `build` into `vocabs` (each `{id, name, config}`, planned or
  * read): each name the entries give, into the vocabulary of that name, and
  * with one lexicon and one vocabulary, whatever it is called. Answers, per
@@ -317,10 +302,10 @@ function planDocuments(build, targets, warn, mint) {
  */
 export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
   const setupData = deriveSetupData(build, projectName);
-  // The vocabularies are planned below, where the engine's choices are.
-  const project = planNewProject({ ...setupData, vocabulary: { vocabularies: [] } }, { mint });
-  const vocabs = setupData.vocabulary.vocabularies.map((v) => newVocabulary(v.name, mint));
-  if (vocabs.length) project.vocabs = vocabs;
+  // The vocabularies are setup's, seeded as it seeds them, and the entries
+  // go into them below.
+  const project = planNewProject(setupData, { mint });
+  const vocabs = project.vocabs || [];
 
   // The dataset's LanguageTable is where the project's language identity
   // comes from, and it knows more than a tag: a name, a Glottocode and
@@ -332,7 +317,7 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
   const warn = (text, document = null) => warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
   for (const { vocab, items, fields } of planLexicon(build, vocabs, warn, mint)) {
-    vocab.items.push(...items);
+    vocab.items = [...(vocab.items || []), ...items];
     vocab.config[IGT_NAMESPACE].fields = fields;
   }
   const { documents, media } = planDocuments(build, resolveTargets(project, build), warn, mint);

@@ -5,7 +5,7 @@
 //   node --import ./e2e/live/aliases.mjs e2e/live/cldf.mjs <a-cldf-dataset.zip> [--keep]
 //
 // 1. read the dataset, take a slice of it, and import it into a fresh project
-//    through the real setup executor + import engine
+//    as the screen plans it and sends it
 // 2. read the project back off the server and check what landed
 // 3. export it again as CLDF and validate the result with pycldf
 // 4. re-import that export into a second project and compare the two
@@ -21,9 +21,9 @@ import PlaidClient from '@larc-iu/plaid-client';
 import { readToken } from '../fixtures.js';
 import { readCldfDataset } from '../../src/import/cldf/readDataset.js';
 import { buildCldfDocuments } from '../../src/import/cldf/buildDocuments.js';
-import { runCldfImport } from '../../src/import/cldf/importEngine.js';
-import { deriveSetupData } from '../../src/import/cldf/plan.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
+import { CLDF_OPERATION, cldfSource, planCldfProject } from '../../src/import/cldf/plan.js';
+import { ingestLimitsFor } from '../../src/import/ingest.js';
+import { runPlannedImport } from '../../src/import/runProjectImport.js';
 import { runExport } from '../../src/export/runExport.js';
 import { newPreset } from '../../src/export/presets.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
@@ -53,15 +53,16 @@ const created = [];
 
 async function importDataset(dataset, name) {
   const build = buildCldfDocuments(dataset);
-  const setup = await executeProjectSetup({
+  const { projectId, result } = await runPlannedImport({
     client,
-    isNewProject: true,
-    setupData: deriveSetupData(build, name),
+    kind: 'CLDF',
+    source: cldfSource(dataset),
+    structure: planCldfProject(build, name),
+    operation: CLDF_OPERATION,
+    limits: ingestLimitsFor(await client.server.limits()),
     onProjectCreated: (id) => created.push(id),
   });
-  if (setup.failures.length) throw new Error(setup.failures.join('. '));
-  const result = await runCldfImport({ client, projectId: setup.projectId, build });
-  return { projectId: setup.projectId, build, result };
+  return { projectId, build, result };
 }
 
 /** Read a whole project back off the server as IgtDocuments. */

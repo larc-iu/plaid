@@ -1,16 +1,15 @@
 // Bulk Add as a plan, and its writes. `planVocabAddition` is what a table
 // adds to a vocabulary and changes in it, a pure function of the table, the
 // person's answers and a snapshot of the vocabulary (vocabBulk.js does the
-// reading and the row-by-row decisions). Then the chunked creates and
-// updates that write it, the operation they go under, and a whole run with
-// no screen. The dialog (BulkAddDialog.jsx) shows the plan and sends its
-// writes through the entry queue, planned once and rechecked on a resend,
-// and the fidelity round trip (e2e/fidelity/vocabTsv.mjs) and the converter
-// run `bulkAddTable`, so a table goes into a vocabulary the same way from
-// all three.
+// reading and the row-by-row decisions), sent by the shared sending code
+// (ingest.js) in one transaction, refused when the vocabulary changed since
+// its snapshot. Then the operation it goes under, and a whole run with no
+// screen. The dialog (BulkAddDialog.jsx) shows the plan and sends it through
+// the entry queue, and the fidelity round trip (e2e/fidelity/vocabTsv.mjs)
+// and the converter run `bulkAddTable`, so a table goes into a vocabulary
+// the same way from all three.
 
-import { metadataOps, uuidv7 } from '@larc-iu/plaid-client';
-import { CHUNK } from '../domain/bulk.js';
+import { uuidv7 } from '@larc-iu/plaid-client';
 import { readVocabFields } from '../domain/igtConfig.js';
 import {
   FIELD_TYPES,
@@ -18,7 +17,7 @@ import {
   normalizeVocabFields,
   vocabTagsetByField,
 } from '../domain/vocabFields.js';
-import { followIds, settledId } from '@ui/domain/pendingIds.js';
+import { ingestStructure } from './ingest.js';
 import {
   DEFAULT_STRATEGIES,
   guessColumns,
@@ -100,14 +99,15 @@ export const tableEntries = (rows, choices, snapshot) => {
  *   from the config. Nothing else of the vocabulary or its project goes into
  *   a decision.
  *
- * Answers `{project, entries, decisions, counts, results, warnings}`.
+ * Answers `{project, review, results, warnings}`.
  * `project` names the vocabulary's home and the vocabulary itself, with
  * `expected.timeModified`, the time the snapshot read: the write is refused
  * when the vocabulary has changed since, rather than merged. `items` are the
  * new entries, each under an id `mint` makes, and `setItemMetadata` the
  * values written on entries that exist (`{id, metadata}`, each key set).
- * `decisions` and `counts` are what the review shows, row by row, so what is
- * shown and what is written are one answer.
+ * `review` (client only) is `{entries, decisions, counts}`, what the dialog
+ * shows row by row, so what is shown and what is written are one answer.
+ * `results` is `{created, updated}`.
  */
 export function planVocabAddition(table, choices, snapshot, { mint = uuidv7 } = {}) {
   const { vocabulary } = snapshot;
@@ -139,48 +139,10 @@ export function planVocabAddition(table, choices, snapshot, { mint = uuidv7 } = 
         },
       ],
     },
-    entries,
-    decisions: plan.decisions,
-    counts: plan.counts,
+    review: { entries, decisions: plan.decisions, counts: plan.counts },
     results: { created: items.length, updated: plan.updates.length },
     warnings: [],
   };
-}
-
-/** The one vocabulary a planVocabAddition plan writes into. */
-const plannedVocabulary = (plan) => plan.project.vocabs[0];
-
-/**
- * Write a plan: the creates through the uncapped bulk endpoint in chunks,
- * then the updates as bulk metadata patches. A chunk that fails leaves the
- * earlier ones in place, which is safe to re-run: the plan is computed
- * against the vocabulary as it stands, so a second pass sees the landed
- * entries as already present. An entry still being made when this was
- * planned is named by the server's id once its create has landed.
- *
- * `onProgress({created, updated, phase})` after each chunk, phase 'adding'
- * or 'updating'. Resolves `{created, updated}`.
- */
-export async function writeBulkAdd(client, { specs, updates, onProgress = () => {} }) {
-  let created = 0;
-  let updated = 0;
-  for (let i = 0; i < specs.length; i += CHUNK) {
-    const chunk = specs.slice(i, i + CHUNK);
-    await client.vocabItems.bulkCreate(
-      chunk.map((c) => (c.metadata ? { ...c, metadata: followIds(c.metadata) } : c)),
-    );
-    created += chunk.length;
-    onProgress({ created, updated, phase: 'adding' });
-  }
-  for (let i = 0; i < updates.length; i += CHUNK) {
-    const chunk = updates.slice(i, i + CHUNK);
-    await client.vocabItems.bulkUpdate(
-      chunk.map((u) => ({ id: settledId(u.id), metadata: followIds(metadataOps(u.patch)) })),
-    );
-    updated += chunk.length;
-    onProgress({ created, updated, phase: 'updating' });
-  }
-  return { created, updated };
 }
 
 /**
@@ -204,33 +166,21 @@ export const bulkAddDefaults = (rows, fieldNames) => {
 
 /**
  * Bulk Add `rows` into `vocabulary` (a vocabLayers.get with its items) with
- * no screen: planned as the dialog plans, written as it writes, under its
- * operation. `answers` are the dialog's (bulkAddDefaults' shape).
- * Resolves `{entries, plan, created, updated}`.
+ * no screen: planned as the dialog plans (planVocabAddition) and sent as it
+ * sends, through the shared sending code under its operation. `answers` are
+ * the dialog's (bulkAddDefaults' shape). Resolves `{plan, created, updated}`.
  */
 export async function bulkAddTable(client, { vocabulary, rows, answers, overrides = {} }) {
   const plan = planVocabAddition({ rows }, { ...answers, overrides }, { vocabulary });
-  let done = { created: 0, updated: 0 };
+  const { created, updated } = plan.results;
+  const operation = { label: bulkAddLabel(vocabulary.name), ...BULK_ADD_GROUP };
   await client.withOperation(
-    bulkAddLabel(vocabulary.name),
+    operation.label,
     async (setMessage) => {
-      done = await writeBulkAdd(client, plannedWrites(plan));
-      setMessage(bulkAddMessage(done.created, done.updated));
+      await ingestStructure(client, plan, { operation });
+      setMessage(bulkAddMessage(created, updated));
     },
     BULK_ADD_GROUP,
   );
-  return { entries: plan.entries, plan, ...done };
+  return { plan, created, updated };
 }
-
-/**
- * A planVocabAddition plan as writeBulkAdd's `{specs, updates}`: the new
- * entries under the ids the plan minted, then the values set on entries
- * that exist.
- */
-export const plannedWrites = (plan) => {
-  const vocab = plannedVocabulary(plan);
-  return {
-    specs: vocab.items.map((it) => ({ ...it, vocabLayerId: vocab.id })),
-    updates: vocab.setItemMetadata.map((u) => ({ id: u.id, patch: u.metadata })),
-  };
-};

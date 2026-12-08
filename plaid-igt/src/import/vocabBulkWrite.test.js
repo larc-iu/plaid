@@ -1,21 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { metadataOps } from '@larc-iu/plaid-client';
-import { CHUNK } from '@/domain/bulk';
 import { IGT_NAMESPACE } from '@/domain/igtConfig';
+import { checkPlan } from './planShape.js';
 import { parseTable, FORM, IGNORE } from './vocabBulk.js';
 import {
   BULK_ADD_GROUP,
   bulkAddDefaults,
   bulkAddFieldNames,
   bulkAddTable,
-  plannedWrites,
   planVocabAddition,
   tableEntries,
-  writeBulkAdd,
 } from './vocabBulkWrite.js';
 
-// Bulk Add's writes, which the dialog, the fidelity round trip and the
-// converter share: what is sent, in what chunks, under which operation.
+// Bulk Add as a plan, which the dialog, the fidelity round trip and the
+// converter share: what it writes, sent as one import under its operation.
 
 /** A client that records what it is sent. */
 const recorder = () => {
@@ -23,41 +20,14 @@ const recorder = () => {
   return {
     sent,
     client: {
-      vocabItems: {
-        bulkCreate: async (specs) => sent.push(['create', specs]),
-        bulkUpdate: async (updates) => sent.push(['update', updates]),
-      },
+      imports: { ingest: async (body) => sent.push(['import', body]) && {} },
       withOperation: async (label, fn, group) => {
         sent.push(['operation', label, group]);
-        await fn((message) => sent.push(['message', message]));
+        return fn((message) => sent.push(['message', message]));
       },
     },
   };
 };
-
-describe('writeBulkAdd', () => {
-  it('sends the creates and then the updates, in chunks, and counts them', async () => {
-    const { client, sent } = recorder();
-    const specs = Array.from({ length: CHUNK + 1 }, (_, i) => ({
-      vocabLayerId: 'v',
-      form: `w${i}`,
-    }));
-    const progress = [];
-    const done = await writeBulkAdd(client, {
-      specs,
-      updates: [{ id: 'e1', patch: { gloss: 'fish' } }],
-      onProgress: (p) => progress.push(p),
-    });
-    expect(done).toEqual({ created: CHUNK + 1, updated: 1 });
-    expect(sent.map(([kind, body]) => [kind, body.length])).toEqual([
-      ['create', CHUNK],
-      ['create', 1],
-      ['update', 1],
-    ]);
-    expect(sent[2][1]).toEqual([{ id: 'e1', metadata: metadataOps({ gloss: 'fish' }) }]);
-    expect(progress.map((p) => p.phase)).toEqual(['adding', 'adding', 'updating']);
-  });
-});
 
 // Ids in the order they are minted.
 const counter = () => {
@@ -121,7 +91,7 @@ describe('planVocabAddition', () => {
         },
       ],
     });
-    expect(plan.counts).toEqual({
+    expect(plan.review.counts).toEqual({
       blank: 1,
       new: 2,
       identical: 1,
@@ -131,7 +101,7 @@ describe('planVocabAddition', () => {
     });
     expect(plan.results).toEqual({ created: 2, updated: 2 });
     // The second kai row fills the entry the first one makes.
-    expect(plan.decisions.map((d) => [d.line, d.kind, d.action])).toEqual([
+    expect(plan.review.decisions.map((d) => [d.line, d.kind, d.action])).toEqual([
       [2, 'new', 'create'],
       [3, 'new', 'create'],
       [4, 'enrich', 'update'],
@@ -142,18 +112,18 @@ describe('planVocabAddition', () => {
     ]);
   });
 
-  it('is what writeBulkAdd sends: the planned ids, then the values on what exists', () => {
-    const plan = planVocabAddition({ rows }, answers, { vocabulary }, { mint: counter() });
-    expect(plannedWrites(plan)).toEqual({
-      specs: [
-        { id: 'id-1', form: 'tami', metadata: { gloss: 'fish', pos: 'n' }, vocabLayerId: 'v' },
-        { id: 'id-2', form: 'kai', metadata: { gloss: 'food', pos: 'v' }, vocabLayerId: 'v' },
-      ],
-      updates: [
-        { id: 'n1', patch: { gloss: 'hand' } },
-        { id: 'h1', patch: { pos: 'v' } },
-      ],
+  it('is a well formed plan of an addition to an existing vocabulary', () => {
+    const ids = {
+      p: '019b0000-0000-7000-8000-000000000001',
+      v: '019b0000-0000-7000-8000-000000000002',
+    };
+    const plan = planVocabAddition({ rows }, answers, {
+      vocabulary: { ...vocabulary, id: ids.v, project: ids.p, items: [] },
     });
+    // `review` is the dialog's, asked of PLAN-SHAPE as a client-only key.
+    const sent = { ...plan };
+    delete sent.review;
+    expect(checkPlan(sent)).toEqual([]);
   });
 
   it('follows the strategies and a row of its own', () => {
@@ -192,7 +162,7 @@ describe('planVocabAddition', () => {
       form: 'kai',
       metadata: { gloss: 'food' },
     });
-    expect(plan.entries.find((e) => e.rejected?.length)?.rejected).toEqual([
+    expect(plan.review.entries.find((e) => e.rejected?.length)?.rejected).toEqual([
       { field: 'pos', value: 'v' },
     ]);
   });
@@ -201,7 +171,7 @@ describe('planVocabAddition', () => {
     const entries = tableEntries(rows, answers, { vocabulary });
     const a = planVocabAddition({ rows }, answers, { vocabulary }, { mint: counter() });
     const b = planVocabAddition({ rows, entries }, answers, { vocabulary }, { mint: counter() });
-    expect(b.entries).toBe(entries);
+    expect(b.review.entries).toBe(entries);
     expect(JSON.stringify(b)).toBe(JSON.stringify(a));
   });
 
@@ -256,14 +226,19 @@ describe('bulkAddTable', () => {
     const result = await bulkAddTable(client, { vocabulary, rows, answers });
     expect(sent[0]).toEqual(['operation', 'Bulk add to Lake', BULK_ADD_GROUP]);
     expect(BULK_ADD_GROUP).toEqual({ kind: 'import', ref: 'format:table' });
-    const created = sent.find(([kind]) => kind === 'create')[1];
+    // One import, refused if the vocabulary changed since it was read.
+    const imports = sent.filter(([kind]) => kind === 'import');
+    expect(imports).toHaveLength(1);
+    const [vocab] = imports[0][1].project.vocabs;
+    expect(vocab.expected).toEqual({ timeModified: null });
+    const created = vocab.items;
     expect(created.map((c) => [c.form, c.metadata])).toEqual([
       ['tami', { gloss: 'fish', morphType: 'root', pos: 'n' }],
       ['ka', { gloss: 'PL', morphType: 'suffix' }],
     ]);
     // Every create carries an id minted here, so a resend makes the same ones.
     expect(created.every((c) => typeof c.id === 'string')).toBe(true);
-    expect(result.entries[1].rejected).toEqual([{ field: 'pos', value: 'X' }]);
+    expect(result.plan.review.entries[1].rejected).toEqual([{ field: 'pos', value: 'X' }]);
     expect(sent.at(-1)).toEqual(['message', 'Bulk add: 2 entries added, 0 updated']);
   });
 
@@ -276,7 +251,7 @@ describe('bulkAddTable', () => {
       rows,
       answers: { ...answers, mapping: [FORM, 'gloss', IGNORE, IGNORE] },
     });
-    const created = sent.find(([kind]) => kind === 'create')[1];
+    const created = sent.find(([kind]) => kind === 'import')[1].project.vocabs[0].items;
     expect(created.map((c) => c.metadata)).toEqual([
       { gloss: 'fish' },
       { gloss: 'PL', morphType: 'suffix' },
