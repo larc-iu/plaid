@@ -44,7 +44,7 @@ import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../import/elan/plan';
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../import/ingest';
-import { ImportCancelled, priorImports } from '../../import/stamps';
+import { ImportCancelled, priorImports, rereadPriorImports } from '../../import/stamps';
 import { elanTally } from '../../import/elan/tally';
 import { missingFields, similarField } from '../../import/elan/fieldTargets';
 import { existingFields } from '../../domain/fieldInventory';
@@ -297,9 +297,7 @@ export const ImportElanDocuments = () => {
       // languages it recorded) and what is now imported, so a next run from
       // this screen plans from them rather than from the read before.
       setProject(await client.projects.get(projectId));
-      priorImports(client, projectId)
-        .then(setPrior)
-        .catch((err) => console.error('Could not read what is already imported:', err));
+      rereadPriorImports(client, projectId, setPrior);
       const res = {
         ...structure.results,
         recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
@@ -327,9 +325,7 @@ export const ImportElanDocuments = () => {
       setStage('review');
       // What the run made before it stopped is in the project now, and a
       // retry has to see it there rather than make it again.
-      priorImports(client, projectId)
-        .then(setPrior)
-        .catch((err) => console.error('Could not read what is already imported:', err));
+      rereadPriorImports(client, projectId, setPrior);
       if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Failed to import'));
     }
   };

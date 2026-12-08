@@ -76,3 +76,15 @@ export async function priorImports(client, projectId) {
   }
   return { find: (sourceId) => bySource.get(nameKey(sourceId)) ?? null };
 }
+
+/**
+ * Read the listing again after a run, through `setPrior`. It is cleared
+ * first, so a run started before the new listing lands reads it itself
+ * rather than plan from the one before this run.
+ */
+export function rereadPriorImports(client, projectId, setPrior) {
+  setPrior(null);
+  return priorImports(client, projectId)
+    .then(setPrior)
+    .catch((err) => console.error('Could not read what is already imported:', err));
+}
