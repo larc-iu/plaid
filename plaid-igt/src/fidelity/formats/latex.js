@@ -377,8 +377,9 @@ export default {
       where: 'one example per sentence, numbered (1), (2) and so on from the start of each chapter',
     },
     'sentence.link': {
-      carried: 'changed',
-      how: 'Sentences joined by links print together as one example, each a lettered sub-example, the sentence the others link to first. The label and which sentence links to which are not printed.',
+      carried: true,
+      where:
+        'a line under each of the two examples: the label and the other example’s number, linked in the PDF',
     },
     'token.word': {
       carried: true,

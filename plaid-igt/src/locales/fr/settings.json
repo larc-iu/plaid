@@ -387,5 +387,8 @@
   "Labels for a link from one sentence to another in the same document. A label reads from the linked sentence to the one it links to: 12 is an ungrammatical form of 9.": "Libellés d’un lien d’une phrase vers une autre du même document. Un libellé se lit de la phrase liée vers celle à laquelle elle est liée : 12 est une forme agrammaticale de 9.",
   "No labels.": "Aucun libellé.",
   "Add label": "Ajouter un libellé",
-  "This label is listed already.": "Ce libellé est déjà dans la liste."
+  "This label is listed already.": "Ce libellé est déjà dans la liste.",
+  "Label not renamed": "Libellé non renommé",
+  "New name for “{label}”": "Nouveau nom pour « {label} »",
+  "Rename “{label}”": "Renommer « {label} »"
 }

@@ -4,7 +4,6 @@ import { getIgtLayerInfo } from './layerInfo.js';
 import { igtFields } from './igtConstraints.js';
 import {
   DEFAULT_LINK_LABELS,
-  exampleGroups,
   findSentenceLinkLayers,
   linkLabelsOf,
   linkRefusal,
@@ -13,6 +12,7 @@ import {
   sentenceLinksOf,
 } from './sentenceLinks.js';
 import { refusal } from '../../../plaid-client-js/src/testing.js';
+import { __test as i18nTest } from '@ui/lib/i18n.js';
 
 // Links between two sentences of one document: how they are found and read,
 // the rules a new one keeps, what each action writes, what a sentence merge
@@ -251,6 +251,30 @@ describe('linkSentences', () => {
     expect(callOf(doc.client, 'spans.create').args[0]).toBe(endsLayer);
   });
 
+  it('gives the layers the default labels in the app’s language, French here, stored as such', async () => {
+    await i18nTest.switchLanguage('fr', {});
+    try {
+      const doc = bare({ id: 'm@x.org' });
+      expect(linkLabelsOf(null)).toEqual([
+        'forme agrammaticale de',
+        'variante de',
+        'paraphrase de',
+        'réponse à',
+        'correction de',
+      ]);
+      expect(await doc.linkSentences('s-2', 's-1', 'variante de')).toBe(true);
+      await settle();
+      const labels = doc.client.calls.find(
+        (c) => c.kind === 'relationLayers.setConfig' && c.args[2] === 'labels',
+      );
+      expect(labels.args[3][0]).toBe('forme agrammaticale de');
+    } finally {
+      await i18nTest.switchLanguage('en');
+    }
+    // Stored data: read back in English, they stay French.
+    expect(linkLabelsOf({ config: { igt: { labels: ['variante de'] } } })).toEqual(['variante de']);
+  });
+
   it('refuses a writer who is not a maintainer, with the plain sentence, and writes nothing', async () => {
     const doc = bare({ id: 'w@x.org' });
     const onError = vi.fn();
@@ -436,31 +460,5 @@ describe('what a sentence merge and a reset show of the links', () => {
     expect(doc.sentenceLinks).toEqual([]);
     const deleted = doc.client.calls.find((c) => c.kind === 'spans.bulkDelete').args[0];
     expect(deleted).toEqual(expect.arrayContaining(['e-1', 'e-3']));
-  });
-});
-
-describe('exampleGroups', () => {
-  const ids = ['a', 'b', 'c', 'd', 'e'];
-  const l = (source, target) => ({ source, target });
-  it('leaves an unlinked sentence its own example, in document order', () => {
-    expect(exampleGroups(ids, [])).toEqual([['a'], ['b'], ['c'], ['d'], ['e']]);
-  });
-  it('prints the sentence linked to first, where it is, and the linked one after it', () => {
-    // b is an ungrammatical form of d.
-    expect(exampleGroups(ids, [l('b', 'd')])).toEqual([['a'], ['c'], ['d', 'b'], ['e']]);
-  });
-  it('makes one example of a chain and of a sentence linked to two others', () => {
-    // a to b to c: c is the one that links to nothing.
-    expect(exampleGroups(ids, [l('a', 'b'), l('b', 'c')])).toEqual([['c', 'a', 'b'], ['d'], ['e']]);
-    // e linked to both b and d: b is the first that links to nothing.
-    expect(exampleGroups(ids, [l('e', 'b'), l('e', 'd')])).toEqual([['a'], ['b', 'd', 'e'], ['c']]);
-  });
-  it('starts a group in which every sentence links to another at its first sentence', () => {
-    expect(exampleGroups(ids, [l('b', 'd'), l('d', 'b')])).toEqual([
-      ['a'],
-      ['b', 'd'],
-      ['c'],
-      ['e'],
-    ]);
   });
 });

@@ -14,8 +14,8 @@ import { t, msg } from '@ui/lib/i18n.js';
 import { violationsOf } from '@larc-iu/plaid-client';
 import { statusOf } from '@ui/lib/errors.js';
 import {
-  DEFAULT_LINK_LABELS,
   FIRST_LINK_MAINTAINER,
+  defaultLinkLabels,
   linkEndOn,
   linkLabelsOf,
   linkRefusal,
@@ -72,6 +72,8 @@ export const sentenceLinkMutations = {
       return false;
     }
     const made = makes ? { endsId: pendingId(), linksId: pendingId() } : null;
+    // The labels in the app's language, as setup gives a new project.
+    const madeLabels = made ? defaultLinkLabels() : null;
     const layers = made
       ? { ends: { id: made.endsId, spans: [] }, links: { id: made.linksId, relations: [] } }
       : linkLayers(this);
@@ -80,7 +82,7 @@ export const sentenceLinkMutations = {
       {
         sentenceIds: new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id)),
         links: this.sentenceLinks,
-        labels: made ? [...DEFAULT_LINK_LABELS] : linkLabelsOf(layers.links),
+        labels: made ? madeLabels : linkLabelsOf(layers.links),
       },
       sourceId,
       targetId,
@@ -106,7 +108,7 @@ export const sentenceLinkMutations = {
       let ends = infoNext.sentenceLinkEnds;
       let links = infoNext.sentenceLinks;
       if (made) {
-        ends = sentenceLinkLayersRead(made);
+        ends = sentenceLinkLayersRead(made, madeLabels);
         [links] = ends.relationLayers;
         infoNext.sentenceTokenLayer.spanLayers = [
           ...(infoNext.sentenceTokenLayer.spanLayers || []),
@@ -122,7 +124,7 @@ export const sentenceLinkMutations = {
     return this._queueWrite(writeLabel, async () => {
       try {
         await this._client.batched(async (b) => {
-          if (made) queueSentenceLinkLayers(b, settledId(sentenceLayerId), undefined, made);
+          if (made) queueSentenceLinkLayers(b, settledId(sentenceLayerId), madeLabels, made);
           for (const e of madeEnds) {
             b.spans.create(
               made ? made.endsId : layers.ends.id,

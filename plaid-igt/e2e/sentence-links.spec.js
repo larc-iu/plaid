@@ -5,11 +5,13 @@ import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { createScratchProject, roleOf } from './fixtureProject.js';
 
 // Links between two sentences of one document, as a person makes them: a
-// maintainer sets them up in Settings, then in the Analyze grid sentence 3 is
-// linked to sentence 1, both chips show, a chip jumps to the other sentence,
+// project made before them shows the default labels in Settings, a
+// maintainer's first link in the Analyze grid (sentence 3 to sentence 1)
+// makes the layers, both chips show, a chip jumps to the other sentence,
 // the link survives a reload, is relabelled and removed from a chip, and
-// History names each step. Then the LaTeX book prints two linked sentences
-// as one example with lettered parts.
+// History names each step. A label renamed in Settings is the link's new
+// label. Then the LaTeX book prints each linked sentence as its own example,
+// with a reference to the other's number.
 //
 // PLAID_E2E_SCREENS, when set, is a directory each view is saved to.
 
@@ -69,16 +71,13 @@ const freshProject = async () => {
   sentenceIds = [only.id, second.id, third.id];
 };
 
-// Settings, Annotation, Sentence links, Set up: the project predates them.
-const setUpLinks = async (page) => {
+// Settings, Annotation, Sentence links: a project made before them shows
+// the default labels and nothing else to press.
+const seeDefaults = async (page) => {
   await page.goto(`/#/projects/${projectId}/annotation`);
   const card = page.locator('[data-sentence-links-settings]');
-  await expect(card.getByText('Sentence links are not set up in this project.')).toBeVisible({
-    timeout: 20_000,
-  });
-  await expect(card.locator('[data-link-label]')).toHaveCount(5);
-  await card.getByRole('button', { name: 'Set up sentence links' }).click();
-  await expect(card.getByRole('button', { name: 'Add label' })).toBeVisible({ timeout: 15_000 });
+  await expect(card.locator('[data-link-label]')).toHaveCount(5, { timeout: 20_000 });
+  await expect(card.getByText(/set up/i)).toHaveCount(0);
 };
 
 test.afterEach(async () => {
@@ -91,7 +90,7 @@ test('a maintainer sets sentence links up, and a link is made, followed, relabel
 }) => {
   await freshProject();
   await seedAuth(page);
-  await setUpLinks(page);
+  await seeDefaults(page);
   await shot(page, 'settings');
 
   await page.goto(docPath('?tab=analyze'));
@@ -109,7 +108,7 @@ test('a maintainer sets sentence links up, and a link is made, followed, relabel
   await expect(picker).toHaveCount(0);
 
   await expect(chips(page, 3)).toHaveText(['ungrammatical form of 1']);
-  await expect(chips(page, 1)).toHaveText(['3 is ungrammatical form of this']);
+  await expect(chips(page, 1)).toHaveText(['3 ungrammatical form of']);
   await saved(page);
   expect(await storedLinks()).toEqual([[3, 1, 'ungrammatical form of']]);
   await shot(page, 'chips');
@@ -120,7 +119,7 @@ test('a maintainer sets sentence links up, and a link is made, followed, relabel
   await expect(sentence(page, 1)).toHaveClass(/igt-sentence--flash/);
 
   await page.reload();
-  await expect(chips(page, 1)).toHaveText(['3 is ungrammatical form of this'], { timeout: 20_000 });
+  await expect(chips(page, 1)).toHaveText(['3 ungrammatical form of'], { timeout: 20_000 });
 
   // Relabel from a chip.
   await sentence(page, 1).locator('.igt-slink__edit').click();
@@ -145,7 +144,9 @@ test('a maintainer sets sentence links up, and a link is made, followed, relabel
   await expect(page.getByText('Remove the sentence link').first()).toBeVisible({ timeout: 15_000 });
 });
 
-test('the LaTeX book prints two linked sentences as one example', async ({ page }) => {
+test('the LaTeX book prints each linked sentence as its own example with a reference to the other', async ({
+  page,
+}) => {
   await freshProject();
   // A LaTeX book preset, as a maintainer saves one.
   await client.projects.setConfig(projectId, 'igt', 'export', {
@@ -155,7 +156,6 @@ test('the LaTeX book prints two linked sentences as one example', async ({ page 
   });
   // Sentence 3 is an ungrammatical form of sentence 1, made as the grid makes it.
   await seedAuth(page);
-  await setUpLinks(page);
   await page.goto(docPath('?tab=analyze'));
   await expect(page.locator('.igt-sentence')).toHaveCount(3, { timeout: 20_000 });
   await sentence(page, 3).hover();
@@ -174,9 +174,42 @@ test('the LaTeX book prints two linked sentences as one example', async ({ page 
   ]);
   const zip = unzipSync(new Uint8Array(readFileSync(await file.path())));
   const chapter = strFromU8(zip[Object.keys(zip).find((p) => p.startsWith('texts/'))]);
-  const examples = chapter.split('\n\n').filter((b) => /^\\(ex|pex)\n/.test(b));
-  expect(examples.map((b) => b.split('\n')[0])).toEqual(['\\pex', '\\ex']);
-  expect(examples[0].match(/\\a\[label=[ab]\]\n/g)).toHaveLength(2);
-  expect(examples[0].indexOf('pele')).toBeLessThan(examples[0].indexOf('pela'));
-  expect(examples[1]).toContain('tuna');
+  const examples = chapter.split('\n\n').filter((b) => /^\\ex\n/.test(b));
+  // Each sentence keeps the number the Analyze tab gives it.
+  expect(examples).toHaveLength(3);
+  expect(chapter).not.toContain('\\pex');
+  expect(examples[0]).toContain('\\PlaidLinkFrom{3}{ungrammatical form of}');
+  expect(examples[2]).toContain('\\PlaidLinkTo{ungrammatical form of}{1}');
+});
+
+test('a label renamed in Settings relabels the link, in one History entry', async ({ page }) => {
+  await freshProject();
+  await seedAuth(page);
+  await page.goto(docPath('?tab=analyze'));
+  await expect(page.locator('.igt-sentence')).toHaveCount(3, { timeout: 20_000 });
+  await sentence(page, 2).hover();
+  await sentence(page, 2).locator('.igt-slink-add').click();
+  await page.keyboard.type('1');
+  await page.keyboard.press('Enter');
+  await saved(page);
+  expect(await storedLinks()).toEqual([[2, 1, 'ungrammatical form of']]);
+
+  await page.goto(`/#/projects/${projectId}/annotation`);
+  const card = page.locator('[data-sentence-links-settings]');
+  await card
+    .getByRole('button', { name: 'Rename “ungrammatical form of”' })
+    .click({ timeout: 20_000 });
+  const input = card.getByRole('textbox', { name: 'New name for “ungrammatical form of”' });
+  await input.fill('ill-formed variant of');
+  await input.press('Enter');
+  await expect(card.locator('[data-link-label="ill-formed variant of"]')).toBeVisible({
+    timeout: 15_000,
+  });
+  expect(await storedLinks()).toEqual([[2, 1, 'ill-formed variant of']]);
+  const messages = (await client.documents.audit(documentId)).map((e) => e.message);
+  expect(messages.filter((m) => m === 'Rename a sentence link label')).toHaveLength(1);
+
+  await page.goto(docPath('?tab=analyze'));
+  await page.reload();
+  await expect(chips(page, 2)).toHaveText(['ill-formed variant of 1'], { timeout: 20_000 });
 });

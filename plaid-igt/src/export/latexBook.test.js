@@ -530,17 +530,17 @@ describe('formatChapter', () => {
     expect(tex.match(/\\ex\n/g)).toHaveLength(1);
   });
 
-  it('prints sentences joined by a link as one example, the one linked to first, each once', () => {
+  it('prints each linked sentence as its own example, the link a reference to the other’s number', () => {
     // Sentence three is an ungrammatical form of sentence one.
     const tex = formatChapter(makeLinkedFixtureDoc([[2, 0, 'ungrammatical form of']]), SEL);
-    const examples = tex.split('\n\n').filter((b) => /^\\(ex|pex)\n/.test(b));
-    expect(examples.map((b) => b.split('\n')[0])).toEqual(['\\pex', '\\ex']);
-    const [group, alone] = examples;
-    expect(group.match(/\\a\[label=[ab]\]\n\\begingl/g)).toHaveLength(2);
-    expect(group.indexOf('Sentence one.')).toBeLessThan(group.indexOf('Sentence three.'));
-    expect(group.trim().endsWith('\\xe')).toBe(true);
-    expect(alone).toContain('Sentence two.');
-    expect(tex.match(/Sentence three\./g)).toHaveLength(1);
+    const examples = tex.split('\n\n').filter((b) => /^\\ex\n/.test(b));
+    expect(examples).toHaveLength(3);
+    expect(tex).not.toContain('\\pex');
+    expect(examples[0]).toContain(
+      '\\PlaidSentenceLinks{\\PlaidLinkFrom{3}{ungrammatical form of}}',
+    );
+    expect(examples[1]).not.toContain('PlaidSentenceLinks');
+    expect(examples[2]).toContain('\\PlaidSentenceLinks{\\PlaidLinkTo{ungrammatical form of}{1}}');
   });
 
   it('cuts a long name short in the running head only', () => {
@@ -977,7 +977,7 @@ describe('the vocabulary chapter', () => {
       vocabularies: [VOCAB],
       choice: choiceFor(),
       used: new Set(['a2s', 'a1']),
-      exampleNumbers: new Map([['d1/t3', [3, 12, '']]]),
+      exampleNumbers: new Map([['d1/t3', [3, 12]]]),
     });
     expect(tex).toContain(
       '\\chapter*{Vocabulary}\n\\phantomsection\\addcontentsline{toc}{chapter}{Vocabulary}',
@@ -985,7 +985,7 @@ describe('the vocabulary chapter', () => {
     const entries = tex.split('\n').filter((l) => l.startsWith('\\PlaidEntry{'));
     expect(entries).toEqual([
       '\\PlaidEntry{\\PlaidEntryForm{ana}\\PlaidHomonym{1}}{\\PlaidEntryGloss{go\\_out} \\PlaidEntryField{POS}{v} \\PlaidEntryField{See Also}{zapa}}',
-      '\\PlaidEntry{\\PlaidEntryForm{ana}\\PlaidHomonym{2}}{\\PlaidEntryGloss{here} \\PlaidEntryExamples{\\PlaidExampleRef{3}{12}{}} \\PlaidSense{2.1}{\\PlaidEntryGloss{now}} \\PlaidSense{2.2}{\\PlaidEntryForm{anaka} \\PlaidEntryGloss{just now}}}',
+      '\\PlaidEntry{\\PlaidEntryForm{ana}\\PlaidHomonym{2}}{\\PlaidEntryGloss{here} \\PlaidEntryExamples{\\PlaidExampleRef{3}{12}} \\PlaidSense{2.1}{\\PlaidEntryGloss{now}} \\PlaidSense{2.2}{\\PlaidEntryForm{anaka} \\PlaidEntryGloss{just now}}}',
     ]);
     expect(balanced(tex)).toBe(true);
   });
@@ -1226,25 +1226,8 @@ describe('the vocabulary chapter', () => {
     };
     expect([...linkedEntryIds(doc)]).toEqual(['a1', 'z']);
     expect([...exampleNumbersOf(doc, 'd1', 4, new Set(['d1/m1', 'd1/t9', 'd1/s1']))]).toEqual([
-      ['d1/s1', [4, 1, '']],
-      ['d1/m1', [4, 2, '']],
-    ]);
-  });
-
-  it('numbers a sentence printed with the sentence it links to by their example and its letter', () => {
-    // s3 is an ungrammatical form of s1: (1a) s1, (1b) s3, (2) s2.
-    const doc = {
-      sortedSentences: [
-        { id: 's1', tokens: [] },
-        { id: 's2', tokens: [{ id: 't2', morphemes: [] }] },
-        { id: 's3', tokens: [{ id: 't3', morphemes: [{ id: 'm3' }] }] },
-      ],
-      sentenceLinks: [{ id: 'r', source: 's3', target: 's1', label: 'ungrammatical form of' }],
-    };
-    expect([...exampleNumbersOf(doc, 'd1', 2, new Set(['d1/s1', 'd1/t2', 'd1/m3']))]).toEqual([
-      ['d1/s1', [2, 1, 'a']],
-      ['d1/t2', [2, 2, '']],
-      ['d1/m3', [2, 1, 'b']],
+      ['d1/s1', [4, 1]],
+      ['d1/m1', [4, 2]],
     ]);
   });
 

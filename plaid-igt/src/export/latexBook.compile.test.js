@@ -77,10 +77,18 @@ describe.skipIf(!haveTex)('the LaTeX book compiled with LuaLaTeX', () => {
     }
   }, 300_000);
 
-  it('compiles sentences joined by links as lettered sub-examples of one example', () => {
+  it('compiles a link as a reference to the other example, left to right and right to left', () => {
     const sel = latexSelection(defaultLatexOptions(LAYERS), LAYERS);
-    const doc = makeLinkedFixtureDoc([[2, 0, 'ungrammatical form of']]);
-    const texts = [{ name: 'Linked', tex: formatChapter(doc, sel) }];
+    const ltr = makeLinkedFixtureDoc([[2, 0, 'variant of']]);
+    const rtl = makeLinkedFixtureDoc([[1, 0, 'صيغة من']]);
+    rtl.textDirection = 'rtl';
+    rtl.document.name = 'Right to left';
+    const texts = [ltr, rtl].map((doc) => ({
+      name: doc.document.name,
+      tex: formatChapter(doc, sel),
+    }));
+    expect(texts[0].tex).toContain('\\PlaidLinkTo{variant of}{1}');
+    expect(texts[1].tex).toContain('\\begin{PlaidRightToLeft}');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-latex-'));
     try {
       for (const f of buildLatexBook({ title: 'Book', texts, projectConfig: {} })) {
@@ -95,37 +103,6 @@ describe.skipIf(!haveTex)('the LaTeX book compiled with LuaLaTeX', () => {
       const log = fs.readFileSync(path.join(dir, 'main.log'), 'utf8');
       expect(log).not.toMatch(/^! /m);
       expect(fs.existsSync(path.join(dir, 'main.pdf'))).toBe(true);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  }, 300_000);
-
-  it('letters thirty parts of one example a to z, then aa to ad, as the references do', () => {
-    const sel = latexSelection(defaultLatexOptions(LAYERS), LAYERS);
-    const words = Array.from({ length: 30 }, (_, i) => `s${i + 1}`);
-    const doc = makeLinkedFixtureDoc(
-      words.slice(1).map((_, i) => [i + 1, 0, 'variant of']),
-      words,
-    );
-    const tex = formatChapter(doc, sel);
-    expect(tex).toContain('\\a[label=z]');
-    expect(tex).toContain('\\a[label=ad]');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-latex-'));
-    try {
-      for (const f of buildLatexBook({
-        title: 'Book',
-        texts: [{ name: 'Many', tex }],
-        projectConfig: {},
-      })) {
-        fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
-        fs.writeFileSync(path.join(dir, f.path), f.data);
-      }
-      execFileSync(lualatex, ['-interaction=nonstopmode', 'main.tex'], {
-        cwd: dir,
-        stdio: 'ignore',
-        timeout: 120_000,
-      });
-      expect(fs.readFileSync(path.join(dir, 'main.log'), 'utf8')).not.toMatch(/^! /m);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

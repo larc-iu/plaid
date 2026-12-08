@@ -1690,7 +1690,7 @@ describe('runExport: LaTeX book', () => {
     expect(vocabulary).toContain('\\chapter*{Vocabulary}');
     // Both entries spelled perro, the homographs, are numbered as the vocabulary numbers them.
     expect(vocabulary).toContain(
-      '\\PlaidEntry{\\PlaidEntryTarget{gjdb}{\\PlaidEntryForm{perro}\\PlaidHomonym{1}}}{\\PlaidEntryGloss{dog} \\PlaidEntryExamples{\\PlaidExampleRef{2}{1}{}}}',
+      '\\PlaidEntry{\\PlaidEntryTarget{gjdb}{\\PlaidEntryForm{perro}\\PlaidHomonym{1}}}{\\PlaidEntryGloss{dog} \\PlaidEntryExamples{\\PlaidExampleRef{2}{1}}}',
     );
     expect(vocabulary).not.toContain('gato');
     expect(vocabulary).not.toContain('bitch');

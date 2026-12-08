@@ -18,6 +18,8 @@
 //   - two first links on one sentence at once: one is made, the other told
 //     so in plain words, read from core's structured violations,
 //   - a maintainer's first link in a project without the layers makes them,
+//   - renaming a label relabels its links in every document, with the list
+//     and the rule, in one batch and one History entry,
 //   - a sentence whose text is deleted takes its links with it,
 //   - a copy of the document has the same links between its own sentences,
 //   - a restore from History brings a removed link back under its id,
@@ -27,6 +29,8 @@ import assert from 'node:assert/strict';
 import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
 import { DEFAULT_LINK_LABELS } from '../../src/domain/sentenceLinks.js';
+import { renameLinkLabel } from '../../src/domain/linkLabelRename.js';
+import { getIgtLayerInfo } from '../../src/domain/layerInfo.js';
 import { coreForRun } from '../fidelity/core.mjs';
 
 const BODY = 'one a. two b. three c. four d. five e. six f.';
@@ -285,6 +289,44 @@ try {
       projectId = keep;
     }
   });
+
+  await check(
+    'a label rename relabels its links in every document, the list and the rule at once',
+    async () => {
+      const a = await makeDocument('Rename A');
+      const b = await makeDocument('Rename B');
+      for (const id of [a, b]) {
+        const d = await load(id);
+        await must(d, 'link', d.linkSentences(d.sentences[1].id, d.sentences[0].id, 'response to'));
+      }
+      const links = getIgtLayerInfo(await client.projects.get(projectId)).sentenceLinks;
+      const out = await renameLinkLabel(client, links, 'response to', 'answer to');
+      assert.equal(out.renamed, 2);
+      assert.deepEqual(await linksOf(a), [[2, 1, 'answer to']]);
+      assert.deepEqual(await linksOf(b), [[2, 1, 'answer to']]);
+      const after = getIgtLayerInfo(await client.projects.get(projectId)).sentenceLinks;
+      assert.ok(after.config.igt.labels.includes('answer to'));
+      assert.ok(!after.config.igt.labels.includes('response to'));
+      assert.ok(after.constraints.igt[0].values.includes('answer to'));
+      // The old label is now off the list.
+      const d = await load(a);
+      const [end1, end2] = d.layerInfo.sentenceLinkEnds.spans;
+      await refusedWith(client.relations.create(after.id, end1.id, end2.id, 'response to'), 422);
+      // One entry in each document's History.
+      for (const id of [a, b]) {
+        const msgs = (await client.documents.audit(id)).map((e) => e.message);
+        assert.equal(
+          msgs.filter((m) => m === 'Rename a sentence link label').length,
+          1,
+          msgs.join(' | '),
+        );
+      }
+      // Onto a listed label: refused, nothing written.
+      const again = await renameLinkLabel(client, after, 'answer to', 'Variant Of');
+      assert.equal(again.refused, 'This label is listed already.');
+      assert.deepEqual(await linksOf(a), [[2, 1, 'answer to']]);
+    },
+  );
 
   let beforeRemove = null;
   await check('a sentence whose text is deleted takes its links with it', async () => {

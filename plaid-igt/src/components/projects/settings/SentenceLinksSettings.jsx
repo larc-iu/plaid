@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { Input } from '@ui/components/ui/input';
 import { Button } from '@ui/components/ui/button';
 import { Label } from '@ui/components/ui/label';
@@ -15,6 +15,7 @@ import {
   queueSentenceLinkLayers,
 } from '@/domain/sentenceLinks';
 import { moveItem } from './useListManager';
+import { renameLinkLabel, renameRefusal } from '@/domain/linkLabelRename';
 import { isConfigConflict } from '@ui/domain/configCells.js';
 import { violationCountOf, violationsOf } from '@larc-iu/plaid-client';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -45,6 +46,8 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
   const labels = linkLabelsOf(linksLayer);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  // The label being renamed and what is typed for it, or null.
+  const [renaming, setRenaming] = useState(null);
   const inputId = useId();
   if (!sentenceLayer) return null;
 
@@ -86,6 +89,33 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
     }
   };
 
+  // A rename relabels every link that uses the label, in one batch with
+  // the list. A project with no layers yet has no link to relabel: its list
+  // is saved, which makes them.
+  const rename = async () => {
+    const { from, to } = renaming;
+    const refused = renameRefusal(labels, from, to);
+    if (refused) {
+      notifyError(t(refused), t('Label not renamed'));
+      return;
+    }
+    if (!linksLayer) {
+      if (await save(labels.map((l) => (l === from ? to.trim() : l)))) setRenaming(null);
+      return;
+    }
+    setSaving(true);
+    try {
+      await renameLinkLabel(client, linksLayer, from, to);
+      setRenaming(null);
+      await reload();
+    } catch (error) {
+      notifyError(error, t('Label not renamed'));
+      if (isConfigConflict(error)) await reload();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const name = draft.trim();
   const duplicate = !!name && labels.some((l) => sameNameIgnoringCase(l, name));
   const add = async () => {
@@ -117,9 +147,42 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
                 data-link-label={label}
                 className="group flex items-center justify-between border-b px-3 py-2 last:border-b-0 hover:bg-muted/50"
               >
-                <span className="text-sm" dir="auto">
-                  {label}
-                </span>
+                {renaming?.from === label ? (
+                  <div className="flex flex-1 items-center gap-2 pe-2">
+                    <Input
+                      autoFocus
+                      aria-label={t('New name for “{label}”', { label })}
+                      value={renaming.to}
+                      onChange={(event) => setRenaming({ from: label, to: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (isEnter(event)) rename();
+                        if (event.key === 'Escape') setRenaming(null);
+                      }}
+                      className="h-8 flex-1"
+                    />
+                    <Button size="sm" onClick={rename} disabled={saving}>
+                      {t('Rename')}
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setRenaming(null)}>
+                      {t('Cancel')}
+                    </Button>
+                  </div>
+                ) : (
+                  <span className="text-sm" dir="auto">
+                    {label}
+                  </span>
+                )}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="ms-auto h-7 w-7"
+                  title={t('Rename')}
+                  aria-label={t('Rename “{label}”', { label })}
+                  disabled={saving || !!renaming}
+                  onClick={() => setRenaming({ from: label, to: label })}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Button>
                 <RowControls
                   name={label}
                   onUp={() => save(moveItem(labels, index, index - 1))}

@@ -132,3 +132,51 @@ describe('a project with sentence links', () => {
     expect(notifyError).toHaveBeenCalledWith('3 links use “paraphrase of”.', 'Labels not saved');
   });
 });
+
+describe('renaming a label', () => {
+  const labels = ['ungrammatical form of', 'paraphrase of'];
+  const project = () => projectWith({ labels });
+  // The two links the query finds with the old label.
+  const answer = ({ kind }) =>
+    kind === 'query' ? { results: [['r-1'], ['r-2']], truncated: false } : undefined;
+
+  it('relabels every link with it, the list and the rule, in one batch and one operation', async () => {
+    const { client, view, onProjectUpdate } = await open(project(), answer);
+    await view.step(() =>
+      view.container.querySelector('[aria-label="Rename “paraphrase of”"]').click(),
+    );
+    const input = view.container.querySelector('[aria-label="New name for “paraphrase of”"]');
+    await view.step(() => type(input, 'restatement of'));
+    await view.step(() => button(view.container, 'Rename').click());
+    const w = writes(client).filter((c) => c.kind !== 'query');
+    expect(w.map((c) => c.kind)).toEqual([
+      'relations.bulkUpdate',
+      'relationLayers.setConfig',
+      'relationLayers.setConstraints',
+    ]);
+    expect(w[0].args[0]).toEqual([
+      { id: 'r-1', value: 'restatement of' },
+      { id: 'r-2', value: 'restatement of' },
+    ]);
+    expect(w[1].args[3]).toEqual(['ungrammatical form of', 'restatement of']);
+    expect(w[1].args[5]).toEqual({ expected: labels });
+    expect(w[2].args[2]).toEqual([
+      { type: 'value-set', values: ['ungrammatical form of', 'restatement of'] },
+    ]);
+    expect(client.calls.filter((c) => c.kind === 'batch.submit')).toHaveLength(1);
+    expect(client.operations.map((o) => o.message)).toEqual(['Rename a sentence link label']);
+    expect(onProjectUpdate).toHaveBeenCalled();
+  });
+
+  it('refuses a name listed already, plainly, and writes nothing', async () => {
+    const { client, view } = await open(project(), answer);
+    await view.step(() =>
+      view.container.querySelector('[aria-label="Rename “paraphrase of”"]').click(),
+    );
+    const input = view.container.querySelector('[aria-label="New name for “paraphrase of”"]');
+    await view.step(() => type(input, 'Ungrammatical Form Of'));
+    await view.step(() => button(view.container, 'Rename').click());
+    expect(notifyError).toHaveBeenCalledWith('This label is listed already.', 'Label not renamed');
+    expect(writes(client).filter((c) => c.kind !== 'query')).toEqual([]);
+  });
+});

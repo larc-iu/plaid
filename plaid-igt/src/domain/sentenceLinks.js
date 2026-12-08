@@ -26,7 +26,7 @@
 
 import { uuidv7 } from '@larc-iu/plaid-client';
 import { IGT_NAMESPACE } from './igtConfig.js';
-import { msg } from '../../../plaid-ui/src/lib/i18n.js';
+import { language, msg } from '../../../plaid-ui/src/lib/i18n.js';
 
 /** The config key (under `igt`) that marks the two layers. */
 const SENTENCE_LINKS_KEY = 'sentenceLinks';
@@ -42,17 +42,36 @@ export const LINK_ENDS_LAYER_NAME = 'Sentence link ends'; // i18n-ignore: a laye
 const LINKS_LAYER_NAME = 'Sentence links'; // i18n-ignore: a layer name, stored
 
 /**
- * The labels a project starts with. Each reads after the linked sentence and
- * before the sentence it links to: "12 is an ungrammatical form of 9".
- * Stored as they are, so English. i18n-ignore below: stored values.
+ * The labels a project starts with, in the language the app is in when the
+ * project gets its link layers (French, else English). Each reads after the
+ * linked sentence and before the sentence it links to: "12 is an
+ * ungrammatical form of 9". Stored data from then on, never translated.
+ * i18n-ignore below: stored values.
  */
-export const DEFAULT_LINK_LABELS = Object.freeze([
-  'ungrammatical form of', // i18n-ignore: a stored label
-  'variant of', // i18n-ignore: a stored label
-  'paraphrase of', // i18n-ignore: a stored label
-  'response to', // i18n-ignore: a stored label
-  'correction of', // i18n-ignore: a stored label
-]);
+const DEFAULT_LINK_LABELS_BY_LANGUAGE = Object.freeze({
+  en: Object.freeze([
+    'ungrammatical form of', // i18n-ignore: a stored label
+    'variant of', // i18n-ignore: a stored label
+    'paraphrase of', // i18n-ignore: a stored label
+    'response to', // i18n-ignore: a stored label
+    'correction of', // i18n-ignore: a stored label
+  ]),
+  fr: Object.freeze([
+    'forme agrammaticale de', // i18n-ignore: a stored label
+    'variante de', // i18n-ignore: a stored label
+    'paraphrase de', // i18n-ignore: a stored label
+    'réponse à', // i18n-ignore: a stored label
+    'correction de', // i18n-ignore: a stored label
+  ]),
+});
+
+/** The English defaults, which a project gets where no app language is known (a script, the backfill). */
+export const DEFAULT_LINK_LABELS = DEFAULT_LINK_LABELS_BY_LANGUAGE.en;
+
+/** The default labels for the app's language `lng` (`language()`), English when it has none. */
+export const defaultLinkLabels = (lng = language()) => [
+  ...(DEFAULT_LINK_LABELS_BY_LANGUAGE[lng] ?? DEFAULT_LINK_LABELS),
+];
 
 const markOf = (layer) => layer?.config?.[IGT_NAMESPACE]?.[SENTENCE_LINKS_KEY];
 
@@ -75,11 +94,12 @@ export const isSentenceLinkLayer = (layer) => {
 
 /**
  * The labels a project's links may take: the list stored on its links layer,
- * or the default list when the project has no links layer yet (nothing is
- * written until a maintainer saves the list or makes a project).
+ * or the default list in the app's language when the project has no links
+ * layer yet (nothing is written until a maintainer's first link or first
+ * change to the list).
  */
 export const linkLabelsOf = (linksLayer) => {
-  if (!linksLayer) return [...DEFAULT_LINK_LABELS];
+  if (!linksLayer) return defaultLinkLabels();
   const stored = linksLayer.config?.[IGT_NAMESPACE]?.[LINK_LABELS_KEY];
   return Array.isArray(stored) ? stored.filter((l) => typeof l === 'string') : [];
 };
@@ -97,7 +117,7 @@ export const linksConstraints = (labels) => [{ type: 'value-set', values: [...la
 export const queueSentenceLinkLayers = (
   b,
   sentenceLayerId,
-  labels = DEFAULT_LINK_LABELS,
+  labels = defaultLinkLabels(),
   { endsId = uuidv7(), linksId = uuidv7() } = {},
 ) => {
   b.spanLayers.create(sentenceLayerId, LINK_ENDS_LAYER_NAME, undefined, { id: endsId });
@@ -118,7 +138,7 @@ export const queueSentenceLinkLayers = (
  * The two layers as a document read holds them, empty, under `endsId` and
  * `linksId`, for a write that makes them to show them at once.
  */
-export const sentenceLinkLayersRead = ({ endsId, linksId }, labels = DEFAULT_LINK_LABELS) => ({
+export const sentenceLinkLayersRead = ({ endsId, linksId }, labels = defaultLinkLabels()) => ({
   id: endsId,
   name: LINK_ENDS_LAYER_NAME,
   config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINK_ENDS } },
@@ -194,58 +214,4 @@ export const linkRefusal = ({ sentenceIds, links, labels }, source, target, labe
   if (linkedAlready(links, source, target)) return LINK_REFUSALS.twice;
   if (!labels.includes(label)) return LINK_REFUSALS.label;
   return null;
-};
-
-/**
- * How linked sentences are printed together: `sentenceIds` in document
- * order, `links` (sentenceLinksOf) between them. Returns the examples in
- * print order, each a list of sentence ids: a sentence linked to nothing is
- * an example of its own, and the sentences joined by links (a connected
- * group, chains and a sentence linked to two others included) are one
- * example. A group's first sentence is the first in document order that
- * links to nothing (a base), or its first in document order when every one
- * links to another. The others follow in document order. A group is printed
- * where its first sentence is.
- */
-export const exampleGroups = (sentenceIds, links) => {
-  const index = new Map(sentenceIds.map((id, i) => [id, i]));
-  const parent = new Map(sentenceIds.map((id) => [id, id]));
-  const find = (id) => {
-    let root = id;
-    while (parent.get(root) !== root) root = parent.get(root);
-    let at = id;
-    while (parent.get(at) !== root) {
-      const next = parent.get(at);
-      parent.set(at, root);
-      at = next;
-    }
-    return root;
-  };
-  const linksFrom = new Set();
-  for (const l of links || []) {
-    if (!index.has(l.source) || !index.has(l.target) || l.source === l.target) continue;
-    linksFrom.add(l.source);
-    const a = find(l.source);
-    const b = find(l.target);
-    if (a !== b)
-      parent.set(index.get(a) < index.get(b) ? b : a, index.get(a) < index.get(b) ? a : b);
-  }
-  const members = new Map();
-  for (const id of sentenceIds) {
-    const root = find(id);
-    if (!members.has(root)) members.set(root, []);
-    members.get(root).push(id);
-  }
-  const firstOf = new Map();
-  for (const [root, ids] of members) {
-    firstOf.set(root, ids.find((id) => !linksFrom.has(id)) ?? ids[0]);
-  }
-  const out = [];
-  for (const id of sentenceIds) {
-    const root = find(id);
-    if (firstOf.get(root) !== id) continue;
-    const ids = members.get(root);
-    out.push([id, ...ids.filter((x) => x !== id)]);
-  }
-  return out;
 };
