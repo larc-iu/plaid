@@ -178,8 +178,13 @@ describe('what a conversion carries', () => {
       expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
       // A planned import (ELAN) writes nothing, so reading is all it reports.
+      // CLDF is a plan sent to the stand-in's import route, request by request.
       expect([...phases]).toEqual(
-        from === 'eaf' ? ['read'] : expect.arrayContaining(['read', 'setup', 'document', 'done']),
+        from === 'eaf'
+          ? ['read']
+          : from === 'cldf'
+            ? ['read', 'ingest']
+            : expect.arrayContaining(['read', 'setup', 'document', 'done']),
       );
       const lastImport = seen.findLastIndex((p) => p.stage === 'import');
       expect(seen.slice(lastImport + 1, -1).every((p) => p.stage === 'export')).toBe(true);

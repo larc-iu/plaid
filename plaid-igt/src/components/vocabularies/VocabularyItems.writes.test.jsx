@@ -88,6 +88,21 @@ const stub = (initial) => {
       },
       projects: { list: async () => [] },
       tokens: { bulkUpdate: write('tokens.bulkUpdate', () => ({})) },
+      // An import of a plan: a vocabulary's new entries, then the values it
+      // sets on entries that exist.
+      server: { limits: async () => ({}) },
+      imports: {
+        ingest: write('ingest', (body) => {
+          for (const v of body.project.vocabs || []) {
+            for (const it of v.items || []) items.push({ ...it, metadata: it.metadata ?? {} });
+            for (const u of v.setItemMetadata || []) {
+              const it = items.find((i) => i.id === u.id);
+              if (it) it.metadata = { ...it.metadata, ...u.metadata };
+            }
+          }
+          return {};
+        }),
+      },
       vocabItems: {
         create: write('create', (_layer, form, metadata) => {
           items.push({ id: 'server-1', form, metadata: metadata ?? {} });
@@ -757,9 +772,11 @@ describe('Bulk Add and Replace', () => {
     await replaceEdit(view);
     await bulkAdd(view);
     // A Replace sends each chunk in an operation of its own keys, which joins
-    // the Replace's and names no kind.
+    // the Replace's and names no kind. The import's sending code opens its
+    // operation inside the Bulk Add's, which the client folds into it.
     expect(opts.filter((o) => o?.kind).map(({ kind, ref }) => ({ kind, ref }))).toEqual([
       { kind: 'bulk-edit', ref: 'action:vocab-replace' },
+      { kind: 'import', ref: 'format:table' },
       { kind: 'import', ref: 'format:table' },
     ]);
   });
@@ -851,7 +868,7 @@ describe('Bulk Add and Replace', () => {
       held.resolve();
       await settle(5);
     });
-    expect(kinds(calls)).toEqual(['bulkUpdate', 'bulkCreate']);
+    expect(kinds(calls)).toEqual(['bulkUpdate', 'ingest']);
   });
 
   // An entry whose create is still on its way is shown under a pending id, and
@@ -885,9 +902,9 @@ describe('Bulk Add and Replace', () => {
       held.resolve();
       await settle(5);
     });
-    const update = calls.find(([kind]) => kind === 'bulkUpdate');
-    expect(update).toBeTruthy();
-    expect(update[1].map((u) => u.id)).toEqual(['server-1']);
+    const sent = calls.find(([kind]) => kind === 'ingest');
+    expect(sent).toBeTruthy();
+    expect(sent[1].project.vocabs[0].setItemMetadata.map((u) => u.id)).toEqual(['server-1']);
   });
 
   it('sends a Bulk Add planned over a save that was refused', async () => {
@@ -897,7 +914,7 @@ describe('Bulk Add and Replace', () => {
       held.reject(new Error('refused'));
       await settle(5);
     });
-    expect(kinds(calls)).toEqual(['bulkUpdate', 'bulkCreate']);
+    expect(kinds(calls)).toEqual(['bulkUpdate', 'ingest']);
   });
 });
 

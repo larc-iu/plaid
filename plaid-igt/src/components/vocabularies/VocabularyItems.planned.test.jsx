@@ -66,6 +66,10 @@ const stub = (initial, { loseKind = null, loseAt = 0, between = null, after = nu
   const items = structuredClone(initial);
   const sent = [];
   const stored = new Map();
+  // The vocabulary's time modified, moved by every write to its entries,
+  // ours or another maintainer's, as core moves it.
+  let version = 0;
+  const time = () => `t${version}`;
   let seeds = 0;
   // The key frames open, innermost last: an operation brought its own seed
   // numbers its requests from 0, and one without joins the frame over it.
@@ -78,6 +82,7 @@ const stub = (initial, { loseKind = null, loseAt = 0, between = null, after = nu
     const losing = (!loseKind || kind === loseKind) && matching++ === loseAt;
     if (losing && between) {
       between(items);
+      version += 1;
       throw lost(kind === 'bulkCreate' ? 'POST' : 'PATCH');
     }
     if (!stored.has(key)) {
@@ -90,6 +95,7 @@ const stub = (initial, { loseKind = null, loseAt = 0, between = null, after = nu
       });
     }
     if (losing) {
+      if (after) version += 1;
       after?.(items);
       throw lost(kind === 'bulkCreate' ? 'POST' : 'PATCH');
     }
@@ -113,11 +119,40 @@ const stub = (initial, { loseKind = null, loseAt = 0, between = null, after = nu
     },
     query: async () => ({ results: [] }),
     vocabLayers: {
-      get: async () => ({ id: 'v1', name: 'Lexicon', config: {}, items: structuredClone(items) }),
+      get: async () => ({
+        id: 'v1',
+        name: 'Lexicon',
+        config: {},
+        timeModified: time(),
+        items: structuredClone(items),
+      }),
     },
     projects: { list: async () => [] },
+    server: { limits: async () => ({}) },
+    // An import of a plan, refused whole when the vocabulary changed since
+    // the plan's read, as core refuses it.
+    imports: {
+      ingest: keyed('ingest', (body) => {
+        for (const v of body.project.vocabs || []) {
+          if (v.expected && v.expected.timeModified !== time()) {
+            throw Object.assign(new Error('HTTP 409'), { status: 409 });
+          }
+        }
+        for (const v of body.project.vocabs || []) {
+          for (const it of v.items || []) {
+            items.push({ id: it.id, form: it.form, metadata: it.metadata ?? {} });
+          }
+          for (const u of v.setItemMetadata || []) {
+            const it = items.find((i) => i.id === u.id);
+            if (it) it.metadata = { ...it.metadata, ...u.metadata };
+          }
+        }
+        version += 1;
+      }),
+    },
     vocabItems: {
       bulkUpdate: keyed('bulkUpdate', (updates) => {
+        version += 1;
         for (const u of updates) {
           const it = items.find((i) => i.id === u.id);
           if (!it) continue;
@@ -208,9 +243,10 @@ describe('a planned run whose answer was lost', () => {
     await view.step(() => button('Add 2').click());
     await drain(view);
 
-    const creates = sent.filter((s) => s.kind === 'bulkCreate');
-    expect(creates).toHaveLength(2);
-    expect(creates[1].body).toEqual(creates[0].body);
+    // One import, sent again under its key, which core answers as landed.
+    const imports = sent.filter((s) => s.kind === 'ingest');
+    expect(imports).toHaveLength(2);
+    expect(imports[1]).toEqual(imports[0]);
     expect(items.map((i) => i.form)).toEqual(['kat', 'perro', 'chat']);
     expect(feedback.notifySuccess).toHaveBeenCalledWith('Added 2 entries', 'Bulk Add complete');
     expect(document.body.textContent).not.toContain('changed since');
@@ -218,8 +254,9 @@ describe('a planned run whose answer was lost', () => {
 });
 
 // The first send never reached the server, and another maintainer changed the
-// entries before it went again. The resend reads them again first, so it
-// writes over nothing of theirs.
+// entries before it went again. A Replace's resend reads them again first, so
+// it writes over nothing of theirs. A Bulk Add's resend is the same import,
+// which core refuses for the vocabulary changed since its read.
 describe('a planned run whose first send never arrived', () => {
   it('Replace skips a value changed since the preview', async () => {
     const { client, sent, items } = stub(
@@ -267,7 +304,8 @@ describe('a planned run whose first send never arrived', () => {
     await view.step(() => button('Add 2').click());
     await drain(view);
 
-    expect(sent.filter((s) => s.kind === 'bulkCreate')).toHaveLength(1);
+    // Sent again, and refused whole: the vocabulary changed after its read.
+    expect(sent.filter((s) => s.kind === 'ingest')).toHaveLength(2);
     expect(items.map((i) => i.form)).toEqual(['kat', 'perro']);
     expect(feedback.notifySuccess).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('changed since');
@@ -277,7 +315,7 @@ describe('a planned run whose first send never arrived', () => {
 describe('a planned run that fills in entries, whose answer was lost', () => {
   it('Bulk Add reports what it filled in, not a change since the review', async () => {
     const { client, sent, items } = stub([{ id: 'a', form: 'kat', metadata: {} }], {
-      loseKind: 'bulkUpdate',
+      loseKind: 'ingest',
     });
     const view = await mount(client);
     mounted = view;
@@ -290,9 +328,9 @@ describe('a planned run that fills in entries, whose answer was lost', () => {
     await view.step(() => button('Add 1').click());
     await drain(view);
 
-    const updates = sent.filter((s) => s.kind === 'bulkUpdate');
-    expect(updates).toHaveLength(2);
-    expect(updates[1].body).toEqual(updates[0].body);
+    const imports = sent.filter((s) => s.kind === 'ingest');
+    expect(imports).toHaveLength(2);
+    expect(imports[1]).toEqual(imports[0]);
     expect(items.map((i) => [i.form, i.metadata.gloss])).toEqual([
       ['kat', 'cat'],
       ['perro', 'dog'],
