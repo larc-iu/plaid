@@ -99,7 +99,7 @@ export function makeLinkedFixtureDoc(links = []) {
   const doc = makeFixtureDoc();
   const [base] = doc.sortedSentences;
   const span = (value) => ({ id: `sp-${value}`, value, metadata: {} });
-  doc.sortedSentences = ['one', 'two', 'three'].map((word, i) => ({
+  doc.sortedSentences = ['one', 'two', 'three'].map((word) => ({
     ...base,
     id: `s-${word}`,
     annotations: { ...base.annotations, Translation: span(`Sentence ${word}.`) },
