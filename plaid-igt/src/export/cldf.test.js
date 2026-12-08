@@ -936,6 +936,37 @@ describe('defaultCldfOptions', () => {
     expect(o).toMatchObject({ glossField: null, translationField: 'Note', commentField: null });
   });
 
+  it('binds the field in the meta language where several hold a role, else the first', () => {
+    // As a FLEx import makes them: English first, the meta language second.
+    const layers = {
+      sentFields: ['Translation (en)', 'Translation (pt)'],
+      wordFields: [],
+      morphFields: ['Gloss (en)', 'Gloss (pt)'],
+      fieldRoles: {
+        'Sentence:Translation (en)': 'translation',
+        'Sentence:Translation (pt)': 'translation',
+        'Morpheme:Gloss (en)': 'gloss',
+        'Morpheme:Gloss (pt)': 'gloss',
+      },
+      fieldLangs: {
+        'Sentence:Translation (en)': 'en',
+        'Sentence:Translation (pt)': 'pt',
+        'Morpheme:Gloss (en)': 'en',
+        'Morpheme:Gloss (pt)': 'pt',
+      },
+    };
+    expect(defaultCldfOptions(layers, { meta: { tag: 'pt' } })).toMatchObject({
+      glossField: 'Gloss (pt)',
+      translationField: 'Translation (pt)',
+      extras: { sentence: ['Translation (en)'], morpheme: ['Gloss (en)'] },
+    });
+    expect(defaultCldfOptions(layers, { meta: { tag: 'fr' } })).toMatchObject({
+      glossField: 'Gloss (en)',
+      translationField: 'Translation (en)',
+    });
+    expect(defaultCldfOptions(layers)).toMatchObject({ glossField: 'Gloss (en)' });
+  });
+
   it('survives a project with no annotation layers at all', () => {
     const o = defaultCldfOptions({});
     expect(o.glossField).toBeNull();

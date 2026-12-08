@@ -113,8 +113,12 @@ export const EXPORT_FORMATS = [
     ),
     // The dataset always carries the vocabularies it needs for EntryTable, so
     // the TSV flag does not apply. Languages come from project config at run
-    // time rather than being frozen into the preset.
-    options: (layers) => ({ ...defaultCldfOptions(layers), includeMedia: true }),
+    // time rather than being frozen into the preset. The meta language picks
+    // the fields the preset starts with where several hold one role.
+    options: (layers, languages) => ({
+      ...defaultCldfOptions(layers, languages),
+      includeMedia: true,
+    }),
   },
   {
     ...FORMAT_DEFAULTS,

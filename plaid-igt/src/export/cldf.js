@@ -288,14 +288,20 @@ function standardField(names, langOf, metaTag) {
  * exportLayers.js): the morpheme field whose Lexicon field holds the gloss
  * role becomes Gloss (else a word field that does), the sentence field whose
  * role is the translation becomes Translated_Text, and the one whose role is a
- * note becomes Comment. Never a field's name. Everything else rides along as a
- * custom column, which is the choice that loses nothing until the user
- * narrows it.
+ * note becomes Comment. Never a field's name. Where several hold a role, the
+ * one in the meta language (`languages.meta.tag`) wins, as in the lexicon
+ * (`standardField`). Everything else rides along as a custom column, which is
+ * the choice that loses nothing until the user narrows it.
  */
-export function defaultCldfOptions(layers) {
+export function defaultCldfOptions(layers, languages = null) {
   const roles = layers?.fieldRoles || {};
+  const langs = layers?.fieldLangs || {};
   const pick = (names, scope, role) =>
-    (names || []).find((n) => roles[`${scope}:${n}`] === role) ?? null;
+    standardField(
+      (names || []).filter((n) => roles[`${scope}:${n}`] === role),
+      (n) => langs[`${scope}:${n}`],
+      languages?.meta?.tag,
+    );
   const glossField = pick(layers?.morphFields, 'Morpheme', ENTRY_ROLES.GLOSS);
   const glossScope = glossField ? 'morpheme' : 'word';
   const wordGloss = glossField ? null : pick(layers?.wordFields, 'Word', ENTRY_ROLES.GLOSS);

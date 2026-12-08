@@ -72,19 +72,25 @@ function bindings(source) {
   // Each field's stored role, as exportLayers.js reads it off the project.
   const entryRoles = entryRolesByKey(vocabs(source));
   const fieldRoles = {};
+  const fieldLangs = {};
   for (const l of spanLayers(source)) {
     const scope = l.config?.igt?.scope;
     const role =
       scope === 'Sentence' ? l.config?.igt?.sentenceRole : entryRoles[l.config?.igt?.lexiconField];
     if (scope && role) fieldRoles[`${scope}:${l.name}`] = role;
+    if (scope && l.config?.igt?.lang) fieldLangs[`${scope}:${l.name}`] = l.config.igt.lang;
   }
-  const o = defaultCldfOptions({
-    sentFields: names('sentence', ['Sentence']),
-    wordFields: names('word', ['Word', 'Token']),
-    morphFields: names('morpheme', ['Morpheme']),
-    orthographies: [],
-    fieldRoles,
-  });
+  const o = defaultCldfOptions(
+    {
+      sentFields: names('sentence', ['Sentence']),
+      wordFields: names('word', ['Word', 'Token']),
+      morphFields: names('morpheme', ['Morpheme']),
+      orthographies: [],
+      fieldRoles,
+      fieldLangs,
+    },
+    source.config?.igt?.languages,
+  );
   return {
     translation: o.translationField,
     comment: o.commentField,
