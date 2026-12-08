@@ -776,6 +776,19 @@ export const FEATURE_COPY = {
       'This format may not keep the values of {n, plural, one {# entry} other {# entries}} in a second writing system in every case.',
     ),
   },
+  'item.roleTwiceInOneLanguage': {
+    group: 'entries',
+    unit: 'entry',
+    lost: msg(
+      'This format has no place for a second gloss or definition in one writing system, or a second part of speech, on {n, plural, one {# entry} other {# entries}}.',
+    ),
+    partly: msg(
+      'This format keeps a second gloss or definition in one writing system, or a second part of speech, on only {kept, number} of {n, plural, one {# entry} other {# entries}}.',
+    ),
+    maybe: msg(
+      'This format may not keep a second gloss or definition in one writing system, or a second part of speech, on {n, plural, one {# entry} other {# entries}}.',
+    ),
+  },
   'item.itemRefValue': {
     group: 'entries',
     unit: 'entry',

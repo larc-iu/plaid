@@ -221,6 +221,11 @@ export default {
       carried: true,
       where: 'the vocabulary chapter, under the field\'s name with its suffix ("Gloss (fr)")',
     },
+    'item.roleTwiceInOneLanguage': {
+      carried: true,
+      where:
+        'the vocabulary chapter: the first field holding the gloss role as the entry’s gloss, and every other field under its name',
+    },
     'item.itemRefValue': {
       carried: 'changed',
       how: 'The target prints as its form with its number, as text. Which entry it is shows only through that name, and the target is listed only when the texts use it (or under All).',

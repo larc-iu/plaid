@@ -336,6 +336,11 @@ export default {
       where:
         'lift <gloss lang>, <definition><form lang> or <field><form lang>, in the writing system the field records',
     },
+    'item.roleTwiceInOneLanguage': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A LIFT sense holds one grammatical-info, and one gloss and one definition form per writing system. The export writes the first value of each in the vocabulary’s field order (the part of speech by the entry’s own key order), and a second gloss-role or definition-role field in the same writing system, two such fields recording none (both take the preset’s analysis tag), or a second part-of-speech field is not written. None of the real FLEx backups or prod vocabularies checked holds one (REV-CLDFFIX F6).',
+    },
     'item.itemRefValue': {
       carried: true,
       where:

@@ -415,10 +415,12 @@ export default {
         'vocab.customField',
         'vocab.fieldMultilingual',
         'vocab.fieldAliasName',
+        'item.roleTwiceInOneLanguage',
       ],
       // A vocabulary with a headword comes back under its name, with setup's
       // fields and tagsets, and with each other field the source declared that
-      // an item still holds a value in, declared { inline: false }. The items
+      // an item still holds a value in, declared { inline: false }, so with no
+      // role (item.roleTwiceInOneLanguage). The items
       // here are already the flattened ones, so every item was exported.
       apply(expected, actual, ctx) {
         const seed = seededVocab(ctx);

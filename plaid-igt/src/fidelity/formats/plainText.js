@@ -147,6 +147,7 @@ export default {
     'item.lexemeForm': VOCABULARY,
     'item.customFieldValue': VOCABULARY,
     'item.multilingualValue': VOCABULARY,
+    'item.roleTwiceInOneLanguage': VOCABULARY,
     'item.itemRefValue': VOCABULARY,
     'item.itemRefManyValue': VOCABULARY,
     'item.sense': VOCABULARY,

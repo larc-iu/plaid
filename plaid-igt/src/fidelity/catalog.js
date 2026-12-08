@@ -538,6 +538,35 @@ export const FEATURES = [
       count(items(s), (it) => Object.keys(it.metadata || {}).some((k) => !!fieldNameLang(k))),
   },
   {
+    key: 'item.roleTwiceInOneLanguage',
+    what: 'an entry with two glosses or two definitions in one writing system, or two parts of speech',
+    // By the fields' stored role and language (`lang`), never their names: two
+    // filled fields holding the gloss or the definition role and recording
+    // the same language, none counting as one, or any two holding the
+    // part-of-speech role.
+    detect: (s) =>
+      vocabs(s).reduce((n, v) => {
+        const fields = Object.entries(v.config?.igt?.fields || {}).filter(([, f]) =>
+          ['gloss', 'definition', 'pos'].includes(f?.role),
+        );
+        const slot = ([, f]) =>
+          f.role === 'pos' ? 'pos' : `${f.role}|${String(f.lang ?? '').toLowerCase()}`;
+        return (
+          n +
+          count(v.items || [], (it) => {
+            const seen = new Set();
+            for (const field of fields) {
+              const value = it.metadata?.[field[0]];
+              if (value == null || value === '') continue;
+              if (seen.has(slot(field))) return true;
+              seen.add(slot(field));
+            }
+            return false;
+          })
+        );
+      }, 0),
+  },
+  {
     key: 'item.itemRefValue',
     what: 'an entry referring to another entry',
     detect: (s) => {

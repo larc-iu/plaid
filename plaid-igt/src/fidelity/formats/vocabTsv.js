@@ -143,6 +143,7 @@ export default {
     // "Type") is claimed by that core field and left out.
     'item.customFieldValue': carried,
     'item.multilingualValue': carried,
+    'item.roleTwiceInOneLanguage': carried,
     'item.itemRefValue': ruled(
       'The export names each referenced entry ("a 1.2"), but Bulk Add offers no column for an Entry field.',
       'docs/igt-guide.adoc, Headwords and senses: "Bulk Add and Replace leave Entry fields alone, since those hold references and not text." BulkAddDialog.jsx filters Entry fields out of the columns it offers.',

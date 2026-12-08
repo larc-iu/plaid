@@ -578,5 +578,8 @@
   "{n, plural, one {# value} other {# values}} in {columns, plural, one {# column} other {# columns}} not read.": "{n, plural, one {# valeur non lue} other {# valeurs non lues}} dans {columns, plural, one {# colonne} other {# colonnes}}.",
   "{n, plural, one {# row} other {# rows}} not written.": "{n, plural, one {# ligne non écrite} other {# lignes non écrites}}.",
   "{n, plural, one {# row} other {# rows}} with values left out.": "{n, plural, one {# ligne} other {# lignes}} avec des valeurs laissées de côté.",
-  "{n, plural, one {# message from the import} other {# messages from the import}}.": "{n, plural, one {# message de l’import} other {# messages de l’import}}."
+  "{n, plural, one {# message from the import} other {# messages from the import}}.": "{n, plural, one {# message de l’import} other {# messages de l’import}}.",
+  "This format has no place for a second gloss or definition in one writing system, or a second part of speech, on {n, plural, one {# entry} other {# entries}}.": "Ce format n’a pas de place pour une seconde glose ou définition dans un même système d’écriture, ni pour une seconde partie du discours, sur {n, plural, one {# entrée} other {# entrées}}.",
+  "This format keeps a second gloss or definition in one writing system, or a second part of speech, on only {kept, number} of {n, plural, one {# entry} other {# entries}}.": "Sur {n, plural, one {# entrée} other {# entrées}}, ce format ne garde une seconde glose ou définition dans un même système d’écriture, ou une seconde partie du discours, que pour {kept, number}.",
+  "This format may not keep a second gloss or definition in one writing system, or a second part of speech, on {n, plural, one {# entry} other {# entries}}.": "Ce format ne garde peut-être pas une seconde glose ou définition dans un même système d’écriture, ni une seconde partie du discours, sur {n, plural, one {# entrée} other {# entrées}}."
 }

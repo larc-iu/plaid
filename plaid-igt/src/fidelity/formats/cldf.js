@@ -331,6 +331,10 @@ export default {
     'item.lexemeForm': carried,
     'item.customFieldValue': carried,
     'item.multilingualValue': carried,
+    'item.roleTwiceInOneLanguage': {
+      carried: 'changed',
+      how: 'Every value comes back in a field of its own name, but only the fields named gloss, definition or pos come back with a role (vocab.fieldRole), so an entry holds two values of one role only when both fields are among those.',
+    },
     'item.itemRefValue': {
       carried: 'changed',
       how: 'Comes back as text in a field of the same name: the label of the entry it pointed at, which is its form followed by a space and its dotted number when it has one ("casa 1", "banco 1.2"), or its bare form when it has none.',

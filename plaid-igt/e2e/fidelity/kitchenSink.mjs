@@ -288,6 +288,9 @@ async function configureLexicon(client, vocabId) {
     Plural: { inline: false },
     Number: { inline: false },
     'gloss (fr)': { inline: true, lang: 'fr' },
+    // A second field holding the gloss role and, like gloss, recording no
+    // language: item.roleTwiceInOneLanguage.
+    'Short gloss': { inline: false, role: 'gloss' },
     Source: { inline: false, lang: 'en', scope: 'sense' },
     Register: { inline: false, tagset: 'Register' },
     etymology: { inline: false, scope: 'entry' },
@@ -317,6 +320,7 @@ async function makeEntries(client, lexiconId, affixId) {
     Plural: 'perros',
     Number: 'sg',
     'gloss (fr)': 'chien',
+    'Short gloss': 'pup',
     Source: 'notebook 3, p. 12',
     Register: 'colloquial',
     etymology: 'of uncertain origin',

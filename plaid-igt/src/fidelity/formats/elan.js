@@ -324,6 +324,7 @@ export default {
     'item.lexemeForm': NO_LEXICON,
     'item.customFieldValue': NO_LEXICON,
     'item.multilingualValue': NO_LEXICON,
+    'item.roleTwiceInOneLanguage': NO_LEXICON,
     'item.itemRefValue': NO_LEXICON,
     'item.itemRefManyValue': NO_LEXICON,
     'item.sense': NO_LEXICON,

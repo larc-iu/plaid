@@ -295,6 +295,11 @@
     "This format keeps the values of 3 entries in a second writing system for only 2.",
     "This format may not keep the values of 3 entries in a second writing system in every case."
   ],
+  "item.roleTwiceInOneLanguage": [
+    "This format has no place for a second gloss or definition in one writing system, or a second part of speech, on 3 entries.",
+    "This format keeps a second gloss or definition in one writing system, or a second part of speech, on only 2 of 3 entries.",
+    "This format may not keep a second gloss or definition in one writing system, or a second part of speech, on 3 entries."
+  ],
   "item.itemRefValue": [
     "This format has no place for 3 entries pointing to other entries.",
     "This format keeps only 2 of 3 entries pointing to other entries.",

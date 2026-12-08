@@ -138,6 +138,7 @@ export default {
     'item.lexemeForm': carried,
     'item.customFieldValue': carried,
     'item.multilingualValue': carried,
+    'item.roleTwiceInOneLanguage': carried,
     'item.itemRefValue': carried,
     'item.itemRefManyValue': carried,
     'item.sense': carried,

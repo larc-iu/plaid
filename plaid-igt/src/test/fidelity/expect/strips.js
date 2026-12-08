@@ -303,6 +303,10 @@ export const STRIPS = {
   ),
   'item.customFieldValue': coveredBy('vocab.customField', 'the values go with the field'),
   'item.multilingualValue': coveredBy('vocab.fieldMultilingual', 'the values go with the field'),
+  'item.roleTwiceInOneLanguage': coveredBy(
+    'vocab.linked',
+    'only a format that loses every vocabulary loses it in a round trip',
+  ),
   'item.itemRefValue': coveredBy('vocab.fieldItemRef', 'the values go with the field'),
   'item.itemRefManyValue': coveredBy('vocab.fieldItemRefMany', 'the values go with the field'),
   'item.sense': coveredBy('vocab.linked', 'only a format that loses every vocabulary loses senses'),
