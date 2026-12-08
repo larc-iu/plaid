@@ -1048,10 +1048,16 @@
 (defn- column-by-id
   "`column-of` for many ids at once: `{id value}` of column `col` of the
   `table` rows whose ids are among `ids` (nils skipped), keyed by each id's
-  `str`, the very string bound for it, so a key is there exactly when
-  `column-of` would find the row. The value is coerced as `column-of`'s is.
-  One statement, the ids bound as one JSON array, each sought by the
-  table's key."
+  `str`, the very string bound for it. The value is coerced as `column-of`'s
+  is. One statement, the ids bound as one JSON array, each sought by the
+  table's key.
+
+  For a UUID or a string id, a key is there exactly when `column-of` would
+  find the row, so the answers are the same. That is all a request can
+  carry: every route's schema coerces each id to a UUID before any gate
+  runs, and the resolvers assume such a coerced body. Called directly with
+  a keyword, a symbol, a vector or a map, `column-of` handed it to HoneySQL
+  as SQL (a column, a call, a subquery) where this takes its `str`."
   [db table col ids]
   (let [ids (into [] (comp (remove nil?) (map str) (distinct)) ids)]
     (if (empty? ids)

@@ -11,7 +11,15 @@
   the same database. `every-caller-gets-the-answer-it-got` sends each case as
   each kind of caller, through the whole route, and compares status, body and
   version header with `bulk_gate_answers.edn`, recorded on the code before
-  the change (set PLAID_RECORD_BULK_GATE to a path to record again)."
+  the change (set PLAID_RECORD_BULK_GATE to a path to record again).
+
+  The resolver comparison feeds ids as UUIDs and as strings, which is all a
+  request can carry, since the routes coerce every id before a gate runs.
+  It does not cover keywords, vectors or maps, which the old reads handed to
+  HoneySQL as SQL. It also cannot see a change to `pra/bulk-resolver` (say,
+  taking the last entry that resolves rather than the first), because the
+  old resolvers kept here call that same function. The recorded route
+  answers catch that one (REV-CORESPEED M3: 72 failures)."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.pprint :as pprint]
@@ -376,7 +384,20 @@
                :tokens-of (vec (concat (mapcat #(get-in w [% :tokens]) [:p :q :h]) [(unknown)]))
                :spans-of (vec (concat (mapcat #(get-in w [% :spans]) [:p :q :h]) [(unknown)]))}
         pick (fn [v] (nth v (.nextInt rng (count v))))
-        maybe-str (fn [x] (if (and x (zero? (.nextInt rng 4))) (str x) x))
+        ;; Most ids stay UUIDs, as coercion leaves them. The rest are strings
+        ;; in the forms a lookup could wrongly normalise: lower case, upper
+        ;; case, padded with spaces and braced. Only lower case names a row,
+        ;; so a lookup that lower-cased or trimmed an id would answer
+        ;; differently from the old single reads (REV-CORESPEED F2).
+        maybe-str (fn [x]
+                    (if (nil? x)
+                      x
+                      (case (.nextInt rng 8)
+                        0 (str x)
+                        1 (str/upper-case (str x))
+                        2 (str " " x " ")
+                        3 (str "{" x "}")
+                        x)))
         entry (fn [kind]
                 (case kind
                   :spans {:span-layer-id (maybe-str (pick (:span-layer-id pools)))
