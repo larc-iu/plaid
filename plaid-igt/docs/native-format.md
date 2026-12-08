@@ -78,6 +78,7 @@ the upload's media type is validated from its filename.
 | `schema.serviceDefaults` | the project's stored service defaults, `null` when unset |
 | `schema.compose` | the project's own backslash compose codes, `{codes: [{code, char, description?}]}`, `null` when unset. These layer over the built-in codes, so only the project's own are carried |
 | `schema.exportPresets` | the project's saved export presets (stored under config key `export`), `null` when unset |
+| `schema.sentenceLinks` | `{labels: [string]}`: the labels a link between two sentences may take, in the project's order (`config.igt.labels` on the sentence-links relation layer), `null` for a project without the sentence-link layers. See Sentence links |
 | `layers` | substrate layer ids (`baselineText`, `sentence`, `word`, `morpheme`, `timeAlignment`, `spanLayers: [{id, name, scope}]`) — **informative only**, for debugging and correlation |
 | `layers.names` | what this app's layers are called, by the same keys, `null` for a layer the project lacks. A re-importer renames the layers setup made to these, since a project another app set up first names them its own way |
 | `layers.tokenLayerOrder` | every token layer on the baseline text in the project's order, `{role}` for this app's and `{id}` (an `otherLayers.tokenLayers` id) for another app's. A re-importer shifts the layers into this order once they all exist |
@@ -161,8 +162,10 @@ null), `metadata` (**the raw document metadata, wholesale** — including keys n
 leaves, `importSource` and `importDone`, which are left out), `baseline` (`{textId, body, metadata?}`,
 where `textId` is null when the document has no text row and set for a text whose
 body is empty),
-`sentences`, `alignment`, three completeness sections (below), and `otherLayers` when
-the document holds anything of another app's (see Other apps' layers).
+`sentences`, `alignment`, three completeness sections (below), `sentenceLinks` when the
+document holds a link between two of its sentences (see Sentence links), and
+`otherLayers` when the document holds anything of another app's (see Other apps'
+layers).
 
 The document metadata is one flat map with no namespaces, and every key in it is
 carried, whichever app wrote it. The baseline text's own `metadata` is carried the
@@ -247,6 +250,41 @@ lossless even for unusual data:
 - `comments` — `[{id, anchor: {type, id}, anchorLabel, author: {id, name}, body,
   createdAt, updatedAt}]`, **omitted entirely when the document has none**. See
   Comments below.
+
+## Sentence links
+
+A sentence link says that one sentence of a document is, for example, an
+ungrammatical form or a paraphrase of another sentence of the same document. A
+document file lists them by sentence id:
+
+```json
+"sentenceLinks": [
+  {"id": "0195a3c1-…", "source": "0195a3b0-…", "target": "0195a3af-…",
+   "label": "ungrammatical form of"}
+]
+```
+
+- `source` and `target` are the ids of two of the document's sentences in
+  `sentences` (correlation keys, like every id here). The link reads from the
+  source to the target: the source sentence is an ungrammatical form of the
+  target.
+- `label` is the relation's value, one of `schema.sentenceLinks.labels` when the
+  project's rule held it, carried as stored either way. `metadata` is present
+  when the relation holds any.
+- The key is absent when the document holds no link.
+
+In the project, each link is a relation in the relation layer marked
+`config.igt.sentenceLinks = "links"`, between two spans of the span layer marked
+`config.igt.sentenceLinks = "ends"` on the sentence token layer, one span on each
+linked sentence. The archive carries the links, not the spans, and a span on a
+sentence that holds no link is not carried. Neither layer is a field, so neither
+appears in `schema.fields`, `extraSpans` or `otherLayers`.
+
+On import, setup makes both layers. `schema.sentenceLinks.labels` is written over
+the default labels setup gave them, with the rule that holds the links to it, and
+then each document's links are made once its sentences exist: a span on each
+linked sentence, one per sentence, then the relations. A link naming a sentence
+the archive does not hold is skipped and counted in a warning.
 
 ## Other apps' layers
 
@@ -447,7 +485,9 @@ is "corrected" or "written again" is written once, already corrected.
    `spans.bulkCreate` (dedupe field entries by span id; `extraSpans` records are
    authoritative when their id collides with field entries, and an `extraSpans`
    record whose `layer.id` is described in `otherLayers.spanLayers` goes on the
-   layer made for it) → other apps' data from `otherLayers`: `tokens.bulkCreate`
+   layer made for it) → the document's `sentenceLinks` (a span on each linked
+   sentence in one `spans.bulkCreate`, then `relations.bulkCreate`) → other apps'
+   data from `otherLayers`: `tokens.bulkCreate`
    per token layer in manifest order (a `partitioning` layer in one request, since
    the server checks that one request covers the text, every other layer in
    chunks), `spans.bulkCreate` per span layer with token ids mapped old to new,

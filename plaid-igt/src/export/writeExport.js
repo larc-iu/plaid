@@ -41,6 +41,7 @@ import { narrowToLayers } from '../view/reads.js';
 import { readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '../domain/vocabLookup.js';
 import { readLayerIds } from '../domain/documentReads.js';
+import { getIgtLayerInfo } from '../domain/layerInfo.js';
 import {
   MEDIA_FILE_FIELD,
   findBaselineTextLayer,
@@ -90,6 +91,14 @@ export class ExportCancelled extends Error {
     this.name = 'ExportCancelled';
   }
 }
+
+// `ids` (a `?layers=` list, or null for every layer) with the two
+// sentence-link layers, which a read carries only when it names them.
+const withLinkLayers = (ids, project) => {
+  if (!ids) return ids;
+  const { sentenceLinkEnds, sentenceLinks } = getIgtLayerInfo(project);
+  return [...ids, ...[sentenceLinkEnds?.id, sentenceLinks?.id].filter(Boolean)];
+};
 
 const toJson = (obj) => JSON.stringify(obj, null, 2);
 
@@ -479,8 +488,9 @@ export async function writeExport(
   // dates and could anchor to entities that did not yet exist.
   const wantComments = format.archive && !asOf;
   // The native archive carries every layer of the project, other apps' too.
-  // Every other format writes this app's layers alone.
-  const readLayers = format.archive ? null : readLayerIds(project);
+  // Every other format writes this app's layers alone, the links between
+  // sentences among them (the LaTeX book prints linked sentences together).
+  const readLayers = format.archive ? null : withLinkLayers(readLayerIds(project), project);
 
   // Documents in order, each written as its turn comes.
   const docFiles = [];

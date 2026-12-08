@@ -29,17 +29,17 @@ import { IGT_NAMESPACE } from './igtConfig.js';
 import { msg } from '../../../plaid-ui/src/lib/i18n.js';
 
 /** The config key (under `igt`) that marks the two layers. */
-export const SENTENCE_LINKS_KEY = 'sentenceLinks';
+const SENTENCE_LINKS_KEY = 'sentenceLinks';
 /** Its value on the span layer that holds a span on each linked sentence. */
-export const LINK_ENDS = 'ends';
+const LINK_ENDS = 'ends';
 /** Its value on the relation layer that holds the links. */
-export const LINKS = 'links';
+const LINKS = 'links';
 /** The config key (under `igt`) on the relation layer that holds the label list. */
 export const LINK_LABELS_KEY = 'labels';
 
 // Stored, so English: project data stays in the language it was made in.
 export const LINK_ENDS_LAYER_NAME = 'Sentence link ends'; // i18n-ignore: a layer name, stored
-export const LINKS_LAYER_NAME = 'Sentence links'; // i18n-ignore: a layer name, stored
+const LINKS_LAYER_NAME = 'Sentence links'; // i18n-ignore: a layer name, stored
 
 /**
  * The labels a project starts with. Each reads after the linked sentence and
@@ -85,7 +85,7 @@ export const linkLabelsOf = (linksLayer) => {
 };
 
 /** The rules on the two layers: one end per sentence, and a label from the list. */
-export const linkEndsConstraints = () => [{ type: 'single-span' }];
+const linkEndsConstraints = () => [{ type: 'single-span' }];
 export const linksConstraints = (labels) => [{ type: 'value-set', values: [...labels] }];
 
 /**

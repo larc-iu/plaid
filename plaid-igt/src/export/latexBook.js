@@ -617,7 +617,7 @@ export function formatExample(sentence, selection, options = {}) {
  * sub-example: (12a), (12b). `items` are `{sentence, speaker}` in the order
  * they print.
  */
-export function formatExampleGroup(items, selection, options = {}) {
+function formatExampleGroup(items, selection, options = {}) {
   const out = ['\\pex'];
   for (const { sentence, speaker } of items) {
     out.push('\\a', ...glossBlock(sentence, selection, { ...options, speaker }));
@@ -642,7 +642,7 @@ const subLetter = (i) =>
  * each sentence id to `[example, letter]`, numbers from 1, the letter '' for
  * a sentence printed alone.
  */
-export function exampleLayout(igtDoc) {
+function exampleLayout(igtDoc) {
   const sentences = igtDoc?.sortedSentences || [];
   const byId = new Map(sentences.map((s) => [s.id, s]));
   const groups = exampleGroups(
