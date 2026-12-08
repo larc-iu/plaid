@@ -465,6 +465,20 @@
    :guidelines "guideline" :comments "comment" :jobs "job"
    :announcements "announcement"})
 
+(defn- first-holder-sql
+  "One statement answering which of `tables` (pairs of table and kind) is
+  the first, in their order, to hold any of the ids bound as a JSON array to
+  `?1`: a row with its index `i`, or none. Each table is probed through its
+  primary key, one seek per id, with the ids as the outer loop of a CROSS
+  JOIN. It replaces one SELECT per table, 17 statements per 500 ids."
+  [tables]
+  (str (str/join " UNION ALL "
+                 (map-indexed (fn [i [t _]]
+                                (str "SELECT " i " AS i WHERE EXISTS (SELECT 1 FROM json_each(?1) AS j "
+                                     "CROSS JOIN " (name t) " AS t ON t.id = j.value)"))
+                              tables))
+       " ORDER BY i LIMIT 1"))
+
 (defn claim-ids!
   "Refuse the create unless every client-named id in `ids` (nils are the
   server's own and skipped) is a valid id no row of any kind uses. Used
@@ -482,9 +496,13 @@
       (let [strs (mapv str ids)
             tables (cons [table kind] (dissoc id-tables table))]
         (doseq [chunk (partition-all 500 strs)]
-          (doseq [[t k] tables]
-            (when-let [row (q1 tx {:select [:id] :from [t] :where [:in :id (vec chunk)]})]
-              (throw (id-taken k (:id row) false))))
+          ;; Which table holds one first, in one statement. Only then is that
+          ;; table read as before, so the id the 409 names is the one it
+          ;; always named when several are taken.
+          (when-let [{i :i} (q1 tx [(first-holder-sql tables) (write-json (vec chunk))])]
+            (let [[t k] (nth tables i)]
+              (when-let [row (q1 tx {:select [:id] :from [t] :where [:in :id (vec chunk)]})]
+                (throw (id-taken k (:id row) false)))))
           ;; One seek of idx_audit_writes_deleted per id and table, whatever
           ;; its statistics say. SQLite's staleness test watches a table's
           ;; row count, not a partial index's, and on statistics taken while
