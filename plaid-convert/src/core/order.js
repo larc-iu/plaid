@@ -90,7 +90,11 @@ const asRead = (filled) => (filled.length > 8 ? hashOrder(filled, stringHash) : 
 
 const utf8 = new TextEncoder();
 /** SQLite's BINARY collation: the UTF-8 bytes compared. */
+// UTF-16 order is UTF-8 byte order but where a surrogate meets a character
+// from U+E000 up, so the bytes are compared only for such strings.
+const WIDE = /[\uD800-\uFFFF]/;
 const byUtf8 = (a, b) => {
+  if (!WIDE.test(a) && !WIDE.test(b)) return a < b ? -1 : a > b ? 1 : 0;
   const x = utf8.encode(a);
   const y = utf8.encode(b);
   for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
