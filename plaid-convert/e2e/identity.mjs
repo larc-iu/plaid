@@ -28,6 +28,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  statSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -116,8 +117,8 @@ const listFiles = (dir, re) =>
 /** Real files, by case name: `{from, paths}`. Only those present. */
 function realCases() {
   const out = {};
-  const add = (name, from, paths) => {
-    if (paths.length && paths.every((p) => existsSync(p))) out[name] = { from, paths };
+  const add = (name, from, paths, choices = undefined) => {
+    if (paths.length && paths.every((p) => existsSync(p))) out[name] = { from, paths, choices };
   };
   for (const [lang, dir] of [
     ['bora', 'bora/x/doreco_bora1263_core_v2.0'],
@@ -201,6 +202,10 @@ function realCases() {
     ...listFiles(join(FIX, 'fwsamples'), /\.fwbackup$/i),
   ]) {
     add(`real-fwbackup-${flexName(f)}`, 'fwbackup', [f]);
+    // With variants and complex forms, but the largest, whose run is long.
+    if (statSync(f).size < 40e6) {
+      add(`real-fwbackup-${flexName(f)}-variants`, 'fwbackup', [f], { variants: { value: true } });
+    }
   }
   for (const dir of ['', 'onim', 'onim/control', 'onim/fixed']) {
     for (const f of listFiles(join(FIX, dir), /\.flextext$/i)) {
@@ -679,6 +684,7 @@ async function runSide(tree, outDir, caseNames, real) {
       made[name] ??
       (reals[name] && {
         from: reals[name].from,
+        choices: reals[name].choices,
         files: reals[name].paths.map((p) => ({
           name: basename(p),
           bytes: new Uint8Array(readFileSync(p)),
