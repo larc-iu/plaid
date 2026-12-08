@@ -69,7 +69,8 @@
 
 (defn- table-counts []
   (into {} (for [t [:projects :documents :texts :text_layers :token_layers :span_layers
-                    :relation_layers :tokens :spans :relations :operations]]
+                    :relation_layers :tokens :spans :relations :operations
+                    :vocab_layers :vocab_items :vocab_links :project_vocabs :comments :guidelines]]
              [t (count-rows t)])))
 
 ;; ---------------------------------------------------------------------------
@@ -144,6 +145,32 @@
 
 (defn- tokens-of [doc layer-index] (get-in doc [:text-layers 0 :token-layers layer-index :tokens]))
 
+(defn- lexicon
+  "A vocabulary made in the body: an entry, a sense under it naming it in
+  its metadata, a second entry, and a comment on the first."
+  [vid & {:keys [name first-item] :or {name "Lexicon"}}]
+  (let [e1 (or first-item (id)) s1 (id) e2 (id)]
+    {:id vid :name name
+     :config {:igt {:fields {:gloss {:inline true :role "gloss"}}}}
+     :items [{:id e1 :form "ab" :metadata {:morphType "root"}}
+             {:id s1 :form "ab" :metadata {:parent e1 :senseOrder 1 :gloss "x"}}
+             {:id e2 :form "cd"}]
+     :comments [{:id (id) :entity-type "vocab-item" :entity-id e1 :body "check" :anchor-label "ab"}]}))
+
+(defn- item-of [vocab i] (get-in vocab [:items i :id]))
+
+(defn- with-links-and-comments
+  "Document `d` with a link from its first word to `item`, a link over its
+  second and third words to `item2`, and a comment on the document and on
+  its first word."
+  [d item item2]
+  (let [[w1 w2 w3] (map :id (tokens-of d 1))]
+    (assoc d
+           :vocab-links [{:id (id) :vocab-item item :tokens [w1] :metadata {:provenance {:by "human"}}}
+                         {:id (id) :vocab-item item2 :tokens [w2 w3]}]
+           :comments [{:id (id) :entity-type "document" :entity-id (:id d) :body "a note"}
+                      {:id (id) :entity-type "token" :entity-id w1 :body "on a word"}])))
+
 ;; ---------------------------------------------------------------------------
 ;; The happy path
 
@@ -177,6 +204,105 @@
         (is (= 3 (count (:token-layer/tokens w))))
         (is (= 1 (count (:token-layer/tokens m))))
         (is (= {"timeBegin" 0.5 "timeEnd" 1.25} (stringify-keys (:metadata (first (:token-layer/tokens a))))))))))
+
+(deftest makes-a-project-with-its-lexicon-guidelines-links-and-comments
+  (let [ids (ids)
+        vid (id)
+        lex (lexicon vid)
+        doc (with-links-and-comments (igt-document ids) (item-of lex 1) (item-of lex 2))
+        g (id)
+        body {:project (assoc (igt-project ids)
+                              :vocabs [lex]
+                              :guidelines [{:id g :title "Glossing" :body "Use Leipzig." :pinned true}])
+              :documents [doc]}
+        small (do (is (= :ok (:status (small-routes admin-request body))))
+                  (table-counts))]
+    (fixtures/reset-db! fixtures/db)
+    (let [r (send-import admin-request body)]
+      (is (= 201 (:status r)) (pr-str (:body r)))
+      (is (= (dissoc small :operations) (dissoc (table-counts) :operations))
+          "the same rows as the small routes make"))
+    (testing "the vocabulary is the project's, its entries in the order sent"
+      (let [p (:body (get-json admin-request (str "/api/v1/projects/" (:project ids))))
+            v (:body (get-json admin-request (str "/api/v1/vocab-layers/" vid "?include-items=true")))]
+        (is (= [vid] (map (comp str :vocab/id) (:project/vocabs p))))
+        (is (= (:project ids) (str (:vocab/project v))))
+        (is (= (stringify-keys {:igt {:fields {:gloss {:inline true :role "gloss"}}}}) (stringify-keys (:config v))))
+        (is (= (map :id (:items lex)) (map (comp str :vocab-item/id) (:vocab/items v))))
+        (is (= (item-of lex 0) (get-in (stringify-keys (second (:vocab/items v))) ["metadata" "parent"])))))
+    (testing "the links, the comments and the guideline"
+      (let [d (:body (get-json admin-request (str "/api/v1/documents/" (:id doc) "?include-body=true")))
+            words (nth (:text-layer/token-layers (first (:document/text-layers d))) 1)
+            links (mapcat :vocab-layer/vocab-links (:token-layer/vocabs words))]
+        (is (= (set (map :id (:vocab-links doc))) (set (map (comp str :vocab-link/id) links))))
+        (is (= 3 (count-rows :comments)))
+        (is (= g (str (:id (psc/q1 fixtures/db {:select [:id] :from [:guidelines]})))))))))
+
+(deftest a-borrowed-vocabulary-is-linked
+  (let [q-ids (ids) qv (id) p-ids (ids)
+        _ (is (= 201 (:status (send-import admin-request {:project (assoc (igt-project q-ids :name "Q") :vocabs [(lexicon qv)])}))))
+        q-item (str (:id (psc/q1 fixtures/db {:select [:id] :from [:vocab_items] :limit 1})))
+        doc (igt-document p-ids)
+        w1 (:id (first (tokens-of doc 1)))
+        r (send-import admin-request {:project (assoc (igt-project p-ids) :vocabs [{:id qv :link true}])
+                                      :documents [(assoc doc :vocab-links [{:id (id) :vocab-item q-item :tokens [w1]}])]})]
+    (is (= 201 (:status r)) (pr-str (:body r)))
+    (is (= 2 (count-rows :project_vocabs)))
+    (is (= 1 (count-rows :vocab_links)))
+    (testing "a borrowed vocabulary takes nothing from here"
+      (let [before (table-counts)
+            r (send-import admin-request {:project {:id (:project p-ids)
+                                                    :vocabs [{:id qv :link true :items [{:id (id) :form "zz"}]}]}})]
+        (is (= 400 (:status r)))
+        (is (= "project.vocabs[0]" (get-in r [:body :at])))
+        (is (= before (table-counts)))))
+    (testing "nor is one of another project written as this project's"
+      (let [before (table-counts)
+            r (send-import admin-request {:project {:id (:project p-ids)
+                                                    :vocabs [{:id qv :items [{:id (id) :form "zz"}]}]}})]
+        (is (= 400 (:status r)) "an admin: 400, as for a layer of another project")
+        (is (= "project.vocabs[0]" (get-in r [:body :at])))
+        (is (= before (table-counts)))))
+    (testing "an existing vocabulary of this project takes entries and cells in a later request"
+      (let [pv (id)
+            _ (is (= 201 (:status (send-import admin-request {:project {:id (:project p-ids) :vocabs [(lexicon pv :name "Mine")]}}))))
+            r (send-import admin-request {:project {:id (:project p-ids)
+                                                    :vocabs [{:id pv
+                                                              :set-config [{:namespace "igt" :key "tagsets" :value {} :expected nil}]
+                                                              :items [{:id (id) :form "ef"}]}]}})]
+        (is (= 201 (:status r)) (pr-str (:body r)))
+        (is (= 4 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:vocab_items] :where [:= :vocab_layer_id pv]}))))))))
+
+(deftest a-comment-goes-with-what-it-is-about
+  (let [ids (ids)
+        vid (id)
+        lex (lexicon vid)
+        other (igt-document ids :name "Other")]
+    (testing "a document's comment about a row of another document of the body"
+      (let [d (assoc (igt-document ids) :comments [{:id (id) :entity-type "token"
+                                                    :entity-id (:id (first (tokens-of other 1))) :body "x"}])
+            r (send-import admin-request {:project (igt-project ids) :documents [d other]})]
+        (is (= 400 (:status r)))
+        (is (= "documents[0].comments[0]" (get-in r [:body :at])))
+        (is (= 0 (count-rows :projects)))))
+    (testing "a vocabulary's comment about something other than an entry"
+      (let [r (send-import admin-request {:project (assoc (igt-project ids)
+                                                          :vocabs [(assoc lex :comments [{:id (id) :entity-type "document"
+                                                                                          :entity-id (id) :body "x"}])])})]
+        (is (= 400 (:status r)))
+        (is (= "project.vocabs[0].comments[0]" (get-in r [:body :at])))))
+    (testing "a vocabulary's comment about another vocabulary's entry"
+      (let [lex2 (lexicon (id) :name "Two")
+            r (send-import admin-request {:project (assoc (igt-project ids)
+                                                          :vocabs [lex (assoc lex2 :comments [{:id (id) :entity-type "vocab-item"
+                                                                                               :entity-id (item-of lex 0) :body "x"}])])})]
+        (is (= 400 (:status r)))
+        (is (= "project.vocabs[1].comments[0]" (get-in r [:body :at])))
+        (is (= 0 (count-rows :projects)))))
+    (testing "a vocabulary both made and borrowed"
+      (let [r (send-import admin-request {:project (assoc (igt-project ids) :vocabs [(assoc lex :link true)])})]
+        (is (= 400 (:status r)))
+        (is (= 0 (count-rows :projects)))))))
 
 (deftest history-shows-one-operation
   (let [ids (ids)
@@ -307,7 +433,36 @@
     (same-refusal "a nested layer that partitions: 400"
                   {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layers 1 :overlap-mode] "partitioning")})
     (same-refusal "an unknown constraint type: 400"
-                  {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layers 1 :constraints] {:igt [{:type "nonsense"}]})})))
+                  {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layers 1 :constraints] {:igt [{:type "nonsense"}]})})
+    (let [vid (id)
+          lex (lexicon vid)
+          with-lex (fn [f] (let [d (with-links-and-comments (igt-document ids) (item-of lex 1) (item-of lex 2))]
+                             (f {:project (assoc (igt-project ids) :vocabs [lex]) :documents [d]})))]
+      (same-refusal "a whole lexicon, links and comments: taken" (with-lex identity))
+      (same-refusal "a vocabulary name of nothing but spaces: 400"
+                    (with-lex #(assoc-in % [:project :vocabs 0 :name] "  ")))
+      (same-refusal "an entry id used twice: 400"
+                    (with-lex #(assoc-in % [:project :vocabs 0 :items 2 :id] (item-of lex 0))))
+      (same-refusal "an entry id that is not a UUIDv7: 400"
+                    (with-lex #(assoc-in % [:project :vocabs 0 :items 2 :id] (str (random-uuid)))))
+      (same-refusal "an entry whose metadata key has a control character: 400"
+                    (with-lex #(assoc-in % [:project :vocabs 0 :items 0 :metadata] {(keyword "a\u0001b") 1})))
+      (same-refusal "a link to an entry that does not exist"
+                    (with-lex #(assoc-in % [:documents 0 :vocab-links 0 :vocab-item] (id))))
+      (same-refusal "a link on a token that does not exist"
+                    (with-lex #(assoc-in % [:documents 0 :vocab-links 0 :tokens] [(id)])))
+      (same-refusal "two links on one word, which holds one: 422 with violations"
+                    (with-lex #(update-in % [:documents 0 :vocab-links] conj
+                                          {:id (id) :vocab-item (item-of lex 0)
+                                           :tokens [(get-in % [:documents 0 :vocab-links 0 :tokens 0])]})))
+      (same-refusal "a comment's caption past 200 characters: 400"
+                    (with-lex #(assoc-in % [:documents 0 :comments 0 :anchor-label] (apply str (repeat 201 "a")))))
+      (same-refusal "a comment id used twice: 409 id-taken"
+                    (with-lex #(assoc-in % [:documents 0 :comments 1 :id] (get-in % [:documents 0 :comments 0 :id]))))
+      (same-refusal "a guideline with no title: 400"
+                    (with-lex #(assoc-in % [:project :guidelines] [{:id (id) :title "   "}])))
+      (same-refusal "a guideline id that is not a UUIDv7: 400"
+                    (with-lex #(assoc-in % [:project :guidelines] [{:id (str (random-uuid)) :title "T"}]))))))
 
 (deftest a-body-is-stored-composed-with-code-point-offsets
   ;; A decomposed acute, and a Gothic letter (two UTF-16 units, one code
@@ -338,11 +493,16 @@
 ;; Authorization, for each kind of caller
 
 (defn- world!
-  "Project P made by admin with one document, user1 holding `role` on it
-  (or none), and project Q of admin's that user1 holds nothing on."
+  "Project P made by admin with one document and a vocabulary (`:vocab` of
+  `p-ids`, its first entry `:item`), user1 holding `role` on it (or none),
+  and project Q of admin's, with a vocabulary (`:vocab` of `q-ids`), that
+  user1 holds nothing on."
   [p-ids q-ids role]
-  (is (= :ok (:status (small-routes admin-request {:project (igt-project p-ids) :documents [(igt-document p-ids :name "Kept")]}))))
-  (is (= :ok (:status (small-routes admin-request {:project (igt-project q-ids :name "Q")}))))
+  (is (= :ok (:status (small-routes admin-request {:project (assoc (igt-project p-ids)
+                                                                   :vocabs [(lexicon (:vocab p-ids) :first-item (:item p-ids))])
+                                                   :documents [(igt-document p-ids :name "Kept")]}))))
+  (is (= :ok (:status (small-routes admin-request {:project (assoc (igt-project q-ids :name "Q")
+                                                                   :vocabs [(lexicon (:vocab q-ids))])}))))
   (when role
     (rest-handler (admin-request :post (str "/api/v1/projects/" (:project p-ids) "/" role "/user1@example.com")))))
 
@@ -366,7 +526,8 @@
      "maintainer's API token" ["maintainers" named]}))
 
 (deftest every-caller-meets-the-small-routes-gates
-  (let [p-ids (ids) q-ids (ids)
+  (let [p-ids (assoc (ids) :vocab (id) :item (id))
+        q-ids (assoc (ids) :vocab (id))
         bodies {"a new project" {:project (igt-project (ids) :name "New")}
                 "documents into P" {:project {:id (:project p-ids)} :documents [(igt-document p-ids :name "Added")]}
                 "a field into P" {:project {:id (:project p-ids)
@@ -375,7 +536,24 @@
                                                                            :span-layers [{:id (id) :name "New field"
                                                                                           :config {:igt {:scope "Word"}}}]}]}]}}
                 "a cell of P" {:project {:id (:project p-ids)
-                                         :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]}}}
+                                         :set-config [{:namespace "igt" :key "languages" :value {:object "x"} :expected nil}]}}
+                "a vocabulary into P" {:project {:id (:project p-ids) :vocabs [(lexicon (id) :name "New lexicon")]}}
+                "entries into P's vocabulary" {:project {:id (:project p-ids)
+                                                         :vocabs [{:id (:vocab p-ids) :items [{:id (id) :form "zz"}]}]}}
+                "a cell of P's vocabulary" {:project {:id (:project p-ids)
+                                                      :vocabs [{:id (:vocab p-ids)
+                                                                :set-config [{:namespace "igt" :key "tagsets"
+                                                                              :value {} :expected nil}]}]}}
+                "a comment on P's entry" {:project {:id (:project p-ids)
+                                                    :vocabs [{:id (:vocab p-ids)
+                                                              :comments [{:id (id) :entity-type "vocab-item"
+                                                                          :entity-id (:item p-ids) :body "hm"}]}]}}
+                "a document linking P's entry, with comments" {:project {:id (:project p-ids)}
+                                                               :documents [(with-links-and-comments
+                                                                             (igt-document p-ids :name "Linked")
+                                                                             (:item p-ids) (:item p-ids))]}
+                "a guideline into P" {:project {:id (:project p-ids) :guidelines [{:id (id) :title "Rules"}]}}
+                "P borrowing Q's vocabulary" {:project {:id (:project p-ids) :vocabs [{:id (:vocab q-ids) :link true}]}}}
         outcomes (atom {})]
     (doseq [[caller [role request-fn]] (callers p-ids q-ids)
             [what body] bodies]
@@ -404,7 +582,15 @@
       (is (= 201 (@outcomes ["maintainer" "a field into P"])))
       (is (= 403 (@outcomes ["reader" "documents into P"])))
       (is (= 403 (@outcomes ["writer's token for Q" "documents into P"])))
-      (is (= 201 (@outcomes ["writer's token for P" "documents into P"]))))
+      (is (= 201 (@outcomes ["writer's token for P" "documents into P"])))
+      (is (= 403 (@outcomes ["writer" "a vocabulary into P"])))
+      (is (= 201 (@outcomes ["maintainer" "a vocabulary into P"])))
+      (is (= 201 (@outcomes ["writer" "entries into P's vocabulary"])))
+      (is (= 403 (@outcomes ["reader" "entries into P's vocabulary"])))
+      (is (= 201 (@outcomes ["writer" "a document linking P's entry, with comments"])))
+      (is (= 201 (@outcomes ["writer" "a guideline into P"])))
+      (is (= 403 (@outcomes ["maintainer" "P borrowing Q's vocabulary"])))
+      (is (= 201 (@outcomes ["admin" "P borrowing Q's vocabulary"]))))
     ;; The table, for whoever wants to read it.
     (when-let [f (System/getenv "PLAID_IMPORT_AUTH_OUT")]
       (spit f (pr-str (into (sorted-map) @outcomes))))))

@@ -9,6 +9,13 @@
   under each token layer its tokens, under each span layer its spans, under
   each relation layer its relations. Every id is minted by the client.
 
+  The project part also holds its vocabularies (each made here with its
+  config and its entries in order, borrowed from another project with
+  `link`, or one of this project's taking entries and cells) and its
+  guidelines. A document also holds its vocabulary links, as one list, and
+  its comments, and a vocabulary the comments on its entries. A comment is
+  the caller's, as the comment route makes it.
+
   NOTHING HERE DECIDES A RULE. The body is turned into the same requests the
   small routes take (`compile-import`), each is run through the router as a
   `/batch` runs its operations (`plaid.rest-api.v1.batch`), and the layer
@@ -133,15 +140,51 @@
   (into [:map {:closed true}]
         (conj layer-envelope [:token-layers {:optional true} [:sequential token-layer]])))
 
+(def ^:private metadata [:map-of :keyword any?])
+
+(def ^:private comment-entry
+  "A comment, authored by the caller, on a row of this body or of the
+  project."
+  [:map {:closed true}
+   [:id :uuid]
+   [:entity-type [:enum "document" "text" "token" "span" "relation" "vocab-item"]]
+   [:entity-id :uuid]
+   [:body string?]
+   [:anchor-label {:optional true} [:maybe string?]]])
+
+(def ^:private vocab
+  "A vocabulary: made in this project (with `name`), borrowed from another
+  (`link`), or one of this project's that takes entries and cells."
+  [:map {:closed true}
+   [:id :uuid]
+   [:name {:optional true} string?]
+   [:link {:optional true} [:= true]]
+   [:config {:optional true} config-map]
+   [:set-config {:optional true} set-config]
+   [:items {:optional true}
+    [:sequential
+     [:map {:closed true}
+      [:id :uuid]
+      [:form string?]
+      [:metadata {:optional true} metadata]]]]
+   [:comments {:optional true} [:sequential comment-entry]]])
+
+(def ^:private guideline
+  [:map {:closed true}
+   [:id :uuid]
+   [:title string?]
+   [:body {:optional true} string?]
+   [:pinned {:optional true} boolean?]])
+
 (def ^:private project
   [:map {:closed true}
    [:id :uuid]
    [:name {:optional true} string?]
    [:config {:optional true} config-map]
    [:set-config {:optional true} set-config]
-   [:text-layers {:optional true} [:sequential text-layer]]])
-
-(def ^:private metadata [:map-of :keyword any?])
+   [:text-layers {:optional true} [:sequential text-layer]]
+   [:vocabs {:optional true} [:sequential vocab]]
+   [:guidelines {:optional true} [:sequential guideline]]])
 
 (def ^:private document
   [:map {:closed true}
@@ -193,7 +236,15 @@
                   [:source :uuid]
                   [:target :uuid]
                   [:value {:optional true} any?]
-                  [:metadata {:optional true} metadata]]]]]]]]]]]]]]]]])
+                  [:metadata {:optional true} metadata]]]]]]]]]]]]]]]]
+   [:vocab-links {:optional true}
+    [:sequential
+     [:map {:closed true}
+      [:id :uuid]
+      [:vocab-item :uuid]
+      [:tokens [:sequential :uuid]]
+      [:metadata {:optional true} metadata]]]]
+   [:comments {:optional true} [:sequential comment-entry]]])
 
 (def body-schema
   [:map {:closed true}
@@ -294,10 +345,18 @@
         :when (seq part)]
     (op at "post" path (vec part))))
 
+(defn- comment-ops
+  "Comments, one request each, as the comment route takes them."
+  [at comments]
+  (for [[i {:keys [id entity-type entity-id body anchor-label] :as c}] (map-indexed vector comments)]
+    (op (str at "[" i "]") "post" "/api/v1/comments"
+        (cond-> {:id (str id) :entity-type entity-type :entity-id (str entity-id) :body body}
+          (contains? c :anchor-label) (assoc :anchor-label anchor-label)))))
+
 (defn- document-ops
   "A document and every row under it. `partitioning?` says whether a token
   layer id names a partitioning layer, whose tokens go in one request."
-  [di {:keys [id name metadata free-name text-layers]} partitioning?]
+  [di {:keys [id name metadata free-name text-layers vocab-links comments]} partitioning?]
   (let [at (str "documents[" di "]")
         doc (str id)]
     (concat
@@ -347,17 +406,51 @@
                                   o))]
                          o))]
                 o))]
-       o))))
+       o)
+     (bulk-ops (str at ".vocab-links") "/api/v1/vocab-links/bulk"
+               (for [{:keys [id vocab-item tokens metadata]} vocab-links]
+                 (with-metadata {:id (str id) :vocab-item (str vocab-item) :tokens (mapv str tokens)} metadata))
+               false)
+     (comment-ops (str at ".comments") comments))))
+
+(defn- vocab-ops
+  "The vocabularies: each made (with its config) or linked, its cells, its
+  entries in the order listed, then the comments on them."
+  [pid vocabs]
+  (for [[vi {:keys [id name link config set-config items comments]}] (map-indexed vector vocabs)
+        :let [at (str "project.vocabs[" vi "]")]
+        o (concat
+           (when name [(op at "post" "/api/v1/vocab-layers" {:id (str id) :name name :project-id pid})])
+           (when link [(op at "post" (str "/api/v1/projects/" (seg pid) "/vocabs/" (seg id)) nil)])
+           (config-ops at "vocab-layers" id config)
+           (set-config-ops at "vocab-layers" id set-config)
+           (bulk-ops (str at ".items") "/api/v1/vocab-items/bulk"
+                     (for [{item :id :keys [form metadata]} items]
+                       (with-metadata {:id (str item) :vocab-layer-id (str id) :form form} metadata))
+                     false)
+           (comment-ops (str at ".comments") comments))]
+    o))
+
+(defn- guideline-ops [pid guidelines]
+  (for [[i {:keys [id title body pinned] :as g}] (map-indexed vector guidelines)]
+    (op (str "project.guidelines[" i "]") "post" (str "/api/v1/projects/" (seg pid) "/guidelines")
+        (cond-> {:id (str id) :title title}
+          (contains? g :body) (assoc :body body)
+          (contains? g :pinned) (assoc :pinned pinned)))))
 
 (defn compile-import
   "The requests that write `body`, in order: the project and its layers,
-  the documents it replaces, then each document. `partitioning?` says
+  its vocabularies (each with its entries and their comments), its
+  guidelines, the documents it replaces, then each document (with its
+  vocabulary links and comments last). `partitioning?` says
   whether a token layer id names a partitioning layer (one in the body, or
   one already stored)."
   [{:keys [project deleted-documents documents]} partitioning?]
   (let [pid (str (:id project))]
     (concat
      (project-ops project)
+     (vocab-ops pid (:vocabs project))
+     (guideline-ops pid (:guidelines project))
      (for [[i id] (map-indexed vector deleted-documents)]
        (op (str "deleted-documents[" i "]") "delete" (str "/api/v1/documents/" (seg id)) nil))
      (for [[di d] (map-indexed vector documents)
@@ -399,6 +492,10 @@
                   (refusal 400 at (str "config is written only on a project or layer this import makes. "
                                        "On one that exists, use set-config with the value read."))))]
     (or (check "project" project)
+        (first (for [[vi v] (map-indexed vector (:vocabs project))
+                     :let [r (check (str "project.vocabs[" vi "]") v)]
+                     :when r]
+                 r))
         (first (for [[ti tl] (map-indexed vector (:text-layers project))
                      :let [at (str "project.text-layers[" ti "]")]
                      r (cons (check at tl)
@@ -429,12 +526,62 @@
                     (str "Token layer " (:id kl) " is listed before its parent " parent
                          ". List a parent layer before its children.")))))
 
+(defn- vocab-misshapen
+  "The refusal of a vocabulary both made and borrowed, or borrowed with
+  anything but its id: a borrowed vocabulary is another project's, which
+  this import does not write."
+  [{:keys [project]}]
+  (first (for [[vi {:keys [name link] :as v}] (map-indexed vector (:vocabs project))
+               :let [at (str "project.vocabs[" vi "]")]
+               :when link
+               :let [error (cond
+                             name "A vocabulary is made here (name) or borrowed (link), not both."
+                             (seq (dissoc v :id :link))
+                             (str "A borrowed vocabulary is another project's: link takes nothing "
+                                  "but the vocabulary's id."))]
+               :when error]
+           (refusal 400 at error))))
+
+(defn- document-row-ids
+  "Every id document `d` makes: itself, its texts, tokens, spans and
+  relations, by kind."
+  [d]
+  (let [tls (:text-layers d)
+        kls (mapcat :token-layers tls)
+        sls (mapcat :span-layers kls)]
+    {"document" #{(str (:id d))}
+     "text" (set (keep #(some-> % :text :id str) tls))
+     "token" (set (map (comp str :id) (mapcat :tokens kls)))
+     "span" (set (map (comp str :id) (mapcat :spans sls)))
+     "relation" (set (map (comp str :id) (mapcat :relations (mapcat :relation-layers sls))))}))
+
+(defn- comment-astray
+  "The refusal of a comment a document carries about anything but that
+  document and its rows, or one a vocabulary carries about anything but an
+  entry: a comment goes with what it is about."
+  [{:keys [project documents]}]
+  (or (first (for [[di d] (map-indexed vector documents)
+                   :let [own (delay (document-row-ids d))]
+                   [ci {:keys [entity-type entity-id]}] (map-indexed vector (:comments d))
+                   :when (not (contains? (get @own entity-type #{}) (str entity-id)))]
+               (refusal 400 (str "documents[" di "].comments[" ci "]")
+                        (str "A document's comments are about that document or a row of it, and "
+                             entity-type " " entity-id " is not."))))
+      (first (for [[vi v] (map-indexed vector (:vocabs project))
+                   [ci {:keys [entity-type]}] (map-indexed vector (:comments v))
+                   :when (not= "vocab-item" entity-type)]
+               (refusal 400 (str "project.vocabs[" vi "].comments[" ci "]")
+                        "A vocabulary's comments are about its entries (vocab-item).")))))
+
 (defn refusal-before-writing
   "Why `body` is refused before anything is written, or nil: `config` on
-  what exists, or a token layer before its parent."
+  what exists, a token layer before its parent, a vocabulary both made and
+  borrowed, or a comment away from what it goes with."
   [body]
   (or (config-on-existing body)
-      (parent-listed-after body)))
+      (parent-listed-after body)
+      (vocab-misshapen body)
+      (comment-astray body)))
 
 (defn- layer-project
   "The project of the layer or document `id` names, read in `tx`, or nil
@@ -443,7 +590,7 @@
   (let [k (str id)]
     (some (fn [table]
             (some-> (psc/q1 tx {:select [:project_id] :from [table] :where [:= :id k]}) :project_id str))
-          [:text_layers :token_layers :span_layers :relation_layers :documents])))
+          [:text_layers :token_layers :span_layers :relation_layers :documents :vocab_layers])))
 
 (defn- refusal-in-store
   "Why `body` is refused given what is stored (read in `tx`), or nil: a
@@ -509,7 +656,10 @@
                         (parent-made k)
                         (some-> (psc/q1 tx {:select [:parent_token_layer_id] :from [:token_layers] :where [:= :id k]})
                                 :parent_token_layer_id str))))]
-    (or (first (for [[at id] named
+    (or (first (for [[at id] (concat named
+                                     (for [[vi v] (map-indexed vector (:vocabs project))
+                                           :when (and (nil? (:name v)) (not (:link v)))]
+                                       [(str "project.vocabs[" vi "]") (:id v)]))
                      :let [p (project-of id)]
                      :when (and p (not= p pid))]
                  ;; An admin is told. Anyone else gets the gate's own answer
@@ -523,6 +673,17 @@
                                        "the project this entity belongs to")
                            :unresolved true
                            :at at}})))
+        (first (for [[vi v] (map-indexed vector (:vocabs project))
+                     :let [made-items (set (map (comp str :id) (:items v)))]
+                     [ci {:keys [entity-id]}] (map-indexed vector (:comments v))
+                     :let [k (str entity-id)]
+                     :when (and (not (made-items k))
+                                (not= (str (:id v))
+                                      (some-> (psc/q1 tx {:select [:vocab_layer_id] :from [:vocab_items]
+                                                          :where [:= :id k]})
+                                              :vocab_layer_id str)))]
+                 (refusal 400 (str "project.vocabs[" vi "].comments[" ci "]")
+                          (str "A vocabulary's comments are about its own entries, and " k " is not one."))))
         (first (for [[di d] (map-indexed vector documents)
                      [ti tl] (map-indexed vector (:text-layers d))
                      :let [layers (vec (:token-layers tl))
@@ -604,7 +765,9 @@
            (empty? (:deleted-documents body))
            (empty? (get-in body [:project :text-layers]))
            (empty? (get-in body [:project :config]))
-           (empty? (get-in body [:project :set-config])))
+           (empty? (get-in body [:project :set-config]))
+           (empty? (get-in body [:project :vocabs]))
+           (empty? (get-in body [:project :guidelines])))
       {:status 400 :body {:error "This import writes nothing."}}
 
       (some? early)
@@ -632,7 +795,11 @@
                          "<body>expected</body> value (else 409). <body>deleted-documents</body> are deleted first. "
                          "Each of <body>documents</body> is a deep document read: under each text layer its text, under "
                          "each token layer its tokens, under each span layer its spans, under each relation layer its "
-                         "relations. Every id is the client's. Each part is written by the request the small routes "
+                         "relations, plus <body>vocab-links</body> and <body>comments</body>. "
+                         "<body>project.vocabs</body> are made (with <body>name</body>) or borrowed (<body>link</body>), "
+                         "each with <body>items</body> in order and <body>comments</body> on them, and "
+                         "<body>project.guidelines</body> are made. "
+                         "Every id is the client's. Each part is written by the request the small routes "
                          "take, with their gates and checks, and the layer constraints are checked once at the end. "
                          "A refusal answers that request's status and body with <body>at</body>, the part of the body "
                          "it came from, and nothing is written. Answers 201 with <body>project-id</body> and each "
