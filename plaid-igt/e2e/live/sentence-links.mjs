@@ -13,8 +13,11 @@
 //   - a label off the project's list is refused, and so is a second end on one
 //     sentence,
 //   - a split keeps a sentence's links on its first part,
-//   - a merge keeps the survivor's links, and moves the merged-away
-//     sentence's when the survivor had none,
+//   - a merge keeps the links of both sentences, the app moving the
+//     merged-away sentence's onto the survivor's end in the merge's batch,
+//   - two first links on one sentence at once: one is made, the other told
+//     so in plain words, read from core's structured violations,
+//   - a maintainer's first link in a project without the layers makes them,
 //   - a sentence whose text is deleted takes its links with it,
 //   - a copy of the document has the same links between its own sentences,
 //   - a restore from History brings a removed link back under its id,
@@ -179,25 +182,109 @@ try {
     ]);
   });
 
+  await check('a merge keeps the links of both sentences', async () => {
+    doc = await load(docId);
+    // 5 into 4: both link to 1, each with its own label, and both stay.
+    await must(doc, 'merge 5 into 4', doc.mergeSentence(doc.sentences[4].id));
+    assert.deepEqual(await linksOf(docId), [
+      [4, 1, 'ungrammatical form of'],
+      [4, 1, 'variant of'],
+      [6, 3, 'paraphrase of'],
+    ]);
+    doc = await load(docId);
+    // 6 (linked to 3) into 5 (no links): the server moves the end.
+    await must(doc, 'merge 6 into 5', doc.mergeSentence(doc.sentences[5].id));
+    assert.deepEqual(await linksOf(docId), [
+      [4, 1, 'ungrammatical form of'],
+      [4, 1, 'variant of'],
+      [5, 3, 'paraphrase of'],
+    ]);
+  });
+
   await check(
-    'a merge keeps the survivor’s links when both had some, else moves the other’s',
+    'a merge of two linked sentences drops the link between them, and keeps the rest',
     async () => {
-      doc = await load(docId);
-      // 5 into 4: both link to 1, 4 survives with its own.
-      await must(doc, 'merge 5 into 4', doc.mergeSentence(doc.sentences[4].id));
-      assert.deepEqual(await linksOf(docId), [
-        [4, 1, 'ungrammatical form of'],
-        [6, 3, 'paraphrase of'],
-      ]);
-      doc = await load(docId);
-      // 6 (linked to 3) into 5 (no links): the link moves to the merged sentence.
-      await must(doc, 'merge 6 into 5', doc.mergeSentence(doc.sentences[5].id));
-      assert.deepEqual(await linksOf(docId), [
-        [4, 1, 'ungrammatical form of'],
-        [5, 3, 'paraphrase of'],
-      ]);
+      const otherId = await makeDocument('Merge pair');
+      let d = await load(otherId);
+      const T = (i) => d.sentences[i - 1].id;
+      await must(d, 'link 2 to 1', d.linkSentences(T(2), T(1), 'paraphrase of'));
+      await must(d, 'link 2 to 4', d.linkSentences(T(2), T(4), 'variant of'));
+      await must(d, 'link 1 to 4', d.linkSentences(T(1), T(4), 'variant of'));
+      d = await load(otherId);
+      await must(d, 'merge 2 into 1', d.mergeSentence(T(2)));
+      // 2→1 would join 1 to itself, 2→4 would repeat 1→4: both go.
+      assert.deepEqual(await linksOf(otherId), [[1, 3, 'variant of']]);
     },
   );
+
+  await check(
+    'two first links on one sentence at once: one is made, the other told plainly',
+    async () => {
+      const raceId = await makeDocument('Race');
+      const a = await load(raceId);
+      const b = await load(raceId);
+      // Either may lose the race.
+      const said = [];
+      a.onError = (message) => said.push(message);
+      b.onError = (message) => said.push(message);
+      const S2 = (d, i) => d.sentences[i - 1].id;
+      await Promise.all([
+        a.linkSentences(S2(a, 2), S2(a, 1), 'paraphrase of'),
+        b.linkSentences(S2(b, 2), S2(b, 3), 'variant of'),
+      ]);
+      await Promise.all([a.whenSaved(), b.whenSaved()]);
+      const links = await linksOf(raceId);
+      assert.equal(links.length, 1, JSON.stringify(links));
+      assert.ok(
+        said.includes('Someone else just linked this sentence. Try again.'),
+        said.join(' | '),
+      );
+    },
+  );
+
+  await check('a maintainer’s first link in a project without the layers makes them', async () => {
+    const bare = await executeProjectSetup({
+      client,
+      isNewProject: true,
+      setupData: {
+        basicInfo: { projectName: `Sentence links bare ${Date.now()}` },
+        orthographies: { orthographies: [{ name: 'Baseline', isBaseline: true }] },
+        fields: { fields: [] },
+        vocabulary: { vocabularies: [] },
+        documentMetadata: { enabledFields: [] },
+        sentenceLinks: false,
+      },
+      onProgress: () => {},
+    });
+    const keep = projectId;
+    projectId = bare.projectId;
+    try {
+      const id = await makeDocument('First');
+      // The run's admin, a maintainer of every project.
+      const d = await IgtDocument.load(client, {
+        projectId,
+        documentId: id,
+        user: { id: 'fidelity@example.com', isAdmin: true },
+      });
+      assert.equal(d.layerInfo.sentenceLinks, null);
+      await must(
+        d,
+        'first link',
+        d.linkSentences(d.sentences[1].id, d.sentences[0].id, 'variant of'),
+      );
+      assert.deepEqual(await linksOf(id), [[2, 1, 'variant of']]);
+      const project = await client.projects.get(projectId);
+      const sent = project.textLayers[0].tokenLayers.find(
+        (l) => l.config?.plaid?.role === 'sentence',
+      );
+      const ends = sent.spanLayers.find((l) => l.config?.igt?.sentenceLinks === 'ends');
+      assert.deepEqual(ends.constraints.igt, [{ type: 'single-span' }]);
+      assert.deepEqual(ends.relationLayers[0].config.igt.labels, [...DEFAULT_LINK_LABELS]);
+    } finally {
+      await client.projects.delete(projectId).catch(() => {});
+      projectId = keep;
+    }
+  });
 
   let beforeRemove = null;
   await check('a sentence whose text is deleted takes its links with it', async () => {
