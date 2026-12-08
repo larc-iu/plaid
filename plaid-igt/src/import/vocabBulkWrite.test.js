@@ -6,8 +6,11 @@ import {
   BULK_ADD_GROUP,
   bulkAddDefaults,
   bulkAddFieldNames,
+  bulkAddParts,
   bulkAddTable,
   planVocabAddition,
+  sameTargets,
+  TableTooLarge,
   tableEntries,
 } from './vocabBulkWrite.js';
 
@@ -253,5 +256,77 @@ describe('bulkAddTable', () => {
       { gloss: 'fish' },
       { gloss: 'PL', morphType: 'suffix' },
     ]);
+  });
+});
+
+describe('one request for a Bulk Add', () => {
+  const vocabulary = {
+    id: '019b0000-0000-7000-8000-000000000002',
+    project: '019b0000-0000-7000-8000-000000000001',
+    name: 'Lake',
+    config: {},
+    items: [],
+  };
+  const rows = parseTable(
+    ['form\tgloss', ...Array.from({ length: 200 }, (_, i) => `w${i}\tg${i}`)].join('\n'),
+  ).rows;
+  const answers = bulkAddDefaults(rows, ['gloss']);
+
+  it('is the whole plan when it fits', () => {
+    const plan = planVocabAddition({ rows }, answers, { vocabulary });
+    const parts = bulkAddParts(plan, { maxBytes: 1_000_000 });
+    expect(parts).toHaveLength(1);
+    expect(parts[0].project.vocabs[0].items).toHaveLength(200);
+    expect(parts[0].project.vocabs[0].expected).toEqual({ timeModified: null });
+  });
+
+  it('is refused, before anything is sent, when it would take more than one', async () => {
+    const plan = planVocabAddition({ rows }, answers, { vocabulary });
+    expect(() => bulkAddParts(plan, { maxBytes: 2_000 })).toThrow(TableTooLarge);
+    expect(() => bulkAddParts(plan, { maxBytes: 2_000 })).toThrow(
+      'This table is too large to add at once. Split it into smaller tables and add each.',
+    );
+    const { client, sent } = recorder();
+    await expect(
+      bulkAddTable(client, { vocabulary, rows, answers, limits: { maxBytes: 2_000 } }),
+    ).rejects.toThrow(TableTooLarge);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('sameTargets', () => {
+  const config = (fields, tagsets = {}) => ({ [IGT_NAMESPACE]: { fields, tagsets } });
+  const screen = {
+    vocabulary: {
+      config: config(
+        { gloss: {}, note: {}, pos: { tagset: 'POS' } },
+        { POS: { mode: 'open', values: [] } },
+      ),
+    },
+  };
+  const entries = [{ form: 'a', values: { note: 'x', pos: 'n' } }];
+
+  it('holds while every field the table writes is declared with the tagset the screen read', () => {
+    const fresh = config(
+      { gloss: {}, note: {}, pos: { tagset: 'POS' }, extra: {} },
+      { POS: { mode: 'open', values: [] } },
+    );
+    expect(sameTargets(screen, { config: fresh }, entries)).toBe(true);
+  });
+
+  it('fails when a field the table writes is gone', () => {
+    const fresh = config(
+      { gloss: {}, pos: { tagset: 'POS' } },
+      { POS: { mode: 'open', values: [] } },
+    );
+    expect(sameTargets(screen, { config: fresh }, entries)).toBe(false);
+  });
+
+  it('fails when its tagset changed', () => {
+    const fresh = config(
+      { gloss: {}, note: {}, pos: { tagset: 'POS' } },
+      { POS: { mode: 'closed', values: [{ value: 'v' }] } },
+    );
+    expect(sameTargets(screen, { config: fresh }, entries)).toBe(false);
   });
 });

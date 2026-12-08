@@ -61,10 +61,12 @@ import {
   bulkAddFieldNames,
   bulkAddLabel,
   bulkAddMessage,
+  bulkAddParts,
   planVocabAddition,
+  sameTargets,
   tableEntries,
 } from '@/import/vocabBulkWrite';
-import { ingestStructure } from '@/import/ingest';
+import { ingestLimitsFor, ingestStructure } from '@/import/ingest';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
@@ -84,7 +86,20 @@ const planWrites = (plan) => {
 // Import found the vocabulary changed since the review.
 class ChangedSinceReview extends Error {
   constructor() {
-    super('Entries changed since this review.');
+    super('The vocabulary changed since this review.');
+  }
+}
+
+// Import found the vocabulary's fields or tagsets other than the ones this
+// review read with (someone changed them, or a change to them on this screen
+// is not saved yet). Refused, not merged: the person opens it again.
+class FieldsChanged extends Error {
+  constructor() {
+    super(
+      t(
+        "This vocabulary's fields changed since this page read them, or a change to them is not saved yet. Open the vocabulary again, then add the table.",
+      ),
+    );
   }
 }
 
@@ -639,23 +654,41 @@ export const BulkAddDialog = ({
     setProgress({ done: 0, total, phase: plan.results.created ? 'adding' : 'updating' });
     let done = null;
     const operation = { label: bulkAddLabel(vocabularyName), ...BULK_ADD_GROUP };
+    // The import's request size, as core publishes it (the client caches it).
+    const requestLimits = ingestLimitsFor(await client.server?.limits?.().catch(() => null));
+    // One request, or none: a plan past it is refused before it is queued.
+    try {
+      bulkAddParts(plan, requestLimits);
+    } catch (error) {
+      setFailure({ message: humanizeError(error, t('The server rejected the import.')) });
+      return;
+    }
     const { landed, error } = await send(
       operation.label,
       async (setMessage, planned) => {
-        await ingestStructure(client, planned, { operation });
+        await ingestStructure(client, planned, {
+          operation,
+          parts: bulkAddParts(planned, requestLimits),
+        });
         done = planned.results;
         setProgress({ done: total, total, phase: 'updating' });
         setMessage(bulkAddMessage(done.created, done.updated));
       },
       {
+        // The plan sent is made from the vocabulary as read now, its fields
+        // and tagsets included, and only when those are the ones this review
+        // read with.
         plan: async () => {
           const fresh = await readVocabulary(client, vocabularyId);
+          const read = { ...(vocabulary || {}), ...fresh, id: vocabularyId };
+          if (!sameTargets(targets, read, entries)) throw new FieldsChanged();
           const now = planVocabAddition(
             { rows, entries },
             { caseInsensitive, strategies, overrides },
-            { ...targets, vocabulary: { ...(vocabulary || {}), ...fresh, id: vocabularyId } },
+            { vocabulary: read },
           );
           if (planWrites(now) !== planWrites(plan)) throw new ChangedSinceReview();
+          bulkAddParts(now, requestLimits);
           return now;
         },
         ...BULK_ADD_GROUP,
@@ -1046,7 +1079,7 @@ export const BulkAddDialog = ({
         {replanned && (
           <p className="flex items-start gap-1.5 text-sm text-warning-foreground">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            {t('Entries changed since this review. Check the changes again.')}
+            {t('The vocabulary changed since this review. Check the changes again.')}
           </p>
         )}
         <div className="rounded-md border">

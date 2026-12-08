@@ -17,7 +17,9 @@ import {
   normalizeVocabFields,
   vocabTagsetByField,
 } from '../domain/vocabFields.js';
-import { ingestStructure } from './ingest.js';
+import { t } from '@ui/lib/i18n.js';
+import { sameConfig } from '@ui/domain/configCells.js';
+import { ingestStructure, splitForIngest } from './ingest.js';
 import {
   DEFAULT_STRATEGIES,
   guessColumns,
@@ -58,6 +60,24 @@ const snapshotTargets = ({ vocabulary, fields, tagsets }) => {
     ? new Map(Object.entries(tagsets))
     : vocabTagsetByField(own, vocabulary?.config);
   return { fields: own, tagsetFor: (name) => byField.get(name) ?? null };
+};
+
+/**
+ * Whether every field `entries` write to is, in `vocabulary` (as read), a
+ * field a column may fill with the tagset the screen's `targets`
+ * (`{fields, tagsets}`) gave it. When one is not, someone deleted the field
+ * or changed its tagset since the screen read them, or the screen holds a
+ * change to them not yet saved, and the plan could write under a field that
+ * is not declared or a value a list refuses.
+ */
+export const sameTargets = (targets, vocabulary, entries) => {
+  const fresh = snapshotTargets({ vocabulary });
+  const mine = snapshotTargets(targets);
+  const declared = new Set(bulkAddFieldNames(fresh.fields));
+  const used = new Set(entries.flatMap((e) => Object.keys(e.values || {})));
+  return [...used].every(
+    (name) => declared.has(name) && sameConfig(fresh.tagsetFor(name), mine.tagsetFor(name)),
+  );
 };
 
 /** The vocabulary's fields as its screen reads them, and the tagset governing each. */
@@ -145,6 +165,26 @@ export function planVocabAddition(table, choices, snapshot, { mint = uuidv7 } = 
   };
 }
 
+/** A Bulk Add whose plan does not fit one request, refused before anything is sent. */
+export class TableTooLarge extends Error {
+  constructor() {
+    super(t('This table is too large to add at once. Split it into smaller tables and add each.'));
+    this.name = 'TableTooLarge';
+  }
+}
+
+/**
+ * The one request that carries a Bulk Add's `plan` within `limits` (as
+ * `ingestLimitsFor` gives them), so that it lands whole or not at all and
+ * core compares the vocabulary's time for all of it. Throws TableTooLarge,
+ * before anything is sent, when it would take more than one.
+ */
+export const bulkAddParts = (plan, limits) => {
+  const parts = splitForIngest(plan, limits);
+  if (parts.length > 1) throw new TableTooLarge();
+  return parts;
+};
+
 /**
  * How Bulk Add reads `rows` (parseTable's) when nobody changes anything: the
  * table's start and header lines and each column's field (guessColumns), no
@@ -168,16 +208,21 @@ export const bulkAddDefaults = (rows, fieldNames) => {
  * Bulk Add `rows` into `vocabulary` (a vocabLayers.get with its items) with
  * no screen: planned as the dialog plans (planVocabAddition) and sent as it
  * sends, through the shared sending code under its operation. `answers` are
- * the dialog's (bulkAddDefaults' shape). Resolves `{plan, created, updated}`.
+ * the dialog's (bulkAddDefaults' shape), `limits` the request size
+ * (`ingestLimitsFor`). Resolves `{plan, created, updated}`.
  */
-export async function bulkAddTable(client, { vocabulary, rows, answers, overrides = {} }) {
+export async function bulkAddTable(
+  client,
+  { vocabulary, rows, answers, overrides = {}, limits = undefined },
+) {
   const plan = planVocabAddition({ rows }, { ...answers, overrides }, { vocabulary });
+  const parts = bulkAddParts(plan, limits);
   const { created, updated } = plan.results;
   const operation = { label: bulkAddLabel(vocabulary.name), ...BULK_ADD_GROUP };
   await client.withOperation(
     operation.label,
     async (setMessage) => {
-      await ingestStructure(client, plan, { operation });
+      await ingestStructure(client, plan, { operation, parts });
       setMessage(bulkAddMessage(created, updated));
     },
     BULK_ADD_GROUP,

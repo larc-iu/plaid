@@ -12,7 +12,10 @@ vi.mock('@/utils/feedback', () => ({
 // The entries as the server has them when Import reads them again.
 let stored = [];
 vi.mock('@/domain/vocabCache', () => ({
-  readVocabulary: async () => ({ items: stored }),
+  readVocabulary: async () => ({
+    config: { igt: { fields: { gloss: { inline: true }, source: { inline: false } } } },
+    items: stored,
+  }),
 }));
 
 const { BulkAddDialog } = await import('./BulkAddDialog.jsx');
@@ -32,6 +35,7 @@ const FIELDS = [
 const open = async ({
   existingItems = [],
   ingest = vi.fn(async () => ({})),
+  limits = {},
   onImported,
   onOpenChange = () => {},
   fields = FIELDS,
@@ -39,6 +43,7 @@ const open = async ({
   // The plan goes to core as one import, under the dialog's operation.
   const client = {
     imports: { ingest },
+    server: { limits: async () => limits },
     withOperation: async (_label, fn) => fn(() => {}),
   };
   const send = async (_label, write, { plan } = {}) => {
@@ -184,9 +189,43 @@ describe('Bulk Add', () => {
       await settle(5);
     });
     expect(document.body.textContent).toContain(
-      'Entries changed since this review. Check the changes again.',
+      'The vocabulary changed since this review. Check the changes again.',
     );
     expect(button('Add 1')).toBeTruthy();
+  });
+
+  it('refuses a table too large for one request, before anything is sent', async () => {
+    const ingest = vi.fn(async () => ({}));
+    const { view } = await open({ ingest, limits: { importBodyBytes: 1000 } });
+    mounted = view;
+    const lines = Array.from({ length: 40 }, (_, i) => `w${i}\tg${i}`);
+    await paste(view, ['form\tgloss', ...lines].join('\n'));
+    await view.step(() => button('Next: review').click());
+    await view.step(async () => {
+      button('Add 40').click();
+      await settle(5);
+    });
+    expect(ingest).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      'This table is too large to add at once. Split it into smaller tables and add each.',
+    );
+    expect(document.body.textContent).toContain('Nothing was added or changed.');
+  });
+
+  it('refuses when a field the table fills is no longer declared, and sends nothing', async () => {
+    const ingest = vi.fn(async () => ({}));
+    const { view } = await open({ ingest, fields: [...FIELDS, { name: 'note', type: 'text' }] });
+    mounted = view;
+    await paste(view, 'form\tnote\nperro\tx');
+    await view.step(() => button('Next: review').click());
+    await view.step(async () => {
+      button('Add 1').click();
+      await settle(5);
+    });
+    expect(ingest).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      "This vocabulary's fields changed since this page read them",
+    );
   });
 
   const startBox = () => document.querySelector('input[type="number"]');

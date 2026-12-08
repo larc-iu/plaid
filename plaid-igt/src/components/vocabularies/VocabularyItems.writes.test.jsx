@@ -856,7 +856,7 @@ describe('Bulk Add and Replace', () => {
       await settle(5);
     });
     expect(kinds(stubbed.calls)).toEqual([]);
-    expect(document.body.textContent).toContain('Entries changed since this review.');
+    expect(document.body.textContent).toContain('The vocabulary changed since this review.');
     expect(button('Add 1 · update 1')).toBeTruthy();
   });
 

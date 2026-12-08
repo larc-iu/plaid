@@ -101,7 +101,7 @@ test('shows the review again when an entry changed after it, and writes nothing'
   await client.vocabItems.patchMetadata(ids.n1, [{ op: 'set', path: ['gloss'], value: 'palm' }]);
   await page.getByRole('button', { name: 'Add 3 · update 2' }).click();
   await expect(
-    page.getByText('Entries changed since this review. Check the changes again.'),
+    page.getByText('The vocabulary changed since this review. Check the changes again.'),
   ).toBeVisible({ timeout: 30_000 });
   const after = await client.vocabLayers.get(vocab.id, true);
   expect(after.items).toHaveLength(4);

@@ -71,7 +71,7 @@
   "Drop a .tsv or .csv file here, or click to choose": "Déposez un fichier .tsv ou .csv ici, ou cliquez pour choisir",
   "Duplicate field name": "Nom de champ en double",
   "Earlier in file": "Plus haut dans le fichier",
-  "Entries changed since this review. Check the changes again.": "Les entrées ont changé depuis cette vérification. Vérifiez à nouveau les modifications.",
+  "The vocabulary changed since this review. Check the changes again.": "Le vocabulaire a changé depuis cette vérification. Vérifiez à nouveau les modifications.",
   "Entries here are listed in your language’s default order. A vocabulary’s own alphabet files letters like ẹ and n-graphs like ch where the language puts them. Set one in the dictionary reader, on its Set up page. That order applies to the published dictionary.": "Les entrées sont listées ici dans l’ordre par défaut de votre langue. Un alphabet propre au vocabulaire classe les lettres comme ẹ et les n-graphes comme ch là où la langue les place. Définissez-en un dans le lecteur de dictionnaire, sur sa page de configuration. Cet ordre s’applique au dictionnaire publié.",
   "Entries not deleted": "Entrées non supprimées",
   "Entries spelled “{form}”": "Entrées écrites « {form} »",
@@ -352,5 +352,7 @@
   "Expand [entry]": "Compléter",
   "The entry you have typed is not saved. Leaving loses it.": "L’entrée que vous avez saisie n’est pas enregistrée. Partir la fait perdre.",
   "The vocabulary name you have typed is not saved. Leaving loses it.": "Le nom de vocabulaire que vous avez saisi n’est pas enregistré. Partir le fait perdre.",
-  "“{value}” is a reserved Status value and cannot be renamed or removed": "« {value} » est une valeur de statut réservée et ne peut être ni renommée ni retirée"
+  "“{value}” is a reserved Status value and cannot be renamed or removed": "« {value} » est une valeur de statut réservée et ne peut être ni renommée ni retirée",
+  "This vocabulary's fields changed since this page read them, or a change to them is not saved yet. Open the vocabulary again, then add the table.": "Les champs de ce vocabulaire ont changé depuis que cette page les a lus, ou une modification n’est pas encore enregistrée. Rouvrez le vocabulaire, puis ajoutez le tableau.",
+  "This table is too large to add at once. Split it into smaller tables and add each.": "Ce tableau est trop grand pour être ajouté en une fois. Divisez-le en tableaux plus petits et ajoutez-les un par un."
 }
