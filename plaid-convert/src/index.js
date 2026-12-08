@@ -3,6 +3,7 @@ export {
   convert,
   describe,
   exportProject,
+  exportReads,
   importWithoutServer,
   listFormats,
   losses,
@@ -14,5 +15,7 @@ export { ChoiceError } from './choices.js';
 export { memCore, StandInGap } from './core/memCore.js';
 export { MESSAGE_LANGUAGES, messageLanguage, setMessageLanguage } from './language.js';
 // The fidelity snapshot the loss report is made from, for a script (or a
-// test) to read a project as the report does.
-export { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+// test) to read a project as the report does: from a server, or as it reads
+// (an import's `reads`).
+export { snapshotOfReads, snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+export { readsOfPlan } from './planReads.js';

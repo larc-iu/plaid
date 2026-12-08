@@ -1,9 +1,10 @@
 // A conversion with no server: the files read by Plaid IGT's own importers,
-// then exported by Plaid IGT's own `runExport` with the preset its Export
-// screen makes. A format whose importer plans what it makes (ELAN, TextGrid,
-// SRT and VTT: its review has a `plan`) is exported straight from that plan,
-// read as core would serve it (structureReader.js). The others are imported
-// into the in-memory stand-in for core and exported out of it.
+// then written by Plaid IGT's own exporters (writeExport.js) with the preset
+// its Export screen makes. A format whose importer plans what it makes (ELAN,
+// TextGrid, SRT and VTT: its review has a `plan`) is written straight from
+// that plan, read as the project it would make (planReads.js). The others
+// are imported into the in-memory stand-in for core, and what it then holds
+// is read out of it once (domain/readProject.js) and written the same way.
 //
 //   const described = await describe(inputs, { from: 'eaf' })
 //   // { from, files, choices, problems, notes, targets }
@@ -31,14 +32,16 @@ import { readLanguages } from '../../plaid-igt/src/domain/igtConfig.js';
 import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js';
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
-import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { readsSource, writeExport } from '../../plaid-igt/src/export/writeExport.js';
+import { readProject } from '../../plaid-igt/src/domain/readProject.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
 import {
   fieldsLeftOut,
   lossReport,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
 import { LIMITS, memCore } from './core/memCore.js';
-import { servableMedia, structureClient } from './structureReader.js';
+import { readsOfPlan, servableMedia } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
@@ -123,20 +126,20 @@ const presetFor = (project, to, options = {}) => {
 };
 
 /**
- * The loss report for the project `projectId` on `client`, imported from
- * format `from`, for the export formats `targets`, each exported with its
- * preset and `options` over it. Plaid's own project settings and an
- * import's stamps count only when the source is a Plaid IGT archive: from
- * any other format the conversion's own setup and import made them.
+ * The loss report for a project as it reads (`reads`, plaid-igt's
+ * view/reads.js), imported from format `from`, for the export formats
+ * `targets`, each exported with its preset and `options` over it. Plaid's
+ * own project settings and an import's stamps count only when the source is
+ * a Plaid IGT archive: from any other format the conversion's own setup and
+ * import made them.
  */
 export async function reportLosses(
-  client,
-  projectId,
+  reads,
   { from, targets, notRead = [], options = {}, measured = {} },
 ) {
   const fromPlaid = from === 'native';
-  const project = await client.projects.get(projectId);
-  const snapshot = await snapshotProject(client, projectId, { media: false });
+  const { project } = reads;
+  const snapshot = await snapshotOfReads(reads, { media: false });
   const leftOut = Object.fromEntries(
     targets.map((to) => [to, fieldsLeftOut(snapshot, presetFor(project, to, options).options)]),
   );
@@ -201,7 +204,7 @@ async function measureBack(to, files, fromPlaid) {
       from: READ_BACK[to],
       choices: { name: { value: 'Read back' } },
     });
-    const snapshot = await snapshotProject(again.client, again.projectId, { media: false });
+    const snapshot = await snapshotOfReads(again.reads, { media: false });
     return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
   } catch {
     return null;
@@ -227,23 +230,44 @@ export const listFormats = () => {
   }));
 };
 
+const unknownFormat = (to) =>
+  `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`;
+
 /**
  * Export project `projectId` on `client` as format `to`, with the preset the
  * Export screen makes for it, `options` laid over the preset's own.
  * Returns `{files: [{name, bytes}], warnings}`.
  */
 export async function exportProject(client, projectId, to, { options = {}, onProgress } = {}) {
-  if (!EXPORTS[to]) {
-    throw new Error(
-      `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
-    );
-  }
+  if (!EXPORTS[to]) throw new Error(unknownFormat(to));
   const project = await client.projects.get(projectId);
   const out = await runExport({
     client,
     project,
     preset: presetFor(project, to, options),
     scope: { type: 'project' },
+    onProgress,
+  });
+  return {
+    files: [{ name: out.filename, bytes: new Uint8Array(await out.blob.arrayBuffer()) }],
+    warnings: out.warnings ?? [],
+  };
+}
+
+/**
+ * Export a project as it reads (`reads`, plaid-igt's view/reads.js) as format
+ * `to`, as `exportProject` exports one from a server, stamped with
+ * `exportedAt` (an ISO time). The same reads and time give the same bytes.
+ * Returns `{files: [{name, bytes}], warnings}`.
+ */
+export async function exportReads(reads, to, { options = {}, onProgress, exportedAt } = {}) {
+  if (!EXPORTS[to]) throw new Error(unknownFormat(to));
+  const { project } = reads;
+  const out = await writeExport(readsSource(reads), {
+    project,
+    preset: presetFor(project, to, options),
+    scope: { type: 'project' },
+    exportedAt,
     onProgress,
   });
   return {
@@ -267,30 +291,37 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
  * `{stage: 'losses'}` while the loss report is made (`losses` in the result).
  * Where the converter reads the format back (READ_BACK), the report counts
  * what really came back, which `measure: false` leaves out: then the
- * report says what the format's loss list says.
+ * report says what the format's loss list says. `exportedAt` (an ISO time,
+ * now unless given) is the time the files say they were written: the same
+ * inputs, choices and time give the same bytes.
  */
 export async function convert(
   inputs,
-  { from, to, choices = {}, options = {}, onProgress, measure = true } = {},
+  {
+    from,
+    to,
+    choices = {},
+    options = {},
+    onProgress,
+    measure = true,
+    exportedAt = new Date().toISOString(),
+  } = {},
 ) {
-  if (!EXPORTS[to]) {
-    throw new ChoiceError(
-      `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
-    );
-  }
+  if (!EXPORTS[to]) throw new ChoiceError(unknownFormat(to));
   const imported = await importWithoutServer(inputs, { from, choices, to, onProgress });
   // A file of times from a source with none would be empty (CONVSCOPE 8):
   // checked again on what was imported, whatever the review expected.
   if (TIMED.has(to) && !imported.aligned) {
     throw new ChoiceError(refusalOf({ timed: false }, to));
   }
-  const exported = await exportProject(imported.client, imported.projectId, to, {
+  const exported = await exportReads(imported.reads, to, {
     options,
+    exportedAt,
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   onProgress?.({ stage: 'losses' });
   const measured = measure ? await measureBack(to, exported.files, from === 'native') : null;
-  const report = await reportLosses(imported.client, imported.projectId, {
+  const report = await reportLosses(imported.reads, {
     from,
     targets: [to],
     notRead: imported.notRead,
@@ -317,7 +348,7 @@ export async function convert(
 export async function losses(inputs, { from, choices = {}, onProgress } = {}) {
   const imported = await importWithoutServer(inputs, { from, choices, onProgress });
   onProgress?.({ stage: 'losses' });
-  const report = await reportLosses(imported.client, imported.projectId, {
+  const report = await reportLosses(imported.reads, {
     from,
     targets: targetsOf(imported.review).filter((to) => imported.aligned || !TIMED.has(to)),
     notRead: imported.notRead,
@@ -354,12 +385,14 @@ const planAligned = (structure) => {
 /**
  * Import `inputs` as format `from` with no server, refusing what `describe`
  * would call a problem and, with `to`, a target that cannot take what was
- * read. A format whose importer plans what it makes is read as core would
- * serve its plan (structureReader.js), any other is imported into a fresh
- * stand-in. Answers `{client, projectId, aligned, warnings, notes, notRead,
- * gaps, review}`, `client` the reader of what was imported and `gaps` what
- * the stand-in met and does not model. `convert` and `losses` export and
- * report from it, and the tests and the parity run compare it with a core.
+ * read. A format whose importer plans what it makes is read as the project
+ * its plan would make (planReads.js), any other is imported into a fresh
+ * stand-in and read out of it. Answers `{reads, projectId, aligned, warnings,
+ * notes, notRead, gaps, review}`, `reads` the project as it reads (plaid-igt's
+ * view/reads.js), and for the stand-in's formats `client` too, the stand-in's
+ * client, and `gaps`, what it met and does not model. `convert` and `losses`
+ * export and report from `reads`, and the tests and the parity run compare
+ * it with a core.
  */
 export async function importWithoutServer(inputs, { from, choices = {}, to, onProgress } = {}) {
   onProgress?.({ stage: 'import', phase: 'read' });
@@ -373,7 +406,7 @@ export async function importWithoutServer(inputs, { from, choices = {}, to, onPr
     const structure = served.structure;
     const warnings = [...(structure.warnings || []).map((w) => w.text), ...served.warnings];
     return {
-      client: structureClient(structure),
+      reads: await readsOfPlan(structure),
       projectId: structure.project.id,
       aligned: planAligned(structure),
       warnings,
@@ -388,6 +421,10 @@ export async function importWithoutServer(inputs, { from, choices = {}, to, onPr
     onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
   });
   return {
+    reads: await readProject(core.client, imported.projectId, {
+      users: true,
+      tokenLayers: true,
+    }),
     client: core.client,
     projectId: imported.projectId,
     aligned: isAligned(core.store, imported.projectId),

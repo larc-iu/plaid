@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { convert, describe, EXPORTS, importWithoutServer } from './convert.js';
 import { ChoiceError } from './choices.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from '../test/fixtures.js';
-import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../../plaid-igt/src/import/vocabBulk.js';
 import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
@@ -16,13 +16,13 @@ import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 const TYPES = new Set(['text', 'bool', 'number', 'one', 'some', 'each']);
 
 /**
- * Import with no server (a plan read as core serves it, or a fresh stand-in)
+ * Import with no server (a plan read as the project it makes, or a fresh stand-in)
  * and read it back as the fidelity snapshot.
  */
 const imported = async (from, files, choices) => {
   const result = await importWithoutServer(files, { from, choices });
   expect(result.gaps).toEqual([]);
-  return { ...result, snap: await snapshotProject(result.client, result.projectId) };
+  return { ...result, snap: await snapshotOfReads(result.reads) };
 };
 
 const textOf = (out) => {

@@ -4,9 +4,11 @@
 // masked by construction) and exported to every format, and the two sides
 // are compared. A format whose importer plans what it makes (ELAN, TextGrid,
 // SRT, VTT) is not imported into the stand-in: its plan is sent to core's
-// `/imports` on one side and read as core would serve it on the other
-// (src/structureReader.js), which is what the converter exports from. Any difference fails the run unless EXCEPTIONS names it with
-// its reason. The import warnings are compared too.
+// `/imports` on one side and read as the project it would make on the other
+// (src/planReads.js), which is what the converter exports from. Every
+// converter side is snapshotted and exported from what it reads as
+// (`reads`), with no client. Any difference fails the run unless EXCEPTIONS
+// names it with its reason. The import warnings are compared too.
 //
 // The inputs are the made-up fixtures of every import format
 // (test/fixtures.js), and the fidelity kitchen sink built on the core and
@@ -25,11 +27,15 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { coreForRun } from '../../plaid-igt/e2e/fidelity/core.mjs';
 import { exportProject as fidelityExport } from '../../plaid-igt/e2e/fidelity/drivers.mjs';
 import { buildKitchenSink } from '../../plaid-igt/e2e/fidelity/kitchenSink.mjs';
-import { snapshotProject, stableStringify } from '../../plaid-igt/src/fidelity/snapshot.js';
+import {
+  snapshotOfReads,
+  snapshotProject,
+  stableStringify,
+} from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { memCore, STAND_IN_USER } from '../src/core/memCore.js';
 import { importFiles } from '../src/importers.js';
-import { EXPORTS, exportProject, importWithoutServer } from '../src/convert.js';
+import { EXPORTS, exportProject, exportReads, importWithoutServer } from '../src/convert.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
 import { SCENARIOS } from '../test/scenarios.js';
 
@@ -155,10 +161,8 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   }
   // The side core is compared with: the plan as the converter reads it, or
   // the stand-in.
-  let other;
   try {
     onMem = await importWithoutServer(files, { from, choices: named });
-    other = onMem.client;
   } catch (e) {
     report(caseName, 'import', 'stand-in', `the stand-in refused the import: ${e.message}`);
     return;
@@ -176,7 +180,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   }
 
   const a = maskSnapshot(await snapshotProject(core.client, onCore.projectId), user);
-  const b = maskSnapshot(await snapshotProject(other, onMem.projectId), user);
+  const b = maskSnapshot(await snapshotOfReads(onMem.reads), user);
   for (const d of diffSnapshots(a, b, { limit: 50 })) {
     report(caseName, 'snapshot', d.path, `core ${d.expected} / stand-in ${d.actual}`);
   }
@@ -190,7 +194,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
       x = { error: e.message };
     }
     try {
-      y = await exportProject(other, onMem.projectId, to);
+      y = await exportReads(onMem.reads, to, { exportedAt: new Date().toISOString() });
     } catch (e) {
       y = { error: e.message };
     }

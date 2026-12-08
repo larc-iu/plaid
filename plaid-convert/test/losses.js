@@ -30,7 +30,7 @@ import {
   LOSS_LISTS,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
-import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { READ_BACK, convert, importWithoutServer, readBackFiles } from '../src/convert.js';
 import { ALL, fwbackup } from './fixtures.js';
 
@@ -212,7 +212,7 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
     return { caseName, to, list: listId, readBackFailed: e.message };
   }
   const after = new Map(
-    projectFeatures(await snapshotProject(again.client, again.projectId, { media: false }), {
+    projectFeatures(await snapshotOfReads(again.reads, { media: false }), {
       fromPlaid: report.fromPlaid,
     }).map((f) => [f.id, f.count]),
   );

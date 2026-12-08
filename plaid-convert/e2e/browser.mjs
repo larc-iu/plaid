@@ -557,8 +557,8 @@ async function main() {
     // Crypto, the same in Chromium as in Node.
     for (const from of ['eaf', 'fwbackup', 'native']) {
       await tab.setInputFiles('#files', paths[from]);
-      const { client, projectId } = await node.importWithoutServer(fixtures[from], { from });
-      const want = mask(JSON.stringify(await node.snapshotProject(client, projectId)));
+      const { reads } = await node.importWithoutServer(fixtures[from], { from });
+      const want = mask(JSON.stringify(await node.snapshotOfReads(reads)));
       const got = await tab.evaluate((args) => window.snapshotChosen(args), { from });
       const same = mask(JSON.stringify(got)) === want;
       if (!same) fail(`snapshot ${from}`, 'differs from Node');

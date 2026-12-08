@@ -11,7 +11,7 @@ import {
   importWithoutServer,
   losses,
   setMessageLanguage,
-  snapshotProject,
+  snapshotOfReads,
 } from './lib/plaid-convert.js';
 import {
   ChoiceError as WorkerChoiceError,
@@ -132,8 +132,8 @@ window.lossesChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
 
 /** What #files holds imported with no server on the page's thread, read back as the fidelity snapshot, recordings hashed. */
 window.snapshotChosen = async ({ from }) => {
-  const { client, projectId } = await importWithoutServer(chosen(), { from });
-  return snapshotProject(client, projectId);
+  const { reads } = await importWithoutServer(chosen(), { from });
+  return snapshotOfReads(reads);
 };
 
 /**

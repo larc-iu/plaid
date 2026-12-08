@@ -1,11 +1,12 @@
-// The reader of a planned import serves what core serves, in core's orders:
-// documents by name then id, tokens by begin, precedence (nulls last), end
-// and id, a span's tokens as written. The parity run compares it with core on
-// real imports, and this pins the orders the ELAN family's data cannot show
-// (no ties of begin within a layer, no span over several tokens).
+// A planned import reads as core would serve the project it makes, in core's
+// orders: documents by name then id, tokens by begin, precedence (nulls
+// last), end and id, spans by id, a span's tokens as written. The parity run
+// compares it with core on real imports, and this pins the orders the ELAN
+// family's data cannot show (no ties of begin within a layer, no span over
+// several tokens).
 
 import { describe, expect, it } from 'vitest';
-import { servableMedia, structureClient } from './structureReader.js';
+import { readsOfPlan, servableMedia } from './planReads.js';
 import { convert } from './convert.js';
 import { eaf, wav } from '../test/fixtures.js';
 
@@ -37,18 +38,14 @@ const doc = (id, name, extra = {}) => ({
   ...extra,
 });
 
-describe('structureClient', () => {
+describe('readsOfPlan', () => {
   it('lists documents by name, then id', async () => {
-    const c = structureClient({
+    const { documents } = await readsOfPlan({
       project,
       documents: [doc('d1', 'zebra'), doc('d2', 'apple'), doc('d0', 'apple')],
     });
-    expect((await c.projects.listDocuments('p')).map((d) => d.name)).toEqual([
-      'apple',
-      'apple (2)',
-      'zebra',
-    ]);
-    expect((await c.projects.listDocuments('p')).map((d) => d.id)).toEqual(['d2', 'd0', 'd1']);
+    expect(documents.map((d) => d.name)).toEqual(['apple', 'apple (2)', 'zebra']);
+    expect(documents.map((d) => d.id)).toEqual(['d2', 'd0', 'd1']);
   });
 
   it('orders tokens by begin, precedence with nulls last, end and id, and keeps a span’s tokens as written', async () => {
@@ -69,20 +66,41 @@ describe('structureClient', () => {
               id: 'k',
               tokens,
               spanLayers: [
-                { id: 's', spans: [{ id: 'sp', tokens: ['t5', 't1', 't3'], value: 'v' }] },
+                {
+                  id: 's',
+                  spans: [
+                    { id: 'sq', tokens: ['t2'], value: 'w' },
+                    { id: 'sp', tokens: ['t5', 't1', 't3'], value: 'v' },
+                  ],
+                },
               ],
             },
           ],
         },
       ],
     });
-    const read = await structureClient({ project, documents: [d] }).documents.get('d1', true);
+    const {
+      documents: [read],
+    } = await readsOfPlan({ project, documents: [d] });
     const k = read.textLayers[0].tokenLayers[0];
     expect(k.tokens.map((t) => t.id)).toEqual(['t2', 't3', 't1', 't4', 't5']);
+    expect(k.spanLayers[0].spans.map((s) => s.id)).toEqual(['sp', 'sq']);
     expect(k.spanLayers[0].spans[0].tokens).toEqual(['t5', 't1', 't3']);
   });
 
-  it('refuses relations rather than serving none', () => {
+  it('reads the same plan the same, and changes nothing of it', async () => {
+    const plan = {
+      project,
+      documents: [doc('d1', 'one', { metadata: { b: 1, a: 2 } }), doc('d2', 'two')],
+    };
+    const before = JSON.stringify(plan);
+    const a = await readsOfPlan(plan);
+    const b = await readsOfPlan(plan);
+    expect(JSON.stringify(plan)).toBe(before);
+    expect(a).toEqual(b);
+  });
+
+  it('refuses what it does not read yet rather than reading less', async () => {
     const d = doc('d1', 'one', {
       textLayers: [
         {
@@ -96,7 +114,16 @@ describe('structureClient', () => {
         },
       ],
     });
-    expect(() => structureClient({ project, documents: [d] })).toThrow(/relations/);
+    await expect(readsOfPlan({ project, documents: [d] })).rejects.toThrow(/relations/);
+    await expect(
+      readsOfPlan({ project: { ...project, vocabs: [{ id: 'v', name: 'V' }] }, documents: [] }),
+    ).rejects.toThrow(/vocabularies/);
+    await expect(
+      readsOfPlan({ project, documents: [doc('d1', 'one', { vocabLinks: [{ id: 'l' }] })] }),
+    ).rejects.toThrow(/links/);
+    await expect(
+      readsOfPlan({ project, documents: [doc('d1', 'one', { comments: [{ id: 'c' }] })] }),
+    ).rejects.toThrow(/comments/);
   });
 });
 
@@ -119,7 +146,7 @@ describe('a recording core would refuse', () => {
     expect(out.warnings.some((w) => /media upload failed/.test(w))).toBe(true);
   });
 
-  it('is dropped from the plan read, so nothing serves it', async () => {
+  it('is dropped from the plan, so nothing reads it', async () => {
     const { structure, warnings } = await servableMedia({
       project,
       documents: [],

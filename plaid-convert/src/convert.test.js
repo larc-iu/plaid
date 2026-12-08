@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { convert, EXPORTS, exportProject, importWithoutServer, listFormats } from './convert.js';
+import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
 import { importFiles } from './importers.js';
 import { memCore } from './core/memCore.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads, snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
 import nativeList from '../../plaid-igt/src/fidelity/formats/native.js';
@@ -222,14 +222,16 @@ describe('an archive written with no server reads back as it was', () => {
       // A plan read as core serves it, or the stand-in.
       const first = await importWithoutServer(files, { from, choices: named });
       const a = first;
-      const archive = await exportProject(first.client, a.projectId, 'plaid-igt-json');
+      const archive = await exportReads(first.reads, 'plaid-igt-json', {
+        exportedAt: new Date().toISOString(),
+      });
       const second = memCore();
       const b = await importFiles(second.client, {
         from: 'native',
         files: archive.files,
         choices: named,
       });
-      const source = await snapshotProject(first.client, a.projectId);
+      const source = await snapshotOfReads(first.reads);
       // The import's own marks, which the archive leaves out by design
       // (IMPORT_STAMP_KEYS in plaid-igt/src/import/stamps.js).
       for (const d of source.documents) for (const k of IMPORT_STAMP_KEYS) delete d.metadata[k];
