@@ -24,21 +24,6 @@ const PLAIN_UNDER_COMPONENTS = new Set([
   'plaid-igt/src/components/projects/settings/refusedValues.js',
 ]);
 
-// The ELAN review's hook, which importers.js reads fieldTierEntries from
-// until its session moves out of the hook (phase 3), brings React and,
-// through readyRecordings and the app's toasts, sonner. What it brings is
-// allowed while it is there, and nothing else. Once it has gone this list
-// must go too: the test fails while it is left behind.
-const ELAN_HOOK = 'plaid-igt/src/components/projects/elan/useElanBatch.js';
-const WHILE_THE_ELAN_HOOK_IS_IN = new Set([ELAN_HOOK]);
-const REACT = 'plaid-igt/node_modules/react/index.js';
-// The only modules that may import React while the hook is in.
-const REACT_IMPORTERS_WHILE_THE_ELAN_HOOK_IS_IN = [
-  ELAN_HOOK,
-  /^plaid-igt\/node_modules\/react-dom\//,
-  'plaid-igt/node_modules/sonner/dist/index.mjs',
-];
-
 const forbidden = (id) =>
   /\/node_modules\/(react|react-dom|sonner|scheduler)\//.test(`/${id}`) ||
   /\.jsx$/.test(id) ||
@@ -56,33 +41,7 @@ beforeAll(async () => {
 
 describe.each(['node', 'browser'])('the %s build', (mode) => {
   it('holds no React, react-dom, sonner or screen', () => {
-    const { modules } = builds[mode];
-    const hookIn = ELAN_HOOK in modules;
-    const found = Object.keys(modules).filter(forbidden);
-    if (!hookIn) {
-      expect(found).toEqual([]);
-      return;
-    }
-    // While the hook is in: what it brings and nothing else.
-    expect(
-      found.filter(
-        (id) =>
-          !WHILE_THE_ELAN_HOOK_IS_IN.has(id) &&
-          !/node_modules\/(react|react-dom|sonner)\//.test(id),
-      ),
-    ).toEqual([]);
-    expect(modules[ELAN_HOOK]).toEqual(['plaid-convert/src/importers.js']);
-    const allowed = (i) =>
-      REACT_IMPORTERS_WHILE_THE_ELAN_HOOK_IS_IN.some((a) =>
-        a instanceof RegExp ? a.test(i) : a === i,
-      );
-    expect((modules[REACT] ?? []).filter((i) => !allowed(i))).toEqual([]);
-  });
-
-  it('still needs the allowance for the ELAN review hook, or it is removed', () => {
-    // The hook gone (phase 3): delete WHILE_THE_ELAN_HOOK_IS_IN and the
-    // REACT_IMPORTERS list above, so that React anywhere fails.
-    expect(ELAN_HOOK in builds[mode].modules).toBe(true);
+    expect(Object.keys(builds[mode].modules).filter(forbidden)).toEqual([]);
   });
 
   it('holds what the converter needs', () => {

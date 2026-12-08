@@ -2,6 +2,8 @@
 // i18n.js, which re-exports it: this is the one part of the language layer
 // that needs React, kept apart so that the code that only builds strings
 // (igt's importers and exporters, the converter) does not bring React along.
+// The converter's build declares this file free of side effects so that it
+// is left out there: put nothing here that must run when it is imported.
 
 import { Fragment, createElement } from 'react';
 import i18next from 'i18next';

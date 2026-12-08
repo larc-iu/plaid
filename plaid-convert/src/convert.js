@@ -142,7 +142,10 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
  * a target that cannot take what was read (a format of times when nothing is
  * timed). Throws when the stand-in met a request it does not model, even
  * where the app went on past it, since the output could then differ from
- * what Plaid gives.
+ * what Plaid gives. `onProgress` gets the import's events as
+ * `{stage: 'import', phase, ...}` (phase 'read' while the files are read,
+ * then those importers.js's setupProgress lists),
+ * then the export's as `{stage: 'export', done, total, name}`.
  */
 export async function convert(inputs, { from, to, choices = {}, options = {}, onProgress } = {}) {
   if (!EXPORTS[to]) {
@@ -151,12 +154,15 @@ export async function convert(inputs, { from, to, choices = {}, options = {}, on
     );
   }
   const core = memCore();
+  onProgress?.({ stage: 'import', phase: 'read' });
   const source = await readSource(from, inputs);
   const review = reviewSource(source, { choices, limits: await core.client.server.limits() });
   if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
   const refused = refusalOf(review, to);
   if (refused) throw new ChoiceError(refused);
-  const imported = await review.run(core.client);
+  const imported = await review.run(core.client, {
+    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
+  });
   // A file of times from a source with none would be empty (CONVSCOPE 8):
   // checked again on what was imported, whatever the review expected.
   if (TIMED.has(to) && !isAligned(core.store, imported.projectId)) {
@@ -164,7 +170,7 @@ export async function convert(inputs, { from, to, choices = {}, options = {}, on
   }
   const exported = await exportProject(core.client, imported.projectId, to, {
     options,
-    onProgress,
+    onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   if (core.gaps.length) {
     throw new Error(

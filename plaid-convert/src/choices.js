@@ -34,7 +34,11 @@
 import { nameProblem } from './core/limits.js';
 
 /** A choice refused, with a message fit to show the person. */
-export class ChoiceError extends Error {}
+export class ChoiceError extends Error {
+  // Named, so that a page can tell it from a failure once it has crossed
+  // from a worker (inWorker.js makes its own ChoiceError of the same name).
+  name = 'ChoiceError';
+}
 
 const shown = (v) => JSON.stringify(v);
 const own = (o, k) => Object.hasOwn(o, k);

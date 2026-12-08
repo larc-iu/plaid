@@ -118,6 +118,15 @@ const asBytes = async (file) =>
     ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
     : { name: file.name, bytes: file.bytes };
 
+/**
+ * Setup's progress (a share and a sentence) as an import progress event,
+ * `{phase: 'setup', pct, message}`. The engines' own events follow it:
+ * `{phase: 'lexicon', done, total}`, `{phase: 'document', doc, step, index,
+ * total, within}` and `{phase: 'done', ...}`, as each engine reports them.
+ */
+const setupProgress = (onProgress) =>
+  onProgress ? (pct, message) => onProgress({ phase: 'setup', pct, message }) : undefined;
+
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
 
@@ -217,11 +226,12 @@ function reviewFlex(source, answers, { limits }) {
     timed: chosen.documents.some((d) => d.alignments?.length),
     notes,
     problems: [],
-    run: async (client) => {
+    run: async (client, { onProgress } = {}) => {
       const warnings = [...ir.warnings];
       for (const d of build.documents) warnings.push(...d.warnings.map((w) => `${d.name}: ${w}`));
       const { projectId, result } = await runProjectImport({
         client,
+        onSetupProgress: setupProgress(onProgress),
         kind: FLEX_FORMATS[format].kind,
         source: source.sourceName,
         setupData: flexSetupData({
@@ -244,6 +254,7 @@ function reviewFlex(source, answers, { limits }) {
             vocabId,
             shouldStop,
             onEntriesMade,
+            onProgress,
           }),
       });
       return { projectId, warnings: [...warnings, ...(result?.warnings ?? [])] };
@@ -333,14 +344,15 @@ function reviewCldf(source, answers) {
     timed: false,
     notes: [],
     problems,
-    run: async (client) => {
+    run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
         client,
+        onSetupProgress: setupProgress(onProgress),
         kind: CLDF_IMPORT_KIND,
         source: cldfSource(dataset),
         setupData: cldfSetupData(build, name.trim()),
         run: ({ projectId: id, shouldStop }) =>
-          runCldfImport({ client, projectId: id, build, shouldStop }),
+          runCldfImport({ client, projectId: id, build, shouldStop, onProgress }),
       });
       return {
         projectId,
@@ -566,13 +578,14 @@ function reviewElan(source, answers) {
     timed: !!build?.documents.some((d) => d.alignments?.length),
     notes,
     problems,
-    run: async (client) => {
+    run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
         client,
+        onSetupProgress: setupProgress(onProgress),
         kind: ELAN_IMPORT_KIND,
         setupData: elanSetupData(build, name.trim()),
         run: ({ projectId: id, shouldStop }) =>
-          runElanImport({ client, projectId: id, build, shouldStop }),
+          runElanImport({ client, projectId: id, build, shouldStop, onProgress }),
       });
       return { projectId, warnings: result?.warnings ?? [] };
     },
@@ -598,14 +611,15 @@ function reviewNative(source, answers) {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
     problems: [],
-    run: async (client) => {
+    run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
         client,
+        onSetupProgress: setupProgress(onProgress),
         kind: NATIVE_IMPORT_KIND,
         source: nativeSource(archive.manifest),
         setupData: nativeSetupData(archive.manifest, name.trim(), archive.vocabularies),
         run: ({ projectId: id, shouldStop }) =>
-          runNativeImport({ client, projectId: id, archive, shouldStop }),
+          runNativeImport({ client, projectId: id, archive, shouldStop, onProgress }),
       });
       return { projectId, warnings: result?.warnings ?? [] };
     },
@@ -626,9 +640,10 @@ const lexiconSetup = (projectName, vocabName) =>
   setupDataFor({ projectName, vocabularies: [{ id: 'new-lexicon', name: vocabName }] });
 
 /** Run a lexicon project's setup on `client`, `fill` given the new vocabulary. */
-const withNewLexicon = (client, projectName, vocabName, fill) =>
+const withNewLexicon = (client, projectName, vocabName, fill, onProgress) =>
   runProjectImport({
     client,
+    onSetupProgress: setupProgress(onProgress),
     // The converter's own: no screen makes such a project. Stored, and
     // cleared at the end of the run.
     kind: 'Lexicon table',
@@ -758,7 +773,7 @@ function reviewLexicon(source, answers) {
     lexiconOnly: true,
     notes: [],
     problems: at.mapping.includes(FORM) ? [] : ['No column is the form (choice "columns").'],
-    run: async (client) => {
+    run: async (client, { onProgress } = {}) => {
       let added = null;
       const { projectId } = await withNewLexicon(
         client,
@@ -768,6 +783,7 @@ function reviewLexicon(source, answers) {
           added = await bulkAddTable(client, { vocabulary, rows, answers: at });
           return { warnings: [] };
         },
+        onProgress,
       );
       const rejected = countRejected([...added.entries, ...added.plan.decisions]);
       const warnings = rejected
@@ -867,7 +883,7 @@ export async function readSource(from, files) {
 
 /**
  * The review of a read source under `choices`: `{choices, problems, notes,
- * timed, lexiconOnly, run}`, `run(client)` the import. `limits` are the
+ * timed, lexiconOnly, run}`, `run(client, {onProgress})` the import. `limits` are the
  * server's (the largest recording it takes).
  */
 export function reviewSource(source, { choices = {}, limits = null } = {}) {

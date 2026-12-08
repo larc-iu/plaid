@@ -171,6 +171,21 @@ describe('what a conversion carries', () => {
     expect(vtt).toContain('00:00:02.900 --> 00:00:03.800');
   });
 
+  it("reports the import's progress, then the export's", async () => {
+    for (const from of ['eaf', 'fwbackup', 'cldf', 'flextext']) {
+      const seen = [];
+      await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
+      expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
+      const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
+      expect([...phases]).toEqual(expect.arrayContaining(['read', 'setup', 'document', 'done']));
+      const lastImport = seen.findLastIndex((p) => p.stage === 'import');
+      expect(seen.slice(lastImport + 1).every((p) => p.stage === 'export')).toBe(true);
+      expect(seen.at(-1)).toMatchObject({ stage: 'export' });
+      // Each crosses to a page as it is.
+      expect(structuredClone(seen)).toEqual(seen);
+    }
+  });
+
   it('reads File objects as a page hands them over, not only {name, bytes}', async () => {
     const asFile = ({ name, bytes }) => new File([bytes], name);
     const out = await convert([eaf(), wav()].map(asFile), { from: 'eaf', to: 'elan' });

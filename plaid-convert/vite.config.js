@@ -30,7 +30,10 @@ const IGT = r('../plaid-igt/');
 
 // LICENSES.txt beside each build: Plaid's own licence, then that of each
 // package whose code reaches the build, with its notice, since a bundle is a
-// copy of them all.
+// copy of them all. A package that ships no licence file has its notice in
+// notices/ (saxes), and so has the Unicode data in core's casefold.txt, which
+// the stand-in reads. A package with neither fails the build.
+const NOTICES = { saxes: 'notices/saxes.txt' };
 const licenses = () => ({
   name: 'plaid-convert-licenses',
   generateBundle(_, bundle) {
@@ -48,16 +51,19 @@ const licenses = () => ({
       const { name, version, license } = JSON.parse(
         readFileSync(join(dir, 'package.json'), 'utf8'),
       );
-      const file = readdirSync(dir).find((f) => /^(licen[cs]e|copying)/i.test(f));
-      const text = file
-        ? readFileSync(join(dir, file), 'utf8').trim()
-        : `${license}, no licence file`;
-      return `${name} ${version} (${license})\n\n${text}`;
+      const file = NOTICES[name]
+        ? r(NOTICES[name])
+        : readdirSync(dir)
+            .filter((f) => /^(licen[cs]e|copying)/i.test(f))
+            .map((f) => join(dir, f))[0];
+      if (!file) this.error(`${name} ships no licence file: add its notice to notices/`);
+      return `${name} ${version} (${license})\n\n${readFileSync(file, 'utf8').trim()}`;
     });
+    const unicode = `Unicode data (plaid-core/resources/casefold.txt)\n\n${readFileSync(r('notices/unicode.txt'), 'utf8').trim()}`;
     this.emitFile({
       type: 'asset',
       fileName: 'LICENSES.txt',
-      source: [own, ...theirs].join(rule) + '\n',
+      source: [own, ...theirs, unicode].join(rule) + '\n',
     });
   },
 });
