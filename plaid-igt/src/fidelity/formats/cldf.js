@@ -355,7 +355,7 @@ export default {
     'item.homonyms': carried,
     'item.homographNumber': {
       carried: 'changed',
-      how: 'The Homograph column is the number the app shows: every headword spelled like another gets its place in that group, a stored number only ordering the group, and a headword spelled like no other gets none. The import stores the column as the number, so the order of a group comes back and its numbers are 1, 2, 3 and on.',
+      how: 'The Homograph column is the number the app shows: every headword spelled like another gets its place in that group, a stored number only ordering the group, and a headword spelled like no other gets none. The import stores the column as the number, so the order of a group comes back and its numbers are 1, 2, 3 and on. A number stored on a sense, which a FLEx import writes and which orders nothing, is not written.',
     },
     'item.exampleCorpus': {
       carried: false,
