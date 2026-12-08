@@ -553,6 +553,9 @@ export function parseFwdata(xml) {
       const rawContent = str(p, 'Contents') ?? '';
       // str() already returns NFC; recover raw for offset translation only if needed
       const rawForOffsets = runText(child(child(p, 'Contents'), 'Str') ?? { children: [] });
+      // Decomposed once a paragraph, not once a segment: a paragraph of a
+      // thousand segments otherwise decomposes its whole text a thousand times.
+      const decomposedForOffsets = rawForOffsets.normalize('NFD');
       const segments = [];
       for (const sGuid of refGuids(p, 'Segments')) {
         const s = get(sGuid, 'Segment');
@@ -562,7 +565,7 @@ export function parseFwdata(xml) {
         // even though fwdata serializes text as NFC — e.g. "й" counts as 2
         // units in BeginOffset but is 1 char in the stored Contents. Take the
         // prefix in NFD space, then measure it in NFC space.
-        const beginOffset = nfc(rawForOffsets.normalize('NFD').slice(0, rawBegin)).length;
+        const beginOffset = nfc(decomposedForOffsets.slice(0, rawBegin)).length;
         const freeTranslation = multiStr(s, 'FreeTranslation');
         const literalTranslation = multiStr(s, 'LiteralTranslation');
         const notes = refGuids(s, 'Notes')
