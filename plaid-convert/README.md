@@ -1,9 +1,11 @@
 # plaid-convert
 
 Converts language-data files between the formats Plaid IGT reads and writes,
-in a browser or in Node, with no server. It runs Plaid IGT's own importers,
-project setup and exporters, unchanged, against an in-memory stand-in for the
-Plaid server.
+in a browser or in Node, with no server. It runs Plaid IGT's own importers and
+exporters, unchanged. ELAN, TextGrid, SRT and VTT are imported as a plan of
+what a Plaid server would store, which the exporters read directly
+(`src/structureReader.js`). The other formats are imported into an in-memory
+stand-in for the Plaid server and exported out of it.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -120,9 +122,9 @@ const { files, warnings, notes } = await convert(inputs, { from: 'eaf', to: 'fle
 shown. Inputs may be `{name, bytes}`, File objects or a FileList. `onProgress`
 gets `{stage: 'import', phase, ...}` while the files are read and imported
 (`phase` is `read`, `setup`, `lexicon`, `document` with `index`, `total` and
-`within`, then `done`), then `{stage: 'export', done, total, name}` as each
-document is written out, then `{stage: 'losses'}` while the loss report is
-made.
+`within`, then `done`, and only `read` for a format imported as a plan), then
+`{stage: 'export', done, total, name}` as each document is written out, then
+`{stage: 'losses'}` while the loss report is made.
 
 The command line does the same:
 
@@ -272,7 +274,12 @@ disagreement `test/losses.js` does not list with its reason.
 
 `e2e/parity.mjs` imports every format's made-up fixture, and the fidelity
 kitchen sink's archives, into a private core and into the stand-in, and
-compares the snapshots, the warnings and every export. `test/scenarios.js`
+compares the snapshots, the warnings and every export. A format imported as
+a plan goes to the core's `/imports` on one side and is read from the plan on
+the other. `e2e/identity.mjs --base <commit>` imports the same files with the
+app's code at an earlier commit and with this tree's into one private core and
+compares what each made, which is how a format moved to a plan is shown to
+import what it did before. `test/scenarios.js`
 holds what the server enforces, checked against both. `e2e/browser.mjs`
 serves the browser build from a subfolder with the policy above, converts and
 describes the fixtures in Chromium through a file input, with choices

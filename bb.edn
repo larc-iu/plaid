@@ -44,6 +44,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-convert-losses!)}
 
+  import-identity
+  {:doc "The identity proof of a move to planned imports: the ELAN, TextGrid and subtitle files (made-up ones, and with --real every real one under ~/.plaid_fixtures that is there), imported by the app's code at the commit given and by the working tree's into one private plaid-core, and compared by canonical native export, snapshot, warnings and audit operations (plaid-convert/e2e/identity.mjs). `bb import-identity <commit> [--real] [--only <case>]`. A local run: the base is checked out as a git worktree in a temporary directory for the length of the run."
+   :requires ([pipeline :as pl])
+   :task (pl/run-import-identity! (first *command-line-args*) (rest *command-line-args*))}
+
   convert-browser
   {:doc "Run the converter's browser build in Playwright's Chromium: both builds made fresh, the browser build served from a subfolder of a local static server on 127.0.0.1 beside a minimal page whose Content Security Policy is a meta tag, the made-up fixtures chosen in its file input, and each conversion's download compared with what the Node build gives for the same files (plaid-convert/e2e/browser.mjs). Needs plaid-igt installed with its Chromium (`npx playwright install chromium` there). No core. Nightly runs it after the converter parity."
    :requires ([pipeline :as pl])

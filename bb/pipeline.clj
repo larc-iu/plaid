@@ -332,6 +332,23 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/losses.mjs"))
 
+(defn run-import-identity!
+  "The identity proof of a move to planned imports: the same files imported
+  by the app's code at the commit `base` and by the working tree's, into one
+  private core, compared by native export, snapshot, warnings and audit
+  (plaid-convert/e2e/identity.mjs). `args` are passed on (`--real`,
+  `--only <case>`, `--keep`)."
+  [base args]
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not base (fail "Name the commit to compare with: bb import-identity <commit> [--real]"))
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step (str "Import identity: " base " against the working tree"))
+  (apply p/shell {} "node" "plaid-convert/e2e/identity.mjs" "--base" base args))
+
 (defn run-convert-browser!
   "The converter's browser build in Chromium, its downloads compared with
   the Node build's output for the same files (plaid-convert/e2e/browser.mjs)."
