@@ -1150,7 +1150,7 @@ Everything a body names belongs to its one project, and a layer or document of a
 
 The project part may also hold `vocabs` and `guidelines`.
 A vocabulary with a `name` is made in this project, its home, with its `config` and its `items` (`{id, form, metadata}`), which are made in the order listed, the order a vocabulary read gives them back.
-One with `link: true` is another project's vocabulary, borrowed, which may also take `items` and `set_config` cells (a lexicon its maintainer adds to), each refused unless the caller may write that vocabulary's home project, and nothing else.
+One with `link: true` is another project's vocabulary, borrowed, which may also take `items` and `set_config` cells (a lexicon its maintainer adds to), and nothing else. Its entries need a writer of the vocabulary's home project and its cells a maintainer of it, as their routes ask, and a token scoped to projects is refused both.
 One with neither is a vocabulary of this project, which may take more `items`, `set_config` cells and `set_item_metadata` (`[{id, metadata}]`, each key of `metadata` set on that entry as a bulk update sets it).
 With `expected: {time_modified}`, the time a read of the vocabulary gave, the import is refused with a 409 when the vocabulary changed since (any entry made, changed or deleted, a rename, a config cell), so an addition planned from a read of it never lands on something else.
 A guideline is `{id, title, body, pinned}`.

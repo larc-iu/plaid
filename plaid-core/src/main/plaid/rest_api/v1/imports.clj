@@ -741,7 +741,10 @@
                            :unresolved true
                            :at at}})))
         (first (for [[vi v] (map-indexed vector (:vocabs project))
-                     :when (contains? v :expected)
+                     ;; Compared only for a vocabulary the caller may read:
+                     ;; anyone else meets its route's gate, whose answer is
+                     ;; the same for a known id and an unknown one.
+                     :when (and (contains? v :expected) (pra/vocab-reader? tx (:id v) user-id))
                      :let [stored (:modified_at (psc/q1 tx {:select [:modified_at] :from [:vocab_layers]
                                                             :where [:= :id (str (:id v))]}))
                            wanted (get-in v [:expected :time-modified])]

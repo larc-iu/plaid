@@ -850,3 +850,26 @@
           r ((prm/wrap-sqlite-busy-503 (fn [_] (throw busy))) {:request-method :post :uri "/x"})]
       (is (= 503 (:status r)))
       (is (= "database-busy" (get-in r [:body :code]))))))
+
+(deftest expected-tells-a-caller-nothing-of-a-vocabulary-it-cannot-read
+  ;; user1 maintains P and holds nothing on Q. A stale `expected` on Q's
+  ;; vocabulary answers what the link route answers without it, as for an
+  ;; id nobody has, and never the 409 that would say the vocabulary exists.
+  (let [p-ids (assoc (ids) :vocab (id) :item (id))
+        q-ids (assoc (ids) :vocab (id))
+        body (fn [vid] {:project {:id (:project p-ids)
+                                  :vocabs [{:id vid :link true :expected {:time-modified "x"}}]}})]
+    (doseq [[what vid] [["Q's vocabulary" (:vocab q-ids)] ["an unknown id" (id)]]]
+      (let [r (same-refusal (str "a maintainer of P, a stale expected on " what)
+                            (update-in (body vid) [:project :vocabs 0] dissoc :expected)
+                            :world #(world! p-ids q-ids "maintainers")
+                            :request-fn (constantly user1-request))]
+        (fixtures/reset-db! fixtures/db)
+        (world! p-ids q-ids "maintainers")
+        (let [stale (send-import user1-request (body vid))]
+          (is (= (:status r) (:status stale)) what)
+          (is (= (dissoc (:body r) :at) (dissoc (:body stale) :at)) what))))
+    (testing "an admin, who reads it, is told it changed"
+      (fixtures/reset-db! fixtures/db)
+      (world! p-ids q-ids nil)
+      (is (= 409 (:status (send-import admin-request (body (:vocab q-ids)))))))))
