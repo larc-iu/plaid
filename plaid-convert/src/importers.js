@@ -47,13 +47,13 @@ import {
   groupingChoices,
   SINGLE_TEXT,
 } from '../../plaid-igt/src/import/cldf/buildDocuments.js';
+import { runCldfImport } from '../../plaid-igt/src/import/cldf/importEngine.js';
 import {
   CLDF_IMPORT_KIND,
   cldfProjectName,
   cldfSource,
   deriveSetupData as cldfSetupData,
-  runCldfImport,
-} from '../../plaid-igt/src/import/cldf/importEngine.js';
+} from '../../plaid-igt/src/import/cldf/plan.js';
 import {
   ELAN_IMPORT_KIND,
   ELAN_PROJECT_NAME,

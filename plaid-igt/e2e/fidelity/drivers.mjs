@@ -28,10 +28,8 @@ import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
 import { buildCldfDocuments, deriveImportOptions } from '../../src/import/cldf/buildDocuments.js';
-import {
-  deriveSetupData as cldfSetupData,
-  runCldfImport,
-} from '../../src/import/cldf/importEngine.js';
+import { runCldfImport } from '../../src/import/cldf/importEngine.js';
+import { deriveSetupData as cldfSetupData } from '../../src/import/cldf/plan.js';
 import { readCldfDataset } from '../../src/import/cldf/readDataset.js';
 import {
   buildElanBatch,

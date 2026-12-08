@@ -1326,6 +1326,7 @@ export const VocabularyItems = ({
         }}
         vocabularyId={vocabularyId}
         vocabularyName={vocabulary?.name}
+        vocabulary={vocabulary}
         fields={fields}
         tagsetFor={tagsetFor}
         existingItems={items}

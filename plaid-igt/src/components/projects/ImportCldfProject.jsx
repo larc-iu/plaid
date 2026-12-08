@@ -38,13 +38,13 @@ import {
   groupingChoices,
   SINGLE_TEXT,
 } from '../../import/cldf/buildDocuments';
+import { runCldfImport } from '../../import/cldf/importEngine';
 import {
   CLDF_IMPORT_KIND,
   cldfProjectName,
   cldfSource,
   deriveSetupData,
-  runCldfImport,
-} from '../../import/cldf/importEngine';
+} from '../../import/cldf/plan';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 

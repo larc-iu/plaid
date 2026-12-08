@@ -30,7 +30,6 @@ import {
 } from '@ui/components/ui/dialog';
 import { cn } from '@ui/lib/utils';
 import { Loading } from '@ui/components/shared/Loading.jsx';
-import { withMintedIds } from '@/domain/bulk';
 import { readVocabulary } from '@/domain/vocabCache';
 import { followIds, settledId } from '@ui/domain/pendingIds.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
@@ -49,23 +48,21 @@ import {
   delimiterName,
   bodyStart,
   columnsAt,
-  rowsToEntries,
-  planVocabImport,
   countRejected,
   rejectedFields,
-  makeValueNormalizer,
-  makeRefusal,
   serializeImportReport,
   SPREADSHEET_FILE,
   withColumn,
 } from '@/import/vocabBulk';
 import {
   BULK_ADD_GROUP,
-  bulkAddCreates,
   bulkAddDefaults,
   bulkAddFieldNames,
   bulkAddLabel,
   bulkAddMessage,
+  plannedWrites,
+  planVocabAddition,
+  tableEntries,
   writeBulkAdd,
 } from '@/import/vocabBulkWrite';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
@@ -73,11 +70,13 @@ import { isEnter } from '@ui/lib/chords.js';
 
 // What a plan writes, as the server gets it: pending ids named by the ids the
 // server gave them. Two plans that write the same are the same import.
-const planWrites = ({ creates, updates }) =>
-  JSON.stringify({
-    creates: creates.map((c) => ({ form: c.form, metadata: followIds(c.metadata) })),
+const planWrites = (plan) => {
+  const { specs, updates } = plannedWrites(plan);
+  return JSON.stringify({
+    creates: specs.map((c) => ({ form: c.form, metadata: followIds(c.metadata ?? {}) })),
     updates: updates.map((u) => ({ id: settledId(u.id), patch: followIds(u.patch) })),
   });
+};
 
 // Import found the vocabulary changed since the review.
 class ChangedSinceReview extends Error {
@@ -387,6 +386,9 @@ export const BulkAddDialog = ({
   onOpenChange,
   vocabularyId,
   vocabularyName,
+  // The vocabulary's record as the screen read it (its home project, config
+  // and time modified), which the plan's snapshot holds with the entries.
+  vocabulary = null,
   fields,
   // field name -> the tagset governing it, or null. A value a closed tagset
   // refuses is left out of the row, the way an unknown morph type is.
@@ -402,8 +404,15 @@ export const BulkAddDialog = ({
   // An Entry field holds a reference to another entry, which no spreadsheet
   // column can supply, so those are not offered as columns.
   const fieldNames = useMemo(() => bulkAddFieldNames(fields), [fields]);
-  const normalizeValue = useMemo(() => makeValueNormalizer(tagsetFor), [tagsetFor]);
-  const refuses = useMemo(() => makeRefusal(tagsetFor), [tagsetFor]);
+  // The fields and their tagsets as this screen holds them, which may be
+  // ahead of the vocabulary's record (an edit not yet read back).
+  const targets = useMemo(
+    () => ({
+      fields,
+      tagsets: Object.fromEntries(fields.map((f) => [f.name, tagsetFor(f.name)])),
+    }),
+    [fields, tagsetFor],
+  );
   const fileInputRef = useRef(null);
 
   const [step, setStep] = useState('source');
@@ -499,22 +508,34 @@ export const BulkAddDialog = ({
   };
 
   const entries = useMemo(
-    () => rowsToEntries(rows, mapping, { skip, hasHeader, subHeader, normalizeValue, constants }),
-    [rows, mapping, skip, hasHeader, subHeader, normalizeValue, constants],
+    () => tableEntries(rows, { skip, hasHeader, subHeader, mapping, constants }, targets),
+    [rows, mapping, skip, hasHeader, subHeader, constants, targets],
   );
+  // What the import writes, and the review of it row by row: one answer, so
+  // what is shown is what is sent.
   const plan = useMemo(
     () =>
-      planVocabImport({
-        entries,
-        existingItems,
-        fieldNames,
-        caseInsensitive,
-        strategies,
-        overrides,
-        refuses,
-      }),
-    [entries, existingItems, fieldNames, caseInsensitive, strategies, overrides, refuses],
+      planVocabAddition(
+        { rows, entries },
+        { caseInsensitive, strategies, overrides },
+        {
+          ...targets,
+          vocabulary: { ...(vocabulary || {}), id: vocabularyId, items: existingItems },
+        },
+      ),
+    [
+      rows,
+      entries,
+      caseInsensitive,
+      strategies,
+      overrides,
+      targets,
+      vocabulary,
+      vocabularyId,
+      existingItems,
+    ],
   );
+  const writes = useMemo(() => plannedWrites(plan), [plan]);
   const overrideCount = Object.keys(overrides).length;
   // Open on the rows that need a person. When there are none, the useful first
   // view is what the import will actually do.
@@ -541,7 +562,7 @@ export const BulkAddDialog = ({
   const formColumns = mapping.filter((m) => m === FORM).length;
   const ignoredColumns = mapping.filter((m) => m === IGNORE).length;
   const columnCount = mapping.length;
-  const totalWrites = plan.creates.length + plan.updates.length;
+  const totalWrites = writes.specs.length + writes.updates.length;
 
   const reset = () => {
     setStep('source');
@@ -608,15 +629,11 @@ export const BulkAddDialog = ({
   // Refuses when the import planned against `items` would write something
   // other than the reviewed plan.
   const sameAsReview = (items) => {
-    const now = planVocabImport({
-      entries,
-      existingItems: items,
-      fieldNames,
-      caseInsensitive,
-      strategies,
-      overrides,
-      refuses,
-    });
+    const now = planVocabAddition(
+      { rows, entries },
+      { caseInsensitive, strategies, overrides },
+      { ...targets, vocabulary: { ...(vocabulary || {}), id: vocabularyId, items } },
+    );
     if (planWrites(now) !== planWrites(plan)) throw new ChangedSinceReview();
   };
 
@@ -624,11 +641,11 @@ export const BulkAddDialog = ({
     setStep('running');
     setFailure(null);
     setReplanned(false);
-    const { creates, updates } = plan;
-    const total = creates.length + updates.length;
+    const { specs: planned, updates } = writes;
+    const total = planned.length + updates.length;
     let created = 0;
     let updated = 0;
-    setProgress({ done: 0, total, phase: creates.length ? 'adding' : 'updating' });
+    setProgress({ done: 0, total, phase: planned.length ? 'adding' : 'updating' });
     const { landed, error } = await send(
       bulkAddLabel(vocabularyName),
       async (setMessage, specs) => {
@@ -650,11 +667,11 @@ export const BulkAddDialog = ({
         // a resend. When they changed since the review, so that this plan
         // would now write something else, nothing more is written: the
         // refusal re-reads the entries and the review shows the plan made
-        // against them. The creates' ids are minted here, so every send
-        // makes the same ones.
+        // against them. The creates' ids are the plan's, so every send makes
+        // the same ones.
         plan: async () => {
           sameAsReview(await readItems());
-          return withMintedIds(bulkAddCreates(vocabularyId, creates));
+          return planned;
         },
         // On a resend, what this run's first send landed is not a change
         // since the review: its creates are left out, and an entry its
@@ -1345,14 +1362,14 @@ export const BulkAddDialog = ({
               <Button disabled={!totalWrites} onClick={runImport}>
                 {!totalWrites
                   ? t('Nothing to import')
-                  : plan.creates.length && plan.updates.length
+                  : writes.specs.length && writes.updates.length
                     ? t('Add {creates} · update {updates}', {
-                        creates: n(plan.creates.length),
-                        updates: n(plan.updates.length),
+                        creates: n(writes.specs.length),
+                        updates: n(writes.updates.length),
                       })
-                    : plan.creates.length
-                      ? t('Add {n}', { n: n(plan.creates.length) })
-                      : t('update {n}', { n: n(plan.updates.length) })}
+                    : writes.specs.length
+                      ? t('Add {n}', { n: n(writes.specs.length) })
+                      : t('update {n}', { n: n(writes.updates.length) })}
               </Button>
             </>
           )}

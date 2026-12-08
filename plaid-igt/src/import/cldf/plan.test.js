@@ -1,0 +1,263 @@
+// The CLDF import as a plan: what a dataset makes in a new project, with
+// nothing written. The identity proof (plaid-convert/e2e/identityCldf.mjs)
+// shows a plan written leaves what the engine left. These pin the decisions
+// the engine made from a server's answers, made here from the plan.
+import { describe, expect, it } from 'vitest';
+import { zipSync, strToU8 } from 'fflate';
+import { readCldfDataset } from './readDataset.js';
+import { buildCldfDocuments, deriveImportOptions } from './buildDocuments.js';
+import { CLDF_OPERATION, planCldfProject, planLexiconItems } from './plan.js';
+import { buildCldfDataset } from '../../export/cldf.js';
+import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
+import { resolveIgtTargets } from '../project.js';
+
+const OPTIONS = {
+  glossField: 'Gloss',
+  glossScope: 'morpheme',
+  translationField: 'Translation',
+  commentField: 'Note',
+  extras: { sentence: [], word: ['POS'], morpheme: [], orthographies: ['Translit'] },
+  speakers: false,
+  dictionary: true,
+};
+
+// Our own export of the shared fixture, read back.
+const datasetOf = ({ vocabularies = [], documents = [makeFixtureDoc()], languages } = {}) => {
+  const { files } = buildCldfDataset({
+    project: { name: 'Fieldwork' },
+    languages: languages ?? {
+      object: { name: 'Spanish', glottocode: 'stan1288', iso639P3: 'spa' },
+      meta: { name: 'English', iso639P3: 'eng', tag: 'en' },
+    },
+    documents: documents.map((igtDoc) => ({ igtDoc })),
+    vocabularies,
+    options: { ...OPTIONS, dictionary: vocabularies.length > 0 },
+  });
+  return readCldfDataset(zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(f.data)]))));
+};
+const buildOf = (args) => {
+  const dataset = datasetOf(args);
+  return buildCldfDocuments(dataset, deriveImportOptions(dataset));
+};
+
+// Ids in the order they are minted.
+const counter = () => {
+  let n = 0;
+  return () => `00000000-0000-7000-8000-${String((n += 1)).padStart(12, '0')}`;
+};
+
+// A foreign dataset's lexicon, as the build reads one: a headword with two
+// senses, one with one, and two entries naming two vocabularies.
+const FOREIGN = [
+  {
+    id: 'e1',
+    form: 'perro',
+    metadata: { gloss: 'dog', definition: 'hound', pos: 'N' },
+    senses: [
+      { id: 's1', description: 'dog', metadata: { pos: 'N' } },
+      { id: 's2', description: 'hound', metadata: {} },
+    ],
+    vocabulary: null,
+  },
+  {
+    id: 'e2',
+    form: 'gato',
+    metadata: { gloss: 'cat' },
+    senses: [{ id: 's3', description: 'cat', metadata: { definition: 'a feline' } }],
+    vocabulary: null,
+  },
+];
+
+describe('planLexiconItems', () => {
+  it('makes a headword over the senses of a multi-sense entry, each placed under it in order', () => {
+    const { items } = planLexiconItems(FOREIGN, { mint: counter() });
+    expect(items.map((it) => [it.form, it.metadata])).toEqual([
+      ['perro', { pos: 'N', cldfEntry: 'e1' }],
+      ['perro', { pos: 'N', gloss: 'dog', cldfEntry: 'e1/s1', parent: items[0].id, senseOrder: 1 }],
+      ['perro', { gloss: 'hound', cldfEntry: 'e1/s2', parent: items[0].id, senseOrder: 2 }],
+      // One sense is the entry's own meaning, its values the entry's.
+      ['gato', { definition: 'a feline', gloss: 'cat', cldfEntry: 'e2' }],
+    ]);
+  });
+
+  it('gives an entry of our own export each sense, however few, and keeps its own values', () => {
+    const { items } = planLexiconItems(
+      [
+        {
+          id: 'e1',
+          form: 'perro',
+          metadata: { gloss: 'dog', definition: 'a canine' },
+          senses: [{ id: 's1', description: '', metadata: { pos: 'N' } }],
+          ownSenses: true,
+        },
+      ],
+      { mint: counter() },
+    );
+    expect(items.map((it) => it.metadata)).toEqual([
+      { gloss: 'dog', definition: 'a canine', cldfEntry: 'e1' },
+      { pos: 'N', cldfEntry: 'e1/s1', parent: items[0].id, senseOrder: 1 },
+    ]);
+  });
+
+  it('puts the senses of an entry id given twice under the later of the two', () => {
+    const twice = [FOREIGN[0], { ...FOREIGN[0], form: 'perra' }];
+    const { items } = planLexiconItems(twice, { mint: counter() });
+    const heads = items.filter((it) => it.metadata.cldfEntry === 'e1');
+    expect(heads.map((h) => h.form)).toEqual(['perro', 'perra']);
+    const senses = items.filter((it) => it.metadata.parent);
+    expect(senses.map((s) => [s.form, s.metadata.parent])).toEqual([
+      ['perra', heads[1].id],
+      ['perra', heads[1].id],
+    ]);
+  });
+
+  it('declares the core fields and every key an entry or a sense carries, structure aside', () => {
+    const { fieldKeys } = planLexiconItems(
+      [{ ...FOREIGN[1], metadata: { ...FOREIGN[1].metadata, homograph: 2, Note: 'x' } }],
+      { mint: counter() },
+    );
+    expect([...fieldKeys]).toEqual(['gloss', 'pos', 'definition', 'morphType', 'Note']);
+  });
+});
+
+describe('planCldfProject', () => {
+  it('plans the project setup would make, with no vocabulary when the dataset has no lexicon', () => {
+    const build = buildOf();
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.project.name).toBe('Fieldwork');
+    expect(plan.project.vocabs).toBeUndefined();
+    // Every field the build fills has a layer in the planned project.
+    expect(() => resolveIgtTargets(plan.project, build.schema.fields)).not.toThrow();
+    expect(plan.documents.map((d) => d.name)).toEqual(build.documents.map((d) => d.name));
+    expect(plan.results).toEqual({ imported: build.documents.length });
+    expect(CLDF_OPERATION).toEqual({
+      label: 'Import CLDF dataset',
+      kind: 'import',
+      ref: 'format:cldf',
+    });
+  });
+
+  it('records the languages the LanguageTable names', () => {
+    const plan = planCldfProject(buildOf(), 'Fieldwork', { mint: counter() });
+    const { object, meta } = plan.project.config.igt.languages;
+    expect([object.name, object.glottocode, object.iso639P3]).toEqual([
+      'Spanish',
+      'stan1288',
+      'spa',
+    ]);
+    expect([meta.name, meta.iso639P3]).toEqual(['English', 'eng']);
+  });
+
+  it('writes the words, morphemes and annotations of each document under the planned layers', () => {
+    const build = buildOf();
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    const targets = resolveIgtTargets(plan.project, build.schema.fields);
+    const [doc] = plan.documents;
+    const layers = new Map(doc.textLayers[0].tokenLayers.map((l) => [l.id, l]));
+    expect(doc.textLayers[0].id).toBe(targets.textLayerId);
+    expect(doc.textLayers[0].text.body).toBe(build.documents[0].body);
+    expect(layers.get(targets.wordLayerId).tokens).toHaveLength(build.documents[0].words.length);
+    expect(layers.get(targets.sentenceLayerId).tokens).toHaveLength(
+      build.documents[0].sentences.length,
+    );
+    const morphemes = build.documents[0].words.reduce((n, w) => n + w.morphemes.length, 0);
+    expect(layers.get(targets.morphemeLayerId).tokens).toHaveLength(morphemes);
+  });
+
+  it('makes a vocabulary as setup does and fills it with the lexicon', () => {
+    const vocab = makeMultilingualVocab();
+    const build = buildOf({ vocabularies: [vocab] });
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.project.vocabs).toHaveLength(1);
+    const [made] = plan.project.vocabs;
+    expect(made.name).toBe(vocab.name);
+    // Status and its list, as statusFieldSeed seeds a new vocabulary.
+    expect(made.config.igt.fields.status).toMatchObject({ role: 'status' });
+    expect(Object.keys(made.config.igt.tagsets)).toHaveLength(1);
+    // Every headword and sense, each sense under its headword.
+    expect(made.items.map((it) => it.form)).toEqual(vocab.items.map((it) => it.form).sort());
+    const ids = new Set(made.items.map((it) => it.id));
+    const senses = made.items.filter((it) => it.metadata.parent);
+    expect(senses).toHaveLength(8);
+    expect(senses.every((s) => ids.has(s.metadata.parent))).toBe(true);
+    // The fields the items carry are declared, after the seeded ones.
+    for (const it of made.items) {
+      for (const k of Object.keys(it.metadata)) {
+        if (!['parent', 'senseOrder', 'cldfEntry'].includes(k)) {
+          expect(made.config.igt.fields).toHaveProperty([k]);
+        }
+      }
+    }
+  });
+
+  it('makes one vocabulary per name the entries give, each holding its own', () => {
+    const build = {
+      ...buildOf(),
+      lexicon: [
+        { ...FOREIGN[0], vocabulary: 'Nouns' },
+        { ...FOREIGN[1], vocabulary: 'Verbs' },
+      ],
+    };
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.project.vocabs.map((v) => [v.name, v.items.map((it) => it.form)])).toEqual([
+      ['Nouns', ['perro', 'perro', 'perro']],
+      ['Verbs', ['gato']],
+    ]);
+  });
+
+  it('puts two spellings of one name into the first vocabulary of that name, as the engine found it', () => {
+    // One name, composed and decomposed: setup makes both, and the engine
+    // found the first for each.
+    const composed = 'Nom\u00e9s';
+    const decomposed = 'Nome\u0301s';
+    const build = {
+      ...buildOf(),
+      lexicon: [
+        { ...FOREIGN[0], vocabulary: composed },
+        { ...FOREIGN[1], vocabulary: decomposed },
+      ],
+    };
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.project.vocabs.map((v) => [v.name, v.items.length])).toEqual([
+      [composed, 4],
+      [decomposed, 0],
+    ]);
+  });
+
+  it("lists a document's recording to be made playable after it is written", () => {
+    const build = buildOf();
+    build.documents[0] = {
+      ...build.documents[0],
+      mediaBytes: new Uint8Array([1, 2, 3]),
+      mediaName: 'a.wav',
+    };
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.media).toHaveLength(1);
+    expect(plan.media[0]).toMatchObject({
+      documentId: plan.documents[0].id,
+      name: build.documents[0].name,
+      prepare: true,
+    });
+    expect(plan.media[0].file.name).toBe('a.wav');
+  });
+
+  it("gives the build's warnings, then each document's, as data", () => {
+    const build = buildOf();
+    build.warnings = ['the dataset says one thing'];
+    build.documents[0] = { ...build.documents[0], warnings: ['the text says another'] };
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.warnings).toEqual([
+      { text: 'the dataset says one thing', document: null },
+      { text: 'the text says another', document: build.documents[0].name },
+    ]);
+  });
+
+  it('gives the same plan byte for byte from the same build and ids, and leaves the build as it was', () => {
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    const before = JSON.stringify(build);
+    const run = () => JSON.stringify(planCldfProject(build, 'Fieldwork', { mint: counter() }));
+    const first = run();
+    expect(run()).toBe(first);
+    expect(JSON.stringify(build)).toBe(before);
+  });
+});

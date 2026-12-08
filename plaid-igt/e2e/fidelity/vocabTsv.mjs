@@ -146,7 +146,7 @@ try {
     });
     const diffs = diffSnapshots(expected, got);
     if (!diffs.length) {
-      console.log(`  ok   ${name}: ${rows} row(s), ${plan.creates.length} entr(ies) added`);
+      console.log(`  ok   ${name}: ${rows} row(s), ${plan.results.created} entr(ies) added`);
       continue;
     }
     failures += 1;
