@@ -457,10 +457,14 @@ async function main() {
       if (first?.stage !== 'import' || first?.phase !== 'read') {
         problems.push(`progress did not start with reading: ${JSON.stringify(first)}`);
       }
-      // A format imported as a plan writes nothing, so it reports only reading.
+      // A format read from its plan writes nothing, so it reports only
+      // reading. One written into the stand-in reports its setup, or, sent
+      // as a plan (the archive), each request it sends.
       if (
         !PLANNED.has(c.from) &&
-        !got.progress.some((p) => p.stage === 'import' && p.phase === 'setup')
+        !got.progress.some(
+          (p) => p.stage === 'import' && (p.phase === 'setup' || p.phase === 'ingest'),
+        )
       ) {
         problems.push('no progress of the import');
       }

@@ -24,6 +24,7 @@ const KEYS = {
     'rulesAfter',
     'commentSources',
     'knownItems',
+    'review',
     'sources',
     'added',
   ],

@@ -204,12 +204,15 @@ const madeSince = async (client, before) => {
   return fresh;
 };
 
-// The copy started from the General settings with `copyName`, its
-// recording's read held back by `holdMs` so it can be left or stopped.
+// The copy started from the General settings with `copyName`, its first
+// request (the project and the first of its two documents) held back by
+// `holdMs` so it can be left or stopped while the second is still to go.
 async function startCopy(page, source, copyName, holdMs) {
-  await page.route('**/api/v1/documents/*/media', async (route) => {
-    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, holdMs));
-    await route.continue().catch(() => {});
+  let imports = 0;
+  await page.route(/\/api\/v1\/imports(\?|$)/, async (route) => {
+    imports += 1;
+    if (imports === 1) await new Promise((r) => setTimeout(r, holdMs));
+    await route.fallback().catch(() => {});
   });
   await seedAuth(page);
   await page.goto('/#/projects');
@@ -218,11 +221,11 @@ async function startCopy(page, source, copyName, holdMs) {
   await page.getByRole('button', { name: 'Copy project' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name for the copy').fill(copyName);
-  const reading = page.waitForRequest(
-    (r) => r.method() === 'GET' && /\/documents\/[^/]+\/media$/.test(r.url()),
+  const sending = page.waitForRequest(
+    (r) => r.method() === 'POST' && /\/api\/v1\/imports(\?|$)/.test(r.url()),
   );
   await dialog.getByRole('button', { name: 'Copy', exact: true }).click();
-  await reading;
+  await sending;
   return dialog;
 }
 
@@ -264,12 +267,15 @@ test('a copy left by Back that then fails shows in the list as an unfinished imp
   const source = await buildSource(stamp);
   const before = new Set((await source.client.projects.list()).map((p) => p.id));
   const copyName = `Failed copy ${stamp}`;
-  // The copy's last write on its first document is refused.
-  await page.route(/\/api\/v1\/documents\/[^/]+\/metadata(\?|$)/, (route) =>
-    route.request().method() === 'PUT'
+  // The copy's second request (its second document) is refused, after the
+  // first has made the project with the import record.
+  let sent = 0;
+  await page.route(/\/api\/v1\/imports(\?|$)/, (route) => {
+    sent += 1;
+    return sent === 2
       ? route.fulfill({ status: 500, json: { error: 'refused by the test' } })
-      : route.continue(),
-  );
+      : route.fallback();
+  });
   await startCopy(page, source, copyName, 3000);
   await page.goBack();
   await expect(page).toHaveURL(/#\/projects\/?$/);
