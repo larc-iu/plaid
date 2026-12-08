@@ -147,16 +147,22 @@ jobs:
         run: bb convert-parity
       # The converter's loss report against what its conversions really
       # lose, on the fixtures and the kitchen sink, which a private core
-      # builds. Nightly only, since it boots a core.
+      # builds. Nightly only, since it boots a core. Needs Java, Clojure and
+      # plaid-igt installed, as the parity step does, and fails in one line
+      # naming what is missing. A red step here does not hide the browser
+      # test below, which runs whatever happened before it.
       - name: Run the converter's loss report against reality
+        if: ${{ !cancelled() }}
         run: bb convert-losses
       # The converter's browser build in Chromium, served from a subfolder
       # under a meta-tag Content Security Policy, each download compared with
       # the Node build's output for the same files. No core. Its browser goes
       # in first, as for the e2e job below.
       - name: Install Chromium for the converter
+        if: ${{ !cancelled() }}
         run: cd plaid-igt && npx playwright install --with-deps chromium
       - name: Run the converter in the browser
+        if: ${{ !cancelled() }}
         run: bb convert-browser
 
   # The Playwright suites, each on a plaid-core booted from source with a
