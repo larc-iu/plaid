@@ -29,9 +29,17 @@ import { fakeClient, refusal } from '../../../plaid-client-js/src/testing.js';
 import { transformResponse } from '../../../plaid-client-js/src/transforms.js';
 import { applyMetadataOps } from '../../../plaid-client-js/src/metadataOps.js';
 import { uuidv7 } from '../../../plaid-client-js/src/ids.js';
+import CASEFOLD_TABLE from '../../../plaid-core/resources/casefold.txt?raw';
 import { Store } from './store.js';
+import {
+  assertMetadata,
+  assertName,
+  assertStorable,
+  metadataShapeError,
+  validMetadataKey,
+} from './limits.js';
 import { composeBody, composeData } from './compose.js';
-import { configAsServed, decoded, metadataAsServed } from './order.js';
+import { configAsServed, decoded, inHashOrder, metadataAsServed } from './order.js';
 import {
   bad,
   checkBulkTokens,
@@ -99,17 +107,21 @@ const cpLength = (s) => {
   return n;
 };
 // A document name as core compares names (`plaid.sql.document-names/fold`):
-// composed, case folded, composed again. Core folds with Python's full
-// `str.casefold` table, of which JavaScript has no copy: lower case with the
-// letters lower case leaves apart from their fold is the stand-in's reading.
-const foldName = (s) =>
-  s
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/ß/g, 'ss')
-    .replace(/ς/g, 'σ')
-    .replace(/ſ/g, 's')
-    .normalize('NFC');
+// composed, folded by Python's full `str.casefold`, composed again. The
+// table is core's own resources/casefold.txt, read here as it is.
+const CASE_FOLDS = new Map(
+  CASEFOLD_TABLE.split('\n')
+    .filter((line) => line.trim() && !line.startsWith('#'))
+    .map((line) => {
+      const [cp, ...to] = line.trim().split(' ');
+      return [parseInt(cp, 16), String.fromCodePoint(...to.map((t) => parseInt(t, 16)))];
+    }),
+);
+const foldName = (s) => {
+  let out = '';
+  for (const ch of s.normalize('NFC')) out += CASE_FOLDS.get(ch.codePointAt(0)) ?? ch;
+  return out.normalize('NFC');
+};
 const utf8 = new TextEncoder();
 // UTF-16 order is UTF-8 byte order but where a surrogate meets a character
 // from U+E000 up, so the bytes are compared only for such strings.
@@ -241,6 +253,7 @@ export function memCore() {
   const metadataIn = (what, m) => {
     if (m === undefined) return undefined;
     if (!isMap(m)) throw bad(`${what}: metadata must be a map`);
+    assertMetadata(m);
     return decoded(m);
   };
   const atomic = (what, v) => {
@@ -253,12 +266,58 @@ export function memCore() {
     if (!Array.isArray(ops)) throw bad('metadata ops must be an array');
     return ops;
   };
+  // A patch's ops each name a valid top-level key, and what they build is
+  // held to the caps (core's `apply-op` and `patch-metadata!`).
   const patched = (metadata, ops) => {
+    for (const op of ops) {
+      if (Array.isArray(op?.path) && op.path.length && !validMetadataKey(String(op.path[0]))) {
+        throw bad('Invalid metadata key');
+      }
+    }
+    let out = { ...(metadata ?? {}) };
+    // Core reads each value back as a Clojure map, which past eight keys is a
+    // hash map and stays one when a delete shrinks it, so such a nested map
+    // is written back in hash order. Paths (below the top level) of the maps
+    // that are hash maps at the end of the ops.
+    const hashed = new Set();
+    const markIn = (v, path) => {
+      if (Array.isArray(v)) return;
+      if (!isMap(v)) return;
+      if (path.length > 1 && Object.keys(v).length > 8) hashed.add(JSON.stringify(path));
+      for (const [k, x] of Object.entries(v)) markIn(x, [...path, k]);
+    };
+    for (const [k, v] of Object.entries(out)) markIn(v, [k]);
     try {
-      return applyMetadataOps(metadata ?? {}, decoded(ops));
+      for (const op of decoded(ops)) {
+        out = applyMetadataOps(out, [op]);
+        const at = JSON.stringify(op.path).slice(0, -1);
+        for (const p of [...hashed]) if (p.slice(0, -1).startsWith(at)) hashed.delete(p);
+        if (op.op === 'set') markIn(op.value, op.path);
+        // The maps along the path, which a new key may have grown past eight.
+        let node = out;
+        for (let i = 0; i < op.path.length - 1 && isMap(node); i++) {
+          node = node[op.path[i]];
+          if (i >= 1 && isMap(node) && Object.keys(node).length > 8) {
+            hashed.add(JSON.stringify(op.path.slice(0, i + 1)));
+          }
+        }
+      }
     } catch (e) {
       throw bad(e.message);
     }
+    for (const p of hashed) {
+      const path = JSON.parse(p);
+      const rebuild = (node, i) => {
+        if (!isMap(node)) return node;
+        if (i === path.length) return inHashOrder(node);
+        if (!Object.hasOwn(node, path[i])) return node;
+        return { ...node, [path[i]]: rebuild(node[path[i]], i + 1) };
+      };
+      out = rebuild(out, 0);
+    }
+    const e = metadataShapeError(out);
+    if (e) throw bad(e);
+    return out;
   };
   const nonEmpty = (m) => (m && Object.keys(m).length ? m : undefined);
 
@@ -544,7 +603,7 @@ export function memCore() {
 
   const newLayer = (table, parentTable, parentId, body, extra) => {
     const parent = need(parentTable, parentId, NOUN[parentTable], 400);
-    if (typeof body.name !== 'string' || !body.name.trim()) throw bad('A layer needs a name');
+    assertName(body.name);
     const id = mint(body.id);
     const row = { id, project: parent.project ?? parent.id, name: body.name, config: {}, ...extra };
     if (KIND_OF[table]) {
@@ -584,7 +643,7 @@ export function memCore() {
   // Projects
   route('POST', '/projects', 'projects.create', [], ({ body }) => {
     only('projects.create', body, ['id', 'name']);
-    if (typeof body.name !== 'string' || !body.name.trim()) throw bad('A project needs a name');
+    assertName(body.name);
     const id = mint(body.id);
     S.put('projects', {
       id,
@@ -609,6 +668,7 @@ export function memCore() {
   route('PATCH', `/projects/${ID}`, 'projects.update', [], ({ m, body }) => {
     only('projects.update', body, ['name']);
     const p = need('projects', m[1], 'Project');
+    assertName(body.name);
     S.set(p, 'name', body.name);
     return projectView(p);
   });
@@ -809,7 +869,7 @@ export function memCore() {
     route('PATCH', `/${seg}/${ID}`, `${table}.update`, [], ({ m, body }) => {
       only(`${table}.update`, body, ['name']);
       const row = need(table, m[1], NOUN[table]);
-      if (typeof body.name !== 'string' || !body.name.trim()) throw bad('A layer needs a name');
+      assertName(body.name);
       S.set(row, 'name', body.name);
       return { id: row.id, name: row.name };
     });
@@ -948,7 +1008,7 @@ export function memCore() {
   route('POST', '/vocab-layers', 'vocabLayers.create', [], ({ body }) => {
     only('vocabLayers.create', body, ['id', 'name', 'project-id']);
     const p = need('projects', uuid('project-id', body['project-id']), 'Project', 400);
-    if (typeof body.name !== 'string' || !body.name.trim()) throw bad('A vocabulary needs a name');
+    assertName(body.name);
     const id = mint(body.id);
     const now = S.now();
     S.put('vocabs', {
@@ -987,6 +1047,7 @@ export function memCore() {
       only(`vocabItems.bulkCreate[${i}]`, s, ['id', 'vocab-layer-id', 'form', 'metadata']);
       const v = need('vocabs', uuid('vocab-layer-id', s['vocab-layer-id']), 'Vocab layer', 400);
       if (typeof s.form !== 'string') throw bad('form must be a string');
+      assertStorable('Form', s.form);
       return { v, form: s.form, metadata: metadataIn('vocab item', s.metadata) };
     });
     const ids = mintAll(specs.map((s) => s.id));
@@ -1013,15 +1074,19 @@ export function memCore() {
       throw refusal(404, { error: `Vocab items not found: ${missing.join(', ')}` });
     for (const s of specs) {
       const it = S.items.get(s.id);
+      // A form sent as it is stored restates nothing: no document's version
+      // moves (core skips a write that changes no column).
+      const newForm = s.form !== undefined && s.form !== it.form;
       if (s.form !== undefined) {
         if (typeof s.form !== 'string') throw bad('form must be a string');
-        S.set(it, 'form', s.form);
+        assertStorable('Form', s.form);
+        if (newForm) S.set(it, 'form', s.form);
       }
       if (s.metadata !== undefined)
         S.set(it, 'metadata', nonEmpty(patched(it.metadata, metadataOps(s.metadata))));
       const v = S.vocabs.get(it.vocab);
       touchVocab(v);
-      if (s.form !== undefined) touchVocabDocs(v.id);
+      if (newForm) touchVocabDocs(v.id);
     }
     return { count: specs.length };
   });
@@ -1030,7 +1095,7 @@ export function memCore() {
   route('POST', '/documents', 'documents.create', [], ({ body }) => {
     only('documents.create', body, ['id', 'project-id', 'name', 'metadata', 'free-name']);
     const p = need('projects', uuid('project-id', body['project-id']), 'Project', 400);
-    if (typeof body.name !== 'string' || !body.name.trim()) throw bad('A document needs a name');
+    assertName(body.name);
     const docs = [...S.documents.values()].filter((d) => d.project === p.id);
     const taken = new Map(docs.map((d) => [foldName(d.name), d.name]));
     let name = body.name;
@@ -1153,6 +1218,7 @@ export function memCore() {
       if (edges !== undefined && !(Array.isArray(edges) && edges.every(Number.isInteger))) {
         throw bad('token-edges must be a list of integers');
       }
+      assertStorable('Text body', body.body);
       const stored = composeBody(body.body, edges).text;
       const id = mint(body.id);
       S.put('texts', {
@@ -1245,7 +1311,7 @@ export function memCore() {
       S.set(t, 'metadata', nonEmpty(patched(t.metadata, metadataOps(s.metadata))));
       docs.add(t.document);
     }
-    if (docs.size > 1) throw bad('Not all tokens belong to the same document');
+    // Core takes a metadata update over tokens of several documents.
     for (const d of docs) touchDoc(d);
     return { count: specs.length };
   });
@@ -1304,8 +1370,11 @@ export function memCore() {
     for (const s of specs) {
       only('spans.bulkUpdate', s, ['id', 'value', 'metadata']);
       const sp = need('spans', s.id, 'Span');
-      if (s.value !== undefined) {
-        S.set(sp, 'value', atomic('Span', s.value));
+      // A value written as it already is keeps whoever set it first in the
+      // run that left it so (core's `import-set-ids`): only a new value
+      // changes whether an import set it.
+      if (s.value !== undefined && atomic('Span', s.value) !== sp.value) {
+        S.set(sp, 'value', s.value);
         S.set(sp, 'byImport', isImport());
       }
       if (s.metadata !== undefined) {
@@ -1456,6 +1525,15 @@ export function memCore() {
     const target = need(table, body['entity-id'], body['entity-type'], 404);
     if (typeof body.body !== 'string') throw bad('Comment body must be a string');
     if (!body.body.trim()) throw bad('Comment body cannot be blank');
+    if (body.body.length > LIMITS.commentBodyLength) {
+      throw bad(`Comment body exceeds ${LIMITS.commentBodyLength} characters`);
+    }
+    assertStorable('Comment body', body.body);
+    const label = body['anchor-label'];
+    if (label !== undefined && label !== null) {
+      if (typeof label !== 'string') throw bad('Comment anchor label must be a string');
+      if ([...label].length > 200) throw bad('Comment anchor label exceeds 200 characters');
+    }
     const id = mint(body.id);
     const now = S.now();
     const documentId = table === 'documents' ? target.id : (target.document ?? null);
@@ -1525,6 +1603,11 @@ export function memCore() {
     if (body.body !== undefined && typeof body.body !== 'string') {
       throw bad('Guideline body must be a string');
     }
+    if (typeof body.body === 'string' && body.body.length > LIMITS.guidelineBodyLength) {
+      throw bad(`Guideline body exceeds ${LIMITS.guidelineBodyLength} characters`);
+    }
+    assertStorable('Guideline title', body.title);
+    assertStorable('Guideline body', body.body);
     const id = mint(body.id);
     const now = S.now();
     const row = {

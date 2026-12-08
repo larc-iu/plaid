@@ -194,6 +194,11 @@ async function runCase(core, caseName, { from, files }) {
       report(caseName, 'export', `${to}:${path}`, detail);
     }
   }
+  // What the case made on core goes, its own vocabularies with it, so the
+  // run can be repeated against a core kept up (PLAID_FIDELITY_CORE_URL):
+  // a dictionary address an earlier run's import holds would otherwise be
+  // taken on core alone.
+  await core.client.projects.delete(onCore.projectId);
   console.log(`  ${caseName}: compared`);
 }
 

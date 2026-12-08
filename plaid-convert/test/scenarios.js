@@ -5,6 +5,8 @@
 // it, and the parity run (e2e/parity.mjs) checks a private core still does,
 // so each expectation is core's, checked every night.
 
+import { uuidv7 } from '../../plaid-client-js/src/ids.js';
+
 /** The outcome of a write that may be refused: what it answered, or how it was refused. */
 const attempt = async (fn) => {
   try {
@@ -522,6 +524,239 @@ export const SCENARIOS = [
           [tl.spanLayers[0].name, tl.spanLayers[0].spans.length],
         ],
         refused: await attempt(() => client.documents.get(doc, false, undefined, [p.words])),
+      };
+    },
+  },
+  {
+    name: 'core refuses metadata, names, text and comments past its limits',
+    expect: {
+      blankKey: { status: 400 },
+      comment10000: { ok: true },
+      comment10001: { status: 400 },
+      controlKey: { status: 400 },
+      deep: { status: 400 },
+      invisibleName: { status: 400 },
+      key200: { ok: true },
+      key201: { status: 400 },
+      keys500: { ok: true },
+      keys501: { status: 400 },
+      layerName: { status: 400 },
+      markOnlyName: { ok: true },
+      name500: { ok: true },
+      name501: { status: 400 },
+      patchPastCap: { status: 400 },
+      projectName: { status: 400 },
+      string10240: { ok: true },
+      string10241: { status: 400 },
+      surrogateName: { status: 400 },
+      surrogateText: { status: 400 },
+      vocabName: { status: 400 },
+    },
+    run: async (client) => {
+      const cp = (...c) => String.fromCodePoint(...c);
+      const p = await project(client);
+      const ok = async (fn) => attempt(async () => (await fn(), true));
+      const doc = (name, metadata) =>
+        ok(() => client.documents.create(p.id, name ?? unique('D'), metadata));
+      let deepMap = { v: 1 };
+      for (let i = 0; i < 12; i++) deepMap = { d: deepMap };
+      const out = {
+        string10240: await doc(null, { note: 'x'.repeat(10240) }),
+        string10241: await doc(null, { note: 'x'.repeat(10241) }),
+        keys500: await doc(
+          null,
+          Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${i}`, i])),
+        ),
+        keys501: await doc(
+          null,
+          Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`k${i}`, i])),
+        ),
+        deep: await doc(null, deepMap),
+        blankKey: await doc(null, { ' ': 1 }),
+        key200: await doc(null, { ['k'.repeat(200)]: 1 }),
+        key201: await doc(null, { ['k'.repeat(201)]: 1 }),
+        controlKey: await doc(null, { [`a${cp(1)}`]: 1 }),
+        name500: await doc('m'.repeat(500)),
+        name501: await doc('n'.repeat(501)),
+        invisibleName: await doc(cp(0x200b, 0x2060)),
+        markOnlyName: await doc(cp(0x0600)),
+        surrogateName: await doc(`a${String.fromCharCode(0xd800)}b`),
+        layerName: await ok(() => client.spanLayers.create(p.words, 'L'.repeat(501))),
+        vocabName: await ok(() => client.vocabLayers.create(p.id, 'V'.repeat(501))),
+        projectName: await ok(() => client.projects.create('P'.repeat(501))),
+        surrogateText: await ok(() =>
+          client.documents
+            .create(p.id, unique('D'))
+            .then(({ id }) => client.texts.create(p.text, id, `a${String.fromCharCode(0xdc00)}b`)),
+        ),
+      };
+      const target = (await client.documents.create(p.id, unique('D'))).id;
+      out.comment10000 = await ok(() =>
+        client.comments.create('document', target, 'c'.repeat(10000)),
+      );
+      out.comment10001 = await ok(() =>
+        client.comments.create('document', target, 'c'.repeat(10001)),
+      );
+      out.patchPastCap = await ok(() =>
+        client.documents.patchMetadata(target, [
+          { op: 'set', path: ['n'], value: 'y'.repeat(10241) },
+        ]),
+      );
+      return out;
+    },
+  },
+  {
+    name: 'document names are compared folded by the full case-fold table',
+    expect: [422, 422, 422, 422, 422, 422, 'free'],
+    run: async (client) => {
+      const cp = (...c) => String.fromCodePoint(...c);
+      const p = await project(client);
+      const pairs = [
+        [cp(0xfb01, 0x6c, 0x65), 'file'],
+        [cp(0xb5), cp(0x3bc)],
+        [cp(0x149), cp(0x2bc, 0x6e)],
+        [cp(0xfb00), 'ff'],
+        [cp(0x1f88), cp(0x1f00, 0x3b9)],
+        ['Stra' + cp(0xdf) + 'e', 'STRASSE'],
+        [cp(0x131), 'i'],
+      ];
+      const out = [];
+      for (const [a, b] of pairs) {
+        await client.documents.create(p.id, a);
+        out.push((await attempt(() => client.documents.create(p.id, b))).status ?? 'free');
+      }
+      return out;
+    },
+  },
+  {
+    name: 'a value written again as it is keeps the import exemption, a new one does not',
+    expect: { same: { ok: true }, other: { status: 422, violations: ['value-set'] } },
+    run: async (client) => {
+      const p = await project(client);
+      const { doc, wordIds } = await document(client, p, 'ab', { words: [[0, 2]] });
+      await client.withOperation(
+        'Import scenario',
+        () =>
+          client.spans.bulkCreate([{ spanLayerId: p.gloss, tokens: [wordIds[0]], value: 'ADJ' }]),
+        { kind: 'import' },
+      );
+      await client.spanLayers.setConstraints(
+        p.gloss,
+        'igt',
+        [{ type: 'value-set', values: ['N', 'V'] }],
+        undefined,
+        { expected: null },
+      );
+      const span = layerOf(await deep(client, doc), p.gloss).spans[0].id;
+      const same = await attempt(
+        async () => (await client.spans.bulkUpdate([{ id: span, value: 'ADJ' }]), true),
+      );
+      const other = await attempt(() => client.spans.bulkUpdate([{ id: span, value: 'ADV' }]));
+      return { same, other };
+    },
+  },
+  {
+    name: 'a token metadata update may span two documents, and bumps both',
+    expect: { ok: true, versions: [5, 5] },
+    run: async (client) => {
+      const p = await project(client);
+      const a = await document(client, p, 'ab', { words: [[0, 2]] });
+      const b = await document(client, p, 'cd', { words: [[0, 2]] });
+      const done = await attempt(async () => {
+        await client.tokens.bulkUpdate([
+          { id: a.wordIds[0], metadata: [{ op: 'set', path: ['k'], value: 1 }] },
+          { id: b.wordIds[0], metadata: [{ op: 'set', path: ['k'], value: 2 }] },
+        ]);
+        return true;
+      });
+      const v = async (d) => (await client.documents.get(d)).version;
+      return { ok: done.ok ?? done, versions: [await v(a.doc), await v(b.doc)] };
+    },
+  },
+  {
+    name: 'an entry form sent as it is stored bumps no document, a new one bumps each linking it',
+    expect: { same: 0, changed: 1 },
+    run: async (client) => {
+      const p = await project(client);
+      const v = (await client.vocabLayers.create(p.id, unique('Lexicon'))).id;
+      const [item] = (await client.vocabItems.bulkCreate([{ vocabLayerId: v, form: 'ab' }])).ids;
+      const { doc, wordIds } = await document(client, p, 'ab', { words: [[0, 2]] });
+      await client.vocabLinks.bulkCreate([{ vocabItem: item, tokens: [wordIds[0]] }]);
+      const version = async () => (await client.documents.get(doc)).version;
+      const before = await version();
+      await client.vocabItems.bulkUpdate([{ id: item, form: 'ab' }]);
+      const same = (await version()) - before;
+      await client.vocabItems.bulkUpdate([{ id: item, form: 'abc' }]);
+      return { same, changed: (await version()) - before - same };
+    },
+  },
+  {
+    name: 'a nested metadata map keeps core order through a patch that grows and shrinks it',
+    expect: {
+      once: ['gamma', 'Mike', 'delta', 'eps', 'b', 'zz-new', 'alpha', 'beta'],
+      twice: ['gamma', 'Mike', 'delta', 'eps', 'b', 'zz-new', 'beta', 'yy-new'],
+    },
+    run: async (client) => {
+      const p = await project(client);
+      const keys = ['zeta', 'alpha', 'Mike', 'beta', 'gamma', 'delta', 'eps', 'b'];
+      const inner = Object.fromEntries(keys.map((k, i) => [k, i]));
+      const doc = (await client.documents.create(p.id, unique('D'), { nested: { inner } })).id;
+      await client.documents.patchMetadata(doc, [
+        { op: 'set', path: ['nested', 'inner', 'zz-new'], value: 1 },
+        { op: 'delete', path: ['nested', 'inner', 'zeta'] },
+      ]);
+      const once = Object.keys((await client.documents.get(doc)).metadata.nested.inner);
+      await client.documents.patchMetadata(doc, [
+        { op: 'delete', path: ['nested', 'inner', 'alpha'] },
+        { op: 'set', path: ['nested', 'inner', 'yy-new'], value: 2 },
+      ]);
+      return { once, twice: Object.keys((await client.documents.get(doc)).metadata.nested.inner) };
+    },
+  },
+  {
+    name: 'reads serve documents by name, spans and relations by id, tokens in the canonical order',
+    expect: {
+      names: ['Ab', 'B2', 'Zed', 'a', 'b'],
+      spans: ['s0', 's1', 's2'],
+      tokens: [1, 2, 0, 3, 4],
+      relation: [true, true, true],
+    },
+    run: async (client) => {
+      const p = await project(client);
+      for (const n of ['b', 'B2', 'a', 'Ab', 'Zed']) await client.documents.create(p.id, n);
+      const names = (await client.projects.listDocuments(p.id)).map((d) => d.name);
+      const { doc, text, wordIds } = await document(client, p, 'abcdef', { words: [[0, 6]] });
+      const ids = Array.from({ length: 3 }, () => uuidv7());
+      const morphs = (
+        await client.tokens.bulkCreate([
+          { tokenLayerId: p.morphemes, text, begin: 0, end: 6, precedence: 2 },
+          { tokenLayerId: p.morphemes, text, begin: 0, end: 3, precedence: 1 },
+          { tokenLayerId: p.morphemes, text, begin: 0, end: 6, precedence: 1 },
+          { tokenLayerId: p.morphemes, text, begin: 0, end: 2 },
+          { tokenLayerId: p.morphemes, text, begin: 0, end: 4 },
+        ])
+      ).ids;
+      await client.spans.bulkCreate(
+        [2, 0, 1].map((i) => ({
+          id: ids[i],
+          spanLayerId: p.gloss,
+          tokens: [wordIds[0]],
+          value: `s${i}`,
+        })),
+      );
+      const [r] = (
+        await client.relations.bulkCreate([
+          { relationLayerId: p.deps, source: ids[2], target: ids[0], value: 'r' },
+        ])
+      ).ids;
+      const d = await deep(client, doc);
+      const extent = new Map(morphs.map((id, i) => [id, i]));
+      const rel = layerOf(d, p.deps).relations[0];
+      return {
+        names,
+        spans: layerOf(d, p.gloss).spans.map((sp) => sp.value),
+        tokens: layerOf(d, p.morphemes).tokens.map((t) => extent.get(t.id)),
+        relation: [rel.id === r, rel.source === ids[2], rel.target === ids[0]],
       };
     },
   },
