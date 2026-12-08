@@ -339,13 +339,24 @@ def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S):
     after the retries raises its refusal (:func:`~plaid_client.workflows.llm.is_busy`),
     which the service starts on all the same.
 
-    Returns the provider's answer, whose cost a capped service counts.
+    Returns the provider's answer. Each try is charged to the operator's
+    spending limit (`charge_try`).
     """
+    kwargs = {**_provider_kwargs(cfg), 'timeout': timeout, 'max_tokens': PING_MAX_TOKENS,
+              'messages': [{'role': 'user', 'content': 'ping'}]}
+
+    def once():
+        # Each try charged to the operator's spending limit, as a turn's are.
+        try:
+            answer = litellm.completion(**kwargs)
+        except BaseException as e:
+            charge_try(cfg, kwargs, None, e)
+            raise
+        charge_try(cfg, kwargs, answer, None)
+        return answer
+
     try:
-        resp = retrying(lambda: litellm.completion(**{**_provider_kwargs(cfg), 'timeout': timeout},
-                                                   max_tokens=PING_MAX_TOKENS,
-                                                   messages=[{'role': 'user', 'content': 'ping'}]),
-                        model=cfg.model, timeout=timeout, timeout_retries=0, litellm=litellm, busy_wait=0)
+        resp = retrying(once, model=cfg.model, timeout=timeout, timeout_retries=0, litellm=litellm, busy_wait=0)
     except Exception as e:
         if is_timeout(e, litellm):
             raise ModelTooSlow(str(e)) from e
@@ -409,7 +420,11 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
     litellm offers no way to interrupt a request in flight, so a stopped call
     is left to finish or time out on its own and its answer is dropped. A
     streamed one stops reading at its next chunk, and nothing it writes after
-    the stop reaches ``on_text``."""
+    the stop reaches ``on_text``.
+
+    Every try is charged to the operator's spending limit here, where it
+    ends, whatever the turn does after (`charge_try`): a stopped call too,
+    once its answer arrives or its stream is closed."""
     if cancelled():
         raise TurnCancelled()
     abandoned = threading.Event()
@@ -428,11 +443,13 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
                 on_thinking(t)
 
     def work():
+        seen: Dict[str, Any] = {}
         try:
-            box['value'] = _complete_once(cfg, kwargs, text, abandoned, thinking)
+            box['value'] = _complete_once(cfg, kwargs, text, abandoned, thinking, seen)
         except BaseException as e:  # handed to the waiting thread as is
             box['error'] = e
         finally:
+            charge_try(cfg, kwargs, box.get('value'), box.get('error'), seen.get('chunks'))
             done.set()
 
     threading.Thread(target=work, name='model-call', daemon=True).start()
@@ -446,9 +463,88 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
     return box['value']
 
 
+def _billed(e: BaseException) -> bool:
+    """Whether a try that failed with ``e`` is charged: every failure but a
+    request the provider answered with a refusal of its own (a 4xx status,
+    a busy 429 among them), which it does not bill. A timeout is charged,
+    though litellm gives it status 408: the provider may have worked on the
+    whole prompt. In doubt a try is charged, so the total overcounts rather
+    than under."""
+    if is_timeout(e, litellm):
+        return True
+    if is_busy(e, litellm) or too_long(e) or (_REFUSALS and isinstance(e, _REFUSALS)):
+        return False
+    status = getattr(e, 'status_code', None)
+    return not (isinstance(status, int) and 400 <= status < 500)
+
+
+def _streamed_output(chunks: Optional[List[Any]]) -> str:
+    """What a stream had written when it ended: its text, reasoning and
+    tool call pieces, joined, for the tokenizer."""
+    out: List[str] = []
+    for chunk in chunks or []:
+        for choice in getattr(chunk, 'choices', None) or []:
+            delta = getattr(choice, 'delta', None)
+            for key in ('content', 'reasoning_content'):
+                piece = getattr(delta, key, None)
+                if isinstance(piece, str):
+                    out.append(piece)
+            for tc in getattr(delta, 'tool_calls', None) or []:
+                fn = getattr(tc, 'function', None)
+                for piece in (getattr(fn, 'name', None), getattr(fn, 'arguments', None)):
+                    if isinstance(piece, str):
+                        out.append(piece)
+    return ''.join(out)
+
+
+def _written(resp) -> str:
+    """What an answer wrote: its text, reasoning and tool calls."""
+    choices = getattr(resp, 'choices', None) or []
+    msg = getattr(choices[0], 'message', None) if choices else None
+    if msg is None:
+        return ''
+    calls = [[getattr(getattr(c, 'function', None), 'name', None), getattr(getattr(c, 'function', None),
+                                                                            'arguments', None)]
+             for c in getattr(msg, 'tool_calls', None) or []]
+    return _joined(*(v if isinstance(v, str) else None
+                     for v in (getattr(msg, 'reasoning_content', None), getattr(msg, 'content', None),
+                               json.dumps(calls) if calls else None))) or ''
+
+
+def charge_try(cfg: ModelConfig, kwargs: Dict[str, Any], value: Any, error: Optional[BaseException],
+               chunks: Optional[List[Any]] = None) -> None:
+    """Charge one try of a model call to the operator's spending limit
+    (``cfg.ledger``), where the try ends. An answer is charged by the counts
+    its provider reported (`usage_of`), or, when it reported none, by the
+    model's tokenizer: the whole prompt as sent and what it wrote. An answer
+    cut at its output limit is an answer here, charged before the turn reads
+    it. A failed or abandoned try the provider may have billed (`_billed`)
+    is charged by the tokenizer: the whole prompt and what its stream had
+    written (``chunks``).
+    Nothing here raises: a count is never a reason to fail the turn."""
+    ledger = cfg.ledger
+    if ledger is None:
+        return
+    try:
+        if error is None:
+            usage = usage_of(value)
+            if usage is None:
+                usage = {'sent': _sent_tokens(cfg.model, kwargs) or 0,
+                         'received': token_counter(cfg.model)(_written(value))}
+        elif not _billed(error):
+            return
+        else:
+            usage = {'sent': _sent_tokens(cfg.model, kwargs) or 0,
+                     'received': token_counter(cfg.model)(_streamed_output(chunks))}
+        ledger.charge(usage)
+    except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
+        traceback.print_exc()
+
+
 def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], None],
                    abandoned: Optional[threading.Event] = None,
-                   on_thinking: Callable[[str], None] = lambda t: None):
+                   on_thinking: Callable[[str], None] = lambda t: None,
+                   seen: Optional[Dict[str, Any]] = None):
     """One model call. Streamed when configured: the text so far goes to
     ``on_text`` at intervals and the full response is rebuilt from the
     chunks at the end (tool calls included), so the caller reads it as it
@@ -471,10 +567,15 @@ def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[
     so the provider stops writing, and the call fails with
     :class:`TurnFailed` (:data:`REPEATING_LINE`), which is never tried
     again. An unstreamed call cannot be stopped this way: it ends at the
-    output cap. The stream is closed on every way out of this function."""
+    output cap. The stream is closed on every way out of this function.
+
+    ``seen['chunks']`` is the stream's chunks as they arrive, for the charge
+    of a call that ends partway (`charge_try`)."""
     if not cfg.stream:
         return litellm.completion(**kwargs)
     chunks: List[Any] = []
+    if seen is not None:
+        seen['chunks'] = chunks
     text = ''
     thought = ''
     seam = False  # a tool call or reasoning came after the last text piece
@@ -1225,6 +1326,11 @@ def _joined_calls(first: Dict[str, Any], then: Dict[str, Any]) -> Dict[str, Any]
     a, b = first.get('usage'), then.get('usage')
     if a and b:
         out['usage'] = {k: a[k] + b[k] for k in a if k in b}
+        # A cache count one call does not name is none, not unknown
+        # (`usage_of` leaves out a count of 0).
+        for k in ('cache_read', 'cache_write'):
+            if k in a or k in b:
+                out['usage'][k] = a.get(k, 0) + b.get(k, 0)
     return out
 
 
@@ -1318,29 +1424,21 @@ class Spend:
     A call whose provider reported nothing adds nothing, and ``total`` then
     says ``partial`` rather than passing an undercount off as the whole.
 
-    ``ledger`` is the operator's spending limit (`ModelConfig.ledger`), or
-    None: every call counted here is priced and added to it, and a call
-    its provider reported nothing for is priced by the model's tokenizer
-    (what it was sent, ``kwargs``, and what it wrote), for the ledger alone.
     The cache counts a provider names (``cache_read``, ``cache_write``) are
-    added up in the total beside the others.
+    added up in the total beside the others. The operator's spending limit
+    is charged where each call ends (`charge_try`), not here.
     """
 
-    def __init__(self, ledger: Optional[Any] = None, model: Optional[str] = None):
+    def __init__(self):
         self.last: Optional[Dict[str, int]] = None
         self.sent = 0
         self.received = 0
         self.calls = 0
         self.unreported = 0
         self.cached: Dict[str, int] = {}
-        self.ledger = ledger
-        self.model = model
 
-    def add(self, resp, kwargs: Optional[Dict[str, Any]] = None) -> None:
-        u = usage_of(resp)
-        self.add_usage(u)
-        if u is None:
-            self._charge_unreported(resp, kwargs)
+    def add(self, resp) -> None:
+        self.add_usage(usage_of(resp))
 
     def _count(self, u: Dict[str, int]) -> None:
         self.sent += u['sent']
@@ -1349,23 +1447,6 @@ class Spend:
         for key in ('cache_read', 'cache_write'):
             if u.get(key):
                 self.cached[key] = self.cached.get(key, 0) + u[key]
-        if self.ledger is not None:
-            self.ledger.charge(u)
-
-    def _charge_unreported(self, resp, kwargs: Optional[Dict[str, Any]]) -> None:
-        """A call its provider reported nothing for, priced for the ledger
-        by the model's tokenizer."""
-        if self.ledger is None or kwargs is None:
-            return
-        try:
-            choices = getattr(resp, 'choices', None) or []
-            msg = getattr(choices[0], 'message', None) if choices else None
-            wrote = _joined(getattr(msg, 'reasoning_content', None), getattr(msg, 'content', None),
-                            json.dumps(_message_to_dict(msg).get('tool_calls') or []) if msg is not None else None)
-            self.ledger.charge({'sent': _sent_tokens(self.model, kwargs) or 0,
-                                'received': token_counter(self.model)(wrote or '')})
-        except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
-            traceback.print_exc()
 
     def add_usage(self, u: Optional[Dict[str, int]]) -> None:
         """One call's ``{sent, received}`` as its provider reported them."""
@@ -1375,7 +1456,7 @@ class Spend:
         self.last = u
         self._count(u)
 
-    def add_aside(self, resp, kwargs: Optional[Dict[str, Any]] = None) -> None:
+    def add_aside(self, resp) -> None:
         """A call made beside the conversation (the reply check): added to
         the total, which is what the turn cost, and never taken as the last
         call's figure, which says how full the thread is and which this
@@ -1383,7 +1464,6 @@ class Spend:
         u = usage_of(resp)
         if u is None:
             self.unreported += 1
-            self._charge_unreported(resp, kwargs)
             return
         self._count(u)
 
@@ -1654,7 +1734,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     # arguments), so the same one again can be told apart, each with the
     # line its tool gave, which the repeat is traced after.
     made: Dict[tuple, Optional[str]] = {}
-    spend = Spend(cfg.ledger, cfg.model)
+    spend = Spend()
     # Whether this turn's model was told a call it wrote as text did not run.
     wrote_once = False
     # Whether this turn's reply was checked against the plan (`check_the_reply`).
@@ -1761,7 +1841,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             raise
         except Exception as e:  # noqa: BLE001 - a provider failure, a timeout, a cut reply
             return keep_the_plan(e, kwargs, instead)
-        spend.add(resp, kwargs)
+        spend.add(resp)
         choice = resp.choices[0]
         thinking = _thinking_of(choice.message)
         d = _message_to_dict(choice.message)
@@ -1975,7 +2055,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
                     traceback.print_exc()
             return None
-        spend.add_aside(resp, kwargs)
+        spend.add_aside(resp)
         matches, raw = reply_verdict(resp)
         if matches is None:
             print(f'{cfg.model}: the reply check gave no verdict, so the reply goes through as it is')
@@ -2091,7 +2171,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 if keeper.store(kept):
                     kept_round = kept['id']
             return done(reply, kept_round, bool(kept_round and thought))
-        spend.add(resp, kwargs)
+        spend.add(resp)
         choice = resp.choices[0]
         thinking = _thinking_of(choice.message)
         d = _message_to_dict(choice.message)

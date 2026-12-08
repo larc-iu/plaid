@@ -243,8 +243,10 @@ def test_the_flags_parse(monkeypatch):
 def test_startup_says_the_cap_the_file_and_the_total_and_counts_the_ping(monkeypatch, tmp_path, capsys):
     path = tmp_path / 'spend.json'
     path.write_text(json.dumps({'spent_usd': 12.5}))
-    svc = _setup(monkeypatch, _args(spend_cap=100.0, spend_file=str(path)),
-                 answer=SimpleNamespace(choices=[1], usage=_usage(10, 5)))
+    monkeypatch.setattr(agent.litellm, 'completion', lambda **kw: SimpleNamespace(choices=[1], usage=_usage(10, 5)))
+    from plaid_agent.igt.service import AssistantService
+    svc = AssistantService()
+    svc.setup(_args(spend_cap=100.0, spend_file=str(path)))
     out = capsys.readouterr().out
     assert '$100.00' in out and str(path) in out and '$12.50' in out and 'estimate' in out
     assert 'Prompt caching: on' in out

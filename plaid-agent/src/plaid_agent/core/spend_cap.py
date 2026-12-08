@@ -6,15 +6,20 @@ so the total survives a restart. Once it reaches the cap, a new turn is
 refused before any model call, and a turn under way stops after the call
 that crossed it (``core.agent``, ``core.turn``).
 
-The total is what this service counted, so it is an estimate: a call the
-provider billed that the service never saw the end of (a stream abandoned at
-a stop, a request that timed out) is not in it, and the price table may lag
-the provider's prices. One process per file is assumed: the lock here keeps
+The total is what this service counted, so it is an estimate. Every try of
+a call is counted where it ends (`agent.charge_try`): by the provider's
+counts when it gave them, else by the model's tokenizer, the whole prompt
+and what was written, for a call that failed, was stopped or timed out. A
+refusal the provider answered with a 4xx status is not counted. The price
+table may lag the provider's prices. The cap covers this one process and its
+file: other services on the same key are not counted. One process per file
+is assumed: the lock here keeps
 the turns of one process from losing each other's additions, and nothing
 keeps two processes from doing so.
 """
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -27,6 +32,9 @@ import litellm
 
 #: What the reader is told of a turn refused or stopped at the cap.
 SPEND_CAP_LINE = 'This assistant has reached its spending limit. Ask the person who runs it.'
+#: What the reader is told of a turn refused while the total cannot be
+#: written: a cap that cannot be recorded is not a cap.
+SPEND_UNRECORDED_LINE = 'This assistant cannot record its spending. Ask the person who runs it.'
 
 
 def call_cost(model: str, sent: int, received: int, cache_read: int = 0, cache_write: int = 0) -> float:
@@ -74,6 +82,9 @@ class SpendLedger:
         self.model = model
         self._lock = threading.Lock()
         self.total = self._read()
+        # The last write failed: the total is held in memory, and new turns
+        # are refused until a write goes through (`writable`).
+        self.unwritten = False
 
     def _read(self) -> float:
         """The total kept so far, 0 for a file not yet written. Raises
@@ -86,7 +97,7 @@ class SpendLedger:
             total = json.loads(raw).get('spent_usd')
         except (ValueError, AttributeError):
             total = None
-        if isinstance(total, bool) or not isinstance(total, (int, float)) or total < 0:
+        if isinstance(total, bool) or not isinstance(total, (int, float)) or not math.isfinite(total) or total < 0:
             raise ValueError(f'{self.path} holds no spent_usd total')
         return float(total)
 
@@ -106,14 +117,47 @@ class SpendLedger:
                 pass
             raise
 
+    def save(self) -> None:
+        """Write the total now. Raises OSError when the file cannot be
+        written: the service calls it at startup, and does not start."""
+        with self._lock:
+            self._write()
+
+    def _saved(self) -> None:
+        """Write the total, holding it in memory when the write fails: the
+        turn whose call it counts keeps its answer, the failure is logged
+        each time, and new turns are refused until a write goes through.
+        Called under the lock."""
+        try:
+            self._write()
+        except OSError as e:
+            self.unwritten = True
+            print(f'The spend total (${self.total:.2f}) could not be written to {self.path}: {e}. '
+                  'It is held in memory, and new turns are refused until it can be written.')
+        else:
+            self.unwritten = False
+
+    def writable(self) -> bool:
+        """Whether the total is written: after a failed write, it is tried
+        again here."""
+        with self._lock:
+            if self.unwritten:
+                self._saved()
+            return not self.unwritten
+
     def add(self, usd: float) -> None:
-        """Add ``usd`` to the total and write it."""
+        """Add ``usd`` to the total and write it. A cost that is not a
+        finite amount of zero or more is refused and logged: added, it would
+        leave the total unable to reach the cap."""
+        if not isinstance(usd, (int, float)) or not math.isfinite(usd) or usd < 0:
+            print(f'A model call\'s cost of {usd!r} was not counted toward the spend cap: it is not an amount.')
+            return
         if not usd:
             return
         with self._lock:
             was = self.total
             self.total += usd
-            self._write()
+            self._saved()
             crossed = was < self.cap <= self.total
         if crossed:
             print(f'Spend cap reached: ${self.total:.2f} of ${self.cap:.2f} counted. New turns are refused.')

@@ -27,7 +27,7 @@ from .conversation import (CONNECTION_LOST_LINE, assistant_item, earlier_numberi
                            held_transcript, proposed_changes, prune, record_budget, stored_reads,
                            turn_ending)
 from .rounds import RoundKeeper
-from .spend_cap import SPEND_CAP_LINE
+from .spend_cap import SPEND_CAP_LINE, SPEND_UNRECORDED_LINE
 from .plan import outcome_unknown, waiting_plan
 from .web import session_for
 
@@ -94,6 +94,18 @@ class Turn:
                                                service=self.service_id)),
                         request_id, model)
             response_helper.error(SPEND_CAP_LINE)
+            return
+        if ledger is not None and not ledger.writable():
+            # The total could not be written: refused as at the cap, since a
+            # cap that cannot be recorded is not a cap (`SpendLedger.writable`
+            # logs why).
+            print('Turn refused: the spend total cannot be written.')
+            self._write(store, conv_id,
+                        turn_ending(conv, conv['messages'],
+                                    error_item(SPEND_UNRECORDED_LINE, 'other', model=model, version=self.version,
+                                               service=self.service_id)),
+                        request_id, model)
+            response_helper.error(SPEND_UNRECORDED_LINE)
             return
         # Every progress event carries the turn so far, whole each time, so a
         # watcher (or one that rejoins, which core replays only the last event

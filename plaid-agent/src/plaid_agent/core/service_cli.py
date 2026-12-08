@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from plaid_client.workflows.llm import add_model_pool_argument, add_timeout_argument, is_busy, provider_secrets
 
 from .agent import (DEFAULT_MAX_OUTPUT_TOKENS, KEEP_REASONING_ENV, ModelConfig, ModelTooSlow, PING_TIMEOUT_S,
-                    caches_prompts, context_window, output_cap, ping_model, usage_of)
+                    caches_prompts, context_window, output_cap, ping_model)
 from .limits import MAX_PROJECTS
 from .ops import RECORD_PROTOCOL
 from .spend_cap import SpendLedger, default_spend_file, unpriced
@@ -54,19 +54,23 @@ class ServiceCli:
                                  'short extra model call per turn checks it, and a reply that claims changes '
                                  'the plan does not hold is sent back to the model once')
         parser.add_argument('--spend-cap', type=_positive_dollars, default=None, metavar='USD',
-                            help='Stop answering once the model calls of this service have cost this many '
-                                 'dollars. Each call is priced by the model library\'s price table for the '
-                                 'model and added to a total kept in --spend-file, which survives a restart. '
-                                 'Once the total reaches the cap a new turn is refused with a message to the '
-                                 'user, and a turn under way stops after its current model call. The total '
-                                 'is what this service counted, so it is an estimate. A model the library '
-                                 'cannot price stops the service at startup')
+                            help='Stop answering once the model calls of this service process have cost this '
+                                 'many dollars. Every try of a call is priced by the model library\'s price '
+                                 'table for the model (a failed, timed-out or stopped try by the tokenizer, '
+                                 'as its whole prompt plus what came back) and added to a total kept in '
+                                 '--spend-file, which survives a restart. Once the total reaches the cap a new '
+                                 'turn is refused with a message to the user, and a turn under way stops after '
+                                 'its current model call. The total is what this process counted, so it is an '
+                                 'estimate, and other services on the same key are not in it. A model the '
+                                 'library cannot price, or a file that cannot be written, stops the service at '
+                                 'startup')
         parser.add_argument('--spend-file', default=None, metavar='PATH',
                             help='The JSON file --spend-cap keeps its total in (default '
                                  '~/.local/state/plaid-agent/spend-<service id>.json, under XDG_STATE_HOME '
-                                 'when that is set). One running service per file: two processes on one '
-                                 'file lose each other\'s additions. Delete it or write a lower spent_usd '
-                                 'to start counting again')
+                                 'when that is set). The default service id names the model, so a restart on '
+                                 'another model starts a new total: pass the same file to keep one. One running '
+                                 'service per file: two processes on one file lose each other\'s additions. '
+                                 'Delete it or write a lower spent_usd to start counting again')
         parser.add_argument('--service-id', default=None,
                             help=f'Service id (default {self.APP}:assist:<model>). Several assistants can be '
                                  'online on one project as long as their ids differ; the Assistant tab '
@@ -164,9 +168,7 @@ class ServiceCli:
         # reach its model has nothing to offer, and the operator is here NOW.
         started = time.monotonic()
         try:
-            answer = ping_model(self.cfg)
-            if self.cfg.ledger is not None:
-                self.cfg.ledger.charge(usage_of(answer))
+            ping_model(self.cfg)
         except ModelTooSlow:
             # A timeout is not evidence of a mistake. Refusing to start on one
             # takes an assistant off the air for a provider that is merely
@@ -246,6 +248,13 @@ def spend_ledger(args, service_id: str, model: str) -> 'SpendLedger | None':
         ledger = SpendLedger(path, cap, model)
     except (OSError, ValueError) as e:
         print(f'--spend-cap cannot read its total: {e}')
+        raise SystemExit(1)
+    try:
+        # Written once now, so a file that cannot be written stops the
+        # service here rather than refusing turns later.
+        ledger.save()
+    except OSError as e:
+        print(f'--spend-cap cannot write its total to {path}: {e}')
         raise SystemExit(1)
     print(f'  Spend cap: ${cap:.2f} (--spend-cap), an estimate from the model library\'s prices. '
           f'Counted so far: ${ledger.total:.2f}, kept in {path}.')
