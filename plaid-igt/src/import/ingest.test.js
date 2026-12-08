@@ -380,6 +380,8 @@ describe('a plan with a lexicon', () => {
   it('carries the record naming the vocabularies it makes and the entries it adds, and marks each', async () => {
     const client = fakeClient();
     const plan = withLexicon(2, [document('a'), document('b')]);
+    // Three entries added to the borrowed one, all in the first request.
+    plan.project.vocabs[1] = { id: 'q', link: true, items: [item(7), item(8), item(9)] };
     plan.results.entriesAdded = { q: 3 };
     await runPlannedImport({
       client,
@@ -396,6 +398,10 @@ describe('a plan with a lexicon', () => {
       entriesAdded: { q: 3 },
     });
     expect(sent.project.vocabs[0].config.igt.import).toEqual({ projectId: 'p' });
-    expect(sent.project.vocabs[1]).toEqual({ id: 'q', link: true });
+    expect(sent.project.vocabs[1]).toEqual({
+      id: 'q',
+      link: true,
+      items: [item(7), item(8), item(9)],
+    });
   });
 });

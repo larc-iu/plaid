@@ -147,8 +147,15 @@ export async function runPlannedImport({
     parts.length > 1 ||
     !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
     !!structure.media?.length;
+  // The entries added to a vocabulary the plan does not make, as the record
+  // counts them: what the first request writes, then each later request's
+  // added once it lands (a lexicon cut across requests), so a run that
+  // fails part way leaves a record true to what was written.
+  const added = Object.keys(structure.results?.entriesAdded || {});
+  let record = null;
   if (recorded) {
-    parts[0] = withImportRecord(parts[0], kind, source, structure.results?.entriesAdded);
+    parts[0] = withImportRecord(parts[0], kind, source, entriesIn(parts[0], added));
+    record = parts[0].project.config[IGT_NAMESPACE].import;
   }
   for (const w of structure.warnings || []) onWarning(w.text, { document: w.document });
   let cleared = true;
@@ -156,8 +163,13 @@ export async function runPlannedImport({
   const ingested = await ingestStructure(client, structure, {
     operation,
     parts,
-    onPart: (i) => {
+    onPart: async (i) => {
       if (i === 0) onProjectCreated(structure.project.id);
+      else if (record) {
+        for (const [vocabId, n] of Object.entries(entriesIn(parts[i], added))) {
+          record = await recordImportEntries(client, structure.project.id, record, vocabId, n);
+        }
+      }
     },
     onWritten: async () => {
       for (const w of await rulesAfterInForce(client, structure.project.id, structure.rulesAfter)) {
@@ -190,6 +202,14 @@ export async function runPlannedImport({
   };
 }
 
+/** The entries `part` adds to each of the vocabularies `ids`, `{vocabId: n}`, none for 0. */
+const entriesIn = (part, ids) =>
+  Object.fromEntries(
+    (part.project?.vocabs || [])
+      .filter((v) => ids.includes(v.id) && v.items?.length)
+      .map((v) => [v.id, v.items.length]),
+  );
+
 /**
  * The first request of an import sent in several, `part`, carrying the
  * import record (R57) that names each vocabulary the plan makes and counts
@@ -204,8 +224,8 @@ function withImportRecord(part, kind, source, entriesAdded = null) {
   const record = importRecord(kind, source);
   record.import.vocabsMade = made.map((v) => v.id);
   // Entries made in a vocabulary the import did not make stay whatever
-  // becomes of it, and a Delete says so (R58): counted before anything is
-  // sent (the plan's `results.entriesAdded`, {vocabId: n}).
+  // becomes of it, and a Delete says so (R58): those this request adds,
+  // {vocabId: n}, later ones counted as they land.
   if (entriesAdded && Object.keys(entriesAdded).length) {
     record.import.entriesAdded = { ...entriesAdded };
   }
