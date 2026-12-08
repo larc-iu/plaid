@@ -3,10 +3,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-// The stand-in answers writes as core would and keeps nothing. Reached from an
-// app's own code by accident, it would take a person's work and drop it. So no
-// module an app ships imports this package: only tests, e2e scripts and the
-// apps' test configs do.
+// The converter reads an import as the project it would make and stores
+// nothing. Reached from an app's own code by accident, it would seem to take
+// a person's work and keep none of it. So no module an app ships imports this
+// package: only tests, e2e scripts and the apps' test configs do.
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 

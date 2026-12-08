@@ -2,15 +2,12 @@
 
 Converts language-data files between the formats Plaid IGT reads and writes,
 in a browser or in Node, with no server. It runs Plaid IGT's own importers and
-exporters, unchanged. ELAN, TextGrid, SRT, VTT and FLEx .flextext are imported
-as a plan of what a Plaid server would store, read as the project it would
-make (`src/planReads.js`). The Plaid IGT archive, a FLEx backup and a CLDF
-dataset are planned too, and their plans are written into an in-memory
-stand-in for the Plaid server, since the plan reader does not read a lexicon
-yet. A lexicon table is added to a vocabulary made in the stand-in. Either
-way the exporters, the loss report and the snapshot read that project held in
-memory (`reads`), with pure code and no client: the same files, choices and
-`exportedAt` give the same bytes.
+exporters, unchanged. Every format is imported as a plan of what a Plaid
+server would store, read as the project it would make (`src/planReads.js`).
+A lexicon table is planned as the app's setup makes its project and Bulk Add
+plans its rows. The exporters, the loss report and the snapshot read that
+project held in memory (`reads`), with pure code and no client: the same
+files, choices and `exportedAt` give the same bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -258,22 +255,21 @@ cd plaid-convert && npm run build    # dist/node and dist/browser
 bb convert-pack                      # from the root: the tarball in dist-artifacts/
 ```
 
-`src/core/memCore.js` is the stand-in for the server. It answers the requests
-the importers, setup and exporters make, through plaid-client-js's
-`fakeClient` transport, in the server's shapes and orders, and enforces what
-the server enforces where an import or export depends on it. It takes an
-import (`POST /imports`) as core does, through its own small routes
-(`src/core/imports.js`, a copy of core's compile kept until the reader reads
-a lexicon). It throws on a
-route, a body key or a query parameter it does not model, and lists each in
-`gaps`: a conversion that met one fails.
+`src/planReads.js` reads a plan as the project a server would make of it, in
+the server's shapes and orders, and refuses what the server refuses where an
+import depends on it. `src/served/` holds what it ports from the server: the
+limits, the name folding, the orders, composition and the rule checks. The
+rules an import puts in force after its last request are decided by the
+app's own functions (`src/planRules.js`). A plan that asks for something the
+reader does not model throws a `PlanGap`: the conversion fails, never
+guesses.
 
 The tests run under plaid-igt's vitest (`npm test` there), as plaid-ui's do.
 Lint and Prettier are this package's own (`npm ci && npm run lint`). Two runs
 are nightly, from the repository root:
 
 ```
-bb convert-parity    # the stand-in against a private plaid-core, about a minute
+bb convert-parity    # the plan reader against a private plaid-core, about a minute
 bb convert-losses    # the loss report against what conversions really lose
 bb convert-browser   # the browser build in Chromium against the Node build
 ```
@@ -284,15 +280,14 @@ that what the catalog no longer counts is what the report said would go
 (`test/losses.js`, which `npm test` runs on the fixtures). It fails on a
 disagreement `test/losses.js` does not list with its reason.
 
-`e2e/parity.mjs` imports every format's made-up fixture, and the fidelity
-kitchen sink's archives, into a private core and into the stand-in, and
-compares the snapshots, the warnings and every export. A format imported as
-a plan goes to the core's `/imports` on one side and is read from the plan on
-the other. `e2e/identity.mjs --base <commit>` imports the same files with the
-app's code at an earlier commit and with this tree's into one private core and
-compares what each made, which is how a format moved to a plan is shown to
-import what it did before. `test/scenarios.js`
-holds what the server enforces, checked against both. `e2e/browser.mjs`
+`e2e/parity.mjs` plans every format's made-up fixture, and the fidelity
+kitchen sink's archives, sends each plan to a private core as the app sends
+it and reads the project back, reads the same plan with no server, and
+compares the snapshots, the warnings and every export.
+`test/planScenarios.js` holds what core does with an import where the reader
+depends on it, checked against both. `e2e/identity.mjs --base <commit>`
+imports the same files with the app's code at an earlier commit and with
+this tree's into one private core and compares what each made. `e2e/browser.mjs`
 serves the browser build from a subfolder with the policy above, converts and
 describes the fixtures in Chromium through a file input, with choices
 changed, and compares each answer and download with the Node build's. It

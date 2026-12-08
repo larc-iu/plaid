@@ -352,3 +352,40 @@ describe('a recording core would refuse', () => {
     expect(warnings[0]).toMatch(/"One": media upload failed/);
   });
 });
+
+describe('a recording', () => {
+  const wavHeader = (coding) => {
+    const b = new Uint8Array(64);
+    b.set(
+      [...'RIFF'].map((c) => c.charCodeAt(0)),
+      0,
+    );
+    b.set(
+      [...'WAVEfmt '].map((c) => c.charCodeAt(0)),
+      8,
+    );
+    b[20] = coding;
+    b[34] = 16;
+    return b;
+  };
+  const withRecording = (bytes, name) => ({
+    project,
+    documents: [doc('d1', 'One')],
+    media: [{ documentId: 'd1', name: 'One', file: new File([bytes], name) }],
+  });
+
+  it('is served with the type core gives it, read from its bytes', async () => {
+    const { reads, warnings } = await readPlan(withRecording(wavHeader(1), 'talk.bin'));
+    expect(reads.media.get('d1').type).toBe('audio/wav');
+    expect(reads.documents[0].mediaUrl).toMatch(/\/documents\/d1\/media/);
+    // The document, its text, and its recording.
+    expect(reads.documents[0].version).toBe(3);
+    expect(warnings).toEqual([]);
+  });
+
+  it('whose type the reader cannot tell is a PlanGap, never a guess', async () => {
+    await expect(readPlan(withRecording(new Uint8Array(64), 'talk.xyz'))).rejects.toThrow(
+      /media type of talk.xyz is not modelled/,
+    );
+  });
+});

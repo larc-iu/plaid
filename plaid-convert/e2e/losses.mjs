@@ -4,7 +4,7 @@
 // the sense tree, provenance), converted to every format that is read back,
 // read back, and compared with what the report said (test/losses.js). The
 // kitchen sink is built on a private core, exported as Plaid IGT archives
-// and deleted, and everything after runs in the converter's stand-in.
+// and deleted, and everything after runs in the converter, with no server.
 //
 // Fails on a disagreement test/losses.js does not list, and on a listed one
 // that no longer occurs. Prints, without failing, what the FLEx list keeps

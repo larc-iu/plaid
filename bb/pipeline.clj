@@ -302,9 +302,10 @@
    ["vocabTsv.mjs" "a vocabulary TSV export reads back through Bulk Add"]])
 
 (defn run-convert-parity!
-  "The converter's stand-in for core against a private core: the same
-  imports on both, the snapshots, warnings and every export compared, and
-  the rule scenarios run on both (plaid-convert/e2e/parity.mjs)."
+  "The converter's plan reader against a private core: the same plans
+  imported into core and read with no server, the snapshots, warnings and
+  every export compared, and the plan scenarios run on both
+  (plaid-convert/e2e/parity.mjs)."
   []
   (ensure-repo-root!)
   (ensure-node!)
@@ -312,7 +313,7 @@
     (fail "clojure not found on PATH: the run boots a plaid-core from source"))
   (when-not (fs/exists? "plaid-igt/node_modules")
     (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
-  (step "Converter parity: the stand-in for core answers as core does")
+  (step "Converter parity: a plan reads as core makes it")
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/parity.mjs"))
 

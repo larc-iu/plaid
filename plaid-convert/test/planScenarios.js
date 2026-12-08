@@ -8,8 +8,7 @@
 // sending the plan as the app sends it and reading the project back. So each
 // expectation is core's, checked every night.
 //
-// What the stand-in for core was once checked for and no plan can show is
-// left to core's own tests: an id core refuses (a planner mints UUIDv7 ids
+// What no plan can show is left to core's own tests: an id core refuses (a planner mints UUIDv7 ids
 // for a new project), a document's version moved by a write after the
 // import, a stale claim, a body read narrowed to some layers, a vocabulary
 // borrowed from another project (the reader refuses it, PlanGap), a value

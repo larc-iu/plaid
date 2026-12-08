@@ -1,5 +1,5 @@
 // The order core gives the keys of a map it stores and serves, reproduced so
-// that a configuration or metadata map read from the stand-in has its keys in
+// that a configuration or metadata map read from a plan has its keys in
 // the order the same read from core has them. Exporters walk these maps in
 // key order (a vocabulary's fields, a document's metadata), so the order is
 // output, not presentation.

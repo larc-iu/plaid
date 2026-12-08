@@ -2,8 +2,7 @@
 // stamped with: every format written twice from the same reads is the same
 // bytes, and while it writes nothing reads the clock, draws a random number,
 // fetches or makes an id. Run over every made-up fixture of the converter,
-// planned (ELAN, TextGrid, subtitles) or imported into the stand-in, and
-// every export format with its default preset.
+// each read as its plan, and every export format with its default preset.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EXPORTS, exportReads, importWithoutServer } from './convert.js';

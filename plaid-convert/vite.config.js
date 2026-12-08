@@ -32,7 +32,7 @@ const IGT = r('../plaid-igt/');
 // package whose code reaches the build, with its notice, since a bundle is a
 // copy of them all. A package that ships no licence file has its notice in
 // notices/ (saxes), and so has the Unicode data in core's casefold.txt, which
-// the stand-in reads. A package with neither fails the build.
+// the plan reader reads. A package with neither fails the build.
 const NOTICES = { saxes: 'notices/saxes.txt' };
 const licenses = () => ({
   name: 'plaid-convert-licenses',

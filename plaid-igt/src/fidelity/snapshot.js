@@ -49,7 +49,7 @@
 // the whole config of every layer and vocabulary.
 //
 // It reads a project as it reads (view/reads.js): `snapshotProject` reads it
-// from a server (or the converter's stand-in for one) through a client, and
+// from a server through a client, and
 // `snapshotOfReads` takes one already read, or planned by an importer and
 // read with no server (the converter's planReads.js), so every project is
 // snapshotted by the same code. It runs in Node and in a browser alike:

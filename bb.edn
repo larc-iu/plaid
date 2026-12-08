@@ -35,7 +35,7 @@
    :task (pl/run-fidelity!)}
 
   convert-parity
-  {:doc "Run the converter's parity check: every import format's made-up fixture, and the fidelity kitchen sink's archives, imported both into a private plaid-core (booted from source on its own port and database, as `bb fidelity` boots one) and into plaid-convert's in-memory stand-in for core, then compared by snapshot, import warnings and every export, with the rule scenarios of plaid-convert/test/scenarios.js run on both. Fails on any difference plaid-convert/e2e/parity.mjs does not list with its reason. About a minute. Prereqs as for `bb fidelity`. Nightly runs it after the fidelity round trips."
+  {:doc "Run the converter's parity check: every import format's made-up fixture, and the fidelity kitchen sink's archives, planned, each plan imported into a private plaid-core (booted from source on its own port and database, as `bb fidelity` boots one) and read back, and read with no server by plaid-convert's plan reader, then compared by snapshot, import warnings and every export, with the scenarios of plaid-convert/test/planScenarios.js run on both. Fails on any difference plaid-convert/e2e/parity.mjs does not list with its reason. About a minute. Prereqs as for `bb fidelity`. Nightly runs it after the fidelity round trips."
    :requires ([pipeline :as pl])
    :task (pl/run-convert-parity!)}
 
