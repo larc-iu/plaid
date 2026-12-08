@@ -259,6 +259,10 @@ function withImportRecord(part, kind, source, entriesAdded = null) {
   };
 }
 
+/** The warning for IGT's rules the server refused to put in force with `err`. */
+export const rulesNotSetNote = (err) =>
+  t('The annotation rules were not set: {reason}', { reason: humanizeError(err) });
+
 /**
  * Put in force the rules a plan names for after its last request
  * (`rulesAfter`, PLAN-SHAPE.md): other apps' rules on the layers it made,
@@ -283,9 +287,7 @@ async function rulesAfterInForce(client, projectId, rulesAfter) {
       });
       warnings.push(...notInForce.map((f) => notInForceText([f])));
     } catch (err) {
-      warnings.push(
-        t('The annotation rules were not set: {reason}', { reason: humanizeError(err) }),
-      );
+      warnings.push(rulesNotSetNote(err));
     }
   }
   return warnings;

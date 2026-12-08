@@ -44,6 +44,37 @@ export const remapIds = (value, ids) => {
 };
 
 /**
+ * What `declareOtherLayerRules` asks to declare for rule `r` (one of the
+ * archive's, `{kind, layerId, name, constraints, stored}`), as
+ * ensureLayerConstraints takes it: one entry a namespace with a list, a rule
+ * naming a layer by its archive id (`ids`) naming the layer made for it. Pure.
+ */
+export const otherRuleEntries = (r, ids = new Map()) =>
+  Object.entries(r.constraints)
+    .filter(([, list]) => Array.isArray(list) && list.length)
+    .map(([namespace, list]) => ({
+      kind: r.kind,
+      layerId: r.layerId,
+      namespace,
+      constraints: remapIds(list, ids),
+      stored: r.stored?.[namespace] ?? null,
+    }));
+
+/** The warning for rule `r` left out of force on a layer (`p`, a pending entry). */
+export const otherRulesNotInForce = (r, p) =>
+  t(
+    'Another app\'s rules for "{name}" are not in force ({n, plural, one {# annotation breaks} other {# annotations break}} them)',
+    { name: r.name, n: p.violationCount },
+  );
+
+/** The warning for rule `r` the server refused to declare with `err`. */
+export const otherRulesNotSet = (r, err) =>
+  t('Another app\'s rules for "{name}" were not set: {reason}', {
+    name: r.name,
+    reason: humanizeError(err),
+  });
+
+/**
  * Declare again the layer rules the archive carries for the layers
  * the plan made or found (plan.js `restoreOtherLayers`), once every document is in, so the
  * import is never refused by them partway. A rule naming a layer by its
@@ -54,32 +85,12 @@ export async function declareOtherLayerRules({ client, restored, warnings = [] }
   if (!restored?.rules?.length) return;
   const ids = restored.ids ?? new Map();
   for (const r of restored.rules) {
-    const wanted = Object.entries(r.constraints)
-      .filter(([, list]) => Array.isArray(list) && list.length)
-      .map(([namespace, list]) => ({
-        kind: r.kind,
-        layerId: r.layerId,
-        namespace,
-        constraints: remapIds(list, ids),
-        stored: r.stored?.[namespace] ?? null,
-      }));
+    const wanted = otherRuleEntries(r, ids);
     try {
       const { pending } = await ensureLayerConstraints(client, wanted, { canManage: true });
-      for (const p of pending) {
-        warnings.push(
-          t(
-            'Another app\'s rules for "{name}" are not in force ({n, plural, one {# annotation breaks} other {# annotations break}} them)',
-            { name: r.name, n: p.violationCount },
-          ),
-        );
-      }
+      for (const p of pending) warnings.push(otherRulesNotInForce(r, p));
     } catch (err) {
-      warnings.push(
-        t('Another app\'s rules for "{name}" were not set: {reason}', {
-          name: r.name,
-          reason: humanizeError(err),
-        }),
-      );
+      warnings.push(otherRulesNotSet(r, err));
     }
   }
 }

@@ -242,13 +242,14 @@ export const refusedBySave = async (
 export const igtFields = (layerInfo) => Object.values(layerInfo?.spanLayers || {}).flat();
 
 // How many units a field left out of force for `fixable` (its rules with a
-// remedy) holds more than one annotation on, as Validation counts them. Core's
-// own count when they cannot be read.
-const reachableCount = async (client, p, fixable) => {
+// remedy) holds more than one annotation on, as Validation counts them, with
+// `doubles(layerId)` answering what `findDoubles` does (`{count, hidden}`).
+// Core's own count when they cannot be read.
+const reachableCount = async (doubles, p, fixable) => {
   const core = p.repair?.length ? (p.repairCount ?? 0) : (p.violationCount ?? 0);
   if (!fixable.includes('single-span')) return core;
   try {
-    const { count, hidden } = await findDoubles(client, p.layerId, { limit: 0 });
+    const { count, hidden } = await doubles(p.layerId);
     // None found now (a double written after the declaration was refused,
     // and gone since): what core counted.
     return count || hidden ? count : core;
@@ -256,6 +257,105 @@ const reachableCount = async (client, p, fixable) => {
     console.warn('Could not count the doubled annotations:', err);
     return core;
   }
+};
+
+/**
+ * What `declareIgtRules` would declare on `project` (a project read) before
+ * it asks anything: every rule its settings want (`wantedConstraints`) that
+ * its layers do not hold, the fields' only with `fieldsOnly`, those of the
+ * layers `layers` passes only with `layers`. Answers `{wanted, fields,
+ * names}`, `fields` the IGT fields by layer id and `names` every token and
+ * span layer's name by id. Pure.
+ */
+export const igtRulesWanted = (project, { fieldsOnly = false, layers = null } = {}) => {
+  const info = getIgtLayerInfo(project);
+  const wanted = wantedConstraints(info, project?.config).filter(
+    (e) =>
+      (!fieldsOnly || e.kind === 'span') &&
+      (!layers || layers(e.layerId)) &&
+      !sameConstraints(e.stored, e.constraints),
+  );
+  const fields = new Map(igtFields(info).map((sl) => [sl.id, sl]));
+  const names = new Map();
+  for (const tl of (project?.textLayers || []).flatMap((tok) => tok.tokenLayers || [])) {
+    names.set(tl.id, tl.name);
+    for (const sl of tl.spanLayers || []) names.set(sl.id, sl.name);
+  }
+  return { wanted, fields, names };
+};
+
+/**
+ * `wanted` (igtRulesWanted's) with each closed list the stored values break
+ * taken out, `refusedValues(layerId, rule, {limit})` answering which stored
+ * values a list refuses (`{count, valueCount, values}`, with its
+ * exemptions), and a list the field already holds kept. Answers `{entries,
+ * notInForce}`, a field whose list was taken out named in `notInForce`.
+ */
+export const withoutRefusedLists = async ({ wanted, fields, names }, refusedValues, limit = 5) => {
+  const notInForce = [];
+  const entries = await Promise.all(
+    wanted.map(async (e) => {
+      const rule = e.constraints.find((c) => c.type === 'value-set');
+      const held = (e.stored || []).filter((c) => c.type === 'value-set');
+      if (!rule || held.some((c) => sameConstraints([c], [rule]))) return e;
+      const answer = await refusedValues(e.layerId, rule, { limit });
+      if (!(answer?.count > 0)) return e;
+      notInForce.push({
+        layerId: e.layerId,
+        field: names.get(e.layerId) ?? e.layerId,
+        tagset: readTagsetName(fields.get(e.layerId)?.config),
+        ...answer,
+      });
+      return {
+        ...e,
+        constraints: [...e.constraints.filter((c) => c.type !== 'value-set'), ...held],
+      };
+    }),
+  );
+  return { entries, notInForce };
+};
+
+/**
+ * `notInForce` (withoutRefusedLists') completed with each layer whose rules
+ * were left out of a declaration (`pending`, as ensureLayerConstraints
+ * answers it), `doubles(layerId)` answering what `findDoubles` counts
+ * (`{count, hidden}`). With `repair: false` a field is named with what it
+ * needs to be repaired. Answers the completed list.
+ */
+export const notInForceAfter = async ({ notInForce, pending, fields, names, repair }, doubles) => {
+  for (const p of pending) {
+    const named = notInForce.find((n) => n.layerId === p.layerId);
+    // A rule with a remedy the declaration itself was refused for (a double
+    // written after the check) needs the same as one the check found.
+    const refusedFixable = repair
+      ? []
+      : (p.constraints || []).filter((tok) => tok === 'single-span');
+    const fixable = p.repair?.length ? p.repair : refusedFixable;
+    // Units on tokens Analyze shows no fields for are not counted
+    // (`findDoubles`), as Validation counts them.
+    const needs = fixable.length
+      ? {
+          repair: fixable,
+          repairCount: await reachableCount(doubles, p, fixable),
+          scope: readScope(fields.get(p.layerId)?.config),
+        }
+      : {};
+    if (named) {
+      // Its list is named already: what else the data breaks goes with it.
+      Object.assign(named, needs);
+      continue;
+    }
+    notInForce.push({
+      layerId: p.layerId,
+      field: names.get(p.layerId) ?? p.layerId,
+      tagset: readTagsetName(fields.get(p.layerId)?.config),
+      count: p.violationCount ?? 0,
+      valueCount: 0,
+      values: [],
+      ...needs,
+    });
+  }
+  return notInForce;
 };
 
 /**
@@ -282,6 +382,11 @@ const reachableCount = async (client, p, fixable) => {
  * `repairCount` (the units holding more than one annotation that Analyze
  * shows, `findDoubles`) and `scope` (Word, Morpheme or Sentence). Returns
  * `{changed, notInForce}`.
+ *
+ * What it decides is decided by `igtRulesWanted`, `withoutRefusedLists`,
+ * `planRules` (ensureLayerConstraints') and `notInForceAfter`, over what the
+ * server answers, so a reading of a plan with no server decides with the
+ * same functions over the planned data.
  */
 export const declareIgtRules = async (
   client,
@@ -289,76 +394,20 @@ export const declareIgtRules = async (
   { fieldsOnly = false, repair = true, layers = null, limit = 5 } = {},
 ) => {
   const project = await client.projects.get(projectId);
-  const info = getIgtLayerInfo(project);
-  const wanted = wantedConstraints(info, project?.config).filter(
-    (e) =>
-      (!fieldsOnly || e.kind === 'span') &&
-      (!layers || layers(e.layerId)) &&
-      !sameConstraints(e.stored, e.constraints),
-  );
-  if (!wanted.length) return { changed: false, notInForce: [] };
-  const fields = new Map(igtFields(info).map((sl) => [sl.id, sl]));
-  const names = new Map();
-  for (const tl of (project?.textLayers || []).flatMap((tok) => tok.tokenLayers || [])) {
-    names.set(tl.id, tl.name);
-    for (const sl of tl.spanLayers || []) names.set(sl.id, sl.name);
-  }
-  const notInForce = [];
-  const entries = await Promise.all(
-    wanted.map(async (e) => {
-      const rule = e.constraints.find((c) => c.type === 'value-set');
-      const held = (e.stored || []).filter((c) => c.type === 'value-set');
-      if (!rule || held.some((c) => sameConstraints([c], [rule]))) return e;
-      const answer = await client.spanLayers.refusedValues(e.layerId, rule, { limit });
-      if (!(answer?.count > 0)) return e;
-      notInForce.push({
-        layerId: e.layerId,
-        field: names.get(e.layerId) ?? e.layerId,
-        tagset: readTagsetName(fields.get(e.layerId)?.config),
-        ...answer,
-      });
-      return {
-        ...e,
-        constraints: [...e.constraints.filter((c) => c.type !== 'value-set'), ...held],
-      };
-    }),
+  const asked = igtRulesWanted(project, { fieldsOnly, layers });
+  if (!asked.wanted.length) return { changed: false, notInForce: [] };
+  const { entries, notInForce } = await withoutRefusedLists(
+    asked,
+    (layerId, rule, options) => client.spanLayers.refusedValues(layerId, rule, options),
+    limit,
   );
   const { changed, pending } = await ensureLayerConstraints(client, entries, {
     canManage: true,
     repair,
   });
-  for (const p of pending) {
-    const named = notInForce.find((n) => n.layerId === p.layerId);
-    // A rule with a remedy the declaration itself was refused for (a double
-    // written after the check) needs the same as one the check found.
-    const refusedFixable = repair
-      ? []
-      : (p.constraints || []).filter((tok) => tok === 'single-span');
-    const fixable = p.repair?.length ? p.repair : refusedFixable;
-    // Units on tokens Analyze shows no fields for are not counted
-    // (`findDoubles`), as Validation counts them.
-    const needs = fixable.length
-      ? {
-          repair: fixable,
-          repairCount: await reachableCount(client, p, fixable),
-          scope: readScope(fields.get(p.layerId)?.config),
-        }
-      : {};
-    if (named) {
-      // Its list is named already: what else the data breaks goes with it.
-      Object.assign(named, needs);
-      continue;
-    }
-    notInForce.push({
-      layerId: p.layerId,
-      field: names.get(p.layerId) ?? p.layerId,
-      tagset: readTagsetName(fields.get(p.layerId)?.config),
-      count: p.violationCount ?? 0,
-      valueCount: 0,
-      values: [],
-      ...needs,
-    });
-  }
+  await notInForceAfter({ ...asked, notInForce, pending, repair }, (layerId) =>
+    findDoubles(client, layerId, { limit: 0 }),
+  );
   return { changed, notInForce };
 };
 

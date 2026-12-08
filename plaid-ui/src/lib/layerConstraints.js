@@ -76,10 +76,14 @@ const stillOut = (entry) => {
  * (H9-FIRST-OPEN-3: a repair holds the write lock for the whole layer, and
  * clean data is the rule). The rules an earlier call left out that have no
  * remedy are checked for `pending`.
+ *
+ * `check(rules)` answers what the server's check of `rules` on the entry's
+ * layer answers over the stored data (`{violations, violationCount}`): the
+ * one thing this asks, so the decision is the same whoever answers it (a
+ * server, or a reading of a plan with none).
  */
-const planOf = async (client, entry, mayRepair = true) => {
+export const planRules = async (entry, check, mayRepair = true) => {
   const out = stillOut(entry);
-  const check = (rules) => client[BUNDLE[entry.kind]].checkConstraints(entry.layerId, rules);
   const fixable = (out ?? entry.constraints).filter((c) => REMEDIABLE.has(c.type));
   // Every rule with a remedy is repaired when any is broken: the check lists
   // at most 100 violations, so their types do not say which are.
@@ -89,7 +93,7 @@ const planOf = async (client, entry, mayRepair = true) => {
     // Not to be repaired here: the rules that need it stay out, pending,
     // and the rest is declared as if they were not wanted.
     const rest = { ...entry, constraints: entry.constraints.filter((c) => !repair.includes(c)) };
-    const plan = await planOf(client, rest, false);
+    const plan = await planRules(rest, check, false);
     const pending = plan.pending ?? { constraints: [], violationCount: 0 };
     return {
       ...plan,
@@ -120,6 +124,23 @@ const planOf = async (client, entry, mayRepair = true) => {
     pending: broken.length ? { constraints: broken, violationCount: count } : null,
   };
 };
+
+/**
+ * The plan of each entry of `wanted` whose stored list differs (`planRules`),
+ * in order, `check(entry, rules)` answering each check. With `repair: false`
+ * a rule with a remedy the data breaks is pending rather than repaired.
+ */
+export async function rulePlans(wanted, check, { repair = true } = {}) {
+  const plans = [];
+  for (const w of wanted.filter((x) => !sameConstraints(x.stored, x.constraints))) {
+    plans.push(await planRules(w, (rules) => check(w, rules), repair));
+  }
+  return plans;
+}
+
+/** The plans whose list to declare differs from the one stored. */
+export const plansToDeclare = (plans) =>
+  plans.filter((p) => !sameConstraints(p.entry.stored, p.target));
 
 const pendingEntry = (entry, constraints, violationCount, needs) => ({
   layerId: entry.layerId,
@@ -152,17 +173,19 @@ export async function ensureLayerConstraints(
 ) {
   const result = { changed: false, repaired: false, pending: [] };
   if (!canManage) return result;
-  const differs = wanted.filter((w) => !sameConstraints(w.stored, w.constraints));
-  if (!differs.length) return result;
 
   // Reads only: each layer is checked before anything is written, so clean
   // data is declared with no repair, and a layer the data still breaks costs
   // its checks.
-  const plans = [];
-  for (const w of differs) plans.push(await planOf(client, w, repair));
+  const plans = await rulePlans(
+    wanted,
+    (w, rules) => client[BUNDLE[w.kind]].checkConstraints(w.layerId, rules),
+    { repair },
+  );
+  if (!plans.length) return result;
   const pendingOf = new Map();
   for (const p of plans) if (p.pending) pendingOf.set(p.entry.layerId, { ...p.pending });
-  const toDeclare = plans.filter((p) => !sameConstraints(p.entry.stored, p.target));
+  const toDeclare = plansToDeclare(plans);
 
   if (toDeclare.length) {
     await client.withOperation(
@@ -193,49 +216,80 @@ export async function ensureLayerConstraints(
           }
         }
         // One layer, or one refusal rolled the whole batch back: declare each
-        // on its own, taking out the rules each refusal names, to declare the
-        // rest. An empty list is declared too: it takes off a rule the layer
-        // holds and is no longer wanted, as the batch above would.
-        for (const { entry: w, target } of toDeclare) {
-          let list = target;
-          // The first refusal counts every violation of the rules refused.
-          let counted = false;
-          while (!sameConstraints(w.stored, list)) {
-            try {
-              await declare(client, w, list);
-              result.changed = true;
-              break;
-            } catch (e) {
-              if (isConstraintViolation(e)) {
-                const named = typesOf(violationsOf(e));
-                const held = pendingOf.get(w.layerId) ?? { constraints: [], violationCount: 0 };
-                if (!counted) held.violationCount += violationCountOf(e);
-                counted = true;
-                for (const t of named) if (!held.constraints.includes(t)) held.constraints.push(t);
-                pendingOf.set(w.layerId, held);
-                const next = list.filter((c) => !named.includes(c.type));
-                if (next.length === list.length) break;
-                list = next;
-              } else if (statusOf(e) === 409) {
-                // Another maintainer declared meanwhile. Theirs stands, and
-                // this call does not write over it.
-                await client[BUNDLE[w.kind]].get(w.layerId);
-                break;
-              } else {
-                throw e;
-              }
-            }
-          }
-        }
+        // on its own, taking out the rules each refusal names.
+        const one = await declareEach(
+          toDeclare,
+          (w, list) => declare(client, w, list),
+          pendingOf,
+          (w) => client[BUNDLE[w.kind]].get(w.layerId),
+        );
+        if (one) result.changed = true;
       },
       { kind: 'repair' },
     );
   }
-  for (const p of plans) {
-    const held = pendingOf.get(p.entry.layerId);
-    if (held) {
-      result.pending.push(pendingEntry(p.entry, held.constraints, held.violationCount, p.pending));
+  result.pending = pendingAfter(plans, pendingOf);
+  return result;
+}
+
+/**
+ * Declare each plan of `toDeclare` on its own, `declare(entry, list)` the
+ * declaration, taking out the rules each refusal names to declare the rest.
+ * An empty list is declared too: it takes off a rule the layer holds and is
+ * no longer wanted. What a refusal names is added to `pendingOf` (by layer
+ * id). A declaration refused because another maintainer declared meanwhile
+ * (409) leaves theirs, `changedElsewhere(entry)` told of it. True when a
+ * list was declared. Decides nothing it asks: a server or a reading of a
+ * plan with none answers the declarations.
+ */
+export async function declareEach(toDeclare, declare, pendingOf, changedElsewhere) {
+  let changed = false;
+  for (const { entry: w, target } of toDeclare) {
+    let list = target;
+    // The first refusal counts every violation of the rules refused.
+    let counted = false;
+    while (!sameConstraints(w.stored, list)) {
+      try {
+        await declare(w, list);
+        changed = true;
+        break;
+      } catch (e) {
+        if (isConstraintViolation(e)) {
+          const named = typesOf(violationsOf(e));
+          const held = pendingOf.get(w.layerId) ?? { constraints: [], violationCount: 0 };
+          if (!counted) held.violationCount += violationCountOf(e);
+          counted = true;
+          for (const t of named) if (!held.constraints.includes(t)) held.constraints.push(t);
+          pendingOf.set(w.layerId, held);
+          const next = list.filter((c) => !named.includes(c.type));
+          if (next.length === list.length) break;
+          list = next;
+        } else if (statusOf(e) === 409) {
+          await changedElsewhere(w);
+          break;
+        } else {
+          throw e;
+        }
+      }
     }
   }
-  return result;
+  return changed;
+}
+
+/**
+ * The pending list `ensureLayerConstraints` answers: for each plan in order,
+ * its layer's rules left out (`pendingOf`, by layer id: the plans' own
+ * pending, and what a declaration was refused for), with what it needs.
+ * Without refusals, `pendingOf` is the plans' own pending.
+ */
+export function pendingAfter(
+  plans,
+  pendingOf = new Map(plans.filter((p) => p.pending).map((p) => [p.entry.layerId, p.pending])),
+) {
+  const out = [];
+  for (const p of plans) {
+    const held = pendingOf.get(p.entry.layerId);
+    if (held) out.push(pendingEntry(p.entry, held.constraints, held.violationCount, p.pending));
+  }
+  return out;
 }

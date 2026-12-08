@@ -92,6 +92,24 @@ export const findDoubles = async (client, layerId, { limit = SHOWN_DOUBLES } = {
   if (unitsIn(answer) > (answer?.violations?.length ?? 0)) {
     answer = await client.spanLayers.checkConstraints(layerId, rules, { limit: unitsIn(answer) });
   }
+  const found = await doublesIn(answer, (id) => client.documents.get(id, true), layerId, limit);
+  found.rows.sort(
+    (a, b) =>
+      a.docName.localeCompare(b.docName) ||
+      (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0) ||
+      (a.begin ?? 0) - (b.begin ?? 0),
+  );
+  return found;
+};
+
+/**
+ * What `findDoubles` makes of a check of one annotation a unit on span layer
+ * `layerId` (`answer`, every unit listed), each document holding a unit read
+ * once by `readDocument(id)` (a body read): `{count, hidden, rows}`, the
+ * first `limit` rows in the order the check lists them. Decides nothing it
+ * asks: a server's answers or a plan's read with none give the same.
+ */
+export const doublesIn = async (answer, readDocument, layerId, limit) => {
   const found = (answer?.violations || []).filter(
     (v) => v.constraint === 'single-span' && v.document && v.at,
   );
@@ -100,7 +118,7 @@ export const findDoubles = async (client, layerId, { limit = SHOWN_DOUBLES } = {
   let count = 0;
   let hidden = 0;
   for (const v of found) {
-    if (!docs.has(v.document)) docs.set(v.document, await client.documents.get(v.document, true));
+    if (!docs.has(v.document)) docs.set(v.document, await readDocument(v.document));
     const row = rowOf(v, docs.get(v.document), layerId);
     if (!row) {
       hidden += 1;
@@ -109,12 +127,6 @@ export const findDoubles = async (client, layerId, { limit = SHOWN_DOUBLES } = {
     count += 1;
     if (rows.length < limit) rows.push(row);
   }
-  rows.sort(
-    (a, b) =>
-      a.docName.localeCompare(b.docName) ||
-      (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0) ||
-      (a.begin ?? 0) - (b.begin ?? 0),
-  );
   // Units written between the two asks are past the second list: counted
   // as core counts them.
   return { count: count + Math.max(0, unitsIn(answer) - found.length), hidden, rows };
