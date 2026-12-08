@@ -826,7 +826,7 @@ export function importsApi(client) {
      * `body.project` is the project's layer tree as `projects.get` reads it
      * (`textLayers`, each `tokenLayers` with `overlapMode` and
      * `parentTokenLayer`, `spanLayers`, `relationLayers`), each layer with
-     * `config` and `constraints`. A project or layer with a `name` is made;
+     * `config` and `constraints`. A project or layer with a `name` is made, and
      * one without is an existing one named by its `id`, which may take new
      * layers and `setConfig` cells (`{namespace, key, value, expected}`, each
      * refused with a 409 unless it still holds `expected`).

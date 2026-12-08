@@ -130,10 +130,10 @@ const withMetadata = (row, metadata) =>
  * `writeBuiltDocument` write, in the same order of ids within each layer:
  *
  *   - the document under `name` with `metadata` (a function of the new id,
- *     or a value), its name taken free ("name (2)") by core;
- *   - a document with an empty body has no text and nothing under it;
+ *     or a value), its name taken free ("name (2)") by core,
+ *   - a document with an empty body has no text and nothing under it,
  *   - orthography values ride in word metadata, every other field is a span
- *     on its layer, a field with no layer is not written;
+ *     on its layer, a field with no layer is not written,
  *   - a word the source never segmented has no morpheme rows.
  *
  * Answers `{document, alignmentsSkipped}`: the planned document, and how

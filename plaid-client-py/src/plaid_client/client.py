@@ -4229,7 +4229,7 @@ class ImportsResource(_Resource):
         reads it (``text_layers``, each ``token_layers`` with ``overlap_mode``
         and ``parent_token_layer``, ``span_layers``, ``relation_layers``), each
         layer with ``config`` and ``constraints``. A project or layer with a
-        ``name`` is made; one without is an existing one named by its ``id``,
+        ``name`` is made, and one without is an existing one named by its ``id``,
         which may take new layers and ``set_config`` cells (``{namespace, key,
         value, expected}``, each refused with a 409 unless it still holds
         ``expected``). ``body['deleted_documents']`` are deleted first. Each of
