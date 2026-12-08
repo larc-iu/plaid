@@ -243,9 +243,6 @@ export function planFlexLexicon(
   // entry, a subsense under the sense that owned it, numbered as FLEx
   // numbered them. Only items made here are placed, so an entry already in
   // the lexicon is left as someone arranged it.
-  const placedAlready = new Set(
-    (existing?.items || []).filter((it) => it.metadata?.parent).map((it) => it.id),
-  );
   const place = (id, patch) => {
     const item = byId.get(id);
     item.metadata = { ...item.metadata, ...patch };
@@ -258,7 +255,7 @@ export function planFlexLexicon(
       const id = senseToItem.get(s.guid);
       const parent = s.parentSense ? senseToItem.get(s.parentSense) : root;
       if (!id || !parent || id === parent) continue;
-      if (placedAlready.has(id) || !created.has(id)) continue;
+      if (!created.has(id)) continue;
       place(id, { parent, senseOrder: s.senseIndex + 1 });
     }
   }
@@ -318,7 +315,7 @@ function planVariants(lexicon, { senseToItem, created, existing, fields, place }
   if (!patches.size) return;
   const used = new Set([...patches.values()].flatMap((p) => Object.keys(p)));
   for (const name of Object.keys(VARIANT_FIELDS)) {
-    if (used.has(name) && !(name in fields)) fields[name] = VARIANT_FIELDS[name];
+    if (used.has(name) && !(name in fields)) fields[name] = { ...VARIANT_FIELDS[name] };
   }
   for (const [id, patch] of patches) place(id, patch);
 }

@@ -4,7 +4,7 @@
 // id source give the same plan byte for byte, and making one reads no clock,
 // no random source and no network.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { planFlexLexicon } from './lexiconPlan.js';
+import { planFlexLexicon, seededVocabConfig } from './lexiconPlan.js';
 import { planFlexProject, flexOperation } from './plan.js';
 import { readFlexFiles, buildFlexDocuments } from './choices.js';
 import { checkPlan } from '../planShape.js';
@@ -390,7 +390,8 @@ describe('planFlexLexicon', () => {
   it("declares a new lexicon's fields over the ones setup seeds it with", () => {
     const { fields, fieldsBefore } = lex();
     expect(fieldsBefore).toBeNull();
-    expect(fields).toMatchObject({
+    // The whole list: an extra field in a new lexicon fails this.
+    expect(fields).toEqual({
       gloss: { inline: true, lang: 'en', role: 'gloss' },
       pos: { inline: true, role: 'pos' },
       definition: { inline: false, lang: 'en', role: 'definition' },
@@ -401,6 +402,15 @@ describe('planFlexLexicon', () => {
       Plural: { inline: false },
       'Parsing Note': { inline: false },
     });
+    // Setup's seeded fields first, in their order, then the import's.
+    expect(Object.keys(fields)).toEqual([
+      ...Object.keys(seededVocabConfig().fields),
+      'lexemeForm',
+      // First seen on the two-sense entry's headword, before its senses.
+      'Plural',
+      'gloss (ru)',
+      'Parsing Note',
+    ]);
   });
 
   it('extending an existing lexicon keeps its field schema and appends the new keys', () => {
