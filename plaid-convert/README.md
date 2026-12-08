@@ -61,23 +61,25 @@ target would lose before one is chosen:
 ```js
 const report = await losses(inputs, { from: 'eaf' });
 // {from, catalog, scope, settings, features, notRead, targets, warnings, notes}
-for (const t of report.targets) console.log(t.to, t.sentence, t.lost.map((f) => f.sentence));
+for (const t of report.targets) console.log(t.to, t.sentence);
 ```
 
 - `features`: the kinds of data the project holds that Plaid checks for,
-  each `{id, group, unit, count}`, with up to five `documents` (`{document,
-  name, count}`, `document` the place in the project's list by name, from 1)
-  and `inDocuments` where a count is the sum of each document's own.
-- `notRead`: what the input format's reader left out, each `{id, count,
-  unit, sentence}` and what the reader counted beside it (`tiers`, `fields`,
-  `columns`, `tables`, `details`): ELAN tiers given no role, FLEx texts,
+  each `{id, group, unit, count}`, with up to five `documents`, each
+  `{document, name, count}` with `document` the place in the project's list
+  by name from 1, and `inDocuments`, where a count is the sum of each
+  document's own.
+- `notRead`: what the input format's reader left out, each
+  `{id, count, unit, sentence}` with what the reader counted beside it
+  (`tiers`, `fields`, `columns`, `tables`, `details`): ELAN tiers given no role, FLEx texts,
   writing systems, lexicon fields and variant links not chosen, and what a
   backup holds that nothing reads (allomorphs, semantic domains,
   pronunciations, etymologies, reversal entries, pictures), CLDF columns left
   out and tables nothing reads, a lexicon table's columns left out and rows
   not written, and the import's own warnings as `messages`.
-- `targets`: per output format `{to, list, check, summary, sentence, lost,
-  changed, unknown, groups, leftOut}`. `summary` counts what the format keeps
+- `targets`: per output format
+  `{to, list, check, summary, sentence, lost, changed, unknown, groups, leftOut}`.
+  `summary` counts what the format keeps
   unchanged, changes and loses, `checked` false where the format has no loss
   list (TextGrid, SRT and VTT), whose `sentence` then says nothing is known.
   `lost` holds each feature lost with its `sentence` and `kind`, `groups` a
