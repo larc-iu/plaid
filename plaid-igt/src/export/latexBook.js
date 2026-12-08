@@ -36,6 +36,7 @@ import {
   joinerBetween,
   morphTypeLabel,
 } from '../domain/affixMarkers.js';
+import { byText, byTextNumeric } from '../view/order.js';
 import { texEscape, texLine } from '../domain/tex.js';
 import { readTagsets } from '../domain/tagsets.js';
 import { SENTENCE_ROLES, readVocabFields } from '../domain/igtConfig.js';
@@ -953,8 +954,6 @@ const tagsetDescriptions = (projectConfig) => {
   return out;
 };
 
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
-
 /**
  * The abbreviations chapter: each small-caps abbreviation the texts use, with
  * what the project's tagsets say it means, else what the Leipzig Glossing
@@ -962,7 +961,7 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
  */
 export function formatAbbreviations(tags, projectConfig) {
   const described = tagsetDescriptions(projectConfig);
-  const rows = [...new Set(tags)].sort(collator.compare).map((tag) => {
+  const rows = [...new Set(tags)].sort(byTextNumeric).map((tag) => {
     const meaning = described.get(tag) ?? LEIPZIG[tag.toUpperCase()] ?? '';
     return `\\PlaidAbbreviation{\\textsc{${tag}}}{${texEscape(texLine(meaning))}}`;
   });
@@ -1105,21 +1104,13 @@ const fieldText = (value) =>
       ? String(value)
       : '';
 
-const collatorFor = (lang) => {
-  try {
-    return new Intl.Collator(lang || 'und');
-  } catch {
-    return new Intl.Collator('und');
-  }
-};
-
 /**
  * One vocabulary's entries: each headword in the collation of `lang`, with
  * its number, its gloss and fields, the examples of the book that show it,
  * and then each of its senses by its number. Returns null when
  * no entry is listed.
  */
-function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers, collator }) {
+function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers }) {
   const items = vocab.items || [];
   const tree = buildSenseTree(items);
   const numbers = buildItemNumbers(items, tree);
@@ -1196,7 +1187,7 @@ function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers, collato
   const sortKey = (it) => texLine(it.form ?? '');
   listed.sort(
     (a, b) =>
-      collator.compare(sortKey(a), sortKey(b)) ||
+      byText(sortKey(a), sortKey(b)) ||
       homographNo(a) - homographNo(b) ||
       position.get(a.id) - position.get(b.id),
   );
@@ -1228,17 +1219,15 @@ function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers, collato
  * vocabularies: the loaded vocabularies ({ id, name, config, items }).
  * choice: latexVocabulary's result. used: the ids of the entries the texts
  * link to. exampleNumbers: exampleKey -> [chapter, example] (exampleNumbersOf).
- * lang: the language the entries are written in (a BCP 47 tag), for their
- * order, else the root collation.
+ * Entries are filed by their form in the root collation (view/order.js),
+ * whatever language they are written in.
  */
 export function formatVocabulary({
   vocabularies,
   choice,
   used = new Set(),
   exampleNumbers = new Map(),
-  lang = null,
 }) {
-  const collator = collatorFor(lang);
   const byId = new Map((vocabularies || []).map((v) => [v.id, v]));
   const chapters = [];
   for (const c of choice.vocabularies) {
@@ -1250,7 +1239,6 @@ export function formatVocabulary({
       scope: choice.scope,
       used,
       exampleNumbers,
-      collator,
     });
     if (entries) chapters.push({ name: vocab.name ?? c.name ?? '', entries });
   }

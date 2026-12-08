@@ -80,7 +80,7 @@ import {
 import { sanitizeFilename } from '@ui/lib/filename.js';
 import { dedupeFilenames, assembleZip } from './files.js';
 import { exportFormat, formatExt } from './presets.js';
-import { countOf } from '@ui/lib/plural.js';
+import { plural } from '@ui/lib/plural.js';
 import { t } from '@ui/lib/i18n.js';
 import { humanizeError } from '@ui/lib/errors.js';
 
@@ -92,9 +92,6 @@ export class ExportCancelled extends Error {
 }
 
 const toJson = (obj) => JSON.stringify(obj, null, 2);
-
-// The project's language as a tag Intl.Collator can read, else null.
-const languageTag = (lang) => lang?.tag || lang?.iso639P3 || null;
 
 // An XML writer drops the control characters XML cannot hold (xmlEscape), and
 // the export names where it did.
@@ -140,6 +137,12 @@ const DOCUMENT_WRITERS = {
   plaintext: (view, { preset, layers }) =>
     serializeDocumentPlain(view, intersectSelection(preset.options || {}, layers)),
 };
+
+// A count and its noun in the README, which stays English: the number is
+// written as English writes it ("1,204 entries") on every machine, where
+// plaid-ui's countOf writes it in the machine's own way.
+const countOf = (n, one, many) =>
+  `${n.toLocaleString('en')} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;
 
 // The same note, in the README (which stays English) and among the warnings.
 const untypedLine = (n) =>
@@ -750,7 +753,6 @@ export async function writeExport(
                 choice: latexVocab,
                 used: linkedIds,
                 exampleNumbers: bookExamples,
-                lang: languageTag(readLanguages(project.config).object),
               })
             : null,
         }),

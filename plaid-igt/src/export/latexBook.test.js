@@ -977,27 +977,23 @@ describe('the vocabulary chapter', () => {
     expect(balanced(tex)).toBe(true);
   });
 
-  it("sorts every entry by the language's collation, and the homographs by their number", () => {
-    const forms = (lang) =>
-      vocabularyTex({
-        vocabularies: [VOCAB],
-        choice: choiceFor({ vocabulary: { scope: 'all' } }),
-        lang,
-      })
-        .split('\n')
-        .filter((l) => l.startsWith('\\PlaidEntry{'))
-        .map((l) =>
-          l
-            .match(/PlaidEntryForm\{([^}]*)\}(\\PlaidHomonym\{(\d)\})?/)
-            .slice(1, 4)
-            .filter((x, i) => i !== 1)
-            .join(''),
-        );
-    expect(forms(null)).toEqual(['Äbu', 'ana1', 'ana2', 'zapa']);
-    // Swedish puts Ä after z.
-    expect(forms('sv')).toEqual(['ana1', 'ana2', 'zapa', 'Äbu']);
-    // A tag Intl cannot read falls back to the root collation.
-    expect(forms('not a tag!')).toEqual(['Äbu', 'ana1', 'ana2', 'zapa']);
+  it('sorts every entry by the root collation, whatever its language, and the homographs by their number', () => {
+    const tex = vocabularyTex({
+      vocabularies: [VOCAB],
+      choice: choiceFor({ vocabulary: { scope: 'all' } }),
+    });
+    const forms = tex
+      .split('\n')
+      .filter((l) => l.startsWith('\\PlaidEntry{'))
+      .map((l) =>
+        l
+          .match(/PlaidEntryForm\{([^}]*)\}(\\PlaidHomonym\{(\d)\})?/)
+          .slice(1, 4)
+          .filter((x, i) => i !== 1)
+          .join(''),
+      );
+    // Swedish would put Ä after z: the root order files it with a.
+    expect(forms).toEqual(['Äbu', 'ana1', 'ana2', 'zapa']);
   });
 
   it('prints an affix with its markers, files it under its letters, and puts the gloss first', () => {
@@ -1179,7 +1175,6 @@ describe('the vocabulary chapter', () => {
       vocabularies: [rtl],
       choice: choiceFor({}, [rtl]),
       used: new Set(['r2']),
-      lang: 'ar',
     });
     expect(tex).toContain(
       '\\PlaidEntry{\\PlaidRTL{\\PlaidEntryForm{\\PlaidScript{Arabic}{كتب}}\\PlaidHomonym{\\PlaidLTR{2}}}}{\\PlaidEntryGloss{books}}',

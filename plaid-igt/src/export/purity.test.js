@@ -49,6 +49,10 @@ const FORBIDDEN_USES = [
   [/\b(randomUUID|getRandomValues)\b/, 'chance'],
   [/\buuidv[47]\s*\(/, 'a new id'],
   [/\b(setTimeout|setInterval)\s*\(/, 'a timer'],
+  [
+    /\.localeCompare\(|\bIntl\.Collator\(\s*(\)|undefined|[a-z])|\.toLocale\w*\(\s*(\)|undefined)/,
+    "the person's language",
+  ],
 ];
 
 // What the walk finds today, `file: [what]`, each with why it is there.
@@ -85,6 +89,13 @@ const KNOWN = {
   // A bundler leaves it out (the converter's closure guard checks that),
   // but an import of i18n.js names it. Ends with decision 3.
   'plaid-ui/src/lib/i18nMarkup.js': ['React or a toast'],
+  // The tagset editor's order of values and its summaries, in the person's
+  // language, beside the tagset readers the LaTeX book uses. No export
+  // calls them. Moving them to the editor's code ends it.
+  'plaid-igt/src/domain/tagsets.js': ["the person's language"],
+  // countOf writes a number in the machine's own way, for the English-only
+  // screens. The export writes its README's numbers itself (writeExport.js).
+  'plaid-ui/src/lib/plural.js': ["the person's language"],
 };
 
 const stripComments = (code) =>
@@ -167,6 +178,11 @@ it('reads each kind of use it guards against', () => {
       chance: ['Math.random()', 'crypto.randomUUID()'],
       'a new id': 'uuidv7()',
       'a timer': 'setTimeout(f, 1)',
+      "the person's language": [
+        'a.localeCompare(b)',
+        'new Intl.Collator(undefined)',
+        'n.toLocaleString()',
+      ],
     }[what];
     expect(
       [sample].flat().some((s) => re.test(s)),

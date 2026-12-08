@@ -55,6 +55,7 @@ import {
   withConstraints,
   withoutPlaidKeys,
 } from '../domain/otherLayers.js';
+import { byText } from '../view/order.js';
 import { discoverExportLayers } from './exportLayers.js';
 import { IMPORT_STAMP_KEYS } from '../import/stamps.js';
 import { NATIVE_ITEM_KEY } from '../import/lexicon.js';
@@ -841,7 +842,7 @@ export function serializeDocumentNative(
   // also the only order that decides anything on screen.
   const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity);
   const layerKey = (sp) => `${sp.layer?.scope}:${sp.layer?.name}`;
-  extraSpans.sort((a, b) => layerKey(a).localeCompare(layerKey(b)) || byOrder(a, b));
+  extraSpans.sort((a, b) => byText(layerKey(a), layerKey(b)) || byOrder(a, b));
   linkIndex.extras.sort(byOrder);
   const text = layerInfo.primaryTextLayer?.text;
   const other = otherLayerData(layerInfo);

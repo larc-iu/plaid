@@ -46,6 +46,9 @@ const arg = (name) => {
   return i === -1 ? null : process.argv[i + 1];
 };
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+// The hash of a file's lines sorted, which two files share when they hold the
+// same lines in another order: how `--order` tells a change of order alone.
+const linesSha = (bytes) => sha(new TextDecoder().decode(bytes).split('\n').sort().join('\n'));
 
 // The one time both sides' clocks read.
 const FIXED = Date.parse('2026-12-08T12:34:56.789Z');
@@ -256,11 +259,13 @@ async function runSide(tree, manifestPath, outDir) {
           record.warnings = r.warnings;
           record.sha = sha(bytes);
           record.size = bytes.length;
+          record.lines = linesSha(bytes);
           if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
             record.entries = Object.entries(unzipSync(bytes)).map(([path, b]) => [
               path,
               sha(b),
               b.length,
+              linesSha(b),
             ]);
           }
         } catch (e) {
@@ -314,6 +319,9 @@ function child(tree, args) {
   if (r.status !== 0) throw new Error(`the run in ${tree} failed`);
 }
 
+// Every difference of bytes, and whether only the order of lines differs.
+const orders = [];
+
 function compare(name, a, b) {
   const diffs = [];
   for (const key of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
@@ -338,6 +346,13 @@ function compare(name, a, b) {
       const paths = [...new Set([...ex.keys(), ...ey.keys()])].filter(
         (p) => ex.get(p) !== ey.get(p),
       );
+      // Each differing file whose lines are the same lines in another order.
+      const lx = new Map((x.entries || []).map((e) => [e[0], e[3]]));
+      const ly = new Map((y.entries || []).map((e) => [e[0], e[3]]));
+      const orderOnly = x.entries
+        ? paths.every((p) => lx.get(p) && lx.get(p) === ly.get(p))
+        : x.lines === y.lines;
+      orders.push({ name, key, orderOnly, paths });
       const order =
         JSON.stringify((x.entries || []).map((e) => e[0])) !==
         JSON.stringify((y.entries || []).map((e) => e[0]));
@@ -412,6 +427,13 @@ async function runAll() {
       all.push(...compare(name, a, b));
     }
     for (const d of all) console.log(`DIFF ${d}`);
+    const reordered = orders.filter((o) => o.orderOnly);
+    console.log(
+      `order: ${orders.length} exports differ in bytes, ${reordered.length} of them only in the order of their lines`,
+    );
+    for (const o of orders.filter((x) => !x.orderOnly)) {
+      console.log(`NOT ORDER ONLY ${o.name} ${o.key} ${o.paths.join(', ')}`);
+    }
     for (const [f, c] of Object.entries(perFormat)) {
       console.log(
         `format ${f}: ${c.exports} exports compared (${c.refused} refused alike on both sides)`,
