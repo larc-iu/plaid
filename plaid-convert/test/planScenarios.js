@@ -241,8 +241,8 @@ export const PLAN_SCENARIOS = [
     },
   },
   {
-    name: 'an import composes its text whatever its token edges',
-    expect: { body: '\u00e9 x', length: 3 },
+    name: 'an import keeps decomposed a character a token edge falls inside',
+    expect: { body: 'e\u0301 x', length: 4 },
     run: async (importPlan) => {
       const p = project();
       const d = document(p, 'e\u0301 x', { sentences: [], tokenEdges: [0, 1, 2, 4] });
