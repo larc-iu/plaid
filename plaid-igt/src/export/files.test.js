@@ -119,3 +119,42 @@ describe('assembleZip, a file at a time', () => {
     expect([...ours]).toEqual([...zipSync({})]);
   });
 });
+
+describe('assembleZip stamps every entry with the UTC wall time of mtime', () => {
+  const zipIn = async (tz, mtime) => {
+    const was = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      const blob = await assembleZip(
+        [
+          { path: 'a.txt', data: 'one' },
+          { path: 'b.bin', data: new Uint8Array([1, 2, 3]), opts: { level: 0 } },
+        ],
+        { mtime },
+      );
+      return new Uint8Array(await blob.arrayBuffer());
+    } finally {
+      if (was === undefined) delete process.env.TZ;
+      else process.env.TZ = was;
+    }
+  };
+
+  it('is the same bytes in every time zone, and says 2026-12-08 12:34:56', async () => {
+    // 2026-03-08 02:30 is a wall time New York skips: still exact.
+    for (const at of ['2026-12-08T12:34:56.000Z', '2026-03-08T02:30:00.000Z']) {
+      const mtime = new Date(at);
+      const tokyo = await zipIn('Asia/Tokyo', mtime);
+      const york = await zipIn('America/New_York', mtime);
+      const utc = await zipIn('UTC', mtime);
+      expect([...tokyo]).toEqual([...utc]);
+      expect([...york]).toEqual([...utc]);
+    }
+    const bytes = await zipIn('Asia/Tokyo', new Date('2026-12-08T12:34:56.000Z'));
+    const u16 = (at) => bytes[at] | (bytes[at + 1] << 8);
+    const time = u16(10);
+    const date = u16(12);
+    expect([time >> 11, (time >> 5) & 63, (time & 31) * 2]).toEqual([12, 34, 56]);
+    expect([(date >> 9) + 1980, (date >> 5) & 15, date & 31]).toEqual([2026, 12, 8]);
+    expect(Object.keys(unzipSync(bytes))).toEqual(['a.txt', 'b.bin']);
+  });
+});

@@ -58,11 +58,23 @@ const putU32 = (b, at, v) => {
   putU16(b, at + 2, v >>> 16);
 };
 
+// A zip entry's time is a DOS date and time, which say no time zone, and
+// fflate writes them from the local clock's view of the Date it is given, so
+// the same instant gave different bytes in Tokyo and in New York. Given
+// `mtime`, every entry is stamped with its UTC wall time, written here into
+// each local header (bytes 10 to 13) and central record (bytes 12 to 15)
+// after fflate is done: exact in every zone, with no hour a zone's change of
+// clocks skips or repeats.
+const dosStamp = (at) => ({
+  time: (at.getUTCHours() << 11) | (at.getUTCMinutes() << 5) | (at.getUTCSeconds() >> 1),
+  date: ((at.getUTCFullYear() - 1980) << 9) | ((at.getUTCMonth() + 1) << 5) | at.getUTCDate(),
+});
+
 // One-file archives joined into one, byte for byte the archive fflate writes
 // for all the files together: every local section in order, then every
 // central record with its local header's offset moved to where it now sits,
 // then the end record.
-function joinZips(parts) {
+function joinZips(parts, stamp = null) {
   const locals = [];
   const centrals = [];
   let localSize = 0;
@@ -74,6 +86,12 @@ function joinZips(parts) {
     const at = u32(part, end + 16);
     const central = part.slice(at, at + size);
     putU32(central, 42, localSize);
+    if (stamp) {
+      putU16(part, 10, stamp.time);
+      putU16(part, 12, stamp.date);
+      putU16(central, 12, stamp.time);
+      putU16(central, 14, stamp.date);
+    }
     locals.push(part.subarray(0, at));
     centrals.push(central);
     localSize += at;
@@ -98,10 +116,12 @@ function joinZips(parts) {
  * in the order given. Per-entry `opts` override the default compression —
  * media entries pass { level: 0 } since audio/video is already compressed.
  * Paths are unique (dedupeFilenames). `mtime` (a Date) is the time every
- * entry is stamped with, in the local time zone as zip has it. Without it
- * fflate stamps each entry with the time it is zipped.
+ * entry is stamped with, as its UTC wall time, the same bytes in every time
+ * zone. Without it fflate stamps each entry with the local time it is zipped.
  */
 export async function assembleZip(files, { mtime = null } = {}) {
   const parts = await readAll(files, (f) => zipOne(f, mtime), { inFlight: FILES_AT_ONCE });
-  return new Blob([joinZips(parts)], { type: 'application/zip' });
+  return new Blob([joinZips(parts, mtime ? dosStamp(mtime) : null)], {
+    type: 'application/zip',
+  });
 }
