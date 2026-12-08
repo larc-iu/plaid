@@ -9,7 +9,7 @@
 // `describe` prints what the import would ask, as JSON: save it, change a
 // choice's "value", and give the file back with --choices.
 //
-// It runs the converter's Node build (dist/plaid-convert.mjs), which
+// It runs the converter's Node build (dist/node/plaid-convert.mjs), which
 // `npm run build` in plaid-convert makes (with plaid-igt installed).
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -19,13 +19,13 @@ import { fileURLToPath } from 'node:url';
 // PLAID_CONVERT_BUILD names another build, as the package's test does.
 const BUILD =
   process.env.PLAID_CONVERT_BUILD ??
-  fileURLToPath(new URL('../dist/plaid-convert.mjs', import.meta.url));
+  fileURLToPath(new URL('../dist/node/plaid-convert.mjs', import.meta.url));
 
 const usage = (formats) =>
   [
     'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>]',
-    '                     [--choices <file.json>] [--force]',
-    '       plaid-convert describe <from> <file>... [--choices <file.json>]',
+    '                     [--choices <file.json>] [--lang en|fr] [--force]',
+    '       plaid-convert describe <from> <file>... [--choices <file.json>] [--lang en|fr]',
     '',
     'describe prints the choices the import offers, each with the value it would use,',
     'as JSON. Change a "value" in that file and give it back with --choices.',
@@ -36,14 +36,17 @@ const usage = (formats) =>
     ...formats.filter((f) => f.direction !== 'in').map((f) => `  ${f.id.padEnd(16)}${f.label}`),
     '',
     'Give a recording beside an .eaf or a .fwbackup to carry it over. An existing',
-    'output file is left as it is unless --force is given.',
+    'output file is left as it is unless --force is given. Warnings are in English',
+    'unless --lang fr asks for French.',
   ].join('\n');
 
 if (!existsSync(BUILD)) {
   console.error('The converter is not built. Run `npm run build` in plaid-convert first.');
   process.exit(2);
 }
-const { convert, describe, listFormats } = await import(BUILD);
+const { convert, describe, listFormats, setMessageLanguage, MESSAGE_LANGUAGES } = await import(
+  BUILD
+);
 
 const args = process.argv.slice(2);
 const opt = (flag) => {
@@ -60,6 +63,7 @@ const force = args.includes('--force');
 if (force) args.splice(args.indexOf('--force'), 1);
 const out = opt('--out') ?? '.';
 const name = opt('--name');
+const lang = opt('--lang') ?? 'en';
 const choicesFile = opt('--choices');
 if (choicesFile === undefined || choicesFile?.startsWith('--')) {
   fail('--choices wants a file: a JSON file that `describe` printed, or its choices alone');
@@ -83,6 +87,11 @@ if (!describing && !known(to, 'in')) {
 for (const p of [...paths, ...(choicesFile ? [choicesFile] : [])]) {
   if (!existsSync(p)) fail(`no such file: ${p}`);
 }
+// The language first, so that what `describe` prints is in it too.
+if (!MESSAGE_LANGUAGES.includes(lang)) {
+  fail(`unknown language "${lang}", use one of ${MESSAGE_LANGUAGES.join(', ')}`);
+}
+await setMessageLanguage(lang);
 
 // The choices: a file `describe` printed (its "choices"), or the choices
 // alone. --name names the project over either.

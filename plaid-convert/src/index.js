@@ -3,3 +3,4 @@ export { convert, describe, exportProject, listFormats, EXPORTS } from './conver
 export { importFiles, IMPORTS } from './importers.js';
 export { ChoiceError } from './choices.js';
 export { memCore, StandInGap } from './core/memCore.js';
+export { MESSAGE_LANGUAGES, messageLanguage, setMessageLanguage } from './language.js';

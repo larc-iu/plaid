@@ -290,7 +290,19 @@ const packageEntries = () => {
   return found;
 };
 
-const ENTRY_POINTS = new Set([...viteEntries(), ...packageEntries()]);
+// The converter's build entries: its package.json publishes the bundles
+// plaid-convert/vite.config.js makes from these, and each is named there as
+// r('src/<file>').
+const convertEntries = () => {
+  const config = path.join(repo, 'plaid-convert/vite.config.js');
+  if (!fs.existsSync(config)) return [];
+  const src = fs.readFileSync(config, 'utf8');
+  return [...src.matchAll(/\br\('(src\/[^']+\.js)'\)/g)]
+    .map((m) => resolveFile(path.posix.join('plaid-convert', m[1])))
+    .filter(Boolean);
+};
+
+const ENTRY_POINTS = new Set([...viteEntries(), ...packageEntries(), ...convertEntries()]);
 
 const exemptFile = (file) =>
   VENDORED.test(file) || MIRRORED_WHOLE.has(file) || ENTRY_POINTS.has(file);

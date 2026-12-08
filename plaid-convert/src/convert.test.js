@@ -171,6 +171,16 @@ describe('what a conversion carries', () => {
     expect(vtt).toContain('00:00:02.900 --> 00:00:03.800');
   });
 
+  it('reads File objects as a page hands them over, not only {name, bytes}', async () => {
+    const asFile = ({ name, bytes }) => new File([bytes], name);
+    const out = await convert([eaf(), wav()].map(asFile), { from: 'eaf', to: 'elan' });
+    const files = entries(out.files[0]);
+    expect(Object.entries(files).find(([p]) => /\.wav$/i.test(p))?.[1]).toEqual(wav().bytes);
+    expect(out.warnings).toEqual(
+      (await convert([eaf(), wav()], { from: 'eaf', to: 'elan' })).warnings,
+    );
+  });
+
   it('names the project after its input unless told', async () => {
     const out = await convert(ALL().cldf, {
       from: 'cldf',

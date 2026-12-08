@@ -2,19 +2,44 @@
   "name": "@larc-iu/plaid-convert",
   "private": true,
   "version": "0.0.0",
+  "description": "Convert language-data files (FLEx, CLDF, ELAN, Praat TextGrid, SRT, WebVTT, LaTeX, plain text, Plaid IGT archives) with Plaid IGT's own importers and exporters, in a browser or in Node, with nothing sent anywhere.",
+  "license": "MIT",
   "type": "module",
-  "description": "Plaid IGT's importers and exporters run against an in-memory stand-in for plaid-core, to convert files with no server.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/larc-iu/plaid.git",
+    "directory": "plaid-convert"
+  },
+  "homepage": "https://github.com/larc-iu/plaid/tree/master/plaid-convert#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "browser": "./dist/browser/plaid-convert.js",
+      "node": "./dist/node/plaid-convert.mjs",
+      "default": "./dist/browser/plaid-convert.js"
+    },
+    "./in-worker": "./dist/browser/plaid-convert-in-worker.js",
+    "./worker": "./dist/browser/plaid-convert-worker.js",
+    "./package.json": "./package.json"
   },
   "bin": {
     "plaid-convert": "bin/plaid-convert.mjs"
   },
+  "files": [
+    "dist/",
+    "bin/"
+  ],
   "scripts": {
-    "build": "node ../plaid-igt/node_modules/vite/bin/vite.js build --config vite.config.js",
+    "build": "node ../plaid-igt/node_modules/vite/bin/vite.js build && node ../plaid-igt/node_modules/vite/bin/vite.js build --mode browser",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write \"**/*.{js,mjs}\"",
-    "format:check": "prettier --check \"**/*.{js,mjs}\""
+    "format:check": "prettier --check \"**/*.{js,mjs}\"",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
