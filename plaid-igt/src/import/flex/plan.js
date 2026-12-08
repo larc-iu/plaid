@@ -318,7 +318,7 @@ function planFlexDocument(doc, ctx) {
   }
 
   // Vocab links morpheme → lexicon item. FLEx's human-approved analyses
-  // import as confirmed; analyses only its morphological parser guessed
+  // import as confirmed. Analyses only its morphological parser guessed
   // (never confirmed by the user) keep the unconfirmed-inferred shape, so
   // they render in the needs-review style and confirm-on-touch applies.
   const vocabLinks = [];

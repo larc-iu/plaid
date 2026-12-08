@@ -41,7 +41,7 @@ export const flexSource = (word) => {
 // on at all is not evidence of a machine: `inferred` means "a machine wrote
 // this", and claiming it without a parser behind it would assert more than the
 // source says. Across the sample backups every analysis attached to a text is
-// either human-approved or unevaluated, so this is rare in practice; FLEx's
+// either human-approved or unevaluated, so this is rare in practice: FLEx's
 // parser proposes into the wordform inventory and a person attaches one.
 export const unapprovedStamp = (word) =>
   word && word.approved === false && word.morphemes && word.machineAgents?.length
@@ -81,13 +81,13 @@ export const entryKey = (base, ws, primaryWs) =>
  * (one per analysis ws that actually occurs), document metadata fields, and
  * the field→(scope, ws) mapping the engine later imports values through.
  *
- * opts.analysisWss — restrict annotation fields (and lexicon glosses /
+ * opts.analysisWss: restrict annotation fields (and lexicon glosses /
  * definitions) to these analysis writing systems (default: every ws that
  * occurs in the data).
- * opts.lexiconFields — names of the other FLEx lexicon fields (Comment,
- * GeneralNote, …; see ir.lexiconFields) to import as vocab item fields
+ * opts.lexiconFields: names of the other FLEx lexicon fields (Comment,
+ * GeneralNote and so on, listed in ir.lexiconFields) to import as vocab item fields
  * (default: none).
- * opts.posWs — which of ir.posWss the parts of speech are read in (default:
+ * opts.posWs: which of ir.posWss the parts of speech are read in (default:
  * the one the file names its own categories in).
  */
 // FLEx pins each custom field to one writing system in <CustomField

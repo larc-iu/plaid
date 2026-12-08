@@ -277,7 +277,7 @@ describe('planFlexLexicon', () => {
   it('writes variants and complex forms as references between entries', () => {
     const { items, senseToItem: map, fields } = lex({ variants: true }, withRefs());
     const meta = (g) => items.find((i) => i.id === map.get(g)).metadata;
-    // A one-sense entry IS its sense's item; a multi-sense one is its container.
+    // A one-sense entry IS its sense's item, and a multi-sense one is its container.
     expect(meta('s4')).toMatchObject({
       variantOf: [map.get('s1')],
       variantType: 'Spelling Variant',
@@ -328,7 +328,7 @@ describe('planFlexLexicon', () => {
     const { items, senseToItem: map } = lex({
       existing: { config: {}, items: [{ id: 'old1', form: 'за', metadata: { flexSense: 's1' } }] },
     });
-    // The e2 container + s2 + s3 + s3a; s1 is already present as its own entry.
+    // The e2 container + s2 + s3 + s3a. s1 is already present as its own entry.
     expect(items).toHaveLength(4);
     expect(items[0].metadata).toMatchObject({ flexSense: 'e2' });
     expect(items[0].metadata).not.toHaveProperty('gloss');

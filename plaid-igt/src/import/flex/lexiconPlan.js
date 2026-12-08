@@ -137,7 +137,7 @@ export function planFlexLexicon(
   const pickWs = (m) => (m == null ? null : (m[baselineWs] ?? pickEn(m)));
   for (const entry of lexicon) {
     // The item form is the entry's CITATION form (the dictionary headword)
-    // when one exists, else the lexeme form; when they differ, the lexeme
+    // when one exists, else the lexeme form. When they differ, the lexeme
     // form is kept as metadata.
     const lexemeForm = pickWs(entry.forms);
     // Stored without affix or clitic markers, FLEx's type kept (R38).
@@ -147,7 +147,7 @@ export function planFlexLexicon(
     );
     if (!form) continue;
     // FLEx custom-field values (entry-level + sense-level) become item
-    // metadata under the custom field's own name; so do the opt-in extra
+    // metadata under the custom field's own name, and so do the opt-in extra
     // fields, entry-level ones on every sense of the entry. A sense-level
     // value wins over an entry-level one under the same name.
     const entryMeta = (sense) => ({
@@ -282,7 +282,7 @@ function planVariants(lexicon, { senseToItem, created, existing, fields, place }
     senseToItem.get(entry.guid) ??
     (entry.senses.length ? senseToItem.get(entry.senses[0].guid) : undefined);
   const byGuid = new Map(lexicon.map((e) => [e.guid, e]));
-  // A component is a LexEntry or a LexSense; either way it is one of our items.
+  // A component is a LexEntry or a LexSense, and either way one of our items.
   const itemFor = (guid) => {
     const direct = senseToItem.get(guid);
     if (direct) return direct;
