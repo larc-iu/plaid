@@ -104,6 +104,9 @@ const CHOOSE = {
 // Every input format and every output format at least once, each way of
 // running at least once, the heaviest zips on the page's thread too (where
 // fflate's blob: workers meet the page's policy).
+/** The formats imported as a plan (importers.js `plan`), which report no setup. */
+const PLANNED = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
+
 const CASES = [
   { from: 'fwbackup', to: 'flextext', mode: 'worker' },
   { from: 'fwbackup', to: 'elan', mode: 'page' },
@@ -454,7 +457,11 @@ async function main() {
       if (first?.stage !== 'import' || first?.phase !== 'read') {
         problems.push(`progress did not start with reading: ${JSON.stringify(first)}`);
       }
-      if (!got.progress.some((p) => p.stage === 'import' && p.phase === 'setup')) {
+      // A format imported as a plan writes nothing, so it reports only reading.
+      if (
+        !PLANNED.has(c.from) &&
+        !got.progress.some((p) => p.stage === 'import' && p.phase === 'setup')
+      ) {
         problems.push('no progress of the import');
       }
       // A lexicon table makes no document, so the export has none to count.
