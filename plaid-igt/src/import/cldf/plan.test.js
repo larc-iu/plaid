@@ -10,6 +10,7 @@ import { CLDF_OPERATION, planCldfAddition, planCldfProject, planLexiconItems } f
 import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
 import { resolveIgtTargets } from '../project.js';
+import { checkPlan } from '../planShape.js';
 
 const OPTIONS = {
   glossField: 'Gloss',
@@ -247,6 +248,19 @@ describe('planCldfProject', () => {
       { text: 'the dataset says one thing', document: null },
       { text: 'the text says another', document: build.documents[0].name },
     ]);
+  });
+
+  it('is a well formed plan, with a lexicon and without', () => {
+    expect(checkPlan(planCldfProject(buildOf(), 'Fieldwork'))).toEqual([]);
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    const plan = planCldfProject(build, 'Fieldwork');
+    expect(checkPlan(plan)).toEqual([]);
+    const { project } = plan;
+    const read = {
+      ...project,
+      vocabs: project.vocabs.map(({ id, name, config }) => ({ id, name, config })),
+    };
+    expect(checkPlan(planCldfAddition(build, { project: read }))).toEqual([]);
   });
 
   it('gives the same plan byte for byte from the same build and ids, and leaves the build as it was', () => {

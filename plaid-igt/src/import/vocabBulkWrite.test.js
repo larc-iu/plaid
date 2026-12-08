@@ -120,10 +120,7 @@ describe('planVocabAddition', () => {
     const plan = planVocabAddition({ rows }, answers, {
       vocabulary: { ...vocabulary, id: ids.v, project: ids.p, items: [] },
     });
-    // `review` is the dialog's, asked of PLAN-SHAPE as a client-only key.
-    const sent = { ...plan };
-    delete sent.review;
-    expect(checkPlan(sent)).toEqual([]);
+    expect(checkPlan(plan)).toEqual([]);
   });
 
   it('follows the strategies and a row of its own', () => {
