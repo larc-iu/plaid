@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      The policy a page hosting the converter can set from a meta tag alone
+      (GitHub Pages sets no headers): its own scripts and workers, the blob:
+      workers fflate starts to zip, and nothing fetched or sent anywhere.
+      e2e/browser.mjs checks that no conversion breaks it.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Plaid converter, browser test</title>
+    <script type="module" src="./page.js"></script>
+  </head>
+  <body>
+    <input id="files" type="file" multiple />
+  </body>
+</html>

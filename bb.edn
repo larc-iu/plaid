@@ -39,6 +39,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-convert-parity!)}
 
+  convert-browser
+  {:doc "Run the converter's browser build in Playwright's Chromium: both builds made fresh, the browser build served from a subfolder of a local static server on 127.0.0.1 beside a minimal page whose Content Security Policy is a meta tag, the made-up fixtures chosen in its file input, and each conversion's download compared with what the Node build gives for the same files (plaid-convert/e2e/browser.mjs). Needs plaid-igt installed with its Chromium (`npx playwright install chromium` there). No core. Nightly runs it after the converter parity."
+   :requires ([pipeline :as pl])
+   :task (pl/run-convert-browser!)}
+
   sample-prompts
   {:doc "Regenerate every assistant's prompt snapshot (plaid-agent/docs/igt/, docs/ud/ and docs/umr/SAMPLE_PROMPT.md) from the real prompt builders and tool tables. Run it in the same change as any tool or prompt edit: the test gate fails while a snapshot is stale. Uses the pipeline's one Python (PLAID_PYTHON, PLAID_AGENT_PYTHON or the `plaid-agent` env's), so no activation is needed."
    :requires ([pipeline :as pl])

@@ -316,6 +316,18 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/parity.mjs"))
 
+(defn run-convert-browser!
+  "The converter's browser build in Chromium, its downloads compared with
+  the Node build's output for the same files (plaid-convert/e2e/browser.mjs)."
+  []
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step "Converter in the browser: the same outputs as in Node")
+  (p/shell {:dir "plaid-igt"}
+           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/browser.mjs"))
+
 (defn run-fidelity! []
   (ensure-repo-root!)
   (ensure-node!)
@@ -477,10 +489,13 @@
         jar-name (str "plaid-" version ".jar")
         js-pkg   "plaid-client-js/package.json"
         js-lock  "plaid-client-js/package-lock.json"
+        cv-pkg   "plaid-convert/package.json"
+        cv-lock  "plaid-convert/package-lock.json"
         py-tomls (python-pyprojects)
         ;; npm version + the pyproject stamps mutate TRACKED files; snapshot
         ;; them and restore in `finally` so the build leaves the tree clean.
         js-bak   (when clients? [(slurp js-pkg) (slurp js-lock)])
+        cv-bak   (when clients? [(slurp cv-pkg) (slurp cv-lock)])
         py-baks  (when clients? (mapv slurp py-tomls))]
     (println (str "\nBuilding Plaid release artifacts  (version=" version "  pep440=" pep ")"))
     (fs/create-dirs art)
@@ -562,6 +577,14 @@
           (step "Pack npm client")
           (p/shell {:dir "plaid-client-js"} "npm" "version" version "--no-git-tag-version" "--allow-same-version")
           (p/shell {:dir "plaid-client-js"} "npm" "pack" "--pack-destination" (str art))
+          ;; The converter, staged and NOT published: release.yml's publish
+          ;; job takes the client's tarball by name and nothing else, and the
+          ;; package stays `private` until its owner decides. Its `prepack`
+          ;; builds both bundles from plaid-igt's source, installed above for
+          ;; the SPA, so the tarball holds the bundles and no source.
+          (step "Pack the converter (staged, not published)")
+          (p/shell {:dir "plaid-convert"} "npm" "version" version "--no-git-tag-version" "--allow-same-version")
+          (p/shell {:dir "plaid-convert"} "npm" "pack" "--pack-destination" (str art))
           (build-python! pep art))
         (println "\n(skipping npm + Python client builds — --skip-clients)"))
 
@@ -572,6 +595,7 @@
       (println "      (gitignored). Run `bb clean` to drop them before plain `clojure -M:dev`.")
       (finally
         (when js-bak (spit js-pkg (first js-bak)) (spit js-lock (second js-bak)))
+        (when cv-bak (spit cv-pkg (first cv-bak)) (spit cv-lock (second cv-bak)))
         (when py-baks (doseq [[toml bak] (map vector py-tomls py-baks)] (spit toml bak)))))))
 
 (defn parse-build-args [cli-args]
