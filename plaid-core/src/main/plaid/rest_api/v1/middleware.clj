@@ -129,7 +129,7 @@
       (catch Exception e
         (if (psd/sqlite-busy? e)
           (do (log/warn e "Database busy after busy_timeout:" (:request-method request) (:uri request))
-              {:status 503 :body {:error "Database busy, please retry"}})
+              {:status 503 :body psd/busy-body})
           (throw e))))))
 
 (defn error-body
@@ -151,7 +151,10 @@
    {:status (or (:code result) code)
     :body (if extras?
             (error-body result)
-            {:error (or (:error result) message)})}))
+            ;; A busy write's code goes with its message whatever the route
+            ;; (`psd/busy-body`).
+            (merge {:error (or (:error result) message)}
+                   (when (= 503 (:code result)) (:error-body result))))}))
 
 (defn assoc-document-versions-in-header
   "Set X-Document-Versions on the response to the current version of every

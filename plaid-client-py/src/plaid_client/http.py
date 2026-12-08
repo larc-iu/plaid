@@ -124,7 +124,7 @@ def query_timeout(client):
 BUSY_RETRIES = 4
 BUSY_BACKOFF_S = 0.25
 # Past that budget, a write refused because another holds the write lock
-# ("Database busy") keeps waiting, a try every BUSY_WAIT_STEP_S, until
+# (code ``database-busy``) keeps waiting, a try every BUSY_WAIT_STEP_S, until
 # BUSY_WAIT_S has passed since its first try. Someone else's large import
 # holds the lock for as long as one document takes to write, and a save made
 # meanwhile is then slow rather than lost. Any other 503 gives up as before.
@@ -132,9 +132,11 @@ BUSY_WAIT_S = 180.0
 BUSY_WAIT_STEP_S = 2.0
 
 
-def _is_lock_busy(e):
+def is_lock_busy(e):
+    """Whether ``e`` is core's refusal of a write that could not take the
+    write lock, by its code (``database-busy``), never by its message."""
     data = e.response_data if isinstance(getattr(e, 'response_data', None), dict) else {}
-    return getattr(e, 'status', None) == 503 and str(data.get('error') or '').startswith('Database busy')
+    return getattr(e, 'status', None) == 503 and data.get('code') == 'database-busy'
 
 # Sentinel distinguishing "no per-call timeout override" from an explicit
 # ``timeout=None`` (which disables the timeout for that call).
@@ -187,8 +189,9 @@ class PlaidAPIError(Exception):
 def retry_while_busy(attempt, retries=BUSY_RETRIES, base_delay=BUSY_BACKOFF_S, on_retry=None,
                      wait=BUSY_WAIT_S, step=BUSY_WAIT_STEP_S):
     """Run ``attempt``, retrying while it raises a 503. Past ``retries``, a
-    refusal for the write lock ("Database busy") is tried again every ``step``
-    seconds until ``wait`` seconds have passed since the first try.
+    refusal for the write lock is tried again every ``step``
+    seconds until ``wait`` seconds have passed since the first try. The
+    refusal is known by its code, ``database-busy``.
 
     Exponential backoff with full jitter, so two clients that collide do not
     march in lockstep and collide again on every retry. ``attempt`` must
@@ -204,7 +207,7 @@ def retry_while_busy(attempt, retries=BUSY_RETRIES, base_delay=BUSY_BACKOFF_S, o
             if getattr(e, 'status', None) != 503:
                 raise
             waiting = i >= retries
-            if waiting and not (_is_lock_busy(e) and time.monotonic() - started < wait):
+            if waiting and not (is_lock_busy(e) and time.monotonic() - started < wait):
                 raise
             delay = step if waiting else base_delay * 2 ** i * (0.5 + random.random())
             if on_retry:
@@ -677,7 +680,8 @@ def with_retries(client, attempt, *, keyed=False, no_busy_retry=False):
     again under its key (``retry_unknown``). Each retry is told to the
     ``on_retry`` listeners."""
     on_retry = getattr(client, '_note_retry', None)
-    busy = {'on_retry': on_retry, **({'retries': 0} if no_busy_retry else {})}
+    # No retry means no wait for the write lock either.
+    busy = {'on_retry': on_retry, **({'retries': 0, 'wait': 0} if no_busy_retry else {})}
     return (retry_unknown(lambda: retry_while_busy(attempt, **busy),
                           getattr(client, 'retry_delays', None), on_retry=on_retry)
             if keyed else retry_while_busy(attempt, **busy))

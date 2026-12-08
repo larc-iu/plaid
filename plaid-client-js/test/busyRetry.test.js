@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { retryWhileBusy, BUSY_RETRIES } from '../src/http.js';
+import { retryWhileBusy, withRetries, BUSY_RETRIES } from '../src/http.js';
 
 const busy = () =>
   Object.assign(new Error('HTTP 503 Database busy'), { status: 503 });
@@ -166,10 +166,11 @@ test('a batch may have a timeout of its own, for that batch alone', async () => 
 });
 
 test("past the budget, a refusal for the write lock keeps waiting, until the wait is over", async () => {
+  // Known by its code: the words are core's to change.
   const lockBusy = () =>
-    Object.assign(new Error("HTTP 503 Database busy, please retry"), {
+    Object.assign(new Error("HTTP 503 The write lock is taken"), {
       status: 503,
-      responseData: { error: "Database busy, please retry" },
+      responseData: { error: "The write lock is taken", code: "database-busy" },
     });
   let attempts = 0;
   const result = await retryWhileBusy(async () => {
@@ -187,4 +188,34 @@ test("past the budget, a refusal for the write lock keeps waiting, until the wai
     (e) => e.status === 503,
   );
   assert.ok(attempts > BUSY_RETRIES + 1);
+});
+
+test("a 503 that says Database busy with no code gives up after the budget", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    retryWhileBusy(async () => {
+      attempts += 1;
+      throw Object.assign(new Error("HTTP 503 Database busy, please retry"), {
+        status: 503,
+        responseData: { error: "Database busy, please retry" },
+      });
+    }, { baseDelayMs: 0, stepMs: 0 }),
+    (e) => e.status === 503,
+  );
+  assert.strictEqual(attempts, BUSY_RETRIES + 1);
+});
+
+test("a request that asks for no busy retry does not wait for the write lock either", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    withRetries({}, async () => {
+      attempts += 1;
+      throw Object.assign(new Error("HTTP 503"), {
+        status: 503,
+        responseData: { error: "busy", code: "database-busy" },
+      });
+    }, { noBusyRetry: true }),
+    (e) => e.status === 503,
+  );
+  assert.strictEqual(attempts, 1);
 });

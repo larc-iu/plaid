@@ -1,5 +1,6 @@
 (ns plaid.rest-api.v1.document
   (:require [clojure.string]
+            [plaid.sql.datasource :as psd]
             [plaid.rest-api.v1.auth :as pra]
             [plaid.rest-api.v1.metadata :as metadata]
             [plaid.rest-api.v1.middleware :as prm]
@@ -359,7 +360,7 @@
                             (cond
                               (= :busy result)
                               {:status 503
-                               :body {:error "Database busy, please retry"}}
+                               :body psd/busy-body}
 
                               (and (#{:acquired :refreshed} result) (= lock-id (:lock-id info)))
                               {:status 200

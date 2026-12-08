@@ -468,7 +468,8 @@
                               (:success result) {:status 204 :body nil}
                               ;; A refusal with its own code (503 on a busy
                               ;; database, which the clients retry) answers it.
-                              (:code result) {:status (:code result) :body {:error (:error result)}}
+                              (:code result) {:status (:code result)
+                                              :body (merge {:error (:error result)} (:error-body result))}
                               :else (do (log/error "Logout failed for" user-id ":" (:error result))
                                         {:status 500 :body {:error "Internal error"}}))))))}}])
 

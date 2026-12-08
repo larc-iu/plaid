@@ -195,6 +195,12 @@
 ;; Connection health + transactions
 ;; ============================================================
 
+(def busy-body
+  "The body of the 503 a write gets when it could not take the write lock.
+  `code` says so to a program, which never reads the message: the write
+  never ran, and sending it again is safe."
+  {:error "Database busy, please retry" :code "database-busy"})
+
 (defn sqlite-busy?
   "True when `e` or anything in its cause/suppressed chain is a SQLite
   busy/locked error. The common case is a top-level SQLITE_BUSY, but a busy

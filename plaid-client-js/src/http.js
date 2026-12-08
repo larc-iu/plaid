@@ -234,22 +234,25 @@ export function makeNetworkError(originalError, url, method) {
 export const BUSY_RETRIES = 4;
 export const BUSY_BACKOFF_MS = 250;
 // Past that budget, a write refused because another holds the write lock
-// ("Database busy") keeps waiting, a try every BUSY_WAIT_STEP_MS, until
+// (code `database-busy`) keeps waiting, a try every BUSY_WAIT_STEP_MS, until
 // BUSY_WAIT_MS has passed since its first try. Someone else's large import
 // holds the lock for as long as one document takes to write, and a save made
 // meanwhile is then slow rather than lost. Any other 503 gives up as before.
 export const BUSY_WAIT_MS = 180_000;
 export const BUSY_WAIT_STEP_MS = 2_000;
 
-/** Whether `error` is core's refusal of a write that could not take the write lock. */
-const isLockBusy = (error) =>
-  error?.status === 503 && /^Database busy/.test(String(error?.responseData?.error ?? ''));
+/**
+ * Whether `error` is core's refusal of a write that could not take the write
+ * lock, by its code (`database-busy`), never by its message.
+ */
+export const isLockBusy = (error) =>
+  error?.status === 503 && error?.responseData?.code === 'database-busy';
 
 /**
  * Run `attempt`, retrying while it rejects with a 503. Exponential backoff
  * with full jitter, so two clients that collide don't march in lockstep and
  * collide again on every retry. Past `retries`, a refusal for the write
- * lock ("Database busy") is tried again every `stepMs` until `waitMs` has
+ * lock (code `database-busy`) is tried again every `stepMs` until `waitMs` has
  * passed since the first try.
  *
  * `attempt` must perform the whole request, not just await a prepared one:
@@ -739,7 +742,8 @@ export function fetchWithTimeout(url, fetchOptions, timeoutMs, abortSignal) {
  */
 export function withRetries(client, attempt, { keyed = false, noBusyRetry = false } = {}) {
   const onRetry = (info) => client._noteRetry?.(info);
-  const busy = noBusyRetry ? { onRetry, retries: 0 } : { onRetry };
+  // No retry means no wait for the write lock either.
+  const busy = noBusyRetry ? { onRetry, retries: 0, waitMs: 0 } : { onRetry };
   return keyed
     ? retryUnknown(() => retryWhileBusy(attempt, busy), {
         delaysMs: client.retryDelaysMs,

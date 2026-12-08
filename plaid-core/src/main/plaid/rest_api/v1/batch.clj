@@ -250,7 +250,7 @@
   [e what]
   (if (psd/sqlite-busy? e)
     (do (log/warn e what "could not acquire write lock (busy/locked)")
-        {:status 503 :body {:error "Database busy, please retry"}})
+        {:status 503 :body psd/busy-body})
     (do (log/error e "Unexpected error in" what)
         {:status 500 :body {:error "Internal error"}})))
 

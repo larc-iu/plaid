@@ -769,7 +769,8 @@
       (if (psd/sqlite-busy? e)
         (do
           (log/warn e "Database busy/locked after busy_timeout:" (ex-message e))
-          {:success false :error "Database busy, please retry" :code 503})
+          {:success false :error (:error psd/busy-body) :code 503
+           :error-body (select-keys psd/busy-body [:code])})
         (do
           (log/error e "Operation failed:" (ex-message e))
           ;; Do NOT leak raw exception text to the response. A driver
