@@ -42,8 +42,11 @@ alone, and each segment it writes carries the channel's speaker.
 
 When the document has proposed segments (from speech detection), the app sends
 them, and this service hears each one on its own and writes its text there, at
-the proposal's own times. A proposal it hears nothing in stays a proposal.
-Without proposals the whole recording is transcribed.
+the proposal's own times. A proposal it hears nothing in stays a proposal, and
+so does one shorter than a second. With no language given, the language is
+detected once, from the first 30 seconds of the recording (or the channel),
+and every proposal is heard in it. Without proposals the whole recording is
+transcribed.
 
 Tokens this service creates carry provenance metadata (`prov`/`provSource`).
 """
@@ -137,6 +140,24 @@ class WhisperASRModel(ASRModel):
         own loader, the one its transcription of a file uses), so a segment
         can be cut from any file Whisper reads."""
         return SamplesRecording(whisper.load_audio(audio_path), 16000)
+
+    def detect_language(self, recording, model_size: str = None, model=None):
+        """The language of ``recording`` (an ``open_recording``), decided as
+        Whisper's own transcription of a whole file decides it: English for
+        an English-only model, else the most probable language of the first
+        30 seconds (``whisper.transcribe``, through the same functions)."""
+        if model is None:
+            model = self.load_model(model_size)
+        if not model.is_multilingual:
+            return "en"
+        mel = whisper.log_mel_spectrogram(recording.samples, model.dims.n_mels,
+                                          padding=whisper.audio.N_SAMPLES)
+        segment = whisper.pad_or_trim(mel, whisper.audio.N_FRAMES).to(model.device)
+        # Half precision on a GPU, as transcribe's default fp16 has it.
+        if getattr(model.device, "type", "cpu") != "cpu":
+            segment = segment.half()
+        _, probs = model.detect_language(segment)
+        return max(probs, key=probs.get)
 
     def get_model_info(self) -> Dict[str, Any]:
         """Return information about the Whisper model."""
@@ -355,20 +376,26 @@ class WhisperASRService(BaseService):
             with progress_heartbeat(response_helper, 36, "Reading the recording…"):
                 recording = self.asr_model.open_recording(audio_file)
 
-        def hear(clip_path):
+        def hear(clip_path, heard_in):
             return self.asr_model.transcribe_with_alignments(
-                clip_path, model_size=model_size, language=language, model=model)
+                clip_path, model_size=model_size, language=heard_in, model=model)
 
-        written, heard, empty = transcribe_regions(
+        # One language for the run: the one asked for, else the model's one
+        # detection on what is heard (the channel's own file on a channel run).
+        done = transcribe_regions(
             recording, kept, hear, write, temp_dir, response_helper,
-            speaker=speaker, detail_key=PROV_DETAIL_KEY)
-        empty += unusable
+            speaker=speaker, detail_key=PROV_DETAIL_KEY, language=language,
+            detect=lambda rec: self.asr_model.detect_language(
+                rec, model_size=model_size, model=model))
+        written, heard = done.written, done.heard
+        empty = done.empty + unusable
         if not heard:
             # A stop pressed during the last region ends the run as stopped.
             response_helper.raise_if_cancelled()
             return {"document_id": document_id, "status": "success", "reason": "no-speech",
                     "tokens_created": 0, "segments_transcribed": 0, "segments_added": 0,
-                    "segments_skipped": overlapping, "segments_empty": empty}
+                    "segments_skipped": overlapping, "segments_empty": empty,
+                    "segments_short": done.short, "language": done.language}
         return {
             "document_id": document_id,
             "status": "success",
@@ -380,6 +407,10 @@ class WhisperASRService(BaseService):
             "segments_skipped": overlapping + heard - written,
             # Proposals the model heard nothing in: they stay proposals.
             "segments_empty": empty,
+            # Proposals shorter than a second, never heard: they stay too.
+            "segments_short": done.short,
+            # The language every proposal was heard in, or None.
+            "language": done.language,
         }
 
     def _write(self, document_id, full_document, alignments, text_layer_id,

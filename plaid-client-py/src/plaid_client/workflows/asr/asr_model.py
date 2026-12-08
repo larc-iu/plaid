@@ -7,7 +7,7 @@ along with the Alignment dataclass for representing transcription results.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 
 @dataclass
@@ -76,6 +76,17 @@ class ASRModel(ABC):
         """
         from .regions import WavRecording
         return WavRecording(audio_path)
+
+    def detect_language(self, recording, **kwargs) -> Optional[str]:
+        """The language spoken in ``recording`` (what ``open_recording``
+        answered), as the code ``transcribe_with_alignments`` takes, or None.
+        Transcription inside a person's segments asks it once per run when
+        the request names no language, and hears every clip in it, so the
+        clips of one run are not each given a guess of their own.
+
+        The default detects nothing, and each clip is then heard as before.
+        """
+        return None
 
     @abstractmethod
     def get_model_info(self) -> Dict[str, Any]:

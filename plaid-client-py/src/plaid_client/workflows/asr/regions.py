@@ -15,7 +15,13 @@ The rules, fixed and dumb on purpose:
 * A region's audio is cut at its own edges, with no padding (the detector's
   own Padding already widened it), and clamped to the recording. A region
   wholly past the end is heard as nothing.
-* No shortest or longest length: a model is handed what the person kept.
+* A region shorter than ``SHORTEST_REGION_S`` (one second, measured after
+  clamping to the recording) is not handed to the model, and its proposal
+  stays. A model handed a fraction of a second of near-silence makes text
+  up. There is no longest length.
+* One language per run. A request that names no language has the model
+  detect it once (``ASRModel.detect_language``), and every clip is heard in
+  that language. A model that cannot detect hears each clip as before.
 * A request that names regions never falls back to the whole recording. A
   start before 0 is taken as 0, a region with no usable times is counted as
   empty, and a list with none usable is a run that heard nothing.
@@ -35,13 +41,19 @@ import math
 import os
 import unicodedata
 from dataclasses import dataclass
-from typing import Callable, List, Optional
+from typing import Callable, List, NamedTuple, Optional
 
 from plaid_client.service import Refusal, ServiceCancelled, progress_heartbeat, requester_message
 
 from .asr_model import Alignment
 from .channels import WAV_FLOAT, WAV_PCM, _decode, _read_wav_header, _write_mono_wav
 from .alignment_processor import may_overlap
+
+
+#: The shortest region handed to a model, in seconds. A shorter one stays a
+#: proposal (Luke's ruling, 2026-12-08, after real Whisper made up text for
+#: 33 of 36 clips of 0.4 s).
+SHORTEST_REGION_S = 1.0
 
 
 @dataclass
@@ -170,12 +182,13 @@ def has_word(text: str) -> bool:
 
 
 def joined(region: Region, pieces: List[Alignment], speaker: Optional[str] = None,
-           detail_key: str = 'provDetail') -> Optional[Alignment]:
+           detail_key: str = 'provDetail', language: Optional[str] = None) -> Optional[Alignment]:
     """One segment at ``region``'s times holding the text of ``pieces`` (what
     the model heard in its clip), or None when it heard nothing, or nothing
     with a letter or a digit in it. The
     pieces' metadata is kept where they all agree (a model's name, say), and a
-    score of one piece is not given to the whole."""
+    score of one piece is not given to the whole. The run's ``language`` is
+    added to a detail that holds the model's facts."""
     pieces = sorted((p for p in pieces if (p.text or '').strip()), key=lambda p: p.start)
     if not pieces:
         return None
@@ -187,6 +200,8 @@ def joined(region: Region, pieces: List[Alignment], speaker: Optional[str] = Non
     details = [m.get(detail_key) for m in metas]
     if all(isinstance(d, dict) for d in details):
         meta[detail_key] = _agreed(details)
+        if language and meta[detail_key]:
+            meta[detail_key]['language'] = language
     who = region.speaker or speaker
     if who:
         meta['speaker'] = who
@@ -197,34 +212,70 @@ class RegionsPartlyDone(RuntimeError):
     """A run that failed after some regions were transcribed and written."""
 
 
-def transcribe_regions(recording, regions: List[Region], hear: Callable[[str], List[Alignment]],
+class RegionsHeard(NamedTuple):
+    """What a run over regions did: what ``write`` answered, the regions that
+    gave text, those that gave none, those shorter than
+    ``SHORTEST_REGION_S``, and the language every clip was heard in (None
+    when none was named and the model detects none)."""
+    written: int
+    heard: int
+    empty: int
+    short: int
+    language: Optional[str]
+
+
+def transcribe_regions(recording, regions: List[Region],
+                       hear: Callable[[str, Optional[str]], List[Alignment]],
                        write: Callable[[List[Alignment]], int], temp_dir: str, response_helper,
                        *, speaker: Optional[str] = None, percent_from: int = 40,
-                       percent_to: int = 70, detail_key: str = 'provDetail'):
-    """Hear each region of ``recording`` with ``hear`` (a clip's path in,
-    the model's alignments out), then ``write`` what was heard (the
-    segments, in time order) and answer ``(written, heard, empty)``:
-    what ``write`` answered, the regions that gave text, and those that gave
-    none. ``write`` is not called when nothing was heard.
+                       percent_to: int = 70, detail_key: str = 'provDetail',
+                       language: Optional[str] = None,
+                       detect: Optional[Callable[[object], Optional[str]]] = None) -> RegionsHeard:
+    """Hear each region of ``recording`` with ``hear`` (a clip's path and the
+    run's language in, the model's alignments out), then ``write`` what was
+    heard (the segments, in time order), and answer a :class:`RegionsHeard`.
+    ``write`` is not called when nothing was heard.
+
+    A region shorter than ``SHORTEST_REGION_S`` is not heard. With no
+    ``language``, ``detect(recording)`` (the model's ``detect_language``)
+    gives the run's one language, asked once and only when a region is long
+    enough to be heard.
 
     Each region's progress report is a stop checkpoint. A stop or a failure
     partway writes what was heard before it and is raised again, a failure as
     :class:`RegionsPartlyDone` naming how many were done when any were."""
     heard: List[Alignment] = []
-    empty = 0
+    empty = short = 0
     total = len(regions)
     clip_path = os.path.join(temp_dir, 'region.wav')
+
+    def length(region):
+        return min(region.end, recording.duration) - region.start
+
     try:
+        if language is None and detect is not None and any(
+                length(r) >= SHORTEST_REGION_S for r in regions):
+            message = 'Detecting the language…'
+            response_helper.progress(percent_from, message)
+            with progress_heartbeat(response_helper, percent_from, message):
+                language = detect(recording) or None
         for i, region in enumerate(regions):
             percent = percent_from + int((percent_to - percent_from) * i / max(total, 1))
             message = f'Transcribing segment {i + 1} of {total}…'
             response_helper.progress(percent, message)
+            stretch = length(region)
+            if stretch <= 0:
+                empty += 1          # wholly past the end: nothing to hear
+                continue
+            if stretch < SHORTEST_REGION_S:
+                short += 1
+                continue
             if not recording.clip(region.start, region.end, clip_path):
                 empty += 1
                 continue
             with progress_heartbeat(response_helper, percent, message):
-                pieces = hear(clip_path)
-            segment = joined(region, pieces or [], speaker, detail_key)
+                pieces = hear(clip_path, language)
+            segment = joined(region, pieces or [], speaker, detail_key, language)
             if segment is None:
                 empty += 1
             else:
@@ -239,5 +290,5 @@ def transcribe_regions(recording, regions: List[Region], hear: Callable[[str], L
             f'{written} of {total} segments were transcribed and written. '
             f'{requester_message(error)}') from error
     written = write(heard) if heard else 0
-    return written, len(heard), empty
+    return RegionsHeard(written, len(heard), empty, short, language)
 

@@ -13,7 +13,8 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from plaid_client.service import Refusal, ServiceCancelled  # noqa: E402
-from plaid_client.workflows.asr import (Alignment, Region, RegionsPartlyDone,  # noqa: E402
+from plaid_client.workflows.asr import (SHORTEST_REGION_S, Alignment, Region,  # noqa: E402
+                                        RegionsPartlyDone,
                                         SamplesRecording, WavRecording, apart, read_regions,
                                         transcribe_regions)
 from plaid_client.workflows.asr import channels as ch  # noqa: E402
@@ -153,14 +154,17 @@ def _hearing(said):
     """A model that hears ``said[i]`` in the i-th clip it is handed (a list of
     pieces, or an exception to raise)."""
     calls = []
+    languages = []
 
-    def hear(path):
+    def hear(path, language=None):
         calls.append(path)
+        languages.append(language)
         answer = said[len(calls) - 1]
         if isinstance(answer, Exception):
             raise answer
         return answer
     hear.calls = calls
+    hear.languages = languages
     return hear
 
 
@@ -189,7 +193,7 @@ def test_each_region_gets_its_own_text_at_its_own_times(tmp_path):
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper(),
                                 speaker='Ben')
-    assert result == (3, 3, 0)
+    assert result == (3, 3, 0, 0, None)
     [segments] = write.written
     assert [(s.text, s.start, s.end) for s in segments] == [
         ('one two', 1, 2), ('three', 3, 4.5), ('four', 6, 7)]
@@ -204,7 +208,7 @@ def test_a_region_heard_as_nothing_stays_out_and_is_counted(tmp_path):
     hear = _hearing([[], [], [piece('four')]])
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
-    assert result == (1, 1, 2)
+    assert result == (1, 1, 2, 0, None)
     assert [s.text for s in write.written[0]] == ['four']
 
 
@@ -212,7 +216,7 @@ def test_nothing_heard_writes_nothing(tmp_path):
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, _hearing([[], [], []]), write,
                                 str(tmp_path), _Helper())
-    assert result == (0, 0, 3)
+    assert result == (0, 0, 3, 0, None)
     assert write.written == []
 
 
@@ -221,7 +225,7 @@ def test_a_region_past_the_end_of_the_recording_is_not_handed_to_the_model(tmp_p
     write = _writer()
     result = transcribe_regions(_recording(), [Region(1, 2), Region(10, 11)], hear, write,
                                 str(tmp_path), _Helper())
-    assert result == (1, 1, 1)
+    assert result == (1, 1, 1, 0, None)
     assert len(hear.calls) == 1
 
 
@@ -250,7 +254,7 @@ def test_text_with_no_letter_and_no_digit_is_heard_as_nothing(tmp_path):
     hear = _hearing([[piece('...')], [piece('\u200b')], [blank]])
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
-    assert result == (0, 0, 3)
+    assert result == (0, 0, 3, 0, None)
     assert write.written == []
 
 
@@ -258,7 +262,7 @@ def test_a_word_in_any_script_or_a_number_is_heard(tmp_path):
     hear = _hearing([[piece('...ŋa?')], [piece('٣')], [piece('漢')]])
     write = _writer()
     assert transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path),
-                              _Helper()) == (3, 3, 0)
+                              _Helper()) == (3, 3, 0, 0, None)
 
 
 def test_a_failure_before_anything_was_heard_is_raised_as_it_is(tmp_path):
@@ -294,3 +298,78 @@ def test_each_region_says_where_the_run_is(tmp_path):
     assert helper.beats == [(40, 'Transcribing segment 1 of 3…'),
                             (50, 'Transcribing segment 2 of 3…'),
                             (60, 'Transcribing segment 3 of 3…')]
+
+
+# --- the shortest region, and one language per run ---------------------------
+
+def test_a_region_under_a_second_is_not_heard_and_one_of_a_second_is(tmp_path):
+    hear = _hearing([[piece('one')]])
+    write = _writer()
+    result = transcribe_regions(_recording(), [Region(1, 1.99), Region(3, 4)], hear, write,
+                                str(tmp_path), _Helper())
+    assert (result.written, result.heard, result.empty, result.short) == (1, 1, 0, 1)
+    assert [(s.start, s.end) for s in write.written[0]] == [(3, 4)]
+    assert len(hear.calls) == 1
+    assert SHORTEST_REGION_S == 1.0
+
+
+def test_the_shortest_length_is_measured_inside_the_recording(tmp_path):
+    # 9.5 to 11 s of a 10 s recording is half a second of sound.
+    hear = _hearing([])
+    result = transcribe_regions(_recording(), [Region(9.5, 11)], hear, _writer(),
+                                str(tmp_path), _Helper())
+    assert (result.short, result.empty, hear.calls) == (1, 0, [])
+
+
+def test_with_no_language_the_model_is_asked_once_and_every_clip_hears_it(tmp_path):
+    asked = []
+
+    def detect(recording):
+        asked.append(recording)
+        return 'az'
+    hear = _hearing([[piece('one', model='m')], [piece('two', model='m')], [piece('3')]])
+    write = _writer()
+    rec = _recording()
+    helper = _Helper()
+    result = transcribe_regions(rec, REGIONS, hear, write, str(tmp_path), helper, detect=detect)
+    assert asked == [rec]
+    assert hear.languages == ['az', 'az', 'az']
+    assert result.language == 'az'
+    # Recorded beside the model's facts, and not invented where there are none.
+    assert [s.metadata.get('provDetail') for s in write.written[0]] == [
+        {'model': 'm', 'language': 'az'}, {'model': 'm', 'language': 'az'}, None]
+    assert helper.beats[0] == (40, 'Detecting the language…')
+
+
+def test_a_named_language_is_used_and_nothing_is_detected(tmp_path):
+    hear = _hearing([[piece('one')], [], []])
+    result = transcribe_regions(_recording(), REGIONS, hear, _writer(), str(tmp_path), _Helper(),
+                                language='tr', detect=lambda rec: pytest.fail('detected'))
+    assert hear.languages == ['tr', 'tr', 'tr']
+    assert result.language == 'tr'
+
+
+def test_a_model_that_detects_nothing_hears_each_clip_as_before(tmp_path):
+    hear = _hearing([[piece('one')], [], []])
+    result = transcribe_regions(_recording(), REGIONS, hear, _writer(), str(tmp_path), _Helper(),
+                                detect=lambda rec: None)
+    assert hear.languages == [None, None, None]
+    assert result.language is None
+
+
+def test_nothing_is_detected_when_every_region_is_too_short(tmp_path):
+    result = transcribe_regions(_recording(), [Region(1, 1.5)], _hearing([]), _writer(),
+                                str(tmp_path), _Helper(), detect=lambda rec: pytest.fail('detected'))
+    assert (result.short, result.language) == (1, None)
+
+
+def test_the_default_model_detects_no_language():
+    from plaid_client.workflows.asr import ASRModel
+
+    class Plain(ASRModel):
+        def transcribe_with_alignments(self, audio_path):
+            return []
+
+        def get_model_info(self):
+            return {'name': 'plain'}
+    assert Plain().detect_language(_recording()) is None

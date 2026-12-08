@@ -51,11 +51,19 @@ class _Transcriber:
     """Stands in for a loaded Whisper model."""
 
     device = 'cpu'
+    is_multilingual = True
+    dims = types.SimpleNamespace(n_mels=128)
+    #: What language detection finds, as Whisper's per-language probabilities.
+    language_probs = {'tr': 0.1, 'az': 0.8, 'en': 0.1}
 
     def __init__(self, calls, segments, before_return=None):
         self._calls = calls
         self._segments = segments
         self._before_return = before_return
+
+    def detect_language(self, mel):
+        self._calls.append(('detect_language', mel))
+        return None, dict(self.language_probs)
 
     def transcribe(self, audio_path, **options):
         self._calls.append(('transcribe', audio_path, options))
@@ -83,6 +91,20 @@ def fake_whisper(segments=SEGMENTS, before_return=None, audio_seconds=10.0):
         module.calls.append(('load_audio', path))
         return np.zeros(int(audio_seconds * 16000), dtype='float32')
     module.load_audio = load_audio
+
+    # Whisper's own language detection seams, as its transcribe uses them.
+    class _Mel:
+        def __init__(self, what):
+            self.what = what
+
+        def to(self, device):
+            return self
+    module.audio = types.SimpleNamespace(N_SAMPLES=480000, N_FRAMES=3000)
+    module.log_mel_spectrogram = lambda samples, n_mels, padding=0: (
+        module.calls.append(('log_mel_spectrogram', len(samples), n_mels, padding))
+        or _Mel('mel'))
+    module.pad_or_trim = lambda mel, n: (
+        module.calls.append(('pad_or_trim', n)) or _Mel('first 30 s'))
     return module
 
 
@@ -733,20 +755,21 @@ def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):
     module, whisper = load_whisper(segments=_heard(['bir', 'iki', 'üç'], lengths))
     service = _service(module)
     helper = servicetest.run(service, {**REQUEST, 'regions': _regions(
-        (0.5, 1.25), (2.0, 3.5, 'Ana'), (4.0, 4.75))})
+        (0.5, 1.75), (2.0, 3.5, 'Ana'), (4.0, 5.25))})
 
     assert helper.errors == []
     [result] = helper.results
     assert result == {'document_id': DOC, 'status': 'success', 'tokens_created': 3,
                       'segments_transcribed': 3, 'segments_added': 3,
-                      'segments_skipped': 0, 'segments_empty': 0}
+                      'segments_skipped': 0, 'segments_empty': 0,
+                      'segments_short': 0, 'language': 'tr'}
     # Each clip is the proposal's own stretch, heard on its own.
-    assert lengths == [0.75, 1.5, 0.75]
+    assert lengths == [1.25, 1.5, 1.25]
     # The recording was decoded once, by Whisper's own loader.
     assert [c[1][-5:] for c in whisper.calls if c[0] == 'load_audio'] == ['media']
     ops = _segments_written(service)
     assert [(op['metadata']['timeBegin'], op['metadata']['timeEnd']) for op in ops] == [
-        (0.5, 1.25), (2.0, 3.5), (4.0, 4.75)]
+        (0.5, 1.75), (2.0, 3.5), (4.0, 5.25)]
     [update] = service.client.payloads('texts.update')
     assert [op['value'] for op in update['args'][1]] == ['bir', ' iki', ' üç']
     for op in ops:
@@ -755,7 +778,8 @@ def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):
         assert 'provConfirmed' not in meta and 'provProb' not in meta
         assert meta['provDetail'] == {'model': 'whisper-small',
                                       'version': service_version(module.__file__),
-                                      'avgLogprob': -0.3, 'noSpeechProb': 0.05}
+                                      'avgLogprob': -0.3, 'noSpeechProb': 0.05,
+                                      'language': 'tr'}
     assert [op['metadata'].get('speaker') for op in ops] == [None, 'Ana', None]
     assert service.client.operations == ['Whisper ASR transcription (tr)']
     assert [c[2] for c in whisper.calls if c[0] == 'transcribe'] == [{'language': 'tr'}] * 3
@@ -821,13 +845,13 @@ def test_a_proposal_past_the_end_is_heard_as_nothing_and_one_over_it_is_cut_shor
     lengths = []
     module, _ = load_whisper(segments=_heard(['bir'], lengths), audio_seconds=5.0)
     service = _service(module)
-    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((4.5, 6), (7, 8))})
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((3.5, 6), (7, 8))})
     [result] = helper.results
     assert (result['segments_added'], result['segments_empty']) == (1, 1)
-    assert lengths == [0.5]
+    assert lengths == [1.5]
     # The segment keeps the proposal's times, past the end or not.
     [op] = _segments_written(service)
-    assert (op['metadata']['timeBegin'], op['metadata']['timeEnd']) == (4.5, 6)
+    assert (op['metadata']['timeBegin'], op['metadata']['timeEnd']) == (3.5, 6)
 
 
 def test_a_failure_partway_keeps_what_was_done_and_says_so(monkeypatch):
@@ -945,3 +969,96 @@ def test_punctuation_alone_stays_a_proposal_on_regions_only(monkeypatch):
     [result] = helper.results
     assert (result['segments_added'], result['segments_empty']) == (1, 2)
     assert [op['metadata']['timeBegin'] for op in _segments_written(service)] == [4]
+
+
+# --- the shortest region, and one language per run ---------------------------
+
+def test_a_proposal_under_a_second_stays_and_one_of_a_second_is_heard(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    lengths = []
+    module, _ = load_whisper(segments=_heard(['bir'], lengths))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((1.0, 1.99), (3.0, 4.0))})
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_short'],
+            result['segments_empty']) == (1, 1, 0)
+    assert lengths == [1.0]
+    assert [op['metadata']['timeBegin'] for op in _segments_written(service)] == [3.0]
+
+
+def test_proposals_all_under_a_second_are_an_empty_result_that_says_so(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, whisper = load_whisper()
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'language': '',
+                                       'regions': _regions((1.0, 1.4), (2.0, 2.4))})
+    [result] = helper.results
+    assert (result['reason'], result['segments_short'], result['segments_empty']) == (
+        'no-speech', 2, 0)
+    # Nothing is heard, so nothing is detected either.
+    assert not [c for c in whisper.calls if c[0] in ('transcribe', 'detect_language')]
+
+
+def test_with_no_language_whisper_detects_once_and_hears_every_proposal_in_it(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, whisper = load_whisper(segments=_heard(['bir', 'iki', 'üç']))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'language': '',
+                                       'regions': _regions((0, 1), (2, 3), (4, 5))})
+    [result] = helper.results
+    assert result['language'] == 'az'
+    # Whisper's own way: the log-mel of the recording, its first 30 s, once.
+    assert [c for c in whisper.calls if c[0] in ('log_mel_spectrogram', 'pad_or_trim')] == [
+        ('log_mel_spectrogram', 160000, 128, 480000), ('pad_or_trim', 3000)]
+    assert len([c for c in whisper.calls if c[0] == 'detect_language']) == 1
+    assert [c[2] for c in whisper.calls if c[0] == 'transcribe'] == [{'language': 'az'}] * 3
+    assert {op['metadata']['provDetail']['language'] for op in _segments_written(service)} == {'az'}
+
+
+def test_a_named_language_is_passed_through_and_nothing_is_detected(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, whisper = load_whisper(segments=_heard(['bir']))
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'regions': _regions((0, 1))})
+    assert helper.results[0]['language'] == 'tr'
+    assert not [c for c in whisper.calls if c[0] == 'detect_language']
+    assert [c[2] for c in whisper.calls if c[0] == 'transcribe'] == [{'language': 'tr'}]
+
+
+def test_an_english_only_model_is_heard_as_english_without_detection(monkeypatch):
+    pytest.importorskip('numpy')
+    _media(monkeypatch)
+    module, whisper = load_whisper(segments=_heard(['one']))
+    service = _service(module)
+    monkeypatch.setattr(service.asr_model.load_model('small'), 'is_multilingual', False,
+                        raising=False)
+    helper = servicetest.run(service, {**REQUEST, 'language': '', 'regions': _regions((0, 1))})
+    assert helper.results[0]['language'] == 'en'
+    assert not [c for c in whisper.calls if c[0] == 'detect_language']
+
+
+def test_a_channel_run_detects_on_the_channel_it_hears(monkeypatch):
+    pytest.importorskip('numpy')
+    _wav_media(monkeypatch, [(1, 10), (2, 20), (3, 30)])
+    module, whisper = load_whisper(segments=_heard(['bir']))
+    service = _service(module)
+    servicetest.run(service, {**REQUEST, 'language': '', 'channel': 1, 'speaker': 'Ben',
+                              'regions': _regions((0, 1))})
+    # The one decode is the channel's file, and detection reads that decode.
+    [path] = [c[1] for c in whisper.calls if c[0] == 'load_audio']
+    assert path.endswith('channel-1.wav')
+    assert len([c for c in whisper.calls if c[0] == 'detect_language']) == 1
+
+
+def test_no_proposals_with_no_language_runs_as_before(monkeypatch):
+    _media(monkeypatch)
+    module, whisper = load_whisper()
+    service = _service(module)
+    helper = servicetest.run(service, {**REQUEST, 'language': ''})
+    assert 'language' not in helper.results[0]
+    assert not [c for c in whisper.calls if c[0] == 'detect_language']
+    assert [c[2] for c in whisper.calls if c[0] == 'transcribe'] == [{}]
