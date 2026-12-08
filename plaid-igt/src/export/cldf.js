@@ -912,6 +912,10 @@ export function buildCldfDataset({
     url: 'senses.csv',
     conformsTo: 'SenseTable',
     rows: senseRows,
+    // Written with its Plaid_ID column whenever there are entries, even with
+    // no sense rows: the two tables both holding Plaid_ID is what tells our
+    // import this is the current export (see buildCldfDocuments).
+    keepEmpty: entryRows.length > 0,
     foreignKeys: [foreignKey('Entry_ID', 'entries.csv'), foreignKey('Example_IDs', 'examples.csv')],
     columns: [
       col('ID', { required: true, propertyUrl: 'id' }),
@@ -919,8 +923,11 @@ export function buildCldfDataset({
       col('Description', { required: true, propertyUrl: 'description', emptyIsValue: true }),
       col('Part_Of_Speech', { propertyUrl: 'partOfSpeech' }),
       col('Example_IDs', { propertyUrl: 'exampleReference', separator: ' ' }),
-      // i18n-ignore: written into the dataset
-      col('Plaid_ID', { description: 'The vocabulary item id in the originating Plaid project.' }),
+      col('Plaid_ID', {
+        // i18n-ignore: written into the dataset
+        description: 'The vocabulary item id in the originating Plaid project.',
+        keep: true,
+      }),
       ...[...extraSenseColumns.values()].map((field) =>
         col(`Sense_${field}`, {
           // i18n-ignore: written into the dataset

@@ -903,6 +903,13 @@ export function buildCldfDocuments(dataset, options = {}) {
   const entries = dataset.components?.EntryTable;
   const ownLexicon = isOwnExport(entries);
   const senses = dataset.components?.SenseTable;
+  // The current export: Plaid_ID on the EntryTable AND on the SenseTable,
+  // which the export writes, header and all, whenever it writes entries. An
+  // export made before sense rows carried a Plaid_ID (with or without a
+  // SenseTable), and a foreign dataset that only kept a Plaid_ID column on its
+  // entries, are read the way any dataset is: Description, Definition and
+  // Part_Of_Speech fill gloss, definition and pos.
+  const ownSenses = ownLexicon && isOwnExport(senses);
   const sensesByEntry = new Map();
   // A sense row carries what the entry row cannot: its own part of speech,
   // its longer definition, and one `Sense_<field>` column per lexicon field.
@@ -913,11 +920,11 @@ export function buildCldfDocuments(dataset, options = {}) {
   // alone. A headword's own meaning row (its Plaid_ID is the headword's) holds
   // nothing the entry row does not, and every other row is a sense.
   const entryPlaidIds = new Map(
-    ownLexicon ? (entries?.rows || []).map((r) => [cell(entries, r, 'id'), r.Plaid_ID ?? '']) : [],
+    ownSenses ? (entries?.rows || []).map((r) => [cell(entries, r, 'id'), r.Plaid_ID ?? '']) : [],
   );
   for (const row of senses?.rows || []) {
     const key = cell(senses, row, 'entryReference');
-    if (ownLexicon) {
+    if (ownSenses) {
       const plaidId = row.Plaid_ID ?? '';
       if (plaidId !== '' && plaidId === entryPlaidIds.get(key)) continue;
       const metadata = {};
@@ -956,7 +963,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const form = cell(entries, row, 'headword');
     if (!form) continue;
     const metadata = {};
-    const pos = ownLexicon ? '' : cell(entries, row, 'partOfSpeech');
+    const pos = ownSenses ? '' : cell(entries, row, 'partOfSpeech');
     if (pos) metadata.pos = pos;
     // Our own exporter writes this as the ordinal telling entries spelled
     // alike apart. A foreign dataset may put anything under that name, so it
@@ -972,7 +979,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     // importLexicon clears this off the headword, so the further senses are
     // not folded into a definition here: that wrote a value no vocabulary
     // could ever receive.
-    if (glosses.length && !ownLexicon) metadata.gloss = glosses[0];
+    if (glosses.length && !ownSenses) metadata.gloss = glosses[0];
     for (const name of customColumnsOf(entries)) {
       if (name === 'Plaid_ID' || name === 'Vocabulary') continue;
       if (name === 'Homograph' && ordinal) continue;
@@ -1005,7 +1012,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       vocabulary,
       // Each of its senses is a sense item under it, and it keeps its own
       // values (see importLexicon).
-      ...(ownLexicon ? { ownSenses: true } : {}),
+      ...(ownSenses ? { ownSenses: true } : {}),
     });
   }
 

@@ -355,3 +355,137 @@ describe('a lexicon glossed and defined in two languages', () => {
     expect(build.lexicon.every((e) => e.ownSenses)).toBe(true);
   });
 });
+
+// REV-CLDFFIX F1 and F2: only Plaid_ID on BOTH tables marks the current
+// export. A file our export wrote before sense rows had one, and a foreign
+// dataset that kept a Plaid_ID column on its entries, read as they always did.
+describe('a lexicon not in the current export’s shape', () => {
+  const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
+  const TERMED = {
+    ID: 'id',
+    Language_ID: 'languageReference',
+    Headword: 'headword',
+    Part_Of_Speech: 'partOfSpeech',
+    Entry_ID: 'entryReference',
+    Description: 'description',
+  };
+  // A dataset with the examples our export writes and the given lexicon
+  // tables, each { header, rows }.
+  const datasetWith = (tables) => {
+    const { files } = buildCldfDataset({
+      project: { name: 'Fieldwork' },
+      languages: { object: { name: 'Spanish', glottocode: 'stan1288', iso639P3: 'spa' } },
+      documents: [{ igtDoc: makeFixtureDoc() }],
+      vocabularies: [],
+      options: OPTIONS,
+    });
+    const byPath = Object.fromEntries(files.map((f) => [f.path, f.data]));
+    const metadata = JSON.parse(byPath['cldf-metadata.json']);
+    for (const [url, { component, header, rows }] of Object.entries(tables)) {
+      metadata.tables.push({
+        url,
+        'dc:conformsTo': `${TERMS}${component}`,
+        tableSchema: {
+          columns: header.map((name) => ({
+            name,
+            datatype: 'string',
+            ...(TERMED[name] ? { propertyUrl: `${TERMS}${TERMED[name]}` } : {}),
+          })),
+        },
+      });
+      byPath[url] = [header, ...rows].map((r) => r.join(',')).join('\r\n') + '\r\n';
+    }
+    byPath['cldf-metadata.json'] = JSON.stringify(metadata);
+    const dataset = readCldfDataset(
+      zipSync(Object.fromEntries(Object.entries(byPath).map(([p, d]) => [p, strToU8(d)]))),
+    );
+    return buildCldfDocuments(dataset).lexicon;
+  };
+  // As the export wrote it before sense rows carried a Plaid_ID: the chosen
+  // gloss, definition and part of speech only in CLDF's own columns.
+  const OLD_ENTRIES = {
+    component: 'EntryTable',
+    header: [
+      'ID',
+      'Language_ID',
+      'Headword',
+      'Part_Of_Speech',
+      'Vocabulary',
+      'Plaid_ID',
+      'Entry_note',
+    ],
+    rows: [
+      ['e1', 'stan1288', 'perro', 'N', 'Lexicon', 'h1', 'common'],
+      ['e2', 'stan1288', 'gato', 'N', 'Lexicon', 'h2', ''],
+    ],
+  };
+  const OLD_SENSES = {
+    component: 'SenseTable',
+    header: ['ID', 'Entry_ID', 'Description', 'Definition', 'Part_Of_Speech', 'Sense_note'],
+    rows: [
+      ['s1', 'e1', 'dog', 'a canine', '', ''],
+      ['s2', 'e1', 'hound', '', 'N.x', 'rare'],
+      ['s3', 'e2', 'cat', '', '', ''],
+    ],
+  };
+
+  it('reads an old export’s glosses, definitions and parts of speech from CLDF’s columns', () => {
+    const lexicon = datasetWith({ 'entries.csv': OLD_ENTRIES, 'senses.csv': OLD_SENSES });
+    expect(lexicon.map((e) => [e.form, e.metadata, e.ownSenses])).toEqual([
+      ['perro', { pos: 'N', gloss: 'dog', note: 'common' }, undefined],
+      ['gato', { pos: 'N', gloss: 'cat' }, undefined],
+    ]);
+    expect(lexicon[0].senses.map((s) => [s.description, s.metadata])).toEqual([
+      ['dog', { definition: 'a canine' }],
+      ['hound', { pos: 'N.x', note: 'rare' }],
+    ]);
+  });
+
+  it('reads an old export with no SenseTable from CLDF’s columns', () => {
+    const lexicon = datasetWith({ 'entries.csv': OLD_ENTRIES });
+    expect(lexicon.map((e) => [e.form, e.metadata, e.senses.length, e.ownSenses])).toEqual([
+      ['perro', { pos: 'N', note: 'common' }, 0, undefined],
+      ['gato', { pos: 'N' }, 0, undefined],
+    ]);
+  });
+
+  it('reads a foreign dataset that kept a Plaid_ID on its entries as it reads it without one', () => {
+    const entries = (plaidId) => ({
+      component: 'EntryTable',
+      header: ['ID', 'Language_ID', 'Headword', 'Part_Of_Speech', ...(plaidId ? ['Plaid_ID'] : [])],
+      rows: [
+        ['e1', 'stan1288', 'perro', 'N', ...(plaidId ? [plaidId] : [])],
+        ['e2', 'stan1288', 'gato', '', ...(plaidId ? [plaidId] : [])],
+      ],
+    });
+    const senses = {
+      component: 'SenseTable',
+      header: ['ID', 'Entry_ID', 'Description'],
+      rows: [
+        ['s1', 'e1', 'dog'],
+        ['s2', 'e1', 'hound'],
+        ['s3', 'e2', 'cat'],
+      ],
+    };
+    const without = datasetWith({ 'entries.csv': entries(null), 'senses.csv': senses });
+    expect(without[0].metadata).toMatchObject({ pos: 'N', gloss: 'dog' });
+    for (const plaidId of ['', 'x1']) {
+      expect(datasetWith({ 'entries.csv': entries(plaidId), 'senses.csv': senses })).toEqual(
+        without,
+      );
+    }
+  });
+
+  it('reads a current export with no sense rows as the current export', () => {
+    const vocab = {
+      id: 'v',
+      name: 'Lexicon',
+      config: { igt: { fields: { Category: { role: 'pos' }, pos: {} } } },
+      items: [{ id: 'h', form: 'perro', metadata: { Category: 'N', pos: 'other' } }],
+    };
+    const { build } = exportThenRead([makeFixtureDoc()], { ...OPTIONS, dictionary: true }, [vocab]);
+    expect(build.lexicon.map((e) => [e.metadata, e.ownSenses])).toEqual([
+      [{ Category: 'N', pos: 'other' }, true],
+    ]);
+  });
+});
