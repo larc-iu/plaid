@@ -65,6 +65,50 @@ describe('transcribeNotice', () => {
     });
   });
 
+  it('counts the proposed segments shorter than a second, which were not heard', () => {
+    expect(
+      transcribeNotice({
+        segmentsAdded: 2,
+        segmentsSkipped: 0,
+        segmentsEmpty: 1,
+        segmentsShort: 3,
+      }),
+    ).toEqual({
+      level: 'success',
+      title: 'Transcription complete',
+      message:
+        'Added 2 segments. No speech found in 1 proposed segment. Skipped 3 proposed segments shorter than a second.',
+    });
+    expect(
+      transcribeNotice({ segmentsAdded: 1, segmentsSkipped: 0, segmentsShort: 1 }).message,
+    ).toBe('Added 1 segment. Skipped 1 proposed segment shorter than a second.');
+  });
+
+  it('says proposed segments all shorter than a second gave nothing to transcribe', () => {
+    expect(
+      transcribeNotice({
+        segmentsAdded: 0,
+        segmentsShort: 2,
+        segmentsEmpty: 0,
+        reason: 'no-speech',
+      }),
+    ).toEqual({
+      level: 'warning',
+      title: 'Nothing to transcribe',
+      message: 'Skipped 2 proposed segments shorter than a second.',
+    });
+    expect(
+      transcribeNotice({
+        segmentsAdded: 0,
+        segmentsShort: 1,
+        segmentsEmpty: 2,
+        reason: 'no-speech',
+      }).message,
+    ).toBe(
+      'No speech found in 2 proposed segments. Skipped 1 proposed segment shorter than a second.',
+    );
+  });
+
   it('leaves a service that reports no counts to the fixed copy', () => {
     expect(transcribeNotice({ tokensCreated: 2 })).toBeNull();
     expect(transcribeNotice(null)).toBeNull();

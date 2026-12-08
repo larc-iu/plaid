@@ -334,6 +334,8 @@ To transcribe from scratch, clear the text on the Baseline tab first.
 When the recording has speech-detection proposals (see <<_speech_detection>>), a method that supports them fills the proposals instead of transcribing the whole recording, and the dialog says how many.
 Each proposal is transcribed on its own, and its text becomes a segment with the proposal's times and speaker.
 A proposal with no speech found in it stays a proposal.
+A proposal shorter than a second is not transcribed and stays a proposal.
+With no language chosen, the language is detected once, from the start of the recording or the channel, and every proposal is transcribed in it.
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
 To transcribe the whole recording instead, discard the proposals first.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.

@@ -7,7 +7,6 @@
   "A video cannot be split by speaker. Switch to Single.": "Une vidéo ne peut pas être répartie par locuteur. Passez à Fichier unique.",
   "Added to each end of every segment.": "Ajouté à chaque extrémité de chaque segment.",
   "Added {added, plural, one {# segment} other {# segments}}.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}.",
-  "Added {added, plural, one {# segment} other {# segments}}. Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}. {skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents.",
   "Align existing text": "Aligner du texte existant",
   "All segments": "Tous les segments",
   "An MP3 is about {mb} MB an hour.": "Un MP3 fait environ {mb} Mo par heure.",
@@ -312,8 +311,8 @@
   "{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}": "{n, plural, one {Le texte d’une ligne de transcription} other {Le texte de {n} lignes de transcription}}",
   "Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.": "Le texte est écrit dans {n, plural, one {# segment proposé} other {# segments proposés}}.",
   "No speech found in the proposed segments.": "Aucune parole trouvée dans les segments proposés.",
-  "Every segment heard overlaps one already here. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "Chaque segment entendu en chevauche un déjà présent. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
-  "Added {added, plural, one {# segment} other {# segments}}. Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}. {skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
-  "Added {added, plural, one {# segment} other {# segments}}. No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "{added, plural, one {# segment ajouté} other {# segments ajoutés}}. Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
-  "Stopped partway. Segments written before the stop are in the document.": "Arrêté en cours de route. Les segments écrits avant l’arrêt se trouvent dans le document."
+  "Stopped partway. Segments written before the stop are in the document.": "Arrêté en cours de route. Les segments écrits avant l’arrêt se trouvent dans le document.",
+  "Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here.": "{skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents.",
+  "No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
+  "Skipped {short, plural, one {# proposed segment} other {# proposed segments}} shorter than a second.": "{short, plural, one {# segment proposé ignoré, plus court} other {# segments proposés ignorés, plus courts}} qu’une seconde."
 }
