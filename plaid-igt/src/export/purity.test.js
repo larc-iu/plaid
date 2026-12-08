@@ -53,7 +53,10 @@ const FORBIDDEN_USES = [
   [/\bnew\s+Date\b(?!\s*\(\s*[^)\s])/, 'the clock'],
   // `Date()` called without `new` is the time as a string.
   [/(?<!\bnew\s+)(?<![\w.$])Date\s*\(/, 'the clock'],
-  [/\bperformance\.now\s*\(/, 'the clock'],
+  // `const { now } = Date`, `const D = Date`: the clock under another name.
+  [/=\s*Date\b(?!\s*[.(])/, 'the clock'],
+  [/\bperformance\./, 'the clock'],
+  [/\bprocess\.hrtime\b/, 'the clock'],
   [/\bMath\.random\s*\(/, 'chance'],
   [/\b(randomUUID|getRandomValues)\b/, 'chance'],
   [/\buuidv[47]\s*\(/, 'a new id'],
@@ -61,9 +64,9 @@ const FORBIDDEN_USES = [
   // Every Intl constructor, every toLocale call and localeCompare, whatever
   // their arguments: each follows the machine where the locale it asks for
   // is not supported, and the ICU version (view/order.js).
-  [/\bIntl\.\w+/, "the person's language"],
+  [/\bIntl\s*(\.\w+|\[)/, "the person's language"],
   [/\.toLocale\w*\s*\(/, "the person's language"],
-  [/\.localeCompare\s*\(/, "the person's language"],
+  [/\blocaleCompare\b/, "the person's language"],
 ];
 
 /**
@@ -278,6 +281,13 @@ it('finds every planted use', () => {
     "d.toLocaleDateString('und')": "the person's language",
     "n.toLocaleString('en')": "the person's language",
     "a.localeCompare(b, 'und')": "the person's language",
+    // The second pass's plants.
+    'const { now } = Date; now()': 'the clock',
+    'const D = Date;': 'the clock',
+    'String.prototype.localeCompare.call(a, b)': "the person's language",
+    "new Intl['Collator']()": "the person's language",
+    'process.hrtime.bigint()': 'the clock',
+    'performance.timeOrigin': 'the clock',
   };
   for (const [code, what] of Object.entries(plants)) {
     expect(usesIn(code), code).toEqual([`${what} | ${code}`]);
@@ -287,6 +297,8 @@ it('finds every planted use', () => {
     'new Date(ms).toISOString()',
     'isDate(x)',
     'myDate()',
+    'const d = new Date(x);',
+    'const t = Date.parse(s);',
   ]) {
     expect(usesIn(fine), fine).toEqual([]);
   }

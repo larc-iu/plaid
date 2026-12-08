@@ -16,7 +16,10 @@
 //     vocabComments,   // {vocabularyId: comments.listInVocab(id)}
 //     guidelines,      // guidelines.list(projectId, {includeBodies: true})
 //     media,           // Map documentId -> {bytes: Uint8Array, type}, the
-//                      //   recordings there are
+//                      //   recordings there are. Read for a snapshot only
+//                      //   (readProject's media: 'digest'), each is
+//                      //   {size, sha256} instead, which no export can write
+//                      //   from (readsSource refuses it).
 //     users,           // {userId: displayName}, the comments' authors
 //     tokenLayers,     // {tokenLayerId: {overlapMode, parentTokenLayer}}, as
 //                      //   tokenLayers.get answers it (a project read leaves

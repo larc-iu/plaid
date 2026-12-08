@@ -920,6 +920,11 @@ export function readsSource(reads) {
     media: (id) => {
       const m = reads.media?.get(id);
       if (!m) throw new Error(`No recording for document ${id}`);
+      if (!m.bytes) {
+        throw new Error(
+          `The recording of document ${id} was read as its size and hash alone (media: 'digest'), which no export can write`,
+        );
+      }
       return { bytes: m.bytes, ext: extensionForMediaType(m.type), mime: bareMediaType(m.type) };
     },
     userName: (id) => reads.users?.[id] ?? null,
