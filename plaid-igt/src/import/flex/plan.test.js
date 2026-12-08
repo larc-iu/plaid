@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { planFlexLexicon } from './lexiconPlan.js';
 import { planFlexProject, flexOperation } from './plan.js';
 import { readFlexFiles, buildFlexDocuments } from './choices.js';
+import { checkPlan } from '../planShape.js';
 import { fwbackup, ALL } from '../../../../plaid-convert/test/fixtures.js';
 
 const BASE_WS = 'lez';
@@ -740,6 +741,47 @@ describe('a plan as a function', () => {
       expect(a.documents.length).toBeGreaterThan(0);
     },
   );
+
+  it('is in the plan shape POST /imports takes, a lexicon made or borrowed', async () => {
+    const backup = await read('fwbackup', [fwbackup('Lake.fwbackup', { realShapes: true })]);
+    const made = planFlexProject(backup, {
+      projectName: 'Lake',
+      variants: true,
+      lexicon: { name: 'Lake Lexicon' },
+    });
+    expect(checkPlan(made)).toEqual([]);
+    const [vocab] = made.project.vocabs;
+    const borrowed = planFlexProject(await read('fwbackup', [fwbackup()]), {
+      projectName: 'Lake again',
+      lexicon: {
+        existing: {
+          id: vocab.id,
+          timeModified: '2026-12-08T00:00:00Z',
+          config: vocab.config,
+          items: vocab.items.slice(0, 2),
+        },
+      },
+    });
+    expect(checkPlan(borrowed)).toEqual([]);
+    expect(borrowed.project.vocabs[0]).toMatchObject({
+      link: true,
+      expected: { timeModified: '2026-12-08T00:00:00Z' },
+    });
+    // The two entries it reuses are named for a reader with no server.
+    expect(borrowed.knownItems.map((i) => i.id).sort()).toEqual(
+      vocab.items
+        .slice(0, 2)
+        .filter((i) =>
+          borrowed.documents.some((d) => d.vocabLinks?.some((l) => l.vocabItem === i.id)),
+        )
+        .map((i) => i.id)
+        .sort(),
+    );
+    const texts = planFlexProject(await read('flextext', [ALL().flextext].flat()), {
+      projectName: 'Lake',
+    });
+    expect(checkPlan(texts)).toEqual([]);
+  });
 
   describe('reads no clock, no random source and no network', () => {
     afterEach(() => vi.restoreAllMocks());
