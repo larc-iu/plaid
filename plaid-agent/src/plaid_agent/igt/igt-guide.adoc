@@ -543,6 +543,35 @@ It offers aligned plain text, tab-separated text, LaTeX (gb4e or ExPex), and lei
 The LaTeX keeps characters like ə and ∅ as they are, so typeset it with XeLaTeX or LuaLaTeX.
 Gloss parts written in capitals, such as NOM or 1SG, are set in small caps.
 
+== Sentence links
+
+A **sentence link** says how one sentence of a document relates to another, such as being an ungrammatical form or a paraphrase of it.
+Each linked sentence stays an ordinary sentence, segmented and glossed on its own.
+
+To link a sentence, press **Link** among its tools, choose a label, and pick the other sentence by its number or its first words.
+The label reads from the sentence you started on to the one you picked: sentence 12 is an ungrammatical form of sentence 9.
+The labels are the project's own list (see <<_annotation>>).
+
+Both sentences then show a chip under their fields: "ungrammatical form of 9" on sentence 12, and "12 is ungrammatical form of this" on sentence 9.
+A chip is a link to the other sentence, and its ▾ button changes the label or removes the link.
+
+A link joins two sentences of one document, never sentences of two documents.
+Two sentences hold one link at most, and a sentence can be linked to several others.
+A judgment mark such as `*` or `?` is not a link: it is a sentence field, best with a closed tagset.
+
+When the sentences change, the links follow them:
+
+* A split keeps the links on the first part.
+* A sentence whose text is deleted takes its links with it, and **Reset to single sentence** deletes every link.
+* A merge keeps the links of the first sentence. When only the second has links, the merged sentence keeps those.
+* **Copy** on a document's Details tab, **Copy project**, a restore from History and the Plaid IGT JSON archive keep the links.
+
+The LaTeX book prints linked sentences together as one example, (12a), (12b), with the sentence the others link to first.
+No other export carries a link.
+
+The assistant sees each sentence's links when it reads, and can propose making, relabelling or removing one in a plan you approve (see <<_plans>>).
+An assistant job never makes a link.
+
 == Saving
 
 A value is saved when you leave its cell, and there is no save button.
@@ -1849,6 +1878,7 @@ Where several fields hold the gloss, the definition or the part of speech, CLDF'
 
 A LaTeX book export turns the documents in its scope into a book of interlinear texts: a title, a table of contents, a list of abbreviations, and one chapter per document.
 Each sentence is a numbered example with the lines the Analyze tab shows, then the free translation and the other sentence fields.
+Sentences joined by a sentence link are one example with lettered parts, (12a), (12b), and the vocabulary's references to them carry the letter.
 The preset's **Example lines** and **Sentence fields** lists turn each line on or off and set their order.
 
 With **Vocabulary chapter** on, the book ends with the project's vocabulary, either the entries the texts link to or every entry.
@@ -1937,6 +1967,11 @@ With morphemes off, a word whose only morpheme is linked shows that link on the 
 **Tokenize new text**, on by default, splits the text added on the Baseline and Media tabs, and by the assistant, into words.
 
 This section also holds the project's **tagsets** (see <<_tagsets>>) and the **document metadata** fields shown on every document's Details tab.
+
+**Sentence links** lists the labels a link between two sentences can take (see <<_sentence_links>>), with buttons to add, reorder and remove one.
+A label that links use cannot be removed until those links are changed.
+A new project starts with five: ungrammatical form of, variant of, paraphrase of, response to, and correction of.
+A project made before sentence links shows that list with a **Set up sentence links** button, and links can be made once a maintainer presses it.
 
 === Ignored tokens rule
 

@@ -296,6 +296,21 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
             return f'Planned the tagset {q(a.get("tagset"))} on {q(a.get("field"))}'
         return f'Planned a change to the tagset {q(a.get("tagset"))}'
 
+    # --- links between sentences ------------------------------------------------------
+    if name == 'sentence_links':
+        act = _action(a)
+        if act == 'help':
+            return 'Read how sentence links work'
+        if act == 'list':
+            label = f' labelled {q(a["label"])}' if a.get('label') else ''
+            return f'Listed the sentence links{label}{in_doc(a)}'
+        pair = f'{a.get("sentence")} and {a.get("other")}'
+        if act == 'unlink':
+            return f'Planned removing the link between {pair}{in_doc(a)}'
+        if act == 'relabel':
+            return f'Planned relabelling the link between {pair} as {q(a.get("label"))}{in_doc(a)}'
+        return f'Planned linking {a.get("sentence")} to {a.get("other")} as {q(a.get("label"))}{in_doc(a)}'
+
     # --- a new field, a plan of its own -------------------------------------------
     if name == 'create_field':
         if a.get('scope') == 'entry':
@@ -342,6 +357,7 @@ _PROGRESS = {
     'worklist': lambda a: f'Listing {a.get("kind") or "unfinished"} work…',
     'check_lexicon': lambda a: 'Checking the lexicon…',
     'tagsets': lambda a: 'Checking a tagset…' if _action(a) == 'check' else 'Working on tagsets…',
+    'sentence_links': lambda a: 'Listing sentence links…' if _action(a) == 'list' else 'Working on sentence links…',
     'senses': lambda a: {'help': 'Reading how to change the sense tree…', 'add': 'Adding a sense…',
                          'move': 'Renumbering a sense…', 'free': 'Freeing a sense…',
                          'order_homographs': 'Ordering the entries spelled the same…',
@@ -361,6 +377,7 @@ _PROGRESS = {
 # manual) and check.
 _READING = {'analyze_sentence': lambda a: META if a.get('help') else None,
             'tagsets': lambda a: {'help': META, 'check': READ}.get(_action(a)),
+            'sentence_links': lambda a: {'help': META, 'list': READ}.get(_action(a)),
             'senses': lambda a: META if _action(a) == 'help' else None,
             'app_guide': lambda a: META,
             'propose_job': lambda a: {'help': META, 'facts': READ}.get(_action(a), PLAN),

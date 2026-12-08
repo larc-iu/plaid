@@ -167,6 +167,14 @@ class IgtProject:
     # the Analyze grid draws no morpheme, so nothing the assistant plans may
     # write one a person would approve and never see (``morphemes_hidden``).
     morphemes_shown: bool = True
+    # Links between two sentences of one document (plaid-igt
+    # domain/sentenceLinks.js): the span layer holding a span on each linked
+    # sentence and the relation layer of the links on it, each found by its
+    # ``igt.sentenceLinks`` mark, never by name, and the labels the project
+    # lists. None and [] in a project without them.
+    link_ends_layer_id: Optional[str] = None
+    links_layer_id: Optional[str] = None
+    link_labels: List[str] = dataclasses.field(default_factory=list)
 
     @property
     def morphemes_hidden(self) -> bool:
@@ -285,6 +293,7 @@ class IgtProject:
         if self.alignment_layer_id:
             ids.append(self.alignment_layer_id)
         ids.extend(f.layer_id for f in self.fields.values())
+        ids.extend([self.link_ends_layer_id, self.links_layer_id])
         return [i for i in dict.fromkeys(ids) if i]
 
     def field_by_layer(self, layer_id: str) -> Optional[Field]:
@@ -319,6 +328,22 @@ class IgtProject:
         if len(self.vocabs) == 1:
             return self.vocabs[0]
         raise ValueRefusal('Several lexicons; name one: ' + ', '.join(v['name'] for v in self.vocabs), kind='ambiguous')
+
+
+#: The config key (under ``igt``) that marks the two sentence-link layers,
+#: and its value on each (plaid-igt domain/sentenceLinks.js).
+SENTENCE_LINKS_KEY = 'sentenceLinks'
+LINK_ENDS, LINKS = 'ends', 'links'
+
+
+def sentence_link_layers(sentence_layer: Optional[dict]) -> Tuple[Optional[dict], Optional[dict]]:
+    """(ends span layer, links relation layer) on a sentence token layer of a
+    project read, each the first with its mark, or None."""
+    ends = next((sl for sl in (sentence_layer or {}).get('span_layers') or []
+                 if read_igt(sl.get('config'), SENTENCE_LINKS_KEY) == LINK_ENDS), None)
+    links = next((rl for rl in (ends or {}).get('relation_layers') or []
+                  if read_igt(rl.get('config'), SENTENCE_LINKS_KEY) == LINKS), None)
+    return ends, links
 
 
 def load_project(client, project_id: str) -> IgtProject:
@@ -357,6 +382,8 @@ def load_project(client, project_id: str) -> IgtProject:
         f.lexicon_field = lf if isinstance(lf, str) and lf else None
         sr = sentence_roles.get(f.layer_id)
         f.sentence_role = sr if f.scope == 'Sentence' and isinstance(sr, str) and sr else None
+    link_ends, links = sentence_link_layers(sent)
+    link_labels = read_igt((links or {}).get('config'), 'labels') if links else None
     metadata = [m for m in (read_igt(p.get('config'), 'documentMetadata') or []) if isinstance(m, dict) and m.get('name')]
     metadata_tagsets, metadata_tagset_names = {}, {}
     for m in metadata:
@@ -382,6 +409,9 @@ def load_project(client, project_id: str) -> IgtProject:
         alignment_layer_id=aligned['id'] if aligned else None,
         roles={k: list(p.get(k) or []) for k in ('maintainers', 'writers', 'readers')},
         morphemes_shown=morphemes_enabled(morph),
+        link_ends_layer_id=link_ends['id'] if link_ends and links else None,
+        links_layer_id=links['id'] if links else None,
+        link_labels=[l for l in (link_labels or []) if isinstance(l, str)],
     )
 
 
@@ -564,6 +594,20 @@ class Word:
 
 
 @dataclass
+class SentenceLink:
+    """A link from one sentence of the document to another: the ``source``
+    sentence is ‹label› the ``target`` one ("s3 is ungrammatical form of
+    s1"). Sentences by index, from 1. ``source_end`` and ``target_end`` are
+    the spans on them that the relation joins."""
+    id: str
+    source: int
+    target: int
+    label: str
+    source_end: str
+    target_end: str
+
+
+@dataclass
 class Sentence:
     id: str
     index: int
@@ -572,6 +616,10 @@ class Sentence:
     end: int
     fields: Dict[str, Span] = field(default_factory=dict)
     words: List[Word] = field(default_factory=list)
+    #: The links it is in, either end, in the order the server holds them.
+    links: List[SentenceLink] = field(default_factory=list)
+    #: The span on it that holds its links' ends, or None.
+    link_end: Optional[str] = None
 
 
 @dataclass
@@ -761,6 +809,7 @@ def parse_document(raw: dict, project: IgtProject) -> IgtDoc:
         sentences.append(Sentence(
             id=s['id'], index=si, text=''.join(chars[s['begin']:s['end']]).strip(),
             begin=s['begin'], end=s['end'], fields=sent_spans.get(s['id'], {}), words=ws))
+    _parse_sentence_links(raw, project, sentences)
     # Where each multi-word expression's members sit, so a read can name them.
     at = {w.id: (s.index, w.index) for s in sentences for w in s.words}
     seen = set()
@@ -773,6 +822,52 @@ def parse_document(raw: dict, project: IgtProject) -> IgtDoc:
     return IgtDoc(raw['id'], raw.get('name') or '', text.get('id'), body, sentences, raw.get('metadata') or {},
                   raw.get('version'), media_url=raw.get('media_url'),
                   media_duration=raw.get('media_duration'), segments=_segments(raw, project, chars))
+
+
+def _parse_sentence_links(raw: dict, project: IgtProject, sentences: List[Sentence]) -> None:
+    """Each sentence's link end and its links, from the document's
+    sentence-link layers. A link whose ends do not each sit on one of its
+    sentences is left out."""
+    if not project.link_ends_layer_id or not project.links_layer_id:
+        return
+    _, sent_layer = find_layer(raw.get('text_layers'), project.sentence_layer_id)
+    ends = next((sl for sl in (sent_layer or {}).get('span_layers') or []
+                 if sl.get('id') == project.link_ends_layer_id), None)
+    if not ends:
+        return
+    by_id = {s.id: s for s in sentences}
+    on: Dict[str, Sentence] = {}
+    for sp in ends.get('spans') or []:
+        toks = sp.get('tokens') or []
+        if len(toks) == 1 and toks[0] in by_id:
+            on[sp['id']] = by_id[toks[0]]
+            by_id[toks[0]].link_end = by_id[toks[0]].link_end or sp['id']
+    rel = next((rl for rl in ends.get('relation_layers') or [] if rl.get('id') == project.links_layer_id), None)
+    for r in (rel or {}).get('relations') or []:
+        a, b = on.get(r.get('source')), on.get(r.get('target'))
+        if not a or not b:
+            continue
+        link = SentenceLink(r['id'], a.index, b.index, r.get('value') if isinstance(r.get('value'), str) else '',
+                            r['source'], r['target'])
+        a.links.append(link)
+        if b is not a:
+            b.links.append(link)
+
+
+#: The most links one sentence's line shows.
+MAX_LINKS_SHOWN = 8
+
+
+def links_line(s: Sentence) -> Optional[str]:
+    """A sentence's links as a read shows them, or None: "ungrammatical form
+    of s1" for one it links from, "s5 is paraphrase of this" for one linked
+    to it."""
+    if not s.links:
+        return None
+    said = [f'{l.label} s{l.target}' if l.source == s.index else f's{l.source} is {l.label} this'
+            for l in s.links[:MAX_LINKS_SHOWN]]
+    more = len(s.links) - MAX_LINKS_SHOWN
+    return '  Sentence links: ' + '; '.join(said) + (f'; and {more} more' if more > 0 else '')
 
 
 def _segments(raw: dict, project: IgtProject, chars: List[str]) -> List['Segment']:
@@ -1085,6 +1180,9 @@ def render_sentence(s: Sentence, project: IgtProject, view: Optional[View] = Non
         sp = s.fields.get(f.name) if view is None or view.shows(f) else None
         if sp and sp.value != '':
             lines.append(f'  {f.name}: {_mark(sp.value, sp.metadata)}')
+    said = links_line(s)
+    if said:
+        lines.append(said)
     if view is None or view.words:
         for w in s.words:
             lines.append('  ' + render_word(w, project, s.index, view, name))

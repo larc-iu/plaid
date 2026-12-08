@@ -105,7 +105,7 @@ Running code:
 
 ## Tools
 
-70 tools, in the order the model receives them: 40 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
+71 tools, in the order the model receives them: 41 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
 
 ### project_overview
 
@@ -649,6 +649,16 @@ PLAN: set up tagsets (the value lists fields are held to): create, change, close
 - `field` (string)
 - `lexicon` (string)
 - `changes` (object)
+
+### sentence_links
+
+PLAN: links between two sentences of one document, each with a label from the project's list ("s3 is ungrammatical form of s1"): make, relabel or remove one, or list them. Call with action "help" first.
+
+- `action` (one of `help`, `list`, `link`, `relabel`, `unlink`, required)
+- `document` (string): Document id or exact name (see project_overview).
+- `sentence` (string)
+- `other` (string)
+- `label` (string)
 
 ### create_field
 

@@ -83,6 +83,11 @@ wire's key recasing):
                   (a multi-word expression: one link over two or more words, and unlink with token_ids is one too)
   set_morph_type  {morpheme_id, morph_type|null}   (stamped as every rewrite is)
   add_comment     {entity_type, entity_id, body, anchor_label, document_id}   (unaudited, as every comment)
+  link_sentences  {document_id, source_id, target_id, value, source_end|null, target_end|null}   (a link
+                   between two sentences of one document, the span on each made first where the sentence
+                   has none: see igt/sentencelinks.py. No provenance, as the app writes none)
+  relabel_sentence_link {document_id, link_id, value, was, sentence_id}   (value: the link's new label)
+  unlink_sentences {document_id, link_id, spare_ends: [span id], sentence_id}   (the spans left holding no link go)
   restore_document {document_id, as_of}   (the server's own restore, always a plan of its own)
   set_tagset      {owner: 'project'|vocab id, was, name, before, after}   (a tagset as it will read, after null
                    to delete it, was its stored name. Settings, always a plan of their own, which the app
@@ -282,6 +287,9 @@ class Context:
         # each by what it holds (HUNT-model M1), and the approval confirms
         # one left machine-made once the merges stand.
         self.merged_spans: List[tuple] = []
+        # The span each sentence a link of the plan joins is given, by the
+        # sentence's id, when it held none (`_link_end`).
+        self.link_ends: Dict[str, str] = {}
 
     def made_id(self, key: str) -> str:
         """The id the entry the plan creates under ``key`` is made under."""
@@ -822,6 +830,43 @@ def _apply_delete_word(ctx: Context, op) -> int:
     return 1
 
 
+def _link_end(ctx: Context, sentence_id: str, held: Optional[str]) -> str:
+    """The span on a sentence a link joins: the one it holds, or one made in
+    the plan's batch, once however many links of the plan name the sentence
+    (the layer holds one per sentence)."""
+    if held:
+        return held
+    made = ctx.link_ends
+    if sentence_id not in made:
+        made[sentence_id] = new = ctx.b.new_id()
+        layer = ctx.project.link_ends_layer_id
+        ctx.b.add(lambda batch: batch.spans.create(layer, [sentence_id], None, id=new))
+    return made[sentence_id]
+
+
+def _apply_link_sentences(ctx: Context, op) -> int:
+    if not ctx.project or not ctx.project.links_layer_id:
+        raise PlanError('This project has no sentence links.')
+    source = _link_end(ctx, op['source_id'], op.get('source_end'))
+    target = _link_end(ctx, op['target_id'], op.get('target_end'))
+    rid = ctx.b.new_id()
+    layer = ctx.project.links_layer_id
+    ctx.b.add(lambda batch, o=op: batch.relations.create(layer, source, target, o['value'], id=rid))
+    return 1
+
+
+def _apply_relabel_sentence_link(ctx: Context, op) -> int:
+    ctx.b.add(lambda batch, o=op: batch.relations.update(o['link_id'], o['value']))
+    return 1
+
+
+def _apply_unlink_sentences(ctx: Context, op) -> int:
+    ctx.drop('relations', op['link_id'])
+    for end in op.get('spare_ends') or []:
+        ctx.drop('spans', end)
+    return 1
+
+
 def _apply_split_sentence(ctx: Context, op) -> int:
     ctx.b.add(lambda batch, o=op: batch.tokens.split(o['sentence_id'], o['position'], id=ctx.b.new_id()))
     return 1
@@ -1351,6 +1396,21 @@ KIND = ok.registry([
            # split or a merge of one is dropped at approval rather than refused
            # here (see `certain`).
            certain=False, extra={'reshapes': ('sentence_id',)}),
+    # Links between two sentences of one document (igt/sentencelinks.py). A
+    # person's, as the app's are: no provenance, so one Approve.
+    OpKind('link_sentences', ('sentence link', 'sentence links'), replaces=None,
+           required=('document_id', 'source_id', 'target_id', 'value'),
+           apply=_apply_link_sentences, at=('source_id',), at_kind=TOKEN, token_keys=('source_id', 'target_id'),
+           target=lambda op: ('sentence_link', tuple(sorted((op.get('source_id'), op.get('target_id'))))),
+           stamped=False),
+    OpKind('relabel_sentence_link', ('relabelled sentence link', 'relabelled sentence links'), replaces=None,
+           required=('document_id', 'link_id', 'value'),
+           apply=_apply_relabel_sentence_link, at=('sentence_id',), at_kind=TOKEN,
+           target=lambda op: ('sentence_link_label', op.get('link_id')), stamped=False),
+    OpKind('unlink_sentences', ('removed sentence link', 'removed sentence links'), replaces=None,
+           required=('document_id', 'link_id'),
+           apply=_apply_unlink_sentences, at=('sentence_id',), at_kind=TOKEN,
+           target=lambda op: ('sentence_unlink', op.get('link_id')), stamped=False),
     OpKind('add_comment', ('comment', 'comments'), replaces=None, required=('entity_type', 'entity_id', 'body'),
            apply=apply_add_comment, at=('entity_id',), at_kind=TOKEN, token_keys=('entity_id',), stamped=False),
     OpKind('restore_document', ('document restore', 'document restores'), replaces=None,

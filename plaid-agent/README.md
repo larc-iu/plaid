@@ -113,8 +113,13 @@ and the approver chooses: **Approve as verified** records every change as made
 by the assistant and confirmed by the approver, **Approve as unverified**
 records every value the assistant writes as its proposal, unconfirmed, as a
 service's proposal is. A confirmation in the plan is made under either button,
-and a plan in which nothing can be marked verified or unverified (only confirmations, deletions, renames or settings changes, for example) offers one Approve. Ticking **Record as human-made** records it as the approver's
+and a plan in which nothing can be marked verified or unverified (only confirmations, deletions, renames, links between sentences or settings changes, for example) offers one Approve. Ticking **Record as human-made** records it as the approver's
 own work instead.
+
+A read shows each sentence's links to other sentences of its document
+("Sentence links: ungrammatical form of s1"), and `sentence_links`, behind its
+`help`, lists them and plans making, relabelling or removing one, with a label
+from the project's list. A job is never offered it.
 
 Replies cite evidence with a tag, `<cite doc="Text 1" ref="s3"/>` (`ref` may
 also be a word, `s3.w2`, or a morpheme, `s3.w2.m1`); the service resolves each

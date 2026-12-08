@@ -37,6 +37,7 @@ from ..core.replace import REPLACEMENT_HELP
 from ..core.scope import among_documents
 from .guide import t_app_guide
 from .tagsets import t_tagsets
+from .sentencelinks import t_sentence_links
 from .fields import t_create_field
 from .jobcard import t_propose_job
 from .jobread import t_read_job
@@ -572,6 +573,17 @@ TOOLS += [_fn('tagsets',
                'changes': {'type': 'object'}}, ['action'])]
 _IMPL['tagsets'] = t_tagsets
 
+# Links between two sentences of one document, behind one short schema and
+# its manual: few conversations touch one (sentencelinks.py).
+TOOLS += [_fn('sentence_links',
+              'PLAN: links between two sentences of one document, each with a label from the project\'s '
+              'list ("s3 is ungrammatical form of s1"): make, relabel or remove one, or list them. Call with '
+              'action "help" first.',
+              {'action': {'type': 'string', 'enum': ['help', 'list', 'link', 'relabel', 'unlink']},
+               'document': _DOC, 'sentence': {'type': 'string'}, 'other': {'type': 'string'},
+               'label': {'type': 'string'}}, ['action'])]
+_IMPL['sentence_links'] = t_sentence_links
+
 # A new field, behind one short schema: few conversations make one, and none
 # without the user asking (fields.py).
 TOOLS += [_fn('create_field',
@@ -637,7 +649,7 @@ TOOLS, WRITE_TOOLS, tools_for, call_tool = toolkit.build(
     web='this corpus and its lexicons', code='the texts and lexicons',
     code_functions=', lexicon(), recording()', rewrite=entry_form_named_form,
     # A plan tool's actions that only read, open to a Reader (REV-SVB-R2-2).
-    read_actions={'tagsets': ('check',)})
+    read_actions={'tagsets': ('check',), 'sentence_links': ('list',)})
 
 #: The tools that do nothing but segment words or change a morpheme, which a
 #: project with morphemes off is not offered: every call of theirs would be
@@ -834,7 +846,7 @@ SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 #: Tools no job context is offered: drafting a job, and reading jobs, are the
 #: chat's business (REV-JG-13), and so is a new field, which only a person
 #: asks for (the owner's ruling of 2026-12-05).
-JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field')
+JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links')
 #: Tools the planning context is not offered besides: it stages nothing, so
 #: reading or dropping a staged plan means nothing there (REV-JG-22).
 PLAN_LEFT_OUT = ('discard_plan', 'plan_status')

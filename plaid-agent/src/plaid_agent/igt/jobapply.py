@@ -46,7 +46,10 @@ SETUP_KINDS = frozenset({'add_guideline', 'revise_guideline', 'rewrite_guideline
 #: confirmation makes work verified where a job writes only unverified
 #: proposals, and a restore is the server's own operation over a whole
 #: document, outside the job's History entry of it.
-UNAPPLIED_KINDS = frozenset({'bulk_scope', 'confirm', 'restore_document'})
+UNAPPLIED_KINDS = frozenset({'bulk_scope', 'confirm', 'restore_document',
+                             # A link between sentences is a person's: a job is never offered the
+                             # tool (toolkit.JOB_LEFT_OUT), and one a job holds is listed, never made.
+                             'link_sentences', 'relabel_sentence_link', 'unlink_sentences'})
 PROPOSED_KINDS = SETUP_KINDS | UNAPPLIED_KINDS
 #: Kinds that write nothing of their own: a value kept out of a rule, which
 #: means nothing once the rule itself is a proposed change.

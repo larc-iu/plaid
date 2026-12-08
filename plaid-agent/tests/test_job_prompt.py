@@ -97,7 +97,7 @@ def test_a_piece_is_offered_the_chats_tools_but_drafting_and_reading_jobs():
     ws.edits_text = True
     names = [t['function']['name'] for t in toolkit.job_piece_tools(ws)]
     chat = [t['function']['name'] for t in toolkit.tools_for(ws)]
-    assert names == [n for n in chat if n not in ('propose_job', 'read_job', 'create_field')], \
+    assert names == [n for n in chat if n not in ('propose_job', 'read_job', 'create_field', 'sentence_links')], \
         'the same list, in the same order'
     assert 'run_code' in names or 'run_code' not in chat, 'the code tool wherever the chat has it'
     assert {t['function']['name'] for t in toolkit.job_piece_tools(ws, plan_only=True)} == \
