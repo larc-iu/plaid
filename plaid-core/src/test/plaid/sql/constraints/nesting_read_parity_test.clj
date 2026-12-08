@@ -7,7 +7,9 @@
   put back (`old-read`), and compares the outcomes. The parents are placed
   with SQL, so a case can hold any shape the stored data can, among them
   zero-width parents inside and at the edges of others, which a text save
-  may leave."
+  may leave, and parents of positive width that overlap, which no route
+  makes. On those the near read misses the long parent that holds a child,
+  and the check asks every parent before it refuses (REV-C8 F1)."
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing use-fixtures]]
             [plaid.fixtures :as fix :refer [with-db with-mount-states with-rest-handler with-admin
@@ -106,6 +108,15 @@
                        [x x])))]
     (into spans (concat zeros (take (ri 3) zeros)))))
 
+(defn- overlapping-layout
+  "A non-overlapping layout with long parents of positive width laid over
+  it, as no route lets one be stored."
+  [rng]
+  (let [ri (fn [n] (.nextInt ^java.util.Random rng (int n)))]
+    (into (non-overlapping-layout rng)
+          (for [_ (range (inc (ri 6)))]
+            (let [b (ri (- text-length 10))] [b (min text-length (+ b 10 (ri 1500)))])))))
+
 (defn- partition-layout [rng]
   (let [ri (fn [n] (.nextInt ^java.util.Random rng (int n)))]
     (loop [x 0 out []]
@@ -170,7 +181,10 @@
          ["three layers: parts under words" :words [[0 3] [4 9] [10 12]] :parts [[0 3] [4 9] [4 9] [10 12]]]
          ["three layers: a part across two words" :words [[0 3] [4 9] [10 12]] :parts [[0 3] [2 5]]]
          ["an :any parent, the full read" :loose [[0 100] [10 20] [50 3000]] :under-loose [[15 18] [60 70]]]
-         ["an :any parent, a child only a long parent holds" :loose [[0 3000] [10 20] [30 40]] :under-loose [[25 28] [35 38]]]]
+         ["an :any parent, a child only a long parent holds" :loose [[0 3000] [10 20] [30 40]] :under-loose [[25 28] [35 38]]]
+         ["overlapping parents placed by SQL: a long parent holds the children" :root [[0 100] [10 20]] :under-root [[50 60] [61 70]]]
+         ["overlapping parents placed by SQL: one child held only by the long one" :root [[0 100] [10 20] [60 80]] :under-root [[61 70] [85 90]]]
+         ["overlapping parents placed by SQL: a child held by none" :root [[0 100] [10 20]] :under-root [[50 60] [95 105]]]]
         answers (atom {})]
     (doseq [[label pl parents cl children] cases
             op ops]
@@ -184,6 +198,10 @@
       (is (= :ok (@answers ["a zero-width parent inside the one that contains the child" :bulk-create])))
       (is (= :ok (@answers ["two zero-width parents where the child begins" :bulk-create])))
       (is (= :ok (@answers ["an :any parent, a child only a long parent holds" :bulk-create])))
+      (is (= :ok (@answers ["overlapping parents placed by SQL: a long parent holds the children" :bulk-create])))
+      (is (= :ok (@answers ["overlapping parents placed by SQL: one child held only by the long one" :bulk-create])))
+      (is (= "Token is not contained within any parent-layer token"
+             (first (@answers ["overlapping parents placed by SQL: a child held by none" :bulk-create]))))
       (doseq [l ["a child spanning two parents" "the first child begins before every parent" "a child in a gap"
                  "a child past every parent" "no parents at all" "the last child outside, far away"
                  "three layers: a part across two words"]]
@@ -199,6 +217,7 @@
     (doseq [[label pl cl layout] [["partitioning parents" :sentences :words partition-layout]
                                   ["non-overlapping parents" :words :parts non-overlapping-layout]
                                   ["a non-overlapping root" :root :under-root non-overlapping-layout]
+                                  ["overlapping parents placed by SQL" :root :under-root overlapping-layout]
                                   ["an :any parent" :loose :under-loose any-layout]]
             _ (range 12)]
       (let [parents (layout rng)]
@@ -213,7 +232,8 @@
             (swap! seen conj [label (if (= :ok new) :ok (first new))])
             (is (= old new) (str label " " op " " (pr-str children)))))))
     (testing "every kind of parent layer gave both answers"
-      (doseq [label ["partitioning parents" "non-overlapping parents" "a non-overlapping root" "an :any parent"]]
+      (doseq [label ["partitioning parents" "non-overlapping parents" "a non-overlapping root" "an :any parent"
+                     "overlapping parents placed by SQL"]]
         (is (contains? @seen [label :ok]) label)
         (is (contains? @seen [label "Token is not contained within any parent-layer token"]) label)))))
 
@@ -230,3 +250,20 @@
             (vec details))
         (is (not-any? #(str/starts-with? % "SCAN") details) (vec details))
         (is (not-any? #(str/includes? % "TEMP B-TREE") details) (vec details))))))
+
+(deftest a-bulk-create-under-overlapping-parents-answers-as-before
+  ;; REV-C8 F1: a non-overlapping root holding [0,100] and [10,20], placed
+  ;; by SQL as no route allows. Children [50,60] and [61,70] lie in the long
+  ;; parent only. The full read accepted them, so the route must too.
+  (let [w (world!)]
+    (place! w (:root w) [[0 100] [10 20]])
+    (let [r (api-call admin-request {:method :post :path "/api/v1/tokens/bulk"
+                                     :body [{:token-layer-id (:under-root w) :text (:text w) :begin 50 :end 60}
+                                            {:token-layer-id (:under-root w) :text (:text w) :begin 61 :end 70}]})]
+      (is (= 201 (:status r)) (pr-str (:body r))))
+    (testing "a chunk none of whose children any parent holds is still refused"
+      (let [r (api-call admin-request {:method :post :path "/api/v1/tokens/bulk"
+                                       :body [{:token-layer-id (:under-root w) :text (:text w) :begin 50 :end 60}
+                                              {:token-layer-id (:under-root w) :text (:text w) :begin 101 :end 110}]})]
+        (is (= 400 (:status r)))
+        (is (= "Token is not contained within any parent-layer token" (-> r :body :error)))))))

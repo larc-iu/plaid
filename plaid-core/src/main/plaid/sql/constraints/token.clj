@@ -226,43 +226,40 @@
        "WHERE token_layer_id = ? AND document_id = ? AND begin >= ? AND begin <= ?"))
 
 (defn- parents-for-children
-  "The parent-layer tokens (same doc) that can contain one of `children`,
-  for `parent-cover`. Reading every parent of the document for every chunk
-  made a long document's token writes grow with the square of its length
-  (PERF-WRITE C8, PERF-UD).
+  "The parent-layer tokens (same doc) that `parent-cover` first asks about
+  the chunk `children`: on a :non-overlapping or :partitioning parent
+  layer (the only modes a parent layer may have,
+  `token-layer/validate-parent!`, fixed at creation), only those near the
+  chunk, and on a parent layer of another mode every parent as before.
+  Reading every parent of the document for every chunk made a long
+  document's token writes grow with the square of its length (PERF-WRITE C8,
+  PERF-UD).
 
-  When the parent layer is :non-overlapping or :partitioning (the only modes
-  a parent layer may have, `token-layer/validate-parent!`, and fixed at
-  creation) and every child has whole-number offsets with begin < end, it
-  reads only two things. The first is the greatest begin, at or before the
-  children's least begin, of a parent of positive width. The second is
-  every parent beginning between that begin and the children's greatest
-  end. A parent that contains a child [b, e) has begin <= b and end >= e.
-  If it began before that greatest begin, it would overlap that parent of
-  positive width, which its layer does not allow. A zero-width parent
-  contains no child, so the probe passes over it. Otherwise (a child
-  zero-width or inverted, which `enforce-nesting!` refuses or judges as
-  before, or a parent layer of another mode) it reads every parent as
-  before.
+  Near the chunk means two reads. The first is the greatest begin, at or
+  before the children's least begin, of a parent of positive width. The
+  second is every parent beginning between that begin and the children's
+  greatest end. A parent that holds a child [b, e) begins at or before b and
+  ends at or after e, so on a layer whose parents of positive width do not
+  overlap, one beginning before that greatest begin would overlap the parent
+  there. A zero-width parent holds no child, so the probe passes over it (a
+  text save may leave a word around one).
 
-  This relies on no two parents of positive width overlapping. Every
-  token route checks the layer's mode (`enforce!`), copy and restore write
-  rows of states that held it, and a text save moves tokens in order and
-  makes new words only where no token of the layer stands. A zero-width
-  token covers no character, so a save may put a word around one, and no
-  check after the save would refuse it. That is why the probe passes over
-  zero-width parents and does not rely on them."
+  These parents are a subset of all of them, so a child they hold is held.
+  A child they do not hold is asked again of every parent before it is
+  refused (`enforce-nesting!`). The answer is therefore the full read's
+  whatever the stored data, and a chunk that is accepted, the usual case,
+  costs only these two reads. Every child's offsets are whole numbers with
+  begin <= end here, since `create-tokens!` checks them before `enforce!`
+  and is the one caller passing more than one child."
   [db parent-layer-id doc-id children]
-  (let [extents (mapv (juxt :token/begin :token/end) children)]
-    (if (and (#{:non-overlapping :partitioning} (layer-overlap-mode db parent-layer-id))
-             (every? (fn [[b e]] (and (integer? b) (integer? e) (< b e))) extents))
-      (let [lo (apply min (map first extents))
-            hi (apply max (map second extents))
-            from (or (:begin (psc/q1 db [nearest-parent-begin-sql parent-layer-id doc-id lo]))
-                     lo)]
-        (->> (psc/q db [parents-beginning-in-sql parent-layer-id doc-id from hi])
-             (mapv token-row->light)))
-      (parent-tokens-for-doc db parent-layer-id doc-id))))
+  (if (#{:non-overlapping :partitioning} (layer-overlap-mode db parent-layer-id))
+    (let [lo (apply min (map :token/begin children))
+          hi (apply max (map :token/end children))
+          from (or (:begin (psc/q1 db [nearest-parent-begin-sql parent-layer-id doc-id lo]))
+                   lo)]
+      (->> (psc/q db [parents-beginning-in-sql parent-layer-id doc-id from hi])
+           (mapv token-row->light)))
+    (parent-tokens-for-doc db parent-layer-id doc-id)))
 
 (defn- parent-cover
   "A test of whether some token of `parents` contains [begin, end), the
@@ -670,8 +667,12 @@
         (let [doc-id (:doc-id ctx)
               child-records (filter #(= layer (:token/layer %)) records)
               ;; Batch the parent lookup when checking >1 child.
+              ;; The parents near the chunk first, and every parent only for
+              ;; a child they do not hold (`parents-for-children`).
               covered? (if (> (count child-records) 1)
-                         (parent-cover (parents-for-children tx parent-layer doc-id child-records))
+                         (let [near (parent-cover (parents-for-children tx parent-layer doc-id child-records))
+                               all (delay (parent-cover (parent-tokens-for-doc tx parent-layer doc-id)))]
+                           (fn [b e] (or (near b e) (@all b e))))
                          (fn [b e] (some? (containing-parent tx parent-layer doc-id b e))))]
           (doseq [rec child-records]
             (let [b (:token/begin rec) e (:token/end rec)]
