@@ -1,8 +1,8 @@
 // "Import archive" — recreate a project from a Plaid IGT JSON export
 // (docs/native-format.md). Flow: pick file → read + validate client-side →
-// review (project name, archive contents) → run (shared project setup, then
-// the native import engine) → done. A run that stops leaves a project that is
-// only deleted (useProjectImportRun).
+// review (project name, archive contents) → run (the archive planned as the
+// project it makes, then sent one document a request) → done. A run that
+// stops part way leaves a project that is only deleted (useProjectImportRun).
 
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -20,16 +20,14 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { readNativeArchive } from '../../import/native/readArchive';
-import {
-  deriveSetupData,
-  nativeProjectName,
-  nativeSource,
-  runNativeImport,
-} from '../../import/native/importEngine';
+import { NATIVE_OPERATION, nativeProjectName, nativeSource } from '../../import/native/plan';
+import { planArchiveImport } from '../../import/native/run';
+import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
+import { useServerLimits } from '@/hooks/useServerLimits';
 import { t } from '@ui/lib/i18n.js';
 
-import { nativeImportProgress } from '../../import/progress';
+import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { NATIVE_IMPORT_KIND } from '@/domain/importFinish';
@@ -68,6 +66,7 @@ export const ImportNativeProject = () => {
     stop,
     start,
   } = useProjectImportRun({ client, kind: NATIVE_IMPORT_KIND });
+  const limits = useServerLimits();
 
   const handleFile = async (file) => {
     if (!file) return;
@@ -88,15 +87,10 @@ export const ImportNativeProject = () => {
   const startImport = () =>
     start({
       source: nativeSource(archive.manifest),
-      setupData: () => deriveSetupData(archive.manifest, projectName.trim(), archive.vocabularies),
-      run: ({ projectId, shouldStop, setProgress }) =>
-        runNativeImport({
-          client,
-          projectId,
-          archive,
-          shouldStop,
-          onProgress: nativeImportProgress(setProgress, archive.documents.length),
-        }),
+      planned: () => planArchiveImport(client, archive, projectName.trim()),
+      operation: NATIVE_OPERATION,
+      limits: ingestLimitsFor(limits),
+      onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
     });
 
   const manifest = archive?.manifest;

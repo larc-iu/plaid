@@ -54,6 +54,17 @@ const mask = (s) => String(s).replace(UUID, '#id').replace(TIME, '#time');
  */
 const EXPECTED = [
   {
+    case: '^real-native',
+    what: '^audit',
+    why:
+      'An archive goes as a plan: setup, the engine and its patches become one import operation of ' +
+      'the same small routes. Each layer is made with its config and no field rule (where setup ' +
+      'declared the rules and the engine took them off), each document with its metadata, rows and ' +
+      'references written once (where the engine set metadata again and patched entries and rows ' +
+      "after), the recordings with the import's audit label. The record and the vocabularies' " +
+      'marks are written in the first request only when there are several.',
+  },
+  {
     case: '.',
     what: '^audit',
     why:
@@ -118,6 +129,41 @@ function realCases() {
   const conv = join(FIX, 'round-2026-12-08/REV-CONV4/scratch');
   add('real-srt-bora', 'srt', listFiles(join(conv, 'out-bora-srt'), /\.srt$/));
   add('real-vtt-bora', 'vtt', listFiles(join(conv, 'out-bora-vtt'), /\.vtt$/));
+  // Plaid IGT archives: the kitchen sink's projects as core exported them
+  // (with other apps' layers, a UD-only project, a blacklist, a bare one),
+  // the fidelity suite's own, and real projects' exports.
+  const sink = join(FIX, 'round-2026-12-08/CONV4/scratch/sink');
+  for (const f of listFiles(sink, /\.zip$/))
+    add(`real-native-sink-${basename(f, '.zip')}`, 'native', [f]);
+  for (const f of listFiles(join(REPO, 'plaid-igt/e2e/fidelity/fixtures'), /\.zip$/)) {
+    add(`real-native-fixture-${basename(f, '.zip')}`, 'native', [f]);
+  }
+  const perf = join(FIX, 'round-2026-12-07/PERF-NATIVE/scratch/zips');
+  for (const name of [
+    'base',
+    'borrower',
+    'comments',
+    'vocab10',
+    'vocab50',
+    'fields10',
+    'hosted',
+    'longdoc8',
+  ]) {
+    add(`real-native-perf-${name}`, 'native', [join(perf, `${name}.zip`)]);
+  }
+  add('real-native-lezgi', 'native', [
+    join(FIX, 'round-2026-12-08/CORESPEED/scratch/fixtures/lezgi-native.zip'),
+  ]);
+  add('real-native-kukufia', 'native', [
+    join(FIX, 'demo-2026-11/lanes/IGTC/downloads/kukufia/json-Kukufia-export.zip'),
+  ]);
+  if (process.env.PLAID_IDENTITY_LARGE) {
+    add('real-native-komnzo', 'native', [
+      join(FIX, 'demo-2026-11/lanes/IGTC/downloads/project/json-Komnzo-export.zip'),
+    ]);
+    add('real-native-perf-x5', 'native', [join(perf, 'x5.zip')]);
+    add('real-native-perf-longdoc40', 'native', [join(perf, 'longdoc40.zip')]);
+  }
   return out;
 }
 

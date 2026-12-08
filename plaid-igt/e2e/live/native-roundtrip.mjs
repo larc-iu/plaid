@@ -54,7 +54,7 @@ import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
 import { readNativeArchive } from '../../src/import/native/readArchive.js';
 import { stripAttribution } from '../../src/import/native/commentAttribution.js';
-import { deriveSetupData, runNativeImport } from '../../src/import/native/importEngine.js';
+import { runArchiveImport } from '../../src/import/native/run.js';
 import { fixture } from '../../src/test/fixturesDir.js';
 
 const BACKUP = fixture('lezgi.fwbackup');
@@ -752,24 +752,17 @@ try {
 
   // ---- 3. import into project B ----
   const nameB = `rt-b-${Date.now() % 1e7}`;
-  const setupB = await executeProjectSetup({
+  const ran = await runArchiveImport({
     client,
-    isNewProject: true,
-    resumeProjectId: null,
-    setupData: deriveSetupData(archiveA.manifest, nameB),
-  });
-  check(setupB.failures.length === 0, 'project B setup', setupB.failures.join('; '));
-  createdProjects.push(setupB.projectId);
-  const importRes = await runNativeImport({
-    client,
-    projectId: setupB.projectId,
     archive: archiveA,
+    projectName: nameB,
+    onProjectCreated: (id) => createdProjects.push(id),
     onProgress: (p) => {
-      if (p.phase === 'document' && p.step === 'Starting') {
-        console.log(`  importing ${p.index + 1}/${p.total} ${p.doc}`);
-      }
+      if (p.phase === 'ingest') console.log(`  importing ${p.part + 1}/${p.parts} ${p.doc ?? ''}`);
     },
   });
+  const setupB = { projectId: ran.projectId };
+  const importRes = ran.result;
   check(
     importRes.warnings.length === 0,
     'native import has no warnings',

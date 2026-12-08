@@ -11,33 +11,28 @@
 // longer string, or a value of any other type is data, never a reference.
 //
 // Where an id is NOT rewritten: inside a longer string in metadata, in other
-// apps' layer config (restoreOtherLayers rewrites the layer ids there only),
-// and in a vocabulary's config. No app writes an entry or document id in any
-// of these today. Other apps' project settings are rewritten, ids inside
-// longer strings included (otherLayers.js relinkOtherSettings). A writer of
-// ids in one of the three places needs relinkOtherSettings' remap run over it
-// too, and the fidelity snapshot shows such an id raw.
+// apps' layer config (plan.js rewrites the layer ids there only), and in a
+// vocabulary's config. No app writes an entry or document id in any of these
+// today. Other apps' project settings are rewritten, ids inside longer
+// strings included (plan.js, `remapIds` over every id the plan makes). A
+// writer of ids in one of the three places needs that remap run over it too,
+// and the fidelity snapshot shows such an id raw.
 //
 // See REFERENCE_KINDS for which ids those are. A vocabulary entry is one too:
-// the import makes every entry anew before any document, and the engine's
+// the import makes every entry anew, and the plan's
 // lookup finds those through its entry map.
 //
 // A reference can point forward, at something the import makes later than the
 // entity holding it: a token naming a span, a document naming the next one.
-// What is known when an entity is written is rewritten then. What names
-// something later in the same document is patched once the document's last
-// entity exists (`documentReferences`), and what names a later document is
-// patched once every document is in (`relinkDocumentReferences`), from what
-// the server holds.
-
-import { bulkInChunks, withMintedIds } from '../../domain/bulk.js';
+// The plan (plan.js) mints every id before anything is written, so each is
+// written as the new id the first time, forward or not.
 
 /**
  * The kinds of row a document holds whose id a metadata value can name and
  * have rewritten: the document itself and the five tables that hang off it.
  * An import gives every other id in an archive a new one too: a layer's is
  * rewritten where config names it (otherLayers.js `remapIds`), and a
- * vocabulary entry's wherever metadata names it, through the engine's entry
+ * vocabulary entry's wherever metadata names it, through the plan's entry
  * map. Neither is on this list, which is the document-scoped half that core's
  * document copy shares.
  *
@@ -81,223 +76,4 @@ export function rewriteReferences(value, lookup, except = null) {
     return changed ? out : value;
   }
   return value;
-}
-
-/** Whether any string anywhere in `value` (never a key) passes `test`. */
-function holdsString(value, test) {
-  if (typeof value === 'string') return test(value);
-  if (Array.isArray(value)) return value.some((v) => holdsString(v, test));
-  if (isPlainObject(value)) return Object.values(value).some((v) => holdsString(v, test));
-  return false;
-}
-
-/**
- * The top-level keys whose values `after` changed from `before`, as metadata
- * ops, or null when there are none. Each changed key is set whole.
- */
-function metadataPatch(before, after) {
-  if (before === after || !isPlainObject(after)) return null;
-  const ops = [];
-  for (const [k, v] of Object.entries(after)) {
-    if (v !== before?.[k]) ops.push({ op: 'set', path: [k], value: v });
-  }
-  return ops.length ? ops : null;
-}
-
-/**
- * The archive ids one document file holds — its text, tokens, annotations,
- * relations and lexicon links: what a reference in that document can name and
- * the import will make.
- */
-export function archivedIds(docData) {
-  const ids = new Set();
-  const add = (node) => {
-    if (node?.id != null) ids.add(node.id);
-  };
-  const fields = (node) => Object.values(node?.fields || {}).forEach(add);
-  // An inlined lexicon link is a property of the node it sits on, so it names
-  // its own id `linkId`; the extras section holds whole links, with `id`.
-  const link = (node) => {
-    if (node?.linkId != null) ids.add(node.linkId);
-  };
-  if (docData?.baseline?.textId != null) ids.add(docData.baseline.textId);
-  for (const s of docData.sentences || []) {
-    add(s);
-    fields(s);
-    for (const w of s.words || []) {
-      add(w);
-      fields(w);
-      link(w.vocab);
-      for (const m of w.morphemes || []) {
-        add(m);
-        fields(m);
-        link(m.vocab);
-      }
-    }
-  }
-  for (const list of [
-    docData.orphanTokens,
-    docData.alignment,
-    docData.extraSpans,
-    docData.extraVocabLinks,
-  ]) {
-    (list || []).forEach(add);
-  }
-  const other = docData.otherLayers || {};
-  for (const entry of other.tokens || []) (entry.tokens || []).forEach(add);
-  for (const entry of other.spans || []) (entry.spans || []).forEach(add);
-  for (const entry of other.relations || []) (entry.relations || []).forEach(add);
-  return ids;
-}
-
-/**
- * Whether any metadata map a document file holds on something other than the
- * document itself (its text, tokens, annotations, relations and links,
- * wherever the file keeps them) has a string that passes `test`. A plain walk
- * that stops at the first, since every document of an archive is walked: a
- * generator over every map took about a second on 18,000 sentences.
- */
-function entityMetadataHolds(docData, test) {
-  const walk = (node) => {
-    if (Array.isArray(node)) return node.some(walk);
-    if (!isPlainObject(node)) return false;
-    for (const k in node) {
-      if (k === 'metadata' ? holdsString(node[k], test) : walk(node[k])) return true;
-    }
-    return false;
-  };
-  for (const [k, v] of Object.entries(docData || {})) {
-    // The document's own metadata, and the comments, which carry none.
-    if (k === 'metadata' || k === 'comments') continue;
-    if (walk(v)) return true;
-  }
-  return false;
-}
-
-// How a patch is sent, by the kind of entity it is for. Three kinds take many
-// in one request, and the two that do not are rare here.
-const PATCHERS = {
-  token: { bulk: (client, rows) => client.tokens.bulkUpdate(rows) },
-  span: { bulk: (client, rows) => client.spans.bulkUpdate(rows) },
-  relation: { bulk: (client, rows) => client.relations.bulkUpdate(rows) },
-  text: { one: (client, id, patch) => client.texts.patchMetadata(id, patch) },
-  link: { one: (client, id, patch) => client.vocabLinks.patchMetadata(id, patch) },
-};
-
-async function sendPatches(client, patches, check) {
-  for (const [kind, rows] of Object.entries(patches)) {
-    const patcher = PATCHERS[kind];
-    if (!rows.length || !patcher) continue;
-    if (patcher.bulk) {
-      await bulkInChunks(rows, check, (chunk) => patcher.bulk(client, chunk));
-    } else {
-      for (const { id, metadata } of rows) {
-        check?.();
-        await patcher.one(client, id, metadata);
-      }
-    }
-  }
-}
-
-/**
- * The references in one document's metadata, for the import of that
- * document. `lookup` finds an archive id among what the import has made so
- * far. `ahead` holds the archive ids the document will make, so a value naming
- * one of those that `lookup` does not know yet is a reference forward.
- *
- * `create(kind, specs, send)` writes a batch of new entities through `send`
- * (which answers their ids in order) with their references rewritten, each
- * under an id minted here unless its spec names one (withMintedIds), and
- * remembers each one that names something not made yet. `settle()`, once the
- * document's last entity exists, patches those.
- */
-export function documentReferences({ client, lookup, ahead, check = () => {} }) {
-  const pending = [];
-  const prepare = (metadata) => {
-    const rewritten = rewriteReferences(metadata, lookup);
-    const later = holdsString(rewritten, (s) => ahead.has(s) && lookup(s) == null);
-    return { metadata: rewritten, later };
-  };
-  return {
-    /** Metadata ready to write, and whether it names something still to be made. */
-    prepare,
-    /** Remember an entity written with `prepare`'s metadata, to settle later. */
-    remember(kind, id, metadata) {
-      pending.push({ kind, id, metadata });
-    },
-    async create(kind, specs, send) {
-      const prepared = specs.map((spec) => (spec.metadata ? prepare(spec.metadata) : null));
-      const ids = await send(
-        withMintedIds(
-          specs.map((spec, i) =>
-            prepared[i] ? { ...spec, metadata: prepared[i].metadata } : spec,
-          ),
-        ),
-      );
-      prepared.forEach((p, i) => {
-        if (p?.later && ids?.[i]) pending.push({ kind, id: ids[i], metadata: p.metadata });
-      });
-      return ids ?? [];
-    },
-    async settle() {
-      const patches = {};
-      for (const p of pending) {
-        const patch = metadataPatch(p.metadata, rewriteReferences(p.metadata, lookup));
-        if (!patch) continue;
-        (patches[p.kind] ||= []).push({ id: p.id, metadata: patch });
-      }
-      pending.length = 0;
-      await sendPatches(client, patches, check);
-    },
-  };
-}
-
-/**
- * Once every document is in: patch what still names a document by its archive
- * id, which is a document made after the one naming it. `docIdMap` holds every
- * archive document the project now has. Works from what the server holds.
- * Only a document whose file names another document is read.
- */
-export async function relinkDocumentReferences({ client, documents, docIdMap, check = () => {} }) {
-  const archived = new Set(documents.map((d) => d.id).filter((id) => id != null));
-  const lookup = (id) => docIdMap.get(id);
-  for (const docData of documents) {
-    const docId = docIdMap.get(docData.id);
-    if (!docId) continue;
-    check();
-    // The document's own metadata.
-    if (holdsString(docData.metadata, (s) => archived.has(s))) {
-      const current = (await client.documents.get(docId))?.metadata || {};
-      const patch = metadataPatch(current, rewriteReferences(current, lookup));
-      if (patch) await client.documents.patchMetadata(docId, patch);
-    }
-    // What is in it. A reference to the document itself was known when it
-    // was written.
-    const namesAnother = (s) => archived.has(s) && s !== docData.id;
-    if (!entityMetadataHolds(docData, namesAnother)) continue;
-    const raw = await client.documents.get(docId, true);
-    const patches = Object.fromEntries(
-      REFERENCE_KINDS.filter((k) => k !== 'document').map((k) => [k, []]),
-    );
-    const consider = (kind, entity) => {
-      const patch = metadataPatch(entity?.metadata, rewriteReferences(entity?.metadata, lookup));
-      if (patch) patches[kind].push({ id: entity.id, metadata: patch });
-    };
-    for (const tl of raw?.textLayers || []) {
-      if (tl.text) consider('text', tl.text);
-      for (const tkl of tl.tokenLayers || []) {
-        for (const t of tkl.tokens || []) consider('token', t);
-        for (const sl of tkl.spanLayers || []) {
-          for (const s of sl.spans || []) consider('span', s);
-          for (const rl of sl.relationLayers || []) {
-            for (const r of rl.relations || []) consider('relation', r);
-          }
-        }
-        for (const v of tkl.vocabs || []) {
-          for (const l of v.vocabLinks || []) consider('link', l);
-        }
-      }
-    }
-    await sendPatches(client, patches, check);
-  }
 }

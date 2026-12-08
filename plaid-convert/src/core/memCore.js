@@ -31,6 +31,7 @@ import { applyMetadataOps } from '../../../plaid-client-js/src/metadataOps.js';
 import { uuidv7 } from '../../../plaid-client-js/src/ids.js';
 import CASEFOLD_TABLE from '../../../plaid-core/resources/casefold.txt?raw';
 import { Store } from './store.js';
+import { compileImport } from './imports.js';
 import {
   assertMetadata,
   assertName,
@@ -1638,6 +1639,31 @@ export function memCore() {
       return page(rows, query);
     },
   );
+
+  // An import, written through the small routes as core's route writes it
+  // (imports.js), each part an operation of its own in this transaction.
+  route('POST', '/imports', 'imports.ingest', [], ({ body }) => {
+    const made = new Map();
+    for (const tl of body.project?.['text-layers'] || []) {
+      for (const kl of tl['token-layers'] || []) {
+        if (kl.name !== undefined) made.set(kl.id, kl['overlap-mode'] === 'partitioning');
+      }
+    }
+    const partitioning = (id) =>
+      made.has(id) ? made.get(id) : S.tokenLayers.get(id)?.overlapMode === 'partitioning';
+    const names = new Map();
+    for (const o of compileImport(body, partitioning)) {
+      const [path, qs] = o.path.split('?');
+      const query = Object.fromEntries(new URLSearchParams(qs || ''));
+      req.docs = new Set();
+      const out = dispatch({ method: o.method, path, query, body: o.body });
+      if (o.method === 'POST' && path === '/api/v1/documents') names.set(out.id, out.name);
+    }
+    return {
+      'project-id': body.project.id,
+      documents: (body.documents || []).map((d) => ({ id: d.id, name: names.get(d.id) })),
+    };
+  });
 
   // The server and the operation group
   route('GET', '/info', 'server.info', [], () => ({ limits: { ...LIMITS } }));

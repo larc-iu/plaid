@@ -75,11 +75,12 @@ import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan
 import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import {
-  deriveSetupData as nativeSetupData,
+  NATIVE_OPERATION,
   nativeProjectName,
   nativeSource,
-  runNativeImport,
-} from '../../plaid-igt/src/import/native/importEngine.js';
+  planNativeProject,
+} from '../../plaid-igt/src/import/native/plan.js';
+import { takenDictionarySlugs } from '../../plaid-igt/src/import/native/run.js';
 import { NATIVE_IMPORT_KIND } from '../../plaid-igt/src/domain/importFinish.js';
 import {
   AMBIGUOUS_NEW,
@@ -694,20 +695,27 @@ function reviewNative(source, answers) {
     'name',
     nameChoice(nativeProjectName(archive.manifest, source.fileName)),
   );
+  // What the import makes, with nothing written. The converter does not
+  // read it as a plan yet (the plan reader does not read vocabularies,
+  // links, comments, guidelines or relations), so a conversion writes it
+  // into the stand-in, which takes it as core's route does.
+  const nativePlan = (takenSlugs = []) =>
+    planNativeProject(archive, { projectName: name.trim(), takenSlugs });
   return {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
     notRead: [],
     problems: [],
+    nativePlan,
     run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runProjectImport({
+      const { projectId, result } = await runPlannedImport({
         client,
-        onSetupProgress: setupProgress(onProgress),
         kind: NATIVE_IMPORT_KIND,
         source: nativeSource(archive.manifest),
-        setupData: nativeSetupData(archive.manifest, name.trim(), archive.vocabularies),
-        run: ({ projectId: id, shouldStop }) =>
-          runNativeImport({ client, projectId: id, archive, shouldStop, onProgress }),
+        structure: nativePlan(await takenDictionarySlugs(client, archive)),
+        operation: NATIVE_OPERATION,
+        limits: ingestLimitsFor(await client.server.limits()),
+        onProgress,
       });
       const warnings = result?.warnings ?? [];
       return { projectId, warnings, notRead: messagesOf(warnings) };

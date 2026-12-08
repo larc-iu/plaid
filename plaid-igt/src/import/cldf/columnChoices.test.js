@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { GLOSS_SCOPES, READ_COMPONENTS, columnMapping, columnScopes } from './buildDocuments.js';
 import { cldfProjectName, cldfSource } from './importEngine.js';
-import { nativeProjectName, nativeSource } from '../native/importEngine.js';
+import { nativeProjectName, nativeSource } from '../native/plan.js';
 
 // The CLDF review's own rules, shared with the converter.
 

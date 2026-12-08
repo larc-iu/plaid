@@ -258,3 +258,79 @@ describe('ingestStructure', () => {
     expect(writes(client)).toEqual([]);
   });
 });
+
+describe('a plan with a lexicon', () => {
+  const item = (i) => ({ id: `e${i}`, form: 'x'.repeat(100) });
+  const withLexicon = (n, documents = [document('a')]) =>
+    structure(documents, {
+      project: {
+        id: 'p',
+        name: 'P',
+        textLayers: [],
+        vocabs: [
+          {
+            id: 'v',
+            name: 'Lex',
+            items: Array.from({ length: n }, (_, i) => item(i)),
+            comments: [{ id: 'c', entityType: 'vocab-item', entityId: 'e0', body: 'hm' }],
+          },
+          { id: 'q', link: true },
+        ],
+        guidelines: [{ id: 'g', title: 'T' }],
+      },
+    });
+
+  it('goes with the first document when they fit together', () => {
+    const parts = splitForIngest(withLexicon(10));
+    expect(parts).toHaveLength(1);
+    expect(parts[0].project.vocabs[0].items).toHaveLength(10);
+    expect(parts[0].documents.map((d) => d.id)).toEqual(['a']);
+  });
+
+  it('goes alone when it does not fit with the first document, and is cut when it does not fit at all', () => {
+    const parts = splitForIngest(withLexicon(100, [document('a', 3000)]), { maxBytes: 4000 });
+    // The project part with no entries, then the entries in requests of
+    // what fits, then the comments on them, then the document.
+    expect(parts[0].project.name).toBe('P');
+    expect(parts[0].project.vocabs.map((v) => [v.id, v.items])).toEqual([
+      ['v', undefined],
+      ['q', undefined],
+    ]);
+    const entryParts = parts.filter((p) => p.project.vocabs?.[0]?.items);
+    expect(entryParts.length).toBeGreaterThan(1);
+    expect(entryParts.flatMap((p) => p.project.vocabs[0].items).map((it) => it.id)).toEqual(
+      Array.from({ length: 100 }, (_, i) => `e${i}`),
+    );
+    for (const p of entryParts) {
+      expect(p.project).toEqual({ id: 'p', vocabs: [{ id: 'v', items: expect.any(Array) }] });
+      expect(new TextEncoder().encode(JSON.stringify(p)).length).toBeLessThanOrEqual(4000);
+    }
+    expect(parts.at(-2).project.vocabs[0]).toEqual({
+      id: 'v',
+      comments: [{ id: 'c', entityType: 'vocab-item', entityId: 'e0', body: 'hm' }],
+    });
+    expect(parts.at(-1)).toEqual({ project: { id: 'p' }, documents: [document('a', 3000)] });
+  });
+
+  it('carries the record naming the vocabularies it makes and the entries it adds, and marks each', async () => {
+    const client = fakeClient();
+    const plan = withLexicon(2, [document('a'), document('b')]);
+    plan.results.entriesAdded = { q: 3 };
+    await runPlannedImport({
+      client,
+      kind: 'FLEx',
+      structure: plan,
+      operation: OPERATION,
+      limits: { maxBytes: DEFAULT_INGEST_BYTES },
+    });
+    const [first] = client.calls.filter((c) => c.kind === 'imports.ingest');
+    const sent = first.args[0];
+    expect(sent.project.config.igt.import).toMatchObject({
+      kind: 'FLEx',
+      vocabsMade: ['v'],
+      entriesAdded: { q: 3 },
+    });
+    expect(sent.project.vocabs[0].config.igt.import).toEqual({ projectId: 'p' });
+    expect(sent.project.vocabs[1]).toEqual({ id: 'q', link: true });
+  });
+});

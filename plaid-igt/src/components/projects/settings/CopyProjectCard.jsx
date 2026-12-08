@@ -38,8 +38,11 @@ import { notifySuccess, humanizeError } from '@/utils/feedback';
 import { NATIVE_IMPORT_KIND } from '@/domain/importFinish';
 import { ExportCancelled } from '../../../export/runExport';
 import { readProjectArchive } from '../../../import/native/copyProject';
-import { deriveSetupData, runNativeImport } from '../../../import/native/importEngine';
-import { nativeImportProgress } from '../../../import/progress';
+import { NATIVE_OPERATION } from '../../../import/native/plan';
+import { planArchiveImport } from '../../../import/native/run';
+import { ingestLimitsFor } from '../../../import/ingest';
+import { plannedImportProgress } from '../../../import/progress';
+import { useServerLimits } from '@/hooks/useServerLimits';
 import { FinishPending, ImportRunPanel } from '../ImportPanels';
 
 // How much of the bar reading the project takes. The rest is the import.
@@ -55,6 +58,7 @@ export const CopyProjectCard = ({ project }) => {
   const client = useClientApart(session);
   const navigate = useNavigate();
   const run = useProjectImportRun({ client, kind: NATIVE_IMPORT_KIND, notify: false });
+  const limits = useServerLimits();
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -139,17 +143,17 @@ export const CopyProjectCard = ({ project }) => {
     const { archive, warnings: readWarnings } = read;
     const res = await run.start({
       source: project.name ?? null,
-      setupData: () => deriveSetupData(archive.manifest, copyName, archive.vocabularies),
-      run: async ({ projectId, shouldStop, setProgress }) => {
-        const ran = await runNativeImport({
-          client,
-          projectId,
-          archive,
-          shouldStop,
-          onProgress: nativeImportProgress(setProgress, archive.documents.length),
-        });
-        return { ...ran, warnings: [...readWarnings, ...(ran.warnings || [])] };
+      // The read's warnings first, then the plan's.
+      planned: async () => {
+        const plan = await planArchiveImport(client, archive, copyName);
+        return {
+          ...plan,
+          warnings: [...readWarnings.map((text) => ({ text, document: null })), ...plan.warnings],
+        };
       },
+      operation: NATIVE_OPERATION,
+      limits: ingestLimitsFor(limits),
+      onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
     });
     if (!res || !mounted.current) return;
     if (res.warnings?.length || res.finishPending) return;

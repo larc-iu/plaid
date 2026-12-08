@@ -25,6 +25,11 @@ import {
   recordImportVocab,
 } from '../domain/igtConfig.js';
 import { finishImport } from '../domain/importFinish.js';
+import { declareIgtRules } from '../domain/igtConstraints.js';
+import { notInForceText } from '../components/projects/settings/refusedValues.js';
+import { humanizeError } from '../../../plaid-ui/src/lib/errors.js';
+import { t } from '../../../plaid-ui/src/lib/i18n.js';
+import { declareOtherLayerRules } from './native/otherLayers.js';
 import { ingestStructure, splitForIngest } from './ingest.js';
 
 /**
@@ -135,20 +140,11 @@ export async function runPlannedImport({
   const parts = splitForIngest(structure, limits);
   const several = parts.length > 1;
   if (several) {
-    const project = parts[0].project;
-    parts[0] = {
-      ...parts[0],
-      project: {
-        ...project,
-        config: {
-          ...project.config,
-          [IGT_NAMESPACE]: { ...project.config?.[IGT_NAMESPACE], ...importRecord(kind, source) },
-        },
-      },
-    };
+    parts[0] = withImportRecord(parts[0], kind, source, structure.results?.entriesAdded);
   }
   for (const w of structure.warnings || []) onWarning(w.text, { document: w.document });
   let cleared = true;
+  const ruleWarnings = [];
   const ingested = await ingestStructure(client, structure, {
     operation,
     parts,
@@ -156,6 +152,10 @@ export async function runPlannedImport({
       if (i === 0) onProjectCreated(structure.project.id);
     },
     onWritten: async () => {
+      for (const w of await putRulesInForce(client, structure.project.id, structure.rulesAfter)) {
+        ruleWarnings.push(w);
+        onWarning(w, { document: null });
+      }
       if (several) cleared = await markImportFinished(client, structure.project.id);
     },
     onProgress,
@@ -169,9 +169,94 @@ export async function runPlannedImport({
     result: {
       ...structure.results,
       recordingsAdded: (structure.results?.recordingsAdded ?? 0) + ingested.recordingsAdded,
-      warnings: [...(structure.warnings || []).map((w) => w.text), ...ingested.warnings],
+      warnings: [
+        ...(structure.warnings || []).map((w) => w.text),
+        ...ruleWarnings,
+        ...ingested.warnings,
+      ],
       stopped: ingested.stopped,
     },
     cleared,
   };
+}
+
+/**
+ * The first request of an import sent in several, `part`, carrying the
+ * import record (R57) that names each vocabulary the plan makes and counts
+ * the entries it adds to one it does not (`entriesAdded`), and each of
+ * those vocabularies marked as importing into the project (R58), as
+ * `markImportStarted` and `recordImportVocab` write them on the old path.
+ * `markImportFinished` takes both off after the last request.
+ */
+export function withImportRecord(part, kind, source, entriesAdded = null) {
+  const { project } = part;
+  const made = (project.vocabs || []).filter((v) => v.name);
+  const record = importRecord(kind, source);
+  record.import.vocabsMade = made.map((v) => v.id);
+  // Entries made in a vocabulary the import did not make stay whatever
+  // becomes of it, and a Delete says so (R58): counted before anything is
+  // sent (the plan's `results.entriesAdded`, {vocabId: n}).
+  if (entriesAdded && Object.keys(entriesAdded).length) {
+    record.import.entriesAdded = { ...entriesAdded };
+  }
+  return {
+    ...part,
+    project: {
+      ...project,
+      config: {
+        ...project.config,
+        [IGT_NAMESPACE]: { ...project.config?.[IGT_NAMESPACE], ...record },
+      },
+      ...(project.vocabs
+        ? {
+            vocabs: project.vocabs.map((v) =>
+              v.name
+                ? {
+                    ...v,
+                    config: {
+                      ...v.config,
+                      [IGT_NAMESPACE]: {
+                        ...v.config?.[IGT_NAMESPACE],
+                        import: { projectId: project.id },
+                      },
+                    },
+                  }
+                : v,
+            ),
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * Put in force the rules a plan names for after its last request
+ * (`rulesAfter`, PLAN-SHAPE.md): other apps' rules on the layers it made,
+ * each where the data allows (`declareOtherLayerRules`), then IGT's own on
+ * the project as it now stands (`declareIgtRules`, repairing or not as the
+ * plan says). Answers the warnings: each rule left out, or a failure to
+ * declare. Never throws: the documents are written whatever the rules do.
+ */
+export async function putRulesInForce(client, projectId, rulesAfter) {
+  const warnings = [];
+  if (rulesAfter?.other?.length) {
+    await declareOtherLayerRules({
+      client,
+      restored: { rules: rulesAfter.other, ids: new Map() },
+      warnings,
+    });
+  }
+  if (rulesAfter?.igt) {
+    try {
+      const { notInForce } = await declareIgtRules(client, projectId, {
+        repair: !!rulesAfter.igt.repair,
+      });
+      warnings.push(...notInForce.map((f) => notInForceText([f])));
+    } catch (err) {
+      warnings.push(
+        t('The annotation rules were not set: {reason}', { reason: humanizeError(err) }),
+      );
+    }
+  }
+  return warnings;
 }

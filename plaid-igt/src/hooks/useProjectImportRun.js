@@ -29,7 +29,7 @@ import { t } from '@ui/lib/i18n.js';
 //   start({ source, setupData, setupShare, vocabId, requireVocab, run })
 //   start({ source, planned, operation, limits, mix, mixQuality, onWarning, onProgress })
 //     the run of a planned import instead (runPlannedImport): `planned()`
-//     makes the import structure, sent under `operation` in requests of at
+//     makes the import structure (or a promise of it), sent under `operation` in requests of at
 //     most `limits` (ingestLimitsFor), with progress told to
 //     `onProgress(event, setProgress)`
 //     source:       what the record names as the file (or null)
@@ -93,7 +93,7 @@ export function useProjectImportRun({ client, kind, notify = true }) {
       };
       let ran;
       if (planned) {
-        const structure = planned();
+        const structure = await planned();
         name = structure.project.name ?? null;
         ran = await runPlannedImport({
           client,

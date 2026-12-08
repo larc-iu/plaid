@@ -588,16 +588,9 @@ const IDENTIFIERS = {
 
 // Call sites that write back whatever an archive holds, key by key, rather
 // than a key of their own. The archive's contents are what the catalog checks.
-const PASS_THROUGH = [
-  { file: 'plaid-igt/src/import/native/importEngine.js', resource: 'projects', key: 'key' },
-  { file: 'plaid-igt/src/import/native/importEngine.js', resource: 'vocabLayers', key: 'key' },
-  // Other apps' settings on the project and on layers, as the archive has them.
-  ...['projects', 'textLayers', 'tokenLayers', 'spanLayers', 'relationLayers'].map((resource) => ({
-    file: 'plaid-igt/src/import/native/otherLayers.js',
-    resource,
-    key: 'key',
-  })),
-];
+// (The archive import writes its settings as data in its plan, not through
+// setConfig, so it has none.)
+const PASS_THROUGH = [];
 
 // Call sites in plaid-ui that only another app's screens reach. The General
 // page's Language card writes under the namespace the mounting app names, and

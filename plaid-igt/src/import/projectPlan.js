@@ -12,7 +12,16 @@
 // Relative imports only: the fidelity drivers and the converter run this
 // from plain node.
 
-import { uuidv7, PLAID_NAMESPACE, IGNORED_TOKENS_KEY, ROLES } from '@larc-iu/plaid-client';
+import {
+  uuidv7,
+  PLAID_NAMESPACE,
+  IGNORED_TOKENS_KEY,
+  ROLE_KEY,
+  ROLES,
+} from '@larc-iu/plaid-client';
+import { sameName } from '../../../plaid-ui/src/lib/nameKey.js';
+import { seedDefaultFields } from '../domain/vocabFields.js';
+import { statusFieldSeed } from '../domain/vocabDictionary.js';
 import { IGT_NAMESPACE, isOrthographyKey, storedIgnoredTokens } from '../domain/igtConfig.js';
 import { newFieldLayer } from '../domain/igtConstraints.js';
 import {
@@ -34,16 +43,18 @@ const SCOPE_PARENT = { Sentence: ROLES.SENTENCE, Word: ROLES.WORD, Morpheme: ROL
  * its baseline text layer, the substrate's token layers with their config
  * and rules (domain/igtSubstrate.js), a span layer per field with its
  * config and rules, the orthographies and the ignored-token rule on the word
- * layer, the service defaults the fields propose, and `initialized`.
- * Vocabularies are not planned yet: a setup that asks for one throws.
+ * layer, the service defaults the fields propose, `initialized`, and the
+ * vocabularies (made, seeded as setup seeds them, or borrowed). A
+ * substrate-only setup (an archive of a project IGT never set up) is the
+ * shared layers it names and the vocabularies, unseeded.
  *
  * `mint` makes each id (uuidv7 unless given).
  */
 export function planNewProject(setupData, { mint = uuidv7 } = {}) {
-  if (setupData.substrateOnly) throw new Error('A substrate-only project is not planned yet.');
-  if ((setupData.vocabulary?.vocabularies || []).some((v) => v.enabled !== false)) {
-    throw new Error('A project with vocabularies is not planned yet.');
-  }
+  // A native archive of a project IGT never set up (R37): only the shared
+  // layers it had, each with its role alone, and its vocabularies unseeded.
+  const substrate = setupData.substrateOnly ? new Set(setupData.substrateOnly.roles) : null;
+  if (substrate) return planSubstrateOnly(setupData, substrate, mint);
   const projectId = mint();
   const textLayerId = mint();
   const ids = {};
@@ -115,6 +126,76 @@ export function planNewProject(setupData, { mint = uuidv7 } = {}) {
         tokenLayers,
       },
     ],
+    ...vocabsOf(setupData, mint, true),
+  };
+}
+
+/**
+ * The vocabularies setup makes or borrows for `setupData`, as `{vocabs}`
+ * (nothing when there are none): a new one (`new-` id) made here, seeded
+ * with the core fields, Status and its list when `seeded` (setup's step 8),
+ * and a ticked vocabulary of another project borrowed.
+ */
+function vocabsOf(setupData, mint, seeded) {
+  const rows = (setupData.vocabulary?.vocabularies || []).filter((v) => v.enabled);
+  if (!rows.length) return {};
+  const vocabs = [];
+  for (const v of rows) {
+    if (v.isCustom && String(v.id).startsWith('new-')) {
+      // A second row of one name is the one setup made already (it reuses
+      // a vocabulary of that name), so it makes nothing.
+      if (vocabs.some((x) => x.name != null && sameName(x.name, v.name))) continue;
+      const seed = statusFieldSeed({ fieldsConfig: seedDefaultFields(), tagsets: {} });
+      vocabs.push({
+        id: mint(),
+        name: v.name,
+        ...(seeded
+          ? { config: { [IGT_NAMESPACE]: { tagsets: seed.tagsets, fields: seed.fieldsConfig } } }
+          : {}),
+      });
+    } else if (!vocabs.some((x) => x.id === v.id)) {
+      vocabs.push({ id: v.id, link: true });
+    }
+  }
+  return vocabs.length ? { vocabs } : {};
+}
+
+/**
+ * The project setup makes for an archive of a project IGT never set up:
+ * the baseline text layer and the shared token layers `roles` names, each
+ * with its role and nothing else, parents as the substrate table says when
+ * the parent is made too, and the vocabularies unseeded. No IGT config,
+ * field or rule.
+ */
+function planSubstrateOnly(setupData, roles, mint) {
+  const projectId = mint();
+  const textLayerId = mint();
+  const ids = {};
+  const tokenLayers = [];
+  for (const layer of SUBSTRATE_TOKEN_LAYERS) {
+    if (!roles.has(layer.role)) continue;
+    ids[layer.role] = mint();
+    tokenLayers.push({
+      id: ids[layer.role],
+      name: layer.name,
+      overlapMode: layer.overlapMode,
+      parentTokenLayer: layer.parent ? (ids[layer.parent] ?? null) : null,
+      config: { [PLAID_NAMESPACE]: { [ROLE_KEY]: layer.role } },
+      spanLayers: [],
+    });
+  }
+  return {
+    id: projectId,
+    name: setupData.basicInfo.projectName,
+    textLayers: [
+      {
+        id: textLayerId,
+        name: BASELINE_LAYER_NAME,
+        config: { [PLAID_NAMESPACE]: baselinePlaidConfig() },
+        tokenLayers,
+      },
+    ],
+    ...vocabsOf(setupData, mint, false),
   };
 }
 

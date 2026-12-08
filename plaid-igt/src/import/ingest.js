@@ -1,5 +1,6 @@
-// Sending an import structure to core (import/structure.js): one request to
-// `POST /imports` per document, each one transaction, then the recordings.
+// Sending an import plan to core (the shape: PLAN-SHAPE.md, and
+// planShape.js's checkPlan): one request to `POST /imports` per document,
+// each one transaction, then the recordings.
 //
 //   ingestStructure(client, structure, opts) -> {projectId, documents, parts, warnings, recordingsAdded}
 //
@@ -18,6 +19,7 @@
 // from plain node.
 
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
+import { humanizeError } from '../../../plaid-ui/src/lib/errors.js';
 import { ImportCancelled } from './stamps.js';
 import { mediaUploadFailure } from './mediaUpload.js';
 import { finishDocument, mixedRecording, uploadRecording } from './project.js';
@@ -61,28 +63,87 @@ const wire = ({ project, deletedDocuments, documents }) => ({
 });
 
 // Whether a request without documents writes anything: a project to make,
-// a cell, a layer, a document to delete. Core refuses one that writes nothing.
+// a cell, a layer, a vocabulary, a guideline, a document to delete. Core
+// refuses one that writes nothing.
 const writesAny = ({ project, deletedDocuments }) =>
   !!(
     project.name ||
     Object.keys(project.config || {}).length ||
     project.setConfig?.length ||
     project.textLayers?.length ||
+    project.vocabs?.length ||
+    project.guidelines?.length ||
     deletedDocuments?.length
   );
 
 /**
+ * The project part `head` (a request with no documents) as requests within
+ * `maxBytes`: itself when it fits, else itself with its vocabularies'
+ * entries taken out, then those entries in as many requests as they need,
+ * each adding to the vocabulary the first made (no `name`), then the values
+ * set on entries and the comments on them. A lexicon is not a document, so
+ * it may be cut. Each request is whole on its own.
+ */
+function projectParts(head, maxBytes) {
+  if (bytesOf(head) <= maxBytes || !head.project.vocabs?.length) return [head];
+  const { project } = head;
+  const later = [];
+  const vocabs = project.vocabs.map(({ items, setItemMetadata, comments, ...vocab }) => {
+    later.push({ id: vocab.id, items: items || [], setItemMetadata, comments });
+    return vocab;
+  });
+  const parts = [{ ...head, project: { ...project, vocabs } }];
+  const shell = (vocab) => ({ project: { id: project.id, vocabs: [vocab] } });
+  for (const { id, items, setItemMetadata, comments } of later) {
+    let batch = [];
+    let size = bytesOf(shell({ id, items: [] }));
+    for (const item of items) {
+      const n = bytesOf(item) + 1;
+      if (batch.length && size + n > maxBytes) {
+        parts.push(shell({ id, items: batch }));
+        batch = [];
+        size = bytesOf(shell({ id, items: [] }));
+      }
+      batch.push(item);
+      size += n;
+    }
+    if (batch.length) parts.push(shell({ id, items: batch }));
+    const rest = {
+      ...(setItemMetadata?.length ? { setItemMetadata } : {}),
+      ...(comments?.length ? { comments } : {}),
+    };
+    if (Object.keys(rest).length) parts.push(shell({ id, ...rest }));
+  }
+  return parts;
+}
+
+/**
  * The requests that carry `structure`, in order, one per document: the
- * first with the project, the documents it replaces and the first document,
- * each later one naming the project by id and carrying the next document.
- * Throws DocumentTooLarge, before anything is sent, naming each document
- * whose request would be past `maxBytes` bytes of JSON. None when the
- * structure writes nothing (every file kept as it was).
+ * first with the project (its layers, vocabularies, guidelines), the
+ * documents it replaces and the first document, each later one naming the
+ * project by id and carrying the next document. When the project part and
+ * the first document together are past `maxBytes`, the project part goes
+ * alone first, cut by `projectParts` if it is itself too large. Throws
+ * DocumentTooLarge, before anything is sent, naming each document whose
+ * request would be past `maxBytes` bytes of JSON. None when the structure
+ * writes nothing (every file kept as it was).
  */
 export function splitForIngest(structure, { maxBytes = DEFAULT_INGEST_BYTES } = {}) {
   const [first, ...rest] = structure.documents || [];
-  const parts = [wire({ ...structure, documents: first ? [first] : [] })];
-  if (!first && !writesAny(parts[0])) return [];
+  const head = wire({ ...structure, documents: [] });
+  const together = wire({ ...structure, documents: first ? [first] : [] });
+  let parts;
+  if (!first) {
+    if (!writesAny(head)) return [];
+    parts = projectParts(head, maxBytes);
+  } else if (bytesOf(together) <= maxBytes || !writesAny(head)) {
+    parts = [together];
+  } else {
+    parts = [
+      ...projectParts(head, maxBytes),
+      { project: { id: structure.project.id }, documents: [first] },
+    ];
+  }
   for (const document of rest)
     parts.push({ project: { id: structure.project.id }, documents: [document] });
   const tooLarge = parts.filter((p) => p.documents?.length && bytesOf(p) > maxBytes);
@@ -182,12 +243,32 @@ export async function ingestStructure(
           }
           continue;
         }
+        // A recording read only now (Copy project reads each from the
+        // project it copies when its turn comes). A stop is read at the top
+        // of the loop, never inside a read.
+        let file = m.file;
+        if (!file && m.load) {
+          try {
+            file = await m.load(() => {});
+          } catch (err) {
+            warn(
+              t('"{name}": the recording could not be read from the original project. {reason}', {
+                name: m.name,
+                reason: humanizeError(err),
+              }),
+              m.name,
+            );
+            continue;
+          }
+        }
         await finishDocument({
           client,
           documentId: m.documentId,
           name: m.name,
-          media: m.file,
+          media: file,
           tracks: m.tracks,
+          // An ADPCM WAV goes up as PCM, and one no browser plays not at all.
+          prepare: !!m.prepare,
           mix,
           mixQuality,
           onProgress: progress,

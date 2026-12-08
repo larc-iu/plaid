@@ -15,6 +15,8 @@ vi.mock('@/contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ user, client: session }),
 }));
 vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (c) => c }));
+// The server's limits are read once the screen is up, and none is fine here.
+vi.mock('@/hooks/useServerLimits', () => ({ useServerLimits: () => null }));
 const notified = vi.hoisted(() => ({ success: [] }));
 vi.mock('@/utils/feedback', () => ({
   notifySuccess: vi.fn((m) => notified.success.push(m)),
@@ -211,7 +213,8 @@ describe('CopyProjectCard', () => {
   it('goes to the copy, and says so, when it ends whole with nothing to say', async () => {
     const view = await mountOpen();
     await press(view, 'Copy');
-    expect(started[0].setupData).toBeTypeOf('function');
+    expect(started[0].planned).toBeTypeOf('function');
+    expect(started[0].operation.ref).toBe('format:native');
     expect(where()).toBe('/projects/copy1');
     expect(notified.success).toEqual(['Copied to “Story (2)”']);
   });

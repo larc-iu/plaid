@@ -54,24 +54,29 @@ export function documentLabel(progress, fallbackTotal) {
 }
 
 /**
- * The archive import's `onProgress`, as its bar shows it: the vocabularies
- * from 15 to 30, the documents from 30 to 100 (setup takes the first 15).
- * The archive import and Copy project both show it.
+ * A planned import's `onProgress` (runPlannedImport), as its bar shows it:
+ * each request to 85, named by the document it saves (one request can take
+ * a while, so the line says what it is waiting on), then each recording to
+ * 100. The archive import and Copy project show it.
  */
-export const nativeImportProgress = (setProgress, totalDocs) => (p) => {
-  if (p.phase === 'vocabulary') {
+export const plannedImportProgress = (setProgress) => (p) => {
+  if (p.phase === 'ingest') {
     setProgress({
-      label: t('Importing vocabulary "{name}" ({done}/{total})', {
-        name: p.name,
-        done: p.done,
-        total: p.total,
-      }),
-      pct: 15 + (p.total ? (p.done / p.total) * 15 : 15),
+      label: p.doc
+        ? t('{doc}: {step} ({n}/{total})', {
+            doc: p.doc,
+            step: t(p.step),
+            n: p.part + 1,
+            total: p.parts,
+          })
+        : t(p.step),
+      pct: (p.part / p.parts) * 85,
     });
-  } else if (p.phase === 'document') {
+  } else if (p.phase === 'media') {
+    const n = (p.index ?? 0) + 1;
     setProgress({
-      label: documentLabel(p, totalDocs),
-      pct: 30 + documentFraction(p, totalDocs) * 70,
+      label: t('{doc}: {step} ({n}/{total})', { doc: p.doc, step: t(p.step), n, total: p.total }),
+      pct: 85 + (n / p.total) * 15,
     });
   }
 };

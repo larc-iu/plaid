@@ -7,7 +7,7 @@
 // (ExportPresetsSettings.jsx), and import is the screen's read, build and
 // setup-data derivation followed by the run that useProjectImportRun makes:
 // project setup, the import record, the engine, the record cleared, or for
-// ELAN the planned import sent to core (runPlannedImport). Where a
+// ELAN and the archive the planned import sent to core (runPlannedImport). Where a
 // screen asks a question (a CLDF column's mapping, an ELAN tier's role) the
 // runner takes the answer the screen pre-fills.
 //
@@ -42,10 +42,7 @@ import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
 import { compareSchemas, validateBatch } from '../../src/import/elan/schema.js';
-import {
-  deriveSetupData as nativeSetupData,
-  runNativeImport,
-} from '../../src/import/native/importEngine.js';
+import { runArchiveImport } from '../../src/import/native/run.js';
 import { readNativeArchive } from '../../src/import/native/readArchive.js';
 import { readProjectArchive } from '../../src/import/native/copyProject.js';
 
@@ -101,14 +98,21 @@ async function runProjectImport(client, { kind, source, setupData, vocabId = nul
   return { projectId, warnings: result?.warnings ?? [] };
 }
 
+// The archive planned and sent as the screen sends it (native/run.js).
+async function importArchive(client, archive, name, source) {
+  const { projectId, result, cleared } = await runArchiveImport({
+    client,
+    archive,
+    projectName: name,
+    source,
+  });
+  if (!cleared) throw new Error('the import record could not be cleared');
+  return { projectId, warnings: result?.warnings ?? [] };
+}
+
 async function importNative(client, bytes, name) {
   const archive = readNativeArchive(bytes);
-  return runProjectImport(client, {
-    kind: 'Plaid IGT archive',
-    source: archive.manifest?.project?.name ?? null,
-    setupData: nativeSetupData(archive.manifest, name, archive.vocabularies),
-    run: (ctx) => runNativeImport({ client, projectId: ctx.projectId, archive }),
-  });
+  return importArchive(client, archive, name, archive.manifest?.project?.name ?? null);
 }
 
 async function importCldf(client, bytes, name) {
@@ -198,12 +202,6 @@ export async function readForCopy(client, projectId) {
 
 /** Copy project's second half: the archive `readForCopy` read, imported as `name`. */
 export async function copyFromRead(client, read, name) {
-  const { archive } = read;
-  const out = await runProjectImport(client, {
-    kind: 'Plaid IGT archive',
-    source: read.name ?? null,
-    setupData: nativeSetupData(archive.manifest, name, archive.vocabularies),
-    run: (ctx) => runNativeImport({ client, projectId: ctx.projectId, archive }),
-  });
+  const out = await importArchive(client, read.archive, name, read.name ?? null);
   return { notes: [], ...out, warnings: [...read.warnings, ...out.warnings] };
 }
