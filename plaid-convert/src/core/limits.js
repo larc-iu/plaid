@@ -51,12 +51,20 @@ const DRAWN = /[\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2\u{110BD}\u{110CD}]/u
 const visible = (s) => [...s].some((ch) => !IGNORABLE.test(ch) || DRAWN.test(ch));
 
 /** Refuses a name core would refuse: not a string, over 500 long, empty, unstorable or invisible. */
+/** Why core refuses `s` as a name, in core's words, or null. */
+export function nameProblem(s) {
+  if (typeof s !== 'string') return 'Name must be a string';
+  if (s.length > MAX_NAME) return `Name is too long: maximum is ${MAX_NAME}, got ${s.length}`;
+  if (s.length < 1) return `Name is too short: minimum is 1, got ${s.length}`;
+  const p = storableProblem(s);
+  if (p) return `Name contains ${p}, which cannot be stored.`;
+  if (!visible(s)) return 'Name cannot be blank';
+  return null;
+}
+
 export function assertName(s) {
-  if (typeof s !== 'string') throw bad('Name must be a string');
-  if (s.length > MAX_NAME) throw bad(`Name is too long: maximum is ${MAX_NAME}, got ${s.length}`);
-  if (s.length < 1) throw bad(`Name is too short: minimum is 1, got ${s.length}`);
-  assertStorable('Name', s);
-  if (!visible(s)) throw bad('Name cannot be blank');
+  const p = nameProblem(s);
+  if (p) throw bad(p);
 }
 
 /** Whether core takes `k` as a metadata key. */

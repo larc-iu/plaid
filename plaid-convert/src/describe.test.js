@@ -182,12 +182,23 @@ group('a changed answer does what the screen does with it', () => {
     expect(xml).toMatch(/TIER_ID="[^"]*Gloss/);
   });
 
-  it('textgrid: the other tier picked for the sentences, the whole structure given back', async () => {
+  it('textgrid: the other tier picked for the sentences, then the whole structure given back', async () => {
     const files = ALL().textgrid;
     const described = await describe(files, { from: 'textgrid' });
     const [first, second] = Object.keys(described.choices.roles.value);
-    const choices = changed(described, { roles: { [second]: ROLES.UTTERANCE } });
-    const after = await describe(files, { from: 'textgrid', choices });
+    const picked = { roles: { value: { [second]: ROLES.UTTERANCE } } };
+    const after = await describe(files, { from: 'textgrid', choices: picked });
+    // Every answer holds, so the first reading with only that changed still
+    // gives the first tier the sentences too, which cannot hold: a page
+    // describes again after the pick and gives that back.
+    await expect(
+      describe(files, {
+        from: 'textgrid',
+        choices: changed(described, { roles: { [second]: ROLES.UTTERANCE } }),
+      }),
+    ).rejects.toThrow(/Give the sentences to one of them/);
+    const choices = after.choices;
+    expect((await describe(files, { from: 'textgrid', choices })).choices).toEqual(choices);
     // Read again with that tier first, the tier that held them is its field.
     expect(after.choices.roles.value).toEqual({
       [first]: ROLES.SENTENCE_FIELD,
@@ -217,8 +228,19 @@ group('a changed answer does what the screen does with it', () => {
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
       /choice "nearMisses"/,
     );
-    const merged = changed(described, { nearMisses: { phrase: 'Phrase' } });
+    // The decision alone: the first reading gave the two tiers different
+    // roles, which once merged would be two answers for one tier.
+    const merged = { nearMisses: { value: { phrase: 'Phrase' } } };
     const after = await describe(files, { from: 'eaf', choices: merged });
+    await expect(
+      describe(files, {
+        from: 'eaf',
+        choices: changed(described, { nearMisses: { phrase: 'Phrase' } }),
+      }),
+    ).rejects.toThrow(/are one tier once merged/);
+    expect((await describe(files, { from: 'eaf', choices: after.choices })).choices).toEqual(
+      after.choices,
+    );
     expect(after.problems).toEqual([]);
     expect(after.choices.nearMisses.value).toEqual({ phrase: 'Phrase' });
     // Each tier keeps the key it was first read under, and the two merged

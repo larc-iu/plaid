@@ -7,7 +7,8 @@
 //
 //   { type, label, value, ...per type }
 //
-//   text    value is a string. `required: true` refuses a blank one,
+//   text    value is a string. `required: true` refuses a blank one, `name:
+//           true` says it names something, so core's rule for names holds,
 //           `nullable: true` lets null stand for `placeholder` (a default that
 //           follows another choice, such as a lexicon named after the project).
 //   bool    value is true or false.
@@ -18,19 +19,25 @@
 //           value an object by item key: one of the item's options where it
 //           has them, else a string. A given value may name only some keys,
 //           and the rest keep theirs. `about` is what the suggestion for the
-//           item rests on, to show beside it.
+//           item rests on, to show beside it. `name: true` holds each answer
+//           to core's rule for names, as for a text.
 //
 // `value` is what the conversion uses now: the screen's own suggestion where
 // nobody changed it. A format reads its choices in a fixed order, and a choice
 // whose answer changes the suggestions of the ones after it (the tier picked
 // for the sentences of a TextGrid, the row a table starts at) changes them
-// before they are read. An `each` entry or a `one` given the value it already
-// holds changes nothing.
+// before they are read. Each answer given holds in the end, or is refused: an
+// answer the value already holds changes nothing, which is why the whole
+// structure `describe` returned goes back as it is. Answers are applied in
+// the order of the items, never in the order of an object's keys.
 
 /** A choice refused, with a message fit to show the person. */
 export class ChoiceError extends Error {}
 
+import { nameProblem } from './core/limits.js';
+
 const shown = (v) => JSON.stringify(v);
+const own = (o, k) => Object.hasOwn(o, k);
 
 /** A value checked against its choice, or a ChoiceError naming what is wrong. */
 function check(id, spec, value) {
@@ -74,7 +81,7 @@ function check(id, spec, value) {
       }
       const items = new Map(spec.items.map((i) => [i.key, i]));
       for (const [key, v] of Object.entries(value)) {
-        const item = items.get(key);
+        const item = own(value, key) && items.get(key);
         if (!item)
           fail(`there is no ${shown(key)} (there are ${[...items.keys()].map(shown).join(', ')}).`);
         if (item.options) {
@@ -103,7 +110,7 @@ export class Answers {
       throw new ChoiceError('The choices are not an object of choices by name.');
     }
     this.from = from;
-    this.given = given;
+    this.input = given;
     this.described = {};
     // What the answers leave the import without, as `describe`'s problems.
     this.problems = [];
@@ -111,12 +118,26 @@ export class Answers {
 
   /** The answer given for `id`, checked, or undefined when none was given. */
   answer(id, spec) {
-    if (!(id in this.given)) return undefined;
-    const entry = this.given[id];
-    if (!entry || typeof entry !== 'object' || !('value' in entry)) {
+    const raw = this.raw(id);
+    return raw === undefined ? undefined : check(id, spec, raw);
+  }
+
+  /** The value given for `id`, unchecked against its options, or undefined. */
+  raw(id) {
+    if (!own(this.input, id)) return undefined;
+    const entry = this.input[id];
+    if (!entry || typeof entry !== 'object' || !own(entry, 'value')) {
       throw new ChoiceError(`Choice "${id}": give it as {"value": ...}.`);
     }
-    return check(id, spec, entry.value);
+    return entry.value;
+  }
+
+  /** Report a name core would refuse as a problem of choice `id`. */
+  checkName(id, value, item = null) {
+    const p = typeof value === 'string' ? nameProblem(value.trim()) : null;
+    if (p && value.trim()) {
+      this.problems.push(`Choice "${id}"${item === null ? '' : ` for ${shown(item)}`}: ${p}.`);
+    }
   }
 
   /**
@@ -132,28 +153,36 @@ export class Answers {
     if (spec.required && typeof value === 'string' && !value.trim()) {
       this.problems.push(`Give choice "${id}" (${spec.label}) a value.`);
     }
+    this.checkNames(id, spec, value);
     return value;
   }
 
+  checkNames(id, spec, value) {
+    if (!spec.name) return;
+    if (spec.type === 'each') for (const [k, v] of Object.entries(value)) this.checkName(id, v, k);
+    else this.checkName(id, value);
+  }
+
   /**
-   * The keys of an `each` answer that differ from the suggestion, `{key:
-   * value}`, for a format that applies each change in turn. The choice is
-   * described with its suggestion until `settle` says what came of them.
+   * Every answer given for an `each`, `{key: value}`, checked, for a format
+   * that applies them in turn. The choice is described with its suggestion
+   * until `settle` says what came of them.
    */
-  changes(id, spec) {
+  given(id, spec) {
     const given = this.answer(id, spec) ?? {};
     this.described[id] = { ...spec };
-    return Object.fromEntries(Object.entries(given).filter(([k, v]) => spec.value[k] !== v));
+    return given;
   }
 
   /** Set what a choice described by `changes` holds once its changes are made. */
   settle(id, value) {
     this.described[id] = { ...this.described[id], value };
+    this.checkNames(id, this.described[id], value);
   }
 
   /** The choices described, refusing any answer given for a choice this format does not have. */
   finish() {
-    const unknown = Object.keys(this.given).filter((id) => !(id in this.described));
+    const unknown = Object.keys(this.input).filter((id) => !own(this.described, id));
     if (unknown.length) {
       throw new ChoiceError(
         `${this.from} has no choice ${unknown.map(shown).join(', ')}. Its choices: ${Object.keys(

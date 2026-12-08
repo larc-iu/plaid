@@ -106,11 +106,17 @@ import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { memCore } from './core/memCore.js';
 
-/** A file as `{name, bytes}` from either shape. */
-async function asBytes(file) {
-  if (file.bytes) return { name: file.name, bytes: file.bytes };
-  return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
-}
+/**
+ * A file as `{name, bytes}`, from a File (or any Blob with a name) or from
+ * `{name, bytes}` as it is. The one place an input is read: `describe`,
+ * `convert` and `importFiles` all come through `readSource`. A File is told
+ * by its class, never by a `bytes` key: File.prototype.bytes is a method in
+ * Node and in browsers.
+ */
+const asBytes = async (file) =>
+  file instanceof Blob
+    ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
+    : { name: file.name, bytes: file.bytes };
 
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
@@ -120,6 +126,7 @@ const nameChoice = (value) => ({
   label: 'Project name',
   value,
   required: true,
+  name: true,
 });
 
 // ---------------------------------------------------------------------------
@@ -180,6 +187,7 @@ function reviewFlex(source, answers, { limits }) {
     label: 'Orthography names',
     items: build.orthographyWss.map((ws) => ({ key: ws, label: ws })),
     value: defaults.orthographyNames,
+    name: true,
   });
   const lexiconName = flextext
     ? null
@@ -190,6 +198,7 @@ function reviewFlex(source, answers, { limits }) {
         nullable: true,
         placeholder: defaultLexiconName(name),
         required: true,
+        name: true,
       });
   const variants = flextext
     ? false
@@ -288,22 +297,34 @@ function reviewCldf(source, answers) {
       }),
     ),
   });
+  for (const c of columns) {
+    const mapping = options.customColumns[c.name];
+    const was = mapping && mapping.enabled !== false ? mapping.scope : OFF;
+    if (scopes[c.name] !== was) {
+      options.customColumns = {
+        ...options.customColumns,
+        [c.name]: columnMapping(mapping, c.name, scopes[c.name] === OFF ? null : scopes[c.name]),
+      };
+    }
+  }
+  // A column's field is named only while it is imported, as on screen,
+  // where the name box of a column left out is disabled.
+  const on = columns.filter((c) => scopes[c.name] !== OFF);
   const names = answers.take('columnNames', {
     type: 'each',
     label: 'Columns CLDF has no term for: the field each becomes',
-    items: columns.map((c) => ({ key: c.name, label: c.label })),
-    value: Object.fromEntries(
-      columns.map((c) => [c.name, options.customColumns[c.name]?.name ?? c.name]),
-    ),
+    items: on.map((c) => ({ key: c.name, label: c.label })),
+    value: Object.fromEntries(on.map((c) => [c.name, options.customColumns[c.name].name])),
+    name: true,
   });
-  for (const c of columns) {
-    let mapping = options.customColumns[c.name];
-    const was = mapping && mapping.enabled !== false ? mapping.scope : OFF;
-    if (scopes[c.name] !== was) {
-      mapping = columnMapping(mapping, c.name, scopes[c.name] === OFF ? null : scopes[c.name]);
+  for (const c of on) {
+    const mapping = options.customColumns[c.name];
+    if (names[c.name] !== mapping.name) {
+      options.customColumns = {
+        ...options.customColumns,
+        [c.name]: { ...mapping, name: names[c.name] },
+      };
     }
-    if (names[c.name] !== (mapping?.name ?? c.name)) mapping = { ...mapping, name: names[c.name] };
-    if (mapping) options.customColumns = { ...options.customColumns, [c.name]: mapping };
   }
   const build = buildCldfDocuments(dataset, options);
   // The screen imports nothing without a document.
@@ -357,8 +378,30 @@ function reviewElan(source, answers) {
   const before = s;
 
   // Near misses, each 'separate' or the name both are merged as. The import
-  // waits until each is decided, as the screen does.
-  const nearMisses = answers.changes('nearMisses', {
+  // waits until each is decided, as the screen does. A pair under parents
+  // that read alike can be merged once the parents are, so the answers are
+  // applied parents first, in the groups' order, until none more can be,
+  // and the choice is described as the session then stands.
+  const givenMisses = answers.raw('nearMisses') ?? {};
+  const pending = new Map(
+    Object.entries(givenMisses && typeof givenMisses === 'object' ? givenMisses : {}).filter(
+      ([, v]) => v !== null,
+    ),
+  );
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (const g of s.nearMissGroups) {
+      if (!pending.has(g.fold)) continue;
+      const choice = pending.get(g.fold);
+      const can = choice === 'separate' || (g.mergeable && g.names.includes(choice));
+      if (!can) continue;
+      pending.delete(g.fold);
+      if (s.nearMissChoices[g.fold] !== choice) s = chooseNearMiss(s, g.fold, choice);
+      progress = true;
+      break;
+    }
+  }
+  const missSpec = {
     type: 'each',
     label: 'Tier names that read alike: one tier (merged under the name given) or two (separate)',
     items: s.nearMissGroups.map((g) => ({
@@ -370,21 +413,13 @@ function reviewElan(source, answers) {
         ...(g.mergeable ? g.names.map((n) => ({ value: n, label: `Same tier, as "${n}"` })) : []),
       ],
     })),
-    value: Object.fromEntries(s.nearMissGroups.map((g) => [g.fold, null])),
-  });
-  for (const [fold, choice] of Object.entries(nearMisses)) {
-    const group = s.nearMissGroups.find((g) => g.fold === fold);
-    if (choice !== 'separate' && !group?.mergeable) {
-      throw new ChoiceError(
-        `Choice "nearMisses": "${fold}" cannot be merged until the tiers above it are.`,
-      );
-    }
-    s = chooseNearMiss(s, fold, choice);
-  }
-  answers.settle(
-    'nearMisses',
-    Object.fromEntries(s.nearMissGroups.map((g) => [g.fold, s.nearMissChoices[g.fold] ?? null])),
-  );
+    value: Object.fromEntries(
+      s.nearMissGroups.map((g) => [g.fold, s.nearMissChoices[g.fold] ?? null]),
+    ),
+  };
+  // What is left was not on offer, even once every other pair was decided.
+  answers.given('nearMisses', missSpec);
+  answers.settle('nearMisses', missSpec.value);
   const undecided = undecidedNearMisses(s);
   if (undecided.length) {
     problems.push(
@@ -416,7 +451,7 @@ function reviewElan(source, answers) {
       files: n.fileCount ?? null,
     },
   }));
-  const roles = answers.changes('roles', {
+  const roles = answers.given('roles', {
     type: 'each',
     label: 'What each tier becomes',
     items: rows.map((r) => ({
@@ -425,24 +460,54 @@ function reviewElan(source, answers) {
     })),
     value: before.roles,
   });
-  const names = answers.changes('fieldNames', {
+  const names = answers.given('fieldNames', {
     type: 'each',
     label: 'The field or orthography each tier becomes',
     items: rows.map(({ key, label }) => ({ key, label })),
     value: before.fieldNames,
+    name: true,
   });
   const tierOf = new Map(nodes.map((n) => [n.key, n.tierIds[0]]));
   const keyNow = (key) => nodeWith(s, tierOf.get(key))?.key;
-  // The sentences first: in a TextGrid that reads the tree again.
-  const order = Object.keys(roles).sort(
-    (a, b) => (roles[b] === ROLES.UTTERANCE) - (roles[a] === ROLES.UTTERANCE),
-  );
-  // A tier already holding the role is left as it is: choosing the
-  // sentences again would read a TextGrid's tree again.
-  for (const key of order) {
-    if (s.roles[keyNow(key)] !== roles[key]) s = setRole(s, keyNow(key), roles[key]);
+  // Two keys a merge made one tier take one answer.
+  for (const [id, given] of [
+    ['roles', roles],
+    ['fieldNames', names],
+  ]) {
+    const byTier = new Map();
+    for (const n of nodes) {
+      if (!Object.hasOwn(given, n.key)) continue;
+      const tier = keyNow(n.key);
+      const other = byTier.get(tier);
+      if (other && given[other] !== given[n.key]) {
+        throw new ChoiceError(
+          `Choice "${id}": "${other}" and "${n.key}" are one tier once merged, and give it ${JSON.stringify(given[other])} and ${JSON.stringify(given[n.key])}.`,
+        );
+      }
+      byTier.set(tier, n.key);
+    }
   }
-  for (const [key, value] of Object.entries(names)) s = setName(s, keyNow(key), value);
+  // In the tiers' order, never the answers': the sentences first, since
+  // picking them reads a TextGrid's tree again, then every other role, then
+  // the names. An answer the tier already holds changes nothing, so choosing
+  // the sentences again for the tier that has them reads nothing again.
+  const given = (map, pick) => nodes.filter((n) => Object.hasOwn(map, n.key) && pick(map[n.key]));
+  const apply = (n) => {
+    if (s.roles[keyNow(n.key)] !== roles[n.key]) s = setRole(s, keyNow(n.key), roles[n.key]);
+  };
+  given(roles, (r) => r === ROLES.UTTERANCE).forEach(apply);
+  given(roles, (r) => r !== ROLES.UTTERANCE).forEach(apply);
+  for (const n of given(names, () => true)) {
+    if (s.fieldNames[keyNow(n.key)] !== names[n.key]) s = setName(s, keyNow(n.key), names[n.key]);
+  }
+  // Every answer holds, or the answers cannot all hold at once: two tiers
+  // given the sentences where reading one first puts the other under it.
+  const lost = given(roles, () => true).filter((n) => s.roles[keyNow(n.key)] !== roles[n.key]);
+  if (lost.length) {
+    throw new ChoiceError(
+      `Choice "roles": ${lost.map((n) => `"${n.key}" as ${roles[n.key]}`).join(', ')} cannot hold with the other answers: giving a tier of a TextGrid the sentences reads its tree again with the tiers on its times under it. Give the sentences to one of them.`,
+    );
+  }
   answers.settle('roles', Object.fromEntries(nodes.map((n) => [n.key, s.roles[keyNow(n.key)]])));
   answers.settle(
     'fieldNames',
@@ -596,6 +661,7 @@ function reviewLexicon(source, answers) {
     nullable: true,
     placeholder: defaultLexiconName(name),
     required: true,
+    name: true,
   });
   const guess = bulkAddDefaults(rows, fieldNames);
   const at = { ...guess };
@@ -619,17 +685,21 @@ function reviewLexicon(source, answers) {
   if (header !== at.hasHeader) {
     Object.assign(at, columnsAt(rows, at.skip, fieldNames, humanizeFieldName, { header }));
   }
-  at.subHeader = answers.take('subHeader', {
-    type: 'bool',
-    label: 'The row under it names them too',
-    value: at.subHeader,
-  });
+  // Asked only when the row under the header reads as one too, as the
+  // dialog asks it.
+  if (at.hasHeader && at.subHeader) {
+    at.subHeader = answers.take('subHeader', {
+      type: 'bool',
+      label: 'The row under it names them too',
+      value: at.subHeader,
+    });
+  }
   const targets = [
     { value: FORM, label: 'the form' },
     { value: IGNORE, label: "don't import" },
     ...fieldNames.map((f) => ({ value: f, label: f })),
   ];
-  const columns = answers.changes('columns', {
+  const columns = answers.given('columns', {
     type: 'each',
     label: 'What each column holds, by its place from 0',
     items: at.mapping.map((m, i) => ({
@@ -639,8 +709,17 @@ function reviewLexicon(source, answers) {
     })),
     value: Object.fromEntries(at.mapping.map((m, i) => [String(i), m])),
   });
-  for (const [i, target] of Object.entries(columns)) {
-    at.mapping = withColumn(at.mapping, Number(i), target);
+  // In the columns' order, never the answers'. Claiming the form releases
+  // the column that had it, so two columns given the form cannot both hold.
+  const answered = at.mapping.map((m, i) => String(i)).filter((i) => Object.hasOwn(columns, i));
+  for (const i of answered) {
+    if (at.mapping[i] !== columns[i]) at.mapping = withColumn(at.mapping, Number(i), columns[i]);
+  }
+  const lost = answered.filter((i) => at.mapping[i] !== columns[i]);
+  if (lost.length) {
+    throw new ChoiceError(
+      `Choice "columns": only one column is the form, and ${lost.map((i) => `"${i}"`).join(', ')} lost it to a later one.`,
+    );
   }
   answers.settle('columns', Object.fromEntries(at.mapping.map((m, i) => [String(i), m])));
   at.constants = answers.take('constants', {
@@ -765,6 +844,13 @@ export async function readSource(from, files) {
   if (!format) {
     throw new ChoiceError(
       `Unknown input format "${from}". Input formats: ${Object.keys(IMPORTS).join(', ')}.`,
+    );
+  }
+  // An array, or a FileList as a page's file input gives it.
+  files = files && typeof files[Symbol.iterator] === 'function' ? [...files] : [];
+  if (!files.length) {
+    throw new ChoiceError(
+      `"${from}" reads ${format.extensions.join(' or ')} files, and none was given.`,
     );
   }
   const fits = (f) => format.extensions.some((e) => f.name.toLowerCase().endsWith(e));

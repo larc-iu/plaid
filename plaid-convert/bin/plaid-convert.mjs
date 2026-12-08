@@ -61,6 +61,9 @@ if (force) args.splice(args.indexOf('--force'), 1);
 const out = opt('--out') ?? '.';
 const name = opt('--name');
 const choicesFile = opt('--choices');
+if (choicesFile === undefined || choicesFile?.startsWith('--')) {
+  fail('--choices wants a file: a JSON file that `describe` printed, or its choices alone');
+}
 const describing = args[0] === 'describe';
 if (describing) args.shift();
 const [from, ...rest] = args;
@@ -83,16 +86,30 @@ for (const p of [...paths, ...(choicesFile ? [choicesFile] : [])]) {
 
 // The choices: a file `describe` printed (its "choices"), or the choices
 // alone. --name names the project over either.
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 let choices = {};
 if (choicesFile) {
+  let read;
   try {
-    const read = JSON.parse(await readFile(choicesFile, 'utf8'));
-    choices = read && typeof read === 'object' && 'choices' in read ? read.choices : read;
+    read = JSON.parse(await readFile(choicesFile, 'utf8'));
   } catch (e) {
     fail(`${choicesFile} is not JSON: ${e.message}`);
   }
+  choices = isObject(read) && Object.hasOwn(read, 'choices') ? read.choices : read;
+  if (!isObject(choices)) {
+    fail(
+      `${choicesFile} holds no choices: give a file \`describe\` printed, or an object of choices by name`,
+    );
+  }
 }
 if (name !== null) choices = { ...choices, name: { value: name } };
+// Named after the first file unless the choices or --name name it: the
+// command line's own default, where a screen suggests its own. It is laid
+// over the choices before `describe` as before a conversion, so what
+// `describe` prints given back changes nothing.
+if (!Object.hasOwn(choices, 'name')) {
+  choices = { ...choices, name: { value: basename(paths[0]).replace(/\.[^.]+$/, '') } };
+}
 
 const files = await Promise.all(
   paths.map(async (p) => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
@@ -104,11 +121,6 @@ if (describing) {
     fail(e.message);
   }
   process.exit(0);
-}
-// Named after the first file unless the choices or --name name it: the
-// command line's own default, where a screen suggests its own.
-if (!choices?.name) {
-  choices = { ...choices, name: { value: basename(paths[0]).replace(/\.[^.]+$/, '') } };
 }
 const started = performance.now();
 let result;

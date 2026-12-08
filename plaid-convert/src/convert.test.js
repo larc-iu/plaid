@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, unzipSync } from 'fflate';
@@ -253,10 +253,25 @@ describe('the command line', () => {
         env: { ...process.env, PLAID_CONVERT_BUILD: join(outDir, 'plaid-convert.mjs') },
       });
     const described = JSON.parse((await run(['describe', 'srt', input])).stdout);
-    expect(described.choices.name.value).toBe('ELAN corpus');
+    // The command line's own default name, which describe reports.
+    expect(described.choices.name.value).toBe('lake');
     expect(described.targets).toContain('vtt');
-    described.choices.name.value = 'Shore';
     const choicesFile = join(scratch, 'choices.json');
+    // Given back unchanged, it converts to what no choices give, file name and all.
+    await writeFile(choicesFile, JSON.stringify(described));
+    const again = await run([
+      'srt',
+      'vtt',
+      input,
+      '--out',
+      join(scratch, 'again'),
+      '--choices',
+      choicesFile,
+    ]);
+    const writtenAgain = again.stdout.trim().split('\n').at(-1);
+    expect(basename(writtenAgain)).toBe(basename(written));
+    expect(new Uint8Array(await readFile(writtenAgain)).length).toBe(zip.length);
+    described.choices.name.value = 'Shore';
     await writeFile(choicesFile, JSON.stringify(described));
     const named = await run([
       'srt',
@@ -268,10 +283,38 @@ describe('the command line', () => {
       choicesFile,
     ]);
     expect(named.stdout.trim().split('\n').at(-1)).toMatch(/Shore/);
-    // A choice not on offer is one line, not a stack trace.
+    // A choice not on offer, or no choices at all, is one line, not a stack trace.
+    const refusal = async (args) => {
+      const e = await run(args).catch((err) => err);
+      expect(e.code).toBe(1);
+      return e.stderr.trim();
+    };
     await writeFile(choicesFile, JSON.stringify({ name: { value: 7 } }));
-    const refused = await run(['describe', 'srt', input, '--choices', choicesFile]).catch((e) => e);
-    expect(refused.code).toBe(1);
-    expect(refused.stderr.trim()).toBe('plaid-convert: Choice "name": 7 is not text.');
+    expect(await refusal(['describe', 'srt', input, '--choices', choicesFile])).toBe(
+      'plaid-convert: Choice "name": 7 is not text.',
+    );
+    for (const held of [{ choices: 5 }, null, 'hello', [1]]) {
+      await writeFile(choicesFile, JSON.stringify(held));
+      expect(await refusal(['describe', 'srt', input, '--choices', choicesFile])).toMatch(
+        /^plaid-convert: .* holds no choices/,
+      );
+    }
+    expect(
+      await refusal(['describe', 'srt', input, '--choices', join(scratch, 'none.json')]),
+    ).toMatch(/^plaid-convert: no such file/);
+    expect(await refusal(['describe', 'srt', input, '--choices'])).toMatch(
+      /^plaid-convert: --choices wants a file/,
+    );
+    // In plain node a File has a bytes() method, which is not its bytes.
+    const probe = join(scratch, 'file.mjs');
+    await writeFile(
+      probe,
+      `const { describe } = await import(${JSON.stringify(join(outDir, 'plaid-convert.mjs'))});
+const tsv = 'Form\\tGloss\\ntami\\tfish\\n';
+const d = await describe([new File([tsv], 't.tsv')], { from: 'lexicon' });
+console.log(typeof File.prototype.bytes, d.choices.columns.value['0']);`,
+    );
+    const fromFile = await promisify(execFile)(process.execPath, [probe]);
+    expect(fromFile.stdout.trim()).toMatch(/__form__$/);
   }, 120_000);
 });
