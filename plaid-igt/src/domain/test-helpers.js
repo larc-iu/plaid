@@ -209,7 +209,7 @@ export function makeFakeClient(opts = {}) {
     'projects.list': () => ({ entries: opts.projects ?? [project()], nextCursor: null }),
     // Mirrors the real endpoint: returns the layer + items but NOT vocab-links
     // (those are embedded in the document GET under tokenLayer.vocabs[] and
-    // folded in by mergeRawVocabLinks). Tests pass `opts.vocabularies` to
+    // folded in by foldDocumentLinks). Tests pass `opts.vocabularies` to
     // pre-seed links on the loaded table directly. A vocabulary no test
     // describes belongs to the fake project.
     'vocabLayers.get': (id) => opts.vocabularies?.[id] ?? { id, project: project().id, items: [] },

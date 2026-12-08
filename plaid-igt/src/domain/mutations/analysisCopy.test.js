@@ -40,7 +40,7 @@ const strippedRaw = () =>
   });
 
 // Fresh tables per call: IgtDocument folds document links INTO the vocab table
-// it is handed (mergeRawVocabLinks), so a shared fixture would leak links
+// it is handed (foldDocumentLinks), so a shared fixture would leak links
 // between tests. The client mirrors the real one, whose vocabLayers.get
 // returns a new object per request (with items, without links).
 const project = { id: 'proj-1', vocabs: [{ id: 'v1' }] };

@@ -1,15 +1,23 @@
 import { canManageProject } from '@ui/domain/permissions.js';
-import { readChannelSpeakers } from './media/channelSpeakers.js';
 import { DocumentModel } from '@ui/domain/DocumentModel.js';
 import { draftOf, keepUnchanged } from '@ui/domain/rawCopy.js';
 import { settledId } from '@ui/domain/pendingIds.js';
-import { getIgtLayerInfo } from './layerInfo.js';
 import { readSpeakers, IGT_NAMESPACE } from './igtConfig.js';
+import {
+  alignmentOf,
+  bodyOf,
+  documentOf,
+  foldDocumentLinks,
+  layerInfoOf,
+  sentencesOf,
+  speakersOf,
+  storedMetadataOf,
+  withoutLinks,
+} from '../view/documentView.js';
 import { readVocabulary } from './vocabCache.js';
 import { statusOf } from '@ui/lib/errors.js';
 import { expectStored, isConfigConflict, sameConfig } from '@ui/domain/configCells.js';
 import { validateIgtDocument } from './validate.js';
-import { deriveDocumentData, deriveSentences, deriveAlignmentTokens } from './derive.js';
 
 import { spanMutations } from './mutations/spans.js';
 import { tokenMutations } from './mutations/tokens.js';
@@ -148,8 +156,9 @@ export class IgtDocument extends DocumentModel {
     // Fold the document-embedded vocab-links (under raw's token layers) into the
     // separately-loaded vocabularies: `vocabLayers.get` returns items but not
     // links, so this is the only way links survive a fresh load. See
-    // mergeRawVocabLinks. A reload re-folds explicitly (it bypasses the ctor).
-    this._vocabularies = mergeRawVocabLinks(raw, vocabularies);
+    // foldDocumentLinks (view/documentView.js), which folds them into the
+    // object it is handed. A reload folds again (it bypasses the ctor).
+    this._vocabularies = foldDocumentLinks(raw, vocabularies);
     // Transcript row edits refused because their segment was deleted or made
     // again elsewhere, with no row left to hold them (`keepUnsavedRow`).
     this._unsavedRows = [];
@@ -278,29 +287,30 @@ export class IgtDocument extends DocumentModel {
   }
 
   // ----- read API -----
+  // What a sentence, a word, a morpheme and a link are is the view's
+  // (src/view/documentView.js), which the exporters read too. This class adds
+  // a memo of each per data version, and the editor's writes.
   get vocabularies() {
     return this._vocabularies;
   }
 
   get layerInfo() {
-    return this._derived('layerInfo', () => getIgtLayerInfo(this._raw));
+    return this._derived('layerInfo', () => layerInfoOf(this._raw));
   }
 
   // The document's metadata as stored, including keys no metadata field is
   // configured for: `document.metadata` carries only the configured ones, and
   // the marks importers and the Media tab leave are not among them.
   get storedMetadata() {
-    return this._raw?.metadata || {};
+    return storedMetadataOf(this._raw);
   }
 
   get document() {
-    return this._derived('document', () =>
-      deriveDocumentData(this._raw, this.layerInfo, this._project),
-    );
+    return this._derived('document', () => documentOf(this._raw, this.layerInfo, this._project));
   }
 
   get body() {
-    return this.layerInfo.primaryTextLayer?.text?.body ?? '';
+    return bodyOf(this.layerInfo);
   }
 
   // The document's text, made in the batch `b` of the write that first needs
@@ -318,7 +328,7 @@ export class IgtDocument extends DocumentModel {
   }
 
   get alignmentTokens() {
-    return this._derived('alignmentTokens', () => deriveAlignmentTokens(this.layerInfo));
+    return this._derived('alignmentTokens', () => alignmentOf(this.layerInfo));
   }
 
   // Speaker-label suggestions for the diarization autocomplete: every speaker
@@ -328,13 +338,7 @@ export class IgtDocument extends DocumentModel {
   // The speaker on each channel of the recording (channelSpeakers.js) is a
   // speaker of the document too: suggested, and coloured like the others.
   get knownSpeakers() {
-    const set = new Set(readSpeakers(this._project?.config));
-    for (const tok of this.alignmentTokens) {
-      const s = tok.metadata?.speaker;
-      if (s) set.add(s);
-    }
-    for (const s of readChannelSpeakers(this.storedMetadata) || []) if (s) set.add(s);
-    return [...set].filter((s) => typeof s === 'string' && s.trim() !== '').sort();
+    return speakersOf(this._project, this.alignmentTokens, this.storedMetadata);
   }
 
   // Best-effort append of a newly-used speaker to the project's suggestion
@@ -395,7 +399,7 @@ export class IgtDocument extends DocumentModel {
   // works out again only the sentences it changed.
   _sentencesBundle() {
     return this._derived('sentences', () => {
-      this._lastSentences = deriveSentences(
+      this._lastSentences = sentencesOf(
         this._raw,
         this.layerInfo,
         this._vocabularies,
@@ -435,7 +439,7 @@ export class IgtDocument extends DocumentModel {
   // mutates the clone, since layerInfo references are live into raw), and a
   // mutable clone of `_vocabularies` for link and unlink patches.
   _patchContext(next) {
-    return [getIgtLayerInfo(next), cloneVocabs(this._vocabularies)];
+    return [layerInfoOf(next), cloneVocabs(this._vocabularies)];
   }
   _afterPatch(next, [, nextVocabs]) {
     this._vocabularies = keepUnchangedLists(nextVocabs, this._vocabularies);
@@ -484,7 +488,7 @@ export class IgtDocument extends DocumentModel {
       // A token named in the conflict is gone from `now`: whether it was a
       // morpheme is read in the document the edit was made on.
       (id) =>
-        (getIgtLayerInfo(unsent.origin ?? unsent.base).morphemeTokenLayer?.tokens || []).some(
+        (layerInfoOf(unsent.origin ?? unsent.base).morphemeTokenLayer?.tokens || []).some(
           (m) => settledId(m.id) === id,
         )
           ? 'morpheme'
@@ -657,7 +661,7 @@ export class IgtDocument extends DocumentModel {
       // Told to the screen now: a refetch after a refusal can end without a
       // raw swap, and the minute's read would then find nothing new.
       this._takeProject(project);
-      this._vocabularies = keepRead(mergeRawVocabLinks(updated, reloaded), this._vocabularies);
+      this._vocabularies = keepRead(foldDocumentLinks(updated, reloaded), this._vocabularies);
       this._vocabsUnread = failedCount > 0;
       if (failedCount > 0 && this.onError) {
         this.onError(
@@ -735,57 +739,10 @@ export async function loadProjectVocabularies(client, project, asOf = null) {
   return { vocabularies, failedCount: failed.length, failed };
 }
 
-// ----- helper: fold document-embedded vocab-links into loaded vocabularies -----
-// `loadProjectVocabularies` (via `vocabLayers.get`) returns each vocab's *items*
-// but NOT its vocab-links. The document GET, however, embeds every
-// document-scoped vocab-link (each carrying its `vocabItem`) under the token
-// layer its tokens belong to: `raw.textLayers[].tokenLayers[].vocabs[].vocabLinks`.
-// Fold those links into the matching `vocabularies[vocabId]` so they survive a
-// fresh load / reload. Without this, links only ever exist as in-session
-// optimistic patches and vanish on the next load — the word/morpheme renders
-// unlinked, looking deleted even though the link is still on the server. A
-// single vocab's links can be split across several token layers (e.g. word +
-// morpheme), so accumulate and dedupe by link id.
-// `vocabLayers.get` returns items but NOT links — links live on the document and
-// are folded in by mergeRawVocabLinks, which mutates the object it is given.
-// Strip those folded links so the same (expensive) item arrays can be re-folded
-// against a different snapshot. This is why `_reload` re-fetches instead of
-// re-merging: merging a second raw onto an already-merged set would keep the
-// first snapshot's links.
-export function rebaseVocabLinks(vocabularies) {
-  const out = {};
-  for (const [id, v] of Object.entries(vocabularies || {})) {
-    out[id] = { ...v, vocabLinks: [] };
-  }
-  return out;
-}
-
-function mergeRawVocabLinks(raw, vocabularies) {
-  const vocabs = vocabularies || {};
-  const seenByVocab = new Map(); // vocabId -> Set<linkId>
-  (raw?.textLayers || []).forEach((textLayer) => {
-    (textLayer.tokenLayers || []).forEach((tokenLayer) => {
-      (tokenLayer.vocabs || []).forEach((v) => {
-        if (!v?.id) return;
-        let entry = vocabs[v.id];
-        if (!entry) entry = vocabs[v.id] = { id: v.id, name: v.name, items: [], vocabLinks: [] };
-        if (!Array.isArray(entry.vocabLinks)) entry.vocabLinks = [];
-        let seen = seenByVocab.get(v.id);
-        if (!seen) {
-          seen = new Set(entry.vocabLinks.map((l) => l.id));
-          seenByVocab.set(v.id, seen);
-        }
-        (v.vocabLinks || []).forEach((link) => {
-          if (link && link.id != null && !seen.has(link.id)) {
-            seen.add(link.id);
-            entry.vocabLinks.push(link);
-          }
-        });
-      });
-    });
-  });
-  return vocabs;
-}
+// The vocabularies with no links, so a document's own links can be folded in
+// afresh (view/documentView.js `withoutLinks` and `foldDocumentLinks`, where
+// the why is). Kept under this name for its callers.
+export const rebaseVocabLinks = withoutLinks;
 
 // ----- compose mixins onto the prototype -----
 // Each mutation family lives in its own file under ./mutations/. Mixins are
