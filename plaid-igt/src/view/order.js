@@ -8,9 +8,15 @@
 //
 // 1. Data files, the ones a program reads (the archive): by code point.
 // 2. Lists a person reads (the LaTeX book's vocabulary and abbreviations):
-//    by a folded key, the string decomposed (NFD), its combining marks taken
-//    out and lower-cased, compared by code point, ties by the strings' own
-//    code points. So "Äbu" files with "abu", before "ana", in every language.
+//    by a folded key, the string decomposed (NFD), the combining diacritics
+//    of the Latin, Greek and Cyrillic kind taken out (the blocks U+0300 to
+//    U+036F, U+1AB0 to U+1AFF, U+1DC0 to U+1DFF, U+20D0 to U+20FF and U+FE20
+//    to U+FE2F) and lower-cased, compared by code point with each run of
+//    ASCII digits read as its number (CL2 before CL10), ties by the strings'
+//    own code points. So "Äbu" files with "abu", before "ana", in every
+//    language. Every other mark stays: a vowel sign or a virama of
+//    Devanagari, Bengali, Meitei Mayek, Tamil or Thai is a letter of the
+//    word, not an accent on it. Digits of other scripts are characters.
 
 /** `a` against `b` by Unicode code point (not UTF-16 unit): rule 1. */
 export function byCodePoint(a, b) {
@@ -28,10 +34,53 @@ export function byCodePoint(a, b) {
   return x.length - i - (y.length - j);
 }
 
-const MARKS = /\p{M}/gu;
+// The combining diacritics rule 2 takes out, and nothing else.
+const DIACRITICS = [
+  [0x0300, 0x036f],
+  [0x1ab0, 0x1aff],
+  [0x1dc0, 0x1dff],
+  [0x20d0, 0x20ff],
+  [0xfe20, 0xfe2f],
+];
+const isDiacritic = (cp) => DIACRITICS.some(([lo, hi]) => cp >= lo && cp <= hi);
 
-/** The key rule 2 files `s` by: decomposed, marks out, lower-cased. */
-export const foldedKey = (s) => String(s).normalize('NFD').replace(MARKS, '').toLowerCase();
+/** The key rule 2 files `s` by: decomposed, diacritics out, lower-cased. */
+export function foldedKey(s) {
+  let out = '';
+  for (const ch of String(s).normalize('NFD')) if (!isDiacritic(ch.codePointAt(0))) out += ch;
+  return out.toLowerCase();
+}
 
-/** `a` against `b` by their folded keys, ties by code point: rule 2. */
-export const byFolded = (a, b) => byCodePoint(foldedKey(a), foldedKey(b)) || byCodePoint(a, b);
+const isDigit = (c) => c >= 48 && c <= 57;
+
+// `x` against `y` by code point, a run of ASCII digits in both against each
+// other by its number (leading zeros aside, then by length, then by digits).
+function byCodePointAndNumber(x, y) {
+  let i = 0;
+  let j = 0;
+  while (i < x.length && j < y.length) {
+    const cx = x.codePointAt(i);
+    const cy = y.codePointAt(j);
+    if (isDigit(cx) && isDigit(cy)) {
+      let ei = i;
+      while (ei < x.length && isDigit(x.charCodeAt(ei))) ei += 1;
+      let ej = j;
+      while (ej < y.length && isDigit(y.charCodeAt(ej))) ej += 1;
+      const nx = x.slice(i, ei).replace(/^0+/, '');
+      const ny = y.slice(j, ej).replace(/^0+/, '');
+      if (nx.length !== ny.length) return nx.length - ny.length;
+      if (nx !== ny) return nx < ny ? -1 : 1;
+      i = ei;
+      j = ej;
+      continue;
+    }
+    if (cx !== cy) return cx - cy;
+    i += cx > 0xffff ? 2 : 1;
+    j += cy > 0xffff ? 2 : 1;
+  }
+  return x.length - i - (y.length - j);
+}
+
+/** `a` against `b` by their folded keys, numbers as numbers, ties by code point: rule 2. */
+export const byFolded = (a, b) =>
+  byCodePointAndNumber(foldedKey(a), foldedKey(b)) || byCodePoint(a, b);
