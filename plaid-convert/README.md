@@ -3,9 +3,12 @@
 Converts language-data files between the formats Plaid IGT reads and writes,
 in a browser or in Node, with no server. It runs Plaid IGT's own importers and
 exporters, unchanged. ELAN, TextGrid, SRT and VTT are imported as a plan of
-what a Plaid server would store, which the exporters read directly
-(`src/structureReader.js`). The other formats are imported into an in-memory
-stand-in for the Plaid server and exported out of it.
+what a Plaid server would store, read as the project it would make
+(`src/planReads.js`). The other formats are imported into an in-memory
+stand-in for the Plaid server and read out of it once. Either way the
+exporters, the loss report and the snapshot read that project held in memory
+(`reads`), with pure code and no client: the same files, choices and
+`exportedAt` give the same bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -46,8 +49,10 @@ has a `label`, its `options` where it has some, and a `value`: the screen's
 own suggestion. `problems` are what refuses the import as it stands,
 `targets` the output formats that can take it.
 
-`convert(files, {from, to, choices})` takes the choices back, any `value`
+`convert(files, {from, to, choices, exportedAt})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
+`exportedAt` is the ISO time the files say they were written, now unless
+given.
 A choice left out keeps its suggestion. A choice that is not on offer, a
 problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a

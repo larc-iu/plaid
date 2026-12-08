@@ -116,11 +116,14 @@ const isAligned = (store, projectId) => {
 
 /** The preset the Export screen makes for `project` and format `to`, `options` laid over its own. */
 const presetFor = (project, to, options = {}) => {
+  // A preset the converter makes for the run and keeps nowhere, so it needs
+  // no id of its own.
   const preset = newPreset(
     to,
     discoverExportLayers(project),
     'Converter',
     readLanguages(project.config),
+    'converter',
   );
   return { ...preset, options: { ...preset.options, ...options } };
 };

@@ -327,11 +327,17 @@ export function proposeMetadataMap(names) {
  * A fresh preset with everything selected and heuristic defaults. `languages`
  * is the project's configured {object, meta} identity (see readLanguages); it
  * seeds the .flextext writing-system tags so the same fact is not typed twice.
+ * `id` is the preset's id, a new random one unless given (no export writes it).
  */
-// i18n-ignore: a stored preset name
-export function newPreset(format, layers, name = 'New preset', languages = null) {
+export function newPreset(
+  format,
+  layers,
+  name = 'New preset', // i18n-ignore: a stored preset name
+  languages = null,
+  id = uuidv4(),
+) {
   return {
-    id: uuidv4(),
+    id,
     name,
     format,
     includeVocabularies: exportFormat(format).archive,
