@@ -304,7 +304,7 @@
   "will be added": "sera ajoutée",
   "will be expanded": "sera complétée",
   "will be replaced": "sera remplacée",
-  "{created, number} added and {updated, number} updated before it stopped. Back in the review, what landed shows as already present.": "{created, plural, one {# ajoutée} other {# ajoutées}} et {updated, plural, one {# mise à jour} other {# mises à jour}} avant l’arrêt. De retour à la vérification, ce qui a été enregistré apparaît comme déjà présent.",
+  "Nothing was added or changed.": "Rien n’a été ajouté ni modifié.",
   "{done} of {total}": "{done} sur {total}",
   "{field} (optional):": "{field} (facultatif) :",
   "{field} on every row": "{field} sur chaque ligne",

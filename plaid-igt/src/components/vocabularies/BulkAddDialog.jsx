@@ -439,7 +439,7 @@ export const BulkAddDialog = ({
   const [filterChoice, setFilterChoice] = useState(null);
   const [page, setPage] = useState(0);
   const [progress, setProgress] = useState(null); // { done, total, phase }
-  const [failure, setFailure] = useState(null); // { message, created, updated }
+  const [failure, setFailure] = useState(null); // { message }
   // Set when Import found the entries changed since the review, which then
   // shows the plan made against them.
   const [replanned, setReplanned] = useState(false);
@@ -686,11 +686,8 @@ export const BulkAddDialog = ({
       return;
     }
     console.error('Bulk add failed:', error);
-    setFailure({
-      message: humanizeError(error, t('The server rejected the import.')),
-      created: 0,
-      updated: 0,
-    });
+    // One import: a failure wrote nothing.
+    setFailure({ message: humanizeError(error, t('The server rejected the import.')) });
   };
 
   // ---- steps -------------------------------------------------------------
@@ -1224,12 +1221,7 @@ export const BulkAddDialog = ({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           {failure.message}
         </p>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            '{created, number} added and {updated, number} updated before it stopped. Back in the review, what landed shows as already present.',
-            { created: failure.created, updated: failure.updated },
-          )}
-        </p>
+        <p className="text-sm text-muted-foreground">{t('Nothing was added or changed.')}</p>
       </div>
     ) : (
       <div className="py-8 text-center">
