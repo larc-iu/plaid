@@ -43,7 +43,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../import/elan/plan';
-import { ingestBytesFor, ingestStructure, splitForIngest } from '../../import/ingest';
+import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../import/ingest';
 import { ImportCancelled, priorImports } from '../../import/stamps';
 import { elanTally } from '../../import/elan/tally';
 import { missingFields, similarField } from '../../import/elan/fieldTargets';
@@ -258,7 +258,7 @@ export const ImportElanDocuments = () => {
       const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
       const ingested = await ingestStructure(client, structure, {
         operation: ELAN_OPERATION,
-        parts: splitForIngest(structure, ingestBytesFor(limits)),
+        parts: splitForIngest(structure, ingestLimitsFor(limits)),
         mix: mixFiles,
         mixQuality,
         shouldStop: () => stopRef.current,
@@ -306,7 +306,7 @@ export const ImportElanDocuments = () => {
       }
     } catch (e) {
       console.error('ELAN import failed:', e);
-      setRunError({ message: humanizeError(e) });
+      setRunError({ message: humanizeError(e), landed: landed.length });
       if (landed.length) {
         const before = doneForRetry(finished, mapping);
         setFinished({ mapping, sources: [...before, ...landed] });
@@ -532,6 +532,14 @@ export const ImportElanDocuments = () => {
                 {runError && (
                   <Panel tone="error" title={t('Failed to import')}>
                     <p className="mt-1 text-xs">{runError.message}</p>
+                    {runError.landed > 0 && (
+                      <p className="mt-1 text-xs">
+                        {t(
+                          '{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}',
+                          { n: runError.landed },
+                        )}
+                      </p>
+                    )}
                   </Panel>
                 )}
 

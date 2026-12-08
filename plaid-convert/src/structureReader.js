@@ -29,6 +29,33 @@ import {
   StandInGap,
 } from './core/memCore.js';
 import { refusal } from '../../plaid-client-js/src/testing.js';
+import { mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
+import { mediaFailedNote } from '../../plaid-igt/src/import/project.js';
+
+/**
+ * `structure` with each recording core would refuse (a WAV no browser plays)
+ * taken out, as an upload of it would fail, and the warning the app gives
+ * for it: `{structure, warnings}`. The rest of the export goes on.
+ */
+export async function servableMedia(structure) {
+  const warnings = [];
+  const media = [];
+  for (const m of structure.media || []) {
+    if (!m.file) {
+      media.push(m);
+      continue;
+    }
+    const bytes = new Uint8Array(await m.file.arrayBuffer());
+    try {
+      mediaTypeOf(bytes, m.file.name, (msg) => new StandInGap(msg));
+      media.push(m);
+    } catch (err) {
+      if (err instanceof StandInGap) throw err;
+      warnings.push(mediaFailedNote(m.name, await mediaUploadFailure(null, err)));
+    }
+  }
+  return { structure: { ...structure, media }, warnings };
+}
 
 const CHUNK = 500;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -80,6 +107,19 @@ export function structureClient(structure) {
   // as core counts writes (one per request the import makes on it), its
   // recording if one goes up.
   const taken = new Set();
+  // Relations are not served yet: a structure that holds any is refused
+  // rather than read without them.
+  for (const d of structure.documents || []) {
+    for (const xl of d.textLayers || []) {
+      for (const tl of xl.tokenLayers || []) {
+        for (const sl of tl.spanLayers || []) {
+          if ((sl.relationLayers || []).some((rl) => rl.relations?.length)) {
+            gap('relations are not read yet');
+          }
+        }
+      }
+    }
+  }
   const media = new Map(
     (structure.media || []).filter((m) => m.file).map((m) => [m.documentId, m]),
   );

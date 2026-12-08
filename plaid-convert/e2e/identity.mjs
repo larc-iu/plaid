@@ -151,6 +151,16 @@ async function runSide(tree, outDir, caseNames, real) {
     return realFetch(url, opts);
   };
 
+  // The made-up ELAN file with its transcription tier named for a language
+  // (abc) and its translation tier in English, as FieldWorks names tiers.
+  const langEaf = () => {
+    let text = new TextDecoder().decode(fixtures.eaf('lang.eaf', { media: null }).bytes);
+    text = text
+      .replace('<TIER TIER_ID="A" ', '<TIER TIER_ID="Text-txt-abc" ')
+      .replaceAll('PARENT_REF="A"', 'PARENT_REF="Text-txt-abc"')
+      .replace('<TIER TIER_ID="ft@A" ', '<TIER TIER_ID="A-ft-eng" ');
+    return { name: 'lang.eaf', bytes: new TextEncoder().encode(text) };
+  };
   const made = {
     eaf: { from: 'eaf', files: [fixtures.eaf(), fixtures.wav()] },
     textgrid: { from: 'textgrid', files: [fixtures.ALL().textgrid].flat() },
@@ -195,15 +205,15 @@ async function runSide(tree, outDir, caseNames, real) {
     'eaf-two-split': {
       from: 'eaf',
       files: [fixtures.eaf('lake.eaf'), fixtures.eaf('lake two.eaf'), fixtures.wav()],
-      maxBytes: 3000,
+      limits: { maxBytes: 3000 },
     },
   };
   const runMod = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
   const importers = await import(`${tree}/plaid-convert/src/importers.js`);
-  // A case with `maxBytes` is imported as the screen would with a server of
+  // A case with `limits` is imported as the screen would with a server of
   // that request size, on a tree that plans its imports.
   const importCase = async (kase, choices) => {
-    if (!kase.maxBytes || !runMod.runPlannedImport) {
+    if (!kase.limits || !runMod.runPlannedImport) {
       return importFiles(client, { from: kase.from, files: kase.files, choices });
     }
     const review = importers.reviewSource(await importers.readSource(kase.from, kase.files), {
@@ -216,7 +226,7 @@ async function runSide(tree, outDir, caseNames, real) {
       kind: 'ELAN',
       structure: review.plan(),
       operation: planMod.ELAN_OPERATION,
-      maxBytes: kase.maxBytes,
+      limits: kase.limits,
     });
     return { projectId, warnings: result.warnings, notes: review.notes };
   };
@@ -279,6 +289,59 @@ async function runSide(tree, outDir, caseNames, real) {
     'add-eaf-again-replace': { base: made.eaf, add: made.eaf.files, mode: 'replace' },
     'add-eaf-again-copy': { base: made.eaf, add: made.eaf.files, mode: 'copy' },
     'add-srt-to-textgrid': { base: made.textgrid, add: made.srt.files, mode: 'skip' },
+    // Tier names that declare languages, added to a project whose languages
+    // record is there and empty (as Settings saves one with nothing typed):
+    // the addition records them over the record as read, a cell whose
+    // `expected` holds camelCase keys a client must not re-case.
+    'add-languages-over-empty-record': {
+      base: made.eaf,
+      add: [langEaf()],
+      mode: 'skip',
+      prepare: (projectId) =>
+        client.projects.setConfig(projectId, 'igt', 'languages', {
+          object: {
+            name: '',
+            glottocode: '',
+            iso639P3: '',
+            tag: '',
+            latitude: null,
+            longitude: null,
+          },
+          meta: {
+            name: '',
+            glottocode: '',
+            iso639P3: '',
+            tag: '',
+            latitude: null,
+            longitude: null,
+          },
+        }),
+    },
+    // The same over a record that names a language and no code: left as it is.
+    'add-languages-over-a-name': {
+      base: made.eaf,
+      add: [langEaf()],
+      mode: 'skip',
+      prepare: (projectId) =>
+        client.projects.setConfig(projectId, 'igt', 'languages', {
+          object: {
+            name: 'Lake',
+            glottocode: '',
+            iso639P3: '',
+            tag: '',
+            latitude: null,
+            longitude: null,
+          },
+          meta: {
+            name: '',
+            glottocode: '',
+            iso639P3: '',
+            tag: '',
+            latitude: null,
+            longitude: null,
+          },
+        }),
+    },
   };
   const realAdd = (name, from, into) =>
     reals[from] &&
@@ -321,6 +384,7 @@ async function runSide(tree, outDir, caseNames, real) {
       const before = requests;
       const t0 = performance.now();
       try {
+        if (addition.prepare) await addition.prepare(made0.projectId);
         const res = await addDocuments(made0.projectId, addition.add, addition.mode);
         out.seconds = (performance.now() - t0) / 1000;
         out.requests = requests - before;
@@ -544,6 +608,8 @@ async function runAll() {
       'add-eaf-again-replace',
       'add-eaf-again-copy',
       'add-srt-to-textgrid',
+      'add-languages-over-empty-record',
+      'add-languages-over-a-name',
       ...(real
         ? [
             ...Object.keys(realCases()),

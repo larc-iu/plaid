@@ -72,6 +72,7 @@ import {
 import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
 import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
+import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import {
   deriveSetupData as nativeSetupData,
@@ -131,13 +132,6 @@ const asBytes = async (file) =>
 const setupProgress = (onProgress) =>
   onProgress ? (pct, message) => onProgress({ phase: 'setup', pct, message }) : undefined;
 
-/**
- * What one import request may hold on a server with `limits`: its JSON body
- * cap less a tenth for the envelope, or the default when it does not say.
- */
-const ingestBytes = (limits) =>
-  limits?.jsonBodyBytes ? Math.floor(limits.jsonBodyBytes * 0.9) : undefined;
-
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
 
@@ -149,7 +143,6 @@ const nameChoice = (value) => ({
   name: true,
 });
 
-/** The import's own warnings as what was not read, when it gave any. */
 /** The warnings an import gave, as the loss report's "not read" entry. */
 export const messagesOf = (warnings) =>
   warnings.length ? [{ id: 'messages', count: warnings.length, details: warnings }] : [];
@@ -677,7 +670,7 @@ function reviewElan(source, answers) {
         kind: ELAN_IMPORT_KIND,
         structure: plan(),
         operation: ELAN_OPERATION,
-        maxBytes: ingestBytes(await client.server.limits()),
+        limits: ingestLimitsFor(await client.server.limits()),
         onProgress,
       });
       const warnings = result?.warnings ?? [];

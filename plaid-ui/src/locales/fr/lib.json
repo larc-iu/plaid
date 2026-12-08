@@ -253,5 +253,6 @@
   "{shown} is not supported. Use a category such as {category} or a script such as {script}.": "{shown} n’est pas pris en charge. Utilisez une catégorie comme {category} ou une écriture comme {script}.",
   "{syntax} is past the last code point.": "{syntax} dépasse le dernier point de code.",
   "{syntax} takes hex digits.": "{syntax} prend des chiffres hexadécimaux.",
-  "{what} is not saved. Leaving loses it.": "Non enregistré : {what}. Partir le fait perdre."
+  "{what} is not saved. Leaving loses it.": "Non enregistré : {what}. Partir le fait perdre.",
+  "Too large to import. Split the longest documents into shorter ones.": "Trop volumineux pour être importé. Divisez les documents les plus longs en documents plus courts."
 }

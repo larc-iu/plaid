@@ -468,19 +468,17 @@ export async function finishDocument({
     await uploadRecording(client, documentId, name, { ...recording, onProgress });
     return true;
   } catch (err) {
-    const reason = await mediaUploadFailure(client, err);
-    warnings?.push(
-      t(
-        '"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.',
-        {
-          name,
-          reason,
-        },
-      ),
-    );
+    warnings?.push(mediaFailedNote(name, await mediaUploadFailure(client, err)));
     return false;
   }
 }
+
+/** The warning for a document whose recording did not go up, for `reason`. */
+export const mediaFailedNote = (name, reason) =>
+  t('"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.', {
+    name,
+    reason,
+  });
 
 /**
  * Several recordings (`[{file, offset, speaker}]`) as the one to upload:

@@ -39,7 +39,7 @@ import {
   matchMediaFiles,
 } from '../../src/import/elan/buildDocuments.js';
 import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
-import { ingestBytesFor } from '../../src/import/ingest.js';
+import { ingestLimitsFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
 import { compareSchemas, validateBatch } from '../../src/import/elan/schema.js';
 import {
@@ -177,7 +177,7 @@ async function importElan(client, bytes, name) {
     kind: 'ELAN',
     structure: planElanProject(build, name),
     operation: ELAN_OPERATION,
-    maxBytes: ingestBytesFor(await client.server.limits()),
+    limits: ingestLimitsFor(await client.server.limits()),
   });
   if (!cleared) throw new Error('the import record could not be cleared');
   return { projectId, warnings: result?.warnings ?? [], notes };

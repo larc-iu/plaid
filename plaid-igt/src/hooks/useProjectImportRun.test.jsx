@@ -509,3 +509,63 @@ describe('the unfinished import delete, as sent', () => {
     await view.unmount();
   });
 });
+
+// A planned import (REV-PURE1 F2): the project exists once its first request
+// lands, so the screen names it whatever happens after.
+describe('a planned import', () => {
+  const plannedClient = (onIngest) => ({
+    withOperation: async (_label, fn) => fn(),
+    imports: { ingest: async (body) => onIngest(body) },
+    projects: { setConfig: async () => {}, get: async () => ({}) },
+  });
+  const structure = (id) => () => ({
+    project: { id, name: 'Same name' },
+    documents: [{ id: `${id}-d`, name: 'd', textLayers: [] }],
+    media: [{ documentId: `${id}-d`, name: 'd', file: new Blob(['x']) }],
+    warnings: [],
+    results: { imported: 1, recordingsAdded: 0 },
+  });
+
+  it('stopped while its one request is with the server, finishes as made and says what was not added', async () => {
+    let hook = null;
+    const client = plannedClient((body) => {
+      hook.stop();
+      return { projectId: body.project.id, documents: [] };
+    });
+    const Page = () => {
+      hook = useProjectImportRun({ client, kind: 'ELAN' });
+      return null;
+    };
+    const view = await renderComponent(<Page />);
+    await view.step(async () => {
+      await hook.start({
+        planned: structure('p1'),
+        operation: { label: 'Import ELAN corpus', kind: 'import' },
+      });
+    });
+    expect(hook.stage).toBe('done');
+    expect(hook.projectIdRef.current).toBe('p1');
+    expect(hook.results.warnings).toContain('1 recording not added.');
+    expect(hook.unfinished).toBeNull();
+  });
+
+  it('failing in its one request leaves nothing to name', async () => {
+    let hook = null;
+    const client = plannedClient(() => {
+      throw Object.assign(new Error('refused'), { status: 422 });
+    });
+    const Page = () => {
+      hook = useProjectImportRun({ client, kind: 'ELAN' });
+      return null;
+    };
+    const view = await renderComponent(<Page />);
+    await view.step(async () => {
+      await hook.start({
+        planned: structure('p2'),
+        operation: { label: 'Import ELAN corpus', kind: 'import' },
+      });
+    });
+    expect(hook.stage).toBe('review');
+    expect(hook.unfinished).toBeNull();
+  });
+});

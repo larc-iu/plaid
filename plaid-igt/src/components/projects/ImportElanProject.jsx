@@ -34,7 +34,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { ELAN_OPERATION, planElanProject } from '../../import/elan/plan';
-import { ingestBytesFor } from '../../import/ingest';
+import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -109,7 +109,7 @@ export const ImportElanProject = () => {
     return start({
       planned: () => planElanProject(batch.build, projectName.trim()),
       operation: ELAN_OPERATION,
-      maxBytes: ingestBytesFor(limits),
+      limits: ingestLimitsFor(limits),
       mix: mixFiles,
       mixQuality,
       onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),

@@ -249,6 +249,12 @@ try {
       : []),
   ]);
   // One recording kept of the two an .eaf names, which a browser would mix.
+  // Two documents whose names sort against the order their ids are minted
+  // in, so a reader that lists documents in another order shows.
+  cases.push([
+    'eaf-two-order',
+    { from: 'eaf', files: [eaf('zebra.eaf', { media: null }), eaf('apple.eaf', { media: null })] },
+  ]);
   cases.push([
     'eaf-recordings',
     {

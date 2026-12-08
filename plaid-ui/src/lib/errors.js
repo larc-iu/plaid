@@ -279,9 +279,12 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
       // told to reload by hand.
       return t(CHANGED_ELSEWHERE);
     case 413:
-      // Over the server's cap on a request's body. A document that long is
-      // to be split (the huge-documents ruling), not sent in pieces.
-      return t('This document is too large to save. Split it into shorter documents.');
+      // Over the server's cap on a request's body, or on the rows one import
+      // takes. A document that long is to be split (the huge-documents
+      // ruling), not sent in pieces.
+      return /\/api\/v1\/imports\b/.test(urlOf(error))
+        ? t('Too large to import. Split the longest documents into shorter ones.')
+        : t('This document is too large to save. Split it into shorter documents.');
     case 423: {
       const holder = lockHolder(error);
       if (holder && holder === signedInAs()) {

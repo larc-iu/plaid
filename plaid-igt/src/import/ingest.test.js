@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { fakeClient } from '../../../plaid-client-js/src/testing.js';
-import { ingestBytesFor, ingestStructure, splitForIngest, DEFAULT_INGEST_BYTES } from './ingest.js';
+import {
+  DEFAULT_INGEST_BYTES,
+  DEFAULT_INGEST_ROWS,
+  DocumentTooLarge,
+  ingestLimitsFor,
+  ingestStructure,
+  rowsOf,
+  splitForIngest,
+} from './ingest.js';
 import { runPlannedImport } from './runProjectImport.js';
 import { ImportCancelled } from './stamps.js';
 
@@ -32,14 +40,57 @@ describe('splitForIngest', () => {
   it('cuts between documents past the size, the later ones naming the project by id', () => {
     const parts = splitForIngest(
       structure([document('a', 500), document('b', 500), document('c', 500)]),
-      1200,
+      { maxBytes: 1200 },
     );
     expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a', 'b'], ['c']]);
     expect(parts[1].project).toEqual({ id: 'p' });
   });
 
-  it('sends a document past the size alone, for core to refuse', () => {
-    const parts = splitForIngest(structure([document('a', 50), document('b', 5000)]), 1000);
+  it('refuses a document past the size before anything is sent, naming it', () => {
+    const big = structure([document('a', 50), document('b', 5000)]);
+    expect(() => splitForIngest(big, { maxBytes: 1000 })).toThrow(DocumentTooLarge);
+    try {
+      splitForIngest(big, { maxBytes: 1000 });
+    } catch (e) {
+      expect(e.documents).toEqual(['b']);
+      expect(e.message).toContain('b');
+    }
+  });
+
+  // A document with `n` tokens on one layer: rowsOf counts it, its text and those.
+  const withTokens = (id, n) => ({
+    id,
+    name: id,
+    textLayers: [
+      {
+        id: 't',
+        text: { id: `x${id}`, body: 'ab' },
+        tokenLayers: [
+          {
+            id: 'k',
+            tokens: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, begin: 0, end: 1 })),
+          },
+        ],
+      },
+    ],
+  });
+
+  it('cuts between documents past the row budget, and refuses a document past it alone', () => {
+    expect(rowsOf(withTokens('a', 10))).toBe(12);
+    const docs = [withTokens('a', 10), withTokens('b', 10), withTokens('c', 10)];
+    const parts = splitForIngest(structure(docs), { maxRows: 30 });
+    expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a', 'b'], ['c']]);
+    expect(() => splitForIngest(structure([withTokens('a', 40)]), { maxRows: 30 })).toThrow(
+      DocumentTooLarge,
+    );
+  });
+
+  it('measures a request in UTF-8 bytes, not characters', () => {
+    // Meitei Mayek: three bytes a character in UTF-8.
+    const text = '\uABC0'.repeat(400);
+    const docs = ['a', 'b'].map((id) => ({ ...document(id), filler: text }));
+    // 400 characters, 1,200 bytes each: two do not fit in 2,000 bytes.
+    const parts = splitForIngest(structure(docs), { maxBytes: 2000 });
     expect(parts.map((p) => (p.documents || []).map((d) => d.id))).toEqual([['a'], ['b']]);
   });
 
@@ -50,9 +101,15 @@ describe('splitForIngest', () => {
     expect(splitForIngest({ project: { id: 'p' }, deletedDocuments: ['d'] })).toHaveLength(1);
   });
 
-  it("reads the server's cap, less room", () => {
-    expect(ingestBytesFor({ jsonBodyBytes: 1000 })).toBe(900);
-    expect(ingestBytesFor(null)).toBe(DEFAULT_INGEST_BYTES);
+  it("reads the server's cap, less room, and its row budget", () => {
+    expect(ingestLimitsFor({ jsonBodyBytes: 1000, importRows: 50 })).toEqual({
+      maxBytes: 900,
+      maxRows: 50,
+    });
+    expect(ingestLimitsFor(null)).toEqual({
+      maxBytes: DEFAULT_INGEST_BYTES,
+      maxRows: DEFAULT_INGEST_ROWS,
+    });
   });
 });
 
@@ -90,7 +147,7 @@ describe('runPlannedImport', () => {
       source: 'x.eaf',
       structure: structure([document('a', 500), document('b', 500)]),
       operation: OPERATION,
-      maxBytes: 700,
+      limits: { maxBytes: 700 },
       onProjectCreated: (id) => {
         created = id;
       },
@@ -120,13 +177,56 @@ describe('runPlannedImport', () => {
         kind: 'ELAN',
         structure: structure([document('a', 500), document('b', 500)]),
         operation: OPERATION,
-        maxBytes: 700,
+        limits: { maxBytes: 700 },
         onProjectCreated: (id) => {
           created = id;
         },
       }),
     ).rejects.toThrow('refused');
     expect(created).toBeNull();
+  });
+});
+
+describe('a project made in one request', () => {
+  it('is named to the screen as soon as it lands', async () => {
+    let created = null;
+    const client = fakeClient();
+    await runPlannedImport({
+      client,
+      kind: 'ELAN',
+      structure: structure([document('a')]),
+      operation: OPERATION,
+      onProjectCreated: (id) => {
+        created = id;
+      },
+    });
+    expect(created).toBe('p');
+  });
+
+  it('finishes when stopped during the recordings, saying how many were not added', async () => {
+    let stop = false;
+    const client = fakeClient({
+      answer: ({ kind }) => {
+        if (kind === 'imports.ingest') stop = true;
+        return undefined;
+      },
+    });
+    const file = new File([new Uint8Array([1])], 'a.wav');
+    const out = await runPlannedImport({
+      client,
+      kind: 'ELAN',
+      structure: structure([document('a'), document('b')], {
+        media: [
+          { documentId: 'a', name: 'A', file },
+          { documentId: 'b', name: 'B', file },
+        ],
+      }),
+      operation: OPERATION,
+      shouldStop: () => stop,
+    });
+    expect(out.result.stopped).toBe(true);
+    expect(out.result.warnings).toContain('2 recordings not added.');
+    expect(writes(client)).toEqual(['imports.ingest']);
   });
 });
 

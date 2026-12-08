@@ -102,17 +102,21 @@ export async function runProjectImport({
 /**
  * The run of a planned import that makes a project (`structure`, an import
  * structure whose project has a name, import/structure.js): sent to core by
- * `ingestStructure` under `operation`. One request is the whole import, so
- * a failure leaves nothing. A structure past `maxBytes` goes in several
- * requests, and then the first carries the import record (`kind`,
- * `source`), `onProjectCreated` is told the project once it exists, and the
- * record is cleared at the end, as `runProjectImport` does. The layers hold
- * IGT's rules from the request that made them, so there is nothing to put in
- * force afterwards.
+ * `ingestStructure` under `operation`, in requests within `limits` (as
+ * `ingestLimitsFor` gives them). A document too large for one request
+ * refuses the run before anything is sent (DocumentTooLarge). One request
+ * is the whole import, so a failure in it leaves nothing. A structure that
+ * takes several carries the import record in the first, which is cleared
+ * once the last has landed, so a failure part way leaves a project that
+ * does not open, as `runProjectImport` does. `onProjectCreated` is told the
+ * project as soon as the first request lands, in every case. The layers
+ * hold IGT's rules from the request that made them, so there is nothing to
+ * put in force afterwards. A stop once every document is written sends no
+ * more recordings and finishes, saying how many were not added.
  *
  * Answers `{projectId, result, cleared}`, `result` being the structure's
- * `results` with `warnings` (the plan's, then the uploads') and
- * `recordingsAdded`.
+ * `results` with `warnings` (the plan's, then the uploads'),
+ * `recordingsAdded` and `stopped`.
  */
 export async function runPlannedImport({
   client,
@@ -120,7 +124,7 @@ export async function runPlannedImport({
   source = null,
   structure,
   operation,
-  maxBytes = undefined,
+  limits = undefined,
   onProjectCreated = () => {},
   onProgress = () => {},
   onWarning = () => {},
@@ -128,7 +132,7 @@ export async function runPlannedImport({
   mix = null,
   mixQuality = 'full',
 }) {
-  const parts = splitForIngest(structure, maxBytes);
+  const parts = splitForIngest(structure, limits);
   const several = parts.length > 1;
   if (several) {
     const project = parts[0].project;
@@ -144,11 +148,15 @@ export async function runPlannedImport({
     };
   }
   for (const w of structure.warnings || []) onWarning(w.text, { document: w.document });
+  let cleared = true;
   const ingested = await ingestStructure(client, structure, {
     operation,
     parts,
     onPart: (i) => {
-      if (i === 0 && several) onProjectCreated(structure.project.id);
+      if (i === 0) onProjectCreated(structure.project.id);
+    },
+    onWritten: async () => {
+      if (several) cleared = await markImportFinished(client, structure.project.id);
     },
     onProgress,
     onWarning,
@@ -156,13 +164,13 @@ export async function runPlannedImport({
     mix,
     mixQuality,
   });
-  const cleared = several ? await markImportFinished(client, structure.project.id) : true;
   return {
     projectId: structure.project.id,
     result: {
       ...structure.results,
       recordingsAdded: (structure.results?.recordingsAdded ?? 0) + ingested.recordingsAdded,
       warnings: [...(structure.warnings || []).map((w) => w.text), ...ingested.warnings],
+      stopped: ingested.stopped,
     },
     cleared,
   };

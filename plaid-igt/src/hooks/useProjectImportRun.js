@@ -27,10 +27,11 @@ import { t } from '@ui/lib/i18n.js';
 //   notify:        false for a screen that says how the run went itself (Copy
 //                  project): no toast at the end of a run
 //   start({ source, setupData, setupShare, vocabId, requireVocab, run })
-//   start({ source, planned, operation, maxBytes, mix, mixQuality, onWarning, onProgress })
+//   start({ source, planned, operation, limits, mix, mixQuality, onWarning, onProgress })
 //     the run of a planned import instead (runPlannedImport): `planned()`
 //     makes the import structure, sent under `operation` in requests of at
-//     most `maxBytes`, with progress told to `onProgress(event, setProgress)`
+//     most `limits` (ingestLimitsFor), with progress told to
+//     `onProgress(event, setProgress)`
 //     source:       what the record names as the file (or null)
 //     setupData:    the setup-wizard input, or a function that makes it
 //     setupShare:   how much of the bar setup takes, 0.15 unless said
@@ -72,7 +73,7 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     run,
     planned = null,
     operation = null,
-    maxBytes = undefined,
+    limits = undefined,
     mix = null,
     mixQuality = 'full',
     onWarning = () => {},
@@ -100,7 +101,7 @@ export function useProjectImportRun({ client, kind, notify = true }) {
           source,
           structure,
           operation,
-          maxBytes,
+          limits,
           onProjectCreated,
           onProgress: (event) => onProgress(event, setProgress),
           onWarning,
