@@ -27,10 +27,16 @@
 // show. Every other detector must count zero there, which is what catches a
 // detector that is true of everything.
 
-import { PROVENANCE_KEYS, provState } from '@larc-iu/plaid-client';
+import { PROV, PROVENANCE_KEYS, provState } from '@larc-iu/plaid-client';
 import { sanitizeFilename } from '@ui/lib/filename.js';
 import { fieldNameLang } from '../domain/fieldNames.js';
-import { hasLanguageIdentity, isTokenIgnored } from '../domain/igtConfig.js';
+import {
+  hasLanguageIdentity,
+  isOrthographyKey,
+  isTokenIgnored,
+  orthographyKey,
+  orthographyName,
+} from '../domain/igtConfig.js';
 import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../domain/vocabFields.js';
 
 // ---- snapshot helpers ---------------------------------------------------------
@@ -81,6 +87,9 @@ const cps = (str) => [...(str ?? '')];
 const hasProv = (md, key) => md && md[key] != null;
 const provIs = (state) => (x) => provState(x.metadata) === state;
 const isProvKey = (k) => PROVENANCE_KEYS.includes(k);
+// The provenance keys beyond the state itself (`prov`, confirmed): the
+// source, the probability and the details, each a feature of its own.
+const PROVENANCE_EXTRAS = PROVENANCE_KEYS.filter((k) => k !== PROV.key && k !== PROV.confirmedKey);
 const baseline = (d) => d.texts.find((t) => t.layer === 'text:baseline')?.body ?? null;
 
 // "word:4-9" -> "4-9", for matching a morpheme to its word by extent.
@@ -613,7 +622,7 @@ export const FEATURES = [
   {
     key: 'item.provenance',
     what: 'provenance on an entry',
-    detect: (s) => count(items(s), (it) => hasProv(it.metadata, 'prov')),
+    detect: (s) => count(items(s), (it) => hasProv(it.metadata, PROV.key)),
   },
   {
     key: 'item.zeroMorph',
@@ -896,7 +905,7 @@ export const FEATURES = [
     detect: (s) => {
       const names = orthographyNames(s);
       return sum(s, (d) =>
-        count(tokensIn(d, 'word'), (t) => [...names].some((n) => !!t.metadata[`orthog:${n}`])),
+        count(tokensIn(d, 'word'), (t) => [...names].some((n) => !!t.metadata[orthographyKey(n)])),
       );
     },
   },
@@ -907,7 +916,9 @@ export const FEATURES = [
       const names = orthographyNames(s);
       return sum(s, (d) =>
         count(tokensIn(d, 'word'), (t) =>
-          Object.keys(t.metadata).some((k) => k.startsWith('orthog:') && !names.has(k.slice(7))),
+          Object.keys(t.metadata).some(
+            (k) => isOrthographyKey(k) && !names.has(orthographyName(k)),
+          ),
         ),
       );
     },
@@ -918,7 +929,7 @@ export const FEATURES = [
     detect: (s) =>
       sum(s, (d) =>
         count(tokensIn(d, 'word'), (t) =>
-          Object.keys(t.metadata).some((k) => !k.startsWith('orthog:') && !isProvKey(k)),
+          Object.keys(t.metadata).some((k) => !isOrthographyKey(k) && !isProvKey(k)),
         ),
       ),
   },
@@ -984,7 +995,7 @@ export const FEATURES = [
     detect: (s) =>
       sum(s, (d) =>
         count([...tokensIn(d, 'sentence'), ...tokensIn(d, 'word')], (t) =>
-          hasProv(t.metadata, 'prov'),
+          hasProv(t.metadata, PROV.key),
         ),
       ),
   },
@@ -1025,7 +1036,7 @@ export const FEATURES = [
     key: 'token.morphemeProvenance',
     what: 'provenance on a morpheme (an analyzer made it)',
     detect: (s) =>
-      sum(s, (d) => count(tokensIn(d, 'morpheme'), (m) => hasProv(m.metadata, 'prov'))),
+      sum(s, (d) => count(tokensIn(d, 'morpheme'), (m) => hasProv(m.metadata, PROV.key))),
   },
   {
     key: 'token.procliticBeforeMorpheme',
@@ -1054,7 +1065,7 @@ export const FEATURES = [
     key: 'alignment.provenance',
     what: 'provenance on a segment (a transcription service made it)',
     detect: (s) =>
-      sum(s, (d) => count(tokensIn(d, 'time-alignment'), (t) => hasProv(t.metadata, 'prov'))),
+      sum(s, (d) => count(tokensIn(d, 'time-alignment'), (t) => hasProv(t.metadata, PROV.key))),
   },
   {
     key: 'alignment.severalInSentence',
@@ -1170,7 +1181,7 @@ export const FEATURES = [
     what: `an annotation whose provenance is ${state}`,
     detect: (s) => count(allSpans(s), provIs(state)),
   })),
-  ...['provSource', 'provProb', 'provDetail'].map((k) => ({
+  ...PROVENANCE_EXTRAS.map((k) => ({
     key: `span.${k}`,
     what: `an annotation carrying ${k}`,
     detect: (s) => count(allSpans(s), (sp) => hasProv(sp.metadata, k)),
@@ -1310,7 +1321,7 @@ export const FEATURES = [
     what: `a link whose provenance is ${state}`,
     detect: (s) => count(allLinks(s), provIs(state)),
   })),
-  ...['provSource', 'provProb', 'provDetail'].map((k) => ({
+  ...PROVENANCE_EXTRAS.map((k) => ({
     key: `link.${k}`,
     what: `a link carrying ${k}`,
     detect: (s) => count(allLinks(s), (l) => hasProv(l.metadata, k)),
