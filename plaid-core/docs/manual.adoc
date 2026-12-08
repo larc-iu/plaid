@@ -1175,7 +1175,8 @@ So send one document a request: the first with the project, each later one namin
 A long document holds the lock for many seconds, and other writes wait for it.
 A write that cannot take the lock is refused with a 503 whose body carries `"code": "database-busy"`, which says that nothing was written and the same request can be sent again.
 The clients know it by that code, never by its message, and keep such a write waiting for up to three minutes.
-The route's one bound is the size of its body: 32 MB (`import-body-bytes` in `/api/v1/info`), or the server's JSON body cap where that is larger, which holds a document of several thousand sentences with every word glossed and divided into morphemes.
+The route's one bound is the size of its body: 16 MB (`import-body-bytes` in `/api/v1/info`), or the server's JSON body cap where that is larger, which holds a document of several thousand sentences with every word glossed and divided into morphemes.
+The 16 MB default suits a server with a 1 GB heap.
 A body over it is refused with a 413 before anything is read.
 The server reads one import at a time: an import that arrives while another is in flight is answered with the same `database-busy` 503 at once, before its body is read, and its client sends it again later.
 

@@ -707,9 +707,9 @@
                                                       {imports/path imports/max-import-body-bytes})
         req (fn [uri bytes] {:uri uri :headers {"content-type" "application/json"
                                                 "content-length" (str bytes)}})
-        twenty-mb (* 20 1024 1024)]
-    (is (= 200 (:status (handler (req "/api/v1/imports" twenty-mb)))))
-    (is (= 413 (:status (handler (req "/api/v1/documents" twenty-mb)))))
+        twelve-mb (* 12 1024 1024)]
+    (is (= 200 (:status (handler (req "/api/v1/imports" twelve-mb)))))
+    (is (= 413 (:status (handler (req "/api/v1/documents" twelve-mb)))))
     (is (= 413 (:status (handler (req "/api/v1/imports" (inc imports/max-import-body-bytes))))))
     (testing "the cap is published"
       (is (<= imports/max-import-body-bytes

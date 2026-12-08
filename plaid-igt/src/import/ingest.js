@@ -25,7 +25,7 @@ import { mediaUploadFailure } from './mediaUpload.js';
 import { finishDocument, mixedRecording, uploadRecording } from './project.js';
 
 /** What a request may hold when the server does not say: core's own cap for the route, less room. */
-export const DEFAULT_INGEST_BYTES = Math.floor(32 * 1024 * 1024 * 0.9);
+export const DEFAULT_INGEST_BYTES = Math.floor(16 * 1024 * 1024 * 0.9);
 
 /**
  * What one request may hold on a server with `limits` (`client.server.limits()`):

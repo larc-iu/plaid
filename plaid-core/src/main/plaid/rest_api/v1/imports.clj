@@ -48,13 +48,14 @@
 (def max-import-body-bytes
   "The largest body one import takes, in bytes: this route's own bound,
   larger than the server's JSON cap for every other route, since one
-  request carries a whole document and a document is never cut. Sized to
-  hold a 5,000-sentence document with every word glossed and cut into
-  morphemes (about 18 MB) with room, while the request's live heap (about
-  twenty times the body) stays well inside a small server's memory. The
-  server takes the larger of this and its own JSON cap. Published in
-  `/api/v1/info` as `import-body-bytes`."
-  (* 32 1024 1024))
+  request carries a whole document and a document is never cut. Sized for
+  a server with a 1 GB heap: the request's live heap is many times the
+  body (one 24 MB import left up to 740 MB in use at -Xmx1g), and 16 MB
+  still holds a document of several thousand glossed sentences (the
+  largest real FLEx text is about 5.4 MB). The server takes the larger of
+  this and its own JSON cap. Published in `/api/v1/info` as
+  `import-body-bytes`."
+  (* 16 1024 1024))
 
 (def path
   "This route's path, for the body cap that applies to it alone."
