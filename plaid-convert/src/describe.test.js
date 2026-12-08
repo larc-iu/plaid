@@ -1,0 +1,293 @@
+import { describe as group, expect, it } from 'vitest';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
+import { convert, describe, EXPORTS } from './convert.js';
+import { importFiles } from './importers.js';
+import { ChoiceError } from './choices.js';
+import { memCore } from './core/memCore.js';
+import { ALL, eaf, lexiconTsv, srt, wav } from '../test/fixtures.js';
+import { snapshotProject } from '../../plaid-igt/e2e/fidelity/snapshot.mjs';
+import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
+import { FORM, IGNORE } from '../../plaid-igt/src/import/vocabBulk.js';
+import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
+
+// `describe` says what each import asks, `convert` and `importFiles` take
+// the same structure back. These pin the contract: what describe hands out
+// goes back unchanged, every answer that is not on offer is refused in a
+// sentence, and a changed answer per format does what the screen does with it.
+
+const TYPES = new Set(['text', 'bool', 'number', 'one', 'some', 'each']);
+
+/** Import into a fresh stand-in and read it back as the fidelity snapshot. */
+const imported = async (from, files, choices) => {
+  const core = memCore();
+  const result = await importFiles(core.client, { from, files, choices });
+  expect(core.gaps).toEqual([]);
+  return { ...result, snap: await snapshotProject(core.client, result.projectId) };
+};
+
+const textOf = (out) => {
+  const [file] = out.files;
+  if (file.bytes[0] !== 0x50 || file.bytes[1] !== 0x4b) return strFromU8(file.bytes);
+  return Object.entries(unzipSync(file.bytes))
+    .filter(([p]) => !/\.wav$/i.test(p))
+    .map(([, b]) => strFromU8(b))
+    .join('\n');
+};
+
+/** The described choices with `changes` ({id: value}) made. */
+const changed = (described, changes) => {
+  const choices = structuredClone(described.choices);
+  for (const [id, value] of Object.entries(changes)) {
+    choices[id].value = choices[id].type === 'each' ? { ...choices[id].value, ...value } : value;
+  }
+  return choices;
+};
+
+group('describe hands out what convert takes back', () => {
+  for (const [from, files] of Object.entries(ALL())) {
+    it(`${from}: every choice is plain data, and given back it changes nothing`, async () => {
+      const described = await describe(files, { from });
+      expect(described.from).toBe(from);
+      expect(described.files).toEqual(files.map((f) => f.name));
+      expect(described.problems).toEqual([]);
+      expect(JSON.parse(JSON.stringify(described))).toEqual(described);
+      for (const [id, c] of Object.entries(described.choices)) {
+        expect(TYPES.has(c.type), id).toBe(true);
+        expect(typeof c.label, id).toBe('string');
+        expect('value' in c, id).toBe(true);
+      }
+      // Described again with its own choices, it describes the same.
+      const again = await describe(files, { from, choices: described.choices });
+      expect(again.choices).toEqual(described.choices);
+      const plain = await imported(from, files, {});
+      const given = await imported(from, files, described.choices);
+      expect(diffSnapshots(plain.snap, given.snap, { limit: 20 })).toEqual([]);
+      expect(given.warnings).toEqual(plain.warnings);
+    });
+  }
+
+  it('offers formats of times only for what is timed, and the archive only for a lexicon', async () => {
+    const all = Object.keys(EXPORTS);
+    const untimed = all.filter((to) => !['textgrid', 'srt', 'vtt'].includes(to));
+    const targets = async (from) => (await describe(ALL()[from], { from })).targets;
+    for (const from of ['eaf', 'textgrid', 'srt', 'vtt']) expect(await targets(from)).toEqual(all);
+    for (const from of ['flextext', 'fwbackup', 'cldf']) {
+      expect(await targets(from)).toEqual(untimed);
+    }
+    expect(await targets('lexicon')).toEqual(['plaid-igt-json']);
+    await expect(convert(ALL().lexicon, { from: 'lexicon', to: 'cldf' })).rejects.toThrow(
+      /a lexicon table has none/,
+    );
+  });
+});
+
+group('an answer not on offer is refused in a sentence', () => {
+  const refuses = async (from, choices, pattern) => {
+    await expect(describe(ALL()[from], { from, choices })).rejects.toThrow(ChoiceError);
+    await expect(convert(ALL()[from], { from, to: 'plaintext', choices })).rejects.toThrow(pattern);
+  };
+
+  it('a choice the format does not have', () =>
+    refuses('cldf', { lexiconFields: { value: [] } }, /cldf has no choice "lexiconFields"/));
+  it('an answer not given as {value}', () =>
+    refuses('cldf', { name: 'Shore' }, /Choice "name": give it as \{"value": \.\.\.\}/));
+  it('choices that are not an object', () =>
+    refuses('cldf', ['name'], /not an object of choices by name/));
+  it('text that is not text', () => refuses('eaf', { name: { value: 3 } }, /3 is not text/));
+  it('a blank name', () => refuses('eaf', { name: { value: '  ' } }, /may not be blank/));
+  it('a value not among the options', () =>
+    refuses(
+      'cldf',
+      { glossScope: { value: 'Phrase' } },
+      /"Phrase" is not one of "Morpheme", "Word"/,
+    ));
+  it('a list with a value not on offer, or twice', async () => {
+    await refuses('fwbackup', { analysisWss: { value: ['de'] } }, /"de" is not one of/);
+    await refuses('fwbackup', { analysisWss: { value: ['en', 'en'] } }, /listed twice/);
+  });
+  it('no texts at all', () => refuses('fwbackup', { texts: { value: [] } }, /at least 1/));
+  it('a key an item list does not have', () =>
+    refuses('eaf', { roles: { value: { nope: 'word' } } }, /there is no "nope"/));
+  it('a role that is not a role', () =>
+    refuses('eaf', { roles: { value: { ':utterance': 'gloss' } } }, /"gloss" for ":utterance"/));
+  it('a number out of range', () =>
+    refuses('lexicon', { skip: { value: 99 } }, /not a whole number from 0 to/));
+  it('true or false that is neither', () =>
+    refuses('lexicon', { header: { value: 'yes' } }, /"yes" is not true or false/));
+  it('a mapping the import refuses', async () => {
+    const choices = { roles: { value: { ':utterance': ROLES.OFF } } };
+    const described = await describe(ALL().eaf, { from: 'eaf', choices });
+    expect(described.problems.length).toBeGreaterThan(0);
+    await expect(convert(ALL().eaf, { from: 'eaf', to: 'elan', choices })).rejects.toThrow(
+      /sentences/,
+    );
+  });
+});
+
+group('a changed answer does what the screen does with it', () => {
+  it('fwbackup: only the English glosses, and a named lexicon', async () => {
+    const files = ALL().fwbackup;
+    const plain = await imported('fwbackup', files, {});
+    const described = await describe(files, { from: 'fwbackup' });
+    const english = await imported(
+      'fwbackup',
+      files,
+      changed(described, { analysisWss: ['en'], lexiconName: 'Lake words' }),
+    );
+    expect(JSON.stringify(plain.snap)).toContain('Les poissons nagent.');
+    expect(JSON.stringify(english.snap)).not.toContain('Les poissons nagent.');
+    expect(english.snap.vocabularies.map((v) => v.name)).toEqual(['Lake words']);
+  });
+
+  it('flextext: only the French glosses', async () => {
+    const out = await convert(ALL().flextext, {
+      from: 'flextext',
+      to: 'flextext',
+      choices: { analysisWss: { value: ['fr'] } },
+    });
+    const xml = textOf(out);
+    expect(xml).toContain('lang="fr"');
+    expect(xml).not.toContain('<item type="gls" lang="en">fish</item>');
+  });
+
+  it('flextext: several files name no project until a name is given', async () => {
+    const files = [ALL().flextext[0], { ...ALL().flextext[0], name: 'other.flextext' }];
+    const described = await describe(files, { from: 'flextext' });
+    expect(described.choices.name.value).toBe('');
+    expect(described.problems).toEqual([expect.stringMatching(/Give choice "name"/)]);
+  });
+
+  it('cldf: the gloss kept whole on the word, and one text for everything', async () => {
+    const plain = await imported('cldf', ALL().cldf, {});
+    const whole = await imported('cldf', ALL().cldf, {
+      glossScope: { value: 'Word' },
+      groupBy: { value: '__single__' },
+    });
+    expect(plain.snap.documents.length).toBeGreaterThan(1);
+    expect(whole.snap.documents).toHaveLength(1);
+    expect(JSON.stringify(whole.snap.layers)).not.toEqual(JSON.stringify(plain.snap.layers));
+  });
+
+  it('eaf: a tier left out, and a field renamed', async () => {
+    const out = await convert([eaf(), wav()], {
+      from: 'eaf',
+      to: 'elan',
+      choices: {
+        roles: { value: { ':utterance/ft:ft': ROLES.OFF } },
+        fieldNames: { value: { ':utterance/wd:wd/mb:mb/ge:ge': 'Gloss' } },
+      },
+    });
+    const xml = textOf(out);
+    expect(xml).not.toContain('The fish swim.');
+    expect(xml).toMatch(/TIER_ID="[^"]*Gloss/);
+  });
+
+  it('textgrid: the other tier picked for the sentences, the whole structure given back', async () => {
+    const files = ALL().textgrid;
+    const described = await describe(files, { from: 'textgrid' });
+    const [first, second] = Object.keys(described.choices.roles.value);
+    const choices = changed(described, { roles: { [second]: ROLES.UTTERANCE } });
+    const after = await describe(files, { from: 'textgrid', choices });
+    // Read again with that tier first, the tier that held them is its field.
+    expect(after.choices.roles.value).toEqual({
+      [first]: ROLES.SENTENCE_FIELD,
+      [second]: ROLES.UTTERANCE,
+    });
+    expect(after.problems).toEqual([]);
+    const out = await convert(files, { from: 'textgrid', to: 'plaintext', choices });
+    expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
+  });
+
+  it('eaf: tier names that read alike wait for a decision, then import', async () => {
+    const tiers = (a, b) =>
+      strToU8(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="200"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="300"/></TIME_ORDER>
+<TIER TIER_ID="${a}" LINGUISTIC_TYPE_REF="u"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="${b}" LINGUISTIC_TYPE_REF="u"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`,
+      );
+    const files = [{ name: 'one.eaf', bytes: tiers('Phrase', 'phrase') }];
+    const described = await describe(files, { from: 'eaf' });
+    expect(described.choices.nearMisses.value).toEqual({ phrase: null });
+    expect(described.problems).toEqual([expect.stringMatching(/Phrase \/ phrase/)]);
+    await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
+      /choice "nearMisses"/,
+    );
+    const merged = changed(described, { nearMisses: { phrase: 'Phrase' } });
+    const after = await describe(files, { from: 'eaf', choices: merged });
+    expect(after.problems).toEqual([]);
+    expect(after.choices.nearMisses.value).toEqual({ phrase: 'Phrase' });
+    // Each tier keeps the key it was first read under, and the two merged
+    // are one tier now, with one role.
+    expect(after.choices.roles.value).toEqual({
+      'Phrase:u': ROLES.UTTERANCE,
+      'phrase:u': ROLES.UTTERANCE,
+    });
+    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: merged });
+    expect(textOf(out)).toMatch(/hola[\s\S]*adios/);
+  });
+
+  it('srt: no recording name, under a name of its own', async () => {
+    const plain = await imported('srt', [srt()], {});
+    const named = await imported('srt', [srt()], {
+      name: { value: 'Shore' },
+      recordMediaName: { value: false },
+    });
+    expect(plain.snap.name).toBe('ELAN corpus');
+    expect(named.snap.name).toBe('Shore');
+  });
+
+  it('native: the archive under another name', async () => {
+    const archive = await convert(ALL().srt, { from: 'srt', to: 'plaid-igt-json' });
+    const described = await describe(archive.files, { from: 'native' });
+    expect(described.choices.name.value).toBe('ELAN corpus');
+    const renamed = await imported('native', archive.files, { name: { value: 'Shore' } });
+    expect(renamed.snap.name).toBe('Shore');
+  });
+
+  const entriesOf = (snap) =>
+    snap.vocabularies[0].items.map((it) => [it.form, it.metadata?.gloss, it.metadata?.morphType]);
+
+  it("lexicon: morph types in the app's own spelling, and a repeated form left out", async () => {
+    const plain = await imported('lexicon', [lexiconTsv()], {});
+    const entries = entriesOf(plain.snap);
+    // The form without its marker, which the morph type says instead.
+    expect(entries).toContainEqual(['ka', 'PL', 'suffix']);
+    expect(entries).toContainEqual(['ilo', 'big', 'bound root']);
+    expect(entries.filter(([form]) => form === 'tami')).toHaveLength(1);
+    expect(plain.notes).toEqual([expect.stringMatching(/6 entries added, 0 filled in, 1 row/)]);
+  });
+
+  it('lexicon: a repeated form added as an entry of its own, and a column not read', async () => {
+    const described = await describe([lexiconTsv()], { from: 'lexicon' });
+    expect(described.choices.columns.value).toEqual({
+      0: FORM,
+      1: 'gloss',
+      2: 'pos',
+      3: 'morphType',
+    });
+    const more = await imported(
+      'lexicon',
+      [lexiconTsv()],
+      changed(described, { conflict: 'new', columns: { 3: IGNORE } }),
+    );
+    const entries = entriesOf(more.snap);
+    expect(entries.filter(([form]) => form === 'tami')).toHaveLength(2);
+    // Only the suffix, whose marker says what it is.
+    expect(entries.filter(([, , type]) => type)).toEqual([['ka', 'PL', 'suffix']]);
+  });
+
+  it('lexicon: starting a row lower reads the columns there', async () => {
+    const described = await describe([lexiconTsv()], {
+      from: 'lexicon',
+      choices: { skip: { value: 1 } },
+    });
+    // That row is data, so nothing names the columns and they go in order.
+    expect(described.choices.header.value).toBe(false);
+    expect(described.choices.columns.value[0]).toBe(FORM);
+  });
+});

@@ -1,44 +1,70 @@
 // Each import format read and imported into a new project the way its screen
-// does it, with every choice the screen asks a person left at the screen's
-// own suggestion. The reading and building are Plaid IGT's own code, and the
-// run is `runProjectImport`, which the screens run too. Only the defaults the
-// screens compute inline are restated here, each marked with where it comes
-// from (phase 3 moves them into plaid-igt beside their screens).
+// does it. Every question the screen asks is a choice (choices.js), whose
+// suggestion is what the screen suggests, computed by the function the screen
+// itself calls: the formats' choices, defaults and review rules live in
+// plaid-igt/src/import, beside the importers, and nothing of them is restated
+// here. The run is `runProjectImport`, which the screens run too.
 //
-//   const imported = await importFiles(client, { from: 'eaf', files, name })
-//   // { projectId, warnings, notes }
+//   const source = await readSource('eaf', files)
+//   const review = reviewSource(source, { choices, limits })
+//     // { choices, problems, notes, targets, run }
+//   const imported = await importFiles(client, { from: 'eaf', files, choices })
+//     // { projectId, warnings, notes }
 //
-// `files` are `{name, bytes}` (or File objects). `name` is the project's
-// name, else the screen's default. `warnings` are what the screen would
-// show the person, `notes` what the converter decided that a screen would
-// have asked about.
+// `files` are `{name, bytes}` (or File objects). `warnings` are what the
+// screen would show the person, `notes` what the conversion decided that a
+// screen would have shown or asked about.
 
-import { readFwbackup } from '../../plaid-igt/src/import/flex/fwbackup.js';
-import { parseFwdata } from '../../plaid-igt/src/import/flex/fwdataParser.js';
-import { parseFlextextFiles } from '../../plaid-igt/src/import/flex/flextextParser.js';
-import { buildDocuments } from '../../plaid-igt/src/import/flex/buildDocuments.js';
 import { deriveImportConfig, runImport } from '../../plaid-igt/src/import/flex/importEngine.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
+import {
+  FLEX_FORMATS,
+  NEW_LEXICON_ID,
+  buildFlexDocuments,
+  defaultLexiconName,
+  flexDefaults,
+  flexSetupData,
+  lexiconMissing,
+  madeLexiconId,
+  readFlexFiles,
+  runConfig,
+  selectedBuild,
+} from '../../plaid-igt/src/import/flex/choices.js';
 import { readCldfDataset } from '../../plaid-igt/src/import/cldf/readDataset.js';
 import {
+  GLOSS_SCOPES,
   buildCldfDocuments,
+  columnMapping,
+  columnScopes,
+  customColumnChoices,
   deriveImportOptions,
+  groupingChoices,
+  SINGLE_TEXT,
 } from '../../plaid-igt/src/import/cldf/buildDocuments.js';
 import {
+  CLDF_IMPORT_KIND,
+  cldfProjectName,
+  cldfSource,
   deriveSetupData as cldfSetupData,
   runCldfImport,
 } from '../../plaid-igt/src/import/cldf/importEngine.js';
-import { readEaf } from '../../plaid-igt/src/import/elan/readEaf.js';
-import { readTextGridFile } from '../../plaid-igt/src/import/elan/readTextGrid.js';
-import { readSubtitles } from '../../plaid-igt/src/import/subtitles/readSubtitles.js';
-import { compareSchemas, validateBatch } from '../../plaid-igt/src/import/elan/schema.js';
-import { fieldWorksFieldNames } from '../../plaid-igt/src/import/elan/tierNaming.js';
-import { fieldTierEntries } from '../../plaid-igt/src/import/elan/session.js';
 import {
-  buildElanBatch,
-  defaultFieldName,
-  matchMediaFiles,
-} from '../../plaid-igt/src/import/elan/buildDocuments.js';
+  ELAN_IMPORT_KIND,
+  ELAN_PROJECT_NAME,
+  RECORD_MEDIA_NAME_BY_DEFAULT,
+  adoptBatch,
+  chooseNearMiss,
+  emptySession,
+  partitionPicked,
+  readAnnotationFile,
+  sessionBuild,
+  sessionProblems,
+  setName,
+  setRole,
+  undecidedNearMisses,
+} from '../../plaid-igt/src/import/elan/session.js';
+import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
+import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
 import {
   deriveSetupData as elanSetupData,
   runElanImport,
@@ -46,12 +72,39 @@ import {
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import {
   deriveSetupData as nativeSetupData,
+  nativeProjectName,
+  nativeSource,
   runNativeImport,
 } from '../../plaid-igt/src/import/native/importEngine.js';
 import { NATIVE_IMPORT_KIND } from '../../plaid-igt/src/domain/importFinish.js';
+import {
+  AMBIGUOUS_NEW,
+  AMBIGUOUS_SKIP,
+  CONFLICT_NEW,
+  CONFLICT_OVERWRITE,
+  CONFLICT_SKIP,
+  ENRICH_FILL,
+  ENRICH_SKIP,
+  FORM,
+  IGNORE,
+  columnsAt,
+  countRejected,
+  parseTable,
+  rejectedFields,
+  withColumn,
+} from '../../plaid-igt/src/import/vocabBulk.js';
+import {
+  bulkAddDefaults,
+  bulkAddFieldNames,
+  bulkAddTable,
+  vocabularyTargets,
+} from '../../plaid-igt/src/import/vocabBulkWrite.js';
+import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/project.js';
 import { runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
+import { Answers, ChoiceError } from './choices.js';
+import { memCore } from './core/memCore.js';
 
 /** A file as `{name, bytes}` from either shape. */
 async function asBytes(file) {
@@ -62,266 +115,598 @@ async function asBytes(file) {
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
 
-const MEDIA = /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|mp4|m4v|mov|webm|mkv|avi)$/i;
+const nameChoice = (value) => ({
+  type: 'text',
+  label: 'Project name',
+  value,
+  required: true,
+});
 
 // ---------------------------------------------------------------------------
-// FLEx: .fwbackup and .flextext (ImportFlexProject.jsx)
+// FLEx: .fwbackup and .flextext (ImportFlexProject.jsx, import/flex/choices.js)
 
-/**
- * The analysis writing systems that carry data, the project's order first:
- * what the FLEx screen ticks when a file is read (`handleFiles` in
- * ImportFlexProject.jsx, copied, guarded by importers.source.test.js).
- */
-function analysisWssAvailable(ir) {
-  const used = new Set([
-    ...ir.wsUsage.wordGloss,
-    ...ir.wsUsage.morphGloss,
-    ...ir.wsUsage.freeTranslation,
-    ...ir.wsUsage.literalTranslation,
-    ...ir.wsUsage.note,
-    ...ir.wsUsage.lexGloss,
-    ...ir.wsUsage.lexDefinition,
-  ]);
-  return [
-    ...ir.writingSystems.analysis.filter((ws) => used.has(ws)),
-    ...[...used].filter((ws) => !ir.writingSystems.analysis.includes(ws)),
-  ];
+async function readFlex(format, files) {
+  // The screen keeps only the recordings a browser plays, converting an
+  // ADPCM WAV (readyRecordings): here each is taken as it is.
+  const read = await readFlexFiles(format, files.map(asFile));
+  return { format, ...read, build: buildFlexDocuments(format, read.ir) };
 }
 
-async function importFlex(client, { format, files, name }) {
+function reviewFlex(source, answers, { limits }) {
+  const { format, ir, build } = source;
   const flextext = format === 'flextext';
-  const warnings = [];
-  let read;
-  if (flextext) {
-    const picked = files.filter((f) => /\.flextext$/i.test(f.name));
-    if (!picked.length) throw new Error('No .flextext files among those chosen');
-    const ir = parseFlextextFiles(
-      picked.map((f) => ({ name: f.name, xml: decodeText(f.bytes, f.name) })),
-    );
-    for (const f of files) {
-      if (!picked.includes(f)) ir.warnings.unshift(`${f.name} is not a .flextext file. Not read.`);
-    }
-    const one = picked.length === 1;
-    read = {
-      sourceName: one ? picked[0].name : `${picked[0].name} and ${picked.length - 1} more`,
-      projectName: one ? picked[0].name.replace(/\.flextext$/i, '') : '',
-      ir,
-      media: [],
-    };
-  } else {
-    const backups = files.filter((f) => /\.(fwbackup|zip)$/i.test(f.name));
-    if (!backups.length) throw new Error('No .fwbackup file among those chosen');
-    if (backups.length > 1) throw new Error('Choose one .fwbackup file');
-    const { name: projectName, xml } = readFwbackup(backups[0].bytes);
-    read = {
-      sourceName: projectName,
-      projectName,
-      ir: parseFwdata(xml),
-      // The screen keeps only the recordings a browser plays, converting an
-      // ADPCM WAV (readyRecordings): here each is taken as it is.
-      media: files.filter((f) => MEDIA.test(f.name)).map(asFile),
-    };
-  }
-  const { ir } = read;
-  const build = buildDocuments(ir);
-  if (build.documents.length === 0) {
-    throw new Error(
-      flextext ? 'No texts found in these files' : 'No interlinear texts found in this backup',
-    );
-  }
-  warnings.push(...ir.warnings);
-  for (const d of build.documents) warnings.push(...d.warnings.map((w) => `${d.name}: ${w}`));
-
-  const projectName = (name ?? read.projectName) || 'FLEx project';
-  const maxBytes = (await client.server.limits())?.mediaFileBytes ?? null;
+  const defaults = flexDefaults(ir, build);
+  const name = answers.take('name', nameChoice(source.projectName));
+  const texts = answers.take('texts', {
+    type: 'some',
+    label: 'Texts',
+    options: build.documents.map((d) => ({ value: d.guid, label: d.name })),
+    value: defaults.texts,
+    min: 1,
+  });
+  const analysisWss = answers.take('analysisWss', {
+    type: 'some',
+    label: 'Analysis writing systems',
+    options: defaults.analysisWss.map((ws) => ({ value: ws, label: ws })),
+    value: defaults.analysisWss,
+  });
+  const posWs = answers.take('posWs', {
+    type: 'one',
+    label: 'The writing system of the part-of-speech names',
+    options: (ir.posWss?.length ? ir.posWss : [defaults.posWs]).map((ws) => ({
+      value: ws,
+      label: ws ?? 'none',
+    })),
+    value: defaults.posWs,
+  });
+  const lexiconFields = flextext
+    ? []
+    : answers.take('lexiconFields', {
+        type: 'some',
+        label: 'Other lexicon fields',
+        options: ir.lexiconFields.map((f) => ({ value: f.name, label: `${f.name} (${f.count})` })),
+        value: defaults.lexiconFields,
+      });
   const recordings = matchRecordings({
     documents: build.documents,
-    selected: new Set(build.documents.map((d) => d.guid)),
-    mediaFiles: read.media,
-    maxBytes,
+    selected: new Set(texts),
+    mediaFiles: source.media,
+    maxBytes: limits?.mediaFileBytes ?? null,
   });
-  const filteredBuild = {
-    ...build,
-    documents: build.documents.map((d) => ({
-      ...d,
-      mediaFile: recordings.byFile.get(d.guid) ?? null,
-    })),
-  };
-  const live = deriveImportConfig(ir, filteredBuild, {
-    analysisWss: analysisWssAvailable(ir),
-    posWs: ir.posWs ?? null,
-    lexiconFields: ir.lexiconFields.map((f) => f.name),
+  const chosen = selectedBuild(build, new Set(texts), recordings);
+  const live = deriveImportConfig(ir, chosen, { analysisWss, posWs, lexiconFields });
+  const orthographyNames = answers.take('orthographyNames', {
+    type: 'each',
+    label: 'Orthography names',
+    items: build.orthographyWss.map((ws) => ({ key: ws, label: ws })),
+    value: defaults.orthographyNames,
   });
-  const config = {
-    ...live,
-    orthographies: live.orthographies.map((o) => ({ ws: o.ws, name: o.ws })),
-    variants: false,
-  };
-  const vocabName = flextext ? null : `${projectName} Lexicon`;
-  const { projectId, result } = await runProjectImport({
-    client,
-    kind: flextext ? 'FLEx .flextext' : 'FLEx',
-    source: read.sourceName,
-    setupData: setupDataFor({
-      projectName,
-      orthographies: config.orthographies.map((o) => o.name),
-      fields: config.fields.map((f) => ({
-        name: f.name,
-        scope: f.scope,
-        lang: f.ws ?? null,
-        lexiconField: f.lexiconField,
-        sentenceRole: f.sentenceRole,
-      })),
-      vocabularies: flextext ? [] : [{ id: 'new-flex-lexicon', name: vocabName }],
-      documentMetadata: config.documentMetadata.map((m) => m.name),
-    }),
-    vocabId: async ({ setup }) =>
-      flextext ? null : (setup.resources.vocabularies?.[0]?.id ?? null),
-    requireVocab: flextext ? null : 'The lexicon this import writes into is not on the project.',
-    run: ({ projectId: id, vocabId, shouldStop, onEntriesMade }) =>
-      runImport({
-        operation: flextext ? 'Import FLEx texts' : 'Import FLEx project',
-        format,
-        client,
-        projectId: id,
-        build: filteredBuild,
-        lexicon: ir.lexicon,
-        config,
-        vocabId,
-        shouldStop,
-        onEntriesMade,
-      }),
-  });
-  return { projectId, warnings: [...warnings, ...(result?.warnings ?? [])], notes: [] };
-}
-
-// ---------------------------------------------------------------------------
-// CLDF (ImportCldfProject.jsx)
-
-async function importCldf(client, { files, name }) {
-  const zips = files.filter((f) => /\.zip$/i.test(f.name));
-  if (zips.length !== 1) throw new Error('Choose one CLDF dataset (.zip)');
-  const dataset = readCldfDataset(zips[0].bytes);
-  const build = buildCldfDocuments(dataset, deriveImportOptions(dataset));
-  const projectName = name ?? (dataset.title || zips[0].name.replace(/\.zip$/i, ''));
-  const { projectId, result } = await runProjectImport({
-    client,
-    kind: 'CLDF',
-    source: dataset.title ?? null,
-    setupData: cldfSetupData(build, projectName),
-    run: ({ projectId: id, shouldStop }) =>
-      runCldfImport({ client, projectId: id, build, shouldStop }),
-  });
-  return {
-    projectId,
-    warnings: [...(dataset.warnings || []), ...(build.warnings || []), ...(result?.warnings ?? [])],
-    notes: [],
-  };
-}
-
-// ---------------------------------------------------------------------------
-// ELAN, TextGrid and subtitles (ImportElanProject.jsx and useElanBatch.js)
-
-const ANNOTATIONS = /\.(eaf|textgrid|srt|vtt)$/i;
-
-/**
- * A new project's field names for the tiers in a field role, as the review
- * suggests them (`newFieldNames` in import/elan/session.js, copied until the
- * choices follow).
- */
-const newProjectFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEntries(nodes, roles));
-
-async function importElan(client, { files, name }) {
-  const annotated = files.filter((f) => ANNOTATIONS.test(f.name));
-  if (!annotated.length) throw new Error('Choose one or more .eaf, .TextGrid, .srt or .vtt files.');
-  const media = files.filter((f) => !ANNOTATIONS.test(f.name)).map(asFile);
-  const parsed = [];
-  for (const f of annotated) {
-    parsed.push(
-      /\.textgrid$/i.test(f.name)
-        ? await readTextGridFile(asFile(f))
-        : /\.(srt|vtt)$/i.test(f.name)
-          ? readSubtitles(decodeText(f.bytes, f.name), f.name)
-          : readEaf(decodeText(f.bytes, f.name), f.name),
-    );
-  }
+  const lexiconName = flextext
+    ? null
+    : answers.take('lexiconName', {
+        type: 'text',
+        label: 'Lexicon name',
+        value: defaults.lexiconName,
+        nullable: true,
+        placeholder: defaultLexiconName(name),
+        required: true,
+      });
+  const variants = flextext
+    ? false
+    : answers.take('variants', {
+        type: 'bool',
+        label: `Variants and complex forms (${ir.lexicon.filter((e) => e.entryRefs.length).length} entries)`,
+        value: defaults.variants,
+      });
+  const config = runConfig(live, orthographyNames, variants);
+  const vocabName = flextext ? null : (lexiconName ?? defaultLexiconName(name)).trim();
   const notes = [];
-  const comparison = compareSchemas(parsed);
-  if (!comparison.consistent) {
-    throw new Error(`The files read a tier differently: ${JSON.stringify(comparison.differences)}`);
+  if (recordings.missing?.length) {
+    notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
   }
-  // The review holds the import until each pair of tier names that differ
-  // only in spelling is merged or kept apart. Keeping them apart decides
-  // nothing on the files' behalf.
-  if (comparison.nearMisses?.length) {
-    notes.push(
-      `Tier names that differ only in spelling were kept apart: ${comparison.nearMisses
-        .map((g) => g.names?.join(' / ') ?? g.fold)
-        .join('; ')}`,
+  return {
+    timed: chosen.documents.some((d) => d.alignments?.length),
+    notes,
+    problems: [],
+    run: async (client) => {
+      const warnings = [...ir.warnings];
+      for (const d of build.documents) warnings.push(...d.warnings.map((w) => `${d.name}: ${w}`));
+      const { projectId, result } = await runProjectImport({
+        client,
+        kind: FLEX_FORMATS[format].kind,
+        source: source.sourceName,
+        setupData: flexSetupData({
+          projectName: name,
+          config,
+          vocabularies: flextext ? [] : [{ id: NEW_LEXICON_ID, name: vocabName }],
+        }),
+        vocabId: async ({ projectId: id, setup }) =>
+          flextext ? null : madeLexiconId(client, { projectId: id, setup, vocabName }),
+        requireVocab: flextext ? null : lexiconMissing(),
+        run: ({ projectId: id, vocabId, shouldStop, onEntriesMade }) =>
+          runImport({
+            operation: FLEX_FORMATS[format].operation,
+            format,
+            client,
+            projectId: id,
+            build: chosen,
+            lexicon: ir.lexicon,
+            config,
+            vocabId,
+            shouldStop,
+            onEntriesMade,
+          }),
+      });
+      return { projectId, warnings: [...warnings, ...(result?.warnings ?? [])] };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CLDF (ImportCldfProject.jsx, import/cldf)
+
+async function readCldf(files) {
+  const zips = files.filter((f) => /\.zip$/i.test(f.name));
+  if (zips.length !== 1) throw new ChoiceError('Choose one CLDF dataset (.zip)');
+  return { fileName: zips[0].name, dataset: readCldfDataset(zips[0].bytes) };
+}
+
+function reviewCldf(source, answers) {
+  const { dataset } = source;
+  const name = answers.take('name', nameChoice(cldfProjectName(dataset, source.fileName)));
+  const options = deriveImportOptions(dataset);
+  options.glossScope = answers.take('glossScope', {
+    type: 'one',
+    label: 'Gloss scope',
+    options: GLOSS_SCOPES.map((s) => ({ value: s, label: s })),
+    value: options.glossScope,
+  });
+  const groups = groupingChoices(dataset);
+  if (groups.length) {
+    options.groupBy = answers.take('groupBy', {
+      type: 'one',
+      label: 'How the examples split into texts',
+      options: groups,
+      value: options.groupBy ?? SINGLE_TEXT,
+    });
+  }
+  // The column the texts are grouped by is not offered as a field.
+  const columns = customColumnChoices(dataset).filter((c) => c.name !== options.groupBy);
+  const OFF = 'off';
+  const scopes = answers.take('columns', {
+    type: 'each',
+    label: 'Columns CLDF has no term for: where each goes',
+    items: columns.map((c) => ({
+      key: c.name,
+      label: c.label,
+      options: [...columnScopes(c), OFF].map((s) => ({ value: s, label: s })),
+    })),
+    value: Object.fromEntries(
+      columns.map((c) => {
+        const m = options.customColumns[c.name];
+        return [c.name, m && m.enabled !== false ? m.scope : OFF];
+      }),
+    ),
+  });
+  const names = answers.take('columnNames', {
+    type: 'each',
+    label: 'Columns CLDF has no term for: the field each becomes',
+    items: columns.map((c) => ({ key: c.name, label: c.label })),
+    value: Object.fromEntries(
+      columns.map((c) => [c.name, options.customColumns[c.name]?.name ?? c.name]),
+    ),
+  });
+  for (const c of columns) {
+    let mapping = options.customColumns[c.name];
+    const was = mapping && mapping.enabled !== false ? mapping.scope : OFF;
+    if (scopes[c.name] !== was) {
+      mapping = columnMapping(mapping, c.name, scopes[c.name] === OFF ? null : scopes[c.name]);
+    }
+    if (names[c.name] !== (mapping?.name ?? c.name)) mapping = { ...mapping, name: names[c.name] };
+    if (mapping) options.customColumns = { ...options.customColumns, [c.name]: mapping };
+  }
+  const build = buildCldfDocuments(dataset, options);
+  // The screen imports nothing without a document.
+  const problems = build.documents.length ? [] : ['The dataset holds no examples to import.'];
+  return {
+    timed: false,
+    notes: [],
+    problems,
+    run: async (client) => {
+      const { projectId, result } = await runProjectImport({
+        client,
+        kind: CLDF_IMPORT_KIND,
+        source: cldfSource(dataset),
+        setupData: cldfSetupData(build, name.trim()),
+        run: ({ projectId: id, shouldStop }) =>
+          runCldfImport({ client, projectId: id, build, shouldStop }),
+      });
+      return {
+        projectId,
+        warnings: [
+          ...(dataset.warnings || []),
+          ...(build.warnings || []),
+          ...(result?.warnings ?? []),
+        ],
+      };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ELAN, TextGrid and subtitles (ImportElanProject.jsx, import/elan/session.js)
+
+async function readElan(files) {
+  // readSource has seen at least one annotation file among them.
+  const { eafs, media } = partitionPicked(files.map(asFile));
+  const parsed = [];
+  for (const file of eafs) parsed.push(await readAnnotationFile(file));
+  return { parsed, media };
+}
+
+/** The node of session `s` holding tier `id`. */
+const nodeWith = (s, id) => s.comparison.nodes.find((n) => n.tierIds.includes(id));
+
+function reviewElan(source, answers) {
+  let s = adoptBatch(emptySession(), source.parsed);
+  const problems = [];
+  const notes = [];
+  // The tiers as first read: the roles and names are given by these keys
+  // whatever else is chosen, and each is applied to the tier it names when a
+  // merge or the sentences of a TextGrid read the tree again.
+  const before = s;
+
+  // Near misses, each 'separate' or the name both are merged as. The import
+  // waits until each is decided, as the screen does.
+  const nearMisses = answers.changes('nearMisses', {
+    type: 'each',
+    label: 'Tier names that read alike: one tier (merged under the name given) or two (separate)',
+    items: s.nearMissGroups.map((g) => ({
+      key: g.fold,
+      label: g.names.join(' / '),
+      options: [
+        { value: null, label: 'Not decided' },
+        { value: 'separate', label: 'Different tiers, keep both' },
+        ...(g.mergeable ? g.names.map((n) => ({ value: n, label: `Same tier, as "${n}"` })) : []),
+      ],
+    })),
+    value: Object.fromEntries(s.nearMissGroups.map((g) => [g.fold, null])),
+  });
+  for (const [fold, choice] of Object.entries(nearMisses)) {
+    const group = s.nearMissGroups.find((g) => g.fold === fold);
+    if (choice !== 'separate' && !group?.mergeable) {
+      throw new ChoiceError(
+        `Choice "nearMisses": "${fold}" cannot be merged until the tiers above it are.`,
+      );
+    }
+    s = chooseNearMiss(s, fold, choice);
+  }
+  answers.settle(
+    'nearMisses',
+    Object.fromEntries(s.nearMissGroups.map((g) => [g.fold, s.nearMissChoices[g.fold] ?? null])),
+  );
+  const undecided = undecidedNearMisses(s);
+  if (undecided.length) {
+    problems.push(
+      `Decide whether these tier names name one tier or two (choice "nearMisses"): ${undecided
+        .map((g) => g.names.join(' / '))
+        .join('; ')}.`,
     );
   }
-  const roles = comparison.suggested;
-  const problems = validateBatch(comparison, roles);
-  if (problems.length) {
-    throw new Error(`The suggested tier roles are refused: ${JSON.stringify(problems)}`);
-  }
-  const placed = newProjectFieldNames(comparison.nodes, roles) ?? {};
-  const fieldNames = Object.fromEntries(
-    comparison.nodes.map((n) => [n.key, placed[n.key] ?? defaultFieldName(n)]),
-  );
-  const matched = matchMediaFiles(parsed, media);
-  if (matched.unmatched?.length) {
-    notes.push(
-      `No file names these recordings: ${matched.unmatched.map((f) => f.name).join(', ')}`,
+  if (!s.comparison.consistent) {
+    problems.push(
+      `These files disagree about what a tier is: ${s.comparison.differences
+        .map((d) => d.tier ?? d.role)
+        .join(', ')}. Convert them separately, or make the tiers match in ELAN first.`,
     );
   }
-  const build = buildElanBatch(comparison, roles, {
-    fieldNames,
-    mediaByFile: matched.byFile,
-    mediaTracks: matched.tracks,
-    recordMediaName: true,
-    ignoredTokens: undefined,
+
+  const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
+
+  const nodes = before.comparison.nodes;
+  const rows = nodes.map((n) => ({
+    key: n.key,
+    label: [nodeLabel(n), ...(n.aliases ?? [])].join(' / '),
+    about: {
+      parent: n.parentKey ?? null,
+      stereotype: n.stereotype ?? null,
+      annotations: n.annotationCount,
+      filled: n.filledCount,
+      participants: n.participants,
+      files: n.fileCount ?? null,
+    },
+  }));
+  const roles = answers.changes('roles', {
+    type: 'each',
+    label: 'What each tier becomes',
+    items: rows.map((r) => ({
+      ...r,
+      options: Object.values(ROLES).map((v) => ({ value: v, label: v })),
+    })),
+    value: before.roles,
   });
-  // Several recordings of one document are mixed into one in the browser
-  // (OfflineAudioContext), which Node does not have, and the engine then
-  // imports the document with none: said here, since the engine says nothing.
-  const unmixed = build.documents.filter((d) => !d.mediaFile && d.mediaTracks?.length >= 2);
-  const mixWarnings = unmixed.map(
-    (d) =>
-      `"${d.name}": its ${d.mediaTracks.length} recordings are mixed into one only in the browser, so it is converted with no recording.`,
+  const names = answers.changes('fieldNames', {
+    type: 'each',
+    label: 'The field or orthography each tier becomes',
+    items: rows.map(({ key, label }) => ({ key, label })),
+    value: before.fieldNames,
+  });
+  const tierOf = new Map(nodes.map((n) => [n.key, n.tierIds[0]]));
+  const keyNow = (key) => nodeWith(s, tierOf.get(key))?.key;
+  // The sentences first: in a TextGrid that reads the tree again.
+  const order = Object.keys(roles).sort(
+    (a, b) => (roles[b] === ROLES.UTTERANCE) - (roles[a] === ROLES.UTTERANCE),
   );
-  const projectName = name ?? 'ELAN corpus';
-  const { projectId, result } = await runProjectImport({
-    client,
-    kind: 'ELAN',
-    source: null,
-    setupData: elanSetupData(build, projectName),
-    // No mix: several recordings of one document are mixed in the browser
-    // (OfflineAudioContext), which Node does not have.
-    run: ({ projectId: id, shouldStop }) =>
-      runElanImport({ client, projectId: id, build, shouldStop }),
+  // A tier already holding the role is left as it is: choosing the
+  // sentences again would read a TextGrid's tree again.
+  for (const key of order) {
+    if (s.roles[keyNow(key)] !== roles[key]) s = setRole(s, keyNow(key), roles[key]);
+  }
+  for (const [key, value] of Object.entries(names)) s = setName(s, keyNow(key), value);
+  answers.settle('roles', Object.fromEntries(nodes.map((n) => [n.key, s.roles[keyNow(n.key)]])));
+  answers.settle(
+    'fieldNames',
+    Object.fromEntries(nodes.map((n) => [n.key, s.fieldNames[keyNow(n.key)]])),
+  );
+  problems.push(...sessionProblems(s));
+
+  const recordMediaName = answers.take('recordMediaName', {
+    type: 'bool',
+    label: "Record each recording's file name in its document",
+    value: RECORD_MEDIA_NAME_BY_DEFAULT,
   });
-  return { projectId, warnings: [...mixWarnings, ...(result?.warnings ?? [])], notes };
+
+  // Several recordings of one file are mixed into one in the browser
+  // (OfflineAudioContext), which a converter has not: one of them is kept, or
+  // none.
+  const media = matchMediaFiles(s.files ?? [], source.media);
+  const several = [...media.tracks].filter(([, tracks]) =>
+    mixesTracks(tracks.filter((t) => t.file)),
+  );
+  const recordings = answers.take('recordings', {
+    type: 'each',
+    label:
+      'The recording kept for a file that names several (a browser mixes them, a converter cannot)',
+    items: several.map(([fileName, tracks]) => ({
+      key: fileName,
+      label: fileName,
+      options: [
+        { value: null, label: 'none' },
+        ...tracks.filter((t) => t.file).map((t) => ({ value: t.name, label: t.name })),
+      ],
+    })),
+    value: Object.fromEntries(several.map(([fileName]) => [fileName, null])),
+  });
+  for (const [fileName, kept] of Object.entries(recordings)) {
+    const tracks = media.tracks.get(fileName);
+    media.tracks.set(
+      fileName,
+      tracks.map((t) => (t.name === kept ? t : { ...t, file: null })),
+    );
+    const own = tracks.find((t) => t.name === kept);
+    if (own) media.byFile.set(fileName, own.file);
+    else {
+      media.byFile.delete(fileName);
+      notes.push(
+        `"${fileName}" names ${tracks.length} recordings, which only a browser mixes into one: it is converted with none (choice "recordings" keeps one).`,
+      );
+    }
+  }
+  if (media.unmatched?.length) {
+    notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
+  }
+
+  const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  return {
+    timed: !!build?.documents.some((d) => d.alignments?.length),
+    notes,
+    problems,
+    run: async (client) => {
+      const { projectId, result } = await runProjectImport({
+        client,
+        kind: ELAN_IMPORT_KIND,
+        setupData: elanSetupData(build, name.trim()),
+        run: ({ projectId: id, shouldStop }) =>
+          runElanImport({ client, projectId: id, build, shouldStop }),
+      });
+      return { projectId, warnings: result?.warnings ?? [] };
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
 // The Plaid IGT archive (ImportNativeProject.jsx)
 
-async function importNative(client, { files, name }) {
+async function readNative(files) {
   const zips = files.filter((f) => /\.zip$/i.test(f.name));
-  if (zips.length !== 1) throw new Error('Choose one Plaid IGT archive (.zip)');
-  const archive = readNativeArchive(zips[0].bytes);
-  const projectName =
-    name ?? (archive.manifest.project?.name || zips[0].name.replace(/\.zip$/i, ''));
-  const { projectId, result } = await runProjectImport({
+  if (zips.length !== 1) throw new ChoiceError('Choose one Plaid IGT archive (.zip)');
+  return { fileName: zips[0].name, archive: readNativeArchive(zips[0].bytes) };
+}
+
+function reviewNative(source, answers) {
+  const { archive } = source;
+  const name = answers.take(
+    'name',
+    nameChoice(nativeProjectName(archive.manifest, source.fileName)),
+  );
+  return {
+    timed: archive.documents.some((d) => d.data?.alignment?.length),
+    notes: [],
+    problems: [],
+    run: async (client) => {
+      const { projectId, result } = await runProjectImport({
+        client,
+        kind: NATIVE_IMPORT_KIND,
+        source: nativeSource(archive.manifest),
+        setupData: nativeSetupData(archive.manifest, name.trim(), archive.vocabularies),
+        run: ({ projectId: id, shouldStop }) =>
+          runNativeImport({ client, projectId: id, archive, shouldStop }),
+      });
+      return { projectId, warnings: result?.warnings ?? [] };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A lexicon table, through Bulk Add (BulkAddDialog.jsx, import/vocabBulkWrite.js)
+//
+// No screen makes a project from a table: Bulk Add fills a vocabulary that
+// exists. So the converter makes a project with one new vocabulary, through
+// setup as an import does, and Bulk Adds the table into it as the dialog
+// does. The project's name (the table's) and the vocabulary's (the project's
+// and "Lexicon") are the converter's own defaults, with no screen behind them.
+
+/** The setup of a project holding one new vocabulary. */
+const lexiconSetup = (projectName, vocabName) =>
+  setupDataFor({ projectName, vocabularies: [{ id: 'new-lexicon', name: vocabName }] });
+
+/** Run a lexicon project's setup on `client`, `fill` given the new vocabulary. */
+const withNewLexicon = (client, projectName, vocabName, fill) =>
+  runProjectImport({
     client,
-    kind: NATIVE_IMPORT_KIND,
-    source: archive.manifest?.project?.name ?? null,
-    setupData: nativeSetupData(archive.manifest, projectName, archive.vocabularies),
-    run: ({ projectId: id, shouldStop }) =>
-      runNativeImport({ client, projectId: id, archive, shouldStop }),
+    // The converter's own: no screen makes such a project. Stored, and
+    // cleared at the end of the run.
+    kind: 'Lexicon table',
+    setupData: lexiconSetup(projectName, vocabName),
+    vocabId: async ({ setup }) => setup.resources.vocabularies?.[0]?.id ?? null,
+    requireVocab: 'The vocabulary this import writes into is not on the project.',
+    run: async ({ vocabId }) => fill(await client.vocabLayers.get(vocabId, true)),
   });
-  return { projectId, warnings: result?.warnings ?? [], notes: [] };
+
+async function readLexicon(files) {
+  if (files.length !== 1) throw new ChoiceError('Choose one table (.tsv, .csv or .txt).');
+  const [table] = files;
+  const { rows } = parseTable(decodeText(table.bytes, table.name), table.name);
+  if (!rows.length) throw new ChoiceError(`${table.name} holds no rows.`);
+  // The fields a new vocabulary has, read off one made in a scratch stand-in.
+  let fields = [];
+  await withNewLexicon(memCore().client, 'Fields', 'Fields', async (vocabulary) => {
+    fields = bulkAddFieldNames(vocabularyTargets(vocabulary).fields);
+  });
+  return { fileName: table.name, rows, fieldNames: fields };
+}
+
+function reviewLexicon(source, answers) {
+  const { rows, fieldNames } = source;
+  const name = answers.take('name', nameChoice(source.fileName.replace(/\.[^.]+$/, '')));
+  const vocabName = answers.take('lexiconName', {
+    type: 'text',
+    label: 'Lexicon name',
+    value: null,
+    nullable: true,
+    placeholder: defaultLexiconName(name),
+    required: true,
+  });
+  const guess = bulkAddDefaults(rows, fieldNames);
+  const at = { ...guess };
+  // The row the table starts at reads the columns again (the dialog's start
+  // row), and so does saying whether that row names them.
+  at.skip = answers.take('skip', {
+    type: 'number',
+    label: 'Rows above the table, left out',
+    min: 0,
+    max: rows.length - 1,
+    value: guess.skip,
+  });
+  if (at.skip !== guess.skip) {
+    Object.assign(at, columnsAt(rows, at.skip, fieldNames, humanizeFieldName, { picked: true }));
+  }
+  const header = answers.take('header', {
+    type: 'bool',
+    label: 'The first row names the columns',
+    value: at.hasHeader,
+  });
+  if (header !== at.hasHeader) {
+    Object.assign(at, columnsAt(rows, at.skip, fieldNames, humanizeFieldName, { header }));
+  }
+  at.subHeader = answers.take('subHeader', {
+    type: 'bool',
+    label: 'The row under it names them too',
+    value: at.subHeader,
+  });
+  const targets = [
+    { value: FORM, label: 'the form' },
+    { value: IGNORE, label: "don't import" },
+    ...fieldNames.map((f) => ({ value: f, label: f })),
+  ];
+  const columns = answers.changes('columns', {
+    type: 'each',
+    label: 'What each column holds, by its place from 0',
+    items: at.mapping.map((m, i) => ({
+      key: String(i),
+      label: String(rows[at.skip]?.cells[i] ?? `column ${i + 1}`),
+      options: targets,
+    })),
+    value: Object.fromEntries(at.mapping.map((m, i) => [String(i), m])),
+  });
+  for (const [i, target] of Object.entries(columns)) {
+    at.mapping = withColumn(at.mapping, Number(i), target);
+  }
+  answers.settle('columns', Object.fromEntries(at.mapping.map((m, i) => [String(i), m])));
+  at.constants = answers.take('constants', {
+    type: 'each',
+    label: 'The same value on every row, by field',
+    items: fieldNames.map((f) => ({ key: f, label: f })),
+    value: {},
+  });
+  at.caseInsensitive = answers.take('caseInsensitive', {
+    type: 'bool',
+    label: 'Match forms ignoring capitals',
+    value: guess.caseInsensitive,
+  });
+  const one = (id, label, values) =>
+    answers.take(id, {
+      type: 'one',
+      label,
+      options: values.map((v) => ({ value: v, label: v })),
+      value: guess.strategies[id],
+    });
+  at.strategies = {
+    enrich: one('enrich', 'A row that fills blanks of an entry', [ENRICH_FILL, ENRICH_SKIP]),
+    conflict: one('conflict', 'A row that disagrees with an entry', [
+      CONFLICT_SKIP,
+      CONFLICT_NEW,
+      CONFLICT_OVERWRITE,
+    ]),
+    ambiguous: one('ambiguous', 'A row that matches several entries', [
+      AMBIGUOUS_SKIP,
+      AMBIGUOUS_NEW,
+    ]),
+  };
+  const lexicon = (vocabName ?? defaultLexiconName(name)).trim();
+  return {
+    timed: false,
+    lexiconOnly: true,
+    notes: [],
+    problems: at.mapping.includes(FORM) ? [] : ['No column is the form (choice "columns").'],
+    run: async (client) => {
+      let added = null;
+      const { projectId } = await withNewLexicon(
+        client,
+        name.trim(),
+        lexicon,
+        async (vocabulary) => {
+          added = await bulkAddTable(client, { vocabulary, rows, answers: at });
+          return { warnings: [] };
+        },
+      );
+      const rejected = countRejected([...added.entries, ...added.plan.decisions]);
+      const warnings = rejected
+        ? [
+            `${rejected} row(s) had values left out (${rejectedFields([...added.entries, ...added.plan.decisions]).join(', ')}).`,
+          ]
+        : [];
+      const left = added.plan.decisions.filter((d) => d.action === 'skip').length;
+      // Each row is one decision: written, or not (already there, or left out).
+      return {
+        projectId,
+        warnings,
+        notes: [
+          `${added.created} entr${added.created === 1 ? 'y' : 'ies'} added, ${added.updated} filled in${left ? `, ${left} row(s) not written` : ''}.`,
+        ],
+      };
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -331,37 +716,98 @@ export const IMPORTS = {
   fwbackup: {
     label: 'FLEx backup (.fwbackup)',
     extensions: ['.fwbackup', '.zip'],
-    run: (c, a) => importFlex(c, { ...a, format: 'fwbackup' }),
+    read: (files) => readFlex('fwbackup', files),
+    review: reviewFlex,
   },
   flextext: {
     label: 'FLEx interlinear text (.flextext)',
     extensions: ['.flextext'],
-    run: (c, a) => importFlex(c, { ...a, format: 'flextext' }),
+    read: (files) => readFlex('flextext', files),
+    review: reviewFlex,
   },
-  cldf: { label: 'CLDF dataset (.zip)', extensions: ['.zip'], run: importCldf },
-  eaf: { label: 'ELAN (.eaf)', extensions: ['.eaf'], run: importElan },
-  textgrid: { label: 'Praat TextGrid', extensions: ['.textgrid'], run: importElan },
-  srt: { label: 'SubRip subtitles (.srt)', extensions: ['.srt'], run: importElan },
-  vtt: { label: 'WebVTT subtitles (.vtt)', extensions: ['.vtt'], run: importElan },
-  native: { label: 'Plaid IGT archive (.zip)', extensions: ['.zip'], run: importNative },
+  cldf: { label: 'CLDF dataset (.zip)', extensions: ['.zip'], read: readCldf, review: reviewCldf },
+  eaf: { label: 'ELAN (.eaf)', extensions: ['.eaf'], read: readElan, review: reviewElan },
+  textgrid: {
+    label: 'Praat TextGrid',
+    extensions: ['.textgrid'],
+    read: readElan,
+    review: reviewElan,
+  },
+  srt: {
+    label: 'SubRip subtitles (.srt)',
+    extensions: ['.srt'],
+    read: readElan,
+    review: reviewElan,
+  },
+  vtt: {
+    label: 'WebVTT subtitles (.vtt)',
+    extensions: ['.vtt'],
+    read: readElan,
+    review: reviewElan,
+  },
+  native: {
+    label: 'Plaid IGT archive (.zip)',
+    extensions: ['.zip'],
+    read: readNative,
+    review: reviewNative,
+  },
+  lexicon: {
+    label: 'Lexicon table (.tsv, .csv)',
+    extensions: ['.tsv', '.csv', '.txt'],
+    read: readLexicon,
+    review: reviewLexicon,
+  },
 };
 
-/** Import `files` as format `from` into a new project on `client`. */
-export async function importFiles(client, { from, files, name = null }) {
+/** Read `files` as format `from`, refusing an unknown format or files it does not read. */
+export async function readSource(from, files) {
   const format = IMPORTS[from];
   if (!format) {
-    throw new Error(
+    throw new ChoiceError(
       `Unknown input format "${from}". Input formats: ${Object.keys(IMPORTS).join(', ')}.`,
     );
   }
   const fits = (f) => format.extensions.some((e) => f.name.toLowerCase().endsWith(e));
   if (!files.some(fits)) {
-    throw new Error(
+    throw new ChoiceError(
       `"${from}" reads ${format.extensions.join(' or ')} files, and none of these is one: ${files
         .map((f) => f.name)
         .join(', ')}.`,
     );
   }
   const read = await Promise.all(files.map(asBytes));
-  return format.run(client, { files: read, name });
+  return { from, files: read.map((f) => f.name), value: await format.read(read) };
+}
+
+/**
+ * The review of a read source under `choices`: `{choices, problems, notes,
+ * timed, lexiconOnly, run}`, `run(client)` the import. `limits` are the
+ * server's (the largest recording it takes).
+ */
+export function reviewSource(source, { choices = {}, limits = null } = {}) {
+  const answers = new Answers(source.from, choices);
+  const review = IMPORTS[source.from].review(source.value, answers, { limits });
+  const described = answers.finish();
+  return {
+    ...review,
+    choices: described,
+    problems: [...answers.problems, ...review.problems],
+  };
+}
+
+/**
+ * Import `files` as format `from` into a new project on `client`, with
+ * `choices` (as `describe` gives them) over the screen's suggestions.
+ * Refuses what the screen would not import.
+ */
+export async function importFiles(client, { from, files, choices = {} }) {
+  const source = await readSource(from, files);
+  const review = reviewSource(source, { choices, limits: await client.server.limits() });
+  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  const imported = await review.run(client);
+  return {
+    projectId: imported.projectId,
+    warnings: imported.warnings,
+    notes: [...review.notes, ...(imported.notes ?? [])],
+  };
 }

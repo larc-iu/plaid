@@ -2,19 +2,28 @@
 // stand-in for core by Plaid IGT's own importers, then exported out of it by
 // Plaid IGT's own `runExport` with the preset its Export screen makes.
 //
-//   const { files, warnings, notes } = await convert(inputs, { from: 'eaf', to: 'flextext' })
+//   const described = await describe(inputs, { from: 'eaf' })
+//   // { from, files, choices, problems, notes, targets }
+//   described.choices.name.value = 'Story'
+//   const { files, warnings, notes } = await convert(inputs, {
+//     from: 'eaf', to: 'flextext', choices: described.choices })
 //
-// `inputs` are `{name, bytes}` (or File objects). `files` is what the export
-// gives, one file (a zip where the format makes one) as `{name, bytes}`.
-// `warnings` are what the app would show after the import and the export,
-// `notes` what the conversion decided that a screen would have asked.
+// `inputs` are `{name, bytes}` (or File objects). `describe` reads them and
+// says what the import would ask (choices.js has their shape), what stops it
+// (`problems`), and which output formats can take what was read (`targets`).
+// `convert` takes the same choices back, any of them changed, and refuses one
+// that is not on offer. `files` is what the export gives, one file (a zip
+// where the format makes one) as `{name, bytes}`. `warnings` are what the
+// app would show after the import and the export, `notes` what the
+// conversion decided that a screen would have shown or asked.
 
 import { readLanguages } from '../../plaid-igt/src/domain/igtConfig.js';
 import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js';
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
 import { memCore } from './core/memCore.js';
-import { IMPORTS, importFiles } from './importers.js';
+import { IMPORTS, readSource, reviewSource } from './importers.js';
+import { ChoiceError } from './choices.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
 export const EXPORTS = {
@@ -31,6 +40,47 @@ export const EXPORTS = {
 
 /** The formats that are a recording's times and nothing without them. */
 const TIMED = new Set(['textgrid', 'srt', 'vtt']);
+
+/** The output formats that can take what a review read, in EXPORTS' order. */
+const targetsOf = (review) =>
+  Object.keys(EXPORTS).filter(
+    (to) => (!review.lexiconOnly || to === 'plaid-igt-json') && (review.timed || !TIMED.has(to)),
+  );
+
+/** Why `to` cannot take what a review read, or null. */
+const refusalOf = (review, to) => {
+  if (review.lexiconOnly && to !== 'plaid-igt-json') {
+    return `${EXPORTS[to]} holds texts, and a lexicon table has none: it converts to the Plaid IGT archive only.`;
+  }
+  if (TIMED.has(to) && !review.timed) {
+    return `${EXPORTS[to]} holds times in a recording, and nothing read from these files is timed, so there is nothing to convert to it.`;
+  }
+  return null;
+};
+
+/**
+ * Read `inputs` as format `from` and say, without converting: `choices`
+ * (what the import asks, each with the value it would use, `choices` given
+ * here laid over the suggestions), `problems` (what refuses the import as it
+ * stands, each a sentence), `notes` (what it decides that a screen would
+ * have shown) and `targets` (the output formats that can take it). Refuses a
+ * choice that is not on offer, with a ChoiceError.
+ */
+export async function describe(inputs, { from, choices = {} } = {}) {
+  const source = await readSource(from, inputs);
+  const review = reviewSource(source, {
+    choices,
+    limits: await memCore().client.server.limits(),
+  });
+  return {
+    from,
+    files: source.files,
+    choices: review.choices,
+    problems: review.problems,
+    notes: review.notes,
+    targets: targetsOf(review),
+  };
+}
 
 /** Whether the stand-in's project holds any token on its time-alignment layer. */
 const isAligned = (store, projectId) => {
@@ -85,26 +135,32 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
 }
 
 /**
- * Convert `inputs` from format `from` to format `to`. A format of times
- * (TextGrid, SRT, VTT) is refused when nothing imported is timed. `name` names the
- * project, which the export names its files after (else the import's own
- * default). Throws when the stand-in met a request it does not model, even
+ * Convert `inputs` from format `from` to format `to`, with `choices` (as
+ * `describe` gives them, any changed) over the screens' suggestions and
+ * `options` over the export preset's. Refuses, with a ChoiceError, a choice
+ * not on offer, an import a screen would not run (`describe`'s problems), and
+ * a target that cannot take what was read (a format of times when nothing is
+ * timed). Throws when the stand-in met a request it does not model, even
  * where the app went on past it, since the output could then differ from
  * what Plaid gives.
  */
-export async function convert(inputs, { from, to, name = null, options = {}, onProgress } = {}) {
+export async function convert(inputs, { from, to, choices = {}, options = {}, onProgress } = {}) {
   if (!EXPORTS[to]) {
-    throw new Error(
+    throw new ChoiceError(
       `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
     );
   }
   const core = memCore();
-  const imported = await importFiles(core.client, { from, files: inputs, name });
-  // A file of times from a source with none would be empty (CONVSCOPE 8).
+  const source = await readSource(from, inputs);
+  const review = reviewSource(source, { choices, limits: await core.client.server.limits() });
+  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  const refused = refusalOf(review, to);
+  if (refused) throw new ChoiceError(refused);
+  const imported = await review.run(core.client);
+  // A file of times from a source with none would be empty (CONVSCOPE 8):
+  // checked again on what was imported, whatever the review expected.
   if (TIMED.has(to) && !isAligned(core.store, imported.projectId)) {
-    throw new Error(
-      `${EXPORTS[to]} holds times in a recording, and nothing read from these files is timed, so there is nothing to convert to it.`,
-    );
+    throw new ChoiceError(refusalOf({ timed: false }, to));
   }
   const exported = await exportProject(core.client, imported.projectId, to, {
     options,
@@ -118,6 +174,6 @@ export async function convert(inputs, { from, to, name = null, options = {}, onP
   return {
     files: exported.files,
     warnings: [...imported.warnings, ...exported.warnings],
-    notes: imported.notes,
+    notes: [...review.notes, ...(imported.notes ?? [])],
   };
 }

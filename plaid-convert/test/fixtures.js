@@ -571,6 +571,28 @@ function cldf(name = 'lake-cldf.zip') {
   };
 }
 
+// ---------------------------------------------------------------------------
+// A lexicon table, as a spreadsheet saves it. Its morph types are written as
+// a dictionary may write them ("Suffix", "bound root"), which Bulk Add stores
+// in the app's own spelling, and one form comes twice with another gloss,
+// which Bulk Add leaves out unless asked to add it as an entry of its own.
+
+export const lexiconTsv = (name = 'lake-lexicon.tsv') =>
+  file(
+    name,
+    [
+      'Form\tGloss\tPOS\tMorph type',
+      'tami\tfish\tn\tRoot',
+      'nela\tswim\tv\troot',
+      'ilo\tbig\tadj\tbound root',
+      `sawe${ACUTE}\tbird\tn\tRoot`,
+      `${GOTHIC}\tone\tnum\tRoot`,
+      '-ka\tPL\t\tSuffix',
+      'tami\tlake fish\tn\tRoot',
+      '',
+    ].join('\n'),
+  );
+
 /** Every made-up input, by the import format it is in, with its extra files. */
 export const ALL = () => ({
   eaf: [eaf(), wav()],
@@ -580,4 +602,5 @@ export const ALL = () => ({
   flextext: [flextext()],
   fwbackup: [fwbackup()],
   cldf: [cldf()],
+  lexicon: [lexiconTsv()],
 });

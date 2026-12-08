@@ -3,6 +3,11 @@
 // in plain Node, with no server:
 //
 //   node plaid-convert/bin/plaid-convert.mjs <from> <to> <file>... [--out <dir>] [--name <project>]
+//       [--choices <file.json>]
+//   node plaid-convert/bin/plaid-convert.mjs describe <from> <file>... [--choices <file.json>]
+//
+// `describe` prints what the import would ask, as JSON: save it, change a
+// choice's "value", and give the file back with --choices.
 //
 // It runs the converter's Node build (dist/plaid-convert.mjs), which
 // `npm run build` in plaid-convert makes (with plaid-igt installed).
@@ -18,7 +23,12 @@ const BUILD =
 
 const usage = (formats) =>
   [
-    'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>] [--force]',
+    'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>]',
+    '                     [--choices <file.json>] [--force]',
+    '       plaid-convert describe <from> <file>... [--choices <file.json>]',
+    '',
+    'describe prints the choices the import offers, each with the value it would use,',
+    'as JSON. Change a "value" in that file and give it back with --choices.',
     '',
     'from: the input format, to: the output format. Input formats:',
     ...formats.filter((f) => f.direction !== 'out').map((f) => `  ${f.id.padEnd(16)}${f.label}`),
@@ -33,7 +43,7 @@ if (!existsSync(BUILD)) {
   console.error('The converter is not built. Run `npm run build` in plaid-convert first.');
   process.exit(2);
 }
-const { convert, listFormats } = await import(BUILD);
+const { convert, describe, listFormats } = await import(BUILD);
 
 const args = process.argv.slice(2);
 const opt = (flag) => {
@@ -50,8 +60,13 @@ const force = args.includes('--force');
 if (force) args.splice(args.indexOf('--force'), 1);
 const out = opt('--out') ?? '.';
 const name = opt('--name');
-const [from, to, ...paths] = args;
-if (!from || !to || !paths.length || args.includes('--help')) {
+const choicesFile = opt('--choices');
+const describing = args[0] === 'describe';
+if (describing) args.shift();
+const [from, ...rest] = args;
+const to = describing ? null : rest.shift();
+const paths = rest;
+if (!from || (!describing && !to) || !paths.length || args.includes('--help')) {
   console.error(usage(listFormats()));
   process.exit(from === '--help' ? 0 : 2);
 }
@@ -59,20 +74,46 @@ if (!from || !to || !paths.length || args.includes('--help')) {
 const formats = listFormats();
 const known = (id, dir) => formats.some((f) => f.id === id && f.direction !== dir);
 if (!known(from, 'out')) fail(`unknown input format "${from}" (see plaid-convert --help)`);
-if (!known(to, 'in')) fail(`unknown output format "${to}" (see plaid-convert --help)`);
-for (const p of paths) if (!existsSync(p)) fail(`no such file: ${p}`);
+if (!describing && !known(to, 'in')) {
+  fail(`unknown output format "${to}" (see plaid-convert --help)`);
+}
+for (const p of [...paths, ...(choicesFile ? [choicesFile] : [])]) {
+  if (!existsSync(p)) fail(`no such file: ${p}`);
+}
+
+// The choices: a file `describe` printed (its "choices"), or the choices
+// alone. --name names the project over either.
+let choices = {};
+if (choicesFile) {
+  try {
+    const read = JSON.parse(await readFile(choicesFile, 'utf8'));
+    choices = read && typeof read === 'object' && 'choices' in read ? read.choices : read;
+  } catch (e) {
+    fail(`${choicesFile} is not JSON: ${e.message}`);
+  }
+}
+if (name !== null) choices = { ...choices, name: { value: name } };
 
 const files = await Promise.all(
   paths.map(async (p) => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
 );
+if (describing) {
+  try {
+    console.log(JSON.stringify(await describe(files, { from, choices }), null, 2));
+  } catch (e) {
+    fail(e.message);
+  }
+  process.exit(0);
+}
+// Named after the first file unless the choices or --name name it: the
+// command line's own default, where a screen suggests its own.
+if (!choices?.name) {
+  choices = { ...choices, name: { value: basename(paths[0]).replace(/\.[^.]+$/, '') } };
+}
 const started = performance.now();
 let result;
 try {
-  result = await convert(files, {
-    from,
-    to,
-    name: name ?? basename(paths[0]).replace(/\.[^.]+$/, ''),
-  });
+  result = await convert(files, { from, to, choices });
 } catch (e) {
   fail(e.message);
 }

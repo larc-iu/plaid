@@ -9,7 +9,9 @@
 // (test/fixtures.js), and the fidelity kitchen sink built on the core and
 // exported as a Plaid IGT archive, which holds what the fixtures cannot:
 // comments, guidelines, another app's layers, relations, tagsets, the sense
-// tree, media and provenance.
+// tree, media and provenance. Each fixture is imported a second time with
+// a choice changed from the screen's suggestion (CHOSEN), so the path a
+// person's answers take is compared against core too.
 //
 // Run from plaid-igt, as `bb convert-parity` and the nightly's `bb fidelity` do:
 //   node --import ./e2e/live/aliases.mjs ../plaid-convert/e2e/parity.mjs [--only <case>] [--keep]
@@ -25,7 +27,7 @@ import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { memCore, STAND_IN_USER } from '../src/core/memCore.js';
 import { importFiles } from '../src/importers.js';
 import { EXPORTS, exportProject } from '../src/convert.js';
-import { ALL } from '../test/fixtures.js';
+import { ALL, eaf, wav } from '../test/fixtures.js';
 import { SCENARIOS } from '../test/scenarios.js';
 
 const arg = (name) => {
@@ -107,6 +109,28 @@ const firstDifference = (a, b) => {
   return 'same lines, different bytes';
 };
 
+/**
+ * A choice changed from the screen's suggestion, per format: what the
+ * describe test pins, run against core. `{id: value}`.
+ */
+const CHOSEN = {
+  fwbackup: { analysisWss: ['en'], lexiconName: 'Lake words', variants: true },
+  flextext: { analysisWss: ['fr'] },
+  cldf: { glossScope: 'Word', groupBy: '__single__' },
+  eaf: {
+    roles: { ':utterance/ft:ft': 'off' },
+    fieldNames: { ':utterance/wd:wd/mb:mb/ge:ge': 'Gloss' },
+    recordMediaName: false,
+  },
+  // The translation picked for the sentences: the TextGrid is read again.
+  textgrid: { roles: { 'utterance:TextGrid/translation:TextGrid (same times)': 'utterance' } },
+  srt: { recordMediaName: false },
+  vtt: { recordMediaName: false },
+  lexicon: { conflict: 'new', columns: { 3: '__ignore__' } },
+};
+const asChoices = (values) =>
+  Object.fromEntries(Object.entries(values).map(([id, value]) => [id, { value }]));
+
 // ---- one case -------------------------------------------------------------------
 
 const results = [];
@@ -115,20 +139,20 @@ const report = (caseName, kind, where, detail) => {
   results.push({ caseName, kind, where, detail, known: known?.why ?? null });
 };
 
-async function runCase(core, caseName, { from, files }) {
+async function runCase(core, caseName, { from, files, choices = {} }) {
   const user = core.user;
-  const name = `${caseName} parity`;
+  const named = { ...choices, name: { value: `${caseName} parity` } };
   const mem = memCore();
   let onCore;
   let onMem;
   try {
-    onCore = await importFiles(core.client, { from, files, name });
+    onCore = await importFiles(core.client, { from, files, choices: named });
   } catch (e) {
     report(caseName, 'import', 'core', `core refused the import: ${e.message}`);
     return;
   }
   try {
-    onMem = await importFiles(mem.client, { from, files, name });
+    onMem = await importFiles(mem.client, { from, files, choices: named });
   } catch (e) {
     report(caseName, 'import', 'stand-in', `the stand-in refused the import: ${e.message}`);
     return;
@@ -212,7 +236,25 @@ try {
   core.user = process.env.PLAID_FIDELITY_USER ?? 'fidelity@example.com';
   console.log(`core at ${core.url} (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
 
-  const cases = Object.entries(ALL()).map(([from, files]) => [from, { from, files }]);
+  const cases = Object.entries(ALL()).flatMap(([from, files]) => [
+    [from, { from, files }],
+    ...(CHOSEN[from]
+      ? [[`${from}-chosen`, { from, files, choices: asChoices(CHOSEN[from]) }]]
+      : []),
+  ]);
+  // One recording kept of the two an .eaf names, which a browser would mix.
+  cases.push([
+    'eaf-recordings',
+    {
+      from: 'eaf',
+      files: [
+        eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }),
+        wav('left.wav'),
+        wav('right.wav', 5),
+      ],
+      choices: asChoices({ recordings: { 'lake.eaf': 'right.wav' } }),
+    },
+  ]);
   // The kitchen sink, as an archive core wrote: every project it builds.
   if (!noNative && (!only || only.startsWith('native'))) {
     const built = await buildKitchenSink(core.client, { suffix: ` ${Date.now() % 1e6}` });

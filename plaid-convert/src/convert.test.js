@@ -39,8 +39,11 @@ afterAll(async () => {
 // The sources with times. A format of times is refused for the others.
 const TIMED_SOURCES = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
 const TIMED_TARGETS = new Set(['textgrid', 'srt', 'vtt']);
+// A lexicon table holds no text, so only the archive takes it.
 const TARGETS = (from) =>
-  Object.keys(EXPORTS).filter((to) => TIMED_SOURCES.has(from) || !TIMED_TARGETS.has(to));
+  from === 'lexicon'
+    ? ['plaid-igt-json']
+    : Object.keys(EXPORTS).filter((to) => TIMED_SOURCES.has(from) || !TIMED_TARGETS.has(to));
 
 describe('every made-up input converts to every format that can take it', () => {
   for (const [from, files] of Object.entries(ALL())) {
@@ -115,20 +118,32 @@ describe('what a conversion carries', () => {
     expect(xml).toContain(`${String.fromCodePoint(0x10330)}ka`);
   });
 
-  it('says when a document has recordings only the browser can mix', async () => {
+  it('converts a document with recordings only a browser can mix with none, and says so', async () => {
     const out = await convert(
       [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), wav('right.wav')],
-      {
-        from: 'eaf',
-        to: 'elan',
-      },
+      { from: 'eaf', to: 'elan' },
+    );
+    expect(out.notes).toEqual(
+      expect.arrayContaining([expect.stringMatching(/names 2 recordings, which only a browser/)]),
     );
     expect(out.warnings).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/its 2 recordings are mixed into one only in the browser/),
-      ]),
+      expect.arrayContaining([expect.stringMatching(/imported without media/)]),
     );
     expect(Object.keys(entries(out.files[0])).some((p) => /\.wav$/i.test(p))).toBe(false);
+  });
+
+  it('keeps the recording chosen of several, byte for byte', async () => {
+    const right = wav('right.wav', 5);
+    const out = await convert(
+      [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), right],
+      { from: 'eaf', to: 'elan', choices: { recordings: { value: { 'lake.eaf': 'right.wav' } } } },
+    );
+    const stored = Object.entries(entries(out.files[0])).filter(([p]) => /\.wav$/i.test(p));
+    expect(stored).toHaveLength(1);
+    expect(stored[0][1]).toEqual(right.bytes);
+    expect(out.warnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/Its recording is the one chosen/)]),
+    );
   });
 
   it('carries the recording over to ELAN byte for byte', async () => {
@@ -157,7 +172,11 @@ describe('what a conversion carries', () => {
   });
 
   it('names the project after its input unless told', async () => {
-    const out = await convert(ALL().cldf, { from: 'cldf', to: 'plaintext', name: 'Shore' });
+    const out = await convert(ALL().cldf, {
+      from: 'cldf',
+      to: 'plaintext',
+      choices: { name: { value: 'Shore' } },
+    });
     expect(out.files[0].name).toMatch(/^Shore/);
   });
 
@@ -171,13 +190,14 @@ describe('an archive written by the stand-in reads back as it was', () => {
   for (const [from, files] of Object.entries(ALL())) {
     it(`${from} through the Plaid IGT archive`, async () => {
       const first = memCore();
-      const a = await importFiles(first.client, { from, files, name: 'Round trip' });
+      const named = { name: { value: 'Round trip' } };
+      const a = await importFiles(first.client, { from, files, choices: named });
       const archive = await exportProject(first.client, a.projectId, 'plaid-igt-json');
       const second = memCore();
       const b = await importFiles(second.client, {
         from: 'native',
         files: archive.files,
-        name: 'Round trip',
+        choices: named,
       });
       const source = await snapshotProject(first.client, a.projectId);
       // The import's own marks, which the archive leaves out by design
@@ -225,5 +245,33 @@ describe('the command line', () => {
     expect(written).toMatch(/lake/);
     const zip = new Uint8Array(await readFile(written));
     expect(Object.values(texts({ name: written, bytes: zip })).join('\n')).toContain('WEBVTT');
+
+    // `describe` prints the choices, and the file it printed, one value
+    // changed, comes back with --choices.
+    const run = (args) =>
+      promisify(execFile)(process.execPath, [join(root, 'bin/plaid-convert.mjs'), ...args], {
+        env: { ...process.env, PLAID_CONVERT_BUILD: join(outDir, 'plaid-convert.mjs') },
+      });
+    const described = JSON.parse((await run(['describe', 'srt', input])).stdout);
+    expect(described.choices.name.value).toBe('ELAN corpus');
+    expect(described.targets).toContain('vtt');
+    described.choices.name.value = 'Shore';
+    const choicesFile = join(scratch, 'choices.json');
+    await writeFile(choicesFile, JSON.stringify(described));
+    const named = await run([
+      'srt',
+      'vtt',
+      input,
+      '--out',
+      join(scratch, 'out'),
+      '--choices',
+      choicesFile,
+    ]);
+    expect(named.stdout.trim().split('\n').at(-1)).toMatch(/Shore/);
+    // A choice not on offer is one line, not a stack trace.
+    await writeFile(choicesFile, JSON.stringify({ name: { value: 7 } }));
+    const refused = await run(['describe', 'srt', input, '--choices', choicesFile]).catch((e) => e);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr.trim()).toBe('plaid-convert: Choice "name": 7 is not text.');
   }, 120_000);
 });
