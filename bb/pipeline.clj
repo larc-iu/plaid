@@ -365,6 +365,21 @@
   (step (str "Export identity: " base " against the working tree"))
   (apply p/shell {} "node" "plaid-convert/e2e/exportIdentity.mjs" "--base" base args))
 
+(defn run-import-identity-cldf!
+  "The identity proof of the CLDF, spreadsheet and Bulk Add plans
+  (plaid-convert/e2e/identityCldf.mjs), as run-import-identity! runs the
+  ELAN family's. `args` are passed on (`--real`, `--only <regex>`, `--keep`)."
+  [base args]
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not base (fail "Name the commit to compare with: bb import-identity-cldf <commit> [--real]"))
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step (str "Import identity (CLDF, sheets, tables): " base " against the working tree"))
+  (apply p/shell {} "node" "plaid-convert/e2e/identityCldf.mjs" "--base" base args))
+
 (defn run-convert-browser!
   "The converter's browser build in Chromium, its downloads compared with
   the Node build's output for the same files (plaid-convert/e2e/browser.mjs)."

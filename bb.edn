@@ -54,6 +54,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-export-identity! (first *command-line-args*) (rest *command-line-args*))}
 
+  import-identity-cldf
+  {:doc "The identity proof of the CLDF import, the spreadsheet route and Bulk Add as plans: made-up CLDF datasets, sheets added to a project and tables added to vocabularies of several shapes (and with --real every real CLDF dataset and lexicon table under ~/.plaid_fixtures that is there), run by the app's code at the commit given and planned then written by the working tree's, into one private plaid-core, compared by canonical native export, snapshot, warnings, counts and audit operations (plaid-convert/e2e/identityCldf.mjs). Until POST /imports takes vocabularies, the new side writes its plans with the test-only plaid-convert/e2e/planExecutor.mjs. `bb import-identity-cldf <commit> [--real] [--only <regex>]`."
+   :requires ([pipeline :as pl])
+   :task (pl/run-import-identity-cldf! (first *command-line-args*) (rest *command-line-args*))}
+
   convert-browser
   {:doc "Run the converter's browser build in Playwright's Chromium: both builds made fresh, the browser build served from a subfolder of a local static server on 127.0.0.1 beside a minimal page whose Content Security Policy is a meta tag, the made-up fixtures chosen in its file input, and each conversion's download compared with what the Node build gives for the same files (plaid-convert/e2e/browser.mjs). Needs plaid-igt installed with its Chromium (`npx playwright install chromium` there). No core. Nightly runs it after the converter parity."
    :requires ([pipeline :as pl])
