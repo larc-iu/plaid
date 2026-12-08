@@ -101,13 +101,6 @@ const byUtf8 = (a, b) => {
   return x.length - y.length;
 };
 
-/** `m`'s own keys in string-hash order, the order a Clojure hash map of them writes. */
-export const inHashOrder = (m) => {
-  const out = {};
-  for (const k of hashOrder(Object.keys(m), stringHash)) out[k] = m[k];
-  return out;
-};
-
 /** A value as jsonista decodes it from a request: every map in keyword-hash order. */
 export const decoded = (v) => {
   if (Array.isArray(v)) return v.map(decoded);

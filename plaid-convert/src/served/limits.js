@@ -70,7 +70,7 @@ export function assertName(s) {
 }
 
 /** Whether core takes `k` as a metadata key. */
-export const validMetadataKey = (k) =>
+const validMetadataKey = (k) =>
   typeof k === 'string' &&
   k.trim() !== '' &&
   k.length <= MAX_KEY &&
@@ -84,7 +84,7 @@ function assertMetadataKeys(m) {
 }
 
 /** Core's `validate-metadata-shape!`: the error a metadata value breaks the caps with, or null. */
-export function metadataShapeError(m) {
+function metadataShapeError(m) {
   let keys = 0;
   const walk = (v, depth) => {
     if (depth > MAX_DEPTH) return `Metadata exceeds max depth of ${MAX_DEPTH}`;

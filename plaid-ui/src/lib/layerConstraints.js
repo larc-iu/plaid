@@ -82,7 +82,7 @@ const stillOut = (entry) => {
  * one thing this asks, so the decision is the same whoever answers it (a
  * server, or a reading of a plan with none).
  */
-export const planRules = async (entry, check, mayRepair = true) => {
+const planRules = async (entry, check, mayRepair = true) => {
   const out = stillOut(entry);
   const fixable = (out ?? entry.constraints).filter((c) => REMEDIABLE.has(c.type));
   // Every rule with a remedy is repaired when any is broken: the check lists

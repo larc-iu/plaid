@@ -282,7 +282,7 @@ const PHRASES = {
 };
 
 /** A violation as core's refusal lists it, in core's own (kebab) keys. */
-export const wire = (v) => ({
+const wire = (v) => ({
   constraint: v.type,
   namespace: v.ns,
   layer: v.layer.id,
@@ -293,7 +293,7 @@ export const wire = (v) => ({
 });
 
 /** A violation as a check's answer lists it, camel-cased as the client reads it. */
-export const asListed = ({ 'layer-name': layerName, ...v }) => {
+const asListed = ({ 'layer-name': layerName, ...v }) => {
   const out = {};
   for (const [k, x] of Object.entries(v)) {
     out[k] = x;
