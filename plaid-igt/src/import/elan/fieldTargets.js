@@ -1,6 +1,6 @@
 // Where an ELAN tier's values land when the import writes into a project that
 // already exists. Pure. The project's own inventory is domain/fieldInventory.js,
-// and creating what is missing is createFields in import/project.js.
+// and planning what is missing is planNewFields in import/project.js.
 //
 // A fresh-project import derives the whole field inventory from the corpus and
 // lets setup create it. A project someone has been working in already HAS

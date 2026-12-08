@@ -1,9 +1,7 @@
 import { describe as group, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
-import { convert, describe, EXPORTS } from './convert.js';
-import { importFiles } from './importers.js';
+import { convert, describe, EXPORTS, importWithoutServer } from './convert.js';
 import { ChoiceError } from './choices.js';
-import { memCore } from './core/memCore.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from '../test/fixtures.js';
 import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
@@ -17,12 +15,14 @@ import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 
 const TYPES = new Set(['text', 'bool', 'number', 'one', 'some', 'each']);
 
-/** Import into a fresh stand-in and read it back as the fidelity snapshot. */
+/**
+ * Import with no server (a plan read as core serves it, or a fresh stand-in)
+ * and read it back as the fidelity snapshot.
+ */
 const imported = async (from, files, choices) => {
-  const core = memCore();
-  const result = await importFiles(core.client, { from, files, choices });
-  expect(core.gaps).toEqual([]);
-  return { ...result, snap: await snapshotProject(core.client, result.projectId) };
+  const result = await importWithoutServer(files, { from, choices });
+  expect(result.gaps).toEqual([]);
+  return { ...result, snap: await snapshotProject(result.client, result.projectId) };
 };
 
 const textOf = (out) => {

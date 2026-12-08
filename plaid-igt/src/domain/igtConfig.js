@@ -385,18 +385,27 @@ export const readInitialized = (config) => readIgt(config, 'initialized') === tr
 const IMPORT_KEY = 'import';
 export const readImportState = (config) => readIgt(config, IMPORT_KEY) ?? null;
 
+/** A new import record, as `markImportStarted` writes it. */
+const newImportRecord = (kind, source) => ({
+  kind,
+  source: source ?? null,
+  startedAt: new Date().toISOString(),
+  vocabsMade: [],
+});
+
+/**
+ * The import record as `igt` config cells, `{import: record}`, for an import
+ * that writes it with the project it makes (runPlannedImport).
+ */
+export const importRecord = (kind, source) => ({ [IMPORT_KEY]: newImportRecord(kind, source) });
+
 /**
  * Record that an import into this project has begun. Answers the record.
  * Throws when it cannot be written: a project the import cannot mark would
  * open as if complete, so the import stops there.
  */
 export const markImportStarted = async (client, projectId, kind, source) => {
-  const record = {
-    kind,
-    source: source ?? null,
-    startedAt: new Date().toISOString(),
-    vocabsMade: [],
-  };
+  const record = newImportRecord(kind, source);
   await client.projects.setConfig(projectId, IGT_NAMESPACE, IMPORT_KEY, record);
   return record;
 };

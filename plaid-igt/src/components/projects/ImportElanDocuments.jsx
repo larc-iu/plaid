@@ -1,8 +1,10 @@
 // "Add ELAN documents" — import .eaf files into a project that already exists.
 //
 // The same import as ImportElanProject, minus the project: the batch is read
-// and mapped by the shared useElanBatch + ElanTierReview, and the engine writes
-// against whatever project it is handed. Three things are particular here.
+// and mapped by the shared useElanBatch + ElanTierReview, and planned against
+// the project as this screen read it (import/elan/plan.js planElanAddition),
+// then sent in one request, or a few past the server's request size. A
+// request that fails writes nothing. Three things are particular here.
 //
 // FIELDS ARE THE PROJECT'S. A tier maps onto a field this project already has,
 // chosen from a list, because the usual case is a corpus and a project that
@@ -40,12 +42,13 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
-import { doneForRetry, runElanImport } from '../../import/elan/importEngine';
+import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../import/elan/plan';
+import { ingestBytesFor, ingestStructure, splitForIngest } from '../../import/ingest';
 import { ImportCancelled, priorImports } from '../../import/stamps';
-import { elanTally, replacedGoneLine } from '../../import/elan/tally';
+import { elanTally } from '../../import/elan/tally';
 import { missingFields, similarField } from '../../import/elan/fieldTargets';
 import { existingFields } from '../../domain/fieldInventory';
-import { addOrthographies, createFields, missingOrthographies } from '../../import/project';
+import { missingOrthographies } from '../../import/project';
 import { discoverExportLayers } from '../../export/exportLayers';
 import { shownNodeLabel } from './elan/shownNodeLabel.js';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../import/elan/tierNaming';
@@ -109,9 +112,6 @@ export const ImportElanDocuments = () => {
   const [prior, setPrior] = useState(null);
   // What happens to a file an earlier run finished: 'skip', 'replace' or 'copy'.
   const [priorMode, setPriorMode] = useState('skip');
-  // Documents a failed run here made and could not remove. A retry redoes
-  // them rather than keep them, since no one has worked on them.
-  const [leftovers, setLeftovers] = useState([]);
   // The files a failed run here finished, with the mapping it ran with. A
   // retry with the same mapping keeps their documents, so Add copies does not
   // copy them twice (doneForRetry).
@@ -239,39 +239,60 @@ export const ImportElanDocuments = () => {
     setRunError(null);
     setLog([]);
     stopRef.current = false;
+    // The documents of the requests that landed, by source id, for a retry.
+    const landed = [];
     try {
-      if (newFields.length || newOrthographies.length) {
-        setProgress({ label: t('Adding fields'), pct: 2 });
-        await createFields(client, project, newFields, (label) => setProgress({ label, pct: 5 }));
-        await addOrthographies(client, project, newOrthographies);
-        // The engine reads the project itself and so sees the new layers; this
-        // re-read is for the screen, whose pickers now have them to offer.
-        setProject(await client.projects.get(projectId));
-      }
-      const res = await runElanImport({
-        client,
-        projectId,
-        build: batch.build,
+      // What the run is planned against: the project and what earlier
+      // imports left in it, as read. A change made since refuses the run.
+      const snapshot = retrying
+        ? {
+            project: await client.projects.get(projectId),
+            prior: await priorImports(client, projectId),
+          }
+        : { project, prior };
+      const structure = planElanAddition(batch.build, snapshot, {
+        priorMode,
+        done: doneForRetry(finished, mapping),
+      });
+      const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
+      for (const w of structure.warnings) onWarning(w.text, w);
+      const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
+      const ingested = await ingestStructure(client, structure, {
+        operation: ELAN_OPERATION,
+        parts: splitForIngest(structure, ingestBytesFor(limits)),
         mix: mixFiles,
         mixQuality,
-        prior: retrying ? null : prior,
-        redo: leftovers,
-        done: doneForRetry(finished, mapping),
-        priorMode,
         shouldStop: () => stopRef.current,
-        onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),
+        onWarning,
+        onPart: (i, answer) => {
+          for (const d of answer.documents || []) landed.push(sourceOf.get(d.id));
+        },
         onProgress: (p) => {
-          if (p.phase !== 'document') return;
-          const n = (p.index ?? 0) + 1;
-          const total = p.total ?? batch.build.documents.length;
-          setProgress({
-            label: p.step
-              ? t('{doc}: {step} ({n}/{total})', { doc: p.doc, step: t(p.step), n, total })
-              : t('{doc} ({n}/{total})', { doc: p.doc, n, total }),
-            pct: 10 + (n / total) * 90,
-          });
+          if (p.phase === 'ingest') {
+            setProgress({ label: t('Importing documents'), pct: 10 + (p.part / p.parts) * 75 });
+          } else if (p.phase === 'media') {
+            const n = (p.index ?? 0) + 1;
+            setProgress({
+              label: t('{doc}: {step} ({n}/{total})', {
+                doc: p.doc,
+                step: t(p.step),
+                n,
+                total: p.total,
+              }),
+              pct: 85 + (n / p.total) * 15,
+            });
+          }
         },
       });
+      if (structure.added.fields.length || structure.added.orthographies.length) {
+        // For the screen, whose pickers now have the new fields to offer.
+        setProject(await client.projects.get(projectId));
+      }
+      const res = {
+        ...structure.results,
+        recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
+        warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
+      };
       setResults(res);
       setStage('done');
       if (res.warnings.length) {
@@ -286,17 +307,11 @@ export const ImportElanDocuments = () => {
       }
     } catch (e) {
       console.error('ELAN import failed:', e);
-      setRunError({
-        message: humanizeError(e),
-        unfinishedRemoved: e.unfinishedRemoved === true,
-        unfinishedLeft: e.unfinishedLeft ?? null,
-        replacedGone: e.replacedGone ?? null,
-      });
-      if (e.finishedSources?.length) {
+      setRunError({ message: humanizeError(e) });
+      if (landed.length) {
         const before = doneForRetry(finished, mapping);
-        setFinished({ mapping, sources: [...before, ...e.finishedSources] });
+        setFinished({ mapping, sources: [...before, ...landed] });
       }
-      if (e.unfinishedLeft) setLeftovers((ids) => [...ids, e.unfinishedLeft.id]);
       setStage('review');
       // What the run made before it stopped is in the project now, and a
       // retry has to see it there rather than make it again.
@@ -518,20 +533,6 @@ export const ImportElanDocuments = () => {
                 {runError && (
                   <Panel tone="error" title={t('Failed to import')}>
                     <p className="mt-1 text-xs">{runError.message}</p>
-                    {runError.unfinishedRemoved && (
-                      <p className="mt-1 text-xs">{t('The unfinished document was removed.')}</p>
-                    )}
-                    {runError.replacedGone && (
-                      <p className="mt-1 text-xs">{replacedGoneLine(runError.replacedGone.name)}</p>
-                    )}
-                    {runError.unfinishedLeft && (
-                      <p className="mt-1 text-xs">
-                        {t(
-                          'The unfinished document “{name}” could not be removed. Retrying replaces it.',
-                          { name: runError.unfinishedLeft.name },
-                        )}
-                      </p>
-                    )}
                   </Panel>
                 )}
 

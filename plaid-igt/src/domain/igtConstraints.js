@@ -59,28 +59,43 @@ export const morphemeLayerConstraints = () => [{ type: 'coextensive' }, { type: 
 export const wordLayerConstraints = () => [{ type: 'single-link' }];
 
 /**
- * Queue on batch `b` a new field's span layer under `parentLayerId`, with its
- * scope, its language when `field.lang` says one, its Lexicon field when
- * `field.lexiconField` names one, its role when `field.sentenceRole` names one
- * (a sentence field's, domain/sentenceRole.js), and its rules. The layer is
- * new and empty, so no data can refuse the rules, and since they go in the
- * batch that makes it, no failure after it leaves the field without them.
- * Returns the new layer's id.
+ * A new field's span layer as data, under id `id`: its name, its config
+ * (scope, its language when `field.lang` says one, its Lexicon field when
+ * `field.lexiconField` names one, its role when `field.sentenceRole` names
+ * one, a sentence field's, domain/sentenceRole.js) and its rules. The layer
+ * is new and empty, so no data can refuse the rules. What `queueNewField`
+ * queues and what a planned import describes (import/projectPlan.js).
+ */
+export const newFieldLayer = (field, projectConfig, id) => ({
+  id,
+  name: field.name,
+  config: { [IGT_NAMESPACE]: Object.fromEntries(fieldConfigCells(field)) },
+  constraints: {
+    [IGT_NAMESPACE]: fieldConstraints({ [IGT_NAMESPACE]: { scope: field.scope } }, projectConfig),
+  },
+  relationLayers: [],
+});
+
+/**
+ * Queue on batch `b` a new field's span layer under `parentLayerId`
+ * (`newFieldLayer`), its config cells and its rules. Since the rules go in
+ * the batch that makes it, no failure after it leaves the field without
+ * them. Returns the new layer's id.
  */
 export const queueNewField = (b, parentLayerId, field, projectConfig) => {
-  const id = uuidv7();
-  b.spanLayers.create(parentLayerId, field.name, undefined, { id });
+  const layer = newFieldLayer(field, projectConfig, uuidv7());
+  b.spanLayers.create(parentLayerId, field.name, undefined, { id: layer.id });
   for (const [key, value] of fieldConfigCells(field)) {
-    b.spanLayers.setConfig(id, IGT_NAMESPACE, key, value);
+    b.spanLayers.setConfig(layer.id, IGT_NAMESPACE, key, value);
   }
   b.spanLayers.setConstraints(
-    id,
+    layer.id,
     IGT_NAMESPACE,
-    fieldConstraints({ [IGT_NAMESPACE]: { scope: field.scope } }, projectConfig),
+    layer.constraints[IGT_NAMESPACE],
     undefined,
     { expected: null },
   );
-  return id;
+  return layer.id;
 };
 
 /**

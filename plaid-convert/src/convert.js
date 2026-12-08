@@ -1,6 +1,9 @@
-// A conversion with no server: the files imported into the in-memory
-// stand-in for core by Plaid IGT's own importers, then exported out of it by
-// Plaid IGT's own `runExport` with the preset its Export screen makes.
+// A conversion with no server: the files read by Plaid IGT's own importers,
+// then exported by Plaid IGT's own `runExport` with the preset its Export
+// screen makes. A format whose importer plans what it makes (ELAN, TextGrid,
+// SRT and VTT: its review has a `plan`) is exported straight from that plan,
+// read as core would serve it (structureReader.js). The others are imported
+// into the in-memory stand-in for core and exported out of it.
 //
 //   const described = await describe(inputs, { from: 'eaf' })
 //   // { from, files, choices, problems, notes, targets }
@@ -34,9 +37,10 @@ import {
   lossReport,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
-import { memCore } from './core/memCore.js';
+import { LIMITS, memCore } from './core/memCore.js';
+import { structureClient } from './structureReader.js';
 import { unzipSync } from 'fflate';
-import { IMPORTS, importFiles, readSource, reviewSource } from './importers.js';
+import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
@@ -192,14 +196,12 @@ export function readBackFiles(to, files) {
  */
 async function measureBack(to, files, fromPlaid) {
   if (!READ_BACK[to]) return null;
-  const core = memCore();
   try {
-    const again = await importFiles(core.client, {
+    const again = await importWithoutServer(readBackFiles(to, files), {
       from: READ_BACK[to],
-      files: readBackFiles(to, files),
       choices: { name: { value: 'Read back' } },
     });
-    const snapshot = await snapshotProject(core.client, again.projectId, { media: false });
+    const snapshot = await snapshotProject(again.client, again.projectId, { media: false });
     return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
   } catch {
     return null;
@@ -207,10 +209,10 @@ async function measureBack(to, files, fromPlaid) {
 }
 
 /** Throws when the stand-in met a request it does not model. */
-const checkGaps = (core) => {
-  if (core.gaps.length) {
+const checkGaps = (imported) => {
+  if (imported.gaps.length) {
     throw new Error(
-      `The conversion asked what the stand-in does not model:\n${core.gaps.join('\n')}`,
+      `The conversion asked what the stand-in does not model:\n${imported.gaps.join('\n')}`,
     );
   }
 };
@@ -276,39 +278,30 @@ export async function convert(
       `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
     );
   }
-  const core = memCore();
-  onProgress?.({ stage: 'import', phase: 'read' });
-  const source = await readSource(from, inputs);
-  const review = reviewSource(source, { choices, limits: await core.client.server.limits() });
-  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
-  const refused = refusalOf(review, to);
-  if (refused) throw new ChoiceError(refused);
-  const imported = await review.run(core.client, {
-    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
-  });
+  const imported = await importWithoutServer(inputs, { from, choices, to, onProgress });
   // A file of times from a source with none would be empty (CONVSCOPE 8):
   // checked again on what was imported, whatever the review expected.
-  if (TIMED.has(to) && !isAligned(core.store, imported.projectId)) {
+  if (TIMED.has(to) && !imported.aligned) {
     throw new ChoiceError(refusalOf({ timed: false }, to));
   }
-  const exported = await exportProject(core.client, imported.projectId, to, {
+  const exported = await exportProject(imported.client, imported.projectId, to, {
     options,
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   onProgress?.({ stage: 'losses' });
   const measured = measure ? await measureBack(to, exported.files, from === 'native') : null;
-  const report = await reportLosses(core.client, imported.projectId, {
+  const report = await reportLosses(imported.client, imported.projectId, {
     from,
     targets: [to],
-    notRead: [...review.notRead, ...imported.notRead],
+    notRead: imported.notRead,
     options,
     measured: measured ? { [to]: measured } : {},
   });
-  checkGaps(core);
+  checkGaps(imported);
   return {
     files: exported.files,
     warnings: [...imported.warnings, ...exported.warnings],
-    notes: [...review.notes, ...(imported.notes ?? [])],
+    notes: imported.notes,
     losses: report,
   };
 }
@@ -322,26 +315,85 @@ export async function convert(
  * `onProgress` gets the import's events, then `{stage: 'losses'}`.
  */
 export async function losses(inputs, { from, choices = {}, onProgress } = {}) {
-  const core = memCore();
-  onProgress?.({ stage: 'import', phase: 'read' });
-  const source = await readSource(from, inputs);
-  const review = reviewSource(source, { choices, limits: await core.client.server.limits() });
-  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
-  const imported = await review.run(core.client, {
-    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
-  });
-  const aligned = isAligned(core.store, imported.projectId);
+  const imported = await importWithoutServer(inputs, { from, choices, onProgress });
   onProgress?.({ stage: 'losses' });
-  const report = await reportLosses(core.client, imported.projectId, {
+  const report = await reportLosses(imported.client, imported.projectId, {
     from,
-    targets: targetsOf(review).filter((to) => aligned || !TIMED.has(to)),
-    notRead: [...review.notRead, ...imported.notRead],
+    targets: targetsOf(imported.review).filter((to) => imported.aligned || !TIMED.has(to)),
+    notRead: imported.notRead,
   });
-  checkGaps(core);
+  checkGaps(imported);
   return {
     from,
     ...report,
     warnings: imported.warnings,
+    notes: imported.notes,
+  };
+}
+
+/** The ids of the time-alignment token layers a planned project makes. */
+const alignmentLayers = (structure) =>
+  new Set(
+    (structure.project.textLayers || []).flatMap((xl) =>
+      (xl.tokenLayers || [])
+        .filter((tl) => tl.config?.plaid?.role === 'time-alignment')
+        .map((tl) => tl.id),
+    ),
+  );
+
+/** Whether a planned project holds any token on its time-alignment layer. */
+const planAligned = (structure) => {
+  const layers = alignmentLayers(structure);
+  return (structure.documents || []).some((d) =>
+    (d.textLayers || []).some((xl) =>
+      (xl.tokenLayers || []).some((tl) => tl.tokens?.length && layers.has(tl.id)),
+    ),
+  );
+};
+
+/**
+ * Import `inputs` as format `from` with no server, refusing what `describe`
+ * would call a problem and, with `to`, a target that cannot take what was
+ * read. A format whose importer plans what it makes is read as core would
+ * serve its plan (structureReader.js), any other is imported into a fresh
+ * stand-in. Answers `{client, projectId, aligned, warnings, notes, notRead,
+ * gaps, review}`, `client` the reader of what was imported and `gaps` what
+ * the stand-in met and does not model. `convert` and `losses` export and
+ * report from it, and the tests and the parity run compare it with a core.
+ */
+export async function importWithoutServer(inputs, { from, choices = {}, to, onProgress } = {}) {
+  onProgress?.({ stage: 'import', phase: 'read' });
+  const source = await readSource(from, inputs);
+  const review = reviewSource(source, { choices, limits: { ...LIMITS } });
+  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  const refused = to && refusalOf(review, to);
+  if (refused) throw new ChoiceError(refused);
+  if (review.plan) {
+    const structure = review.plan();
+    const warnings = (structure.warnings || []).map((w) => w.text);
+    return {
+      client: structureClient(structure),
+      projectId: structure.project.id,
+      aligned: planAligned(structure),
+      warnings,
+      notes: [...review.notes],
+      notRead: [...review.notRead, ...messagesOf(warnings)],
+      gaps: [],
+      review,
+    };
+  }
+  const core = memCore();
+  const imported = await review.run(core.client, {
+    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
+  });
+  return {
+    client: core.client,
+    projectId: imported.projectId,
+    aligned: isAligned(core.store, imported.projectId),
+    warnings: imported.warnings,
     notes: [...review.notes, ...(imported.notes ?? [])],
+    notRead: [...review.notRead, ...imported.notRead],
+    gaps: core.gaps,
+    review,
   };
 }

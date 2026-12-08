@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { markImportFinished } from '@/domain/igtConfig';
-import { runProjectImport } from '@/import/runProjectImport';
+import { runPlannedImport, runProjectImport } from '@/import/runProjectImport';
 import { ImportCancelled } from '@/import/stamps';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
@@ -27,6 +27,10 @@ import { t } from '@ui/lib/i18n.js';
 //   notify:        false for a screen that says how the run went itself (Copy
 //                  project): no toast at the end of a run
 //   start({ source, setupData, setupShare, vocabId, requireVocab, run })
+//   start({ source, planned, operation, maxBytes, mix, mixQuality, onWarning, onProgress })
+//     the run of a planned import instead (runPlannedImport): `planned()`
+//     makes the import structure, sent under `operation` in requests of at
+//     most `maxBytes`, with progress told to `onProgress(event, setProgress)`
 //     source:       what the record names as the file (or null)
 //     setupData:    the setup-wizard input, or a function that makes it
 //     setupShare:   how much of the bar setup takes, 0.15 unless said
@@ -66,6 +70,13 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     vocabId = null,
     requireVocab = null,
     run,
+    planned = null,
+    operation = null,
+    maxBytes = undefined,
+    mix = null,
+    mixQuality = 'full',
+    onWarning = () => {},
+    onProgress = () => {},
   }) => {
     setStage('running');
     setRunError(null);
@@ -76,27 +87,45 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     setFinishPending(false);
     let name = null;
     try {
-      const data = typeof setupData === 'function' ? setupData() : setupData;
-      name = data?.basicInfo?.projectName ?? null;
-      const {
-        projectId,
-        result: res,
-        cleared: clearedFirst,
-      } = await runProjectImport({
-        client,
-        kind,
-        source,
-        setupData: data,
-        vocabId,
-        requireVocab,
-        run,
-        onSetupProgress: (pct, msg) => setProgress({ label: msg, pct: pct * setupShare }),
-        onProjectCreated: (id) => {
-          projectIdRef.current = id;
-        },
-        shouldStop: () => stopRef.current,
-        setProgress,
-      });
+      const onProjectCreated = (id) => {
+        projectIdRef.current = id;
+      };
+      let ran;
+      if (planned) {
+        const structure = planned();
+        name = structure.project.name ?? null;
+        ran = await runPlannedImport({
+          client,
+          kind,
+          source,
+          structure,
+          operation,
+          maxBytes,
+          onProjectCreated,
+          onProgress: (event) => onProgress(event, setProgress),
+          onWarning,
+          shouldStop: () => stopRef.current,
+          mix,
+          mixQuality,
+        });
+      } else {
+        const data = typeof setupData === 'function' ? setupData() : setupData;
+        name = data?.basicInfo?.projectName ?? null;
+        ran = await runProjectImport({
+          client,
+          kind,
+          source,
+          setupData: data,
+          vocabId,
+          requireVocab,
+          run,
+          onSetupProgress: (pct, msg) => setProgress({ label: msg, pct: pct * setupShare }),
+          onProjectCreated,
+          shouldStop: () => stopRef.current,
+          setProgress,
+        });
+      }
+      const { projectId, result: res, cleared: clearedFirst } = ran;
       projectIdRef.current = projectId;
       // The import is whole whatever this answers: the clear is tried again,
       // and failing that the screen offers to try once more, never Delete.

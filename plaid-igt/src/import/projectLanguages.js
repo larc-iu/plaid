@@ -47,10 +47,22 @@ const language = (given) => {
  * @returns {Promise<boolean>} whether anything was written.
  */
 export async function recordProjectLanguages(client, project, { object, meta }) {
-  const current = readLanguages(project.config);
-  if (hasLanguageIdentity(current.object) || hasLanguageIdentity(current.meta)) return false;
-  const next = { object: language(object), meta: language(meta) };
-  if (!hasLanguageIdentity(next.object) && !hasLanguageIdentity(next.meta)) return false;
+  const next = languagesToRecord(project.config, { object, meta });
+  if (!next) return false;
   await client.projects.setConfig(project.id, IGT_NAMESPACE, 'languages', next);
   return true;
+}
+
+/**
+ * The `igt` `languages` record to write on a project whose config is
+ * `config`, or null when it already names a language or the source names
+ * none. What `recordProjectLanguages` writes, for an import that plans its
+ * writes rather than making them.
+ */
+export function languagesToRecord(config, { object, meta }) {
+  const current = readLanguages(config);
+  if (hasLanguageIdentity(current.object) || hasLanguageIdentity(current.meta)) return null;
+  const next = { object: language(object), meta: language(meta) };
+  if (!hasLanguageIdentity(next.object) && !hasLanguageIdentity(next.meta)) return null;
+  return next;
 }

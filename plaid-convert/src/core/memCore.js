@@ -64,7 +64,7 @@ export class StandInGap extends Error {
 /** The user every request is made as: the only one there is. */
 export const STAND_IN_USER = 'converter@localhost';
 
-const LIMITS = {
+export const LIMITS = {
   announcementBodyLength: 20000,
   announcementTitleLength: 200,
   batchOperations: 1000,
@@ -99,7 +99,7 @@ const WRITE_PARAMS = [
 const UUID7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+export const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const clone = (v) => (v === undefined ? undefined : structuredClone(v));
 const cpLength = (s) => {
   let n = 0;
@@ -117,7 +117,7 @@ const CASE_FOLDS = new Map(
       return [parseInt(cp, 16), String.fromCodePoint(...to.map((t) => parseInt(t, 16)))];
     }),
 );
-const foldName = (s) => {
+export const foldName = (s) => {
   let out = '';
   for (const ch of s.normalize('NFC')) out += CASE_FOLDS.get(ch.codePointAt(0)) ?? ch;
   return out.normalize('NFC');
@@ -126,7 +126,7 @@ const utf8 = new TextEncoder();
 // UTF-16 order is UTF-8 byte order but where a surrogate meets a character
 // from U+E000 up, so the bytes are compared only for such strings.
 const WIDE = /[\uD800-\uFFFF]/;
-const byUtf8 = (a, b) => {
+export const byUtf8 = (a, b) => {
   if (!WIDE.test(a) && !WIDE.test(b)) return a < b ? -1 : a > b ? 1 : 0;
   const x = utf8.encode(a);
   const y = utf8.encode(b);
@@ -139,6 +139,52 @@ const byUtf8 = (a, b) => {
  * to app code, the rows, every gap met, and how many of each request kind it
  * answered.
  */
+// Core's `prune-to-layers`: a layer stays when it is named or holds a named
+// layer, and keeps its own rows only when named.
+export const pruneToLayers = (doc, ids) => {
+  const known = new Set();
+  for (const xl of doc.textLayers) {
+    known.add(xl.id);
+    for (const tl of xl.tokenLayers) {
+      known.add(tl.id);
+      for (const sl of tl.spanLayers) {
+        known.add(sl.id);
+        for (const rl of sl.relationLayers) known.add(rl.id);
+      }
+    }
+  }
+  const bad = ids.filter((id) => !known.has(id));
+  if (bad.length)
+    throw refusal(400, { error: `No such layer in this document's project: ${bad.join(', ')}` });
+  const named = new Set(ids);
+  const textLayers = [];
+  for (const xl of doc.textLayers) {
+    const tokenLayers = [];
+    for (const tl of xl.tokenLayers) {
+      const spanLayers = [];
+      for (const sl of tl.spanLayers) {
+        const relationLayers = sl.relationLayers.filter((rl) => named.has(rl.id));
+        if (named.has(sl.id) || relationLayers.length) {
+          spanLayers.push({ ...sl, relationLayers, spans: named.has(sl.id) ? sl.spans : [] });
+        }
+      }
+      if (named.has(tl.id) || spanLayers.length) {
+        const self = named.has(tl.id);
+        tokenLayers.push({
+          ...tl,
+          spanLayers,
+          tokens: self ? tl.tokens : [],
+          vocabs: self ? tl.vocabs : [],
+        });
+      }
+    }
+    if (named.has(xl.id) || tokenLayers.length) {
+      textLayers.push({ ...xl, tokenLayers, text: named.has(xl.id) ? xl.text : null });
+    }
+  }
+  return { ...doc, textLayers };
+};
+
 export function memCore() {
   const S = new Store();
   // Each text's digest, once computed (core computes it on every read).
@@ -499,52 +545,6 @@ export function memCore() {
         };
       }),
     };
-  };
-
-  // Core's `prune-to-layers`: a layer stays when it is named or holds a named
-  // layer, and keeps its own rows only when named.
-  const pruneToLayers = (doc, ids) => {
-    const known = new Set();
-    for (const xl of doc.textLayers) {
-      known.add(xl.id);
-      for (const tl of xl.tokenLayers) {
-        known.add(tl.id);
-        for (const sl of tl.spanLayers) {
-          known.add(sl.id);
-          for (const rl of sl.relationLayers) known.add(rl.id);
-        }
-      }
-    }
-    const bad = ids.filter((id) => !known.has(id));
-    if (bad.length)
-      throw refusal(400, { error: `No such layer in this document's project: ${bad.join(', ')}` });
-    const named = new Set(ids);
-    const textLayers = [];
-    for (const xl of doc.textLayers) {
-      const tokenLayers = [];
-      for (const tl of xl.tokenLayers) {
-        const spanLayers = [];
-        for (const sl of tl.spanLayers) {
-          const relationLayers = sl.relationLayers.filter((rl) => named.has(rl.id));
-          if (named.has(sl.id) || relationLayers.length) {
-            spanLayers.push({ ...sl, relationLayers, spans: named.has(sl.id) ? sl.spans : [] });
-          }
-        }
-        if (named.has(tl.id) || spanLayers.length) {
-          const self = named.has(tl.id);
-          tokenLayers.push({
-            ...tl,
-            spanLayers,
-            tokens: self ? tl.tokens : [],
-            vocabs: self ? tl.vocabs : [],
-          });
-        }
-      }
-      if (named.has(xl.id) || tokenLayers.length) {
-        textLayers.push({ ...xl, tokenLayers, text: named.has(xl.id) ? xl.text : null });
-      }
-    }
-    return { ...doc, textLayers };
   };
 
   const vocabView = (v, items) => {
@@ -1831,7 +1831,7 @@ const BY_EXTENSION = {
   ogg: 'audio/ogg',
   flac: 'audio/flac',
 };
-function mediaTypeOf(b, name, gap) {
+export function mediaTypeOf(b, name, gap) {
   const ext = (name || '').split('.').pop().toLowerCase();
   if (ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WAVE') {
     if (ascii(b, 12, 4) === 'fmt ') {

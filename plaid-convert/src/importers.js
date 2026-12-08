@@ -71,10 +71,7 @@ import {
 } from '../../plaid-igt/src/import/elan/session.js';
 import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
-import {
-  deriveSetupData as elanSetupData,
-  runElanImport,
-} from '../../plaid-igt/src/import/elan/importEngine.js';
+import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import {
   deriveSetupData as nativeSetupData,
@@ -108,7 +105,7 @@ import {
 } from '../../plaid-igt/src/import/vocabBulkWrite.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/project.js';
-import { runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
+import { runPlannedImport, runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { memCore } from './core/memCore.js';
@@ -134,6 +131,13 @@ const asBytes = async (file) =>
 const setupProgress = (onProgress) =>
   onProgress ? (pct, message) => onProgress({ phase: 'setup', pct, message }) : undefined;
 
+/**
+ * What one import request may hold on a server with `limits`: its JSON body
+ * cap less a tenth for the envelope, or the default when it does not say.
+ */
+const ingestBytes = (limits) =>
+  limits?.jsonBodyBytes ? Math.floor(limits.jsonBodyBytes * 0.9) : undefined;
+
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
 
@@ -146,7 +150,8 @@ const nameChoice = (value) => ({
 });
 
 /** The import's own warnings as what was not read, when it gave any. */
-const messages = (warnings) =>
+/** The warnings an import gave, as the loss report's "not read" entry. */
+export const messagesOf = (warnings) =>
   warnings.length ? [{ id: 'messages', count: warnings.length, details: warnings }] : [];
 
 /** `{id, count, ...}` for each count above zero. */
@@ -310,7 +315,7 @@ function reviewFlex(source, answers, { limits }) {
           }),
       });
       const all = [...warnings, ...(result?.warnings ?? [])];
-      return { projectId, warnings: all, notRead: messages(all) };
+      return { projectId, warnings: all, notRead: messagesOf(all) };
     },
   };
 }
@@ -434,7 +439,7 @@ function reviewCldf(source, answers) {
         ...(build.warnings || []),
         ...(result?.warnings ?? []),
       ];
-      return { projectId, warnings, notRead: messages(warnings) };
+      return { projectId, warnings, notRead: messagesOf(warnings) };
     },
   };
 }
@@ -657,22 +662,26 @@ function reviewElan(source, answers) {
       details: skipped.map((t) => ({ label: t.label, count: t.values })),
     },
   ]);
+  // What the import makes, with nothing written: the converter exports it as
+  // it stands, and `run` sends it to a server.
+  const plan = () => planElanProject(build, name.trim());
   return {
     timed: !!build?.documents.some((d) => d.alignments?.length),
     notes,
     notRead,
     problems,
+    plan,
     run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runProjectImport({
+      const { projectId, result } = await runPlannedImport({
         client,
-        onSetupProgress: setupProgress(onProgress),
         kind: ELAN_IMPORT_KIND,
-        setupData: elanSetupData(build, name.trim()),
-        run: ({ projectId: id, shouldStop }) =>
-          runElanImport({ client, projectId: id, build, shouldStop, onProgress }),
+        structure: plan(),
+        operation: ELAN_OPERATION,
+        maxBytes: ingestBytes(await client.server.limits()),
+        onProgress,
       });
       const warnings = result?.warnings ?? [];
-      return { projectId, warnings, notRead: messages(warnings) };
+      return { projectId, warnings, notRead: messagesOf(warnings) };
     },
   };
 }
@@ -708,7 +717,7 @@ function reviewNative(source, answers) {
           runNativeImport({ client, projectId: id, archive, shouldStop, onProgress }),
       });
       const warnings = result?.warnings ?? [];
-      return { projectId, warnings, notRead: messages(warnings) };
+      return { projectId, warnings, notRead: messagesOf(warnings) };
     },
   };
 }

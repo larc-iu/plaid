@@ -2,7 +2,10 @@
 // imports run against a private plaid-core and against the stand-in, then
 // each project is read back by the fidelity suite's `snapshotProject` (ids
 // masked by construction) and exported to every format, and the two sides
-// are compared. Any difference fails the run unless EXCEPTIONS names it with
+// are compared. A format whose importer plans what it makes (ELAN, TextGrid,
+// SRT, VTT) is not imported into the stand-in: its plan is sent to core's
+// `/imports` on one side and read as core would serve it on the other
+// (src/structureReader.js), which is what the converter exports from. Any difference fails the run unless EXCEPTIONS names it with
 // its reason. The import warnings are compared too.
 //
 // The inputs are the made-up fixtures of every import format
@@ -26,7 +29,7 @@ import { snapshotProject, stableStringify } from '../../plaid-igt/src/fidelity/s
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { memCore, STAND_IN_USER } from '../src/core/memCore.js';
 import { importFiles } from '../src/importers.js';
-import { EXPORTS, exportProject } from '../src/convert.js';
+import { EXPORTS, exportProject, importWithoutServer } from '../src/convert.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
 import { SCENARIOS } from '../test/scenarios.js';
 
@@ -142,7 +145,6 @@ const report = (caseName, kind, where, detail) => {
 async function runCase(core, caseName, { from, files, choices = {} }) {
   const user = core.user;
   const named = { ...choices, name: { value: `${caseName} parity` } };
-  const mem = memCore();
   let onCore;
   let onMem;
   try {
@@ -151,13 +153,17 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
     report(caseName, 'import', 'core', `core refused the import: ${e.message}`);
     return;
   }
+  // The side core is compared with: the plan as the converter reads it, or
+  // the stand-in.
+  let other;
   try {
-    onMem = await importFiles(mem.client, { from, files, choices: named });
+    onMem = await importWithoutServer(files, { from, choices: named });
+    other = onMem.client;
   } catch (e) {
     report(caseName, 'import', 'stand-in', `the stand-in refused the import: ${e.message}`);
     return;
   }
-  for (const g of mem.gaps) report(caseName, 'gap', 'stand-in', g);
+  for (const g of onMem.gaps) report(caseName, 'gap', 'stand-in', g);
 
   const warn = (w) => w.map((x) => maskText(String(x), user));
   if (stableStringify(warn(onCore.warnings)) !== stableStringify(warn(onMem.warnings))) {
@@ -170,7 +176,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   }
 
   const a = maskSnapshot(await snapshotProject(core.client, onCore.projectId), user);
-  const b = maskSnapshot(await snapshotProject(mem.client, onMem.projectId), user);
+  const b = maskSnapshot(await snapshotProject(other, onMem.projectId), user);
   for (const d of diffSnapshots(a, b, { limit: 50 })) {
     report(caseName, 'snapshot', d.path, `core ${d.expected} / stand-in ${d.actual}`);
   }
@@ -184,7 +190,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
       x = { error: e.message };
     }
     try {
-      y = await exportProject(mem.client, onMem.projectId, to);
+      y = await exportProject(other, onMem.projectId, to);
     } catch (e) {
       y = { error: e.message };
     }

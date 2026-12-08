@@ -6,7 +6,8 @@
 // `runExport` with the preset the Export presets screen creates
 // (ExportPresetsSettings.jsx), and import is the screen's read, build and
 // setup-data derivation followed by the run that useProjectImportRun makes:
-// project setup, the import record, the engine, the record cleared. Where a
+// project setup, the import record, the engine, the record cleared, or for
+// ELAN the planned import sent to core (runPlannedImport). Where a
 // screen asks a question (a CLDF column's mapping, an ELAN tier's role) the
 // runner takes the answer the screen pre-fills.
 //
@@ -19,7 +20,10 @@
 import { File } from 'node:buffer';
 import { unzipSync } from 'fflate';
 import { readLanguages } from '../../src/domain/igtConfig.js';
-import { runProjectImport as runImport } from '../../src/import/runProjectImport.js';
+import {
+  runPlannedImport,
+  runProjectImport as runImport,
+} from '../../src/import/runProjectImport.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
@@ -34,10 +38,8 @@ import {
   defaultFieldName,
   matchMediaFiles,
 } from '../../src/import/elan/buildDocuments.js';
-import {
-  deriveSetupData as elanSetupData,
-  runElanImport,
-} from '../../src/import/elan/importEngine.js';
+import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
+import { ingestBytesFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
 import { compareSchemas, validateBatch } from '../../src/import/elan/schema.js';
 import {
@@ -170,13 +172,15 @@ async function importElan(client, bytes, name) {
     fieldNames,
     mediaByFile: matched.byFile,
   });
-  const out = await runProjectImport(client, {
+  const { projectId, result, cleared } = await runPlannedImport({
+    client,
     kind: 'ELAN',
-    source: null,
-    setupData: elanSetupData(build, name),
-    run: (ctx) => runElanImport({ client, projectId: ctx.projectId, build }),
+    structure: planElanProject(build, name),
+    operation: ELAN_OPERATION,
+    maxBytes: ingestBytesFor(await client.server.limits()),
   });
-  return { ...out, notes };
+  if (!cleared) throw new Error('the import record could not be cleared');
+  return { projectId, warnings: result?.warnings ?? [], notes };
 }
 
 export async function importProject(client, formatId, bytes, name) {

@@ -76,20 +76,3 @@ export async function priorImports(client, projectId) {
   }
   return { find: (sourceId) => bySource.get(nameKey(sourceId)) ?? null };
 }
-
-/**
- * Whether a document the source names has to be imported: one an earlier
- * import made is kept (counted `skipped`), or deleted first and made again
- * when `replace` says so (counted `redone`).
- */
-export async function settlePrior(client, prior, sourceId, results, { replace = false } = {}) {
-  const existing = prior.find(sourceId);
-  if (!existing) return true;
-  if (!replace) {
-    results.skipped += 1;
-    return false;
-  }
-  await client.documents.delete(existing.id);
-  results.redone += 1;
-  return true;
-}

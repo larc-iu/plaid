@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { similarField, missingFields } from './fieldTargets.js';
 import { existingFields } from '../../domain/fieldInventory.js';
-import { createFields, missingOrthographies, addOrthographies } from '../project.js';
+import { missingOrthographies, planNewFields, planOrthographies } from '../project.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (s) => ({ igt: { scope: s } });
@@ -85,93 +85,50 @@ describe('missingFields', () => {
   });
 });
 
-describe('createFields', () => {
-  // Writes are queued on a batch and recorded when it is sent, so a test sees
-  // which batch each went in.
-  const fakeClient = () => {
-    const calls = [];
-    let batch = 0;
-    const bundle = (sink) => ({
-      spanLayers: {
-        create: (parentId, name, _audit, { id } = {}) =>
-          sink({ kind: 'create', parentId, name, id }),
-        setConfig: (id, ns, key, value) => sink({ kind: 'setConfig', id, ns, key, value }),
-        setConstraints: (id, ns, constraints, _audit, options) =>
-          sink({ kind: 'setConstraints', id, ns, constraints, options }),
-      },
-    });
-    return {
-      calls,
-      batched: async (fn) => {
-        batch += 1;
-        const ops = [];
-        await fn(bundle((c) => ops.push({ ...c, batch })));
-        calls.push(...ops);
-        return [];
-      },
-    };
+describe('planNewFields', () => {
+  const ids = () => {
+    let n = 0;
+    return () => `new${(n += 1)}`;
   };
-  const strip = ({ batch: _batch, ...c }) => c;
 
   // Nothing declares a field's rules on open any more (2026-10-06): the
   // field an import adds holds them from the start, as one Settings adds does.
-  it("declares each new field's rules", async () => {
-    const client = fakeClient();
-    const [made] = await createFields(client, PROJECT, [{ name: 'Gloss', scope: 'Morpheme' }]);
-    expect(client.calls.filter((c) => c.kind === 'setConstraints').map(strip)).toEqual([
-      {
-        kind: 'setConstraints',
-        id: made.id,
-        ns: 'igt',
-        constraints: [{ type: 'single-span' }],
-        options: { expected: null },
-      },
-    ]);
-    // In the batch that makes the layer, so no failure leaves it without them.
-    expect(new Set(client.calls.map((c) => c.batch))).toEqual(new Set([1]));
+  it('gives each new field its rules, in the request that makes it', () => {
+    const [made] = planNewFields(PROJECT, [{ name: 'Gloss', scope: 'Morpheme' }], { mint: ids() });
+    expect(made.layer.constraints).toEqual({ igt: [{ type: 'single-span' }] });
   });
 
-  it('creates each field under the token layer its scope belongs to', async () => {
-    const client = fakeClient();
-    const created = await createFields(client, PROJECT, [
-      { name: 'Speaker', scope: 'Sentence' },
-      { name: 'Gloss', scope: 'Morpheme' },
-    ]);
-    const [speaker, gloss] = created.map((f) => f.id);
-    expect(client.calls.filter((c) => c.kind === 'create').map(strip)).toEqual([
-      { kind: 'create', parentId: 'sent', name: 'Speaker', id: speaker },
-      { kind: 'create', parentId: 'morph', name: 'Gloss', id: gloss },
-    ]);
-    expect(client.calls.filter((c) => c.kind === 'setConfig').map(strip)).toEqual([
-      { kind: 'setConfig', id: speaker, ns: 'igt', key: 'scope', value: 'Sentence' },
-      { kind: 'setConfig', id: gloss, ns: 'igt', key: 'scope', value: 'Morpheme' },
-      // The name proposes its Lexicon field.
-      { kind: 'setConfig', id: gloss, ns: 'igt', key: 'lexiconField', value: 'gloss' },
-    ]);
+  it('makes each field under the token layer its scope belongs to', () => {
+    const [speaker, gloss] = planNewFields(
+      PROJECT,
+      [
+        { name: 'Speaker', scope: 'Sentence' },
+        { name: 'Gloss', scope: 'Morpheme' },
+      ],
+      { mint: ids() },
+    );
+    expect([speaker.parentLayerId, speaker.layer.name]).toEqual(['sent', 'Speaker']);
+    expect([gloss.parentLayerId, gloss.layer.name]).toEqual(['morph', 'Gloss']);
+    expect(speaker.layer.config.igt).toEqual({ scope: 'Sentence' });
+    // The name proposes its Lexicon field.
+    expect(gloss.layer.config.igt).toEqual({ scope: 'Morpheme', lexiconField: 'gloss' });
   });
 
-  it('gives a sentence field the role its name proposes, or the one it states', async () => {
-    const client = fakeClient();
-    const [translation, free, note] = await createFields(client, PROJECT, [
+  it('gives a sentence field the role its name proposes, or the one it states', () => {
+    const [translation, free, note] = planNewFields(PROJECT, [
       { name: 'Translation (nl)', scope: 'Sentence' },
       { name: 'Libre', scope: 'Sentence', sentenceRole: 'translation' },
       { name: 'Note', scope: 'Sentence', sentenceRole: null },
     ]);
-    const roles = client.calls
-      .filter((c) => c.kind === 'setConfig' && c.key === 'sentenceRole')
-      .map((c) => [c.id, c.value]);
-    expect(roles).toEqual([
-      [translation.id, 'translation'],
-      [free.id, 'translation'],
-    ]);
-    expect(note.sentenceRole).toBeNull();
+    expect(translation.layer.config.igt.sentenceRole).toBe('translation');
+    expect(free.layer.config.igt.sentenceRole).toBe('translation');
+    expect(note.layer.config.igt.sentenceRole).toBeUndefined();
   });
 
-  it('refuses rather than guessing when the scope has no layer', async () => {
-    const client = fakeClient();
-    await expect(
-      createFields(client, { textLayers: [] }, [{ name: 'Speaker', scope: 'Sentence' }]),
-    ).rejects.toThrow(/no sentence layer/i);
+  it('refuses rather than guessing when the scope has no layer', () => {
+    expect(() =>
+      planNewFields({ textLayers: [] }, [{ name: 'Speaker', scope: 'Sentence' }]),
+    ).toThrow(/no sentence layer/i);
   });
 });
 
@@ -181,22 +138,16 @@ describe('orthographies', () => {
     expect(missingOrthographies(PROJECT, ['IPA'])).toEqual([]);
   });
 
-  it('appends to the word layer rather than replacing its list', async () => {
-    const calls = [];
-    const client = {
-      tokenLayers: { setConfig: async (...args) => calls.push(args) },
-    };
-    const added = await addOrthographies(client, PROJECT, ['IPA', 'Practical']);
-    expect(added).toEqual(['Practical']);
-    expect(calls).toEqual([
-      ['word', 'igt', 'orthographies', [{ name: 'IPA' }, { name: 'Practical' }]],
-    ]);
+  it('appends to the word layer rather than replacing its list, compared with what was read', () => {
+    expect(planOrthographies(PROJECT, ['IPA', 'Practical'])).toEqual({
+      layerId: 'word',
+      value: [{ name: 'IPA' }, { name: 'Practical' }],
+      expected: [{ name: 'IPA' }],
+      missing: ['Practical'],
+    });
   });
 
-  it('writes nothing when the project already has them all', async () => {
-    const calls = [];
-    const client = { tokenLayers: { setConfig: async (...args) => calls.push(args) } };
-    expect(await addOrthographies(client, PROJECT, ['IPA'])).toEqual([]);
-    expect(calls).toEqual([]);
+  it('writes nothing when the project already has them all', () => {
+    expect(planOrthographies(PROJECT, ['IPA'])).toBeNull();
   });
 });

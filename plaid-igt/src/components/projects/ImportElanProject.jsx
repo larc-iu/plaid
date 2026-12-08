@@ -1,7 +1,8 @@
 // "Import ELAN" — create a project from a folder of .eaf files.
 // Flow: pick files → read + compare tiers → review (name, the tier
-// mapping, what each tier becomes) → run (shared project setup, then the ELAN
-// import engine) → done.
+// mapping, what each tier becomes) → run (the project planned with nothing
+// written, import/elan/plan.js, then sent to core in one request, or a few
+// for a corpus past the server's request size) → done.
 //
 // The batch is refused outright when a tier becomes different things in
 // different files. One mapping is applied to the whole corpus, so such a file
@@ -13,7 +14,8 @@
 // Reading the batch and mapping its tiers is `useElanBatch` + `ElanTierReview`,
 // shared with ImportElanDocuments, which runs the same import into a project
 // that already exists. What is particular to this page is the project it
-// creates first. A run that stops leaves a project that is only deleted
+// creates first. A run that fails in its one request leaves nothing. One sent
+// in several that fails part way leaves a project that is only deleted
 // (useProjectImportRun).
 
 import { useRef, useState } from 'react';
@@ -31,7 +33,8 @@ import { Button } from '@ui/components/ui/button';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
-import { deriveSetupData, runElanImport } from '../../import/elan/importEngine';
+import { ELAN_OPERATION, planElanProject } from '../../import/elan/plan';
+import { ingestBytesFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -104,28 +107,28 @@ export const ImportElanProject = () => {
   const startImport = () => {
     setLog([]);
     return start({
-      setupData: () => deriveSetupData(batch.build, projectName.trim()),
-      run: ({ projectId, shouldStop, setProgress }) =>
-        runElanImport({
-          client,
-          projectId,
-          build: batch.build,
-          mix: mixFiles,
-          mixQuality,
-          shouldStop,
-          onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),
-          onProgress: (p) => {
-            if (p.phase !== 'document') return;
-            const n = (p.index ?? 0) + 1;
-            const total = p.total ?? batch.build.documents.length;
-            setProgress({
-              label: p.step
-                ? t('{doc}: {step} ({n}/{total})', { doc: p.doc, step: t(p.step), n, total })
-                : t('{doc} ({n}/{total})', { doc: p.doc, n, total }),
-              pct: 15 + (n / total) * 85,
-            });
-          },
-        }),
+      planned: () => planElanProject(batch.build, projectName.trim()),
+      operation: ELAN_OPERATION,
+      maxBytes: ingestBytesFor(limits),
+      mix: mixFiles,
+      mixQuality,
+      onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),
+      onProgress: (p, setProgress) => {
+        if (p.phase === 'ingest') {
+          setProgress({ label: t('Importing documents'), pct: 15 + (p.part / p.parts) * 70 });
+        } else if (p.phase === 'media') {
+          const n = (p.index ?? 0) + 1;
+          setProgress({
+            label: t('{doc}: {step} ({n}/{total})', {
+              doc: p.doc,
+              step: t(p.step),
+              n,
+              total: p.total,
+            }),
+            pct: 85 + (n / p.total) * 15,
+          });
+        }
+      },
     });
   };
 

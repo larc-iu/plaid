@@ -16,8 +16,16 @@
 // any) already passed to `onProjectCreated`.
 
 import { executeProjectSetup } from '../components/projects/setup/executeSetup.js';
-import { markImportStarted, recordImportEntries, recordImportVocab } from '../domain/igtConfig.js';
+import {
+  IGT_NAMESPACE,
+  importRecord,
+  markImportFinished,
+  markImportStarted,
+  recordImportEntries,
+  recordImportVocab,
+} from '../domain/igtConfig.js';
 import { finishImport } from '../domain/importFinish.js';
+import { ingestStructure, splitForIngest } from './ingest.js';
 
 /**
  * @param {object} args
@@ -89,4 +97,73 @@ export async function runProjectImport({
   const more = finished.warnings.filter((w) => !said.has(w));
   const result = more.length ? { ...ran, warnings: [...(ran?.warnings || []), ...more] } : ran;
   return { projectId, result, cleared: finished.cleared };
+}
+
+/**
+ * The run of a planned import that makes a project (`structure`, an import
+ * structure whose project has a name, import/structure.js): sent to core by
+ * `ingestStructure` under `operation`. One request is the whole import, so
+ * a failure leaves nothing. A structure past `maxBytes` goes in several
+ * requests, and then the first carries the import record (`kind`,
+ * `source`), `onProjectCreated` is told the project once it exists, and the
+ * record is cleared at the end, as `runProjectImport` does. The layers hold
+ * IGT's rules from the request that made them, so there is nothing to put in
+ * force afterwards.
+ *
+ * Answers `{projectId, result, cleared}`, `result` being the structure's
+ * `results` with `warnings` (the plan's, then the uploads') and
+ * `recordingsAdded`.
+ */
+export async function runPlannedImport({
+  client,
+  kind,
+  source = null,
+  structure,
+  operation,
+  maxBytes = undefined,
+  onProjectCreated = () => {},
+  onProgress = () => {},
+  onWarning = () => {},
+  shouldStop = () => false,
+  mix = null,
+  mixQuality = 'full',
+}) {
+  const parts = splitForIngest(structure, maxBytes);
+  const several = parts.length > 1;
+  if (several) {
+    const project = parts[0].project;
+    parts[0] = {
+      ...parts[0],
+      project: {
+        ...project,
+        config: {
+          ...project.config,
+          [IGT_NAMESPACE]: { ...project.config?.[IGT_NAMESPACE], ...importRecord(kind, source) },
+        },
+      },
+    };
+  }
+  for (const w of structure.warnings || []) onWarning(w.text, { document: w.document });
+  const ingested = await ingestStructure(client, structure, {
+    operation,
+    parts,
+    onPart: (i) => {
+      if (i === 0 && several) onProjectCreated(structure.project.id);
+    },
+    onProgress,
+    onWarning,
+    shouldStop,
+    mix,
+    mixQuality,
+  });
+  const cleared = several ? await markImportFinished(client, structure.project.id) : true;
+  return {
+    projectId: structure.project.id,
+    result: {
+      ...structure.results,
+      recordingsAdded: (structure.results?.recordingsAdded ?? 0) + ingested.recordingsAdded,
+      warnings: [...(structure.warnings || []).map((w) => w.text), ...ingested.warnings],
+    },
+    cleared,
+  };
 }

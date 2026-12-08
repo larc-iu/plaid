@@ -26,11 +26,8 @@
 import {
   IGNORED_TOKENS_KEY,
   PLAID_NAMESPACE,
-  PRESERVE_ON_SPLIT_KEY,
-  PROVENANCE_KEYS,
   ROLE_KEY,
   ROLES,
-  SPLIT_ON_SPACE_KEY,
   uuidv7,
 } from '@larc-iu/plaid-client';
 import {
@@ -55,12 +52,7 @@ import {
   storedIgnoredTokens,
 } from '../../../domain/igtConfig.js';
 import { seedDefaultFields } from '../../../domain/vocabFields.js';
-import {
-  declareIgtRules,
-  morphemeLayerConstraints,
-  queueNewField,
-  wordLayerConstraints,
-} from '../../../domain/igtConstraints.js';
+import { declareIgtRules, queueNewField } from '../../../domain/igtConstraints.js';
 import { nameKey, sameName } from '../../../../../plaid-ui/src/lib/nameKey.js';
 import { storedConfig } from '../../../../../plaid-ui/src/domain/configCells.js';
 import { createOnce } from '../../../../../plaid-ui/src/lib/createOnce.js';
@@ -68,11 +60,13 @@ import { statusFieldSeed } from '../../../domain/vocabDictionary.js';
 import { proposeServiceFieldDefaults } from '../../../domain/serviceFieldDefaults.js';
 import { entryRolesByKey } from '../../../domain/lexiconField.js';
 import { withSentenceRoles } from '../../../domain/sentenceRole.js';
+import {
+  BASELINE_LAYER_NAME,
+  documentMetadataConfig,
+  SUBSTRATE_TOKEN_LAYERS,
+  substratePlaidConfig,
+} from '../../../domain/igtSubstrate.js';
 import { t } from '../../../../../plaid-ui/src/lib/i18n.js';
-
-// The text layer's name is internal (it is matched by role, never surfaced),
-// so it is also what identifies one this setup made before it was tagged.
-const BASELINE_LAYER_NAME = 'Main Text'; // i18n-ignore: a layer name, stored
 
 // ONE RULE FOR "COMPLETE". A vocabulary takes two requests: a create, and the
 // link that says it is this project's. A lost response between the two leaves
@@ -243,8 +237,7 @@ async function executeProjectSetupImpl({
         // the rules, and no failure after the batch leaves it without them.
         updateProgress(pct, msg);
         const id = uuidv7();
-        const plaid = { [ROLE_KEY]: role, [PRESERVE_ON_SPLIT_KEY]: [...PROVENANCE_KEYS] };
-        if (role === ROLES.WORD) plaid[SPLIT_ON_SPACE_KEY] = true;
+        const plaid = substratePlaidConfig(role);
         await client.batched((b) => {
           b.tokenLayers.create(textLayerId, name, overlapMode, parentId, undefined, { id });
           b.tokenLayers.setConfig(id, PLAID_NAMESPACE, ROLE_KEY, role);
@@ -269,51 +262,38 @@ async function executeProjectSetupImpl({
       return layer.id;
     };
 
-    sentenceTokenLayerId = await ensureTokenLayer(
-      findSentenceTokenLayer(existingTokenLayers),
-      ROLES.SENTENCE,
-      'sentenceTokenLayer',
-      'Sentences', // i18n-ignore: a layer name, stored
-      'partitioning',
-      undefined,
-      28,
-      t('Creating sentence layer…'),
-    );
-
-    tokenLayerId = await ensureTokenLayer(
-      findWordTokenLayer(existingTokenLayers),
-      ROLES.WORD,
-      'tokenLayer',
-      'Main Tokens', // i18n-ignore: a layer name, stored
-      'non-overlapping',
-      sentenceTokenLayerId,
-      32,
-      t('Creating token layer…'),
-      wordLayerConstraints(),
-    );
-
-    morphemeLayerId = await ensureTokenLayer(
-      findMorphemeTokenLayer(existingTokenLayers),
-      ROLES.MORPHEME,
-      'morphemeLayer',
-      'Main Morphemes', // i18n-ignore: a layer name, stored
-      'any',
-      tokenLayerId,
-      35,
-      t('Creating morpheme layer…'),
-      morphemeLayerConstraints(),
-    );
-
-    await ensureTokenLayer(
-      findAlignmentTokenLayer(existingTokenLayers),
-      ROLES.TIME_ALIGNMENT,
-      'alignmentTokenLayer',
-      'Time Alignment', // i18n-ignore: a layer name, stored
-      'non-overlapping',
-      undefined,
-      38,
-      t('Creating alignment token layer…'),
-    );
+    // The substrate's layers in order, each found by role or made as the
+    // table says (domain/igtSubstrate.js), under the layer of its parent role.
+    const finders = {
+      [ROLES.SENTENCE]: findSentenceTokenLayer,
+      [ROLES.WORD]: findWordTokenLayer,
+      [ROLES.MORPHEME]: findMorphemeTokenLayer,
+      [ROLES.TIME_ALIGNMENT]: findAlignmentTokenLayer,
+    };
+    const steps = {
+      [ROLES.SENTENCE]: ['sentenceTokenLayer', 28, t('Creating sentence layer…')],
+      [ROLES.WORD]: ['tokenLayer', 32, t('Creating token layer…')],
+      [ROLES.MORPHEME]: ['morphemeLayer', 35, t('Creating morpheme layer…')],
+      [ROLES.TIME_ALIGNMENT]: ['alignmentTokenLayer', 38, t('Creating alignment token layer…')],
+    };
+    const made = {};
+    for (const layer of SUBSTRATE_TOKEN_LAYERS) {
+      const [resourceKey, pct, msg] = steps[layer.role];
+      made[layer.role] = await ensureTokenLayer(
+        finders[layer.role](existingTokenLayers),
+        layer.role,
+        resourceKey,
+        layer.name,
+        layer.overlapMode,
+        layer.parent ? (made[layer.parent] ?? undefined) : undefined,
+        pct,
+        msg,
+        layer.rules ? layer.rules() : null,
+      );
+    }
+    sentenceTokenLayerId = made[ROLES.SENTENCE];
+    tokenLayerId = made[ROLES.WORD];
+    morphemeLayerId = made[ROLES.MORPHEME];
   }
 
   // Step 5: Configure orthographies on the word token layer
@@ -555,25 +535,11 @@ async function executeProjectSetupImpl({
 
   // Step 9: Configure document metadata
   updateProgress(80, t('Configuring document metadata…'));
-  let enabledFields =
-    setupData.documentMetadata?.enabledFields?.filter((field) => field.enabled) || [];
-  if (!setupData.documentMetadata?.enabledFields) {
-    // i18n-ignore: default metadata field names, stored in the project
-    const defaultFields = [
-      { name: 'Date', enabled: true, isCustom: false },
-      { name: 'Speakers', enabled: true, isCustom: false },
-      { name: 'Location', enabled: true, isCustom: false },
-      { name: 'Genre', enabled: false, isCustom: false },
-      { name: 'Recording Quality', enabled: false, isCustom: false }, // i18n-ignore: stored
-      { name: 'Transcriber', enabled: false, isCustom: false },
-    ];
-    enabledFields = defaultFields.filter((field) => field.enabled);
-  }
   await client.projects.setConfig(
     currentProjectId,
     IGT_NAMESPACE,
     'documentMetadata',
-    enabledFields.map((field) => ({ name: field.name })),
+    documentMetadataConfig(setupData),
   );
 
   // Step 9b: the layer rules (domain/igtConstraints.js) on the layers this

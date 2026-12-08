@@ -31,12 +31,11 @@ import {
   findMorphemeTokenLayer,
   findSentenceTokenLayer,
   findWordTokenLayer,
-  IGT_NAMESPACE,
   isOrthographyKey,
   readOrthographies,
   readScope,
 } from '../domain/igtConfig.js';
-import { queueNewField } from '../domain/igtConstraints.js';
+import { newFieldLayer } from '../domain/igtConstraints.js';
 import { lexiconFieldChoices, withLexiconFields } from '../domain/lexiconField.js';
 import { withSentenceRoles } from '../domain/sentenceRole.js';
 
@@ -517,15 +516,16 @@ export async function uploadRecording(client, documentId, name, { file, speakers
 }
 
 /**
- * Create the span layers for fields the project does not have yet, under the
- * token layer their scope belongs to.
+ * The span layers for fields the project does not have yet, under the token
+ * layer their scope belongs to, as a planned import describes them:
+ * `[{parentLayerId, layer}]`, each layer as `newFieldLayer` makes it.
  *
- * Deliberately NOT executeProjectSetup, which rewrites the word layer's
+ * Deliberately NOT the setup executor, which rewrites the word layer's
  * orthographies and the project's document-metadata configuration wholesale:
- * against a project that was set up by a different importer, running it would
+ * against a project that was set up by a different importer, that would
  * throw away the setup that project already has.
  */
-export async function createFields(client, project, fields, onProgress = null) {
+export function planNewFields(project, fields, { mint = uuidv7 } = {}) {
   const textLayer = findBaselineTextLayer(project?.textLayers || []);
   const tokenLayers = textLayer?.tokenLayers || [];
   const parentFor = {
@@ -539,7 +539,7 @@ export async function createFields(client, project, fields, onProgress = null) {
   const proposed = withSentenceRoles(
     withLexiconFields(fields, lexiconFieldChoices(project?.vocabs)),
   );
-  const planned = proposed.map((field) => {
+  return proposed.map((field) => {
     const parentLayerId = parentFor[field.scope];
     if (!parentLayerId) {
       throw new Error(
@@ -548,25 +548,8 @@ export async function createFields(client, project, fields, onProgress = null) {
         }),
       );
     }
-    return { field, parentLayerId };
+    return { parentLayerId, layer: newFieldLayer(field, project?.config, mint()) };
   });
-  if (!planned.length) return [];
-  // One batch: each field's layer with its scope, its language (a tier name
-  // says what language it is in, see readFieldLang) and its rules, as Settings
-  // makes a field it adds. A new field has no tagset, and no failure leaves a
-  // field without its rules.
-  onProgress?.(
-    fields.length === 1
-      ? t('Adding field {name} ({scope})', { name: fields[0].name, scope: fields[0].scope })
-      : t('Adding {n} fields', { n: fields.length }),
-  );
-  const created = [];
-  await client.batched((b) => {
-    for (const { field, parentLayerId } of planned) {
-      created.push({ ...field, id: queueNewField(b, parentLayerId, field, project?.config) });
-    }
-  });
-  return created;
 }
 
 /**
@@ -582,17 +565,22 @@ export function missingOrthographies(project, names) {
   return [...new Set(names || [])].filter((n) => n && !have.has(n));
 }
 
-/** Append orthographies to the word layer, keeping the ones already there. */
-export async function addOrthographies(client, project, names) {
+/**
+ * The orthographies to append to the word layer, keeping the ones already
+ * there, as a planned import's config cell: `{layerId, value, expected}`,
+ * `expected` the list as read, or null when none is missing.
+ */
+export function planOrthographies(project, names) {
   const missing = missingOrthographies(project, names);
-  if (!missing.length) return [];
+  if (!missing.length) return null;
   const textLayer = findBaselineTextLayer(project?.textLayers || []);
   const wordLayer = findWordTokenLayer(textLayer?.tokenLayers || []);
   if (!wordLayer) throw new Error(t('This project has no word layer to add an orthography to.'));
-  const current = readOrthographies(wordLayer.config) || [];
-  await client.tokenLayers.setConfig(wordLayer.id, IGT_NAMESPACE, 'orthographies', [
-    ...current,
-    ...missing.map((name) => ({ name })),
-  ]);
-  return missing;
+  const current = readOrthographies(wordLayer.config);
+  return {
+    layerId: wordLayer.id,
+    value: [...(current || []), ...missing.map((name) => ({ name }))],
+    expected: current ?? null,
+    missing,
+  };
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { convert, EXPORTS, exportProject, listFormats } from './convert.js';
+import { convert, EXPORTS, exportProject, importWithoutServer, listFormats } from './convert.js';
 import { importFiles } from './importers.js';
 import { memCore } from './core/memCore.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
@@ -177,7 +177,10 @@ describe('what a conversion carries', () => {
       await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
       expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
-      expect([...phases]).toEqual(expect.arrayContaining(['read', 'setup', 'document', 'done']));
+      // A planned import (ELAN) writes nothing, so reading is all it reports.
+      expect([...phases]).toEqual(
+        from === 'eaf' ? ['read'] : expect.arrayContaining(['read', 'setup', 'document', 'done']),
+      );
       const lastImport = seen.findLastIndex((p) => p.stage === 'import');
       expect(seen.slice(lastImport + 1, -1).every((p) => p.stage === 'export')).toBe(true);
       expect(seen.at(-2)).toMatchObject({ stage: 'export' });
@@ -212,12 +215,13 @@ describe('what a conversion carries', () => {
   });
 });
 
-describe('an archive written by the stand-in reads back as it was', () => {
+describe('an archive written with no server reads back as it was', () => {
   for (const [from, files] of Object.entries(ALL())) {
     it(`${from} through the Plaid IGT archive`, async () => {
-      const first = memCore();
       const named = { name: { value: 'Round trip' } };
-      const a = await importFiles(first.client, { from, files, choices: named });
+      // A plan read as core serves it, or the stand-in.
+      const first = await importWithoutServer(files, { from, choices: named });
+      const a = first;
       const archive = await exportProject(first.client, a.projectId, 'plaid-igt-json');
       const second = memCore();
       const b = await importFiles(second.client, {
