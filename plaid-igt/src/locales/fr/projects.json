@@ -83,7 +83,6 @@
   "Imported {n, plural, one {# document} other {# documents}}": "{n, plural, one {# document importé} other {# documents importés}}",
   "Imported {n, plural, one {# text} other {# texts}}": "{n, plural, one {# texte importé} other {# textes importés}}",
   "Importing lexicon ({done}/{total})": "Import du lexique ({done}/{total})",
-  "Importing vocabulary \"{name}\" ({done}/{total})": "Import du vocabulaire « {name} » ({done}/{total})",
   "In FieldWorks: File → Export Interlinear → FLExText": "Dans FieldWorks : File → Export Interlinear → FLExText",
   "In FieldWorks: File → Project Management → Back up this Project": "Dans FieldWorks : File → Project Management → Back up this Project",
   "Jobs": "Tâches",

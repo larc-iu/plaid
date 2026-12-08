@@ -167,7 +167,7 @@ export function deriveSetupData(manifest, projectName, vocabularies = []) {
  * The ids a document is written to, off the planned project. Throws when a
  * layer or field the archive needs is missing.
  */
-export function resolveNativeTargets(project, manifest) {
+function resolveNativeTargets(project, manifest) {
   return resolveIgtTargets(project, manifestFields(manifest), {
     substrateOnly: !archiveHasIgt(manifest),
   });

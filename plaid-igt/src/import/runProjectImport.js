@@ -188,7 +188,7 @@ export async function runPlannedImport({
  * `markImportStarted` and `recordImportVocab` write them on the old path.
  * `markImportFinished` takes both off after the last request.
  */
-export function withImportRecord(part, kind, source, entriesAdded = null) {
+function withImportRecord(part, kind, source, entriesAdded = null) {
   const { project } = part;
   const made = (project.vocabs || []).filter((v) => v.name);
   const record = importRecord(kind, source);
@@ -237,7 +237,7 @@ export function withImportRecord(part, kind, source, entriesAdded = null) {
  * plan says). Answers the warnings: each rule left out, or a failure to
  * declare. Never throws: the documents are written whatever the rules do.
  */
-export async function putRulesInForce(client, projectId, rulesAfter) {
+async function putRulesInForce(client, projectId, rulesAfter) {
   const warnings = [];
   if (rulesAfter?.other?.length) {
     await declareOtherLayerRules({

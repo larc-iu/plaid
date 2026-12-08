@@ -42,7 +42,6 @@ import { NATIVE_OPERATION } from '../../../import/native/plan';
 import { planArchiveImport } from '../../../import/native/run';
 import { ingestLimitsFor } from '../../../import/ingest';
 import { plannedImportProgress } from '../../../import/progress';
-import { useServerLimits } from '@/hooks/useServerLimits';
 import { FinishPending, ImportRunPanel } from '../ImportPanels';
 
 // How much of the bar reading the project takes. The rest is the import.
@@ -58,7 +57,6 @@ export const CopyProjectCard = ({ project }) => {
   const client = useClientApart(session);
   const navigate = useNavigate();
   const run = useProjectImportRun({ client, kind: NATIVE_IMPORT_KIND, notify: false });
-  const limits = useServerLimits();
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
@@ -141,6 +139,9 @@ export const CopyProjectCard = ({ project }) => {
     }
     setReading(null);
     const { archive, warnings: readWarnings } = read;
+    // The server's request size, read when the copy starts: nothing is read
+    // for a dialog that is only opened.
+    const limits = await client.server?.limits?.().catch(() => null);
     const res = await run.start({
       source: project.name ?? null,
       // The read's warnings first, then the plan's.

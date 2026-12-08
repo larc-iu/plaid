@@ -15,8 +15,6 @@ vi.mock('@/contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ user, client: session }),
 }));
 vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (c) => c }));
-// The server's limits are read once the screen is up, and none is fine here.
-vi.mock('@/hooks/useServerLimits', () => ({ useServerLimits: () => null }));
 const notified = vi.hoisted(() => ({ success: [] }));
 vi.mock('@/utils/feedback', () => ({
   notifySuccess: vi.fn((m) => notified.success.push(m)),

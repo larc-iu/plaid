@@ -74,14 +74,8 @@ import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/bu
 import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
-import {
-  NATIVE_OPERATION,
-  nativeProjectName,
-  nativeSource,
-  planNativeProject,
-} from '../../plaid-igt/src/import/native/plan.js';
-import { takenDictionarySlugs } from '../../plaid-igt/src/import/native/run.js';
-import { NATIVE_IMPORT_KIND } from '../../plaid-igt/src/domain/importFinish.js';
+import { nativeProjectName, planNativeProject } from '../../plaid-igt/src/import/native/plan.js';
+import { runArchiveImport } from '../../plaid-igt/src/import/native/run.js';
 import {
   AMBIGUOUS_NEW,
   AMBIGUOUS_SKIP,
@@ -695,12 +689,12 @@ function reviewNative(source, answers) {
     'name',
     nameChoice(nativeProjectName(archive.manifest, source.fileName)),
   );
-  // What the import makes, with nothing written. The converter does not
-  // read it as a plan yet (the plan reader does not read vocabularies,
+  // What the import makes, with nothing written (with no server, no
+  // dictionary address is taken). The converter does not read it as a plan
+  // yet (the plan reader does not read vocabularies,
   // links, comments, guidelines or relations), so a conversion writes it
   // into the stand-in, which takes it as core's route does.
-  const nativePlan = (takenSlugs = []) =>
-    planNativeProject(archive, { projectName: name.trim(), takenSlugs });
+  const nativePlan = () => planNativeProject(archive, { projectName: name.trim() });
   return {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
@@ -708,13 +702,10 @@ function reviewNative(source, answers) {
     problems: [],
     nativePlan,
     run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runPlannedImport({
+      const { projectId, result } = await runArchiveImport({
         client,
-        kind: NATIVE_IMPORT_KIND,
-        source: nativeSource(archive.manifest),
-        structure: nativePlan(await takenDictionarySlugs(client, archive)),
-        operation: NATIVE_OPERATION,
-        limits: ingestLimitsFor(await client.server.limits()),
+        archive,
+        projectName: name.trim(),
         onProgress,
       });
       const warnings = result?.warnings ?? [];

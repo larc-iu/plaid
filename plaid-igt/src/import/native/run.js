@@ -18,7 +18,7 @@ const dictSlug = (config) => {
  * only when an archived vocabulary has one to give (as the old engine read
  * them): what `planNativeProject` takes as `takenSlugs`.
  */
-export async function takenDictionarySlugs(client, archive) {
+async function takenDictionarySlugs(client, archive) {
   if (!(archive.vocabularies || []).some((v) => dictSlug(v.data?.config))) return [];
   const all = await client.vocabLayers.list();
   return [...new Set((all || []).map((v) => dictSlug(v.config)).filter(Boolean))];

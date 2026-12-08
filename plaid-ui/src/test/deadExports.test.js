@@ -326,6 +326,12 @@ const EXEMPT_NAMES = {
   // A node module-resolution hook. Node calls it on the loader thread, by name,
   // from a file it was handed at `register()`: there is no importer anywhere and
   // there cannot be one.
+  // A runner other planners' tests and identity proofs import to send a plan
+  // through a private core (PLAN-SHAPE.md). Until the FLEx and CLDF planners
+  // land beside it, nothing in this tree imports it but its own command line.
+  'plaid-convert/e2e/planOnCore.mjs:withPrivateCore':
+    "the planners' tests and proofs run plans with it",
+  'plaid-convert/e2e/planOnCore.mjs:ingestPlan': "the planners' tests and proofs run plans with it",
   'plaid-igt/e2e/live/aliasHooks.mjs:resolve': 'a node loader hook, called by the runtime',
   'plaid-igt/e2e/live/aliasHooks.mjs:load': 'a node loader hook, called by the runtime',
   // plaid-umr's feedback.jsx is plaid-ud's, and re-exports the full set for the
