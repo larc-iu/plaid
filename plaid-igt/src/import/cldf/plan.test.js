@@ -362,8 +362,26 @@ describe('planCldfAddition', () => {
     });
     expect(plan.project.vocabs).toBeUndefined();
     expect(plan.warnings.map((w) => w.text)).toContain(
-      'No project vocabulary named "Lexicon" was created, so its entries were skipped.',
+      'This project has no vocabulary named "Lexicon", so its entries were left out.',
     );
+  });
+
+  it('names a borrowed vocabulary as borrowed, and carries the time each was read at', () => {
+    const read = existing();
+    const home = '00000000-0000-7000-8000-00000000abcd';
+    const borrowed = { ...read, vocabs: read.vocabs.map((v) => ({ ...v, project: home })) };
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    const vocabularies = [{ id: read.vocabs[0].id, timeModified: '2026-12-08T10:00:00Z' }];
+    const plan = planCldfAddition(build, { project: borrowed, vocabularies });
+    const [vocab] = plan.project.vocabs;
+    expect(vocab).toMatchObject({ link: true, expected: { timeModified: '2026-12-08T10:00:00Z' } });
+    expect(vocab.items.length).toBeGreaterThan(0);
+    expect(checkPlan(plan)).toEqual([]);
+    // Its own vocabulary is named by id alone.
+    const own = { ...read, vocabs: read.vocabs.map((v) => ({ ...v, project: read.id })) };
+    const [mine] = planCldfAddition(build, { project: own, vocabularies }).project.vocabs;
+    expect(mine.link).toBeUndefined();
+    expect(mine.expected).toEqual({ timeModified: '2026-12-08T10:00:00Z' });
   });
 
   it('gives the same plan byte for byte from the same snapshot and ids', () => {

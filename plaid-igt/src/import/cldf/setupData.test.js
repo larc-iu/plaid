@@ -65,7 +65,7 @@ const PROJECT = {
 
 describe('deriveSetupData', () => {
   // The gloss and translation fields are in the dataset's meta language by
-  // definition; recorded, the FLEx export tags them without anyone typing.
+  // definition. Recorded, the FLEx export tags them without anyone typing.
   it('records the meta language on the gloss, translation and comment fields', () => {
     const build = { ...fixtureBuild(), languages: { object: {}, meta: { iso639P3: 'eng' } } };
     const fields = deriveSetupData(build, 'x').fields.fields;

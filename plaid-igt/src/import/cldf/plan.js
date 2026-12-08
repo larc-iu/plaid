@@ -6,8 +6,8 @@
 //   planCldfAddition(build, snapshot, {mint})     a dataset added to a project
 //   planLexiconItems(entries, {mint})             one vocabulary's entries
 //
-// What the engine (importEngine.js) decided from what the server answered is
-// decided here from the plan itself: which vocabulary each entry goes into
+// What the old write loop decided from what the server answered is decided
+// here from the plan itself: which vocabulary each entry goes into
 // (the project's vocabularies are the ones planned), which items exist and
 // which senses are already placed (none, in a vocabulary made by this
 // import), whether the field list differs from what setup seeded, and
@@ -158,7 +158,7 @@ export function planLexiconItems(lexicon, { mint = uuidv7 } = {}) {
         metadata: {
           ...(sense.metadata || {}),
           // A sense row with a definition and no gloss carries the definition
-          // as its description (the column is required); it is a definition
+          // as its description (the column is required). It is a definition
           // still, not a gloss.
           ...(sense.description ? { gloss: sense.description } : {}),
         },
@@ -231,7 +231,7 @@ const mergeFields = (fields, keys) => {
  * the field list with what they carry merged in. A name no vocabulary has is
  * a warning, its entries left out.
  */
-function planLexicon(build, vocabs, warn, mint) {
+function planLexicon(build, vocabs, warn, mint, missing) {
   const out = new Map();
   const names = lexiconNames(build.lexicon);
   for (const name of names) {
@@ -240,11 +240,7 @@ function planLexicon(build, vocabs, warn, mint) {
         ? vocabs[0]
         : vocabs.find((v) => sameName(v.name, name));
     if (!vocab) {
-      warn(
-        t('No project vocabulary named "{name}" was created, so its entries were skipped.', {
-          name,
-        }),
-      );
+      warn(missing(name));
       continue;
     }
     const { items, fieldKeys } = planLexiconItems(
@@ -316,7 +312,9 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
   const warnings = [];
   const warn = (text, document = null) => warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
-  for (const { vocab, items, fields } of planLexicon(build, vocabs, warn, mint)) {
+  const missing = (name) =>
+    t('No project vocabulary named "{name}" was created, so its entries were skipped.', { name });
+  for (const { vocab, items, fields } of planLexicon(build, vocabs, warn, mint, missing)) {
     vocab.items = [...(vocab.items || []), ...items];
     vocab.config[IGT_NAMESPACE].fields = fields;
   }
@@ -336,7 +334,9 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
 
 /**
  * A CLDF build added to the project `snapshot.project` (as `projects.get`
- * reads it, its vocabularies with their config): the fields and
+ * reads it, its vocabularies with their config, its own and borrowed), with
+ * `snapshot.vocabularies` the vocabularies the lexicon goes into as
+ * `vocabLayers.get` reads them (for the time each was read at): the fields and
  * orthographies the build names that the project lacks (planNewFields and
  * planOrthographies, as the ELAN addition adds them), the languages when the
  * project names none, the lexicon into the project's vocabularies (new
@@ -345,7 +345,7 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
  * the project it belongs to.
  *
  * What it writes on what exists is compared and set (the languages, a word
- * layer's orthographies, a vocabulary's field list), so a project changed
+ * layer's orthographies, a vocabulary's field list and its time), so a project changed
  * between the snapshot and the write refuses it. Entries are added, never
  * matched against those there: the engine stamped no entry it could find
  * again.
@@ -367,11 +367,21 @@ export function planCldfAddition(build, snapshot, { mint = uuidv7 } = {}) {
   const warnings = [];
   const warn = (text, document = null) => warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
-  const vocabs = planLexicon(build, read.vocabs || [], warn, mint).map(
+  const missing = (name) =>
+    t('This project has no vocabulary named "{name}", so its entries were left out.', { name });
+  // The time each vocabulary taking entries was read at, as `vocabLayers.get`
+  // answers it (the project's read does not say).
+  const timeOf = new Map((snapshot.vocabularies || []).map((v) => [v.id, v.timeModified ?? null]));
+  const vocabs = planLexicon(build, read.vocabs || [], warn, mint, missing).map(
     ({ vocab, items, fields }) => {
       const stored = readVocabFields(vocab.config);
       return {
         id: vocab.id,
+        // A vocabulary of another project is borrowed: named as such, it
+        // takes entries from a writer of its home, as the small routes do.
+        ...(vocab.project && vocab.project !== read.id ? { link: true } : {}),
+        // Refused whole if it changed since it was read.
+        ...(timeOf.has(vocab.id) ? { expected: { timeModified: timeOf.get(vocab.id) } } : {}),
         items,
         ...(sameConfig(stored ?? {}, fields)
           ? {}
