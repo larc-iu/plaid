@@ -57,7 +57,7 @@
 // node:crypto.
 
 import { stableStringify } from './stable.js';
-import { readProject } from '../domain/readProject.js';
+import { readProject, sha256Hex } from '../domain/readProject.js';
 
 export { stableStringify };
 
@@ -72,17 +72,15 @@ const sortByKey = (rows, keyOf) =>
 const roleOf = (layer) => layer?.config?.plaid?.role ?? null;
 const layerLabel = (layer) => roleOf(layer) ?? `name=${layer.name}`;
 
-/** A document's recording, its size and hash. */
+/**
+ * A document's recording, its size and hash: as read (`readProject`'s
+ * `media: 'digest'`), or worked out from its bytes.
+ */
 async function recordingOf(reads, documentId) {
   const m = reads.media?.get(documentId);
   if (!m) throw new Error(`no recording read for document ${documentId}`);
+  if (m.sha256) return { bytes: m.size, sha256: m.sha256 };
   return { bytes: m.bytes.byteLength, sha256: await sha256Hex(m.bytes) };
-}
-
-/** The SHA-256 of `bytes` as lowercase hex. */
-async function sha256Hex(bytes) {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** Item-reference fields of a vocabulary: name -> many. */
@@ -99,7 +97,9 @@ function itemFields(vocabConfig) {
  * presence is still recorded).
  */
 export async function snapshotProject(client, projectId, { media = true } = {}) {
-  return snapshotOfReads(await readProject(client, projectId, { media }), { media });
+  // Each recording is hashed as it is read and its bytes let go.
+  const reads = await readProject(client, projectId, { media: media ? 'digest' : false });
+  return snapshotOfReads(reads, { media });
 }
 
 /**

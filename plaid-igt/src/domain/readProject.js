@@ -18,9 +18,18 @@ async function bytesOf(data, documentId) {
   throw new Error(`unrecognized media response for document ${documentId}`);
 }
 
+/** The SHA-256 of `bytes` as lowercase hex, by Web Crypto (a browser has it too). */
+export async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /**
  * Project `projectId` on `client`, read whole. `media: false` reads no
- * recording (a document's `mediaUrl` still says it has one). `users: true`
+ * recording (a document's `mediaUrl` still says it has one). `media:
+ * 'digest'` reads each recording, keeps its size and hash, `{size, sha256}`,
+ * and lets its bytes go before the next document is read, so a corpus of
+ * recordings is never held at once (the fidelity snapshot's way). `users: true`
  * reads the display name of each comment's author, as an export names them,
  * and `tokenLayers: true` each token layer's overlap mode and parent, which
  * the archive needs for another app's layer.
@@ -44,7 +53,13 @@ export async function readProject(
       // No timeout: a long recording takes longer than the client's default
       // 30 s to come down, as the export's read (export/runExport.js).
       const data = await client.documents.getMedia(ref.id, { timeout: null });
-      recordings.set(ref.id, { bytes: await bytesOf(data, ref.id), type: data?.type ?? '' });
+      const bytes = await bytesOf(data, ref.id);
+      recordings.set(
+        ref.id,
+        media === 'digest'
+          ? { size: bytes.byteLength, sha256: await sha256Hex(bytes) }
+          : { bytes, type: data?.type ?? '' },
+      );
     }
   }
   const comments = await client.comments.list(projectId);
