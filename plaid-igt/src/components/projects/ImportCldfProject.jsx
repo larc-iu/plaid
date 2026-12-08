@@ -31,11 +31,20 @@ import { readCldfDataset } from '../../import/cldf/readDataset';
 import {
   buildCldfDocuments,
   deriveImportOptions,
+  columnMapping,
+  columnScopes,
+  GLOSS_SCOPES,
   customColumnChoices,
   groupingChoices,
   SINGLE_TEXT,
 } from '../../import/cldf/buildDocuments';
-import { deriveSetupData, runCldfImport } from '../../import/cldf/importEngine';
+import {
+  CLDF_IMPORT_KIND,
+  cldfProjectName,
+  cldfSource,
+  deriveSetupData,
+  runCldfImport,
+} from '../../import/cldf/importEngine';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 
@@ -43,7 +52,6 @@ import { documentFraction, documentLabel } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 
-const SCOPES = ['Sentence', 'Word', 'Morpheme', 'Orthography'];
 // The scopes' names on screen.
 const SCOPE_LABELS = {
   Sentence: msg('Sentence'),
@@ -52,6 +60,10 @@ const SCOPE_LABELS = {
   Orthography: msg('Orthography'),
 };
 const OFF = '__off__';
+const GLOSS_SCOPE_LABELS = {
+  Morpheme: msg('Morpheme (segmented)'),
+  Word: msg('Word (whole)'),
+};
 
 export const ImportCldfProject = () => {
   useDocumentTitle(t('Import CLDF'));
@@ -77,7 +89,7 @@ export const ImportCldfProject = () => {
     retryFinish,
     stop,
     start,
-  } = useProjectImportRun({ client, kind: 'CLDF' });
+  } = useProjectImportRun({ client, kind: CLDF_IMPORT_KIND });
 
   // The build is re-derived whenever an option changes, so the review numbers
   // and warnings always describe what the import would actually do.
@@ -96,7 +108,7 @@ export const ImportCldfProject = () => {
       const parsed = readCldfDataset(bytes);
       setDataset(parsed);
       setOptions(deriveImportOptions(parsed));
-      setProjectName(parsed.title || file.name.replace(/\.zip$/i, ''));
+      setProjectName(cldfProjectName(parsed, file.name));
       setStage('review');
     } catch (e) {
       console.error('CLDF read failed:', e);
@@ -110,7 +122,7 @@ export const ImportCldfProject = () => {
 
   const startImport = () =>
     start({
-      source: dataset?.title ?? null,
+      source: cldfSource(dataset),
       setupData: () => deriveSetupData(build, projectName.trim()),
       run: ({ projectId, shouldStop, setProgress }) =>
         runCldfImport({
@@ -268,8 +280,11 @@ export const ImportCldfProject = () => {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="Morpheme">{t('Morpheme (segmented)')}</SelectItem>
-                  <SelectItem value="Word">{t('Word (whole)')}</SelectItem>
+                  {GLOSS_SCOPES.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {t(GLOSS_SCOPE_LABELS[s])}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -325,9 +340,7 @@ export const ImportCldfProject = () => {
                           onValueChange={(v) =>
                             setColumn(
                               choice.name,
-                              v === OFF
-                                ? { ...mapping, enabled: false }
-                                : { scope: v, name: mapping?.name || choice.name, enabled: true },
+                              columnMapping(mapping, choice.name, v === OFF ? null : v),
                             )
                           }
                         >
@@ -335,13 +348,11 @@ export const ImportCldfProject = () => {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {SCOPES.filter((s) => choice.canBePerWord || s === 'Sentence').map(
-                              (s) => (
-                                <SelectItem key={s} value={s}>
-                                  {t(SCOPE_LABELS[s])}
-                                </SelectItem>
-                              ),
-                            )}
+                            {columnScopes(choice).map((s) => (
+                              <SelectItem key={s} value={s}>
+                                {t(SCOPE_LABELS[s])}
+                              </SelectItem>
+                            ))}
                             <SelectItem value={OFF}>{t('Don’t import')}</SelectItem>
                           </SelectContent>
                         </Select>

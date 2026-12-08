@@ -297,6 +297,28 @@ export function customColumnChoices(dataset) {
     });
 }
 
+/** What the gloss may be scoped to: split into morphemes, or kept whole on the word. */
+export const GLOSS_SCOPES = ['Morpheme', 'Word'];
+
+const COLUMN_SCOPES = ['Sentence', 'Word', 'Morpheme', 'Orthography'];
+
+/**
+ * Where a column (one of customColumnChoices) may go: Sentence always, the
+ * others only for a list column, which can align with Analyzed_Word.
+ */
+export const columnScopes = (choice) =>
+  COLUMN_SCOPES.filter((s) => choice.canBePerWord || s === 'Sentence');
+
+/**
+ * A column's mapping once `scope` is chosen for it, null for "Don't import":
+ * switched off it keeps its scope and name for when it is switched on again,
+ * switched on it keeps the name it had, else takes the column's.
+ */
+export const columnMapping = (mapping, column, scope) =>
+  scope === null
+    ? { ...mapping, enabled: false }
+    : { scope, name: mapping?.name || column, enabled: true };
+
 // ---- media -------------------------------------------------------------------
 
 /**

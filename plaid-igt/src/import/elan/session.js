@@ -1,0 +1,291 @@
+// The review of an ELAN, TextGrid or subtitle import as plain data: reading
+// the files, the tiers' suggested roles and field names, the near misses a
+// person decides, and what each choice does to the rest. `useElanBatch` holds
+// one of these in React state for the two import screens, and the converter
+// runs the same functions with no React. Every step takes a session and
+// returns a new one, never changing the one it was given.
+//
+//   let s = adoptBatch(emptySession(), parsed)
+//   s = setRole(s, key, ROLES.UTTERANCE)
+//   const build = sessionBuild(s, { media: matchMediaFiles(s.files, recordings) })
+
+import { readEaf } from './readEaf.js';
+import { readTextGridFile, preferTiers } from './readTextGrid.js';
+import { readSubtitles } from '../subtitles/readSubtitles.js';
+import {
+  canonicalOf,
+  compareSchemas,
+  nearMissesUnder,
+  validateBatch,
+  ROLES,
+  SCOPE_OF_ROLE,
+} from './schema.js';
+import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
+import { fieldWorksFieldNames } from './tierNaming.js';
+import { readTextFile } from '@ui/lib/textFile.js';
+
+/** The import record's kind for the ELAN, TextGrid and subtitle screen. Stored, not shown. */
+export const ELAN_IMPORT_KIND = 'ELAN'; // i18n-ignore: stored
+
+/** Whether each document records the name of its recording, until the person says otherwise. */
+export const RECORD_MEDIA_NAME_BY_DEFAULT = true;
+
+/** A new project's name until the person gives one. Stored, not shown. */
+export const ELAN_PROJECT_NAME = 'ELAN corpus'; // i18n-ignore: a default project name, stored
+
+// An annotation file: an .eaf, or a Praat TextGrid or subtitles, which
+// readTextGrid and readSubtitles read into the same shape.
+const ANNOTATION = /\.(eaf|textgrid|srt|vtt)$/i;
+const TEXTGRID = /\.textgrid$/i;
+const SUBTITLES = /\.(srt|vtt)$/i;
+
+/** Split a picked file list into the annotation files and everything else. */
+export const partitionPicked = (fileList) => {
+  const all = [...(fileList || [])];
+  return {
+    eafs: all.filter((f) => ANNOTATION.test(f.name)),
+    media: all.filter((f) => !ANNOTATION.test(f.name)),
+  };
+};
+
+/** Read one annotation file (a File) by its name: .eaf, .TextGrid, .srt or .vtt. */
+export const readAnnotationFile = async (file) =>
+  TEXTGRID.test(file.name)
+    ? readTextGridFile(file)
+    : SUBTITLES.test(file.name)
+      ? readSubtitles(await readTextFile(file, file.name), file.name)
+      : readEaf(await readTextFile(file, file.name), file.name);
+
+/** One entry per node in a field role, as the tier-naming helpers take them. */
+export const fieldTierEntries = (nodes, roles) =>
+  nodes
+    .map((node) => ({
+      key: node.key,
+      name: defaultFieldName(node),
+      scope: SCOPE_OF_ROLE[roles[node.key]],
+    }))
+    .filter((e) => e.scope);
+
+/**
+ * A new project's fields: a FieldWorks-shaped tier is named as the FLEx
+ * importer would name the field, anything else after the tier.
+ */
+export const newFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEntries(nodes, roles));
+
+/**
+ * A session with no files read. `roles` and `fieldNames` are by node key,
+ * `rolesChosen` the tier ids whose role a person chose rather than took from
+ * the suggestion, `nearMissChoices` the decision for each near-miss group by
+ * its fold ('separate', or the name both are merged as).
+ */
+export const emptySession = () => ({
+  files: null,
+  comparison: null,
+  nearMissGroups: [],
+  nearMissChoices: {},
+  roles: {},
+  rolesChosen: new Set(),
+  fieldNames: {},
+});
+
+/**
+ * Adopt a schema: suggest the roles and field names for it, keeping whatever
+ * was already chosen for nodes that survive. A merge changes node keys, so the
+ * mapping is rebuilt rather than carried over wholesale.
+ *
+ * @param options.skipEmptyTiers  give a tier with no annotations no role. A
+ *   corpus template carries tiers nobody has filled in yet, and in a project
+ *   that already has its fields those would only add empty ones.
+ * @param options.namesFor  (nodes, roles) => {nodeKey: fieldName} for the
+ *   tiers it can place, newFieldNames for a new project. Anything it leaves
+ *   out falls back to the tier's own name. It decides for the whole batch at
+ *   once because some pairings only follow from the set (suggestFieldNames).
+ */
+function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNames } = {}) {
+  const suggested = result.consistent ? result.suggested : {};
+  const roleOf = { ...suggested };
+  if (skipEmptyTiers) {
+    for (const n of result.nodes) if (!n.annotationCount) roleOf[n.key] = ROLES.OFF;
+  }
+  const roles = { ...roleOf };
+  for (const n of result.nodes) if (s.roles[n.key] !== undefined) roles[n.key] = s.roles[n.key];
+  // Named from the SUGGESTED roles, not the ones an empty tier is forced to:
+  // switching one on later should find its field already chosen.
+  const placed = namesFor?.(result.nodes, suggested) ?? {};
+  const fieldNames = Object.fromEntries(
+    result.nodes.map((n) => [n.key, s.fieldNames[n.key] ?? placed[n.key] ?? defaultFieldName(n)]),
+  );
+  return { ...s, comparison: result, roles, fieldNames };
+}
+
+/**
+ * Take a parsed batch. Its near misses are what it reads like before any of
+ * them is decided.
+ */
+export function adoptBatch(s, parsed, options) {
+  const result = compareSchemas(parsed);
+  return applySchema(
+    {
+      ...s,
+      files: parsed,
+      rolesChosen: new Set(),
+      nearMissGroups: result.nearMisses,
+      nearMissChoices: {},
+    },
+    result,
+    options,
+  );
+}
+
+/**
+ * Re-read the batch under a new set of merge decisions. A pair under parents
+ * that read alike can be merged once the parents are (nearMissesUnder), and a
+ * merge that no longer can be is undecided again.
+ */
+export function chooseNearMiss(s, fold, choice, options) {
+  const under = nearMissesUnder(s.files, s.nearMissGroups, {
+    ...s.nearMissChoices,
+    [fold]: choice,
+  });
+  return applySchema(
+    { ...s, nearMissGroups: under.groups, nearMissChoices: under.choices },
+    compareSchemas(s.files, canonicalOf(under.choices)),
+    options,
+  );
+}
+
+/**
+ * Drop one file from the batch. The schema is re-derived from what is left,
+ * since a tier tree that only the removed file had is no longer part of it.
+ */
+export function removeFile(s, fileName, options) {
+  const kept = (s.files || []).filter((f) => f.fileName !== fileName);
+  if (!kept.length) {
+    return { ...s, files: null, comparison: null, nearMissGroups: [], nearMissChoices: {} };
+  }
+  const result = compareSchemas(kept);
+  // The merge decisions stand for every pair the batch still has: dropping
+  // them would un-fold the tiers the mapping is filed under.
+  const folds = new Set(result.nearMisses.map((g) => g.fold));
+  const under = nearMissesUnder(
+    kept,
+    result.nearMisses,
+    Object.fromEntries(Object.entries(s.nearMissChoices).filter(([fold]) => folds.has(fold))),
+  );
+  const canonical = canonicalOf(under.choices);
+  return applySchema(
+    { ...s, files: kept, nearMissGroups: under.groups, nearMissChoices: under.choices },
+    canonical ? compareSchemas(kept, canonical) : result,
+    options,
+  );
+}
+
+/**
+ * Give a tier a role. A TextGrid's tree is read off the tiers before each one
+ * in the file, so a tier picked for the sentences is read again as the file's
+ * first: a translation or word tier listed before it then hangs under it. It
+ * takes the sentences. A tier that moved under it and was the sentences, or
+ * left out by the review rather than by the person, becomes a sentence field
+ * when it is on its times, time alignment when it is inside them. Every other
+ * tier keeps its role and field name.
+ */
+export function setRole(s, key, role) {
+  const nodes = s.comparison?.nodes ?? [];
+  const node = nodes.find((n) => n.key === key);
+  const rolesChosen = node ? new Set([...s.rolesChosen, ...node.tierIds]) : s.rolesChosen;
+  const files = s.files;
+  const flipped =
+    role === ROLES.UTTERANCE && node ? files.map((f) => preferTiers(f, node.tierIds)) : files;
+  if (flipped.every((f, i) => f === files[i])) {
+    return { ...s, rolesChosen, roles: { ...s.roles, [key]: role } };
+  }
+  const roleOf = new Map();
+  const nameOf = new Map();
+  for (const n of nodes) {
+    for (const id of n.tierIds) {
+      roleOf.set(id, s.roles[n.key]);
+      nameOf.set(id, s.fieldNames[n.key]);
+    }
+  }
+  // What each moved tier now hangs under, by tier id.
+  const chosen = new Set(node.tierIds);
+  flipped.forEach((f, i) => {
+    f.tiers.forEach((tier, j) => {
+      const was = files[i].tiers[j];
+      if (tier.parentRef === was.parentRef || !chosen.has(tier.parentRef)) return;
+      const had = roleOf.get(tier.id);
+      // Chosen BEFORE this pick: the tier picked now is in `rolesChosen` too,
+      // and it is set to the sentences below whatever it was.
+      if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || s.rolesChosen.has(tier.id))) return;
+      roleOf.set(
+        tier.id,
+        f.linguisticTypes[tier.typeRef]?.constraint === 'Symbolic_Association'
+          ? ROLES.SENTENCE_FIELD
+          : ROLES.ALIGNMENT,
+      );
+    });
+  });
+  for (const id of node.tierIds) roleOf.set(id, ROLES.UTTERANCE);
+  const result = compareSchemas(flipped, canonicalOf(s.nearMissChoices));
+  return {
+    ...s,
+    rolesChosen,
+    files: flipped,
+    comparison: result,
+    roles: Object.fromEntries(
+      result.nodes.map((n) => [
+        n.key,
+        roleOf.get(n.tierIds[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF,
+      ]),
+    ),
+    fieldNames: Object.fromEntries(
+      result.nodes.map((n) => [n.key, nameOf.get(n.tierIds[0]) ?? defaultFieldName(n)]),
+    ),
+  };
+}
+
+/** Name the field (or orthography) a tier becomes. */
+export const setName = (s, key, name) => ({ ...s, fieldNames: { ...s.fieldNames, [key]: name } });
+
+/** Forget the files and the decisions about them. The roles and names stay for a batch read next. */
+export const resetSession = (s) => ({
+  ...s,
+  files: null,
+  rolesChosen: new Set(),
+  comparison: null,
+  nearMissGroups: [],
+  nearMissChoices: {},
+});
+
+/** What refuses the mapping as it stands (validateBatch), none while the files disagree. */
+export const sessionProblems = (s) =>
+  s.comparison?.consistent ? validateBatch(s.comparison, s.roles) : [];
+
+/** The near-miss groups nobody has decided yet. The import waits for them. */
+export const undecidedNearMisses = (s) =>
+  s.nearMissGroups.filter((g) => !s.nearMissChoices[g.fold]);
+
+/**
+ * The batch the import would write, or null while the files disagree or the
+ * mapping is refused. `media` is matchMediaFiles over the session's files.
+ * Throws what buildElanBatch throws.
+ *
+ * @param options.recordMediaName  write the recording's name the file gives
+ *   into each document's metadata.
+ * @param options.ignoredTokens  the stored ignored-tokens rule of the project
+ *   the documents go into, which makes the words of an utterance no tier
+ *   divides. Left out, the rule a new project starts with.
+ */
+export function sessionBuild(
+  s,
+  { media, recordMediaName = RECORD_MEDIA_NAME_BY_DEFAULT, ignoredTokens = undefined },
+) {
+  if (!s.files || !s.comparison?.consistent || sessionProblems(s).length) return null;
+  return buildElanBatch(s.comparison, s.roles, {
+    fieldNames: s.fieldNames,
+    mediaByFile: media.byFile,
+    mediaTracks: media.tracks,
+    recordMediaName,
+    ignoredTokens,
+  });
+}

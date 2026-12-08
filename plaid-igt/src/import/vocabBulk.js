@@ -462,6 +462,18 @@ export const columnsAt = (
   return { hasHeader, subHeader, mapping };
 };
 
+/**
+ * The mapping with column `index` set to `target` (a field name, FORM or
+ * IGNORE). The form comes from exactly one column, so claiming it releases
+ * the column that had it.
+ */
+export const withColumn = (mapping, index, target) => {
+  const next = [...mapping];
+  if (target === FORM) next.forEach((m, i) => (next[i] = m === FORM ? IGNORE : m));
+  next[index] = target;
+  return next;
+};
+
 /** The index of the first data row: below the rows skipped and the header lines. */
 export const bodyStart = ({ skip = 0, hasHeader = false, subHeader = false }) =>
   skip + (hasHeader ? 1 + (subHeader ? 1 : 0) : 0);

@@ -27,25 +27,33 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
-import { readFwbackup } from '../../import/flex/fwbackup';
-import { parseFwdata } from '../../import/flex/fwdataParser';
-import { parseFlextextFiles } from '../../import/flex/flextextParser';
-import { buildDocuments } from '../../import/flex/buildDocuments';
+import {
+  FLEX_FORMATS,
+  NEW_LEXICON_ID,
+  buildFlexDocuments,
+  VARIANTS_BY_DEFAULT,
+  defaultLexiconName as lexiconNameFor,
+  flexDefaults,
+  flexSetupData,
+  isMediaFile,
+  lexiconMissing,
+  madeLexiconId,
+  readFlexFiles,
+  runConfig,
+  selectedBuild,
+} from '../../import/flex/choices';
 import { matchKey } from '../../import/elan/buildDocuments';
 import { matchRecordings } from '../../import/flex/recordings';
 import { deriveImportConfig, runImport } from '../../import/flex/importEngine';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { formatBytes } from '@/utils/formatBytes';
-import { setupDataFor } from '../../import/project';
 
 import { documentFraction, documentLabel } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import { scopeBadgeClass } from '@/domain/scopeColors';
 import { t, tx, msg } from '@ui/lib/i18n.js';
-import { readTextFile } from '@ui/lib/textFile.js';
-import { sameName } from '@ui/lib/nameKey.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { withLiveMarks } from '@/domain/igtConfig';
@@ -55,24 +63,22 @@ import { maintainedLexicons } from '../../import/lexicon';
 // import record (`kind`).
 const FORMATS = {
   fwbackup: {
-    kind: 'FLEx',
+    ...FLEX_FORMATS.fwbackup,
     title: msg('Import from FLEx (.fwbackup)'),
     pageTitle: msg('Import FLEx project'),
     accept: '.fwbackup,application/zip,audio/*,video/*',
     drop: msg('Drop a .fwbackup file and its recordings here, or click to choose'),
     where: msg('In FieldWorks: File → Project Management → Back up this Project'),
     reading: msg('Reading backup…'),
-    operation: 'Import FLEx project', // i18n-ignore: an audit label sent to the server
   },
   flextext: {
-    kind: 'FLEx .flextext',
+    ...FLEX_FORMATS.flextext,
     title: msg('Import from FLEx (.flextext)'),
     pageTitle: msg('Import FLEx texts'),
     accept: '.flextext',
     drop: msg('Drop .flextext files here, or click to choose'),
     where: msg('In FieldWorks: File → Export Interlinear → FLExText'),
     reading: msg('Reading files…'),
-    operation: 'Import FLEx texts', // i18n-ignore: an audit label sent to the server
   },
 };
 
@@ -99,7 +105,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const [lexiconMode, setLexiconMode] = useState('new'); // new | existing
   // Variants and complex forms are references between entries. Off unless
   // asked for: they are FLEx's own structure, not everyone's.
-  const [importVariants, setImportVariants] = useState(false);
+  const [importVariants, setImportVariants] = useState(VARIANTS_BY_DEFAULT);
   const [lexiconName, setLexiconName] = useState(null);
   const [existingVocabs, setExistingVocabs] = useState([]);
   const [existingVocabId, setExistingVocabId] = useState('');
@@ -129,46 +135,13 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   // A backup is one file, and names its project, and the recordings its
   // texts were timed against may come with it. A .flextext is one of any
   // number, named for the texts it holds.
-  const readFiles = async (files) => {
-    if (!flextext) {
-      const backups = files.filter((f) => /\.(fwbackup|zip)$/i.test(f.name));
-      if (!backups.length) throw new Error(t('No .fwbackup file among those chosen'));
-      if (backups.length > 1) throw new Error(t('Choose one .fwbackup file'));
-      const [backup] = backups;
-      const bytes = new Uint8Array(await backup.arrayBuffer());
+  const readFiles = (files) =>
+    readFlexFiles(format, files, {
+      // A recording no browser plays is refused here, an ADPCM WAV converted.
+      readyMedia: (media) => readyRecordings(media),
       // Let the spinner paint before the synchronous parse occupies the thread.
-      await new Promise((r) => setTimeout(r, 50));
-      const { name, xml } = readFwbackup(bytes);
-      return {
-        sourceName: name,
-        fileCount: 1,
-        projectName: name,
-        ir: parseFwdata(xml),
-        // A recording no browser plays is refused here, an ADPCM WAV converted.
-        media: await readyRecordings(files.filter(isMediaFile)),
-      };
-    }
-    const picked = files.filter((f) => /\.flextext$/i.test(f.name));
-    if (!picked.length) throw new Error(t('No .flextext files among those chosen'));
-    const texts = await Promise.all(
-      picked.map(async (f) => ({ name: f.name, xml: await readTextFile(f, f.name) })),
-    );
-    await new Promise((r) => setTimeout(r, 50));
-    const ir = parseFlextextFiles(texts);
-    for (const f of files) {
-      if (!picked.includes(f)) {
-        ir.warnings.unshift(t('{file} is not a .flextext file. Not read.', { file: f.name }));
-      }
-    }
-    const one = picked.length === 1;
-    return {
-      // i18n-ignore: the source named in the import record, stored
-      sourceName: one ? picked[0].name : `${picked[0].name} and ${picked.length - 1} more`,
-      fileCount: picked.length,
-      projectName: one ? picked[0].name.replace(/\.flextext$/i, '') : '',
-      ir,
-    };
-  };
+      beforeParse: () => new Promise((r) => setTimeout(r, 50)),
+    });
 
   const handleFiles = async (fileList) => {
     const files = [...(fileList ?? [])];
@@ -176,42 +149,19 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
     setStage('parsing');
     try {
       const { sourceName, fileCount, projectName: name, ir, media = [] } = await readFiles(files);
-      const build = buildDocuments(ir);
-      if (build.documents.length === 0) {
-        throw new Error(
-          flextext
-            ? t('No texts found in these files')
-            : t('No interlinear texts found in this backup'),
-        );
-      }
-      // Analysis writing systems that actually carry data, project order first
-      const used = new Set([
-        ...ir.wsUsage.wordGloss,
-        ...ir.wsUsage.morphGloss,
-        ...ir.wsUsage.freeTranslation,
-        ...ir.wsUsage.literalTranslation,
-        ...ir.wsUsage.note,
-        ...ir.wsUsage.lexGloss,
-        ...ir.wsUsage.lexDefinition,
-      ]);
-      const analysisWssAvailable = [
-        ...ir.writingSystems.analysis.filter((ws) => used.has(ws)),
-        ...[...used].filter((ws) => !ir.writingSystems.analysis.includes(ws)),
-      ];
-      setParsed({ sourceName, fileCount, ir, build, analysisWssAvailable });
+      const build = buildFlexDocuments(format, ir);
+      // What the review starts from (flexDefaults says why each).
+      const defaults = flexDefaults(ir, build);
+      setParsed({ sourceName, fileCount, ir, build, analysisWssAvailable: defaults.analysisWss });
       setMediaFiles(media);
       setProjectName(name);
-      setOrthoNames(Object.fromEntries(build.orthographyWss.map((ws) => [ws, ws])));
-      setSelectedTexts(new Set(build.documents.map((d) => d.guid)));
-      setSelectedWss(new Set(analysisWssAvailable));
-      setPosWs(ir.posWs ?? null);
-      // Every other lexicon field the file has values for starts ticked. The
-      // parser only reports fields with non-empty text, so this is "keep what
-      // is there": an unticked default cost the CLDF importer its POS tier
-      // and here would silently drop the notes fields of a whole dictionary.
-      setSelectedLexFields(new Set(ir.lexiconFields.map((f) => f.name)));
-      setLexiconMode('new');
-      setLexiconName(null);
+      setOrthoNames(defaults.orthographyNames);
+      setSelectedTexts(new Set(defaults.texts));
+      setSelectedWss(new Set(defaults.analysisWss));
+      setPosWs(defaults.posWs);
+      setSelectedLexFields(new Set(defaults.lexiconFields));
+      setLexiconMode(defaults.lexiconMode);
+      setLexiconName(defaults.lexiconName);
       setExistingVocabId('');
       setStage('review');
       // Adding to a lexicon writes its fields too, which takes a maintainer
@@ -250,13 +200,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   // The selection knobs (texts, analysis languages) feed straight into the
   // derived config so the review cards always show what will be created.
   const filteredBuild = useMemo(
-    () =>
-      parsed && {
-        ...parsed.build,
-        documents: parsed.build.documents
-          .filter((d) => selectedTexts.has(d.guid))
-          .map((d) => ({ ...d, mediaFile: recordings.byFile.get(d.guid) ?? null })),
-      },
+    () => parsed && selectedBuild(parsed.build, selectedTexts, recordings),
     [parsed, selectedTexts, recordings],
   );
   const liveConfig = useMemo(
@@ -273,7 +217,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   // Entries FLEx marks as a variant of, or a complex form built from, others.
   const variantEntryCount = (parsed?.ir.lexicon ?? []).filter((e) => e.entryRefs.length).length;
 
-  const defaultLexiconName = `${projectName.trim()} Lexicon`; // i18n-ignore: a default vocabulary name, stored
+  const defaultLexiconName = lexiconNameFor(projectName);
   const effectiveLexiconName = lexiconName ?? defaultLexiconName;
   const existingVocab = existingVocabs.find((v) => v.id === existingVocabId) ?? null;
   const lexiconChoiceValid =
@@ -286,14 +230,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
         ? existingVocab.name
         : effectiveLexiconName.trim();
 
-    const config = {
-      ...liveConfig,
-      orthographies: liveConfig.orthographies.map((o) => ({
-        ws: o.ws,
-        name: (orthoNames[o.ws] || o.ws).trim() || o.ws,
-      })),
-      variants: importVariants,
-    };
+    const config = runConfig(liveConfig, orthoNames, importVariants);
 
     // With no lexicon to import, the documents take the bar from setup on.
     const docsFrom = flextext ? 10 : 30;
@@ -301,45 +238,25 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       source: parsed.sourceName,
       setupShare: 0.1,
       setupData: () =>
-        setupDataFor({
-          projectName: projectName.trim(),
-          orthographies: config.orthographies.map((o) => o.name),
-          // `ws` is the writing system this field's values are in, which is
-          // what `lang` means on a field everywhere outside this importer. It
-          // is recorded on the layer, so the FLEx exporters can tag each field
-          // exactly instead of reading it back out of the field's name.
-          // Each field's Lexicon field is the lexicon key the import writes
-          // its values under, and a sentence field's role the FLEx item it
-          // holds.
-          fields: config.fields.map((f) => ({
-            name: f.name,
-            scope: f.scope,
-            lang: f.ws ?? null,
-            lexiconField: f.lexiconField,
-            sentenceRole: f.sentenceRole,
-          })),
+        flexSetupData({
+          projectName,
+          config,
           vocabularies: flextext
             ? []
             : [
                 lexiconMode === 'existing'
                   ? { id: existingVocab.id, name: vocabName, isCustom: false }
-                  : { id: 'new-flex-lexicon', name: vocabName },
+                  : { id: NEW_LEXICON_ID, name: vocabName },
               ],
-          documentMetadata: config.documentMetadata.map((m) => m.name),
         }),
       // The lexicon the run writes into: the one chosen here, or the one
       // setup just created.
       vocabId: async ({ projectId, setup }) => {
         if (flextext) return null;
         if (lexiconMode === 'existing') return existingVocab.id;
-        const made = setup.resources.vocabularies?.[0]?.id;
-        if (made) return made;
-        const vocabs = (await client.projects.get(projectId)).vocabs || [];
-        return vocabs.find((v) => sameName(v.name, vocabName))?.id ?? null;
+        return madeLexiconId(client, { projectId, setup, vocabName });
       },
-      requireVocab: flextext
-        ? null
-        : t('The lexicon this import writes into is not on the project.'),
+      requireVocab: flextext ? null : lexiconMissing(),
       run: ({ projectId, vocabId, shouldStop, setProgress, onEntriesMade }) => {
         const totalDocs = filteredBuild.documents.length;
         return runImport({
@@ -916,11 +833,6 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
     </div>
   );
 };
-
-// A recording, by its type or, where the browser gives none, its extension.
-const MEDIA_EXTENSIONS =
-  /\.(wav|mp3|m4a|aac|flac|ogg|oga|opus|wma|aif|aiff|mp4|m4v|mov|avi|mkv|webm|mpg|mpeg|wmv)$/i;
-const isMediaFile = (f) => /^(audio|video)\//.test(f.type || '') || MEDIA_EXTENSIONS.test(f.name);
 
 // The chosen texts FLEx timed against a recording, and which of those have one.
 export const RecordingsSummary = ({ recordings, locked, decoding = null, onAdd, onRemove }) => {

@@ -50,6 +50,16 @@ const lexiconNames = (lexicon, fallback = 'Lexicon') => {
 
 const META_LANGUAGE_FIELDS = new Set(['Gloss', 'Translation', 'Note']);
 
+/** The import record's kind for a CLDF dataset. Stored, not shown. */
+export const CLDF_IMPORT_KIND = 'CLDF'; // i18n-ignore: stored
+
+/** A new project's name: the dataset's title, else the file's name. */
+export const cldfProjectName = (dataset, fileName) =>
+  dataset.title || fileName.replace(/\.zip$/i, '');
+
+/** What the import record names as its source. */
+export const cldfSource = (dataset) => dataset?.title ?? null;
+
 export function deriveSetupData(build, projectName, { vocabularyName = 'Lexicon' } = {}) {
   return setupDataFor({
     projectName,

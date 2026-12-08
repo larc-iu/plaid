@@ -8,7 +8,6 @@
 // write goes out.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { metadataOps } from '@larc-iu/plaid-client';
 import {
   Upload,
   FileText,
@@ -31,11 +30,11 @@ import {
 } from '@ui/components/ui/dialog';
 import { cn } from '@ui/lib/utils';
 import { Loading } from '@ui/components/shared/Loading.jsx';
-import { CHUNK, withMintedIds } from '@/domain/bulk';
+import { withMintedIds } from '@/domain/bulk';
 import { readVocabulary } from '@/domain/vocabCache';
 import { followIds, settledId } from '@ui/domain/pendingIds.js';
 import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
-import { humanizeFieldName, FIELD_TYPES } from '@/domain/vocabFields';
+import { humanizeFieldName } from '@/domain/vocabFields';
 import { fieldDisplayName, fieldDisplayDescription } from '@/domain/vocabFieldLabels';
 import { saveBlob, sanitizeFilename } from '@ui/lib/download.js';
 import { NotUtf8FileError, readTextFile } from '@ui/lib/textFile.js';
@@ -50,7 +49,6 @@ import {
   delimiterName,
   bodyStart,
   columnsAt,
-  guessColumns,
   rowsToEntries,
   planVocabImport,
   countRejected,
@@ -59,7 +57,17 @@ import {
   makeRefusal,
   serializeImportReport,
   SPREADSHEET_FILE,
+  withColumn,
 } from '@/import/vocabBulk';
+import {
+  BULK_ADD_GROUP,
+  bulkAddCreates,
+  bulkAddDefaults,
+  bulkAddFieldNames,
+  bulkAddLabel,
+  bulkAddMessage,
+  writeBulkAdd,
+} from '@/import/vocabBulkWrite';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
@@ -393,10 +401,7 @@ export const BulkAddDialog = ({
 }) => {
   // An Entry field holds a reference to another entry, which no spreadsheet
   // column can supply, so those are not offered as columns.
-  const fieldNames = useMemo(
-    () => fields.filter((f) => f.type !== FIELD_TYPES.ITEM).map((f) => f.name),
-    [fields],
-  );
+  const fieldNames = useMemo(() => bulkAddFieldNames(fields), [fields]);
   const normalizeValue = useMemo(() => makeValueNormalizer(tagsetFor), [tagsetFor]);
   const refuses = useMemo(() => makeRefusal(tagsetFor), [tagsetFor]);
   const fileInputRef = useRef(null);
@@ -434,7 +439,7 @@ export const BulkAddDialog = ({
   // Re-guess the shape whenever the source text changes. The user's manual
   // edits to the mapping live on until then.
   useEffect(() => {
-    const guess = guessColumns(rows, fieldNames, humanizeFieldName);
+    const guess = bulkAddDefaults(rows, fieldNames);
     setSkip(guess.skip);
     setHasHeader(guess.hasHeader);
     setSubHeaderFound(guess.subHeader);
@@ -583,14 +588,7 @@ export const BulkAddDialog = ({
     }
   };
 
-  const setColumn = (index, target) =>
-    setMapping((prev) => {
-      const next = [...prev];
-      // The form comes from exactly one column, so claiming it releases the old one.
-      if (target === FORM) next.forEach((m, i) => (next[i] = m === FORM ? IGNORE : m));
-      next[index] = target;
-      return next;
-    });
+  const setColumn = (index, target) => setMapping((prev) => withColumn(prev, index, target));
 
   const downloadReport = () => {
     saveBlob(
@@ -632,32 +630,20 @@ export const BulkAddDialog = ({
     let updated = 0;
     setProgress({ done: 0, total, phase: creates.length ? 'adding' : 'updating' });
     const { landed, error } = await send(
-      `Bulk add to ${vocabularyName || 'vocabulary'}`,
+      bulkAddLabel(vocabularyName),
       async (setMessage, specs) => {
         created = 0;
         updated = 0;
-        for (let i = 0; i < specs.length; i += CHUNK) {
-          const chunk = specs.slice(i, i + CHUNK);
-          await client.vocabItems.bulkCreate(
-            chunk.map((c) => (c.metadata ? { ...c, metadata: followIds(c.metadata) } : c)),
-          );
-          created += chunk.length;
-          setProgress({ done: created, total, phase: 'adding' });
-        }
-        for (let i = 0; i < updates.length; i += CHUNK) {
-          const chunk = updates.slice(i, i + CHUNK);
-          await client.vocabItems.bulkUpdate(
-            // An entry still being made when this was planned is named by the
-            // server's id now that its create has landed.
-            chunk.map((u) => ({ id: settledId(u.id), metadata: followIds(metadataOps(u.patch)) })),
-          );
-          updated += chunk.length;
-          setProgress({ done: created + updated, total, phase: 'updating' });
-        }
-        // i18n-ignore: the operation's message in the History, stored as written
-        setMessage(
-          `Bulk add: ${created.toLocaleString()} ${created === 1 ? 'entry' : 'entries'} added, ${updated} updated`,
-        );
+        await writeBulkAdd(client, {
+          specs,
+          updates,
+          onProgress: (p) => {
+            created = p.created;
+            updated = p.updated;
+            setProgress({ done: created + updated, total, phase: p.phase });
+          },
+        });
+        setMessage(bulkAddMessage(created, updated));
       },
       {
         // The entries are read again in the import's turn, and again before
@@ -668,13 +654,7 @@ export const BulkAddDialog = ({
         // makes the same ones.
         plan: async () => {
           sameAsReview(await readItems());
-          return withMintedIds(
-            creates.map((c) => ({
-              vocabLayerId: vocabularyId,
-              form: c.form,
-              ...(Object.keys(c.metadata).length ? { metadata: c.metadata } : {}),
-            })),
-          );
+          return withMintedIds(bulkAddCreates(vocabularyId, creates));
         },
         // On a resend, what this run's first send landed is not a change
         // since the review: its creates are left out, and an entry its
@@ -698,8 +678,7 @@ export const BulkAddDialog = ({
           sameAsReview(items);
           return specs;
         },
-        kind: 'import',
-        ref: 'format:table',
+        ...BULK_ADD_GROUP,
       },
     );
     if (landed) {

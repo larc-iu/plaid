@@ -19,7 +19,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
-import { metadataOps } from '@larc-iu/plaid-client';
 import { attribute, diffSnapshots } from '../../src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../src/test/fidelity/expect/index.js';
 import list from '../../src/test/fidelity/formats/vocabTsv.js';
@@ -27,17 +26,15 @@ import {
   AMBIGUOUS_NEW,
   CONFLICT_NEW,
   ENRICH_FILL,
-  guessColumns,
   parseTable,
-  planVocabImport,
-  rowsToEntries,
 } from '../../src/import/vocabBulk.js';
-import { IGT_NAMESPACE, readVocabFields } from '../../src/domain/igtConfig.js';
 import {
-  exportedVocabFields,
-  humanizeFieldName,
-  FIELD_TYPES,
-} from '../../src/domain/vocabFields.js';
+  bulkAddDefaults,
+  bulkAddFieldNames,
+  bulkAddTable,
+  vocabularyTargets,
+} from '../../src/import/vocabBulkWrite.js';
+import { IGT_NAMESPACE } from '../../src/domain/igtConfig.js';
 import { coreForRun } from './core.mjs';
 import { exportProject } from './drivers.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
@@ -76,44 +73,21 @@ const justTheVocabulary = (snapshot, key) => ({
     .map((v) => ({ ...v, key: 'vocabulary#1', name: 'vocabulary', comments: [] })),
 });
 
-/** Bulk Add over one file, into a vocabulary that already declares the fields. */
+/**
+ * Bulk Add over one file, into a vocabulary that already declares the fields:
+ * the dialog's own planning and writes (bulkAddTable), its columns as it
+ * guesses them, and the answers above.
+ */
 async function bulkAdd(client, vocabId, text) {
-  const vocab = await client.vocabLayers.get(vocabId, true);
-  // The same fields the dialog offers columns for: the export's own field
-  // order, minus the Entry fields, which hold references rather than text and
-  // which Bulk Add leaves alone (BulkAddDialog.jsx).
-  const fieldNames = exportedVocabFields(readVocabFields(vocab.config))
-    .filter((f) => f.type !== FIELD_TYPES.ITEM)
-    .map((f) => f.name);
+  const vocabulary = await client.vocabLayers.get(vocabId, true);
   const { rows } = parseTable(text);
-  const guess = guessColumns(rows, fieldNames, humanizeFieldName);
-  const entries = rowsToEntries(rows, guess.mapping, { hasHeader: guess.hasHeader });
-  const plan = planVocabImport({
-    entries,
-    existingItems: vocab.items || [],
-    fieldNames,
-    caseInsensitive: false,
-    strategies: STRATEGIES,
-    overrides: {},
+  const answers = bulkAddDefaults(rows, bulkAddFieldNames(vocabularyTargets(vocabulary).fields));
+  const { plan } = await bulkAddTable(client, {
+    vocabulary,
+    rows,
+    answers: { ...answers, strategies: STRATEGIES },
   });
-  // The same writes the dialog makes (BulkAddDialog.runImport), in its chunks.
-  const CHUNK = 500;
-  for (let i = 0; i < plan.creates.length; i += CHUNK) {
-    await client.vocabItems.bulkCreate(
-      plan.creates.slice(i, i + CHUNK).map((c) => ({
-        vocabLayerId: vocabId,
-        form: c.form,
-        ...(Object.keys(c.metadata).length ? { metadata: c.metadata } : {}),
-      })),
-    );
-  }
-  for (let i = 0; i < plan.updates.length; i += CHUNK) {
-    const chunk = plan.updates.slice(i, i + CHUNK);
-    await client.batched(async (b) => {
-      for (const u of chunk) b.vocabItems.patchMetadata(u.id, metadataOps(u.patch));
-    });
-  }
-  return { guess, plan, rows: rows.length };
+  return { plan, rows: rows.length };
 }
 
 const core = await coreForRun({ keep });

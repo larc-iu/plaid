@@ -35,7 +35,8 @@ import { deriveSetupData, runElanImport } from '../../import/elan/importEngine';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
-import { partitionPicked, useElanBatch } from './elan/useElanBatch';
+import { useElanBatch } from './elan/useElanBatch';
+import { ELAN_IMPORT_KIND, ELAN_PROJECT_NAME, partitionPicked } from '@/import/elan/session';
 import { ElanProblems, ElanTierReview, SchemaMismatch } from './elan/ElanTierReview.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanFiles } from './elan/ElanFiles.jsx';
@@ -81,7 +82,7 @@ export const ImportElanProject = () => {
     retryFinish,
     stop,
     start,
-  } = useProjectImportRun({ client, kind: 'ELAN' });
+  } = useProjectImportRun({ client, kind: ELAN_IMPORT_KIND });
 
   const handleFiles = async (fileList) => {
     // Cancelling the file dialog is not an error to report at someone.
@@ -91,7 +92,7 @@ export const ImportElanProject = () => {
     if (partitionPicked(fileList).eafs.length) setStage('parsing');
     try {
       await batch.readFiles(fileList);
-      setProjectName((name) => name || 'ELAN corpus'); // i18n-ignore: a default project name, stored
+      setProjectName((name) => name || ELAN_PROJECT_NAME);
       setStage('review');
     } catch (e) {
       console.error('ELAN read failed:', e);

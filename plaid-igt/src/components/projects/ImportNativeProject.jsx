@@ -20,7 +20,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { readNativeArchive } from '../../import/native/readArchive';
-import { deriveSetupData, runNativeImport } from '../../import/native/importEngine';
+import {
+  deriveSetupData,
+  nativeProjectName,
+  nativeSource,
+  runNativeImport,
+} from '../../import/native/importEngine';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { t } from '@ui/lib/i18n.js';
 
@@ -71,7 +76,7 @@ export const ImportNativeProject = () => {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const parsed = readNativeArchive(bytes);
       setArchive(parsed);
-      setProjectName(parsed.manifest.project?.name || file.name.replace(/\.zip$/i, ''));
+      setProjectName(nativeProjectName(parsed.manifest, file.name));
       setStage('review');
     } catch (e) {
       console.error('Archive read failed:', e);
@@ -82,7 +87,7 @@ export const ImportNativeProject = () => {
 
   const startImport = () =>
     start({
-      source: archive.manifest?.project?.name ?? null,
+      source: nativeSource(archive.manifest),
       setupData: () => deriveSetupData(archive.manifest, projectName.trim(), archive.vocabularies),
       run: ({ projectId, shouldStop, setProgress }) =>
         runNativeImport({

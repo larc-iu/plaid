@@ -113,6 +113,13 @@ const SUBSTRATE_ROLES = [
   ['timeAlignment', ROLES.TIME_ALIGNMENT],
 ];
 
+/** A new project's name: the archive's project's, else the file's name. */
+export const nativeProjectName = (manifest, fileName) =>
+  manifest.project?.name || fileName.replace(/\.zip$/i, '');
+
+/** What the import record names as its source. */
+export const nativeSource = (manifest) => manifest?.project?.name ?? null;
+
 /**
  * The setup-wizard input derived from an archive manifest. `vocabularies` are
  * the archive's (readNativeArchive), whose entry fields a field from an

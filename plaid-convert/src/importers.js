@@ -33,7 +33,7 @@ import { readTextGridFile } from '../../plaid-igt/src/import/elan/readTextGrid.j
 import { readSubtitles } from '../../plaid-igt/src/import/subtitles/readSubtitles.js';
 import { compareSchemas, validateBatch } from '../../plaid-igt/src/import/elan/schema.js';
 import { fieldWorksFieldNames } from '../../plaid-igt/src/import/elan/tierNaming.js';
-import { fieldTierEntries } from '../../plaid-igt/src/components/projects/elan/useElanBatch.js';
+import { fieldTierEntries } from '../../plaid-igt/src/import/elan/session.js';
 import {
   buildElanBatch,
   defaultFieldName,
@@ -226,8 +226,8 @@ const ANNOTATIONS = /\.(eaf|textgrid|srt|vtt)$/i;
 
 /**
  * A new project's field names for the tiers in a field role, as the review
- * suggests them: `newFieldNames` in useElanBatch.js, which it does not
- * export (its one line is copied, guarded by importers.source.test.js).
+ * suggests them (`newFieldNames` in import/elan/session.js, copied until the
+ * choices follow).
  */
 const newProjectFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEntries(nodes, roles));
 
