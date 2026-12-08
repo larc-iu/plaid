@@ -17,10 +17,17 @@ import {
 import { moveItem } from './useListManager';
 import { renameLinkLabel, renameRefusal } from '@/domain/linkLabelRename';
 import { isConfigConflict } from '@ui/domain/configCells.js';
+import { isIdTaken } from '@ui/lib/errors.js';
 import { violationCountOf, violationsOf } from '@larc-iu/plaid-client';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
-import { t } from '@ui/lib/i18n.js';
+import { msg, t } from '@ui/lib/i18n.js';
+
+// What a first save says when the list was made meanwhile elsewhere.
+const LIST_MADE_ELSEWHERE = msg('The list was made elsewhere meanwhile. Now showing it.');
+
+// What a rename refused for a link made with the old label meanwhile says.
+const RENAME_RACED = msg('A link was made with this label meanwhile. Try again.');
 
 // What a save that takes away a label in use is refused with.
 const inUseText = (error) => {
@@ -80,8 +87,12 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
       await reload();
       return true;
     } catch (error) {
-      if (violationsOf(error)) notifyError(inUseText(error), t('Labels not saved'));
+      // Made meanwhile, from another page: core refused the second making by
+      // its id claim. What is stored now is shown.
+      if (isIdTaken(error)) notifyError(t(LIST_MADE_ELSEWHERE), t('Labels not saved'));
+      else if (violationsOf(error)) notifyError(inUseText(error), t('Labels not saved'));
       else notifyError(error, t('Labels not saved'));
+      if (isIdTaken(error)) await reload();
       if (isConfigConflict(error)) await reload();
       return false;
     } finally {
@@ -105,11 +116,19 @@ export const SentenceLinksSettings = ({ project, client, onProjectUpdate }) => {
     }
     setSaving(true);
     try {
-      await renameLinkLabel(client, linksLayer, from, to);
+      const done = await renameLinkLabel(client, linksLayer, from, to);
+      if (done.refused) {
+        // Said plainly, the name still in the box.
+        notifyError(t(done.refused), t('Label not renamed'));
+        return;
+      }
       setRenaming(null);
       await reload();
     } catch (error) {
-      notifyError(error, t('Label not renamed'));
+      // A link made with the old label after this page read the links:
+      // the rename is refused whole, and said so from the violations.
+      const raced = violationsOf(error)?.every((v) => v.constraint === 'value-set');
+      notifyError(raced ? t(RENAME_RACED) : error, t('Label not renamed'));
       if (isConfigConflict(error)) await reload();
     } finally {
       setSaving(false);

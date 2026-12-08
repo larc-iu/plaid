@@ -18,6 +18,8 @@
 //   - two first links on one sentence at once: one is made, the other told
 //     so in plain words, read from core's structured violations,
 //   - a maintainer's first link in a project without the layers makes them,
+//   - a first link from a page opened before the layers existed, and two
+//     first links at once, leave one pair of layers and every link seen,
 //   - renaming a label relabels its links in every document, with the list
 //     and the rule, in one batch and one History entry,
 //   - a sentence whose text is deleted takes its links with it,
@@ -288,6 +290,91 @@ try {
       await client.projects.delete(projectId).catch(() => {});
       projectId = keep;
     }
+  });
+
+  // A project made before sentence links, and the pairs of link layers it holds.
+  const bareProject = async (name) =>
+    (
+      await executeProjectSetup({
+        client,
+        isNewProject: true,
+        setupData: {
+          basicInfo: { projectName: `${name} ${Date.now()}` },
+          orthographies: { orthographies: [{ name: 'Baseline', isBaseline: true }] },
+          fields: { fields: [] },
+          vocabulary: { vocabularies: [] },
+          documentMetadata: { enabledFields: [] },
+          sentenceLinks: false,
+        },
+        onProgress: () => {},
+      })
+    ).projectId;
+  const pairs = async () => {
+    const project = await client.projects.get(projectId);
+    const sent = project.textLayers[0].tokenLayers.find(
+      (l) => l.config?.plaid?.role === 'sentence',
+    );
+    return sent.spanLayers.filter((l) => l.config?.igt?.sentenceLinks === 'ends').length;
+  };
+  const asMaintainer = (documentId) =>
+    IgtDocument.load(client, {
+      projectId,
+      documentId,
+      user: { id: 'fidelity@example.com', isAdmin: true },
+    });
+  const inBare = async (name, fn) => {
+    const keep = projectId;
+    projectId = await bareProject(name);
+    try {
+      await fn();
+    } finally {
+      await client.projects.delete(projectId).catch(() => {});
+      projectId = keep;
+    }
+  };
+
+  await check(
+    'a first link from a page opened before the layers existed links onto them',
+    async () => {
+      await inBare('Stale tab', async () => {
+        const a = await makeDocument('A');
+        const b = await makeDocument('B');
+        const docA = await asMaintainer(a);
+        const docB = await asMaintainer(b);
+        await must(
+          docA,
+          'first link in A',
+          docA.linkSentences(docA.sentences[1].id, docA.sentences[0].id, 'variant of'),
+        );
+        // B was read before the layers existed.
+        assert.equal(docB.layerInfo.sentenceLinks, null);
+        await must(
+          docB,
+          'stale link in B',
+          docB.linkSentences(docB.sentences[2].id, docB.sentences[0].id, 'variant of'),
+        );
+        assert.equal(await pairs(), 1);
+        assert.deepEqual(await linksOf(a), [[2, 1, 'variant of']]);
+        assert.deepEqual(await linksOf(b), [[3, 1, 'variant of']]);
+      });
+    },
+  );
+
+  await check('two first links at once leave one pair of layers and both links', async () => {
+    await inBare('Two maintainers', async () => {
+      const a = await makeDocument('A');
+      const b = await makeDocument('B');
+      const docA = await asMaintainer(a);
+      const docB = await asMaintainer(b);
+      await Promise.all([
+        docA.linkSentences(docA.sentences[1].id, docA.sentences[0].id, 'variant of'),
+        docB.linkSentences(docB.sentences[1].id, docB.sentences[0].id, 'paraphrase of'),
+      ]);
+      await Promise.all([docA.whenSaved(), docB.whenSaved()]);
+      assert.equal(await pairs(), 1);
+      assert.deepEqual(await linksOf(a), [[2, 1, 'variant of']]);
+      assert.deepEqual(await linksOf(b), [[2, 1, 'paraphrase of']]);
+    });
   });
 
   await check(

@@ -390,5 +390,7 @@
   "This label is listed already.": "Ce libellé est déjà dans la liste.",
   "Label not renamed": "Libellé non renommé",
   "New name for “{label}”": "Nouveau nom pour « {label} »",
-  "Rename “{label}”": "Renommer « {label} »"
+  "Rename “{label}”": "Renommer « {label} »",
+  "The list was made elsewhere meanwhile. Now showing it.": "La liste a été créée ailleurs entre-temps. Elle est maintenant affichée.",
+  "A link was made with this label meanwhile. Try again.": "Un lien a été fait avec ce libellé entre-temps. Réessayez."
 }

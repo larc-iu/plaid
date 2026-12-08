@@ -12,10 +12,13 @@ import { notSetUp } from '@ui/domain/setupGuard.js';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import { violationsOf } from '@larc-iu/plaid-client';
-import { statusOf } from '@ui/lib/errors.js';
+import { isIdTaken, statusOf } from '@ui/lib/errors.js';
+import { getIgtLayerInfo } from '../layerInfo.js';
 import {
   FIRST_LINK_MAINTAINER,
+  LINK_REFUSALS,
   defaultLinkLabels,
+  linkLayerIds,
   linkEndOn,
   linkLabelsOf,
   linkRefusal,
@@ -71,7 +74,9 @@ export const sentenceLinkMutations = {
       this.refuse(t(FIRST_LINK_MAINTAINER));
       return false;
     }
-    const made = makes ? { endsId: pendingId(), linksId: pendingId() } : null;
+    // Under the ids derived from the sentence layer's, which any other making
+    // of them derives too (sentenceLinks.js linkLayerIds).
+    const made = makes ? linkLayerIds(settledId(this.layerInfo.sentenceTokenLayer.id)) : null;
     // The labels in the app's language, as setup gives a new project.
     const madeLabels = made ? defaultLinkLabels() : null;
     const layers = made
@@ -121,40 +126,102 @@ export const sentenceLinkMutations = {
       if (!Array.isArray(links.relations)) links.relations = [];
       links.relations.push({ id: relationId, source: source.id, target: target.id, value: label });
     });
-    return this._queueWrite(writeLabel, async () => {
-      try {
-        await this._client.batched(async (b) => {
-          if (made) queueSentenceLinkLayers(b, settledId(sentenceLayerId), madeLabels, made);
-          for (const e of madeEnds) {
-            b.spans.create(
-              made ? made.endsId : layers.ends.id,
-              [settledId(e.sentenceId)],
-              null,
+    return this._queueWrite(
+      writeLabel,
+      async () => {
+        try {
+          await this._client.batched(async (b) => {
+            if (made) queueSentenceLinkLayers(b, settledId(sentenceLayerId), madeLabels, made);
+            for (const e of madeEnds) {
+              b.spans.create(
+                made ? made.endsId : layers.ends.id,
+                [settledId(e.sentenceId)],
+                null,
+                undefined,
+                undefined,
+                { id: e.id },
+              );
+            }
+            b.relations.create(
+              made ? made.linksId : layers.links.id,
+              settledId(source.id),
+              settledId(target.id),
+              label,
               undefined,
               undefined,
-              { id: e.id },
+              { id: relationId },
             );
+          });
+        } catch (err) {
+          // The layers were made meanwhile, from another page or by another
+          // maintainer: core refused the second making by its id claim. The
+          // link goes once more onto the layers that exist, as the document
+          // now reads.
+          if (
+            !made ||
+            !isIdTaken(err) ||
+            ![made.endsId, made.linksId].includes(err.responseData?.id)
+          ) {
+            throw linkRaceError(err);
           }
-          b.relations.create(
-            made ? made.linksId : layers.links.id,
-            settledId(source.id),
-            settledId(target.id),
-            label,
-            undefined,
-            undefined,
-            { id: relationId },
-          );
-        });
-      } catch (err) {
-        throw linkRaceError(err);
-      }
-      const ids = [
-        ...madeEnds.map((e) => e.id),
-        relationId,
-        ...(made ? [made.endsId, made.linksId] : []),
-      ];
-      this._settle(new Map(ids.map((id) => [id, id])));
-    });
+          await this._linkOnStoredLayers(sourceId, targetId, label, madeEnds, relationId);
+          return;
+        }
+        const ids = [
+          ...madeEnds.map((e) => e.id),
+          relationId,
+          ...(made ? [made.endsId, made.linksId] : []),
+        ];
+        this._settle(new Map(ids.map((id) => [id, id])));
+      },
+      undefined,
+      // A first link reads the page again once it lands: the layers may
+      // have been made meanwhile, with ends this page does not know.
+      made ? { reload: true } : undefined,
+    );
+  },
+
+  // The link written onto the layers the server holds, read now, after a
+  // first link found them made meanwhile: the end each sentence holds there,
+  // else one made under the id this page showed. Once, with no retry of its
+  // own. The page is read again once it lands (a first link's `reload`), so
+  // what it shows follows.
+  async _linkOnStoredLayers(sourceId, targetId, label, madeEnds, relationId) {
+    const info = getIgtLayerInfo(await this._client.documents.get(this.id, true));
+    const ends = info.sentenceLinkEnds;
+    const links = info.sentenceLinks;
+    if (!ends || !links) throw new Error(t('Sentence not found'));
+    if (!linkLabelsOf(links).includes(label)) {
+      throw Object.assign(new Error(t(LINK_REFUSALS.label)), { notice: true, status: 422 });
+    }
+    const pending = new Map(madeEnds.map((e) => [e.sentenceId, e.id]));
+    const endOf = (sentenceId) => linkEndOn(ends, settledId(sentenceId))?.id ?? null;
+    const source = endOf(sourceId);
+    const target = endOf(targetId);
+    try {
+      await this._client.batched(async (b) => {
+        for (const [sentenceId, held] of [
+          [sourceId, source],
+          [targetId, target],
+        ]) {
+          if (held) continue;
+          b.spans.create(ends.id, [settledId(sentenceId)], null, undefined, undefined, {
+            id: pending.get(sentenceId) ?? pendingId(),
+          });
+        }
+        b.relations.create(
+          links.id,
+          source ?? pending.get(sourceId),
+          target ?? pending.get(targetId),
+          label,
+          undefined,
+          undefined,
+          { id: relationId },
+        );
+      });
+    } catch (err) {
+      throw linkRaceError(err);
+    }
   },
 
   /** Give link `linkId` the label `label`, one of the project's list. */

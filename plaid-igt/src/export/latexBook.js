@@ -612,7 +612,9 @@ export function formatExample(
           : // The arrow points the way the line is read, from the other sentence.
             `\\PlaidLinkFrom${docDir === RTL ? 'RTL' : ''}{${l.n}}{${runText(l.label, docDir)}}`,
       );
-      parts.push(`\\PlaidSentenceLinks{${said.join(', ')}}`);
+      // On a line of its own after the translation and the fields, and on
+      // the first line when there are none.
+      parts.push(`${parts.length ? '\\newline' : ''}\\PlaidSentenceLinks{${said.join(', ')}}`);
     }
     // Braced, so a // in the text is not the end of the line.
     out.push(`\\glft {${parts.join(' ')}} //`);
@@ -1543,7 +1545,7 @@ end, 'plaid.glossrows')
 \\newcommand{\\PlaidMorphemeField}[1]{#1}           % each morpheme field
 \\newcommand{\\PlaidTranslation}[1]{‘#1’}           % the free translation
 \\newcommand{\\PlaidSentenceField}[2]{\\newline\\textit{#1:} #2} % every other sentence field
-\\newcommand{\\PlaidSentenceLinks}[1]{\\newline #1}  % the links to other sentences
+\\newcommand{\\PlaidSentenceLinks}[1]{#1}  % the links to other sentences
 \\newcommand{\\PlaidExampleLink}[1]{\\hyperlink{plaidex.\\thechapter.#1}{\\begingroup\\textdir TLT(#1)\\endgroup}} % another example of the chapter, by its number
 \\newcommand{\\PlaidLinkTo}[2]{#1~\\PlaidExampleLink{#2}}  % a link from this sentence: its label, the other's number
 \\newcommand{\\PlaidLinkFrom}[2]{\\ensuremath{\\leftarrow}\\,\\PlaidExampleLink{#1}~#2} % a link to this sentence: the other's number, its label

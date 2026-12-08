@@ -541,6 +541,12 @@ describe('formatChapter', () => {
     );
     expect(examples[1]).not.toContain('PlaidSentenceLinks');
     expect(examples[2]).toContain('\\PlaidSentenceLinks{\\PlaidLinkTo{ungrammatical form of}{1}}');
+    // With no translation, the links are the first line, with no empty one above.
+    const bare = makeLinkedFixtureDoc([[2, 0, 'variant of']]);
+    for (const s of bare.sortedSentences) s.annotations = {};
+    expect(formatChapter(bare, SEL)).toContain(
+      '\\glft {\\PlaidSentenceLinks{\\PlaidLinkTo{variant of}{1}}}',
+    );
   });
 
   it('cuts a long name short in the running head only', () => {

@@ -180,3 +180,48 @@ describe('renaming a label', () => {
     expect(writes(client).filter((c) => c.kind !== 'query')).toEqual([]);
   });
 });
+
+describe('a rename refused', () => {
+  const labels = ['ungrammatical form of', 'paraphrase of'];
+  const startRename = async (view) => {
+    await view.step(() =>
+      view.container.querySelector('[aria-label="Rename “paraphrase of”"]').click(),
+    );
+    const input = view.container.querySelector('[aria-label="New name for “paraphrase of”"]');
+    await view.step(() => type(input, 'restatement of'));
+    await view.step(() => button(view.container, 'Rename').click());
+  };
+
+  it('says too many links plainly, and keeps the name in its box', async () => {
+    const { view } = await open(projectWith({ labels }), ({ kind }) =>
+      kind === 'query' ? { results: [], truncated: true } : undefined,
+    );
+    await startRename(view);
+    expect(notifyError).toHaveBeenCalledWith(
+      'Too many links use this label to rename it at once.',
+      'Label not renamed',
+    );
+    expect(view.container.querySelector('[aria-label="New name for “paraphrase of”"]').value).toBe(
+      'restatement of',
+    );
+  });
+
+  it('says a link was made with the label meanwhile, from the violations', async () => {
+    const { view } = await open(projectWith({ labels }), ({ kind }) => {
+      if (kind === 'query') return { results: [['r-1']], truncated: false };
+      if (kind === 'relationLayers.setConstraints') {
+        throw refusal(422, {
+          error: '"paraphrase of" is not in the list of values for "Sentence links".',
+          violations: [{ constraint: 'value-set', value: 'paraphrase of' }],
+          'violation-count': 1,
+        });
+      }
+      return undefined;
+    });
+    await startRename(view);
+    expect(notifyError).toHaveBeenCalledWith(
+      'A link was made with this label meanwhile. Try again.',
+      'Label not renamed',
+    );
+  });
+});

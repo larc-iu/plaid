@@ -9,6 +9,7 @@ import {
   linkRefusal,
   LINK_REFUSALS,
   FIRST_LINK_MAINTAINER,
+  linkLayerIds,
   sentenceLinksOf,
 } from './sentenceLinks.js';
 import { refusal } from '../../../plaid-client-js/src/testing.js';
@@ -307,6 +308,47 @@ describe('two first links on one sentence at once', () => {
   });
 });
 
+describe('a first link that finds the layers made meanwhile', () => {
+  it('links once onto the layers that exist, and reads the page again', async () => {
+    const client = makeFakeClient();
+    // The server holds the layers already, under the derived ids, and an end
+    // on sentence 1 from another page's link.
+    const stored = raw({
+      ends: [{ id: 'e-stored', sentence: 's-1' }],
+      relations: [],
+    });
+    client.documents.get = async () => stored;
+    const doc = makeIgtDoc({
+      raw: buildRawDoc({ body: BODY, sentences: SENTENCES, words: WORDS }),
+      client,
+      user: { id: 'm@x.org' },
+      project: { id: 'proj-1', vocabs: [], config: {}, maintainers: ['m@x.org'] },
+    });
+    const { endsId } = linkLayerIds('sentL');
+    const real = client.batched.bind(client);
+    let first = true;
+    client.batched = async (fn) => {
+      if (first) {
+        first = false;
+        throw refusal(409, { error: 'id-taken', 'id-taken': true, id: endsId });
+      }
+      return real(fn);
+    };
+    expect(await doc.linkSentences('s-2', 's-1', 'paraphrase of')).toBe(true);
+    await settle(3);
+    const made = doc.client.calls.filter((c) => c.kind === 'spans.create');
+    expect(made.map((c) => c.args.slice(0, 2))).toEqual([['ends-1', ['s-2']]]);
+    const rel = callOf(doc.client, 'relations.create');
+    expect(rel.args.slice(0, 4)).toEqual([
+      'links-1',
+      made[0].args[5].id,
+      'e-stored',
+      'paraphrase of',
+    ]);
+    expect(doc.client.calls.some((c) => c.kind === 'spanLayers.create')).toBe(false);
+  });
+});
+
 describe('relabelSentenceLink and removeSentenceLink', () => {
   const linked = () =>
     raw({
@@ -460,5 +502,29 @@ describe('what a sentence merge and a reset show of the links', () => {
     expect(doc.sentenceLinks).toEqual([]);
     const deleted = doc.client.calls.find((c) => c.kind === 'spans.bulkDelete').args[0];
     expect(deleted).toEqual(expect.arrayContaining(['e-1', 'e-3']));
+  });
+});
+
+describe('the layers’ ids', () => {
+  // Pinned, and pinned the same in the backfill script's own test
+  // (docs/backfills/test_backfill_sentence_link_layers.py).
+  const SENTENCE_LAYER = '0195a3af-1c2b-7d3e-8f40-123456789abc';
+  it('derives the same two UUIDv7s from a sentence layer’s id every time', () => {
+    const ids = linkLayerIds(SENTENCE_LAYER);
+    expect(ids).toEqual(linkLayerIds(SENTENCE_LAYER));
+    expect(ids).toMatchInlineSnapshot(`
+      {
+        "endsId": "0195a3af-1c2b-7b1e-8190-e896b22d0b88",
+        "linksId": "0195a3af-1c2b-7d13-b57b-1b286ce030ea",
+      }
+    `);
+    for (const id of Object.values(ids)) {
+      expect(id).toMatch(/^0195a3af-1c2b-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    }
+    expect(ids.endsId).not.toBe(ids.linksId);
+  });
+  it('stamps an id that is not a v7 from 2020 on with 2020-01-02', () => {
+    const { endsId } = linkLayerIds('6f1c2d3e-4b5a-4c6d-8e7f-0123456789ab');
+    expect(endsId.slice(0, 13)).toBe('016f638d-4400');
   });
 });

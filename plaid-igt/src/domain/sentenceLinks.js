@@ -24,7 +24,6 @@
 // Relative imports only: project setup (executeSetup.js) runs this from
 // plain node too.
 
-import { uuidv7 } from '@larc-iu/plaid-client';
 import { IGT_NAMESPACE } from './igtConfig.js';
 import { language, msg } from '../../../plaid-ui/src/lib/i18n.js';
 
@@ -104,6 +103,66 @@ export const linkLabelsOf = (linksLayer) => {
   return Array.isArray(stored) ? stored.filter((l) => typeof l === 'string') : [];
 };
 
+// ---- the layers' ids ------------------------------------------------------
+//
+// The two layers of a sentence layer always get the same two ids, derived
+// from its id, wherever they are made (setup, a maintainer's first link, the
+// Settings list, the backfill script). A second making of them, from a page
+// opened before the first or a second maintainer at the same moment, is then
+// refused by core's id claim (409 id-taken) instead of making a second pair
+// whose links nothing would show. Finding the layers still goes by their
+// mark, so layers made under other ids are read as before.
+//
+// An id is a UUIDv7 as core requires of a client's id: the 48-bit time of
+// the sentence layer's own id (2020-01-02 when that id is not a v7 from 2020
+// on), then version 7, the variant, and 74 bits of a hash of the sentence
+// layer's id and the layer's mark. The hash is FNV-1a 64 over the UTF-8 of
+// `${sentenceLayerId}:${mark}` and of the same with "#" after it, so the
+// backfill script, in Python, derives the same (its test pins one).
+
+const FNV_OFFSET = 0xcbf29ce484222325n;
+const FNV_PRIME = 0x100000001b3n;
+const MASK64 = (1n << 64n) - 1n;
+const EARLIEST_MS = 1577836800000n; // 2020-01-01
+const FALLBACK_MS = 1577923200000n; // 2020-01-02
+
+const fnv64 = (text) => {
+  let h = FNV_OFFSET;
+  for (const byte of new TextEncoder().encode(text)) {
+    h ^= BigInt(byte);
+    h = (h * FNV_PRIME) & MASK64;
+  }
+  return h;
+};
+
+const bytesOf = (n, count) =>
+  Array.from({ length: count }, (_, i) => Number((n >> BigInt(8 * (count - 1 - i))) & 0xffn));
+
+/** The id the layer marked `mark` ("ends" or "links") of sentence layer `sentenceLayerId` is made under. */
+const derivedLinkLayerId = (sentenceLayerId, mark) => {
+  const hex = String(sentenceLayerId).replace(/-/g, '').toLowerCase();
+  const fromId =
+    /^[0-9a-f]{32}$/.test(hex) && hex[12] === '7' ? BigInt(`0x${hex.slice(0, 12)}`) : null;
+  const ms = fromId != null && fromId >= EARLIEST_MS ? fromId : FALLBACK_MS;
+  const key = `${sentenceLayerId}:${mark}`;
+  const h = [...bytesOf(fnv64(key), 8), ...bytesOf(fnv64(`${key}#`), 8)];
+  const b = [
+    ...bytesOf(ms, 6),
+    0x70 | (h[0] & 0x0f),
+    h[1],
+    0x80 | (h[2] & 0x3f),
+    ...h.slice(3, 10),
+  ];
+  const x = b.map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+};
+
+/** The two layers' ids for sentence layer `sentenceLayerId`: `{endsId, linksId}`. */
+export const linkLayerIds = (sentenceLayerId) => ({
+  endsId: derivedLinkLayerId(sentenceLayerId, LINK_ENDS),
+  linksId: derivedLinkLayerId(sentenceLayerId, LINKS),
+});
+
 /** The rules on the two layers: one end per sentence, and a label from the list. */
 const linkEndsConstraints = () => [{ type: 'single-span' }];
 export const linksConstraints = (labels) => [{ type: 'value-set', values: [...labels] }];
@@ -118,7 +177,7 @@ export const queueSentenceLinkLayers = (
   b,
   sentenceLayerId,
   labels = defaultLinkLabels(),
-  { endsId = uuidv7(), linksId = uuidv7() } = {},
+  { endsId, linksId } = linkLayerIds(sentenceLayerId),
 ) => {
   b.spanLayers.create(sentenceLayerId, LINK_ENDS_LAYER_NAME, undefined, { id: endsId });
   b.spanLayers.setConfig(endsId, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINK_ENDS);
