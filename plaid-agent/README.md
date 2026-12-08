@@ -177,6 +177,38 @@ its own 20-second deadline and writes at most 1,024 tokens, and a check that
 fails lets the reply through. `--no-reply-check` turns it off. Jobs are never
 checked.
 
+For a model whose provider is Anthropic, by litellm's own reading of the
+`--model` string (`anthropic/...`), each model call of a turn is marked for
+the provider's prompt cache: on the last tool schema, on the system note, and
+at the end of the conversation. The next call of the turn, and the next turn
+within five minutes, then reads the tools, the system note and the earlier
+transcript from the cache, at a tenth of the input price or less. Anything
+that changes the start of the request starts the cache over from that point:
+a question asked from another document or with another project added (the
+system note's last lines), a file attached for the first time (the file
+tools join the tool list), and the conversation held to its share of the
+window, which drops older tool results. Other providers' requests are sent
+as before. The round of each call keeps the tokens read from the cache
+(`cache_read`) and written to it (`cache_write`) beside `sent`, which
+includes both.
+
+`--spend-cap USD` stops the assistant once its model calls have cost that
+many dollars. Each call (the turn's calls, the reply check and the startup
+ping) is priced by litellm's price table for the model, its cache rates
+included, and added to a total kept in `--spend-file PATH` (by default
+`~/.local/state/plaid-agent/spend-<service id>.json`, or under
+`$XDG_STATE_HOME`), which survives a restart. Once the total reaches the cap,
+a new turn is refused with "This assistant has reached its spending limit.
+Ask the person who runs it." and a turn under way stops after its current
+call, keeping its steps, and its plan when it staged one. The startup log
+shows the cap, the file and the total so far. A model litellm cannot price
+(or prices at nothing) stops the service at startup when the cap is given.
+The total is an estimate: it is what this service counted, at litellm's
+prices, and a call the service never saw the end of is not in it. One running
+service per file: two processes on one file lose each other's additions. To
+start counting again, stop the service and delete the file or lower its
+`spent_usd`.
+
 A turn whose request the Plaid server no longer knows (it answers the turn's
 progress updates with 404, as after a restart) is stopped as if the user had
 stopped it, and the model call under way is abandoned.

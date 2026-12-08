@@ -27,6 +27,7 @@ from .conversation import (CONNECTION_LOST_LINE, assistant_item, earlier_numberi
                            held_transcript, proposed_changes, prune, record_budget, stored_reads,
                            turn_ending)
 from .rounds import RoundKeeper
+from .spend_cap import SPEND_CAP_LINE
 from .plan import outcome_unknown, waiting_plan
 from .web import session_for
 
@@ -81,6 +82,19 @@ class Turn:
             response_helper.error('The conversation has no message to answer')
             return
         model = self.cfg.model
+        ledger = getattr(self.cfg, 'ledger', None)
+        if ledger is not None and ledger.reached():
+            # The operator's spending limit (--spend-cap), reached: refused
+            # before anything is read or asked, as a turn whose setup failed
+            # is answered.
+            print(f'Turn refused: the spend cap is reached (${ledger.total:.2f} of ${ledger.cap:.2f}).')
+            self._write(store, conv_id,
+                        turn_ending(conv, conv['messages'],
+                                    error_item(SPEND_CAP_LINE, 'other', model=model, version=self.version,
+                                               service=self.service_id)),
+                        request_id, model)
+            response_helper.error(SPEND_CAP_LINE)
+            return
         # Every progress event carries the turn so far, whole each time, so a
         # watcher (or one that rejoins, which core replays only the last event
         # to) draws it as it grows: the steps as they will be stored

@@ -6,14 +6,16 @@ import argparse
 import os
 import re
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from plaid_client.workflows.llm import add_model_pool_argument, add_timeout_argument, is_busy, provider_secrets
 
 from .agent import (DEFAULT_MAX_OUTPUT_TOKENS, KEEP_REASONING_ENV, ModelConfig, ModelTooSlow, PING_TIMEOUT_S,
-                    context_window, output_cap, ping_model)
+                    caches_prompts, context_window, output_cap, ping_model, usage_of)
 from .limits import MAX_PROJECTS
 from .ops import RECORD_PROTOCOL
+from .spend_cap import SpendLedger, default_spend_file, unpriced
 from .web import BACKENDS, WebConfig, ping as ping_search
 
 
@@ -51,6 +53,20 @@ class ServiceCli:
                             help='Do not check a reply against the plan its turn staged. By default one '
                                  'short extra model call per turn checks it, and a reply that claims changes '
                                  'the plan does not hold is sent back to the model once')
+        parser.add_argument('--spend-cap', type=_positive_dollars, default=None, metavar='USD',
+                            help='Stop answering once the model calls of this service have cost this many '
+                                 'dollars. Each call is priced by the model library\'s price table for the '
+                                 'model and added to a total kept in --spend-file, which survives a restart. '
+                                 'Once the total reaches the cap a new turn is refused with a message to the '
+                                 'user, and a turn under way stops after its current model call. The total '
+                                 'is what this service counted, so it is an estimate. A model the library '
+                                 'cannot price stops the service at startup')
+        parser.add_argument('--spend-file', default=None, metavar='PATH',
+                            help='The JSON file --spend-cap keeps its total in (default '
+                                 '~/.local/state/plaid-agent/spend-<service id>.json, under XDG_STATE_HOME '
+                                 'when that is set). One running service per file: two processes on one '
+                                 'file lose each other\'s additions. Delete it or write a lower spent_usd '
+                                 'to start counting again')
         parser.add_argument('--service-id', default=None,
                             help=f'Service id (default {self.APP}:assist:<model>). Several assistants can be '
                                  'online on one project as long as their ids differ; the Assistant tab '
@@ -134,6 +150,9 @@ class ServiceCli:
             print(f'  Reasoning effort: {self.cfg.reasoning_effort} (--reasoning-effort).')
         if not self.cfg.reply_check:
             print('  Reply check: off (--no-reply-check).')
+        if caches_prompts(self.cfg.model):
+            print('  Prompt caching: on (the model\'s provider is Anthropic).')
+        self.cfg.ledger = spend_ledger(args, self.service_id, self.cfg.model)
         # The settings in force, for the admin Services tab. Never a key or an
         # address: every member of a project can read a service's extras.
         self.extras['max_output_tokens'] = self.cfg.max_tokens
@@ -145,7 +164,9 @@ class ServiceCli:
         # reach its model has nothing to offer, and the operator is here NOW.
         started = time.monotonic()
         try:
-            ping_model(self.cfg)
+            answer = ping_model(self.cfg)
+            if self.cfg.ledger is not None:
+                self.cfg.ledger.charge(usage_of(answer))
         except ModelTooSlow:
             # A timeout is not evidence of a mistake. Refusing to start on one
             # takes an assistant off the air for a provider that is merely
@@ -192,6 +213,45 @@ def _positive_int(text: str) -> int:
     if n <= 0:
         raise argparse.ArgumentTypeError(f'{n} is not above zero')
     return n
+
+
+def _positive_dollars(text: str) -> float:
+    """An argparse type for an amount of dollars above zero."""
+    try:
+        n = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{text!r} is not a number of dollars') from None
+    if not n > 0 or n == float('inf'):
+        raise argparse.ArgumentTypeError(f'{text} is not an amount above zero')
+    return n
+
+
+def spend_ledger(args, service_id: str, model: str) -> 'SpendLedger | None':
+    """The ledger of ``--spend-cap``, or None without it. Stops the service
+    when the model cannot be priced or the file holds no total: a cap that
+    cannot count is worse than none."""
+    cap = getattr(args, 'spend_cap', None)
+    if cap is None:
+        if getattr(args, 'spend_file', None):
+            print('--spend-file is read only with --spend-cap.')
+            raise SystemExit(1)
+        return None
+    why = unpriced(model)
+    if why is not None:
+        print(f'--spend-cap cannot count: {why}, so the cost of a call is not known. '
+              'Run without --spend-cap, or on a model the library prices.')
+        raise SystemExit(1)
+    path = Path(args.spend_file).expanduser() if getattr(args, 'spend_file', None) else default_spend_file(service_id)
+    try:
+        ledger = SpendLedger(path, cap, model)
+    except (OSError, ValueError) as e:
+        print(f'--spend-cap cannot read its total: {e}')
+        raise SystemExit(1)
+    print(f'  Spend cap: ${cap:.2f} (--spend-cap), an estimate from the model library\'s prices. '
+          f'Counted so far: ${ledger.total:.2f}, kept in {path}.')
+    if ledger.reached():
+        print('  The cap is reached: every turn is refused until it is raised or the file is reset.')
+    return ledger
 
 
 def check_hint(backend) -> str:

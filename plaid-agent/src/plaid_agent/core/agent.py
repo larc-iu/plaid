@@ -17,7 +17,8 @@ import threading
 from types import SimpleNamespace
 import time
 import traceback
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import litellm
@@ -34,6 +35,7 @@ from .filetools import vouches
 from .limits import cuts
 from .prompt import REPLY_CHECK_SCHEMA, REPLY_CHECK_TOOL, reply_check_messages, reply_check_note
 from .rounds import CALL_FIELDS, call_record, new_round
+from .spend_cap import SPEND_CAP_LINE
 from .tools import Refusal, refused
 from .plan import held_changes, plan_line
 from .trace import META, META_TOOLS, PLAN, Tracer, again_label, summarize_steps, trace_step
@@ -118,6 +120,10 @@ class ModelConfig:
     # operator turns it off (--no-reply-check). A job's turns are never
     # checked: nobody reads their replies.
     reply_check: bool = True
+    # The operator's spending limit (--spend-cap, `spend_cap.SpendLedger`):
+    # every call's cost is added to it, and a turn makes no model call once
+    # it is reached. None, as without the flag, counts nothing.
+    ledger: Optional[Any] = field(default=None, repr=False, compare=False)
 
     def describe(self) -> Dict[str, Any]:
         """Which model answers. The base URL stays out, as it does from the
@@ -273,7 +279,48 @@ def _provider_kwargs(cfg: ModelConfig) -> Dict[str, Any]:
     return out
 
 
-def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S) -> None:
+#: The provider prompt cache's marker, 5 minutes by default.
+CACHE_MARK = {'type': 'ephemeral'}
+
+
+@lru_cache(maxsize=64)
+def caches_prompts(model: str) -> bool:
+    """Whether a turn's requests to ``model`` are marked for the provider's
+    prompt cache: a model litellm's own provider resolution names Anthropic.
+    Every other provider's requests go out unmarked."""
+    try:
+        return litellm.get_llm_provider(model)[1] == 'anthropic'
+    except Exception:  # noqa: BLE001 - a model litellm cannot place is not one it caches for
+        return False
+
+
+def cache_marked(cfg: ModelConfig, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """A turn's request as it is sent: for a model that caches prompts
+    (`caches_prompts`), marked so the stable prefix is read from the cache
+    by the next call of the turn and by the next turn within the cache's
+    lifetime, and otherwise ``kwargs`` itself, unchanged.
+
+    The provider renders the tools, then the system note, then the messages,
+    and a mark caches everything before it. Three marks: on the last tool,
+    which keeps the tools cached when the system note changes (a question
+    asked from another document changes its focus line, and another project
+    added changes its last paragraph), on the system note, and the request's
+    own mark (``cache_control`` at the top level), which the provider puts on
+    the last message, so each call extends the cached prefix. Nothing
+    ``kwargs`` holds is changed: the tool schemas are shared."""
+    if not caches_prompts(cfg.model):
+        return kwargs
+    out = {**kwargs, 'cache_control': dict(CACHE_MARK)}
+    tools = kwargs.get('tools')
+    if tools:
+        out['tools'] = tools[:-1] + [{**tools[-1], 'cache_control': dict(CACHE_MARK)}]
+    msgs = kwargs.get('messages') or []
+    if msgs and msgs[0].get('role') == 'system':
+        out['messages'] = [{**msgs[0], 'cache_control': dict(CACHE_MARK)}] + list(msgs[1:])
+    return out
+
+
+def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S):
     """One tiny completion, before the service registers on any project.
 
     A typo in --model, a missing provider key, an --api-base pointing at
@@ -291,6 +338,8 @@ def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S) -> None:
     (``busy_wait=0``): the operator is watching, and a provider still busy
     after the retries raises its refusal (:func:`~plaid_client.workflows.llm.is_busy`),
     which the service starts on all the same.
+
+    Returns the provider's answer, whose cost a capped service counts.
     """
     try:
         resp = retrying(lambda: litellm.completion(**{**_provider_kwargs(cfg), 'timeout': timeout},
@@ -303,6 +352,7 @@ def ping_model(cfg: ModelConfig, timeout: float = PING_TIMEOUT_S) -> None:
         raise
     if not getattr(resp, 'choices', None):
         raise RuntimeError('the provider answered without a completion')
+    return resp
 
 
 def _complete(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], None],
@@ -1118,6 +1168,13 @@ def usage_of(resp) -> Optional[Dict[str, int]]:
     and not exact: for "how full is this thread" that is entirely adequate, and
     it is the reason nothing here is presented to the reader as a precise
     figure.
+
+    ``cache_read`` and ``cache_write`` are the tokens among ``sent`` the
+    provider read from its prompt cache and wrote to it, when it names any
+    (litellm puts Anthropic's ``cache_read_input_tokens`` and
+    ``cache_creation_input_tokens`` into ``prompt_tokens`` and keeps them
+    beside it). A call with none of either has neither key, so ``sent`` and
+    ``received`` mean what they always did.
     """
     u = getattr(resp, 'usage', None)
     if u is None:
@@ -1126,7 +1183,15 @@ def usage_of(resp) -> Optional[Dict[str, int]]:
     received = getattr(u, 'completion_tokens', None)
     if not isinstance(sent, int):
         return None
-    return {'sent': sent, 'received': received if isinstance(received, int) else 0}
+    out = {'sent': sent, 'received': received if isinstance(received, int) else 0}
+    details = getattr(u, 'prompt_tokens_details', None)
+    for key, names in (('cache_read', ((u, 'cache_read_input_tokens'), (details, 'cached_tokens'))),
+                       ('cache_write', ((u, 'cache_creation_input_tokens'), (details, 'cache_creation_tokens')))):
+        n = next((v for v in (getattr(o, a, None) for o, a in names)
+                  if isinstance(v, int) and not isinstance(v, bool)), None)
+        if n:
+            out[key] = n
+    return out
 
 
 def call_usage(resp) -> Optional[Dict[str, int]]:
@@ -1252,17 +1317,55 @@ class Spend:
 
     A call whose provider reported nothing adds nothing, and ``total`` then
     says ``partial`` rather than passing an undercount off as the whole.
+
+    ``ledger`` is the operator's spending limit (`ModelConfig.ledger`), or
+    None: every call counted here is priced and added to it, and a call
+    its provider reported nothing for is priced by the model's tokenizer
+    (what it was sent, ``kwargs``, and what it wrote), for the ledger alone.
+    The cache counts a provider names (``cache_read``, ``cache_write``) are
+    added up in the total beside the others.
     """
 
-    def __init__(self):
+    def __init__(self, ledger: Optional[Any] = None, model: Optional[str] = None):
         self.last: Optional[Dict[str, int]] = None
         self.sent = 0
         self.received = 0
         self.calls = 0
         self.unreported = 0
+        self.cached: Dict[str, int] = {}
+        self.ledger = ledger
+        self.model = model
 
-    def add(self, resp) -> None:
-        self.add_usage(usage_of(resp))
+    def add(self, resp, kwargs: Optional[Dict[str, Any]] = None) -> None:
+        u = usage_of(resp)
+        self.add_usage(u)
+        if u is None:
+            self._charge_unreported(resp, kwargs)
+
+    def _count(self, u: Dict[str, int]) -> None:
+        self.sent += u['sent']
+        self.received += u['received']
+        self.calls += 1
+        for key in ('cache_read', 'cache_write'):
+            if u.get(key):
+                self.cached[key] = self.cached.get(key, 0) + u[key]
+        if self.ledger is not None:
+            self.ledger.charge(u)
+
+    def _charge_unreported(self, resp, kwargs: Optional[Dict[str, Any]]) -> None:
+        """A call its provider reported nothing for, priced for the ledger
+        by the model's tokenizer."""
+        if self.ledger is None or kwargs is None:
+            return
+        try:
+            choices = getattr(resp, 'choices', None) or []
+            msg = getattr(choices[0], 'message', None) if choices else None
+            wrote = _joined(getattr(msg, 'reasoning_content', None), getattr(msg, 'content', None),
+                            json.dumps(_message_to_dict(msg).get('tool_calls') or []) if msg is not None else None)
+            self.ledger.charge({'sent': _sent_tokens(self.model, kwargs) or 0,
+                                'received': token_counter(self.model)(wrote or '')})
+        except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
+            traceback.print_exc()
 
     def add_usage(self, u: Optional[Dict[str, int]]) -> None:
         """One call's ``{sent, received}`` as its provider reported them."""
@@ -1270,11 +1373,9 @@ class Spend:
             self.unreported += 1
             return
         self.last = u
-        self.sent += u['sent']
-        self.received += u['received']
-        self.calls += 1
+        self._count(u)
 
-    def add_aside(self, resp) -> None:
+    def add_aside(self, resp, kwargs: Optional[Dict[str, Any]] = None) -> None:
         """A call made beside the conversation (the reply check): added to
         the total, which is what the turn cost, and never taken as the last
         call's figure, which says how full the thread is and which this
@@ -1282,19 +1383,16 @@ class Spend:
         u = usage_of(resp)
         if u is None:
             self.unreported += 1
+            self._charge_unreported(resp, kwargs)
             return
-        self.sent += u['sent']
-        self.received += u['received']
-        self.calls += 1
+        self._count(u)
 
     def add_counted(self, sent: int, received: int) -> None:
         """A failed call the provider reported nothing for, counted here by
         the model's tokenizer: added to the total, which is what the turn
         cost, and not taken as the last call's figure, which the gauge shows
         as a measurement."""
-        self.sent += sent
-        self.received += received
-        self.calls += 1
+        self._count({'sent': sent, 'received': received})
 
     def usage(self) -> Optional[Dict[str, Any]]:
         """``{sent, received, total}``: the last call of the conversation's
@@ -1307,7 +1405,8 @@ class Spend:
         None when nothing was counted."""
         if self.calls == 0:
             return None
-        total: Dict[str, Any] = {'sent': self.sent, 'received': self.received, 'calls': self.calls}
+        total: Dict[str, Any] = {'sent': self.sent, 'received': self.received, 'calls': self.calls,
+                                 **self.cached}
         if self.unreported:
             total['partial'] = True
         return {**(self.last or {}), 'total': total}
@@ -1555,7 +1654,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     # arguments), so the same one again can be told apart, each with the
     # line its tool gave, which the repeat is traced after.
     made: Dict[tuple, Optional[str]] = {}
-    spend = Spend()
+    spend = Spend(cfg.ledger, cfg.model)
     # Whether this turn's model was told a call it wrote as text did not run.
     wrote_once = False
     # Whether this turn's reply was checked against the plan (`check_the_reply`).
@@ -1662,7 +1761,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             raise
         except Exception as e:  # noqa: BLE001 - a provider failure, a timeout, a cut reply
             return keep_the_plan(e, kwargs, instead)
-        spend.add(resp)
+        spend.add(resp, kwargs)
         choice = resp.choices[0]
         thinking = _thinking_of(choice.message)
         d = _message_to_dict(choice.message)
@@ -1807,11 +1906,19 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
     def asked_once(kwargs: Dict[str, Any], messages: Callable[[], List[Dict[str, Any]]], **ladder):
         """One model call. Refused as too long, it is asked once more on a
         transcript `shrink` cut to the window the refusal named. ``ladder``
-        goes to :func:`_complete` (``timeout_retries``, ``on_try``)."""
+        goes to :func:`_complete` (``timeout_retries``, ``on_try``).
+
+        Not made once the operator's spending limit is reached: the turn
+        stops as a failed call ends it, keeping what it did and what it
+        staged (`keep_the_plan`), so the call that crossed the limit is the
+        last. The request goes out marked for the provider's prompt cache
+        where it keeps one (`cache_marked`)."""
         text_seen('')
         on_thinking('')
+        if cfg.ledger is not None and cfg.ledger.reached():
+            raise TurnFailed(SPEND_CAP_LINE, 'other')
         try:
-            return _complete(cfg, kwargs, text_seen, cancelled, on_thinking, on_busy, **ladder)
+            return _complete(cfg, cache_marked(cfg, kwargs), text_seen, cancelled, on_thinking, on_busy, **ladder)
         except Exception as e:
             if not too_long(e) or shrink is None:
                 raise
@@ -1827,8 +1934,8 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
             text_seen('')
             on_thinking('')
             ladder.get('on_try', lambda: None)()
-            return _complete(cfg, {**kwargs, 'messages': messages()}, text_seen, cancelled, on_thinking, on_busy,
-                             **ladder)
+            return _complete(cfg, cache_marked(cfg, {**kwargs, 'messages': messages()}), text_seen, cancelled,
+                             on_thinking, on_busy, **ladder)
 
     def check_the_reply(text: str) -> Optional[tuple]:
         """The reply check (:data:`REPLY_CHECK_TIMEOUT_S` and the lines
@@ -1845,7 +1952,10 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
         the reply was whole when the check began, and a stop asks for the
         turn to end now, which the reply does (REV-REPLY S2). Its tokens
         count in the turn's total, never as the last call's figure
-        (`Spend.add_aside`)."""
+        (`Spend.add_aside`). Once the operator's spending limit is reached
+        no check is made, and the reply goes through."""
+        if cfg.ledger is not None and cfg.ledger.reached():
+            return None
         kwargs = None
         try:
             plan = plan_line(ws)
@@ -1865,7 +1975,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
                     traceback.print_exc()
             return None
-        spend.add_aside(resp)
+        spend.add_aside(resp, kwargs)
         matches, raw = reply_verdict(resp)
         if matches is None:
             print(f'{cfg.model}: the reply check gave no verdict, so the reply goes through as it is')
@@ -1981,7 +2091,7 @@ def _run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text,
                 if keeper.store(kept):
                     kept_round = kept['id']
             return done(reply, kept_round, bool(kept_round and thought))
-        spend.add(resp)
+        spend.add(resp, kwargs)
         choice = resp.choices[0]
         thinking = _thinking_of(choice.message)
         d = _message_to_dict(choice.message)
