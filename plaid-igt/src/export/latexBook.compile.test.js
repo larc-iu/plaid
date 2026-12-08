@@ -17,7 +17,7 @@ import {
   latexSelection,
   latexVocabulary,
 } from './latexBook.js';
-import { makeFixtureDoc, makeSentence } from './testFixtures.js';
+import { makeFixtureDoc, makeLinkedFixtureDoc, makeSentence } from './testFixtures.js';
 
 const TEX_BIN = process.env.PLAID_TEX_BIN || null;
 const lualatex = TEX_BIN ? path.join(TEX_BIN, 'lualatex') : 'lualatex';
@@ -72,6 +72,29 @@ describe.skipIf(!haveTex)('the LaTeX book compiled with LuaLaTeX', () => {
       expect(toc).toContain('{Abbreviations}');
       expect(toc).toContain('The Fox \\& the Crow');
       expect(toc).toContain('ʔaŋ ɓà');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it('compiles sentences joined by links as lettered sub-examples of one example', () => {
+    const sel = latexSelection(defaultLatexOptions(LAYERS), LAYERS);
+    const doc = makeLinkedFixtureDoc([[2, 0, 'ungrammatical form of']]);
+    const texts = [{ name: 'Linked', tex: formatChapter(doc, sel) }];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-latex-'));
+    try {
+      for (const f of buildLatexBook({ title: 'Book', texts, projectConfig: {} })) {
+        fs.mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true });
+        fs.writeFileSync(path.join(dir, f.path), f.data);
+      }
+      execFileSync(lualatex, ['-interaction=nonstopmode', 'main.tex'], {
+        cwd: dir,
+        stdio: 'ignore',
+        timeout: 120_000,
+      });
+      const log = fs.readFileSync(path.join(dir, 'main.log'), 'utf8');
+      expect(log).not.toMatch(/^! /m);
+      expect(fs.existsSync(path.join(dir, 'main.pdf'))).toBe(true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

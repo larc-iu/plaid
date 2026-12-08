@@ -1,7 +1,9 @@
 // The LaTeX book: a project, or the documents chosen, as LaTeX source a person
 // adds front matter to and compiles with LuaLaTeX into a book of
 // interlinear texts. One chapter per document, one numbered example per
-// sentence, and the example's lines in the order the Analyze tab shows them:
+// sentence (sentences joined by links between them share one, as lettered
+// sub-examples, see exampleLayout), and the example's lines in the order the
+// Analyze tab shows them:
 // the words, each orthography, each word field, the morphemes, each morpheme
 // field, then the sentence fields under the grid.
 //
@@ -60,6 +62,7 @@ import {
 } from '../domain/vocabDictionary.js';
 import { detectDirection, userMetadata, RTL } from '@ui/domain/textDirection.js';
 import { phraseSpeakerFor } from '../domain/sentenceSegments.js';
+import { exampleGroups } from '../domain/sentenceLinks.js';
 
 // ---- the preset: which lines, in which order ------------------------------
 
@@ -572,16 +575,12 @@ function glossLines(columns, selection, docDir, entries) {
 }
 
 /**
- * One sentence as an ExPex example. The free translation, in quotes, is the
- * first field whose role is translation that holds a value for the sentence
- * (translationFieldOf). Every other sentence field with a value follows under
- * its field name.
+ * One sentence's gloss as ExPex lines, `\begingl` to `\endgl`. The free
+ * translation, in quotes, is the first field whose role is translation that
+ * holds a value for the sentence (translationFieldOf). Every other sentence
+ * field with a value follows under its field name.
  */
-export function formatExample(
-  sentence,
-  selection,
-  { docDir = 'ltr', speaker = null, entries = null } = {},
-) {
+function glossBlock(sentence, selection, { docDir = 'ltr', speaker = null, entries = null } = {}) {
   const columns = sentenceColumns(sentence, selection);
   const lines = glossLines(columns, selection, docDir, entries);
   const translated = translationFieldOf(selection.translationFields, sentence.annotations);
@@ -589,10 +588,9 @@ export function formatExample(
     .filter((name) => name !== translated)
     .map((name) => ({ name, value: texLine(sentence.annotations?.[name]?.value ?? '') }))
     .filter((f) => f.value !== '');
-  const out = ['\\ex', '\\begingl'];
+  const out = ['\\begingl'];
   if (speaker) out.push(`\\glpreamble \\PlaidSpeaker{${runText(speaker, docDir)}} //`);
-  // An empty sentence still takes its number, so the examples keep the
-  // numbering the Analyze tab gives the sentences.
+  // An empty sentence still takes its number.
   const [first = ['{}'], ...rest] = lines;
   out.push(`\\gla ${first.join(' ')} //`);
   for (const line of rest) out.push(`\\glb ${line.join(' ')} //`);
@@ -605,8 +603,57 @@ export function formatExample(
     // Braced, so a // in the text is not the end of the line.
     out.push(`\\glft {${parts.join(' ')}} //`);
   }
-  out.push('\\endgl', '\\xe');
+  out.push('\\endgl');
+  return out;
+}
+
+/** One sentence as an ExPex example of its own. */
+export function formatExample(sentence, selection, options = {}) {
+  return ['\\ex', ...glossBlock(sentence, selection, options), '\\xe'].join('\n');
+}
+
+/**
+ * Sentences joined by links as one ExPex example, each a lettered
+ * sub-example: (12a), (12b). `items` are `{sentence, speaker}` in the order
+ * they print.
+ */
+export function formatExampleGroup(items, selection, options = {}) {
+  const out = ['\\pex'];
+  for (const { sentence, speaker } of items) {
+    out.push('\\a', ...glossBlock(sentence, selection, { ...options, speaker }));
+  }
+  out.push('\\xe');
   return out.join('\n');
+}
+
+const SUB_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+// The letter of the `i`th sub-example: a to z, then aa, ab and on.
+const subLetter = (i) =>
+  i < SUB_LETTERS.length
+    ? SUB_LETTERS[i]
+    : `${subLetter(Math.floor(i / SUB_LETTERS.length) - 1)}${SUB_LETTERS[i % SUB_LETTERS.length]}`;
+
+/**
+ * How a document's sentences print as examples: a list of examples, each a
+ * list of its sentences in print order. A sentence linked to nothing is an
+ * example of its own. Sentences joined by links between them
+ * (domain/sentenceLinks.js exampleGroups) are one example, printed where its
+ * first sentence is, the sentence the others link to first. Also `numberOf`:
+ * each sentence id to `[example, letter]`, numbers from 1, the letter '' for
+ * a sentence printed alone.
+ */
+export function exampleLayout(igtDoc) {
+  const sentences = igtDoc?.sortedSentences || [];
+  const byId = new Map(sentences.map((s) => [s.id, s]));
+  const groups = exampleGroups(
+    sentences.map((s) => s.id),
+    igtDoc?.sentenceLinks || [],
+  ).map((ids) => ids.map((id) => byId.get(id)));
+  const numberOf = new Map();
+  groups.forEach((group, i) => {
+    group.forEach((s, j) => numberOf.set(s.id, [i + 1, group.length > 1 ? subLetter(j) : '']));
+  });
+  return { groups, numberOf };
 }
 
 // ---- one document ---------------------------------------------------------
@@ -648,9 +695,21 @@ export function formatChapter(igtDoc, selection, { entries = null } = {}) {
   }
   if (docDir === RTL) out.push('\\begin{PlaidRightToLeft}', '');
   const alignment = igtDoc.alignmentTokens || [];
-  for (const sentence of igtDoc.sortedSentences || []) {
-    const speaker = phraseSpeakerFor(sentence, alignment);
-    out.push(formatExample(sentence, selection, { docDir, speaker, entries }), '');
+  for (const group of exampleLayout(igtDoc).groups) {
+    const items = group.map((sentence) => ({
+      sentence,
+      speaker: phraseSpeakerFor(sentence, alignment),
+    }));
+    out.push(
+      items.length === 1
+        ? formatExample(items[0].sentence, selection, {
+            docDir,
+            speaker: items[0].speaker,
+            entries,
+          })
+        : formatExampleGroup(items, selection, { docDir, entries }),
+      '',
+    );
   }
   if (docDir === RTL) out.push('\\end{PlaidRightToLeft}', '');
   return `${out.join('\n')}\n`;
@@ -1071,21 +1130,24 @@ export const linkedEntryIds = (igtDoc, out = new Set()) => {
 
 /**
  * The book's example number of each sentence, word and morpheme of `igtDoc`
- * that is in `wanted` (exampleKey strings), as [chapter, example]: the
- * chapter is the document's place in the book, the example its sentence's,
- * both from 1.
+ * that is in `wanted` (exampleKey strings), as [chapter, example, letter]:
+ * the chapter is the document's place in the book, the example its
+ * sentence's (exampleLayout), both from 1, and the letter its sub-example's,
+ * '' for a sentence printed alone.
  */
 export const exampleNumbersOf = (igtDoc, docId, chapter, wanted, out = new Map()) => {
-  (igtDoc?.sortedSentences || []).forEach((sentence, i) => {
+  const { numberOf } = exampleLayout(igtDoc);
+  for (const sentence of igtDoc?.sortedSentences || []) {
+    const [example, letter] = numberOf.get(sentence.id);
     const ids = [sentence.id];
     for (const token of sentence.tokens || []) {
       ids.push(token.id, ...(token.morphemes || []).map((m) => m.id));
     }
     for (const id of ids) {
       const key = exampleKey(docId, id);
-      if (wanted.has(key) && !out.has(key)) out.set(key, [chapter, i + 1]);
+      if (wanted.has(key) && !out.has(key)) out.set(key, [chapter, example, letter]);
     }
-  });
+  }
   return out;
 };
 
@@ -1166,10 +1228,10 @@ function vocabularyEntries({ vocab, choice, scope, used, exampleNumbers }) {
       seen.add(at.join('.'));
       refs.push(at);
     }
-    refs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    refs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] ?? '').localeCompare(b[2] ?? ''));
     if (refs.length) {
       out.push(
-        `\\PlaidEntryExamples{${refs.map(([c, n]) => `\\PlaidExampleRef{${c}}{${n}}`).join(', ')}}`,
+        `\\PlaidEntryExamples{${refs.map(([c, n, l = '']) => `\\PlaidExampleRef{${c}}{${n}}{${l}}`).join(', ')}}`,
       );
     }
     return out;
@@ -1538,7 +1600,7 @@ end, 'plaid.glossrows')
 \\newcommand{\\PlaidEntryGloss}[1]{‘#1’}            % its gloss
 \\newcommand{\\PlaidEntryField}[2]{\\textit{#1:} #2.} % each other field
 \\newcommand{\\PlaidEntryExamples}[1]{(#1)}         % the examples that show it
-\\newcommand{\\PlaidExampleRef}[2]{\\hyperlink{plaidex.#1.#2}{#1.#2}} % chapter and example
+\\newcommand{\\PlaidExampleRef}[3]{\\hyperlink{plaidex.#1.#2}{#1.#2#3}} % chapter, example and sub-example letter
 \\newcommand{\\PlaidSense}[2]{\\textbf{#1.}~#2}     % a sense, by its number
 \\newcommand{\\PlaidEntryTarget}[2]{\\hypertarget{plaidentry.#1}{#2}} % where a link to an entry goes
 \\newcommand{\\PlaidLinked}[2]{\\leavevmode\\rlap{#2}#1}              % a cell, and over it its links

@@ -90,6 +90,29 @@ export function makeFixtureDoc({ alignmentTokens = [], mediaUrl = null } = {}) {
   };
 }
 
+/**
+ * The fixture document with three sentences, each the fixture's sentence
+ * under its own id and translation (one, two, three), and links between them
+ * as `[sourceIndex, targetIndex, label]`.
+ */
+export function makeLinkedFixtureDoc(links = []) {
+  const doc = makeFixtureDoc();
+  const [base] = doc.sortedSentences;
+  const span = (value) => ({ id: `sp-${value}`, value, metadata: {} });
+  doc.sortedSentences = ['one', 'two', 'three'].map((word, i) => ({
+    ...base,
+    id: `s-${word}`,
+    annotations: { ...base.annotations, Translation: span(`Sentence ${word}.`) },
+  }));
+  doc.sentenceLinks = links.map(([a, b, label], i) => ({
+    id: `r-${i}`,
+    source: doc.sortedSentences[a].id,
+    target: doc.sortedSentences[b].id,
+    label,
+  }));
+  return doc;
+}
+
 /** A time-alignment token: char extent + {timeBegin, timeEnd} (seconds),
  * plus the optional diarization speaker the .eaf export splits tiers on. */
 export const makeAlignmentToken = (id, begin, end, timeBegin, timeEnd, speaker = null) => ({
