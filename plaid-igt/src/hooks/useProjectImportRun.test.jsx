@@ -516,7 +516,9 @@ describe('a planned import', () => {
   const plannedClient = (onIngest) => ({
     withOperation: async (_label, fn) => fn(),
     imports: { ingest: async (body) => onIngest(body) },
-    projects: { setConfig: async () => {}, get: async () => ({}) },
+    // The record goes with a plan that has recordings to send, and is
+    // cleared after them.
+    projects: { setConfig: async () => {}, get: async () => ({}), deleteConfig: async () => {} },
   });
   const structure = (id) => () => ({
     project: { id, name: 'Same name' },
