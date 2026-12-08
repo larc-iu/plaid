@@ -874,9 +874,10 @@ describe('round trip through the exporter', () => {
     const { schema } = reimport();
     expect(schema.fields).toEqual(
       expect.arrayContaining([
-        // Translated_Text says what its field holds.
-        { name: 'Translation', scope: 'Sentence', sentenceRole: 'translation' },
-        { name: 'Gloss', scope: 'Morpheme' },
+        // Translated_Text says what its field holds, and the fields CLDF's
+        // own columns fill are marked as such.
+        { name: 'Translation', scope: 'Sentence', sentenceRole: 'translation', bound: true },
+        { name: 'Gloss', scope: 'Morpheme', bound: true },
         { name: 'POS', scope: 'Word' },
       ]),
     );

@@ -48,8 +48,6 @@ const lexiconNames = (lexicon, fallback = 'Lexicon') => {
   return names;
 };
 
-const META_LANGUAGE_FIELDS = new Set(['Gloss', 'Translation', 'Note']);
-
 /** The import record's kind for a CLDF dataset. Stored, not shown. */
 export const CLDF_IMPORT_KIND = 'CLDF'; // i18n-ignore: stored
 
@@ -75,7 +73,9 @@ export function deriveSetupData(build, projectName, { vocabularyName = 'Lexicon'
       scope: f.scope,
       lang:
         f.lang ??
-        (META_LANGUAGE_FIELDS.has(f.name) ? build.languages?.meta?.iso639P3 || null : null),
+        // A field CLDF's Gloss, Translated_Text or Comment filled is in the
+        // meta language, whatever it is called.
+        (f.bound ? build.languages?.meta?.iso639P3 || null : null),
       ...(f.sentenceRole ? { sentenceRole: f.sentenceRole } : {}),
     })),
     // A dataset says nothing about which words to skip, so the project gets

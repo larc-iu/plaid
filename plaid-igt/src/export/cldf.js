@@ -123,6 +123,9 @@ const columnSchema = (c) => {
   if (c.required) out.required = true;
   if (c.propertyUrl) out.propertyUrl = term(c.propertyUrl);
   if (c.description) out['dc:description'] = c.description;
+  // The name of the field a CLDF column is filled from, so our own import
+  // gives that field its own name back rather than the column's.
+  if (c.field) out['dc:title'] = c.field;
   out.datatype = c.datatype || 'string';
   // A required column whose empty cell is a present, empty value: a sense
   // with nothing in the field chosen for its Description is still a sense.
@@ -855,11 +858,20 @@ export function buildCldfDataset({
       // not: pycldf's Example.igt reads each by name and fails when the column
       // is not there.
       col('Analyzed_Word', { propertyUrl: 'analyzedWord', separator: '\t', keep: true }),
-      col('Gloss', { propertyUrl: 'gloss', separator: '\t', keep: true }),
-      col('Translated_Text', { propertyUrl: 'translatedText', keep: true }),
+      col('Gloss', {
+        propertyUrl: 'gloss',
+        separator: '\t',
+        keep: true,
+        field: o.glossField || null,
+      }),
+      col('Translated_Text', {
+        propertyUrl: 'translatedText',
+        keep: true,
+        field: o.translationField || null,
+      }),
       col('Meta_Language_ID', { propertyUrl: 'metaLanguageReference' }),
       col('LGR_Conformance', { propertyUrl: 'lgrConformance' }),
-      col('Comment', { propertyUrl: 'comment' }),
+      col('Comment', { propertyUrl: 'comment', field: o.commentField || null }),
       col('Contribution_ID', { propertyUrl: 'contributionReference' }),
       col('Position', { propertyUrl: 'position', datatype: 'integer' }),
       // i18n-ignore: written into the dataset

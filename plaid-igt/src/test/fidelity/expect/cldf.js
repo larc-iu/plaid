@@ -36,7 +36,6 @@ import {
   removeLayers,
   removeSpans,
   removeTokens,
-  renameSpanLayer,
   scopeOfLayer,
   spanLayers,
   surface,
@@ -686,10 +685,7 @@ export default {
         'layers.fieldOrder',
       ],
       // A field with no non-empty value left does not come back, and the rest
-      // keep their order with config { scope }. The Translated_Text field is
-      // named Translation, the Comment field Note and the morpheme Gloss field
-      // Gloss. A sentence field wanting a name one of those took keeps its
-      // column name, and is renamed first so no two layers share a key.
+      // keep their names and order with config { scope }.
       apply(expected, actual, ctx) {
         const used = new Set(
           docs(expected).flatMap((d) =>
@@ -707,16 +703,6 @@ export default {
         const bound = bindings(ctx.source);
         const translation = layer(expected, `span:sentence/${bound.translation}`);
         const comment = layer(expected, `span:sentence/${bound.comment}`);
-        const taken = new Set([translation && 'Translation', comment && 'Note'].filter(Boolean));
-        for (const l of spanLayers(expected)) {
-          if (!l.key.startsWith('span:sentence/') || l === translation || l === comment) continue;
-          if (taken.has(l.name)) renameSpanLayer(expected, l.key, `Sentence_${l.name}`);
-        }
-        if (translation) renameSpanLayer(expected, translation.key, 'Translation');
-        if (comment) renameSpanLayer(expected, comment.key, 'Note');
-        const gloss =
-          bound.glossScope === 'morpheme' && layer(expected, `span:morpheme/${bound.gloss}`);
-        if (gloss) renameSpanLayer(expected, gloss.key, 'Gloss');
 
         // The sentence fields sit in the file's column order: the one bound to
         // Translated_Text, the one bound to Comment, then the rest as they were.

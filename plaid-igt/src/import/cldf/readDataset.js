@@ -206,6 +206,8 @@ function buildComponent({ url, conformsTo, columnSpecs, rows, delimiter }) {
       term: spec ? termOf(spec.propertyUrl) : null,
       separator: spec?.separator ?? null,
       nulls: spec ? nullsOf(spec) : [''],
+      // The field our own export filled a CLDF column from (its dc:title).
+      field: typeof spec?.['dc:title'] === 'string' ? spec['dc:title'] : null,
     };
   });
   const byTerm = {};

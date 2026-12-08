@@ -197,25 +197,6 @@ function renumberSiblings(s, key) {
     });
 }
 
-/** Rename a span layer, rewriting its key and every span in it. */
-export function renameSpanLayer(s, key, name) {
-  const l = layer(s, key);
-  if (!l || l.name === name) return key;
-  const next = `${siblingPrefix(key)}${name}`;
-  l.name = name;
-  l.key = next;
-  // Relation layers beneath it are keyed `relation:<role>/<span name>/<name>`.
-  const oldPrefix = `relation:${key.slice('span:'.length)}/`;
-  const newPrefix = `relation:${next.slice('span:'.length)}/`;
-  const move = (k) => (k.startsWith(oldPrefix) ? newPrefix + k.slice(oldPrefix.length) : k);
-  for (const d of docs(s)) {
-    for (const sp of d.spans) if (sp.layer === key) sp.layer = next;
-    for (const r of d.relations) r.layer = move(r.layer);
-  }
-  for (const rl of s.layers) rl.key = move(rl.key);
-  return next;
-}
-
 // ---- recomputing keys --------------------------------------------------------------
 
 // A reference marker snapshot.js writes in place of an id inside metadata or

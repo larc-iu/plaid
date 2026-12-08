@@ -4,8 +4,8 @@
 // project is compared with the old one. "Carried" means the feature comes back as it was, apart
 // from the import's bookkeeping under `stamps`. CLDF stores no character offsets, so the import
 // rebuilds the text from each example's Primary_Text and places each word by the text the export
-// wrote for it (Surface_Word), and it reads the fields bound to CLDF terms back under its own names (Gloss,
-// Translation, Note). The 'changed' entries say exactly how.
+// wrote for it (Surface_Word), and it reads the fields bound to CLDF terms back under the names the
+// export records for them. The 'changed' entries say exactly how.
 
 // A loss the 2026-09-17 ruling accepts as a wart: whatever the import gives back
 // passes, so the comparison takes it out of both sides (expect/index.js).
@@ -173,7 +173,7 @@ export default {
     },
     'layers.fieldSentence': {
       carried: 'changed',
-      how: 'A sentence field comes back only when at least one sentence has a non-empty value in it. The field bound to Translated_Text comes back named Translation and the one bound to Comment named Note, whatever they were called. Every other sentence field comes back under its own name, except that one wanting a name a bound field already took keeps its column name instead (Sentence_Translation). Its config comes back as { scope }, plus lang as layers.fieldLang says and sentenceRole as layers.fieldSentenceRole says.',
+      how: 'A sentence field comes back only when at least one sentence has a non-empty value in it. Every sentence field comes back under its own name, the ones bound to Translated_Text and Comment included, since the export records their names. Its config comes back as { scope }, plus lang as layers.fieldLang says and sentenceRole as layers.fieldSentenceRole says.',
     },
     'layers.fieldWord': {
       carried: 'changed',
@@ -181,7 +181,7 @@ export default {
     },
     'layers.fieldMorpheme': {
       carried: 'changed',
-      how: 'A morpheme field comes back only when at least one morpheme has a non-empty value in it. The field bound to Gloss comes back named Gloss whatever it was called, and every other one under its own name. Its config comes back as { scope }, plus lang as layers.fieldLang says.',
+      how: 'A morpheme field comes back only when at least one morpheme has a non-empty value in it. Every morpheme field comes back under its own name, the one bound to Gloss included, since the export records its name. Its config comes back as { scope }, plus lang as layers.fieldLang says.',
     },
     'layers.fieldSameNameTwoScopes': {
       carried: 'changed',
@@ -189,7 +189,7 @@ export default {
     },
     // Ruled by the user, 2026-09-17: imports keep field order. The export writes the columns of
     // unbound fields in project order, but the import creates fields in the order it first meets a
-    // value, with the bound Translation, Note and Gloss ahead of the rest, so this is a bug today.
+    // value, with the bound translation, note and gloss fields ahead of the rest, so this is a bug today.
     'layers.fieldOrder': {
       carried: 'changed',
       how: 'Word and morpheme fields keep their order. Sentence fields come back in the order the file holds them, which is the field bound to Translated_Text, then the one bound to Comment, then the rest in the order the export wrote their columns, since those two are columns of their own that a project field order cannot move.',
@@ -199,7 +199,7 @@ export default {
       kind: 'ruled',
       ruling: PARITY_RULING,
       wart: true,
-      why: 'No column records the writing system of its field. The import sets lang to the meta language’s ISO 639-3 code on every field named Gloss, Translation or Note, and on no other field.',
+      why: 'No column records the writing system of its field. The import sets lang to the meta language’s ISO 639-3 code on every field CLDF’s Gloss, Translated_Text or Comment filled, and on no other field.',
     },
     'layers.fieldLexiconField': {
       carried: false,

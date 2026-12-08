@@ -231,11 +231,18 @@ export function deriveImportOptions(dataset) {
     customColumns[name] = { scope: 'Sentence', name, enabled: false };
   }
 
+  // Our own export names the field each of Gloss, Translated_Text and Comment
+  // was filled from (the column's dc:title), and that field comes back under
+  // its own name. Any other dataset's get CLDF's.
+  const fieldOf = (term, fallback) => {
+    const name = own ? examples.byTerm?.[term]?.field : null;
+    return typeof name === 'string' && name.trim() ? name : fallback;
+  };
   return {
     glossScope: morphemeAligned ? 'Morpheme' : 'Word',
-    glossField: 'Gloss',
-    translationField: 'Translation',
-    commentField: 'Note',
+    glossField: fieldOf('gloss', 'Gloss'),
+    translationField: fieldOf('translatedText', 'Translation'),
+    commentField: fieldOf('comment', 'Note'),
     groupBy,
     customColumns,
   };
@@ -544,6 +551,15 @@ export function buildCldfDocuments(dataset, options = {}) {
   // role. A custom column's field gets the one its name proposes, at setup.
   const sentenceRoles = new Map();
   if (o.commentField) sentenceRoles.set(o.commentField, SENTENCE_ROLES.NOTE);
+  // The fields CLDF's Gloss, Translated_Text and Comment fill, by scope and
+  // name: they are in the dataset's meta language (deriveSetupData). A gloss
+  // line that does not segment goes to the word field of the gloss's name.
+  const boundFields = new Set([
+    `${o.glossScope}:${o.glossField}`,
+    `Word:${o.glossField}`,
+    `Sentence:${o.translationField}`,
+    `Sentence:${o.commentField}`,
+  ]);
   const translationFieldFor = (metaLanguageId) => {
     if (!metaLanguageId || metaLanguageIds.size <= 1) {
       sentenceRoles.set(o.translationField, SENTENCE_ROLES.TRANSLATION);
@@ -1031,6 +1047,7 @@ export function buildCldfDocuments(dataset, options = {}) {
         scope,
         ...(lang ? { lang } : {}),
         ...(sentenceRole ? { sentenceRole } : {}),
+        ...(boundFields.has(`${scope}:${name}`) ? { bound: true } : {}),
       });
     }
   };

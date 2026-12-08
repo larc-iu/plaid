@@ -489,3 +489,50 @@ describe('a lexicon not in the current export’s shape', () => {
     ]);
   });
 });
+
+// REV-CLDFFIX F3: the fields CLDF's Gloss, Translated_Text and Comment were
+// filled from come back under their own names, so a project whose bound
+// translation is not called "Translation" keeps both its fields as they were.
+describe('the fields bound to CLDF’s own columns', () => {
+  it('come back under their own names, beside a field called Translation', () => {
+    const doc = makeFixtureDoc();
+    const [first] = doc.sortedSentences;
+    first.annotations = {
+      ...first.annotations,
+      'Free translation': { value: 'Free.' },
+      Translation: { value: 'Other.' },
+      Remark: { value: 'A remark.' },
+    };
+    const { build } = exportThenRead([doc], {
+      ...OPTIONS,
+      translationField: 'Free translation',
+      commentField: 'Remark',
+      extras: { ...OPTIONS.extras, sentence: ['Translation'] },
+    });
+    expect(build.documents[0].sentences[0].fields).toMatchObject({
+      'Free translation': 'Free.',
+      Translation: 'Other.',
+      Remark: 'A remark.',
+    });
+    const sentenceFields = build.schema.fields.filter((f) => f.scope === 'Sentence');
+    expect(sentenceFields).toEqual(
+      expect.arrayContaining([
+        { name: 'Free translation', scope: 'Sentence', sentenceRole: 'translation', bound: true },
+        { name: 'Remark', scope: 'Sentence', sentenceRole: 'note', bound: true },
+        { name: 'Translation', scope: 'Sentence' },
+      ]),
+    );
+    expect(build.warnings.join(' ')).not.toMatch(/both arrive/);
+    // The morpheme field bound to Gloss keeps its name too.
+    expect(build.schema.fields).toContainEqual({ name: 'Gloss', scope: 'Morpheme', bound: true });
+  });
+
+  it('come back under CLDF’s names from a dataset that does not name them', () => {
+    const { dataset } = exportThenRead([makeFixtureDoc()]);
+    for (const c of dataset.components.ExampleTable.columns) delete c.field;
+    const o = buildCldfDocuments(dataset);
+    expect(o.schema.fields.map((f) => f.name)).toEqual(
+      expect.arrayContaining(['Translation', 'Gloss']),
+    );
+  });
+});
