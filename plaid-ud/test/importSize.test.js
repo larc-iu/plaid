@@ -137,3 +137,50 @@ test('the words, spans and relations of a large import go in chunks', async () =
   assert.ok(rows.some(([name]) => name === 'spans'));
   assert.ok(rows.some(([name]) => name === 'relations'));
 });
+
+// Rows of a request: what its bulk creates carry, the text aside.
+const rowsOf = (ops) =>
+  ops.reduce((n, [name, args]) => n + (name === 'texts.create' ? 0 : args[0].length), 0);
+
+// Bulk creates that follow one another share a request while together they
+// hold at most CHUNK rows, so a short document is one request, not one per
+// layer, and no request holds more rows than one chunk.
+test('bulk creates share a request up to CHUNK rows', async () => {
+  const requests = [];
+  const recording = () => {
+    const client = cappedClient(Infinity);
+    const batched = client.batched;
+    client.batched = (fn) =>
+      batched(async (b) => {
+        const ops = [];
+        const op =
+          (name, send) =>
+          (...args) => (ops.push([name, args]), send(...args));
+        await fn({
+          texts: { create: op('texts.create', b.texts.create) },
+          tokens: { bulkCreate: op('tokens', b.tokens.bulkCreate) },
+          spans: { bulkCreate: op('spans', b.spans.bulkCreate) },
+          relations: { bulkCreate: op('relations', b.relations.bulkCreate) },
+        });
+        requests.push(ops);
+      });
+    return client;
+  };
+
+  // Five sentences of ten words: 405 rows in all, one request.
+  const short = treebank(5);
+  const info = getUdLayerInfo(rawDocFromConllu(short, 'm', { enhanced: true }));
+  await ConlluDocument.importFromConllu(recording(), 'p1', 'm', short, info);
+  assert.equal(requests.length, 1);
+  assert.equal(rowsOf(requests[0]), 405);
+  assert.equal(requests[0][0][0], 'texts.create');
+
+  // 120 sentences: every request at most CHUNK rows, the text in the first.
+  requests.length = 0;
+  const long = treebank(120);
+  await ConlluDocument.importFromConllu(recording(), 'p1', 'm', long, info);
+  assert.ok(requests.length > 1);
+  assert.ok(requests.every((ops) => rowsOf(ops) <= 500));
+  assert.equal(requests.flat().filter(([name]) => name === 'texts.create').length, 1);
+  assert.equal(requests[0][0][0], 'texts.create');
+});

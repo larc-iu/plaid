@@ -10,7 +10,7 @@ import { SUPPRESS_KEY, planEnhancedRow } from './enhancedGraph.js';
 import { humanizeError, statusOf } from '../../../plaid-ui/src/lib/errors.js';
 import { msg, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { createOnce } from '../../../plaid-ui/src/lib/createOnce.js';
-import { sendInChunks } from '../../../plaid-ui/src/domain/bulkChunks.js';
+import { CHUNK, chunk } from '../../../plaid-ui/src/domain/bulkChunks.js';
 
 // The parsed file with every string in it composed (NFC), as the server
 // stores text, so the text built of the forms and the tokens measured on it
@@ -543,35 +543,51 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
       if (n > 0) importWarnings.push(t(message, { n }));
     }
 
-    // The text with its sentences in one request (a sentence layer
-    // partitions its text, so they arrive together), then the words, the
-    // morphemes, the annotation spans and the relations, each in bulk
-    // requests of CHUNK rows (plaid-ui bulkChunks.js), so no request holds
-    // the write lock for a whole document's rows or passes the server's cap
-    // on a request's body. Every row is made under an id minted here, so the
-    // later requests name the earlier rows without waiting. A refusal of any
-    // of them is taken back by the catch, which deletes the document.
-    await client.batched(async (b) => {
-      b.texts.create(textLayer.id, createdDocumentId, hierarchy.text, undefined, undefined, {
-        id: textId,
-        // Where the words begin and end, which the server composes the body
-        // by, only when a character is left decomposed for them.
-        ...(hierarchy.text !== hierarchy.text.normalize('NFC') && {
-          tokenEdges: [...new Set(wordOps.flatMap((op) => [op.begin, op.end]))],
-        }),
+    // The text with its sentences first (a sentence layer partitions its
+    // text, so they arrive together), then the words, the morphemes, the
+    // annotation spans and the relations, each layer's rows cut into bulk
+    // creates of CHUNK rows (plaid-ui bulkChunks.js). Bulk creates that
+    // follow one another share a request while together they hold at most
+    // CHUNK rows, so no request holds the write lock for more rows than one
+    // chunk or passes the server's cap on a request's body, and a short
+    // document is a few requests rather than one per layer. Every row is made
+    // under an id minted here, so the later requests name the earlier rows
+    // without waiting. A refusal of any of them is taken back by the catch,
+    // which deletes the document.
+    const requests = [
+      {
+        rows: sentenceOps.length,
+        writes: [
+          (b) => {
+            b.texts.create(textLayer.id, createdDocumentId, hierarchy.text, undefined, undefined, {
+              id: textId,
+              // Where the words begin and end, which the server composes the
+              // body by, only when a character is left decomposed for them.
+              ...(hierarchy.text !== hierarchy.text.normalize('NFC') && {
+                tokenEdges: [...new Set(wordOps.flatMap((op) => [op.begin, op.end]))],
+              }),
+            });
+            b.tokens.bulkCreate(sentenceOps);
+          },
+        ],
+      },
+    ];
+    const queue = (kind, ops) =>
+      chunk(ops).forEach((slice) => {
+        const last = requests[requests.length - 1];
+        const write = (b) => b[kind].bulkCreate(slice);
+        if (last.rows + slice.length <= CHUNK) {
+          last.rows += slice.length;
+          last.writes.push(write);
+        } else {
+          requests.push({ rows: slice.length, writes: [write] });
+        }
       });
-      b.tokens.bulkCreate(sentenceOps);
-    });
-    for (const ops of [wordOps, morphemeOps]) {
-      await sendInChunks(ops, (slice) => client.batched(async (b) => b.tokens.bulkCreate(slice)));
-    }
-    for (const ops of [formOps, lemmaOps, uposOps, xposOps, featOps]) {
-      await sendInChunks(ops, (slice) => client.batched(async (b) => b.spans.bulkCreate(slice)));
-    }
-    for (const ops of [relationOps, enhancedOps]) {
-      await sendInChunks(ops, (slice) =>
-        client.batched(async (b) => b.relations.bulkCreate(slice)),
-      );
+    [wordOps, morphemeOps].forEach((ops) => queue('tokens', ops));
+    [formOps, lemmaOps, uposOps, xposOps, featOps].forEach((ops) => queue('spans', ops));
+    [relationOps, enhancedOps].forEach((ops) => queue('relations', ops));
+    for (const { writes } of requests) {
+      await client.batched(async (b) => writes.forEach((write) => write(b)));
     }
 
     return { documentId: createdDocumentId, name: storedName, importWarnings };
