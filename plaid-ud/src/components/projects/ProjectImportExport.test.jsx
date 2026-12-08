@@ -14,8 +14,27 @@ const unreachable = () =>
     { status: 503 },
   );
 const loads = vi.hoisted(() => ({ delay: 0, live: 0, mostLive: 0 }));
+// The import stands in for the real one: it reports half and then all of
+// each document written, waiting for the test to look after each report.
+const imports = vi.hoisted(() => ({ configured: false, next: null, seen: [] }));
+vi.mock('../../utils/udLayerUtils.js', async (actual) => {
+  const real = await actual();
+  return {
+    ...real,
+    getUdLayerInfo: (project) =>
+      imports.configured ? { isConfigured: true } : real.getUdLayerInfo(project),
+  };
+});
 vi.mock('../../domain/ConlluDocument.js', () => ({
   ConlluDocument: {
+    importFromConllu: async (_client, _projectId, name, _text, _info, options) => {
+      imports.seen.push(name);
+      for (const within of [0.5, 1]) {
+        options.onProgress(within);
+        await new Promise((r) => (imports.next = r));
+      }
+      return { documentId: `id-${name}`, name, importWarnings: [] };
+    },
     load: async () => {
       loads.live += 1;
       loads.mostLive = Math.max(loads.mostLive, loads.live);
@@ -164,6 +183,63 @@ describe('the import card on a project with no UD layers', () => {
     expect(
       [...view.container.querySelectorAll('a')].some((a) => a.textContent.trim() === 'Set it up'),
     ).toBe(false);
+    await view.unmount();
+  });
+});
+
+// One file of two documents, each written in parts: the bar moves inside the
+// file, across its documents and within each, and the line names the one
+// importing.
+describe('the import progress inside one file', () => {
+  it('moves across the documents of a file and within each', async () => {
+    imports.configured = true;
+    imports.seen = [];
+    const view = await renderComponent(app);
+    await view.step(settle);
+    const input = view.container.querySelector('input[type="file"]');
+    const text = [
+      '# newdoc id = first',
+      '# text = a',
+      '1\ta\ta\tX\t_\t_\t0\troot\t_\t_',
+      '',
+      '# newdoc id = second',
+      '# text = b',
+      '1\tb\tb\tX\t_\t_\t0\troot\t_\t_',
+      '',
+    ].join('\n');
+    Object.defineProperty(input, 'files', {
+      value: [new File([text], 'two.conllu')],
+      configurable: true,
+    });
+    await view.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    const button = [...view.container.querySelectorAll('button')].find((b) =>
+      b.textContent.trim().startsWith('Import ('),
+    );
+    await view.step(async () => {
+      button.click();
+      await settle();
+    });
+    const shown = [];
+    for (let k = 0; k < 4; k++) {
+      shown.push([
+        document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'),
+        [...document.body.querySelectorAll('p')].find((p) => p.textContent.startsWith('Document '))
+          ?.textContent,
+      ]);
+      await view.step(async () => {
+        imports.next();
+        await settle();
+      });
+    }
+    expect(imports.seen).toEqual(['first', 'second']);
+    expect(shown).toEqual([
+      ['25', 'Document 1 of 2: first'],
+      ['50', 'Document 1 of 2: first'],
+      ['75', 'Document 2 of 2: second'],
+      ['100', 'Document 2 of 2: second'],
+    ]);
+    expect(view.container.textContent).toContain('Imported 2 of 2');
+    imports.configured = false;
     await view.unmount();
   });
 });

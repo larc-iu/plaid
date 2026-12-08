@@ -31,6 +31,7 @@
   "Default fields": "Champs par défaut",
   "Default options for {name}": "Options par défaut de {name}",
   "Display name (optional)": "Nom affiché (facultatif)",
+  "Document {i} of {n}: {name}": "Document {i} sur {n} : {name}",
   "Drop <code>{extension}</code> files here, or click to choose": "Déposez ici des fichiers <code>{extension}</code>, ou cliquez pour choisir",
   "Drop <code>{extension}</code> or <code>.zip</code> files here, or click to choose": "Déposez ici des fichiers <code>{extension}</code> ou <code>.zip</code>, ou cliquez pour choisir",
   "Each use creates one account.": "Chaque utilisation crée un compte.",

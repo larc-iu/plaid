@@ -184,3 +184,43 @@ test('bulk creates share a request up to CHUNK rows', async () => {
   assert.equal(requests.flat().filter(([name]) => name === 'texts.create').length, 1);
   assert.equal(requests[0][0][0], 'texts.create');
 });
+
+// The import page's bar moves inside one document: after each request the
+// importer says how much of the document is written, by rows, so a long
+// document is not a still bar for minutes.
+test('a document of several requests reports its progress in rising steps ending at whole', async () => {
+  const input = treebank(120);
+  const info = getUdLayerInfo(rawDocFromConllu(input, 'm', { enhanced: true }));
+  const client = cappedClient(Infinity);
+  const seen = [];
+  await ConlluDocument.importFromConllu(client, 'p1', 'm', input, info, {
+    onProgress: (within) => seen.push([within, client.sizes.length]),
+  });
+  assert.ok(client.sizes.length > 1, `sent as ${client.sizes.length} requests`);
+  // Once per request, after it was sent.
+  assert.deepEqual(
+    seen.map(([, sent]) => sent),
+    client.sizes.map((_, i) => i + 1),
+  );
+  const fractions = seen.map(([within]) => within);
+  assert.ok(
+    fractions.every((f, i) => f > 0 && (i === 0 || f > fractions[i - 1])),
+    `${fractions}`,
+  );
+  assert.equal(fractions.at(-1), 1);
+});
+
+test('a refused import reports no more progress after the refusal', async () => {
+  const input = treebank(50);
+  const info = getUdLayerInfo(rawDocFromConllu(input, 'm', { enhanced: true }));
+  const client = cappedClient(1000);
+  const seen = [];
+  await assert.rejects(
+    ConlluDocument.importFromConllu(client, 'p1', 'm', input, info, {
+      onProgress: (within) => seen.push(within),
+    }),
+    (err) => err.status === 413,
+  );
+  assert.equal(client.deleted(), true);
+  assert.ok(!seen.includes(1));
+});

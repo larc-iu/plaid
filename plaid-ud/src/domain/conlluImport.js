@@ -140,6 +140,9 @@ const HEAD_WARNINGS = [
 // again after a create whose answer was lost names the same id and goes on
 // into the document the first made, never a second (createOnce.js).
 //
+// `options.onProgress`, when given, is called with the fraction of the
+// document's rows written (0 to 1) after each write request.
+//
 // The whole import is one operation of kind import, labelled with the
 // document's name, whoever calls it: the import page, the e2e helpers, a
 // service or the assistant.
@@ -586,8 +589,15 @@ async function importDocument(client, projectId, name, conlluText, precomputedLa
     [wordOps, morphemeOps].forEach((ops) => queue('tokens', ops));
     [formOps, lemmaOps, uposOps, xposOps, featOps].forEach((ops) => queue('spans', ops));
     [relationOps, enhancedOps].forEach((ops) => queue('relations', ops));
-    for (const { writes } of requests) {
+    // `options.onProgress(fraction)` hears how much of the document is
+    // written, by rows, once after each request, so a long document moves the
+    // import's progress line while the server writes it.
+    const totalRows = requests.reduce((sum, r) => sum + r.rows, 0);
+    let written = 0;
+    for (const { rows, writes } of requests) {
       await client.batched(async (b) => writes.forEach((write) => write(b)));
+      written += rows;
+      options.onProgress?.(totalRows ? written / totalRows : 1);
     }
 
     return { documentId: createdDocumentId, name: storedName, importWarnings };

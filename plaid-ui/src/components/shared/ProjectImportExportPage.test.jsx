@@ -170,6 +170,91 @@ describe('import', () => {
     expect(view.container.textContent).toContain('onto the existing document');
     await view.unmount();
   });
+
+  // The bar moved only between files, so one large file sat still for
+  // minutes while the server wrote it. The app now says which of a file's
+  // documents is importing and how much of it is written.
+  it('moves the bar inside a file, across its documents and within each', async () => {
+    // The importer waits after each report until the test has looked.
+    let next;
+    const look = () => new Promise((r) => (next = r));
+    const format = baseFormat();
+    format.prepareImport = vi.fn(async () => async ({ index, name, push, progress }) => {
+      if (index === 0) {
+        // Two documents in the first file, each written in two parts.
+        for (const [c, doc] of ['alpha', 'beta'].entries()) {
+          for (const within of [0, 0.5, 1]) {
+            progress({ index: c, total: 2, name: doc, within });
+            await look();
+          }
+          push({ key: `${index}-${c}`, name: doc, status: 'imported', warnings: [] });
+        }
+      } else {
+        // One document: no document line, the file's own share of the bar.
+        progress({ index: 0, total: 1, name, within: 0.5 });
+        await look();
+        push({ key: `${index}`, name, status: 'imported', warnings: [] });
+      }
+    });
+    const view = await mount(format);
+    await drop(view, [file('one.xy', 'a'), file('two.xy', 'b')]);
+    const shown = [];
+    const read = () =>
+      shown.push([
+        Number(document.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')),
+        all(document.body, 'p').find((p) => p.textContent.startsWith('Document '))?.textContent ??
+          null,
+      ]);
+    await view.step(async () => {
+      button(view.container, 'Import').click();
+      await settle();
+    });
+    for (let k = 0; k < 7; k++) {
+      read();
+      await view.step(async () => {
+        next();
+        await settle();
+      });
+    }
+    expect(shown).toEqual([
+      [0, 'Document 1 of 2: alpha'],
+      [13, 'Document 1 of 2: alpha'],
+      [25, 'Document 1 of 2: alpha'],
+      [25, 'Document 2 of 2: beta'],
+      [38, 'Document 2 of 2: beta'],
+      [50, 'Document 2 of 2: beta'],
+      [75, null],
+    ]);
+    expect(view.container.textContent).toContain('Imported 3 of 3');
+    await view.unmount();
+  });
+
+  // An app that reports nothing inside a file (plaid-umr) keeps the count of
+  // files.
+  it('counts files when the app reports nothing inside one', async () => {
+    let release;
+    const held = new Promise((r) => (release = r));
+    const format = baseFormat();
+    format.prepareImport = vi.fn(async () => async ({ index, name, push }) => {
+      if (index === 1) await held;
+      push({ key: `${index}`, name, status: 'imported', warnings: [] });
+    });
+    const view = await mount(format);
+    await drop(view, [file('one.xy', 'a'), file('two.xy', 'b')]);
+    await view.step(async () => {
+      button(view.container, 'Import').click();
+      await settle();
+    });
+    const bar = document.querySelector('[role="progressbar"]');
+    expect(bar.getAttribute('aria-valuenow')).toBe('50');
+    expect(document.body.textContent).toContain('2 of 2: two.xy');
+    expect(document.body.textContent).not.toMatch(/Document \d of \d/);
+    await view.step(async () => {
+      release();
+      await settle();
+    });
+    await view.unmount();
+  });
 });
 
 // The drop zone was a div with a click handler: Tab never reached it, and

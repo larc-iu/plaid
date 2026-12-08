@@ -36,7 +36,7 @@ const prepareImport = async ({ client, project, projectId }) => {
   const layerInfo = getUdLayerInfo(project);
 
   // A file holds one document, or several split at `# newdoc`.
-  return async ({ file, text, index, name: base, push }) => {
+  return async ({ file, text, index, name: base, push, progress }) => {
     const chunks = splitConlluByNewdoc(text);
     if (chunks.length === 0) {
       push({ key: `${index}-empty`, name: base, status: 'rejected', reason: t('File is empty') });
@@ -46,6 +46,10 @@ const prepareImport = async ({ client, project, projectId }) => {
       const chunk = chunks[c];
       const name = chunk.id || (chunks.length > 1 ? `${base} (${c + 1})` : base);
       const key = [projectId, base, c, name, file?.size ?? '', file?.lastModified ?? ''].join('\n');
+      // Which document of the file is importing, and how much of it is
+      // written, for the page's progress line.
+      const report = (within) => progress?.({ index: c, total: chunks.length, name, within });
+      report(0);
       try {
         // One audit-log operation per imported document, which the import
         // labels itself (conlluImport.js).
@@ -55,7 +59,7 @@ const prepareImport = async ({ client, project, projectId }) => {
           name,
           chunk.text,
           layerInfo,
-          { mint: mintOf(key) },
+          { mint: mintOf(key), onProgress: report },
         );
         mints.delete(key);
         // The name the document was stored under: "fr1 (2)" when the

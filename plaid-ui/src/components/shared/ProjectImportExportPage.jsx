@@ -108,11 +108,14 @@ const DROP_ZIP_MESSAGE = msg(
  *   ("CoNLL-U files"), put into a sentence of this page's own.
  * - `layerInfo(project)`: the app's reading of the project, with `isConfigured`.
  * - `prepareImport({ client, project, projectId, user })`: run once per
- *   import, resolves to `importFile({ file, text, index, name, push })`, which
- *   imports one file's text and `push`es a row per document it made or
- *   refused: `{ key, name, status: 'imported' | 'rejected', warnings, reason,
- *   attached, documentId }`. A row with a `documentId` names its document
- *   as a link to it.
+ *   import, resolves to `importFile({ file, text, index, name, push,
+ *   progress })`, which imports one file's text and `push`es a row per
+ *   document it made or refused: `{ key, name, status: 'imported' |
+ *   'rejected', warnings, reason, attached, documentId }`. A row with a
+ *   `documentId` names its document as a link to it. `progress({ index,
+ *   total, name, within })` (optional to call) says which of the file's
+ *   `total` documents is importing and how much of it is done (`within`, 0
+ *   to 1), so the bar moves inside a file.
  * - `exportDocuments({ client, project, projectId, onProgress })`: resolves
  *   to `{ documents, entries: [{ name, text }], skipped: [{ name, reason }] }`,
  *   where `documents` is how many the project has.
@@ -134,7 +137,14 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
   // Import state
   const [files, setFiles] = useState([]);
   const [importing, setImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState({ done: 0, total: 0, current: '' });
+  // `part` is the document of the current file the app says is importing,
+  // `{ index, total, name, within }`, or null.
+  const [importProgress, setImportProgress] = useState({
+    done: 0,
+    total: 0,
+    current: '',
+    part: null,
+  });
   const [results, setResults] = useState([]);
   // Where focus goes when an import finishes: the count of what it did.
   const resultRef = useRef(null);
@@ -185,7 +195,7 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
     const queue = await filesToImport(files, format.unzip);
     for (let i = 0; i < queue.length; i++) {
       const { file, recorded, failed } = queue[i];
-      setImportProgress({ done: i, total: queue.length, current: file.name });
+      setImportProgress({ done: i, total: queue.length, current: file.name, part: null });
       const name = recorded ?? baseFileName(file.name, format.extension);
       if (failed) {
         push({
@@ -217,6 +227,7 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
           index: i,
           name,
           push: (row) => push({ file: file.name, ...row }),
+          progress: (part) => setImportProgress((p) => (p.done === i ? { ...p, part } : p)),
         });
       } catch (err) {
         // A file the app's importer could not take as a whole: one row for
@@ -231,7 +242,7 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
       }
     }
 
-    setImportProgress({ done: queue.length, total: queue.length, current: '' });
+    setImportProgress({ done: queue.length, total: queue.length, current: '', part: null });
     setImporting(false);
     setFiles([]);
     const imported = acc.filter((r) => r.status === 'imported').length;
@@ -327,6 +338,15 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
 
   const importedCount = results.filter((r) => r.status === 'imported').length;
   const rejectedCount = results.length - importedCount;
+  // Files done, plus how far into the current one: its documents done and
+  // the written part of the one importing.
+  const { part } = importProgress;
+  const inFile = part?.total
+    ? Math.min((part.index + Math.max(0, Math.min(part.within ?? 0, 1))) / part.total, 1)
+    : 0;
+  const importPct = importProgress.total
+    ? ((importProgress.done + inFile) / importProgress.total) * 100
+    : 0;
 
   return (
     <>
@@ -349,10 +369,7 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
             <DialogTitle>{t('Importing documents')}</DialogTitle>
           </DialogHeader>
           <div className="flex flex-col gap-3">
-            <Progress
-              value={importProgress.total ? (importProgress.done / importProgress.total) * 100 : 0}
-              label={t('Import progress')}
-            />
+            <Progress value={importPct} label={t('Import progress')} />
             <p className="text-sm text-muted-foreground">
               {importProgress.current
                 ? t('{i} of {n}: {name}', {
@@ -365,6 +382,15 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
                     n: importProgress.total,
                   })}
             </p>
+            {part?.total > 1 && (
+              <p className="text-sm text-muted-foreground">
+                {t('Document {i} of {n}: {name}', {
+                  i: part.index + 1,
+                  n: part.total,
+                  name: part.name,
+                })}
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
               {t('Keep this tab open until the import finishes.')}
             </p>
