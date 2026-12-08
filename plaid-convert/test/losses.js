@@ -54,20 +54,7 @@ const BARE = new Set(FEATURES.filter((f) => f.bare).map((f) => f.key));
  * `kitchen sink` (the nightly) or `real files` (realFiles.mjs --losses), and
  * each run fails on one it should have met and did not.
  */
-const F1 =
-  'EXPORT BUG F1, being fixed by CLDFFIX: the CLDF export writes a sense row only when the first field with the gloss role holds a value, and a FLEx import puts a second writing system\u2019s gloss first ("gloss (fr)", "gloss (ru)"), so every sense with no gloss in it is left out with its part of speech, morph type, definition and other values. Remove these once the fix lands.';
-const CLDF_SENSES = [
-  ['item.pos', 'fixtures'],
-  ['item.morphType', 'fixtures'],
-  ['item.multilingualValue', 'fixtures'],
-  ['item.gloss', 'real files'],
-  ['item.definition', 'real files'],
-  ['item.customFieldValue', 'real files'],
-  ['item.markupChars', 'real files'],
-  ['item.surroundingWhitespace', 'real files'],
-];
 export const DISAGREEMENTS = [
-  ...CLDF_SENSES.map(([id, seenIn]) => ({ from: '.*', to: 'cldf', id, why: F1, seenIn })),
   {
     from: '.*',
     to: 'cldf|elan',
