@@ -31,10 +31,8 @@ import {
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
 import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
-import { READ_BACK, convert, readBackFiles } from '../src/convert.js';
+import { READ_BACK, convert, importWithoutServer, readBackFiles } from '../src/convert.js';
 import { ALL, fwbackup } from './fixtures.js';
-import { importFiles } from '../src/importers.js';
-import { memCore } from '../src/core/memCore.js';
 
 /**
  * The import each export format is read back through: the converter's own
@@ -202,12 +200,10 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   const [target] = report.targets;
   const listId = EXPORT_LOSS_LISTS[to];
   const list = listId ? LOSS_LISTS[listId] : null;
-  const core = memCore();
   let again;
   try {
-    again = await importFiles(core.client, {
+    again = await importWithoutServer(readBackFiles(to, converted.files), {
       from: back,
-      files: readBackFiles(to, converted.files),
       choices: { name: { value: `${caseName} again` } },
     });
   } catch (e) {
@@ -216,7 +212,7 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
     return { caseName, to, list: listId, readBackFailed: e.message };
   }
   const after = new Map(
-    projectFeatures(await snapshotProject(core.client, again.projectId, { media: false }), {
+    projectFeatures(await snapshotProject(again.client, again.projectId, { media: false }), {
       fromPlaid: report.fromPlaid,
     }).map((f) => [f.id, f.count]),
   );

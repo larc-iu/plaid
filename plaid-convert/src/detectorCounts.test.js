@@ -7,17 +7,15 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCases } from '../test/losses.js';
 import pinned from '../test/detectorCounts.json';
-import { importFiles } from './importers.js';
-import { memCore } from './core/memCore.js';
+import { importWithoutServer } from './convert.js';
 import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { projectFeatures } from '../../plaid-igt/src/fidelity/lossReport.js';
 
 describe('the catalog counts the fixtures as counted by hand', () => {
   for (const c of fixtureCases()) {
     it(c.caseName, async () => {
-      const core = memCore();
-      const { projectId } = await importFiles(core.client, { from: c.from, files: c.files });
-      const snap = await snapshotProject(core.client, projectId, { media: false });
+      const { client, projectId } = await importWithoutServer(c.files, { from: c.from });
+      const snap = await snapshotProject(client, projectId, { media: false });
       const counts = Object.fromEntries(projectFeatures(snap).map((f) => [f.id, f.count]));
       expect(counts).toEqual(pinned[c.caseName]);
     });

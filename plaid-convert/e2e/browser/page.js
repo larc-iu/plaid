@@ -8,9 +8,8 @@ import {
   ChoiceError,
   convert,
   describe,
-  importFiles,
+  importWithoutServer,
   losses,
-  memCore,
   setMessageLanguage,
   snapshotProject,
 } from './lib/plaid-convert.js';
@@ -131,11 +130,10 @@ window.lossesChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
   }
 };
 
-/** What #files holds imported into a stand-in on the page's thread, read back as the fidelity snapshot, recordings hashed. */
+/** What #files holds imported with no server on the page's thread, read back as the fidelity snapshot, recordings hashed. */
 window.snapshotChosen = async ({ from }) => {
-  const core = memCore();
-  const { projectId } = await importFiles(core.client, { from, files: chosen() });
-  return snapshotProject(core.client, projectId);
+  const { client, projectId } = await importWithoutServer(chosen(), { from });
+  return snapshotProject(client, projectId);
 };
 
 /**
