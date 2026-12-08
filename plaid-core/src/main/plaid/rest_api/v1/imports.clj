@@ -138,7 +138,9 @@
 
 (def ^:private text-layer
   (into [:map {:closed true}]
-        (conj layer-envelope [:token-layers {:optional true} [:sequential token-layer]])))
+        (conj layer-envelope
+              [:token-layers {:optional true} [:sequential token-layer]]
+              [:token-layer-order {:optional true} [:sequential :uuid]])))
 
 (def ^:private metadata [:map-of :keyword any?])
 
@@ -307,6 +309,23 @@
    (constraint-ops at kind id constraints)
    children))
 
+(defn- shift-ops
+  "The shifts that put the token layers `ids` (in the order they are made)
+  in the order `wanted` (the same ids): each layer in turn moved up past
+  those `wanted` puts after it, one step a request, as the layer route
+  moves a layer."
+  [at ids wanted]
+  (loop [i 0 current (vec ids) out []]
+    (if (>= i (count wanted))
+      out
+      (let [id (nth wanted i)
+            from (.indexOf ^java.util.List current id)
+            moves (for [_ (range (- from i))]
+                    (op at "post" (str "/api/v1/token-layers/" (seg id) "/shift") {:direction "up"}))]
+        (recur (inc i)
+               (vec (concat (subvec current 0 i) [id] (remove #{id} (subvec current i))))
+               (into out moves))))))
+
 (defn- project-ops [{:keys [id name config set-config text-layers]}]
   (let [at "project"]
     (concat
@@ -317,24 +336,31 @@
            :let [at (str "project.text-layers[" ti "]")]
            o (layer-ops
               at "text-layers" tl {:project-id (str id)}
-              (for [[ki kl] (map-indexed vector (:token-layers tl))
-                    :let [at (str at ".token-layers[" ki "]")]
-                    o (layer-ops
-                       at "token-layers" kl
-                       (cond-> {:text-layer-id (str (:id tl))}
-                         (:overlap-mode kl) (assoc :overlap-mode (:overlap-mode kl))
-                         (:parent-token-layer kl) (assoc :parent-token-layer-id (str (:parent-token-layer kl))))
-                       (for [[si sl] (map-indexed vector (:span-layers kl))
-                             :let [at (str at ".span-layers[" si "]")]
-                             o (layer-ops
-                                at "span-layers" sl {:token-layer-id (str (:id kl))}
-                                (for [[ri rl] (map-indexed vector (:relation-layers sl))
-                                      o (layer-ops (str at ".relation-layers[" ri "]")
-                                                   "relation-layers" rl
-                                                   {:span-layer-id (str (:id sl))} nil)]
-                                  o))]
-                         o))]
-                o))]
+              (concat
+               (for [[ki kl] (map-indexed vector (:token-layers tl))
+                     :let [at (str at ".token-layers[" ki "]")]
+                     o (layer-ops
+                        at "token-layers" kl
+                        (cond-> {:text-layer-id (str (:id tl))}
+                          (:overlap-mode kl) (assoc :overlap-mode (:overlap-mode kl))
+                          (:parent-token-layer kl) (assoc :parent-token-layer-id (str (:parent-token-layer kl))))
+                        (for [[si sl] (map-indexed vector (:span-layers kl))
+                              :let [at (str at ".span-layers[" si "]")]
+                              o (layer-ops
+                                 at "span-layers" sl {:token-layer-id (str (:id kl))}
+                                 (for [[ri rl] (map-indexed vector (:relation-layers sl))
+                                       o (layer-ops (str at ".relation-layers[" ri "]")
+                                                    "relation-layers" rl
+                                                    {:span-layer-id (str (:id sl))} nil)]
+                                   o))]
+                          o))]
+                 o)
+               ;; Made in the order listed (parents first), then moved into
+               ;; the order the body asks for.
+               (when (seq (:token-layer-order tl))
+                 (shift-ops (str at ".token-layer-order")
+                            (map (comp str :id) (:token-layers tl))
+                            (map str (:token-layer-order tl))))))]
        o))))
 
 (defn- with-metadata [m metadata]
@@ -536,6 +562,24 @@
                     (str "Token layer " (:id kl) " is listed before its parent " parent
                          ". List a parent layer before its children.")))))
 
+(defn- order-misshapen
+  "The refusal of a token layer order on a text layer the body does not
+  make, or one that is not an order of exactly the token layers listed
+  under it."
+  [{:keys [project]}]
+  (first (for [[ti tl] (map-indexed vector (:text-layers project))
+               :let [order (:token-layer-order tl)]
+               :when (some? order)
+               :let [listed (map (comp str :id) (:token-layers tl))
+                     error (cond
+                             (nil? (:name tl))
+                             "token-layer-order is for a text layer this import makes."
+                             (or (not= (count order) (count listed))
+                                 (not= (set (map str order)) (set listed)))
+                             "token-layer-order lists each token layer of this text layer once.")]
+               :when error]
+           (refusal 400 (str "project.text-layers[" ti "]") error))))
+
 (defn- vocab-misshapen
   "The refusal of a vocabulary both made and borrowed, or borrowed with its
   own config or comments: a borrowed vocabulary is another project's, and an
@@ -601,6 +645,7 @@
   [body]
   (or (config-on-existing body)
       (parent-listed-after body)
+      (order-misshapen body)
       (vocab-misshapen body)
       (expected-on-new body)
       (comment-astray body)))

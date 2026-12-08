@@ -1160,6 +1160,7 @@ A comment's author is the caller, as for `POST /comments`.
 Core does not read metadata, so an entry's metadata may name another entry, a document or a token of the same import, whichever request makes it.
 
 Parts are written in the order the body lists them, so a parent comes before its children: a token layer before the token layers that nest in it, in the project and in each document's list of token layers, and a layer before what it holds.
+A text layer the body makes may give `token_layer_order`, every token layer under it once, when they should be read back in another order than they are made in: they are made in the order listed and then moved, as `POST /token-layers/{id}/shift` moves them.
 Within one request the project and its layers come first, then the vocabularies with their entries and the comments on those, the guidelines, the documents to delete, and each document with its links and comments last.
 A document's `free_name: true` gives it the first free name if its own is taken in the project (`Story (2)`, `Story (3)`), where without it a taken name is refused.
 An answer of 201 holds `project_id` and, for each document, its `id` and the `name` it was stored under.

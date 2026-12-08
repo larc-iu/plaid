@@ -771,6 +771,25 @@
               (is (= (dissoc (:body unknown) :at) (dissoc (:body r) :at)))))))
       (is (= before (table-counts))))))
 
+(deftest token-layers-read-back-in-the-order-given
+  (let [ids (ids)
+        order [(:words ids) (:alignment ids) (:sentences ids) (:morphemes ids)]
+        body {:project (assoc-in (igt-project ids) [:text-layers 0 :token-layer-order] order)
+              :documents [(igt-document ids)]}
+        names #(map :token-layer/name
+                    (:text-layer/token-layers
+                     (first (:project/text-layers
+                             (:body (get-json admin-request (str "/api/v1/projects/" (:project ids))))))))
+        small (do (is (= :ok (:status (small-routes admin-request body)))) (names))]
+    (fixtures/reset-db! fixtures/db)
+    (is (= 201 (:status (send-import admin-request body))))
+    (is (= ["Main Tokens" "Time Alignment" "Sentences" "Main Morphemes"] small (names)))
+    (testing "an order that is not of the layers listed"
+      (fixtures/reset-db! fixtures/db)
+      (let [r (send-import admin-request (assoc-in body [:project :text-layers 0 :token-layer-order] (take 3 order)))]
+        (is (= 400 (:status r)))
+        (is (= 0 (count-rows :projects)))))))
+
 (deftest a-config-cell-of-false-is-stored-false
   (let [ids (ids)
         body {:project (-> (igt-project ids)
