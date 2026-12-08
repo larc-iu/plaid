@@ -712,7 +712,6 @@ async function runAll() {
   };
   git('worktree', 'add', '--detach', baseTree, base);
   linkModules(REPO, baseTree);
-  // The base side runs this tree's harness, so it needs no planExecutor of its own.
   let core = null;
   try {
     if (!process.env.PLAID_FIDELITY_CORE_URL) {

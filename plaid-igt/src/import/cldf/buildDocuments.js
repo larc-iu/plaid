@@ -992,7 +992,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     const glosses = entrySenses.map((sn) => sn.description);
     // The entry's own gloss, which is what a ONE-sense entry carries. An entry
     // with several senses becomes a headword with one entry per sense, and
-    // importLexicon clears this off the headword, so the further senses are
+    // planLexiconItems clears this off the headword, so the further senses are
     // not folded into a definition here: that wrote a value no vocabulary
     // could ever receive.
     if (glosses.length && !ownSenses) metadata.gloss = glosses[0];
@@ -1027,7 +1027,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       senses: entrySenses,
       vocabulary,
       // Each of its senses is a sense item under it, and it keeps its own
-      // values (see importLexicon).
+      // values (see planLexiconItems, cldf/plan.js).
       ...(ownSenses ? { ownSenses: true } : {}),
     });
   }

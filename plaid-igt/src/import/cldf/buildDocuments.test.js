@@ -392,7 +392,7 @@ describe('buildCldfDocuments — languages and lexicon', () => {
       {
         id: 'e1',
         form: 'perro',
-        // No `definition` folded in from the further senses: importLexicon
+        // No `definition` folded in from the further senses: planLexiconItems
         // makes an entry per sense and clears the headword's own meaning, so
         // such a value could never reach a vocabulary.
         metadata: { pos: 'N', gloss: 'dog' },
