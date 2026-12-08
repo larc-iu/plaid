@@ -732,18 +732,19 @@ export function buildCldfDataset({
         writeFields(entry, meta, 'Entry_', extraVocabColumns);
         entryRows.push(entry);
 
-        // The headword's own meaning, as CLDF readers expect it, when it has
-        // one to describe. Its values are all on the entry row, so the row
-        // carries nothing else, and our import knows it by its Plaid_ID.
+        // The headword's own meaning, as CLDF readers expect it, when any of
+        // its gloss or definition fields holds a value, in the chosen
+        // language or not (an empty Description then). Its values are all on
+        // the entry row, so the row carries nothing else, and our import
+        // knows it by its Plaid_ID.
         let wrote = 0;
-        const own = describe(meta);
-        if (own !== '') {
+        if ([...meanings].some((f) => text(meta[f]) !== '')) {
           senseN += 1;
           wrote += 1;
           senseRows.push({
             ID: `s${senseN}`,
             Entry_ID: entryId,
-            Description: own,
+            Description: describe(meta),
             Example_IDs: examplesOf(item),
             Plaid_ID: item.id ?? '',
           });
@@ -764,7 +765,7 @@ export function buildCldfDataset({
           writeFields(row, m, 'Sense_', extraSenseColumns);
           senseRows.push(row);
         }
-        if (!wrote && ![...meanings].some((f) => text(meta[f]) !== '')) entriesWithoutSense += 1;
+        if (!wrote) entriesWithoutSense += 1;
       }
     }
     if (entriesWithoutSense > 0) {

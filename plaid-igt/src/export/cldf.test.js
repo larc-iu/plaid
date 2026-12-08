@@ -569,6 +569,8 @@ describe('buildCldfDataset — dictionary', () => {
         ['h1en', 'only-en'],
         ['h1ru', ''],
         ['h1none', ''],
+        ['h2', ''],
+        ['h3', ''],
         ['h3en', 'def-en'],
         ['h3both', 'both-def-en'],
         ['h3ru', ''],
@@ -609,7 +611,9 @@ describe('buildCldfDataset — dictionary', () => {
       expect(description).toMatchObject({ required: true, null: [] });
     });
 
-    it('says nothing about a headword whose only gloss is in another language', () => {
+    it('writes a meaning row for a headword whose only gloss is in another language', () => {
+      const senses = table(exported().files, 'senses.csv');
+      expect(senses.find((s) => s.Plaid_ID === 'h2')).toMatchObject({ Description: '' });
       expect(exported().warnings.join(' ')).not.toMatch(/no gloss or definition/);
     });
   });
