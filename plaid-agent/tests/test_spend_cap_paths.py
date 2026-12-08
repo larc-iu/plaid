@@ -40,6 +40,12 @@ def _prompt_cost(kwargs_messages=None):
     return (_sent_tokens(MODEL, kwargs) or 0) * 1e-3
 
 
+def _failed(tokens):
+    """The dollars a failed try's prompt of ``tokens`` is charged: at the
+    cache write rate, a dollar a thousand tokens before it."""
+    return math.ceil(tokens * agent.FAILED_PROMPT_FACTOR) * 1e-3
+
+
 def _cut(usage):
     msg = SimpleNamespace(content='long text', tool_calls=None)
     return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason='length')], usage=usage)
@@ -89,7 +95,7 @@ def test_a_call_the_repeat_guard_ended_is_charged_for_its_prompt_and_what_it_wro
     with pytest.raises(TurnFailed, match=agent.REPEATING_LINE):
         run_turn(ModelConfig(model=MODEL, ledger=ledger), _kit(), Ws(), 'system', PROMPT)
     wrote = token_counter(MODEL)(unit * 20) * 1e-2
-    assert ledger.total >= _prompt_cost() + wrote
+    assert ledger.total >= _failed(_prompt_cost() * 1000) + wrote
 
 
 def test_a_stream_that_fails_partway_is_charged_for_its_prompt_and_what_it_wrote(monkeypatch, tmp_path, no_waits):
@@ -108,7 +114,7 @@ def test_a_stream_that_fails_partway_is_charged_for_its_prompt_and_what_it_wrote
     monkeypatch.setattr(agent.litellm, 'completion', completion)
     with pytest.raises(Exception):
         run_turn(ModelConfig(model=MODEL, ledger=ledger), _kit(), Ws(), 'system', PROMPT)
-    each = _prompt_cost() + token_counter(MODEL)('word ' * 1000) * 1e-2
+    each = _failed(_prompt_cost() * 1000) + token_counter(MODEL)('word ' * 1000) * 1e-2
     assert ledger.total == pytest.approx(each * len(tries), rel=0.01), 'every try that streamed is charged'
 
 
@@ -127,7 +133,7 @@ def test_a_timed_out_try_asked_again_is_charged_beside_the_answer(monkeypatch, t
     monkeypatch.setattr(agent.litellm, 'completion', completion)
     run_turn(ModelConfig(model=MODEL, stream=False, ledger=ledger, timeout=5), _kit(), Ws(), 'system', PROMPT)
     assert n['i'] == 2 and sent[0] > 0
-    assert ledger.total == pytest.approx(2.0 + sent[0] * 1e-3), 'the whole prompt of the timed-out try'
+    assert ledger.total == pytest.approx(2.0 + _failed(sent[0])), 'the whole prompt of the timed-out try'
 
 
 def test_the_failures_before_the_loop_asks_once_more_are_charged(monkeypatch, tmp_path, no_waits):
@@ -150,7 +156,7 @@ def test_the_failures_before_the_loop_asks_once_more_are_charged(monkeypatch, tm
     turn = run_turn(ModelConfig(model=MODEL, stream=False, ledger=ledger, timeout=5), _kit(), Ws(), 'system',
                     PROMPT)
     assert turn.text == 'ok' and n['i'] == 4 and len(sent) == 2
-    assert ledger.total == pytest.approx(2.0 + 2.0 + sum(sent) * 1e-3)
+    assert ledger.total == pytest.approx(2.0 + 2.0 + sum(_failed(t) for t in sent))
 
 
 @pytest.mark.parametrize('refusal', [
@@ -163,6 +169,76 @@ def test_a_request_the_provider_refused_is_not_charged(monkeypatch, tmp_path, re
     with pytest.raises(Exception):
         run_turn(ModelConfig(model=MODEL, stream=False, ledger=ledger), _kit(), Ws(), 'system', PROMPT)
     assert ledger.total == 0
+
+
+@pytest.mark.parametrize('refusal', [
+    lambda: litellm.RateLimitError('slow down', model=MODEL, llm_provider='anthropic'),
+    lambda: litellm.BadRequestError('bad', model=MODEL, llm_provider='anthropic'),
+])
+def test_a_refusal_after_the_stream_began_is_charged(monkeypatch, tmp_path, refusal):
+    """A stream that produced anything was billed, whatever status ends it."""
+    ledger = _ledger(tmp_path)
+
+    def completion(**kw):
+        def gen():
+            for _ in range(50):
+                yield _chunk('word ' * 20)
+            raise refusal()
+        return gen()
+
+    monkeypatch.setattr(agent.litellm, 'completion', completion)
+    kwargs = {'model': MODEL, 'messages': [{'role': 'user', 'content': 'hi'}]}
+    with pytest.raises(Exception):
+        agent._watched(ModelConfig(model=MODEL, ledger=ledger), kwargs, lambda t: None, lambda: False)
+    assert ledger.total == pytest.approx(_failed(_sent_tokens(MODEL, kwargs))
+                                         + token_counter(MODEL)('word ' * 1000) * 1e-2)
+
+
+def test_a_tokenizer_that_fails_gives_way_to_a_count_of_characters(monkeypatch, tmp_path, no_waits):
+    """Never zero: half the characters of the prompt's JSON, and of what was
+    written, which counts high."""
+    ledger = _ledger(tmp_path)
+    n = {'i': 0}
+    sent = []
+
+    def completion(**kw):
+        n['i'] += 1
+        if n['i'] == 1:
+            sent.append(len(json.dumps([kw.get('messages'), kw.get('tools')], default=str)) // 2)
+            raise litellm.Timeout('slow', model=MODEL, llm_provider='anthropic')
+        return _resp('ok', usage=_usage(1000, 100))
+
+    def broken(**kw):
+        raise RuntimeError('tokenizer unavailable')
+
+    monkeypatch.setattr(agent.litellm, 'completion', completion)
+    monkeypatch.setattr(agent.litellm, 'token_counter', broken)
+    run_turn(ModelConfig(model=MODEL, stream=False, ledger=ledger, timeout=5), _kit(), Ws(), 'system ' * 5000,
+             PROMPT)
+    assert sent[0] > 10000
+    assert ledger.total == pytest.approx(2.0 + _failed(sent[0]))
+
+
+def test_an_unreported_answer_with_a_failing_tokenizer_is_still_charged(monkeypatch, tmp_path):
+    ledger = _ledger(tmp_path)
+    monkeypatch.setattr(agent.litellm, 'token_counter', lambda **kw: (_ for _ in ()).throw(RuntimeError('x')))
+    _turn(monkeypatch, Script(_resp('A reply of some words.')), ledger)
+    assert ledger.total > 0
+
+
+def test_a_failing_charge_never_leaves_the_caller_waiting(monkeypatch, tmp_path):
+    def charge(*a, **k):
+        raise SystemExit('the charge failed')
+
+    monkeypatch.setattr(agent, 'charge_try', charge)
+    monkeypatch.setattr(agent.litellm, 'completion', lambda **kw: _resp('ok'))
+    done = []
+    t = threading.Thread(target=lambda: done.append(agent._watched(ModelConfig(model=MODEL, stream=False),
+                                                                    {'messages': []}, lambda t: None,
+                                                                    lambda: False)), daemon=True)
+    t.start()
+    t.join(5)
+    assert done and done[0].choices[0].message.content == 'ok'
 
 
 def test_a_busy_refusal_is_not_charged():
@@ -221,7 +297,7 @@ def test_a_stream_stopped_midway_is_charged_for_its_prompt_and_what_it_wrote(mon
     with pytest.raises(TurnCancelled):
         run_turn(ModelConfig(model=MODEL, ledger=ledger), _kit(), Ws(), 'system', PROMPT, cancelled=stop.is_set)
     assert finished.wait(5)
-    assert ledger.total >= _prompt_cost() + token_counter(MODEL)('word ' * 50) * 1e-2
+    assert ledger.total >= _failed(_prompt_cost() * 1000) + token_counter(MODEL)('word ' * 50) * 1e-2
 
 
 # --- calls beside the turn ------------------------------------------------------------------
@@ -247,7 +323,7 @@ def test_every_try_of_the_startup_ping_is_charged(monkeypatch, tmp_path, no_wait
 
     monkeypatch.setattr(agent.litellm, 'completion', completion)
     agent.ping_model(ModelConfig(model=MODEL, ledger=ledger))
-    ping = _sent_tokens(MODEL, {'messages': [{'role': 'user', 'content': 'ping'}]}) * 1e-3
+    ping = _failed(_sent_tokens(MODEL, {'messages': [{'role': 'user', 'content': 'ping'}]}))
     assert n['i'] == 2 and ledger.total == pytest.approx(ping + 0.01 + 0.05)
 
 

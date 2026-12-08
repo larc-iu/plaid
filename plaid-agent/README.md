@@ -203,8 +203,11 @@ check, the startup ping) is priced by litellm's price table for the model,
 its cache rates included, where the try ends, and added to a total kept in
 `--spend-file PATH`, which survives a restart. A try the provider answered
 with counts is priced by them. One that failed, timed out, was stopped or
-was cut short is priced by the model's tokenizer, as the whole prompt sent
-plus what had come back, so the total errs high. A request the provider
+was cut short is priced by the model's tokenizer (or, should it fail, by a
+count of characters that runs high), as the whole prompt sent at the cache
+write rate plus what had come back, so the total errs high. A call the user
+stopped is charged when its answer arrives, and is lost if the process exits
+before then. A request the provider
 refused with a 4xx status (a bad request, a refused key, a busy 429) is not
 counted. Once the total reaches the cap, a new turn is refused with "This
 assistant has reached its spending limit. Ask the person who runs it." and a

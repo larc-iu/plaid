@@ -12,6 +12,7 @@ one read without re-reading.
 """
 
 import json
+import math
 import re
 import threading
 from types import SimpleNamespace
@@ -449,8 +450,10 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
         except BaseException as e:  # handed to the waiting thread as is
             box['error'] = e
         finally:
-            charge_try(cfg, kwargs, box.get('value'), box.get('error'), seen.get('chunks'))
-            done.set()
+            try:
+                charge_try(cfg, kwargs, box.get('value'), box.get('error'), seen.get('chunks'))
+            finally:
+                done.set()
 
     threading.Thread(target=work, name='model-call', daemon=True).start()
     while not done.wait(STOP_POLL_S):
@@ -463,14 +466,15 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
     return box['value']
 
 
-def _billed(e: BaseException) -> bool:
+def _billed(e: BaseException, chunks: Optional[List[Any]] = None) -> bool:
     """Whether a try that failed with ``e`` is charged: every failure but a
     request the provider answered with a refusal of its own (a 4xx status,
-    a busy 429 among them), which it does not bill. A timeout is charged,
-    though litellm gives it status 408: the provider may have worked on the
-    whole prompt. In doubt a try is charged, so the total overcounts rather
-    than under."""
-    if is_timeout(e, litellm):
+    a busy 429 among them), which it does not bill. A try whose stream had
+    produced anything (``chunks``) is charged whatever the status, and so is
+    a timeout, though litellm gives it status 408: the provider may have
+    worked on the whole prompt. In doubt a try is charged, so the total
+    overcounts rather than under."""
+    if chunks or is_timeout(e, litellm):
         return True
     if is_busy(e, litellm) or too_long(e) or (_REFUSALS and isinstance(e, _REFUSALS)):
         return False
@@ -511,6 +515,27 @@ def _written(resp) -> str:
                                json.dumps(calls) if calls else None))) or ''
 
 
+#: How much more a failed or abandoned try's prompt is charged than its
+#: tokens at the input price: the cache write rate, the most a prompt
+#: token costs, so the estimate errs high.
+FAILED_PROMPT_FACTOR = 1.25
+
+
+def _estimated(model: str, kwargs: Dict[str, Any], written: str) -> Dict[str, int]:
+    """``{sent, received}`` for a try its provider gave no counts for: the
+    whole prompt and what was written, by the model's tokenizer, or, should
+    the tokenizer fail, by a count of characters that runs high (half the
+    characters of the JSON), never zero."""
+    sent = _sent_tokens(model, kwargs)
+    if not sent:
+        sent = len(json.dumps([kwargs.get('messages'), kwargs.get('tools')], default=str)) // 2
+    try:
+        received = token_counter(model)(written)
+    except Exception:  # noqa: BLE001 - the fallback below counts high
+        received = len(written) // 2
+    return {'sent': sent, 'received': received}
+
+
 def charge_try(cfg: ModelConfig, kwargs: Dict[str, Any], value: Any, error: Optional[BaseException],
                chunks: Optional[List[Any]] = None) -> None:
     """Charge one try of a model call to the operator's spending limit
@@ -519,9 +544,10 @@ def charge_try(cfg: ModelConfig, kwargs: Dict[str, Any], value: Any, error: Opti
     model's tokenizer: the whole prompt as sent and what it wrote. An answer
     cut at its output limit is an answer here, charged before the turn reads
     it. A failed or abandoned try the provider may have billed (`_billed`)
-    is charged by the tokenizer: the whole prompt and what its stream had
-    written (``chunks``).
-    Nothing here raises: a count is never a reason to fail the turn."""
+    is charged by the tokenizer: the whole prompt, at the cache write rate
+    (:data:`FAILED_PROMPT_FACTOR`), and what its stream had written
+    (``chunks``). A tokenizer that fails gives way to a count of characters
+    (`_estimated`). Nothing here raises: a count is never a reason to fail the turn."""
     ledger = cfg.ledger
     if ledger is None:
         return
@@ -529,13 +555,12 @@ def charge_try(cfg: ModelConfig, kwargs: Dict[str, Any], value: Any, error: Opti
         if error is None:
             usage = usage_of(value)
             if usage is None:
-                usage = {'sent': _sent_tokens(cfg.model, kwargs) or 0,
-                         'received': token_counter(cfg.model)(_written(value))}
-        elif not _billed(error):
+                usage = _estimated(cfg.model, kwargs, _written(value))
+        elif not _billed(error, chunks):
             return
         else:
-            usage = {'sent': _sent_tokens(cfg.model, kwargs) or 0,
-                     'received': token_counter(cfg.model)(_streamed_output(chunks))}
+            usage = _estimated(cfg.model, kwargs, _streamed_output(chunks))
+            usage['sent'] = math.ceil(usage['sent'] * FAILED_PROMPT_FACTOR)
         ledger.charge(usage)
     except Exception:  # noqa: BLE001 - a count is never a reason to fail the turn
         traceback.print_exc()
