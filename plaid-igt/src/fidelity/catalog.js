@@ -143,8 +143,10 @@ const itemStrings = (it) => [
 // A token's text, from the document's baseline split into code points once
 // (`body`): splitting it again for every token is quadratic on a long text.
 const surfaceIn = (body, t) => body.slice(t.begin, t.end).join('');
-const segmentsIn = (d, sentence) =>
-  tokensIn(d, 'time-alignment').filter((a) => sentence.begin <= a.begin && a.end <= sentence.end);
+// The segments inside a sentence, from a document's segments (`segs`), which
+// a detector lists once per document rather than once per sentence.
+const segmentsIn = (segs, sentence) =>
+  segs.filter((a) => sentence.begin <= a.begin && a.end <= sentence.end);
 const PUNCT_EDGE = /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u;
 
 // ---- the catalog ------------------------------------------------------------------
@@ -802,9 +804,11 @@ export const FEATURES = [
     what: 'a document with both time-aligned and unaligned sentences',
     detect: (s) =>
       sum(s, (d) => {
+        const segs = tokensIn(d, 'time-alignment');
+        if (!segs.length) return 0;
         const sentences = tokensIn(d, 'sentence');
         const aligned = sentences.filter((sn) =>
-          tokensIn(d, 'time-alignment').some((a) => a.begin < sn.end && sn.begin < a.end),
+          segs.some((a) => a.begin < sn.end && sn.begin < a.end),
         );
         return aligned.length > 0 && aligned.length < sentences.length ? 1 : 0;
       }),
@@ -1071,7 +1075,11 @@ export const FEATURES = [
     key: 'alignment.severalInSentence',
     what: 'a sentence holding two or more segments',
     detect: (s) =>
-      sum(s, (d) => count(tokensIn(d, 'sentence'), (sn) => segmentsIn(d, sn).length >= 2)),
+      sum(s, (d) => {
+        const segs = tokensIn(d, 'time-alignment');
+        if (!segs.length) return 0;
+        return count(tokensIn(d, 'sentence'), (sn) => segmentsIn(segs, sn).length >= 2);
+      }),
   },
   {
     key: 'alignment.straddlesSentences',
@@ -1087,12 +1095,14 @@ export const FEATURES = [
     key: 'alignment.mixedSpeakersInSentence',
     what: 'segments in one sentence with different speakers, or one with a speaker and one without',
     detect: (s) =>
-      sum(s, (d) =>
-        count(tokensIn(d, 'sentence'), (sn) => {
-          const segs = segmentsIn(d, sn);
+      sum(s, (d) => {
+        const all = tokensIn(d, 'time-alignment');
+        if (!all.length) return 0;
+        return count(tokensIn(d, 'sentence'), (sn) => {
+          const segs = segmentsIn(all, sn);
           return segs.length >= 2 && new Set(segs.map((a) => a.metadata.speaker ?? '')).size > 1;
-        }),
-      ),
+        });
+      }),
   },
   {
     key: 'alignment.textAcrossLineBreak',

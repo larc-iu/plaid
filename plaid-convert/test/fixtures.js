@@ -310,11 +310,16 @@ ${phrases.join('\n')}
 // suffix, one entry with two senses), one text of two segments, analyses a
 // person approved, an unanalyzed word and punctuation. `unread` adds what
 // the import never reads: two pronunciations, an etymology, three reversal
-// entries and a picture, each an object of its own.
+// entries, a picture, a lexical relation, a constituent chart and two media
+// files, each an object of its own. `realShapes` gives it shapes real FLEx
+// projects have and the plain fixture does not: French listed first among
+// the analysis writing systems and glossing only some senses (lezgi's Russian
+// is so), and a sentence that starts right after the period of the one
+// before, with no space.
 
 const g = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-function fwdataXml({ unread = false } = {}) {
+function fwdataXml({ unread = false, realShapes = false } = {}) {
   const rt = (cls, guid, body, owner) =>
     `<rt class="${cls}" guid="${guid}"${owner ? ` ownerguid="${owner}"` : ''}>${body}</rt>`;
   const os = (guid, t = 'r') => `<objsur guid="${guid}" t="${t}"/>`;
@@ -330,7 +335,7 @@ function fwdataXml({ unread = false } = {}) {
     rt(
       'LangProject',
       LP,
-      `<CurVernWss><Uni>lak</Uni></CurVernWss><CurAnalysisWss><Uni>en fr</Uni></CurAnalysisWss>`,
+      `<CurVernWss><Uni>lak</Uni></CurVernWss><CurAnalysisWss><Uni>${realShapes ? 'fr en' : 'en fr'}</Uni></CurAnalysisWss>`,
     ),
   );
   out.push(
@@ -404,7 +409,7 @@ function fwdataXml({ unread = false } = {}) {
         rt(
           'LexSense',
           senseGuids[j],
-          `<Gloss>${auni('en', en)}${auni('fr', fr)}</Gloss>${def ? `<Definition>${astr('en', def)}</Definition>` : ''}<MorphoSyntaxAnalysis>${os(M)}</MorphoSyntaxAnalysis>`,
+          `<Gloss>${auni('en', en)}${realShapes && j > 0 ? '' : auni('fr', fr)}</Gloss>${def ? `<Definition>${astr('en', def)}</Definition>` : ''}<MorphoSyntaxAnalysis>${os(M)}</MorphoSyntaxAnalysis>`,
           E,
         ),
       );
@@ -465,7 +470,7 @@ function fwdataXml({ unread = false } = {}) {
   const P = g(2002);
   const SG = [g(2003), g(2004)];
   const NOTE = g(2005);
-  const body = 'tamika nela. ilo kolu.';
+  const body = realShapes ? 'tamika nela.ilo kolu.' : 'tamika nela. ilo kolu.';
   out.push(
     rt('Text', T, `<Name>${auni('en', 'The lake')}</Name><Contents>${os(ST, 'o')}</Contents>`),
   );
@@ -491,7 +496,7 @@ function fwdataXml({ unread = false } = {}) {
     rt(
       'Segment',
       SG[1],
-      `<BeginOffset val="13"/><FreeTranslation>${astr('en', 'A big stone.')}</FreeTranslation><Analyses>${s2.map((a) => os(a)).join('')}</Analyses>`,
+      `<BeginOffset val="${realShapes ? 12 : 13}"/><FreeTranslation>${astr('en', 'A big stone.')}</FreeTranslation><Analyses>${s2.map((a) => os(a)).join('')}</Analyses>`,
       P,
     ),
   );
@@ -504,15 +509,19 @@ function fwdataXml({ unread = false } = {}) {
       ['ReversalIndexEntry', 904],
       ['ReversalIndexEntry', 905],
       ['CmPicture', 906],
+      ['LexReference', 907],
+      ['DsConstChart', 908],
+      ['CmFile', 909],
+      ['CmFile', 910],
     ];
     for (const [cls, n] of objects) out.push(rt(cls, g(n), ''));
   }
   return `<?xml version="1.0" encoding="utf-8"?>\n<languageproject version="7000072">\n${out.join('\n')}\n</languageproject>\n`;
 }
 
-export const fwbackup = (name = 'Lake.fwbackup', { unread = false } = {}) => ({
+export const fwbackup = (name = 'Lake.fwbackup', { unread = false, realShapes = false } = {}) => ({
   name,
-  bytes: zipSync({ 'Lake.fwdata': strToU8(fwdataXml({ unread })) }),
+  bytes: zipSync({ 'Lake.fwdata': strToU8(fwdataXml({ unread, realShapes })) }),
 });
 
 // ---------------------------------------------------------------------------

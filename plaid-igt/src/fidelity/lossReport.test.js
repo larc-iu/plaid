@@ -4,13 +4,21 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EXPORT_FORMATS } from '../export/presets.js';
 import { FEATURES, FEATURE_KEYS } from './catalog.js';
-import { FEATURE_COPY, LOSS_GROUPS, NOT_READ_COPY, lostSentence } from './lossCopy.js';
+import {
+  FEATURE_COPY,
+  LOSS_GROUPS,
+  NOT_READ_COPY,
+  lostSentence,
+  partlySentence,
+  summarySentence,
+} from './lossCopy.js';
 import {
   EXPORT_LOSS_LISTS,
   LOSS_LISTS,
   lossReport,
   projectFeatures,
   targetLosses,
+  withPlaces,
 } from './lossReport.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -103,6 +111,7 @@ describe('the loss report’s sentences', () => {
     expect(uncounted).toEqual(
       [
         'comment.secondAuthor',
+        'document.differentFilledFields',
         'layers.ignoredTokensBlacklist',
         'layers.ignoredTokensPunctuation',
         'layers.morphemesHidden',
@@ -140,8 +149,27 @@ describe('the loss report’s sentences', () => {
       'This format has no place for 214 word annotation values.',
     );
     expect(lostSentence({ id: 'link.word', count: 1 })).toBe(
-      'This format has no place for 1 link from a word to the lexicon.',
+      'This format has no place for 1 link from a word to a vocabulary.',
     );
+    expect(partlySentence({ id: 'span.wordValue', count: 214, kept: 200 })).toBe(
+      'This format keeps only 200 of 214 word annotation values.',
+    );
+    expect(partlySentence({ id: 'item.gloss', count: 4457, kept: 3687 })).toBe(
+      'This format keeps the gloss of 4,457 entries for only 3,687.',
+    );
+    expect(partlySentence({ id: 'span.morphemeValue', count: 30 })).toBe(
+      'This format may not keep all of 30 morpheme annotation values.',
+    );
+  });
+
+  it('say that a format may not keep all of a feature wherever a list says its change drops some', () => {
+    const missing = [];
+    for (const list of Object.values(LOSS_LISTS)) {
+      for (const [key, entry] of Object.entries(list.features)) {
+        if (entry.drops && !FEATURE_COPY[key].maybe) missing.push(`${list.id} ${key}`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   it('use no word a field linguist would not, and never "item"', () => {
@@ -152,14 +180,21 @@ describe('the loss report’s sentences', () => {
     ];
     for (const s of all) {
       expect(s).not.toMatch(
-        /\b(item|items|layer|layers|span|spans|provenance|metadata key|config)\b/i,
+        /\b(item|items|layer|layers|span|spans|token|tokens|provenance|metadata key|config)\b/i,
       );
     }
+    // The app's word is vocabulary. Only what the FLEx readers did not read
+    // keeps FLEx's own, lexicon.
+    const ours = [
+      ...Object.values(FEATURE_COPY).flatMap((c) => [c.lost, c.partly, c.maybe].filter(Boolean)),
+      ...Object.values(LOSS_GROUPS).flatMap((g) => [g.label, g.lost]),
+    ];
+    for (const s of ours) expect(s).not.toMatch(/\blexicons?\b/i);
   });
 });
 
 describe('the loss lists', () => {
-  it('are every list in ./formats, and every export format answers to one or to none', () => {
+  it('are every list in ./formats, and every export format answers to one', () => {
     const files = fs
       .readdirSync(path.join(here, 'formats'))
       .filter((f) => f.endsWith('.js'))
@@ -170,9 +205,7 @@ describe('the loss lists', () => {
         .sort(),
     ).toEqual(files.sort());
     expect(Object.keys(EXPORT_LOSS_LISTS).sort()).toEqual(EXPORT_FORMATS.map((f) => f.id).sort());
-    for (const id of Object.values(EXPORT_LOSS_LISTS)) {
-      if (id !== null) expect(LOSS_LISTS[id]).toBeDefined();
-    }
+    for (const id of Object.values(EXPORT_LOSS_LISTS)) expect(LOSS_LISTS[id]).toBeDefined();
   });
 
   it('are read by no module that needs Node or React', () => {
@@ -188,11 +221,24 @@ describe('the loss lists', () => {
   });
 });
 
-describe('projectFeatures', () => {
-  it('counts what the project holds, and names the documents where each count is theirs', () => {
+describe('projectFeatures and withPlaces', () => {
+  it('count what the project holds, and name the documents where each count is theirs', () => {
     const features = projectFeatures(snapshot());
     const byId = Object.fromEntries(features.map((f) => [f.id, f]));
     expect(byId['token.word']).toEqual({
+      id: 'token.word',
+      group: 'words',
+      unit: 'word',
+      count: 4,
+    });
+    const placed = Object.fromEntries(
+      withPlaces(
+        snapshot(),
+        features,
+        new Set(['token.word', 'span.wordValue', 'item.unlinked']),
+      ).map((f) => [f.id, f]),
+    );
+    expect(placed['token.word']).toEqual({
       id: 'token.word',
       group: 'words',
       unit: 'word',
@@ -203,71 +249,115 @@ describe('projectFeatures', () => {
       ],
       inDocuments: 2,
     });
-    expect(byId['span.wordValue'].documents).toEqual([{ document: 1, name: 'Lake', count: 2 }]);
-    // An entry nothing links to is a fact of the lexicon, not of a document.
-    expect(byId['item.unlinked']).toEqual({
+    expect(placed['span.wordValue'].documents).toEqual([{ document: 1, name: 'Lake', count: 2 }]);
+    // An entry nothing links to is a fact of the vocabulary, not of a document.
+    expect(placed['item.unlinked']).toEqual({
       id: 'item.unlinked',
       group: 'entries',
       unit: 'entry',
       count: 1,
     });
+    // Only the features named are placed.
+    expect(placed['token.sentence'].documents).toBeUndefined();
     expect(byId['token.morphemeForm']).toBeUndefined();
   });
 
-  it('leaves Plaid’s own settings and an import’s stamps out for a project a conversion made', () => {
+  it('leave Plaid’s own settings and an import’s stamps out for a project a conversion made', () => {
     expect(projectFeatures(snapshot()).map((f) => f.id)).toContain('project.serviceDefaults');
     expect(projectFeatures(snapshot(), { fromPlaid: false }).map((f) => f.id)).not.toContain(
       'project.serviceDefaults',
     );
   });
 
-  it('counts nothing in an empty project', () => {
+  it('count nothing in an empty project', () => {
     const empty = { config: {}, layers: [], vocabularies: [], documents: [], guidelines: [] };
     expect(projectFeatures(empty)).toEqual([]);
   });
 });
 
 describe('targetLosses', () => {
-  it('says what a format with a loss list keeps, changes and loses, by group', () => {
-    const features = projectFeatures(snapshot(), { fromPlaid: false });
-    const elan = targetLosses(features, 'elan');
+  const features = () => projectFeatures(snapshot(), { fromPlaid: false });
+
+  it('says what a format keeps, changes and loses, by group, largest losses first', () => {
+    const elan = targetLosses(features(), 'elan');
     expect(elan.list).toBe('elan');
     expect(elan.summary.checked).toBe(true);
-    expect(elan.summary.present).toBe(features.length);
-    const { kept, changed, lost: lostCount, unknown } = elan.summary;
-    expect(kept + changed + lostCount + unknown).toBe(features.length);
-    const lost = elan.lost.map((f) => f.id);
-    // An .eaf holds no lexicon (formats/elan.js).
-    expect(lost).toEqual(expect.arrayContaining(['vocab.linked', 'link.word', 'item.gloss']));
-    expect(lost).not.toContain('token.word');
+    const { present, kept, changed, dropped, lost, unknown } = elan.summary;
+    expect(kept + changed + dropped + lost + unknown).toBe(present);
+    const lostIds = elan.lost.map((f) => f.id);
+    // An .eaf holds no vocabulary (formats/elan.js).
+    expect(lostIds).toEqual(expect.arrayContaining(['vocab.linked', 'link.word', 'item.gloss']));
+    expect(lostIds).not.toContain('token.word');
+    const counts = elan.lost.map((f) => f.count);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
     const links = elan.lost.find((f) => f.id === 'link.word');
-    expect(links.sentence).toBe('This format has no place for 1 link from a word to the lexicon.');
+    expect(links.sentence).toBe('This format has no place for 1 link from a word to a vocabulary.');
     expect(links.kind).toBe('inherent');
     expect(elan.groups.find((g) => g.id === 'links')).toEqual({
       id: 'links',
-      label: 'Links to the lexicon',
+      label: 'Links to a vocabulary',
       lost: 1,
-      sentence: 'Links to the lexicon: 1 kind of data lost.',
+      sentence: 'Links to a vocabulary: 1 kind of data lost.',
     });
-    expect(elan.sentence).toMatch(/^Of the \d+ kinds of data in this project, this format keeps/);
+    // The largest losses lead, then the counts, of the files.
+    expect(elan.sentence.startsWith(elan.lost[0].sentence)).toBe(true);
+    expect(elan.sentence).toMatch(
+      /Of the \d+ kinds of data read from these files, this format keeps/,
+    );
+    expect(targetLosses(features(), 'elan', { source: 'project' }).sentence).toMatch(
+      /in this project/,
+    );
   });
 
-  it('loses nothing to the archive, and gives no verdict where there is no list', () => {
-    const features = projectFeatures(snapshot());
-    expect(targetLosses(features, 'plaid-igt-json').lost).toEqual([]);
-    for (const to of ['textgrid', 'srt', 'vtt']) {
-      const r = targetLosses(features, to);
-      expect(r.summary).toMatchObject({ checked: false, kept: 0, lost: 0 });
-      expect(r.unknown).toEqual(features.map((f) => f.id));
-      expect(r.sentence).toBe('What this format keeps has not been checked.');
-    }
-    expect(() => targetLosses(features, 'docx')).toThrow(/No export format "docx"/);
+  it('tells a change that can drop instances, and measures what came back when it can', () => {
+    // CLDF keeps word glosses, changes words, and may drop morpheme breaks.
+    const f = [
+      { id: 'span.wordValue', group: 'annotations', unit: 'annotation', count: 10 },
+      { id: 'token.segmentedWord', group: 'words', unit: 'word', count: 5 },
+      { id: 'token.word', group: 'words', unit: 'word', count: 8 },
+    ];
+    const fromList = targetLosses(f, 'cldf');
+    expect(fromList.dropped).toEqual([
+      {
+        ...f[1],
+        kept: null,
+        measured: false,
+        sentence: 'This format may not keep the morpheme breaks of 5 words in every case.',
+      },
+    ]);
+    const measured = targetLosses(f, 'cldf', {
+      measured: new Map([
+        ['span.wordValue', 7],
+        ['token.segmentedWord', 0],
+        ['token.word', 8],
+      ]),
+    });
+    expect(measured.measured).toBe(true);
+    expect(measured.dropped.map((d) => [d.id, d.kept, d.sentence])).toEqual([
+      ['span.wordValue', 7, 'This format keeps only 7 of 10 word annotation values.'],
+    ]);
+    expect(measured.lost.map((d) => [d.id, d.kind])).toEqual([['token.segmentedWord', 'measured']]);
+    expect(measured.summary).toMatchObject({ kept: 0, changed: 1, dropped: 1, lost: 1 });
+  });
+
+  it('loses nothing to the archive, and leaves what a list has not decided unknown', () => {
+    expect(targetLosses(features(), 'plaid-igt-json').lost).toEqual([]);
+    const tg = targetLosses(
+      [{ id: 'span.wordValue', group: 'annotations', unit: 'annotation', count: 3 }],
+      'textgrid',
+    );
+    expect(tg.unknown).toEqual(['span.wordValue']);
+    expect(summarySentence({ checked: false })).toBe(
+      'What this format keeps has not been checked.',
+    );
+    expect(() => targetLosses(features(), 'docx')).toThrow(/No export format "docx"/);
   });
 
   it('gives the report as plain data', () => {
     const report = lossReport(projectFeatures(snapshot()), {
       targets: Object.keys(EXPORT_LOSS_LISTS),
       notRead: [{ id: 'textsOff', count: 2 }],
+      snapshot: snapshot(),
     });
     expect(structuredClone(report)).toEqual(report);
     expect(report.catalog).toBe(FEATURES.length);
@@ -275,7 +365,9 @@ describe('targetLosses', () => {
       `Only the ${FEATURES.length} kinds of data Plaid checks for are counted.`,
     );
     expect(report.notRead).toEqual([
-      { id: 'textsOff', count: 2, unit: 'text', sentence: '2 texts not read.' },
+      { id: 'textsOff', count: 2, kind: 'unread', unit: 'text', sentence: '2 texts not read.' },
     ]);
+    // Placed: what some target loses.
+    expect(report.features.find((f) => f.id === 'link.word').documents).toBeDefined();
   });
 });

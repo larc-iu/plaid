@@ -88,6 +88,8 @@ describe('format loss lists', () => {
         const bad = [];
         for (const [key, entry] of Object.entries(format.features)) {
           if (entry.carried === true) continue;
+          if (entry.drops !== undefined && (entry.carried !== 'changed' || entry.drops !== true))
+            bad.push(`${key}: drops is true, on a changed entry only`);
           if (entry.carried === 'changed') {
             if (typeof entry.how !== 'string' || !entry.how)
               bad.push(`${key}: 'changed' needs how`);

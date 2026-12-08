@@ -1,0 +1,42 @@
+// The catalog's detectors pinned to counts on the made-up fixtures, which are
+// small enough to count by hand: a detector that counts half, or twice, or
+// another feature's things, fails here even where the reality check, which
+// compares a detector with itself, cannot see it. A change to a fixture or a
+// detector rewrites test/detectorCounts.json deliberately, read line by line.
+
+import { describe, expect, it } from 'vitest';
+import { fixtureCases } from '../test/losses.js';
+import pinned from '../test/detectorCounts.json';
+import { importFiles } from './importers.js';
+import { memCore } from './core/memCore.js';
+import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { projectFeatures } from '../../plaid-igt/src/fidelity/lossReport.js';
+
+describe('the catalog counts the fixtures as counted by hand', () => {
+  for (const c of fixtureCases()) {
+    it(c.caseName, async () => {
+      const core = memCore();
+      const { projectId } = await importFiles(core.client, { from: c.from, files: c.files });
+      const snap = await snapshotProject(core.client, projectId, { media: false });
+      const counts = Object.fromEntries(projectFeatures(snap).map((f) => [f.id, f.count]));
+      expect(counts).toEqual(pinned[c.caseName]);
+    });
+  }
+
+  it('pins some counts a reader can check against the fixtures', () => {
+    // fixtures.js: the FLEx backup's one text has two sentences and four
+    // words (its periods are punctuation, no word), three of them analyzed
+    // into four morphemes, each linked to an entry. Its vocabulary has six
+    // headwords, one of them over two senses: eight entries, seven with a
+    // gloss (all but the headword over the senses).
+    expect(pinned.fwbackup['token.sentence']).toBe(2);
+    expect(pinned.fwbackup['token.word']).toBe(4);
+    expect(pinned.fwbackup['link.morpheme']).toBe(4);
+    expect(pinned.fwbackup['item.sense']).toBe(2);
+    expect(pinned.fwbackup['item.morphType']).toBe(8);
+    expect(pinned.fwbackup['item.gloss']).toBe(7);
+    // The real shapes run "nela.ilo" together across a sentence end.
+    expect(pinned['fwbackup-shapes']['token.wordsInOneRun']).toBe(1);
+    expect(pinned.fwbackup['token.wordsInOneRun']).toBeUndefined();
+  });
+});

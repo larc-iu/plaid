@@ -59,11 +59,13 @@ export default {
     'project.tagsetDelimiters': PROJECT_CONFIG,
     'project.tagsetValueDescription': {
       carried: 'changed',
+      drops: true,
       how: 'A description of a value the texts use in small caps is its meaning in the abbreviations chapter. A value no text uses is not listed.',
     },
     'project.tagsetOrdered': PROJECT_CONFIG,
     'project.languageObject': {
       carried: 'changed',
+      drops: true,
       how: "Not written. The language's tag (else its ISO 639-3 code) sets the order of the entries in the vocabulary chapter, and a tag the collator cannot read gives the root order.",
     },
     'project.languageMeta': PROJECT_CONFIG,
@@ -195,6 +197,7 @@ export default {
     },
     'item.morphType': {
       carried: 'changed',
+      drops: true,
       how: 'Off by default. When the preset ticks Morph Type, it prints under "Morph Type" by its name on screen, and a stem or root prints nothing. Whether the entry is an affix also decides how its gloss is set in small caps, and its morph type sets the joints of the morpheme line in the texts (link.entryMorphType).',
     },
     'item.definition': {
@@ -261,6 +264,7 @@ export default {
     },
     'item.unlinked': {
       carried: 'changed',
+      drops: true,
       how: "Listed only when the preset's Entries is All. By default the chapter lists the entries the texts link to, so an entry no text uses is left out.",
     },
     'item.extraMetadata': UNDECLARED,
@@ -398,10 +402,12 @@ export default {
     },
     'token.singleStoredMorpheme': {
       carried: 'changed',
+      drops: true,
       how: "The morpheme's form is on the morpheme line. When every word of the sentence is one morpheme with the word's own text, that line would repeat the words, and is left out.",
     },
     'token.unanalyzedWord': {
       carried: 'changed',
+      drops: true,
       how: 'The morpheme line prints the word itself, the same as for a word analyzed as one morpheme with that form, and is left out of a sentence where that is true of every word. Its morpheme field cells are empty.',
     },
     'token.morphemeForm': {
@@ -464,6 +470,7 @@ export default {
     ),
     'alignment.speaker': {
       carried: 'changed',
+      drops: true,
       how: "A sentence that one segment matches (an exact extent, else the only segment containing it) gets that segment's speaker above its lines, in small caps. A segment covering part of a sentence, or two segments over one sentence, gives no speaker (phraseSpeakerFor in sentenceSegments.js).",
     },
     'alignment.extraMetadata': inherent('Segment metadata other than the speaker is not written.'),

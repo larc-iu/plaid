@@ -159,7 +159,15 @@ async function readFlex(format, files) {
   // The screen keeps only the recordings a browser plays, converting an
   // ADPCM WAV (readyRecordings): here each is taken as it is.
   const read = await readFlexFiles(format, files.map(asFile));
-  return { format, ...read, build: buildFlexDocuments(format, read.ir) };
+  // A FLEx export bundles its lexicon as LIFT beside the .flextext, and the
+  // .flextext reader reads no LIFT: its entries are counted, not read.
+  const liftEntries =
+    format === 'flextext'
+      ? files
+          .filter((f) => /\.lift$/i.test(f.name))
+          .reduce((n, f) => n + (decodeText(f.bytes, f.name).match(/<entry[\s>]/g) ?? []).length, 0)
+      : 0;
+  return { format, ...read, liftEntries, build: buildFlexDocuments(format, read.ir) };
 }
 
 function reviewFlex(source, answers, { limits }) {
@@ -256,8 +264,14 @@ function reviewFlex(source, answers, { limits }) {
       id: 'variantsOff',
       count: flextext || variants ? 0 : ir.lexicon.filter((e) => e.entryRefs.length).length,
     },
-    // What the backup's reader counts and nothing imports (fwdataParser.js).
-    ...Object.entries(ir.unread ?? {}).map(([id, count]) => ({ id, count })),
+    // What the backup's reader counts and nothing imports (fwdataParser.js),
+    // and what the .flextext reader counts and does not read
+    // (flextextParser.js: times, speakers, items it has no place for), by
+    // the label the review screen shows.
+    ...(flextext
+      ? (ir.unread ?? []).map(({ label, count }) => ({ id: 'flextextUnread', count, label }))
+      : Object.entries(ir.unread ?? {}).map(([id, count]) => ({ id, count }))),
+    { id: 'liftEntries', count: source.liftEntries },
   ]);
   return {
     timed: chosen.documents.some((d) => d.alignments?.length),

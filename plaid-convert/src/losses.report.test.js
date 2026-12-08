@@ -61,17 +61,23 @@ group('a conversion’s loss report', () => {
 });
 
 group('losses(), without converting', () => {
-  it('reports every target on offer, and gives no verdict where a format has no loss list', async () => {
+  it('reports every target on offer, what a subtitle file keeps included', async () => {
     const report = await losses(ALL().eaf, { from: 'eaf' });
     const offered = (await describe(ALL().eaf, { from: 'eaf' })).targets;
     expect(report.targets.map((t) => t.to)).toEqual(offered);
     const targets = byId(report.targets.map((t) => ({ ...t, id: t.to })));
     expect(targets['plaid-igt-json'].lost).toEqual([]);
-    for (const to of ['textgrid', 'srt', 'vtt']) {
-      expect(targets[to].summary.checked).toBe(false);
-      expect(targets[to].sentence).toBe('What this format keeps has not been checked.');
-    }
-    // An .eaf holds no lexicon, and the archive keeps everything.
+    // A subtitle file keeps the text and times, and SubRip no speaker and no
+    // sentence field.
+    expect(targets.srt.summary.checked).toBe(true);
+    expect(targets.srt.lost.map((f) => f.id)).toEqual(
+      expect.arrayContaining(['alignment.speaker', 'span.sentenceValue', 'span.morphemeValue']),
+    );
+    expect(targets.vtt.lost.map((f) => f.id)).not.toContain('alignment.speaker');
+    expect(targets.srt.lost.find((f) => f.id === 'span.sentenceValue').sentence).toBe(
+      'This format has no place for 4 sentence annotation values.',
+    );
+    // An .eaf holds no vocabulary, and the archive keeps everything.
     expect(targets.elan.lost).toEqual([]);
     expect(structuredClone(report)).toEqual(report);
   });
@@ -93,7 +99,7 @@ group('losses(), without converting', () => {
     } finally {
       await setMessageLanguage('en');
     }
-  });
+  }, 30_000);
 });
 
 group('what the source’s reader did not read', () => {
@@ -107,6 +113,7 @@ group('what the source’s reader did not read', () => {
       count: 4,
       tiers: 1,
       details: [{ label: 'ft', count: 4 }],
+      kind: 'unread',
       unit: 'value',
       sentence: '4 values on 1 tier not read.',
     });

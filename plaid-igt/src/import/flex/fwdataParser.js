@@ -180,6 +180,9 @@ const UNREAD_CLASSES = new Set([
   'LexEtymology',
   'ReversalIndexEntry',
   'CmPicture',
+  'LexReference',
+  'DsConstChart',
+  'CmFile',
 ]);
 
 /**
@@ -673,7 +676,9 @@ export function parseFwdata(xml) {
 
   // What the file holds that nothing here reads, counted for a conversion to
   // report: allomorphs beyond the lexeme form, the senses that name semantic
-  // domains, and the objects of UNREAD_CLASSES. Nothing in the import reads it.
+  // domains, and the objects of UNREAD_CLASSES (lexical relations, constituent
+  // charts, the media files of pictures and pronunciations among them).
+  // Nothing in the import reads it.
   const unread = {
     allomorphs: cls('LexEntry').reduce((n, e) => n + refGuids(e, 'AlternateForms').length, 0),
     semanticDomains: cls('LexSense').filter((s) => refGuids(s, 'SemanticDomains').length).length,
@@ -681,6 +686,9 @@ export function parseFwdata(xml) {
     etymologies: unreadClasses.get('LexEtymology') ?? 0,
     reversals: unreadClasses.get('ReversalIndexEntry') ?? 0,
     pictures: unreadClasses.get('CmPicture') ?? 0,
+    lexicalRelations: unreadClasses.get('LexReference') ?? 0,
+    charts: unreadClasses.get('DsConstChart') ?? 0,
+    mediaFiles: unreadClasses.get('CmFile') ?? 0,
   };
 
   return {

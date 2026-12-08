@@ -20,6 +20,8 @@ const CATALOGS = {
       await Promise.all([
         import('../../plaid-ui/src/locales/fr.js'),
         import('../../plaid-igt/src/locales/fr.js'),
+        // The loss report's sentences, which the app's catalog leaves out.
+        import('../../plaid-igt/src/locales/fr/losses.json'),
       ])
     ).map((m) => m.default),
 };

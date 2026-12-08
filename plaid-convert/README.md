@@ -54,37 +54,44 @@ failure of the converter.
 ## The loss report
 
 Every conversion says what it loses. `convert` returns `losses` for its
-target, and `losses(files, {from, choices})` gives the same report for every
+target, and `losses(files, {from, choices})` gives the report for every
 target on offer, importing but not exporting, so a page can show what each
 target would lose before one is chosen:
 
 ```js
 const report = await losses(inputs, { from: 'eaf' });
-// {from, catalog, scope, fromPlaid, features, notRead, targets, warnings, notes}
+// {from, catalog, scope, fromPlaid, source, features, notRead, targets, warnings, notes}
 for (const t of report.targets) console.log(t.to, t.sentence);
 ```
 
-- `features`: the kinds of data the project holds that Plaid checks for,
-  each `{id, group, unit, count}`, with up to five `documents`, each
-  `{document, name, count}` with `document` the place in the project's list
-  by name from 1, and `inDocuments`, where a count is the sum of each
-  document's own.
+- `features`: the kinds of data read from the files that Plaid checks for,
+  each `{id, group, unit, count}`. A feature some target loses or keeps only
+  part of names up to five `documents`, each `{document, name, count}` with
+  `document` the place in the project's list by name from 1, and
+  `inDocuments`, where a count is the sum of each document's own.
 - `notRead`: what the input format's reader left out, each
-  `{id, count, unit, sentence}` with what the reader counted beside it
-  (`tiers`, `fields`, `columns`, `tables`, `details`): ELAN tiers given no role, FLEx texts,
-  writing systems, lexicon fields and variant links not chosen, and what a
-  backup holds that nothing reads (allomorphs, semantic domains,
-  pronunciations, etymologies, reversal entries, pictures), CLDF columns left
-  out and tables nothing reads, a lexicon table's columns left out and rows
-  not written, and the import's own warnings as `messages`.
+  `{id, kind, count, unit, sentence}` with what the reader counted beside it
+  (`tiers`, `fields`, `columns`, `tables`, `label`, `details`). `kind` is
+  `unread` for data (ELAN tiers given no role, FLEx texts, writing systems,
+  lexicon fields and variant links not chosen, what a backup holds that
+  nothing reads, what a .flextext holds that its reader does not read, a
+  LIFT lexicon beside it, CLDF columns left out and tables nothing reads, a
+  lexicon table's columns and rows left out) and `message` for the import's
+  own warnings, which `warnings` also holds.
 - `targets`: per output format
-  `{to, list, check, summary, sentence, lost, changed, unknown, groups, leftOut}`.
-  `summary` counts what the format keeps
-  unchanged, changes and loses, `checked` false where the format has no loss
-  list (TextGrid, SRT and VTT), whose `sentence` then says nothing is known.
-  `lost` holds each feature lost with its `sentence` and `kind`, `groups` a
-  heading and sentence per group, `leftOut` the values the export's own
-  settings leave out (`null` when none).
+  `{to, list, check, measured, summary, sentence, lost, dropped, changed, unknown, groups, leftOut}`.
+  `summary` counts the kinds of data the format keeps unchanged, changes,
+  keeps only part of (`dropped`), loses, and has no verdict on (`unknown`).
+  `sentence` leads with the largest losses' own sentences and ends with those
+  counts. `lost` and `dropped` come largest first, each with its `sentence`,
+  a dropped one with `kept`, the number that came back, or null when it is
+  not known. `groups` gives a heading and sentence per group, `leftOut` the
+  values the export's own settings leave out (`null` when none).
+- `measured`: a conversion to a format the converter reads back (CLDF, ELAN,
+  TextGrid, SRT, VTT, the archive) reads its output back and reports what
+  really came back, so a feature the format's loss list calls kept but that
+  came back fewer is said. `losses()` and `convert(..., {measure: false})`
+  report what the lists say.
 - `catalog` and `scope`: how many kinds of data the report knows of, and the
   sentence saying it counts only those. `fromPlaid` says whether Plaid's own
   project settings and an import's stamps (the tool named on a value or a

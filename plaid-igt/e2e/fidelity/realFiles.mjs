@@ -22,6 +22,17 @@
 //
 // The core is the campaign's private one (core.mjs), never the dev core.
 // PLAID_FIDELITY_CORE_URL and PLAID_FIDELITY_TOKEN point it at a running one.
+//
+// --losses checks the converter's loss report on real files instead, with no
+// core: each file is converted to every format the converter reads back, read
+// back, and what came back is compared with what the report said
+// (plaid-convert/test/losses.js). Give each file with its input format:
+//
+//   node --import ./e2e/live/aliases.mjs e2e/fidelity/realFiles.mjs --losses \
+//     fwbackup=<path> native=<path> eaf=<path> ...
+//
+// It fails on a disagreement plaid-convert/test/losses.js does not list. Run
+// it before changing a loss list, on whatever real files are at hand.
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -41,6 +52,24 @@ import { exportProject, importProject } from './drivers.mjs';
 import { validateExport } from './validators.mjs';
 import { canonicalExport, diffExports } from './fixedPoint.mjs';
 import { snapshotProject } from '../../src/fidelity/snapshot.js';
+
+if (process.argv.includes('--losses')) {
+  const { lossesOnRealFiles } = await import('../../../plaid-convert/test/losses.js');
+  const given = process.argv
+    .slice(process.argv.indexOf('--losses') + 1)
+    .filter((a) => a.includes('='));
+  const inputs = given.map((a) => {
+    const at = a.indexOf('=');
+    const path = a.slice(at + 1);
+    return {
+      from: a.slice(0, at),
+      path,
+      name: path.split('/').pop(),
+      bytes: new Uint8Array(readFileSync(path)),
+    };
+  });
+  process.exit((await lossesOnRealFiles(inputs)) ? 1 : 0);
+}
 
 const LISTS = { native: nativeList, cldf: cldfList, elan: elanList };
 const DEFAULT_DIR = fixture('fwsamples');

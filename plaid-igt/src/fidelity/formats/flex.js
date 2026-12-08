@@ -96,10 +96,12 @@ export default {
     },
     'project.languageObject': {
       carried: 'changed',
+      drops: true,
       how: 'Only the writing-system tag travels. The preset takes it when made (the tag, else the ISO code, else a tag made from the name) and writes it as the lang of every vernacular <item type="txt">, <item type="punct"> and LIFT form, and as <languages><language vernacular="true">. The name, Glottocode and ISO code are not written.',
     },
     'project.languageMeta': {
       carried: 'changed',
+      drops: true,
       how: 'Only the writing-system tag travels. The preset takes it when made and writes it as the lang of every gloss, translation, LIFT gloss and definition that records no language of its own, and as a <languages><language>. The name, Glottocode and ISO code are not written.',
     },
     'project.languageCoordinates': {
@@ -581,10 +583,12 @@ export default {
     },
     'alignment.severalInSentence': {
       carried: 'changed',
+      drops: true,
       how: "FLEx times whole phrases. The phrase runs from the first segment's start to the last segment's end, and the boundaries between the segments are not written.",
     },
     'alignment.straddlesSentences': {
       carried: 'changed',
+      drops: true,
       how: 'A sentence wholly inside the segment takes its times and speaker. A sentence the segment only partly covers takes nothing from it, since a phrase has one time span.',
     },
     'alignment.mixedSpeakersInSentence': {
@@ -609,6 +613,7 @@ export default {
     },
     'alignment.notSentenceExtent': {
       carried: 'changed',
+      drops: true,
       how: "FLEx times whole phrases. A segment that contains a sentence gives that phrase its times and speaker, so a segment over several sentences gives each of them the same ones. Segments inside a sentence give the phrase the span from the first one's start to the last one's end. A segment that only partly covers a sentence gives it nothing.",
     },
     'alignment.overlappingTimes': {
@@ -751,11 +756,13 @@ export default {
     },
     'link.provMachine': {
       carried: 'changed',
+      drops: true,
       how: 'A morpheme link a machine made and nobody confirmed marks its word\'s <morphemes analysisStatus="guessByStatisticalAnalysis">. The cf is still written, and FLEx makes no link from it.',
       ruling: GUESS_RULING,
     },
     'link.provContributed': {
       carried: 'changed',
+      drops: true,
       how: 'A morpheme link a contributor made and nobody reviewed marks its word\'s <morphemes analysisStatus="guess">. The cf is still written, and FLEx makes no link from it.',
       ruling: GUESS_RULING,
     },

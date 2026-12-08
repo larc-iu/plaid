@@ -1,0 +1,948 @@
+{
+  "project.documentMetadataFields": [
+    "This format has no place for 3 document metadata fields.",
+    "This format keeps only 2 of 3 document metadata fields.",
+    "This format may not keep all of 3 document metadata fields."
+  ],
+  "project.languageObject": [
+    "This format has no place for the name and codes of the language documented.",
+    null,
+    "This format may keep only part of the name and codes of the language documented."
+  ],
+  "project.languageMeta": [
+    "This format has no place for the name and codes of the language of the glosses and translations.",
+    null,
+    "This format may keep only part of the name and codes of the language of the glosses and translations."
+  ],
+  "project.languageCoordinates": [
+    "This format has no place for the coordinates of 3 languages.",
+    "This format keeps the coordinates of 3 languages for only 2.",
+    "This format may not keep the coordinates of 3 languages in every case."
+  ],
+  "project.speakers": [
+    "This format has no place for the list of 3 speakers.",
+    "This format keeps the list of 3 speakers for only 2.",
+    "This format may not keep the list of 3 speakers in every case."
+  ],
+  "project.documentMetadataTagset": [
+    "This format has no place for the tag lists of 3 document metadata fields.",
+    "This format keeps the tag lists of 3 document metadata fields for only 2.",
+    "This format may not keep the tag lists of 3 document metadata fields in every case."
+  ],
+  "project.tagset": [
+    "This format has no place for 3 tag lists.",
+    "This format keeps only 2 of 3 tag lists.",
+    "This format may not keep all of 3 tag lists."
+  ],
+  "project.tagsetModeSuggest": [
+    "This format has no place for 3 open tag lists.",
+    "This format keeps only 2 of 3 open tag lists.",
+    "This format may not keep all of 3 open tag lists."
+  ],
+  "project.tagsetModeClosed": [
+    "This format has no place for 3 closed tag lists.",
+    "This format keeps only 2 of 3 closed tag lists.",
+    "This format may not keep all of 3 closed tag lists."
+  ],
+  "project.tagsetModeMixed": [
+    "This format has no place for 3 tag lists closed except for lexical glosses.",
+    "This format keeps only 2 of 3 tag lists closed except for lexical glosses.",
+    "This format may not keep all of 3 tag lists closed except for lexical glosses."
+  ],
+  "project.tagsetDelimiters": [
+    "This format has no place for 3 tag lists whose tags combine with delimiters.",
+    "This format keeps only 2 of 3 tag lists whose tags combine with delimiters.",
+    "This format may not keep all of 3 tag lists whose tags combine with delimiters."
+  ],
+  "project.tagsetValueDescription": [
+    "This format has no place for the descriptions of 3 tags.",
+    "This format keeps the descriptions of 3 tags for only 2.",
+    "This format may not keep the descriptions of 3 tags in every case."
+  ],
+  "project.tagsetOrdered": [
+    "This format has no place for the tag order of 3 tag lists.",
+    "This format keeps the tag order of 3 tag lists for only 2.",
+    "This format may not keep the tag order of 3 tag lists in every case."
+  ],
+  "layers.fieldTagset": [
+    "This format has no place for the tag lists of 3 annotation fields.",
+    "This format keeps the tag lists of 3 annotation fields for only 2.",
+    "This format may not keep the tag lists of 3 annotation fields in every case."
+  ],
+  "vocab.fieldTagset": [
+    "This format has no place for the tag lists of 3 vocabulary fields.",
+    "This format keeps the tag lists of 3 vocabulary fields for only 2.",
+    "This format may not keep the tag lists of 3 vocabulary fields in every case."
+  ],
+  "vocab.customTagset": [
+    "This format has no place for 3 tag lists of vocabularies.",
+    "This format keeps only 2 of 3 tag lists of vocabularies.",
+    "This format may not keep all of 3 tag lists of vocabularies."
+  ],
+  "project.serviceDefaults": [
+    "This format has no place for the default settings of services.",
+    null,
+    null
+  ],
+  "project.autoAnalysis": [
+    "This format has no place for the automatic analysis settings.",
+    null,
+    null
+  ],
+  "project.compose": [
+    "This format has no place for 3 compose codes.",
+    "This format keeps only 2 of 3 compose codes.",
+    "This format may not keep all of 3 compose codes."
+  ],
+  "project.exportPresets": [
+    "This format has no place for 3 export presets.",
+    "This format keeps only 2 of 3 export presets.",
+    "This format may not keep all of 3 export presets."
+  ],
+  "project.reviewedMembers": [
+    "This format has no place for the list of members whose work is reviewed.",
+    null,
+    null
+  ],
+  "project.plaidSettings": [
+    "This format has no place for the display and confidence settings.",
+    null,
+    null
+  ],
+  "project.researchOptIn": [
+    "This format has no place for the research participation setting.",
+    null,
+    null
+  ],
+  "layers.ignoredTokensPunctuation": [
+    "This format has no place for the rule that skips words made of punctuation.",
+    null,
+    null
+  ],
+  "layers.ignoredTokensLetterLike": [
+    "This format has no place for 3 punctuation characters treated as letters.",
+    "This format keeps only 2 of 3 punctuation characters treated as letters.",
+    "This format may not keep all of 3 punctuation characters treated as letters."
+  ],
+  "layers.ignoredTokensBlacklist": [
+    "This format has no place for the list of words to skip.",
+    null,
+    null
+  ],
+  "layers.tokenizeNewTextOff": [
+    "This format has no place for the setting that stops new text being split into words.",
+    null,
+    null
+  ],
+  "layers.morphemesHidden": [
+    "This format has no place for the setting that hides morphemes in Analyze.",
+    null,
+    null
+  ],
+  "layers.splitOnSpace": [
+    "This format has no place for the setting that splits a word at a typed space.",
+    null,
+    null
+  ],
+  "document.speechDetection": [
+    "This format has no place for the speech detection results of 3 documents.",
+    "This format keeps the speech detection results of 3 documents for only 2.",
+    "This format may not keep the speech detection results of 3 documents in every case."
+  ],
+  "layers.orthography": [
+    "This format has no place for 3 orthographies.",
+    "This format keeps only 2 of 3 orthographies.",
+    "This format may not keep all of 3 orthographies."
+  ],
+  "layers.fieldSentence": [
+    "This format has no place for 3 sentence fields.",
+    "This format keeps only 2 of 3 sentence fields.",
+    "This format may not keep all of 3 sentence fields."
+  ],
+  "layers.fieldWord": [
+    "This format has no place for 3 word fields.",
+    "This format keeps only 2 of 3 word fields.",
+    "This format may not keep all of 3 word fields."
+  ],
+  "layers.fieldMorpheme": [
+    "This format has no place for 3 morpheme fields.",
+    "This format keeps only 2 of 3 morpheme fields.",
+    "This format may not keep all of 3 morpheme fields."
+  ],
+  "layers.fieldSameNameTwoScopes": [
+    "This format does not keep 3 field names used at two levels unchanged.",
+    "This format keeps only 2 of 3 field names used at two levels.",
+    "This format may not keep all of 3 field names used at two levels."
+  ],
+  "layers.fieldOrder": [
+    "This format has no place for the order of the fields at 3 levels.",
+    "This format keeps the order of the fields at 3 levels for only 2.",
+    "This format may not keep the order of the fields at 3 levels in every case."
+  ],
+  "layers.fieldLang": [
+    "This format has no place for the writing system of 3 annotation fields.",
+    "This format keeps the writing system of 3 annotation fields for only 2.",
+    "This format may not keep the writing system of 3 annotation fields in every case."
+  ],
+  "layers.fieldLexiconField": [
+    "This format has no place for the vocabulary field paired with 3 annotation fields.",
+    "This format keeps the vocabulary field paired with 3 annotation fields for only 2.",
+    "This format may not keep the vocabulary field paired with 3 annotation fields in every case."
+  ],
+  "layers.fieldSentenceRole": [
+    "This format has no place for what 3 sentence fields hold (translation, literal translation, note).",
+    null,
+    null
+  ],
+  "layers.fieldEmpty": [
+    "This format has no place for 3 empty fields.",
+    "This format keeps only 2 of 3 empty fields.",
+    "This format may not keep all of 3 empty fields."
+  ],
+  "vocab.linked": [
+    "This format has no place for 3 vocabularies.",
+    "This format keeps only 2 of 3 vocabularies.",
+    "This format may not keep all of 3 vocabularies."
+  ],
+  "vocab.second": ["This format has no place for more than one vocabulary.", null, null],
+  "vocab.customField": [
+    "This format has no place for 3 vocabulary fields beyond the standard ones.",
+    "This format keeps only 2 of 3 vocabulary fields beyond the standard ones.",
+    "This format may not keep all of 3 vocabulary fields beyond the standard ones."
+  ],
+  "vocab.fieldNotInline": [
+    "This format has no place for 3 vocabulary fields shown only in the entry details.",
+    "This format keeps only 2 of 3 vocabulary fields shown only in the entry details.",
+    "This format may not keep all of 3 vocabulary fields shown only in the entry details."
+  ],
+  "vocab.fieldLang": [
+    "This format has no place for the writing system of 3 vocabulary fields.",
+    "This format keeps the writing system of 3 vocabulary fields for only 2.",
+    "This format may not keep the writing system of 3 vocabulary fields in every case."
+  ],
+  "vocab.fieldRole": [
+    "This format has no place for what 3 vocabulary fields hold (gloss, definition, part of speech, status).",
+    null,
+    null
+  ],
+  "vocab.fieldMultilingual": [
+    "This format has no place for 3 vocabulary fields in a second writing system.",
+    "This format keeps only 2 of 3 vocabulary fields in a second writing system.",
+    "This format may not keep all of 3 vocabulary fields in a second writing system."
+  ],
+  "vocab.fieldItemRef": [
+    "This format has no place for 3 vocabulary fields that point to another entry.",
+    "This format keeps only 2 of 3 vocabulary fields that point to another entry.",
+    "This format may not keep all of 3 vocabulary fields that point to another entry."
+  ],
+  "vocab.fieldItemRefMany": [
+    "This format has no place for 3 vocabulary fields that point to several entries.",
+    "This format keeps only 2 of 3 vocabulary fields that point to several entries.",
+    "This format may not keep all of 3 vocabulary fields that point to several entries."
+  ],
+  "vocab.fieldEntryScope": [
+    "This format has no place for 3 vocabulary fields shown on headwords only.",
+    "This format keeps only 2 of 3 vocabulary fields shown on headwords only.",
+    "This format may not keep all of 3 vocabulary fields shown on headwords only."
+  ],
+  "vocab.duplicateName": [
+    "This format has no place for two vocabularies with one name.",
+    null,
+    null
+  ],
+  "vocab.fieldAliasName": [
+    "This format does not keep the names of 3 vocabulary fields called Translation, Type or Number unchanged.",
+    null,
+    null
+  ],
+  "item.gloss": [
+    "This format has no place for the gloss of 3 entries.",
+    "This format keeps the gloss of 3 entries for only 2.",
+    "This format may not keep the gloss of 3 entries in every case."
+  ],
+  "item.pos": [
+    "This format has no place for the part of speech of 3 entries.",
+    "This format keeps the part of speech of 3 entries for only 2.",
+    "This format may not keep the part of speech of 3 entries in every case."
+  ],
+  "item.morphType": [
+    "This format has no place for the morph type of 3 entries.",
+    "This format keeps the morph type of 3 entries for only 2.",
+    "This format may not keep the morph type of 3 entries in every case."
+  ],
+  "item.definition": [
+    "This format has no place for the definition of 3 entries.",
+    "This format keeps the definition of 3 entries for only 2.",
+    "This format may not keep the definition of 3 entries in every case."
+  ],
+  "item.status": [
+    "This format has no place for the status of 3 entries.",
+    "This format keeps the status of 3 entries for only 2.",
+    "This format may not keep the status of 3 entries in every case."
+  ],
+  "item.lexemeForm": [
+    "This format has no place for the lexeme form of 3 entries.",
+    "This format keeps the lexeme form of 3 entries for only 2.",
+    "This format may not keep the lexeme form of 3 entries in every case."
+  ],
+  "item.customFieldValue": [
+    "This format has no place for the values of 3 entries in fields beyond the standard ones.",
+    "This format keeps the values of 3 entries in fields beyond the standard ones for only 2.",
+    "This format may not keep the values of 3 entries in fields beyond the standard ones in every case."
+  ],
+  "item.multilingualValue": [
+    "This format has no place for the values of 3 entries in a second writing system.",
+    "This format keeps the values of 3 entries in a second writing system for only 2.",
+    "This format may not keep the values of 3 entries in a second writing system in every case."
+  ],
+  "item.itemRefValue": [
+    "This format has no place for 3 entries pointing to other entries.",
+    "This format keeps only 2 of 3 entries pointing to other entries.",
+    "This format may not keep all of 3 entries pointing to other entries."
+  ],
+  "item.itemRefManyValue": [
+    "This format has no place for 3 entries pointing to lists of entries.",
+    "This format keeps only 2 of 3 entries pointing to lists of entries.",
+    "This format may not keep all of 3 entries pointing to lists of entries."
+  ],
+  "item.sense": [
+    "This format has no place for 3 senses.",
+    "This format keeps only 2 of 3 senses.",
+    "This format may not keep all of 3 senses."
+  ],
+  "item.subsense": [
+    "This format has no place for 3 subsenses.",
+    "This format keeps only 2 of 3 subsenses.",
+    "This format may not keep all of 3 subsenses."
+  ],
+  "item.senseOrder": [
+    "This format has no place for the order of 3 senses set by hand.",
+    "This format keeps the order of 3 senses set by hand for only 2.",
+    "This format may not keep the order of 3 senses set by hand in every case."
+  ],
+  "item.homonyms": [
+    "This format does not keep 3 headwords spelled like another unchanged.",
+    "This format keeps only 2 of 3 headwords spelled like another.",
+    "This format may not keep all of 3 headwords spelled like another."
+  ],
+  "item.homographNumber": [
+    "This format has no place for the entry number of 3 headwords.",
+    "This format keeps the entry number of 3 headwords for only 2.",
+    "This format may not keep the entry number of 3 headwords in every case."
+  ],
+  "item.exampleCorpus": [
+    "This format has no place for 3 examples taken from the texts.",
+    "This format keeps only 2 of 3 examples taken from the texts.",
+    "This format may not keep all of 3 examples taken from the texts."
+  ],
+  "item.exampleText": [
+    "This format has no place for 3 examples with their translations.",
+    "This format keeps only 2 of 3 examples with their translations.",
+    "This format may not keep all of 3 examples with their translations."
+  ],
+  "item.flexIdentity": [
+    "This format has no place for the FLEx identifiers of 3 entries.",
+    "This format keeps the FLEx identifiers of 3 entries for only 2.",
+    "This format may not keep the FLEx identifiers of 3 entries in every case."
+  ],
+  "item.zeroMorph": [
+    "This format does not keep 3 entries whose form is the zero morph unchanged.",
+    "This format keeps only 2 of 3 entries whose form is the zero morph.",
+    "This format may not keep all of 3 entries whose form is the zero morph."
+  ],
+  "item.unlinked": [
+    "This format has no place for 3 entries no word or morpheme links to.",
+    "This format keeps only 2 of 3 entries no word or morpheme links to.",
+    "This format may not keep all of 3 entries no word or morpheme links to."
+  ],
+  "item.extraMetadata": [
+    "This format has no place for the values 3 entries hold outside the vocabulary’s fields.",
+    null,
+    null
+  ],
+  "item.markupChars": [
+    "This format does not keep 3 entries with a tab, a line break or a leading double quote unchanged.",
+    "This format keeps only 2 of 3 entries with a tab, a line break or a leading double quote.",
+    "This format may not keep all of 3 entries with a tab, a line break or a leading double quote."
+  ],
+  "item.surroundingWhitespace": [
+    "This format does not keep 3 entries with spaces at the start or end of a value unchanged.",
+    "This format keeps only 2 of 3 entries with spaces at the start or end of a value.",
+    "This format may not keep all of 3 entries with spaces at the start or end of a value."
+  ],
+  "item.offTagset": [
+    "This format does not keep 3 entry values outside their tag lists unchanged.",
+    "This format keeps only 2 of 3 entry values outside their tag lists.",
+    "This format may not keep all of 3 entry values outside their tag lists."
+  ],
+  "item.containerHeadword": [
+    "This format does not keep 3 headwords with no gloss, definition or part of speech of their own unchanged.",
+    "This format keeps only 2 of 3 headwords with no gloss, definition or part of speech of their own.",
+    "This format may not keep all of 3 headwords with no gloss, definition or part of speech of their own."
+  ],
+  "item.exampleStale": [
+    "This format has no place for 3 examples whose sentences no longer exist.",
+    "This format keeps only 2 of 3 examples whose sentences no longer exist.",
+    "This format may not keep all of 3 examples whose sentences no longer exist."
+  ],
+  "item.provenance": [
+    "This format has no place for the record of who or what made 3 entries.",
+    "This format keeps the record of who or what made 3 entries for only 2.",
+    "This format may not keep the record of who or what made 3 entries in every case."
+  ],
+  "token.provenance": [
+    "This format has no place for the record of who or what made 3 sentences and words.",
+    "This format keeps the record of who or what made 3 sentences and words for only 2.",
+    "This format may not keep the record of who or what made 3 sentences and words in every case."
+  ],
+  "token.morphemeProvenance": [
+    "This format has no place for the record of who or what made 3 morphemes.",
+    "This format keeps the record of who or what made 3 morphemes for only 2.",
+    "This format may not keep the record of who or what made 3 morphemes in every case."
+  ],
+  "alignment.provenance": [
+    "This format has no place for the record of who or what made 3 segments.",
+    "This format keeps the record of who or what made 3 segments for only 2.",
+    "This format may not keep the record of who or what made 3 segments in every case."
+  ],
+  "span.provHuman": [
+    "This format has no place for the mark on 3 annotation values entered by a person.",
+    "This format keeps the mark on 3 annotation values entered by a person for only 2.",
+    "This format may not keep the mark on 3 annotation values entered by a person in every case."
+  ],
+  "span.provMachine": [
+    "This format has no place for the mark on 3 machine-made annotation values.",
+    "This format keeps the mark on 3 machine-made annotation values for only 2.",
+    "This format may not keep the mark on 3 machine-made annotation values in every case."
+  ],
+  "span.provContributed": [
+    "This format has no place for the mark on 3 contributed annotation values.",
+    "This format keeps the mark on 3 contributed annotation values for only 2.",
+    "This format may not keep the mark on 3 contributed annotation values in every case."
+  ],
+  "span.provVerified": [
+    "This format has no place for the mark on 3 confirmed annotation values.",
+    "This format keeps the mark on 3 confirmed annotation values for only 2.",
+    "This format may not keep the mark on 3 confirmed annotation values in every case."
+  ],
+  "span.provSource": [
+    "This format has no place for the tool named on 3 annotation values.",
+    "This format keeps the tool named on 3 annotation values for only 2.",
+    "This format may not keep the tool named on 3 annotation values in every case."
+  ],
+  "span.provProb": [
+    "This format has no place for the confidence score of 3 annotation values.",
+    "This format keeps the confidence score of 3 annotation values for only 2.",
+    "This format may not keep the confidence score of 3 annotation values in every case."
+  ],
+  "span.provDetail": [
+    "This format has no place for the tool details on 3 annotation values.",
+    "This format keeps the tool details on 3 annotation values for only 2.",
+    "This format may not keep the tool details on 3 annotation values in every case."
+  ],
+  "link.provHuman": [
+    "This format has no place for the mark on 3 links to a vocabulary made by a person.",
+    "This format keeps the mark on 3 links to a vocabulary made by a person for only 2.",
+    "This format may not keep the mark on 3 links to a vocabulary made by a person in every case."
+  ],
+  "link.provMachine": [
+    "This format has no place for the mark on 3 machine-made links to a vocabulary.",
+    "This format keeps the mark on 3 machine-made links to a vocabulary for only 2.",
+    "This format may not keep the mark on 3 machine-made links to a vocabulary in every case."
+  ],
+  "link.provContributed": [
+    "This format has no place for the mark on 3 contributed links to a vocabulary.",
+    "This format keeps the mark on 3 contributed links to a vocabulary for only 2.",
+    "This format may not keep the mark on 3 contributed links to a vocabulary in every case."
+  ],
+  "link.provVerified": [
+    "This format has no place for the mark on 3 confirmed links to a vocabulary.",
+    "This format keeps the mark on 3 confirmed links to a vocabulary for only 2.",
+    "This format may not keep the mark on 3 confirmed links to a vocabulary in every case."
+  ],
+  "link.provSource": [
+    "This format has no place for the tool named on 3 links to a vocabulary.",
+    "This format keeps the tool named on 3 links to a vocabulary for only 2.",
+    "This format may not keep the tool named on 3 links to a vocabulary in every case."
+  ],
+  "link.provProb": [
+    "This format has no place for the confidence score of 3 links to a vocabulary.",
+    "This format keeps the confidence score of 3 links to a vocabulary for only 2.",
+    "This format may not keep the confidence score of 3 links to a vocabulary in every case."
+  ],
+  "link.provDetail": [
+    "This format has no place for the tool details on 3 links to a vocabulary.",
+    "This format keeps the tool details on 3 links to a vocabulary for only 2.",
+    "This format may not keep the tool details on 3 links to a vocabulary in every case."
+  ],
+  "document.metadataConfigured": [
+    "This format has no place for 3 document metadata values.",
+    "This format keeps only 2 of 3 document metadata values.",
+    "This format may not keep all of 3 document metadata values."
+  ],
+  "document.metadataUnconfigured": [
+    "This format has no place for 3 document metadata values outside the fields switched on.",
+    "This format keeps only 2 of 3 document metadata values outside the fields switched on.",
+    "This format may not keep all of 3 document metadata values outside the fields switched on."
+  ],
+  "document.textDirection": [
+    "This format has no place for the right-to-left setting of 3 documents.",
+    "This format keeps the right-to-left setting of 3 documents for only 2.",
+    "This format may not keep the right-to-left setting of 3 documents in every case."
+  ],
+  "document.media": [
+    "This format has no place for 3 recordings.",
+    "This format keeps only 2 of 3 recordings.",
+    "This format may not keep all of 3 recordings."
+  ],
+  "document.noText": [
+    "This format has no place for 3 documents with no text.",
+    "This format keeps only 2 of 3 documents with no text.",
+    "This format may not keep all of 3 documents with no text."
+  ],
+  "document.untokenized": [
+    "This format has no place for 3 documents with sentences but no words.",
+    "This format keeps only 2 of 3 documents with sentences but no words.",
+    "This format may not keep all of 3 documents with sentences but no words."
+  ],
+  "document.sameFileName": [
+    "This format does not keep 3 documents whose names make the same file name as another unchanged.",
+    "This format keeps only 2 of 3 documents whose names make the same file name as another.",
+    "This format may not keep all of 3 documents whose names make the same file name as another."
+  ],
+  "document.nameSpecialChars": [
+    "This format does not keep 3 document names with characters a file name cannot hold unchanged.",
+    "This format keeps only 2 of 3 document names with characters a file name cannot hold.",
+    "This format may not keep all of 3 document names with characters a file name cannot hold."
+  ],
+  "document.metadataLang": [
+    "This format has no place for the writing system of 3 document metadata values.",
+    "This format keeps the writing system of 3 document metadata values for only 2.",
+    "This format may not keep the writing system of 3 document metadata values in every case."
+  ],
+  "document.partlyAligned": [
+    "This format does not keep 3 partly time-aligned documents unchanged.",
+    "This format keeps only 2 of 3 partly time-aligned documents.",
+    "This format may not keep all of 3 partly time-aligned documents."
+  ],
+  "document.differentFilledFields": [
+    "This format does not keep annotation fields that only some documents fill unchanged.",
+    null,
+    null
+  ],
+  "text.astral": [
+    "This format does not keep 3 documents with characters beyond U+FFFF, as in some scripts and emoji unchanged.",
+    "This format keeps only 2 of 3 documents with characters beyond U+FFFF, as in some scripts and emoji.",
+    "This format may not keep all of 3 documents with characters beyond U+FFFF, as in some scripts and emoji."
+  ],
+  "text.combining": [
+    "This format does not keep 3 documents with combining marks unchanged.",
+    "This format keeps only 2 of 3 documents with combining marks.",
+    "This format may not keep all of 3 documents with combining marks."
+  ],
+  "text.rtlScript": [
+    "This format does not keep 3 documents in a right-to-left script unchanged.",
+    "This format keeps only 2 of 3 documents in a right-to-left script.",
+    "This format may not keep all of 3 documents in a right-to-left script."
+  ],
+  "text.multiline": [
+    "This format does not keep 3 documents whose text runs over several lines unchanged.",
+    "This format keeps only 2 of 3 documents whose text runs over several lines.",
+    "This format may not keep all of 3 documents whose text runs over several lines."
+  ],
+  "text.blankLine": [
+    "This format does not keep 3 documents with blank lines unchanged.",
+    "This format keeps only 2 of 3 documents with blank lines.",
+    "This format may not keep all of 3 documents with blank lines."
+  ],
+  "text.markupChars": [
+    "This format does not keep 3 documents with markup characters (angle brackets, ampersands, quotes, commas or tabs) unchanged.",
+    "This format keeps only 2 of 3 documents with markup characters (angle brackets, ampersands, quotes, commas or tabs).",
+    "This format may not keep all of 3 documents with markup characters (angle brackets, ampersands, quotes, commas or tabs)."
+  ],
+  "text.zeroMorph": [
+    "This format does not keep 3 documents with the zero morph in their text unchanged.",
+    "This format keeps only 2 of 3 documents with the zero morph in their text.",
+    "This format may not keep all of 3 documents with the zero morph in their text."
+  ],
+  "token.sentence": [
+    "This format has no place for 3 sentences.",
+    "This format keeps only 2 of 3 sentences.",
+    "This format may not keep all of 3 sentences."
+  ],
+  "token.word": [
+    "This format has no place for 3 words.",
+    "This format keeps only 2 of 3 words.",
+    "This format may not keep all of 3 words."
+  ],
+  "token.ignoredWord": [
+    "This format does not keep 3 words of punctuation unchanged.",
+    "This format keeps only 2 of 3 words of punctuation.",
+    "This format may not keep all of 3 words of punctuation."
+  ],
+  "token.untokenizedText": [
+    "This format does not keep the text outside words in 3 documents.",
+    null,
+    null
+  ],
+  "token.orthographyValue": [
+    "This format has no place for the spellings of 3 words in other orthographies.",
+    "This format keeps the spellings of 3 words in other orthographies for only 2.",
+    "This format may not keep the spellings of 3 words in other orthographies in every case."
+  ],
+  "token.orthographyUnconfigured": [
+    "This format has no place for the spellings of 3 words in orthographies the project does not list.",
+    "This format keeps the spellings of 3 words in orthographies the project does not list for only 2.",
+    "This format may not keep the spellings of 3 words in orthographies the project does not list in every case."
+  ],
+  "token.wordExtraMetadata": [
+    "This format has no place for extra data on 3 words.",
+    "This format keeps extra data on 3 words for only 2.",
+    "This format may not keep extra data on 3 words in every case."
+  ],
+  "token.segmentedWord": [
+    "This format has no place for the morpheme breaks of 3 words.",
+    "This format keeps the morpheme breaks of 3 words for only 2.",
+    "This format may not keep the morpheme breaks of 3 words in every case."
+  ],
+  "token.singleStoredMorpheme": [
+    "This format does not keep 3 words analyzed as one morpheme unchanged.",
+    "This format keeps only 2 of 3 words analyzed as one morpheme.",
+    "This format may not keep all of 3 words analyzed as one morpheme."
+  ],
+  "token.unanalyzedWord": [
+    "This format does not keep 3 words not yet analyzed unchanged.",
+    "This format keeps only 2 of 3 words not yet analyzed.",
+    "This format may not keep all of 3 words not yet analyzed."
+  ],
+  "token.morphemeForm": [
+    "This format has no place for the form of 3 morphemes.",
+    "This format keeps the form of 3 morphemes for only 2.",
+    "This format may not keep the form of 3 morphemes in every case."
+  ],
+  "token.morphemeFormEmpty": [
+    "This format does not keep 3 morphemes with an empty form unchanged.",
+    "This format keeps only 2 of 3 morphemes with an empty form.",
+    "This format may not keep all of 3 morphemes with an empty form."
+  ],
+  "token.morphemeFormAbsent": [
+    "This format does not keep 3 morphemes with no form of their own unchanged.",
+    "This format keeps only 2 of 3 morphemes with no form of their own.",
+    "This format may not keep all of 3 morphemes with no form of their own."
+  ],
+  "token.morphemeZero": [
+    "This format has no place for 3 zero morphemes.",
+    "This format keeps only 2 of 3 zero morphemes.",
+    "This format may not keep all of 3 zero morphemes."
+  ],
+  "token.morphTypeOnMorpheme": [
+    "This format has no place for the morph type of 3 morphemes.",
+    "This format keeps the morph type of 3 morphemes for only 2.",
+    "This format may not keep the morph type of 3 morphemes in every case."
+  ],
+  "token.wordsInOneRun": [
+    "This format does not keep 3 pairs of words written with no space between them unchanged.",
+    "This format keeps only 2 of 3 pairs of words written with no space between them.",
+    "This format may not keep all of 3 pairs of words written with no space between them."
+  ],
+  "token.wordEdgePunctuation": [
+    "This format does not keep 3 words that start or end with punctuation unchanged.",
+    "This format keeps only 2 of 3 words that start or end with punctuation.",
+    "This format may not keep all of 3 words that start or end with punctuation."
+  ],
+  "token.sentenceExtraMetadata": [
+    "This format has no place for extra data on 3 sentences.",
+    "This format keeps extra data on 3 sentences for only 2.",
+    "This format may not keep extra data on 3 sentences in every case."
+  ],
+  "token.procliticBeforeMorpheme": [
+    "This format does not keep 3 words with a proclitic before another morpheme unchanged.",
+    "This format keeps only 2 of 3 words with a proclitic before another morpheme.",
+    "This format may not keep all of 3 words with a proclitic before another morpheme."
+  ],
+  "token.equalsTyped": [
+    "This format does not keep 3 morphemes after a typed \"=\" unchanged.",
+    "This format keeps only 2 of 3 morphemes after a typed \"=\".",
+    "This format may not keep all of 3 morphemes after a typed \"=\"."
+  ],
+  "alignment.times": [
+    "This format has no place for 3 time-aligned segments.",
+    "This format keeps only 2 of 3 time-aligned segments.",
+    "This format may not keep all of 3 time-aligned segments."
+  ],
+  "alignment.speaker": [
+    "This format has no place for the speaker of 3 segments.",
+    "This format keeps the speaker of 3 segments for only 2.",
+    "This format may not keep the speaker of 3 segments in every case."
+  ],
+  "alignment.extraMetadata": [
+    "This format has no place for extra data on 3 segments.",
+    "This format keeps extra data on 3 segments for only 2.",
+    "This format may not keep extra data on 3 segments in every case."
+  ],
+  "alignment.severalInSentence": [
+    "This format does not keep 3 sentences holding several segments unchanged.",
+    "This format keeps only 2 of 3 sentences holding several segments.",
+    "This format may not keep all of 3 sentences holding several segments."
+  ],
+  "alignment.straddlesSentences": [
+    "This format does not keep 3 segments across a sentence boundary unchanged.",
+    "This format keeps only 2 of 3 segments across a sentence boundary.",
+    "This format may not keep all of 3 segments across a sentence boundary."
+  ],
+  "alignment.mixedSpeakersInSentence": [
+    "This format does not keep 3 sentences with segments from different speakers unchanged.",
+    "This format keeps only 2 of 3 sentences with segments from different speakers.",
+    "This format may not keep all of 3 sentences with segments from different speakers."
+  ],
+  "alignment.textAcrossLineBreak": [
+    "This format does not keep 3 segments whose text holds a line break or several spaces unchanged.",
+    "This format keeps only 2 of 3 segments whose text holds a line break or several spaces.",
+    "This format may not keep all of 3 segments whose text holds a line break or several spaces."
+  ],
+  "alignment.notSentenceExtent": [
+    "This format does not keep 3 segments that are not whole sentences unchanged.",
+    "This format keeps only 2 of 3 segments that are not whole sentences.",
+    "This format may not keep all of 3 segments that are not whole sentences."
+  ],
+  "alignment.overlappingTimes": [
+    "This format does not keep 3 segments overlapping another in time unchanged.",
+    "This format keeps only 2 of 3 segments overlapping another in time.",
+    "This format may not keep all of 3 segments overlapping another in time."
+  ],
+  "span.sentenceValue": [
+    "This format has no place for 3 sentence annotation values.",
+    "This format keeps only 2 of 3 sentence annotation values.",
+    "This format may not keep all of 3 sentence annotation values."
+  ],
+  "span.wordValue": [
+    "This format has no place for 3 word annotation values.",
+    "This format keeps only 2 of 3 word annotation values.",
+    "This format may not keep all of 3 word annotation values."
+  ],
+  "span.morphemeValue": [
+    "This format has no place for 3 morpheme annotation values.",
+    "This format keeps only 2 of 3 morpheme annotation values.",
+    "This format may not keep all of 3 morpheme annotation values."
+  ],
+  "span.multiToken": [
+    "This format does not keep 3 annotation values over several words or morphemes unchanged.",
+    "This format keeps only 2 of 3 annotation values over several words or morphemes.",
+    "This format may not keep all of 3 annotation values over several words or morphemes."
+  ],
+  "span.onAlignment": [
+    "This format has no place for 3 annotation values on time-aligned segments.",
+    "This format keeps only 2 of 3 annotation values on time-aligned segments.",
+    "This format may not keep all of 3 annotation values on time-aligned segments."
+  ],
+  "span.extraMetadata": [
+    "This format has no place for extra data on 3 annotation values.",
+    "This format keeps extra data on 3 annotation values for only 2.",
+    "This format may not keep extra data on 3 annotation values in every case."
+  ],
+  "span.offTagset": [
+    "This format does not keep 3 annotation values outside their tag lists unchanged.",
+    "This format keeps only 2 of 3 annotation values outside their tag lists.",
+    "This format may not keep all of 3 annotation values outside their tag lists."
+  ],
+  "span.delimitedValue": [
+    "This format does not keep 3 annotation values made of several tags unchanged.",
+    "This format keeps only 2 of 3 annotation values made of several tags.",
+    "This format may not keep all of 3 annotation values made of several tags."
+  ],
+  "span.markupChars": [
+    "This format does not keep 3 annotation values with markup characters (angle brackets, ampersands, quotes, commas or tabs) unchanged.",
+    "This format keeps only 2 of 3 annotation values with markup characters (angle brackets, ampersands, quotes, commas or tabs).",
+    "This format may not keep all of 3 annotation values with markup characters (angle brackets, ampersands, quotes, commas or tabs)."
+  ],
+  "span.multilineValue": [
+    "This format does not keep 3 annotation values over several lines unchanged.",
+    "This format keeps only 2 of 3 annotation values over several lines.",
+    "This format may not keep all of 3 annotation values over several lines."
+  ],
+  "span.emptyValue": [
+    "This format has no place for 3 empty annotation values.",
+    "This format keeps only 2 of 3 empty annotation values.",
+    "This format may not keep all of 3 empty annotation values."
+  ],
+  "span.valueWhitespace": [
+    "This format does not keep 3 annotation values with spaces at the start or end unchanged.",
+    "This format keeps only 2 of 3 annotation values with spaces at the start or end.",
+    "This format may not keep all of 3 annotation values with spaces at the start or end."
+  ],
+  "link.word": [
+    "This format has no place for 3 links from words to a vocabulary.",
+    "This format keeps only 2 of 3 links from words to a vocabulary.",
+    "This format may not keep all of 3 links from words to a vocabulary."
+  ],
+  "link.morpheme": [
+    "This format has no place for 3 links from morphemes to a vocabulary.",
+    "This format keeps only 2 of 3 links from morphemes to a vocabulary.",
+    "This format may not keep all of 3 links from morphemes to a vocabulary."
+  ],
+  "link.mwe": [
+    "This format has no place for 3 multi-word expressions.",
+    "This format keeps only 2 of 3 multi-word expressions.",
+    "This format may not keep all of 3 multi-word expressions."
+  ],
+  "link.mweDiscontinuous": [
+    "This format has no place for 3 multi-word expressions with a word between their parts.",
+    "This format keeps only 2 of 3 multi-word expressions with a word between their parts.",
+    "This format may not keep all of 3 multi-word expressions with a word between their parts."
+  ],
+  "link.mweAcrossSentences": [
+    "This format has no place for 3 multi-word expressions across sentences.",
+    "This format keeps only 2 of 3 multi-word expressions across sentences.",
+    "This format may not keep all of 3 multi-word expressions across sentences."
+  ],
+  "link.onSentence": [
+    "This format has no place for 3 links from whole sentences to a vocabulary.",
+    "This format keeps only 2 of 3 links from whole sentences to a vocabulary.",
+    "This format may not keep all of 3 links from whole sentences to a vocabulary."
+  ],
+  "link.toSense": [
+    "This format has no place for 3 links to senses.",
+    "This format keeps only 2 of 3 links to senses.",
+    "This format may not keep all of 3 links to senses."
+  ],
+  "link.secondVocabulary": [
+    "This format has no place for links into more than one vocabulary.",
+    null,
+    null
+  ],
+  "link.onSegment": [
+    "This format has no place for 3 links from time-aligned segments to a vocabulary.",
+    "This format keeps only 2 of 3 links from time-aligned segments to a vocabulary.",
+    "This format may not keep all of 3 links from time-aligned segments to a vocabulary."
+  ],
+  "link.entryMorphType": [
+    "This format does not keep 3 morphemes whose morph type comes from their entry unchanged.",
+    "This format keeps only 2 of 3 morphemes whose morph type comes from their entry.",
+    "This format may not keep all of 3 morphemes whose morph type comes from their entry."
+  ],
+  "comment.document": [
+    "This format has no place for 3 comments on documents.",
+    "This format keeps only 2 of 3 comments on documents.",
+    "This format may not keep all of 3 comments on documents."
+  ],
+  "comment.text": [
+    "This format has no place for 3 comments on texts.",
+    "This format keeps only 2 of 3 comments on texts.",
+    "This format may not keep all of 3 comments on texts."
+  ],
+  "comment.sentence": [
+    "This format has no place for 3 comments on sentences.",
+    "This format keeps only 2 of 3 comments on sentences.",
+    "This format may not keep all of 3 comments on sentences."
+  ],
+  "comment.word": [
+    "This format has no place for 3 comments on words.",
+    "This format keeps only 2 of 3 comments on words.",
+    "This format may not keep all of 3 comments on words."
+  ],
+  "comment.morpheme": [
+    "This format has no place for 3 comments on morphemes.",
+    "This format keeps only 2 of 3 comments on morphemes.",
+    "This format may not keep all of 3 comments on morphemes."
+  ],
+  "comment.segment": [
+    "This format has no place for 3 comments on segments.",
+    "This format keeps only 2 of 3 comments on segments.",
+    "This format may not keep all of 3 comments on segments."
+  ],
+  "comment.annotation": [
+    "This format has no place for 3 comments on annotation values.",
+    "This format keeps only 2 of 3 comments on annotation values.",
+    "This format may not keep all of 3 comments on annotation values."
+  ],
+  "comment.entry": [
+    "This format has no place for 3 comments on vocabulary entries.",
+    "This format keeps only 2 of 3 comments on vocabulary entries.",
+    "This format may not keep all of 3 comments on vocabulary entries."
+  ],
+  "comment.orphaned": [
+    "This format has no place for 3 comments whose subjects were deleted.",
+    "This format keeps only 2 of 3 comments whose subjects were deleted.",
+    "This format may not keep all of 3 comments whose subjects were deleted."
+  ],
+  "comment.edited": [
+    "This format has no place for the edited mark on 3 comments.",
+    "This format keeps the edited mark on 3 comments for only 2.",
+    "This format may not keep the edited mark on 3 comments in every case."
+  ],
+  "comment.anchorLabel": [
+    "This format has no place for the caption of 3 comments.",
+    "This format keeps the caption of 3 comments for only 2.",
+    "This format may not keep the caption of 3 comments in every case."
+  ],
+  "comment.secondAuthor": [
+    "This format has no place for comments by more than one person.",
+    null,
+    null
+  ],
+  "comment.markdown": [
+    "This format does not keep 3 comments over several lines unchanged.",
+    "This format keeps only 2 of 3 comments over several lines.",
+    "This format may not keep all of 3 comments over several lines."
+  ],
+  "guideline.present": [
+    "This format has no place for 3 guidelines.",
+    "This format keeps only 2 of 3 guidelines.",
+    "This format may not keep all of 3 guidelines."
+  ],
+  "guideline.pinned": [
+    "This format has no place for 3 pinned guidelines.",
+    "This format keeps only 2 of 3 pinned guidelines.",
+    "This format may not keep all of 3 pinned guidelines."
+  ],
+  "guideline.emptyBody": [
+    "This format has no place for 3 guidelines with a title only.",
+    "This format keeps only 2 of 3 guidelines with a title only.",
+    "This format may not keep all of 3 guidelines with a title only."
+  ],
+  "guideline.duplicateTitle": [
+    "This format does not keep 3 guidelines titled like another unchanged.",
+    "This format keeps only 2 of 3 guidelines titled like another.",
+    "This format may not keep all of 3 guidelines titled like another."
+  ],
+  "project.foreignConfig": [
+    "This format has no place for the project settings of 3 other Plaid apps.",
+    "This format keeps the project settings of 3 other Plaid apps for only 2.",
+    "This format may not keep the project settings of 3 other Plaid apps in every case."
+  ],
+  "layers.foreignTokenLayer": [
+    "This format has no place for 3 kinds of unit from other Plaid apps, such as syntactic words.",
+    "This format keeps only 2 of 3 kinds of unit from other Plaid apps, such as syntactic words.",
+    "This format may not keep all of 3 kinds of unit from other Plaid apps, such as syntactic words."
+  ],
+  "layers.unscopedSpanLayer": [
+    "This format has no place for 3 annotation fields of other Plaid apps.",
+    "This format keeps only 2 of 3 annotation fields of other Plaid apps.",
+    "This format may not keep all of 3 annotation fields of other Plaid apps."
+  ],
+  "layers.relationLayer": [
+    "This format has no place for 3 kinds of relation from other Plaid apps.",
+    "This format keeps only 2 of 3 kinds of relation from other Plaid apps.",
+    "This format may not keep all of 3 kinds of relation from other Plaid apps."
+  ],
+  "span.onForeignLayer": [
+    "This format has no place for 3 annotation values from other Plaid apps.",
+    "This format keeps only 2 of 3 annotation values from other Plaid apps.",
+    "This format may not keep all of 3 annotation values from other Plaid apps."
+  ],
+  "relation.value": [
+    "This format has no place for 3 relations from other Plaid apps, such as dependencies.",
+    "This format keeps only 2 of 3 relations from other Plaid apps, such as dependencies.",
+    "This format may not keep all of 3 relations from other Plaid apps, such as dependencies."
+  ],
+  "vocab.foreignConfig": [
+    "This format has no place for the settings another Plaid app keeps on 3 vocabularies.",
+    "This format keeps the settings another Plaid app keeps on 3 vocabularies for only 2.",
+    "This format may not keep the settings another Plaid app keeps on 3 vocabularies in every case."
+  ],
+  "comment.relation": [
+    "This format has no place for 3 comments on relations.",
+    "This format keeps only 2 of 3 comments on relations.",
+    "This format may not keep all of 3 comments on relations."
+  ]
+}

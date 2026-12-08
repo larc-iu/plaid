@@ -346,6 +346,7 @@ export default {
     ),
     'alignment.speaker': {
       carried: 'changed',
+      drops: true,
       how: 'A sentence that one segment matches (an exact extent, else the only segment containing it) gets that segment\'s speaker after its number: "(3) Ada". A segment covering part of a sentence, or two segments over one sentence, gives no speaker (phraseSpeakerFor in sentenceSegments.js).',
     },
     'alignment.extraMetadata': inherent('Segment metadata other than the speaker is not written.'),

@@ -21,10 +21,10 @@ import { coreForRun } from '../../plaid-igt/e2e/fidelity/core.mjs';
 import { exportProject as fidelityExport } from '../../plaid-igt/e2e/fidelity/drivers.mjs';
 import { buildKitchenSink } from '../../plaid-igt/e2e/fidelity/kitchenSink.mjs';
 import { ChoiceError } from '../src/choices.js';
-import { ALL } from '../test/fixtures.js';
 import {
   DISAGREEMENTS,
-  READ_BACK,
+  CHECKED,
+  fixtureCases,
   checkLosses,
   knownDisagreement,
   rowLine,
@@ -38,7 +38,7 @@ const only = arg('--only');
 const keep = process.argv.includes('--keep');
 
 const t0 = Date.now();
-const cases = Object.entries(ALL()).map(([from, files]) => ({ caseName: from, from, files }));
+const cases = fixtureCases();
 
 if (!only || only.startsWith('native')) {
   const core = await coreForRun({ keep });
@@ -71,7 +71,7 @@ const hit = new Set();
 const notes = [];
 for (const c of cases) {
   if (only && !c.caseName.startsWith(only)) continue;
-  for (const to of Object.keys(READ_BACK)) {
+  for (const to of Object.keys(CHECKED)) {
     let result;
     try {
       result = await checkLosses({ ...c, to });
@@ -115,7 +115,9 @@ for (const u of unknown) console.log(`DISAGREE ${u}`);
 // the format changed, and the entry is stale.
 const stale = only
   ? []
-  : DISAGREEMENTS.filter((d) => !hit.has(d)).map((d) => `${d.from} to ${d.to}: ${d.id}`);
+  : DISAGREEMENTS.filter((d) => d.seenIn !== 'real files' && !hit.has(d)).map(
+      (d) => `${d.from} to ${d.to}: ${d.id}`,
+    );
 for (const s of stale) console.log(`UNMET listed disagreement ${s}`);
 console.log(
   `losses: ${unknown.length} unlisted disagreements, ${hit.size} listed met, ${stale.length} unmet (${((Date.now() - t0) / 1000).toFixed(0)}s)`,

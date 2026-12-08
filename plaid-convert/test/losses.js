@@ -24,7 +24,6 @@
 // Run by src/losses.test.js on the made-up fixtures, and by e2e/losses.mjs
 // on those and the fidelity kitchen sink every night.
 
-import { unzipSync } from 'fflate';
 import { FEATURES } from '../../plaid-igt/src/fidelity/catalog.js';
 import {
   EXPORT_LOSS_LISTS,
@@ -32,115 +31,146 @@ import {
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
 import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
-import { convert } from '../src/convert.js';
+import { READ_BACK, convert, readBackFiles } from '../src/convert.js';
+import { ALL, fwbackup } from './fixtures.js';
 import { importFiles } from '../src/importers.js';
 import { memCore } from '../src/core/memCore.js';
 
-/** The import each export format is read back through. */
-export const READ_BACK = Object.freeze({
-  flextext: 'flextext',
-  cldf: 'cldf',
-  elan: 'eaf',
-  textgrid: 'textgrid',
-  srt: 'srt',
-  vtt: 'vtt',
-  'plaid-igt-json': 'native',
-});
+/**
+ * The import each export format is read back through: the converter's own
+ * (READ_BACK in src/convert.js), and the .flextext reader for a FLEx export,
+ * whose list is judged by what FieldWorks reads, so what Plaid's reader does
+ * not read back is `unread` here, not a disagreement.
+ */
+export const CHECKED = Object.freeze({ ...READ_BACK, flextext: 'flextext' });
 
 const BARE = new Set(FEATURES.filter((f) => f.bare).map((f) => f.key));
 
 /**
- * The known disagreements, each `{from, to, id, why}`: `from` and `to` are
- * regular expressions over the case's name and the export format, `id` a
- * catalog key. Each says whose it is to fix. `nightly` marks one only the
- * kitchen sink shows, which the made-up fixtures' test does not expect.
+ * The known disagreements, each `{from, to, id, why, seenIn}`: `from` and
+ * `to` are regular expressions over the case's name and the export format,
+ * `id` a catalog key, and `why` says what happens and whose it is to fix.
+ * `seenIn` says where it is met: `fixtures` (npm test and the nightly),
+ * `kitchen sink` (the nightly) or `real files` (realFiles.mjs --losses), and
+ * each run fails on one it should have met and did not.
  */
+const F1 =
+  'EXPORT BUG F1, being fixed by CLDFFIX: the CLDF export writes a sense row only when the first field with the gloss role holds a value, and a FLEx import puts a second writing system\u2019s gloss first ("gloss (fr)", "gloss (ru)"), so every sense with no gloss in it is left out with its part of speech, morph type, definition and other values. Remove these once the fix lands.';
+const CLDF_SENSES = [
+  ['item.pos', 'fixtures'],
+  ['item.morphType', 'fixtures'],
+  ['item.multilingualValue', 'fixtures'],
+  ['item.gloss', 'real files'],
+  ['item.definition', 'real files'],
+  ['item.customFieldValue', 'real files'],
+  ['item.markupChars', 'real files'],
+  ['item.surroundingWhitespace', 'real files'],
+];
 export const DISAGREEMENTS = [
+  ...CLDF_SENSES.map(([id, seenIn]) => ({ from: '.*', to: 'cldf', id, why: F1, seenIn })),
   {
-    from: 'fwbackup',
-    to: 'cldf',
-    id: 'item.multilingualValue',
-    why: 'LOSS-LIST ERROR OR EXPORT BUG, for the owner: a sense under a headword keeps its gloss in a second writing system ("gloss (fr)") in no column, since the export writes such values on EntryTable rows only, so it does not come back. The list says carried.',
+    from: '.*',
+    to: 'cldf|elan',
+    id: 'token.wordsInOneRun',
+    seenIn: 'fixtures',
+    why: 'Kept, but a pair with no space between them where one sentence ends and the next begins ("nela.ilo") is not one run once read back: both formats rebuild the text sentence by sentence, with a space or a newline between sentences (token.sentence, changed).',
   },
-  // The kitchen sink's. Each "kept" one lies on data another feature's loss
-  // takes away, which a count cannot tell apart and the fidelity round trip,
-  // comparing whole snapshots, attributes to that other feature.
   {
-    nightly: true,
+    from: '.*',
+    to: 'cldf|elan',
+    id: 'token.morphTypeOnMorpheme',
+    seenIn: 'kitchen sink',
+    why: 'Lost, as both lists say, and what comes back is each reader\u2019s reading of the "=" joint: a morpheme after one comes back an enclitic, its type taken from its vocabulary entry included (manipuri: 7,929 from 2 types on morphemes). No other morph type comes back.',
+  },
+  {
+    from: '.*',
+    to: 'cldf',
+    id: 'token.procliticBeforeMorpheme',
+    seenIn: 'kitchen sink',
+    why: 'Lost with the morph types (token.morphTypeOnMorpheme), and the reader\u2019s "=" rule gives the piece before a "=" the type proclitic, so a proclitic written before one comes back as one.',
+  },
+  {
     from: 'native-main',
     to: 'cldf',
     id: 'document.sameFileName',
+    seenIn: 'kitchen sink',
     why: 'Kept, but one of the two documents has no text (document.noText, lost), and a CLDF dataset holds no text without examples, so the pair is gone.',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'cldf',
     id: 'document.metadataLang',
+    seenIn: 'kitchen sink',
     why: 'Kept, but the value lies under a name no field is switched on for (document.metadataUnconfigured, lost by ruling).',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'cldf',
     id: 'span.offTagset',
+    seenIn: 'kitchen sink',
     why: 'Kept: the value comes back, but the tag list it lay outside does not (project.tagset, lost), so nothing can lie outside one.',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'cldf',
     id: 'span.delimitedValue',
+    seenIn: 'kitchen sink',
     why: 'Kept: the value comes back whole, but the tag list whose delimiters split it does not (project.tagsetDelimiters, lost).',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'elan',
     id: 'document.partlyAligned',
-    why: 'Kept, but the partly aligned document has sentences and no words, and its one segment does not come back. Not traced further: for the owner of the ELAN list.',
+    seenIn: 'kitchen sink',
+    why: 'Kept, but the partly aligned document\u2019s one segment crosses a sentence boundary, and ELAN drops a segment that does (alignment.straddlesSentences, lost), so the document is no longer partly aligned.',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'elan',
     id: 'token.segmentedWord',
-    why: 'Kept, but one word comes back with one morpheme fewer (21 morphemes, 20 back, CLDF the same), where a morpheme form was empty or absent (token.morphemeFormEmpty, token.morphemeFormAbsent, both changed). Not traced further: for the owner of the ELAN list.',
+    seenIn: 'kitchen sink',
+    why: 'Kept, but one word is segmented into a morpheme with an empty form and "-en", and ELAN writes no annotation for an empty form (token.morphemeFormEmpty, lost), so the word comes back with one morpheme and is no longer segmented.',
   },
   {
-    nightly: true,
-    from: 'native-main',
-    to: 'elan',
-    id: 'token.morphTypeOnMorpheme',
-    why: 'Lost, and the list says why: a morpheme written after "=" comes back as an enclitic, which the count sees as a morph type come back.',
-  },
-  {
-    nightly: true,
     from: 'native-main',
     to: 'flextext',
     id: 'span.provSource',
-    why: 'Lost, and what comes back is the .flextext reader’s own: it names the import as the source of the values it reads.',
+    seenIn: 'kitchen sink',
+    why: 'Lost, and what comes back is the .flextext reader\u2019s own: it names the import as the source of the values it reads.',
   },
   {
-    nightly: true,
     from: 'native-main',
     to: 'cldf',
     id: 'layers.fieldLang',
-    why: 'Lost, and what comes back is the CLDF reader’s own: it gives fields the writing system of the dataset’s languages.',
+    seenIn: 'kitchen sink',
+    why: 'Lost, and what comes back is the CLDF reader\u2019s own: fields take the dataset\u2019s languages.',
   },
   {
-    nightly: true,
     from: 'native-udOnly',
     to: 'cldf',
     id: 'token.unanalyzedWord',
+    seenIn: 'kitchen sink',
     why: 'Kept, but the reading import writes the default ignored-tokens rule (layers.ignoredTokens*, lost), under which a word of punctuation is skipped and no longer counts as unanalyzed.',
   },
   {
-    nightly: true,
     from: 'native-udOnly',
     to: 'cldf|elan',
     id: 'token.wordEdgePunctuation',
+    seenIn: 'kitchen sink',
     why: 'Kept, but the reading import writes the default ignored-tokens rule, under which the word is skipped, and a skipped word is not counted.',
+  },
+];
+
+/**
+ * The made-up cases, `{caseName, from, files}`: every fixture by its format,
+ * and a FLEx backup with the shapes real ones have (fixtures.js realShapes).
+ */
+export const fixtureCases = () => [
+  ...Object.entries(ALL()).map(([from, files]) => ({ caseName: from, from, files })),
+  {
+    caseName: 'fwbackup-shapes',
+    from: 'fwbackup',
+    files: [fwbackup('Shore.fwbackup', { realShapes: true, unread: true })],
   },
 ];
 
@@ -152,29 +182,6 @@ export const knownDisagreement = (caseName, to, id) =>
       new RegExp(`^(${d.to})$`).test(to) &&
       d.id === id,
   ) ?? null;
-
-/** An export's files as the import reading it back takes them. */
-function readBackFiles(to, files) {
-  if (to === 'cldf' || to === 'plaid-igt-json') return files;
-  const out = [];
-  for (const f of files) {
-    const zipped = f.bytes[0] === 0x50 && f.bytes[1] === 0x4b;
-    if (!zipped) {
-      out.push(f);
-      continue;
-    }
-    for (const [path, bytes] of Object.entries(unzipSync(f.bytes))) {
-      if (path.endsWith('/')) continue;
-      const name = path.split('/').pop();
-      // The .flextext reader reads no LIFT, and says so of every other file.
-      if (to === 'flextext' && !/\.flextext$/i.test(name)) continue;
-      // A README beside the files is for the person, not the reader.
-      if (/^readme/i.test(name)) continue;
-      out.push({ name, bytes });
-    }
-  }
-  return out;
-}
 
 /** What `verdict` (the list's) and `before`/`after` counts make of a feature, or null when they agree. */
 function judge(id, verdict, before, after, check) {
@@ -199,9 +206,11 @@ function judge(id, verdict, before, after, check) {
  * read back by anything.
  */
 export async function checkLosses({ caseName, from, files, choices = {}, to }) {
-  const back = READ_BACK[to];
+  const back = CHECKED[to];
   if (!back) return null;
-  const converted = await convert(files, { from, to, choices });
+  // The report as the loss list makes it: a measured one agrees with what
+  // came back by construction.
+  const converted = await convert(files, { from, to, choices, measure: false });
   const report = converted.losses;
   const [target] = report.targets;
   const listId = EXPORT_LOSS_LISTS[to];
@@ -226,7 +235,7 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   );
   const verdictOf = (id) => {
     const e = list?.features[id];
-    if (!e) return null;
+    if (!e || e.kind === 'undecided') return null;
     return e.carried === true ? 'kept' : e.carried === 'changed' ? 'changed' : 'lost';
   };
   const rows = report.features.map((f) => ({
@@ -263,3 +272,43 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
 /** A readable line for a row. */
 export const rowLine = (r) =>
   `${r.id} (${r.before} before, ${r.after} after${r.judged ? `: ${r.judged}` : ''})`;
+
+/**
+ * The check on real files (plaid-igt/e2e/fidelity/realFiles.mjs --losses):
+ * each `{from, name, bytes}` converted to every format read back, printed,
+ * and true when a disagreement is not listed.
+ */
+export async function lossesOnRealFiles(inputs) {
+  let unlisted = 0;
+  for (const input of inputs) {
+    const files = [{ name: input.name, bytes: input.bytes }];
+    for (const to of Object.keys(CHECKED)) {
+      let r;
+      try {
+        r = await checkLosses({ caseName: input.name, from: input.from, files, to });
+      } catch (e) {
+        console.log(`${input.name} to ${to}: not converted: ${e.message.split('\n')[0]}`);
+        continue;
+      }
+      if (!r) continue;
+      if (r.readBackFailed) {
+        console.log(`${input.name} to ${to}: does not read back: ${r.readBackFailed}`);
+        continue;
+      }
+      for (const d of r.disagreements) {
+        const known = knownDisagreement(input.name, to, d.id);
+        if (!known) unlisted += 1;
+        console.log(`${input.name} to ${to}: ${known ? 'listed' : 'DISAGREE'} ${rowLine(d)}`);
+      }
+      for (const d of r.emptied)
+        console.log(`${input.name} to ${to}: changed to none ${rowLine(d)}`);
+      for (const d of r.vanished)
+        console.log(`${input.name} to ${to}: no list, lost ${rowLine(d)}`);
+      console.log(
+        `${input.name} to ${to}: ${r.rows.length} features, ${r.disagreements.length} disagreements`,
+      );
+    }
+  }
+  console.log(`real files: ${unlisted} unlisted disagreements`);
+  return unlisted > 0;
+}

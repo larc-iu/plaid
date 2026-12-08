@@ -438,6 +438,7 @@ export default {
     'token.segmentedWord': carried,
     'token.singleStoredMorpheme': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back, unless its form (or, with no form, its word’s text) is then the word’s text and no field holds a value on it once trimmed. The import reads such a morpheme as no analysis, and its word comes back unanalyzed (token.unanalyzedWord).',
     },
     'token.unanalyzedWord': {
@@ -506,15 +507,18 @@ export default {
     },
     'alignment.times': {
       carried: 'changed',
+      drops: true,
       how: 'timeBegin and timeEnd come back rounded to whole milliseconds (Math.round(t * 1000) / 1000). A segment is written only when it lies wholly inside one sentence and has a finite timeEnd no earlier than its timeBegin. A segment straddling a sentence boundary is dropped and those sentences come back unaligned (commit 55334458). A sentence whose time span overlaps an earlier sentence filed under the same speaker is written without a time, and its segments are dropped with it.',
     },
     'alignment.speaker': {
       carried: 'changed',
+      drops: true,
       how: 'A speaker travels as the PARTICIPANT of a sentence’s tier set, so each segment comes back with its sentence’s speaker, trimmed: the one non-blank speaker named by the segments inside the sentence. A segment with no speaker in a sentence where another segment names one gains that name, and the segments of a sentence that name two different speakers all come back with none.',
     },
     'alignment.extraMetadata': NO_ANNOTATION_METADATA,
     'alignment.notSentenceExtent': {
       carried: 'changed',
+      drops: true,
       how: 'A segment’s extent is re-derived against the rebuilt baseline as token.sentence describes. A sentence there covers the newline after its text and a segment does not, so a segment that covered its whole sentence no longer coincides with it, unless that sentence is the last in the document.',
     },
     'alignment.overlappingTimes': carried,

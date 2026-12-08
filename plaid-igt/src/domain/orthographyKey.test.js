@@ -26,9 +26,10 @@ const isTestFile = (rel) =>
 
 const ALLOWED = new Set(['domain/igtConfig.js']);
 
-// The loss lists say in prose where a format puts what (`how`, `why`), the
-// stored key among it: words for a person, not code that builds the key.
-const isProse = (rel) => rel.startsWith('fidelity/formats/');
+// The ELAN loss list says in prose where the value comes back, naming the
+// stored key ("orthog:<name>"): words for a developer, not code that builds
+// the key. That one string is allowed in that one file.
+const PROSE = { 'fidelity/formats/elan.js': 'under orthog:<name>,' };
 
 describe('the orthography key', () => {
   it('round-trips a name', () => {
@@ -41,12 +42,16 @@ describe('the orthography key', () => {
   it('is spelled only in igtConfig.js', () => {
     const hits = sources(src)
       .map((file) => path.relative(src, file).split(path.sep).join('/'))
-      .filter((rel) => !isTestFile(rel) && !isProse(rel) && !ALLOWED.has(rel))
+      .filter((rel) => !isTestFile(rel) && !ALLOWED.has(rel))
       .flatMap((rel) =>
         fs
           .readFileSync(path.join(src, rel), 'utf8')
           .split('\n')
-          .map((line, i) => (line.includes('orthog:') ? `${rel}:${i + 1}` : null))
+          .map((line, i) =>
+            line.includes('orthog:') && !(PROSE[rel] && line.includes(PROSE[rel]))
+              ? `${rel}:${i + 1}`
+              : null,
+          )
           .filter(Boolean),
       );
     expect(hits).toEqual([]);

@@ -23,6 +23,7 @@ import {
 import { entryRolesByKey } from '../../../domain/lexiconField.js';
 import { buildHomographNumbers } from '../../../domain/vocabDictionary.js';
 import { escapeJsRegex } from '../../../../../plaid-ui/src/lib/jsRegex.js';
+import { coveredBy } from './strips.js';
 import {
   baselineOf,
   byBegin,
@@ -244,6 +245,11 @@ export default {
     // which roundTrip.mjs checks on a project of its own (REFUSALS). No project
     // that is compared holds it, so there is nothing to take out.
     'vocab.duplicateName': () => {},
+
+    'token.procliticBeforeMorpheme': coveredBy(
+      'token.morphTypeOnMorpheme',
+      'a proclitic is a morph type, and token.morphTypeOnMorpheme takes every morph type off both sides',
+    ),
 
     // An empty document and one whose sentences hold no text alike give the
     // import no example row to build a document from.
@@ -575,14 +581,15 @@ export default {
       },
     },
     {
-      keys: ['token.morphTypeOnMorpheme', 'token.procliticBeforeMorpheme'],
-      // Only the joint survives: the export writes "=" between two morphemes
-      // when either had a clitic type or a "=" was typed before the second, and the import types the pieces by the
-      // grid's "=" rule over those joints (equalsChain, with its records), so
-      // nothing else keeps a type. A type is read off the source, since the
-      // links are gone here: the
-      // linked entry's (or its headword's, for a sense) when it has one, else
-      // the token's own.
+      // No key of its own: token.morphTypeOnMorpheme is lost (a wart, so its
+      // strip takes every morph type off both sides), and what is left is the
+      // record each joint leaves. The export writes "=" between two morphemes
+      // when either had a clitic type or a "=" was typed before the second,
+      // and the import records each joint by the grid's "=" rule
+      // (equalsChain). A type is read off the source, since the links are
+      // gone here: the linked entry's (or its headword's, for a sense) when it
+      // has one, else the token's own.
+      keys: [],
       apply(expected, actual, ctx) {
         const entries = new Map(
           vocabs(ctx.source).map((v) => [v.key, new Map(v.items.map((it) => [it.key, it]))]),
@@ -610,10 +617,7 @@ export default {
               morphemes.map((m, i) => i > 0 && (clitic[i] || clitic[i - 1] || typedBefore[i])),
             );
             morphemes.forEach((m, i) => {
-              for (const key of ['morphType', EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY]) {
-                delete m.metadata[key];
-              }
-              if (typed[i].morphType) m.metadata.morphType = typed[i].morphType;
+              for (const key of [EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY]) delete m.metadata[key];
               Object.assign(m.metadata, typed[i].equals || {});
             });
           }

@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { ALL } from '../test/fixtures.js';
 import {
   DISAGREEMENTS,
-  READ_BACK,
+  CHECKED,
   checkLosses,
+  fixtureCases,
   knownDisagreement,
   rowLine,
 } from '../test/losses.js';
@@ -20,28 +21,29 @@ const TIMED_TARGETS = new Set(['textgrid', 'srt', 'vtt']);
 const hit = new Set();
 
 describe('what a conversion loses is what its loss report says', () => {
-  for (const [from, files] of Object.entries(ALL())) {
+  for (const { caseName, from, files } of fixtureCases()) {
     if (from === 'lexicon') continue;
-    for (const to of Object.keys(READ_BACK)) {
+    for (const to of Object.keys(CHECKED)) {
       if (TIMED_TARGETS.has(to) && !TIMED_SOURCES.has(from)) continue;
-      it(`${from} to ${to}`, async () => {
-        const result = await checkLosses({ caseName: from, from, files, to });
+      it(`${caseName} to ${to}`, async () => {
+        const result = await checkLosses({ caseName, from, files, to });
         expect(result.readBackFailed).toBeUndefined();
         const unknown = [];
         for (const d of result.disagreements) {
-          const known = knownDisagreement(from, to, d.id);
+          const known = knownDisagreement(caseName, to, d.id);
           if (known) hit.add(known);
           else unknown.push(rowLine(d));
         }
         expect(unknown).toEqual([]);
-        // Every feature of the source has a verdict where there is a list.
-        if (result.list) expect(result.rows.every((r) => r.verdict)).toBe(true);
+        // Every feature of the source has a verdict, but what a timed
+        // format's list leaves undecided.
+        if (!TIMED_TARGETS.has(to)) expect(result.rows.every((r) => r.verdict)).toBe(true);
       }, 60_000);
     }
   }
 
   it('meets every known disagreement it lists', () => {
-    const unmet = DISAGREEMENTS.filter((d) => !d.nightly && !hit.has(d)).map(
+    const unmet = DISAGREEMENTS.filter((d) => d.seenIn === 'fixtures' && !hit.has(d)).map(
       (d) => `${d.from} to ${d.to}: ${d.id}`,
     );
     expect(unmet).toEqual([]);
@@ -59,6 +61,6 @@ describe('what a conversion loses is what its loss report says', () => {
   });
 
   it('names every export format, read back or not', () => {
-    expect(Object.keys(READ_BACK).every((to) => to in EXPORTS)).toBe(true);
+    expect(Object.keys(CHECKED).every((to) => to in EXPORTS)).toBe(true);
   });
 });

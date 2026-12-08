@@ -146,29 +146,39 @@ if (command === 'describe') {
 
 const LABELS = Object.fromEntries(formats.map((f) => [f.id, f.label]));
 
-/** A loss report as lines of a table: per target its summary, then each loss by group. */
+/**
+ * A loss report as lines: what the input format's reader left out, then per
+ * target its sentence (the largest losses first, then the counts), and each
+ * loss and partial loss by group, largest first, with where to look.
+ */
 function reportLines(report) {
   const lines = [];
-  const row = (count, unit, sentence, id) =>
-    `    ${String(count).padStart(7)}  ${unit.padEnd(13)}${sentence}  [${id}]`;
+  const row = (count, sentence, id) => `    ${String(count).padStart(9)}  ${sentence}  [${id}]`;
   const where = (f) =>
     f.documents
-      ? `      in document${f.inDocuments === 1 ? '' : 's'} ${f.documents.map((d) => d.document).join(', ')}${f.inDocuments > f.documents.length ? ` and ${f.inDocuments - f.documents.length} more` : ''}`
+      ? `               in document${f.inDocuments === 1 ? '' : 's'} ${f.documents.map((d) => d.document).join(', ')}${f.inDocuments > f.documents.length ? ` and ${f.inDocuments - f.documents.length} more` : ''}`
       : null;
-  if (report.notRead.length) {
+  const unread = report.notRead.filter((r) => r.kind === 'unread');
+  const messages = report.notRead.filter((r) => r.kind === 'message');
+  if (unread.length) {
     lines.push('Not read from the input:');
-    for (const r of report.notRead) lines.push(row(r.count, r.unit, r.sentence, r.id));
+    for (const r of unread) lines.push(row(r.count, r.sentence, r.id));
     lines.push('');
   }
+  for (const m of messages) lines.push(`${m.sentence} (see the warnings)`, '');
   for (const target of report.targets) {
     lines.push(`${LABELS[target.to]}: ${target.sentence}`);
     if (target.leftOut) lines.push(`  ${target.leftOut.sentence}`);
     for (const g of target.groups) {
       lines.push(`  ${g.sentence}`);
       for (const f of target.lost.filter((x) => x.group === g.id)) {
-        lines.push(row(f.count, f.unit, f.sentence, f.id));
+        lines.push(row(f.count, f.sentence, f.id));
         if (where(f)) lines.push(where(f));
       }
+    }
+    for (const f of target.dropped) {
+      lines.push(row(f.kept == null ? f.count : f.count - f.kept, f.sentence, f.id));
+      if (where(f)) lines.push(where(f));
     }
     lines.push('');
   }

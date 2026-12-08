@@ -35,7 +35,8 @@ import {
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
 import { memCore } from './core/memCore.js';
-import { IMPORTS, readSource, reviewSource } from './importers.js';
+import { unzipSync } from 'fflate';
+import { IMPORTS, importFiles, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
@@ -127,7 +128,7 @@ const presetFor = (project, to, options = {}) => {
 export async function reportLosses(
   client,
   projectId,
-  { from, targets, notRead = [], options = {} },
+  { from, targets, notRead = [], options = {}, measured = {} },
 ) {
   const fromPlaid = from === 'native';
   const project = await client.projects.get(projectId);
@@ -140,7 +141,69 @@ export async function reportLosses(
     notRead,
     fromPlaid,
     leftOut,
+    measured,
+    snapshot,
+    source: 'files',
   });
+}
+
+/**
+ * The import each export format is read back through, for the formats whose
+ * loss list judges a round trip. The FLEx list judges what FieldWorks reads,
+ * and Plaid's .flextext reader reads less (no LIFT, no times), so a FLEx
+ * export is not read back, and nothing reads LaTeX or plain text.
+ */
+export const READ_BACK = Object.freeze({
+  cldf: 'cldf',
+  elan: 'eaf',
+  textgrid: 'textgrid',
+  srt: 'srt',
+  vtt: 'vtt',
+  'plaid-igt-json': 'native',
+});
+
+/** An export's files as the import reading it back takes them. */
+export function readBackFiles(to, files) {
+  if (to === 'cldf' || to === 'plaid-igt-json') return files;
+  const out = [];
+  for (const f of files) {
+    const zipped = f.bytes[0] === 0x50 && f.bytes[1] === 0x4b;
+    if (!zipped) {
+      out.push(f);
+      continue;
+    }
+    for (const [path, bytes] of Object.entries(unzipSync(f.bytes))) {
+      if (path.endsWith('/')) continue;
+      const name = path.split('/').pop();
+      // The .flextext reader reads no LIFT, and says so of every other file.
+      if (to === 'flextext' && !/\.flextext$/i.test(name)) continue;
+      // A README beside the files is for the person, not the reader.
+      if (/^readme/i.test(name)) continue;
+      out.push({ name, bytes });
+    }
+  }
+  return out;
+}
+
+/**
+ * What reading `files`, an export to `to`, back counts of each catalog
+ * feature, as a Map of id to count, or null when the converter does not read
+ * that format back or its reader refuses the file.
+ */
+async function measureBack(to, files, fromPlaid) {
+  if (!READ_BACK[to]) return null;
+  const core = memCore();
+  try {
+    const again = await importFiles(core.client, {
+      from: READ_BACK[to],
+      files: readBackFiles(to, files),
+      choices: { name: { value: 'Read back' } },
+    });
+    const snapshot = await snapshotProject(core.client, again.projectId, { media: false });
+    return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
+  } catch {
+    return null;
+  }
 }
 
 /** Throws when the stand-in met a request it does not model. */
@@ -200,8 +263,14 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
  * then those importers.js's setupProgress lists),
  * then the export's as `{stage: 'export', done, total, name}`, then
  * `{stage: 'losses'}` while the loss report is made (`losses` in the result).
+ * Where the converter reads the format back (READ_BACK), the report counts
+ * what really came back, which `measure: false` leaves out: then the
+ * report says what the format's loss list says.
  */
-export async function convert(inputs, { from, to, choices = {}, options = {}, onProgress } = {}) {
+export async function convert(
+  inputs,
+  { from, to, choices = {}, options = {}, onProgress, measure = true } = {},
+) {
   if (!EXPORTS[to]) {
     throw new ChoiceError(
       `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
@@ -227,11 +296,13 @@ export async function convert(inputs, { from, to, choices = {}, options = {}, on
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   onProgress?.({ stage: 'losses' });
+  const measured = measure ? await measureBack(to, exported.files, from === 'native') : null;
   const report = await reportLosses(core.client, imported.projectId, {
     from,
     targets: [to],
     notRead: [...review.notRead, ...imported.notRead],
     options,
+    measured: measured ? { [to]: measured } : {},
   });
   checkGaps(core);
   return {

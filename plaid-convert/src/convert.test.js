@@ -285,15 +285,17 @@ describe('the command line', () => {
     // `losses` prints the loss report for every target, as a table or as JSON,
     // and a conversion prints its own after the files it wrote.
     const table = (await run(['losses', 'srt', input])).stdout;
-    expect(table).toContain(
-      'WebVTT subtitles (.vtt): What this format keeps has not been checked.',
+    expect(table).toMatch(
+      /WebVTT subtitles \(\.vtt\): .*Of the \d+ kinds of data read from these files/,
     );
-    expect(table).toMatch(/Plaid IGT archive \(\.zip\): Of the \d+ kinds of data in this project/);
+    expect(table).toMatch(
+      /Plaid IGT archive \(\.zip\): Of the \d+ kinds of data read from these files/,
+    );
     expect(table.trim().split('\n').at(-1)).toMatch(/^Only the \d+ kinds of data Plaid checks for/);
     const report = JSON.parse((await run(['losses', 'srt', input, '--json'])).stdout);
     expect(report.targets.map((t) => t.to)).toEqual(described.targets);
     const converted = await run(['srt', 'cldf', input, '--out', join(scratch, 'report')]);
-    expect(converted.stderr).toMatch(/CLDF dataset \(\.zip\): Of the \d+ kinds/);
+    expect(converted.stderr).toMatch(/CLDF dataset \(\.zip\): .*Of the \d+ kinds/);
     expect(converted.stderr).toContain('time-aligned segments.');
     const asJson = JSON.parse(
       (await run(['srt', 'cldf', input, '--out', join(scratch, 'json'), '--json'])).stdout,

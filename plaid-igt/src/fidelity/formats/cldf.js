@@ -108,6 +108,7 @@ export default {
     },
     'project.languageMeta': {
       carried: 'changed',
+      drops: true,
       how: `Written as its own LanguageTable row, or as the object language's row when the two are the same language, and read back from the examples' Meta_Language_ID. Name, Glottocode and ISO 639-3 code come back, the writing-system tag is not written and a 3-letter code stands in for it on the way back, and a meta language with only a tag is not written. Whenever the import sets languages at all, a meta language the project did not name comes back as ${LANGUAGE_SHAPE}.`,
     },
     'project.languageCoordinates': carried,
@@ -340,10 +341,12 @@ export default {
     },
     'item.sense': {
       carried: 'changed',
+      drops: true,
       how: 'CLDF has one level of senses. Every sense and subsense of a headword is written as a sense row of that headword, depth first in sense order, and a headword with a gloss or definition of its own writes that as its first sense row. A sense with neither a gloss nor a definition is not written and does not come back. On import a headword with two or more sense rows gets one new sense item per row, in row order, each taking the headword’s form and the row’s gloss, definition, part of speech and fields, while the headword keeps its part of speech and entry fields and gives up its own gloss and definition to its first sense. A headword with exactly one sense row comes back as a single item with no senses, holding that row’s values beneath its own.',
     },
     'item.subsense': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back as a sense of its headword, flattened as item.sense describes.',
     },
     'item.senseOrder': {
@@ -388,6 +391,7 @@ export default {
     'item.offTagset': carried,
     'item.containerHeadword': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back as a headword with no gloss or definition of its own over one sense item per written sense row when two or more of its senses are written. When only one is, it comes back merged with that sense as a single item, as item.sense describes.',
     },
     'item.exampleStale': {
@@ -484,10 +488,12 @@ export default {
     },
     'token.segmentedWord': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back, unless no field holds a value on any of its morphemes and their forms joined by their joints spell the word’s text ("nak" and "kinkin" in nak-kinkin). Analyzed_Word cannot tell that from a word nobody analyzed whose text holds a joint, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES).',
     },
     'token.singleStoredMorpheme': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back, unless its form (or, with no form, its word’s text) is the word’s text and no field holds a value on it. Analyzed_Word cannot tell that from a word nobody analyzed, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES).',
     },
     // A word whose text holds - or = included: the import reads the word's
@@ -499,6 +505,7 @@ export default {
     },
     'token.morphemeFormEmpty': {
       carried: 'changed',
+      drops: true,
       how: 'In a word where another morpheme has a non-empty form, an empty form comes back as "". In a word where every morpheme’s form is empty, the word comes back with one morpheme whose form is the word’s text.',
     },
     'token.morphemeFormAbsent': {
@@ -507,8 +514,12 @@ export default {
     },
     'token.morphemeZero': carried,
     'token.morphTypeOnMorpheme': {
-      carried: 'changed',
-      how: 'Only the joint survives. The export writes "=" between two morphemes when either had a clitic type (clitic, enclitic or proclitic, read from the linked entry when there is one, else from the token) or a "=" was typed before the second (token.equalsTyped), and the import types the pieces as typing "=" in the grid does: the first piece before a "=" a proclitic, the last after one an enclitic, a two-piece word’s second an enclitic, an interior "=" neither, each "=" and each type it gave recorded in the metadata typing leaves. Every other morpheme comes back with no morphType. The preset panel lists this loss (INHERENT_LOSSES).',
+      carried: false,
+      kind: 'ruled',
+      ruling:
+        'INHERENT_LOSSES in src/export/cldf.js, which the preset panel lists as a loss, and the CONV4 review (2026-12-08): the loss report calls it lost to agree',
+      wart: true,
+      why: 'Only the joint is written: the export writes "=" between two morphemes when either had a clitic type (clitic, enclitic or proclitic, read from the linked entry when there is one, else from the token) or a "=" was typed before the second (token.equalsTyped), and the import types the pieces as typing "=" in the grid does: the first piece before a "=" a proclitic, the last after one an enclitic, a two-piece word’s second an enclitic, an interior "=" neither. Every other morpheme comes back with no morphType.',
     },
     'token.provenance': PROVENANCE_RULED,
     'token.wordsInOneRun': carried,
@@ -525,8 +536,11 @@ export default {
       where: 'the = joint in Analyzed_Word and Gloss, read back as the same record',
     },
     'token.procliticBeforeMorpheme': {
-      carried: 'changed',
-      how: 'Comes back by the rule under token.morphTypeOnMorpheme: a proclitic first in its word stays a proclitic, the morpheme after it then has no morphType unless it is the last of two.',
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'The proclitic’s morph type is not written, as token.morphTypeOnMorpheme says. Only the = joint after it is written.',
     },
     'alignment.provenance': NO_SEGMENTS,
     'alignment.severalInSentence': NO_SEGMENTS,
@@ -551,6 +565,7 @@ export default {
     'span.wordValue': carried,
     'span.morphemeValue': {
       carried: 'changed',
+      drops: true,
       how: 'Comes back as it was, unless the value spells a "-" or a "=" (the joints in the gloss line) or the word it is on has a morpheme that does. A gloss line that does not segment into as many pieces as the word line is not imported at all, and the word keeps only its own gloss.',
     },
     'span.multiToken': {

@@ -437,6 +437,10 @@ const UNREAD_FWDATA = `<?xml version="1.0" encoding="utf-8"?>
 <rt class="ReversalIndexEntry" guid="r1" />
 <rt class="ReversalIndexEntry" guid="r2" />
 <rt class="CmPicture" guid="pic1" />
+<rt class="LexReference" guid="lr1" />
+<rt class="DsConstChart" guid="ch1" />
+<rt class="CmFile" guid="f1" />
+<rt class="CmFile" guid="f2" />
 </languageproject>`;
 
 describe('parseFwdata — what the import never reads', () => {
@@ -449,6 +453,9 @@ describe('parseFwdata — what the import never reads', () => {
       etymologies: 1,
       reversals: 2,
       pictures: 1,
+      lexicalRelations: 1,
+      charts: 1,
+      mediaFiles: 2,
     });
     expect(ir.lexicon).toHaveLength(1);
   });
