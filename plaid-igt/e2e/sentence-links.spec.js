@@ -85,7 +85,7 @@ test.afterEach(async () => {
   projectId = null;
 });
 
-test('a maintainer sets sentence links up, and a link is made, followed, relabelled and removed', async ({
+test('a maintainer’s first link makes the layers, and a link is made, followed, relabelled and removed', async ({
   page,
 }) => {
   await freshProject();
