@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { readCldfDataset } from './readDataset.js';
 import { buildCldfDocuments, deriveImportOptions } from './buildDocuments.js';
-import { CLDF_OPERATION, planCldfProject, planLexiconItems } from './plan.js';
+import { CLDF_OPERATION, planCldfAddition, planCldfProject, planLexiconItems } from './plan.js';
 import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
 import { resolveIgtTargets } from '../project.js';
@@ -259,5 +259,107 @@ describe('planCldfProject', () => {
     const first = run();
     expect(run()).toBe(first);
     expect(JSON.stringify(build)).toBe(before);
+  });
+});
+
+describe('planCldfAddition', () => {
+  // A project as core reads one back: the planned project, its vocabularies
+  // with their config, which is what projects.get answers.
+  const existing = () => {
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    const { project } = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    // As projects.get lists them: the vocabularies without their entries.
+    return {
+      ...project,
+      vocabs: project.vocabs.map((v) => ({ id: v.id, name: v.name, config: v.config })),
+    };
+  };
+
+  it('adds the sentence field the project lacks, under the sentence layer, and writes into it', () => {
+    const read = existing();
+    const build = buildOf();
+    build.schema.fields = [...build.schema.fields, { name: 'Speaker', scope: 'Sentence' }];
+    build.documents[0].sentences[0].fields = {
+      ...build.documents[0].sentences[0].fields,
+      Speaker: 'Ana',
+    };
+    const mint = counter();
+    const plan = planCldfAddition(build, { project: read }, { mint });
+    expect(plan.project.id).toBe(read.id);
+    expect(plan.project.name).toBeUndefined();
+    expect(plan.added.fields).toEqual(['Speaker']);
+    const [tl] = plan.project.textLayers;
+    const sentence = read.textLayers[0].tokenLayers.find((l) => l.config.plaid.role === 'sentence');
+    expect(tl.tokenLayers.map((l) => [l.id, l.spanLayers.map((sl) => sl.name)])).toEqual([
+      [sentence.id, ['Speaker']],
+    ]);
+    const speakerLayer = tl.tokenLayers[0].spanLayers[0].id;
+    const spans = plan.documents[0].textLayers[0].tokenLayers
+      .flatMap((l) => l.spanLayers)
+      .find((sl) => sl.id === speakerLayer).spans;
+    expect(spans.map((sp) => sp.value)).toEqual(['Ana']);
+  });
+
+  it('leaves languages the project names alone, and records them over a record that names none', () => {
+    const read = existing();
+    expect(planCldfAddition(buildOf(), { project: read }).project.setConfig).toEqual([]);
+    const blank = {
+      ...read,
+      config: { ...read.config, igt: { ...read.config.igt, languages: null } },
+    };
+    const [cell] = planCldfAddition(buildOf(), { project: blank }).project.setConfig;
+    expect(cell).toMatchObject({ namespace: 'igt', key: 'languages', expected: null });
+    expect(cell.value.object.glottocode).toBe('stan1288');
+  });
+
+  it("adds the lexicon's entries to the vocabulary of its name, and the fields it lacks compared and set", () => {
+    const read = existing();
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    build.lexicon = [
+      ...build.lexicon,
+      {
+        ...FOREIGN[1],
+        vocabulary: build.lexicon[0].vocabulary,
+        metadata: { gloss: 'cat', Note: 'new' },
+      },
+    ];
+    const plan = planCldfAddition(build, { project: read }, { mint: counter() });
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.id).toBe(read.vocabs[0].id);
+    expect(vocab.name).toBeUndefined();
+    expect(vocab.items.at(-1)).toMatchObject({ form: 'gato' });
+    // Entries are added: the ones the project holds are not matched.
+    expect(vocab.items.length).toBe(build.lexicon.length + 8);
+    const [cell] = vocab.setConfig;
+    expect(cell).toMatchObject({ namespace: 'igt', key: 'fields' });
+    expect(cell.expected).toEqual(read.vocabs[0].config.igt.fields);
+    expect(Object.keys(cell.value)).toEqual([...Object.keys(cell.expected), 'Note']);
+  });
+
+  it('writes no field list when the vocabulary already declares every field', () => {
+    const read = existing();
+    const plan = planCldfAddition(buildOf({ vocabularies: [makeMultilingualVocab()] }), {
+      project: read,
+    });
+    expect(plan.project.vocabs[0].setConfig).toBeUndefined();
+  });
+
+  it('says so and leaves the entries out when no vocabulary takes them', () => {
+    const read = { ...existing(), vocabs: [] };
+    const plan = planCldfAddition(buildOf({ vocabularies: [makeMultilingualVocab()] }), {
+      project: read,
+    });
+    expect(plan.project.vocabs).toBeUndefined();
+    expect(plan.warnings.map((w) => w.text)).toContain(
+      'No project vocabulary named "Lexicon" was created, so its entries were skipped.',
+    );
+  });
+
+  it('gives the same plan byte for byte from the same snapshot and ids', () => {
+    const read = existing();
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    const run = () =>
+      JSON.stringify(planCldfAddition(build, { project: read }, { mint: counter() }));
+    expect(run()).toBe(run());
   });
 });

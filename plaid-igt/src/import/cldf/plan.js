@@ -3,6 +3,7 @@
 // nothing written and nothing read from a server.
 //
 //   planCldfProject(build, projectName, {mint})   a new project from a dataset
+//   planCldfAddition(build, snapshot, {mint})     a dataset added to a project
 //   planLexiconItems(entries, {mint})             one vocabulary's entries
 //
 // What the engine (importEngine.js) decided from what the server answered is
@@ -21,12 +22,14 @@
 import { uuidv7 } from '@larc-iu/plaid-client';
 import { sameName } from '@ui/lib/nameKey.js';
 import { t } from '@ui/lib/i18n.js';
-import { IGT_NAMESPACE } from '../../domain/igtConfig.js';
+import { sameConfig } from '@ui/domain/configCells.js';
+import { IGT_NAMESPACE, readVocabFields } from '../../domain/igtConfig.js';
 import { ENTRY_ROLES, isReservedFieldName, seedDefaultFields } from '../../domain/vocabFields.js';
 import { statusFieldSeed } from '../../domain/vocabDictionary.js';
 import { languagesToRecord } from '../projectLanguages.js';
-import { resolveIgtTargets, setupDataFor } from '../project.js';
+import { planNewFields, planOrthographies, resolveIgtTargets, setupDataFor } from '../project.js';
 import { planBuiltDocument, planNewProject } from '../projectPlan.js';
+import { missingFields } from '../elan/fieldTargets.js';
 
 /** The import record's kind for a CLDF dataset. Stored, not shown. */
 export const CLDF_IMPORT_KIND = 'CLDF'; // i18n-ignore: stored
@@ -236,34 +239,15 @@ const newVocabulary = (name, mint) => {
 };
 
 /**
- * A new project from a CLDF build: the project setup would make for it,
- * named `projectName`, a vocabulary per lexicon name holding its entries,
- * the languages the dataset's LanguageTable names, and every document.
- *
- * Answers an import structure with `media` (each document's recording, to be
- * made playable before it goes up: `prepare`), `warnings` (`{text,
- * document}`, the build's then each document's) and `results`
- * (`{imported}`). `mint` makes each id.
+ * The lexicon of `build` into `vocabs` (each `{id, name, config}`, planned or
+ * read): each name the entries give, into the vocabulary of that name, and
+ * with one lexicon and one vocabulary, whatever it is called. Answers, per
+ * vocabulary taking entries, `{vocab, items, fields}`: the items to make and
+ * the field list with what they carry merged in. A name no vocabulary has is
+ * a warning, its entries left out.
  */
-export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
-  const setupData = deriveSetupData(build, projectName);
-  // The vocabularies are planned below, where the engine's choices are.
-  const project = planNewProject({ ...setupData, vocabulary: { vocabularies: [] } }, { mint });
-  const vocabs = setupData.vocabulary.vocabularies.map((v) => newVocabulary(v.name, mint));
-  if (vocabs.length) project.vocabs = vocabs;
-
-  // The dataset's LanguageTable is where the project's language identity
-  // comes from, and it knows more than a tag: a name, a Glottocode and
-  // coordinates.
-  const languages = languagesToRecord(project.config, build.languages);
-  if (languages) project.config[IGT_NAMESPACE].languages = languages;
-
-  const warnings = [];
-  const warn = (text, document = null) => warnings.push({ text, document });
-  for (const w of build.warnings) warn(w);
-
-  // Each vocabulary the dataset names, into the project vocabulary of that
-  // name, and with one lexicon and one vocabulary, whatever it is called.
+function planLexicon(build, vocabs, warn, mint) {
+  const out = new Map();
   const names = lexiconNames(build.lexicon);
   for (const name of names) {
     const vocab =
@@ -282,12 +266,23 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
       build.lexicon.filter((e) => (e.vocabulary || DEFAULT_LEXICON) === name),
       { mint },
     );
-    vocab.items.push(...items.map(({ id, form, metadata }) => ({ id, form, metadata })));
-    const igt = vocab.config[IGT_NAMESPACE];
-    igt.fields = mergeFields(igt.fields, fieldKeys);
+    const into = out.get(vocab.id) ?? {
+      vocab,
+      items: [],
+      fields: readVocabFields(vocab.config) ?? {},
+    };
+    into.items.push(...items.map(({ id, form, metadata }) => ({ id, form, metadata })));
+    into.fields = mergeFields(into.fields, fieldKeys);
+    out.set(vocab.id, into);
   }
+  return [...out.values()];
+}
 
-  const targets = resolveTargets(project, build);
+/**
+ * Each document of `build` under `targets`, its recording (made playable
+ * before it goes up: `prepare`) and its warnings after the ones before.
+ */
+function planDocuments(build, targets, warn, mint) {
   const documents = [];
   const media = [];
   for (const doc of build.documents) {
@@ -307,6 +302,40 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
     }
     for (const w of doc.warnings) warn(w, doc.name);
   }
+  return { documents, media };
+}
+
+/**
+ * A new project from a CLDF build: the project setup would make for it,
+ * named `projectName`, a vocabulary per lexicon name holding its entries,
+ * the languages the dataset's LanguageTable names, and every document.
+ *
+ * Answers an import structure with `media` (each document's recording, to be
+ * made playable before it goes up: `prepare`), `warnings` (`{text,
+ * document}`, the build's then each document's), `results` (`{imported}`)
+ * and `rulesAfter`. `mint` makes each id.
+ */
+export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
+  const setupData = deriveSetupData(build, projectName);
+  // The vocabularies are planned below, where the engine's choices are.
+  const project = planNewProject({ ...setupData, vocabulary: { vocabularies: [] } }, { mint });
+  const vocabs = setupData.vocabulary.vocabularies.map((v) => newVocabulary(v.name, mint));
+  if (vocabs.length) project.vocabs = vocabs;
+
+  // The dataset's LanguageTable is where the project's language identity
+  // comes from, and it knows more than a tag: a name, a Glottocode and
+  // coordinates.
+  const languages = languagesToRecord(project.config, build.languages);
+  if (languages) project.config[IGT_NAMESPACE].languages = languages;
+
+  const warnings = [];
+  const warn = (text, document = null) => warnings.push({ text, document });
+  for (const w of build.warnings) warn(w);
+  for (const { vocab, items, fields } of planLexicon(build, vocabs, warn, mint)) {
+    vocab.items.push(...items);
+    vocab.config[IGT_NAMESPACE].fields = fields;
+  }
+  const { documents, media } = planDocuments(build, resolveTargets(project, build), warn, mint);
   return {
     project,
     deletedDocuments: [],
@@ -314,5 +343,135 @@ export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
     media,
     warnings,
     results: { imported: documents.length },
+    // IGT's rules put in force once every document is in, repairing what
+    // they can, as the engine's run ended (finishImport).
+    rulesAfter: { igt: { repair: true } },
   };
+}
+
+/**
+ * A CLDF build added to the project `snapshot.project` (as `projects.get`
+ * reads it, its vocabularies with their config): the fields and
+ * orthographies the build names that the project lacks (planNewFields and
+ * planOrthographies, as the ELAN addition adds them), the languages when the
+ * project names none, the lexicon into the project's vocabularies (new
+ * entries, and the field list where it grows), and every document. This is
+ * the spreadsheet route: a sheet written out as a CLDF dataset, added to
+ * the project it belongs to.
+ *
+ * What it writes on what exists is compared and set (the languages, a word
+ * layer's orthographies, a vocabulary's field list), so a project changed
+ * between the snapshot and the write refuses it. Entries are added, never
+ * matched against those there: the engine stamped no entry it could find
+ * again.
+ */
+export function planCldfAddition(build, snapshot, { mint = uuidv7 } = {}) {
+  const read = snapshot.project;
+  const added = planNewFields(read, missingFields(read, build.schema.fields), { mint });
+  const orthographies = planOrthographies(read, build.schema.orthographies);
+  const setConfig = [];
+  const languages = languagesToRecord(read.config, build.languages);
+  if (languages) {
+    setConfig.push({
+      namespace: IGT_NAMESPACE,
+      key: 'languages',
+      value: languages,
+      expected: read.config?.[IGT_NAMESPACE]?.languages ?? null,
+    });
+  }
+  const warnings = [];
+  const warn = (text, document = null) => warnings.push({ text, document });
+  for (const w of build.warnings) warn(w);
+  const vocabs = planLexicon(build, read.vocabs || [], warn, mint).map(
+    ({ vocab, items, fields }) => {
+      const stored = readVocabFields(vocab.config);
+      return {
+        id: vocab.id,
+        items,
+        ...(sameConfig(stored ?? {}, fields)
+          ? {}
+          : {
+              setConfig: [
+                {
+                  namespace: IGT_NAMESPACE,
+                  key: 'fields',
+                  value: fields,
+                  expected: stored ?? null,
+                },
+              ],
+            }),
+      };
+    },
+  );
+  const project = {
+    id: read.id,
+    setConfig,
+    textLayers: additionLayers(read, added, orthographies),
+    ...(vocabs.length ? { vocabs } : {}),
+  };
+  const targets = resolveIgtTargets(withFields(read, added), build.schema.fields);
+  const { documents, media } = planDocuments(build, targets, warn, mint);
+  return {
+    project,
+    deletedDocuments: [],
+    documents,
+    media,
+    warnings,
+    results: { imported: documents.length },
+    added: { fields: added.map((a) => a.layer.name), orthographies: orthographies?.missing ?? [] },
+  };
+}
+
+// The two below are the ELAN addition's (elan/plan.js), for a project read.
+
+/** `project` with each of `added` (`planNewFields`) under its parent. */
+function withFields(project, added) {
+  return {
+    ...project,
+    textLayers: (project.textLayers || []).map((tl) => ({
+      ...tl,
+      tokenLayers: (tl.tokenLayers || []).map((kl) => ({
+        ...kl,
+        spanLayers: [
+          ...(kl.spanLayers || []),
+          ...added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer),
+        ],
+      })),
+    })),
+  };
+}
+
+/**
+ * The existing layers an addition writes under or on, named by id: the new
+ * fields' parents with the fields, and the word layer with its orthography
+ * list when one is added.
+ */
+function additionLayers(project, added, orthographies) {
+  const out = [];
+  for (const tl of project.textLayers || []) {
+    const tokenLayers = [];
+    for (const kl of tl.tokenLayers || []) {
+      const spanLayers = added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer);
+      const orth = orthographies?.layerId === kl.id ? orthographies : null;
+      if (!spanLayers.length && !orth) continue;
+      tokenLayers.push({
+        id: kl.id,
+        ...(orth
+          ? {
+              setConfig: [
+                {
+                  namespace: IGT_NAMESPACE,
+                  key: 'orthographies',
+                  value: orth.value,
+                  expected: orth.expected,
+                },
+              ],
+            }
+          : {}),
+        spanLayers,
+      });
+    }
+    if (tokenLayers.length) out.push({ id: tl.id, tokenLayers });
+  }
+  return out;
 }
