@@ -6,10 +6,9 @@
 // skipped whole, and only the columns the person maps to a field write. No
 // client, no React.
 
-import { cpSlice, sameStoredValue } from '@larc-iu/plaid-client';
+import { cpSlicer, sameStoredValue } from '@larc-iu/plaid-client';
 import { parseDelimited } from '@ui/lib/delimited.js';
 import { msg } from '@ui/lib/i18n.js';
-import { detectDelimiter } from '@/import/vocabBulk.js';
 import { morphFormOf } from '@/domain/igtExport.js';
 import {
   isValueAllowed,
@@ -35,6 +34,9 @@ export const SHEET_REFUSALS = {
   over: msg('Over 20,000 rows. Split the file.'),
 };
 
+// The separators a spreadsheet saves CSV or text with.
+const SEPARATORS = [',', ';', '\t'];
+
 const firstValues = (rows, index, n = 3) => {
   const out = [];
   for (const r of rows) {
@@ -48,13 +50,19 @@ const firstValues = (rows, index, n = 3) => {
 /**
  * A file's text read as a hits spreadsheet: { delimiter, columns, rows }, or
  * { refusal } (a key of SHEET_REFUSALS). The first row is the header, and the
- * id columns are found by their exact headers. `columns` are the others, the
+ * id columns are found by their exact headers. The separator is the one of
+ * comma, semicolon and tab whose split of the first line holds `Plaid ID`,
+ * never a guess from counting characters. `columns` are the others, the
  * ones a person may map to a field: [{ index, header, first }], `first` the
  * column's first few values. `rows` are [{ line, id, docId, check, cells }],
  * `line` the row's line as a spreadsheet numbers it.
  */
-export function readSheet(text, name = '') {
-  const delimiter = detectDelimiter(text, name);
+export function readSheet(text) {
+  const firstLine = String(text ?? '').split(/\r\n|\n|\r/, 1)[0];
+  const delimiter = SEPARATORS.find((d) =>
+    (parseDelimited(firstLine, d)[0]?.cells || []).some((h) => h.trim() === COLUMNS.id),
+  );
+  if (!delimiter) return { refusal: 'no-id' };
   const [head, ...body] = parseDelimited(text, delimiter);
   const header = (head?.cells || []).map((h) => h.trim());
   const at = (h) => header.indexOf(h);
@@ -103,6 +111,13 @@ export const SKIP_REASONS = {
 };
 
 /**
+ * Whether a file's row has any mapped cell that is not blank. A row with none
+ * writes nothing, so it is never planned, and never listed as skipped.
+ */
+export const wouldWrite = (row, targets) =>
+  targets.some((t) => (row.cells[t.column] ?? '').trim() !== '');
+
+/**
  * The ids listed on more than one row of `rows`. Every such row is skipped:
  * which of two values was meant is not for the plan to guess.
  */
@@ -123,10 +138,10 @@ export const repeatedIds = (rows) => {
  * hitEntities gives a hit. A virtual morpheme is not stored and has no id a
  * file could hold.
  */
-export function tokensById(doc) {
+export function tokensById(doc, slice = cpSlicer(doc.body || '')) {
   const out = new Map();
   (doc.sentences || []).forEach((sentence, sentenceIndex) => {
-    const form = cpSlice(doc.body || '', sentence.begin, sentence.end);
+    const form = slice(sentence.begin, sentence.end);
     out.set(sentence.id, { level: 'sentence', sentence, sentenceIndex, entity: sentence, form });
     for (const word of sentence.tokens || []) {
       out.set(word.id, {
@@ -154,8 +169,9 @@ export function tokensById(doc) {
   return out;
 }
 
-// A preview row's sentence, as Bulk Edit's other rows carry it.
-const sentenceContext = (doc, found) => {
+// A preview row's sentence, as Bulk Edit's other rows carry it. `slice` is
+// the document's cpSlicer.
+const sentenceContext = (doc, found, slice) => {
   const s = found.sentence;
   const marked = found.word ? [{ begin: found.word.begin, end: found.word.end }] : [];
   return {
@@ -163,7 +179,7 @@ const sentenceContext = (doc, found) => {
     docName: doc.document?.name || '(untitled)',
     sentenceId: s.id,
     sentenceIndex: found.sentenceIndex,
-    text: cpSlice(doc.body || '', s.begin, s.end),
+    text: slice(s.begin, s.end),
     marks: marked.map((m) => ({ begin: m.begin - s.begin, end: m.end - s.begin })),
     hitBegin: marked.length ? marked[0].begin : null,
   };
@@ -201,12 +217,18 @@ const changeId = (tokenId, layerId) => `${tokenId}|${layerId}`;
  * `unchanged`.
  */
 export function planSheetDoc(doc, sheetRows, targets, twice = new Set()) {
-  const byId = tokensById(doc);
+  const slice = cpSlicer(doc.body || '');
+  const byId = tokensById(doc, slice);
   const rows = [];
   const skips = [];
   let blanks = 0;
   let unchanged = 0;
   for (const r of sheetRows) {
+    // A row that would write nothing is never a skip, whatever its state.
+    if (!wouldWrite(r, targets)) {
+      blanks += targets.length;
+      continue;
+    }
     const skipRow = (reason) => skips.push({ reason, line: r.line, id: r.id });
     if (twice.has(r.id)) {
       skipRow('twice');
@@ -241,7 +263,9 @@ export function planSheetDoc(doc, sheetRows, targets, twice = new Set()) {
       const value = unguardCell(raw);
       const span = found.entity.annotations?.[target.field] ?? null;
       const old = span?.value == null ? '' : String(span.value);
-      if (sameStoredValue(old, value)) {
+      // Both sides trimmed, as the cell is, so an untouched cell over a value
+      // with outer spaces is no change.
+      if (sameStoredValue(old.trim(), value.trim())) {
         unchanged += 1;
         continue;
       }
@@ -267,7 +291,7 @@ export function planSheetDoc(doc, sheetRows, targets, twice = new Set()) {
         line: r.line,
         word: found.word?.content ?? null,
         morpheme: found.morpheme ? found.form : null,
-        ...sentenceContext(doc, found),
+        ...sentenceContext(doc, found, slice),
       });
     }
   }

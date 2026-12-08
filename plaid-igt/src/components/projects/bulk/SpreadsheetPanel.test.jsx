@@ -36,6 +36,8 @@ vi.mock('./bulkRunner.js', async (orig) => ({
 }));
 const { SpreadsheetPanel } = await import('./SpreadsheetPanel.jsx');
 
+// A document id as core mints them.
+const DOC = '0193a000-0000-7000-8000-0000000000d1';
 const rawDoc = () => {
   const raw = buildRawDoc({
     body: 'the cat sat',
@@ -46,6 +48,7 @@ const rawDoc = () => {
     ],
     wordFields: ['POS', 'Coding'],
   });
+  raw.id = DOC;
   raw.version = 2;
   raw.textLayers[0].tokenLayers[1].spanLayers[0].spans = [
     { id: 'p-1', tokens: ['w-1'], value: 'DET' },
@@ -196,7 +199,7 @@ describe('SpreadsheetPanel', () => {
       ['w-1', 'TP'],
       ['w-2', 'FP'],
     ]);
-    expect(plan.versions).toEqual({ 'doc-1': 2 });
+    expect(plan.versions).toEqual({ [DOC]: 2 });
     expect(opts.label).toBe('Update Coding from hits.csv (2 values)');
     expect(notifySuccess.mock.calls[0][0]).toBe('2 values written in 1 document.');
     await view.unmount();
@@ -211,7 +214,9 @@ describe('SpreadsheetPanel', () => {
       await wait();
       await wait();
     });
-    expect(view.container.textContent).toContain('1 blank cell, no change');
+    // The unknown row writes nothing here, so it is not listed as skipped.
+    expect(view.container.textContent).toContain('2 blank cells, no change');
+    expect(view.container.textContent).not.toContain('skipped');
     expect(view.container.textContent).toContain('No changes.');
     await view.unmount();
   });

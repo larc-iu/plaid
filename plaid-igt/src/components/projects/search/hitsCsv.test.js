@@ -86,6 +86,37 @@ describe('the CSV a download writes', () => {
   });
 });
 
+describe('the review round', () => {
+  it('guards a leading tab or carriage return, and takes the guard off exactly', () => {
+    expect(guardCell('\tN')).toBe("'\tN");
+    expect(guardCell('\rN')).toBe("'\rN");
+    expect(guardCell("'\tN")).toBe("''\tN");
+    for (const v of ['\tN', '\rN', "'\tN", 'a\tb']) expect(unguardCell(guardCell(v))).toBe(v);
+  });
+
+  it('quotes a cell holding a semicolon or a tab', () => {
+    const text = toSpreadsheetCsv(['A', 'B'], [['a;b', 'c\td']]);
+    expect(text.slice(1)).toBe('A,B\r\n"a;b","c\td"\r\n');
+  });
+
+  it('the check changes when a value is confirmed or taken over, and not with field order', () => {
+    const layers = [
+      { id: 'b', name: 'POS' },
+      { id: 'a', name: 'Gloss' },
+    ];
+    const machine = { value: 'N', metadata: { prov: 'inferred', provSource: 'm' } };
+    const base = rowCheck('cat', { POS: machine, Gloss: { value: 'cat' } }, layers);
+    const confirmed = { ...machine, metadata: { ...machine.metadata, provConfirmed: true } };
+    expect(rowCheck('cat', { POS: confirmed, Gloss: { value: 'cat' } }, layers)).not.toBe(base);
+    expect(rowCheck('cat', { POS: { value: 'N' }, Gloss: { value: 'cat' } }, layers)).not.toBe(
+      base,
+    );
+    expect(rowCheck('cat', { Gloss: { value: 'cat' }, POS: machine }, [...layers].reverse())).toBe(
+      base,
+    );
+  });
+});
+
 describe('the columns of a hits file', () => {
   const layerInfo = () => doc().layerInfo;
 

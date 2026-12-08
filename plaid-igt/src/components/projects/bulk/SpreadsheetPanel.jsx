@@ -103,7 +103,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
   const [file, setFile] = useState(null);
   const [mapping, setMapping] = useState({});
   const r = useRun();
-  const sheet = useMemo(() => (file ? readSheet(file.text, file.name) : null), [file]);
+  const sheet = useMemo(() => (file ? readSheet(file.text) : null), [file]);
   // What the preview is of, as one string: the file and the mapping.
   const results = usePreviewFocus(`${file?.name ?? ''}|${JSON.stringify(mapping)}`);
 

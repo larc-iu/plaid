@@ -14,6 +14,9 @@ import { applySheet, planSheet } from './bulkRunner.js';
 
 const MACHINE = { prov: 'inferred', provSource: 'service:m', provProb: 0.4 };
 const PROJECT = { id: 'proj-1', vocabs: [], config: { plaid: {} } };
+// Document ids as core mints them.
+const A = '0193a000-0000-7000-8000-00000000000a';
+const B = '0193a000-0000-7000-8000-00000000000b';
 
 // Document `id` reading "the cat", a machine POS on "the", nothing on "cat".
 const rawDoc = (id = 'doc-1', { version = 3, pos = 'DET' } = {}) => {
@@ -86,33 +89,93 @@ const readingClient = (raws) => ({
 
 describe('planSheet', () => {
   it('reads each document once and skips the rows of one it cannot read', async () => {
-    const a = rawDoc('a');
-    const b = rawDoc('b');
+    const a = rawDoc(A);
+    const b = rawDoc(B);
     const sheet = sheetFor([a, b], setCell('Coding', 'TP'));
     const reads = [];
     const client = readingClient([a]);
     const get = client.documents.get;
     client.documents.get = (id, ...rest) => (reads.push(id), get(id, ...rest));
     const plan = await planSheet(client, PROJECT, sheet, targetsOf(sheet, a));
-    expect(reads).toEqual(['a', 'b']);
+    expect(reads).toEqual([A, B]);
     expect(plan.rows.map((r) => [r.docId, r.tokenId, r.kind])).toEqual([
-      ['a', 'a:w-1', 'create'],
-      ['a', 'a:w-2', 'create'],
+      [A, `${A}:w-1`, 'create'],
+      [A, `${A}:w-2`, 'create'],
     ]);
     expect(plan.skips.map((s) => [s.reason, s.docId, s.line])).toEqual([
-      ['document', 'b', 4],
-      ['document', 'b', 5],
+      ['document', B, 4],
+      ['document', B, 5],
     ]);
-    expect(plan.versions).toEqual({ a: 3 });
+    expect(plan.versions).toEqual({ [A]: 3 });
   });
 
-  it('a row with no ids is not found', async () => {
-    const a = rawDoc('a');
+  it('a row with no Plaid ID is not found, and one naming no document id names no document', async () => {
+    const a = rawDoc(A);
     const sheet = sheetFor([a], (cells, header) => {
-      if (cells[at(header, 'Word')] === 'cat') cells[at(header, 'Document ID')] = '';
+      cells[at(header, 'Coding')] = 'TP';
+      if (cells[at(header, 'Word')] === 'the') cells[at(header, 'Plaid ID')] = '';
+      if (cells[at(header, 'Word')] === 'cat') cells[at(header, 'Document ID')] = 'see note';
     });
     const plan = await planSheet(readingClient([a]), PROJECT, sheet, targetsOf(sheet, a));
-    expect(plan.skips.map((s) => s.reason)).toEqual(['missing']);
+    expect(plan.skips.map((s) => [s.reason, s.line])).toEqual([
+      ['missing', 2],
+      ['document', 3],
+    ]);
+  });
+
+  // REV-CSVBUILD 1: one stray row failed the whole Preview.
+  it('a good file with one note row previews the rest', async () => {
+    const a = rawDoc(A);
+    const good = sheetFor([a], setCell('Coding', 'TP'));
+    const note = { ...good.rows[0], line: 4, id: 'note', docId: 'see note' };
+    const sheet = { ...good, rows: [...good.rows, note] };
+    const reads = [];
+    const client = readingClient([a]);
+    const get = client.documents.get;
+    client.documents.get = (id, ...rest) => (reads.push(id), get(id, ...rest));
+    const plan = await planSheet(client, PROJECT, sheet, targetsOf(sheet, a));
+    expect(reads).toEqual([A]);
+    expect(plan.rows.map((r) => r.tokenId)).toEqual([`${A}:w-1`, `${A}:w-2`]);
+    expect(plan.skips.map((s) => [s.reason, s.line])).toEqual([['document', 4]]);
+  });
+
+  it('a file from another project writes nothing and lists every row', async () => {
+    const other = { ...rawDoc(B), project: 'proj-2' };
+    const sheet = sheetFor([other], setCell('Coding', 'TP'));
+    const plan = await planSheet(readingClient([other]), PROJECT, sheet, targetsOf(sheet, other));
+    expect(plan.rows).toEqual([]);
+    expect(plan.docs).toEqual([]);
+    expect(plan.skips.map((s) => [s.reason, s.line])).toEqual([
+      ['document', 2],
+      ['document', 3],
+    ]);
+  });
+
+  it('a document the server refuses to read as asked (400) skips its rows', async () => {
+    const a = rawDoc(A);
+    const sheet = sheetFor([a], setCell('Coding', 'TP'));
+    const client = {
+      documents: {
+        get: async () => {
+          throw refusal(400, { error: "No such layer in this document's project" });
+        },
+      },
+    };
+    const plan = await planSheet(client, PROJECT, sheet, targetsOf(sheet, a));
+    expect(plan.rows).toEqual([]);
+    expect(plan.skips.map((s) => s.reason)).toEqual(['document', 'document']);
+  });
+
+  it('a row with every mapped cell blank is never listed, whatever its state', async () => {
+    const a = rawDoc(A);
+    // "the" keeps its POS, the only value, and "cat" has nothing at all.
+    const sheet = sheetFor([a], (cells, header) => {
+      cells[at(header, 'Document ID')] = 'see note';
+      if (cells[at(header, 'Word')] === 'cat') cells[at(header, 'Plaid ID')] = 'gone';
+    });
+    const plan = await planSheet(readingClient([a]), PROJECT, sheet, targetsOf(sheet, a));
+    expect(plan.skips.map((s) => s.line)).toEqual([2]);
+    expect(plan.blanks).toBe(2);
   });
 });
 
@@ -121,7 +184,7 @@ const sent = (client, kind) => client.calls.filter((c) => c.kind === kind).map((
 
 // Plan `edit` over document a, then apply every change as `writer`.
 const planAndApply = async (edit, writer) => {
-  const a = rawDoc('a');
+  const a = rawDoc(A);
   const sheet = sheetFor([a], edit);
   const plan = await planSheet(readingClient([a]), PROJECT, sheet, targetsOf(sheet, a));
   const client = Object.assign(makeFakeClient(), strictMode());
@@ -146,7 +209,7 @@ describe('applySheet', () => {
     expect(sent(client, 'spans.bulkUpdate')).toEqual([
       [
         {
-          id: 'p-a',
+          id: `p-${A}`,
           value: 'ART',
           metadata: [
             { op: 'delete', path: ['prov'] },
@@ -173,8 +236,8 @@ describe('applySheet', () => {
     const verifier = await planAndApply(setCell('Coding', 'TP'), writerPolicy(null));
     const [created] = sent(verifier.client, 'spans.bulkCreate');
     expect(created.map(({ id, ...rest }) => (expect(id).toBeTruthy(), rest))).toEqual([
-      { spanLayerId: 'wsl-1', tokens: ['a:w-1'], value: 'TP' },
-      { spanLayerId: 'wsl-1', tokens: ['a:w-2'], value: 'TP' },
+      { spanLayerId: 'wsl-1', tokens: [`${A}:w-1`], value: 'TP' },
+      { spanLayerId: 'wsl-1', tokens: [`${A}:w-2`], value: 'TP' },
     ]);
     const contributor = await planAndApply(setCell('Coding', 'TP'), writerPolicy('ann@x.com'));
     const [made] = sent(contributor.client, 'spans.bulkCreate');
@@ -233,20 +296,20 @@ function serverAndClient(raws) {
 
 describe('a document changed between Preview and Apply', () => {
   it('is read again, and only the rows that still check as downloaded are written', async () => {
-    const a = rawDoc('a');
+    const a = rawDoc(A);
     const sheet = sheetFor([a], setCell('Coding', 'TP'));
     const { server, client } = serverAndClient([a]);
     const plan = await planSheet(client, PROJECT, sheet, targetsOf(sheet, a));
     expect(plan.rows).toHaveLength(2);
     // Someone corrects the POS on "the" after the preview.
-    const now = rawDoc('a', { version: 4, pos: 'ART' });
+    const now = rawDoc(A, { version: 4, pos: 'ART' });
     server.raws = [now];
     const out = await applySheet(client, plan, { writer: writerPolicy(null), label: 'x' });
     expect(out).toMatchObject({ changed: 1, skipped: 1 });
     expect(server.batches.map((b) => b.version)).toEqual([3, 4]);
     const last = server.batches.at(-1).ops;
     expect(last.map((o) => [o.kind, o.arg0.map((s) => s.tokens[0])])).toEqual([
-      ['spans.bulkCreate', ['a:w-2']],
+      ['spans.bulkCreate', [`${A}:w-2`]],
     ]);
   });
 });

@@ -333,7 +333,7 @@
   "Write to": "Écrire dans",
   "Column {n}": "Colonne {n}",
   "Write {column} to": "Écrire {column} dans",
-  "Leave out": "Ignorer",
+  "Leave out": "Ne pas écrire",
   "Two columns write to {field}.": "Deux colonnes écrivent dans {field}.",
   "{n, plural, one {# value} other {# values}} will be written in {docs, plural, one {# document} other {# documents}}": "{n, plural, one {# valeur sera écrite} other {# valeurs seront écrites}} dans {docs, plural, one {# document} other {# documents}}",
   "{n, plural, one {# blank cell} other {# blank cells}}, no change": "{n, plural, one {# cellule vide} other {# cellules vides}}, sans changement",

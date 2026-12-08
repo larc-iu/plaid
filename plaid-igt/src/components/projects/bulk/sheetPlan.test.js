@@ -294,6 +294,137 @@ describe('planning a spreadsheet against a document', () => {
   });
 });
 
+// REV-CSVBUILD: the review round.
+describe('the review round', () => {
+  const planOf = (sheet, targets, doc = docOf()) =>
+    planSheetDoc(doc, sheet.rows, targets, repeatedIds(sheet.rows));
+
+  // Excel in a semicolon locale quotes only a cell holding ;, a quote or a
+  // line break, so a context's commas stand bare.
+  const excelSemicolons = (rows) =>
+    rows
+      .map((r) =>
+        r
+          .map((c) => (/[;"\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c))
+          .join(';'),
+      )
+      .join('\r\n');
+
+  it('reads a semicolon file whose text cells hold many bare commas', () => {
+    const file = download();
+    const left = col(file.header, 'Left context');
+    const right = col(file.header, 'Right context');
+    for (const r of file.rows) {
+      r[left] = 'a, b, c, d, e, f, g, h';
+      r[right] = 'i, j, k, l, m, n, o, p';
+      r[col(file.header, 'Coding')] = 'TP';
+    }
+    const sheet = readSheet(excelSemicolons([file.header, ...file.rows]));
+    expect(sheet.delimiter).toBe(';');
+    const out = planOf(sheet, [target(sheet, 'Coding', CODING)]);
+    expect(out.rows.map((r) => [r.tokenId, r.new])).toEqual([
+      ['w-1', 'TP'],
+      ['w-2', 'TP'],
+      ['w-3', 'TP'],
+    ]);
+  });
+
+  it('reads a sentence file saved with semicolons, its text and translation full of commas', () => {
+    const raw = rawDoc();
+    raw.textLayers[0].text.body = 'the, cat, sat';
+    raw.textLayers[0].tokenLayers[0].tokens[0].end = 13;
+    raw.textLayers[0].tokenLayers[0].spanLayers[0].spans = [
+      { id: 't-1', tokens: ['s-1'], value: 'le, chat, assis', metadata: {} },
+    ];
+    const doc = docOf(raw);
+    const domain = { kind: 'span', scope: 'sentence', field: 'Translation', layerId: 'ssl-0' };
+    const header = hitsHeader(doc.layerInfo, 'sentence', true);
+    const rows = hitsRows(doc, domain, new Set(['t-1']), {
+      layerInfo: doc.layerInfo,
+      translation: true,
+      linkOf,
+    });
+    rows[0][header.indexOf('Translation (field)')] = 'le, chat, assis, là';
+    const sheet = readSheet(excelSemicolons([header, ...rows]));
+    expect(sheet.delimiter).toBe(';');
+    const translation = { layerId: 'ssl-0', scope: 'sentence', field: 'Translation', tagset: null };
+    const [row] = planOf(sheet, [target(sheet, 'Translation (field)', translation)], doc).rows;
+    expect(row).toMatchObject({ tokenId: 's-1', spanId: 't-1', new: 'le, chat, assis, là' });
+  });
+
+  it('refuses a file none of whose separators splits out a Plaid ID header', () => {
+    expect(readSheet('Plaid ID|Document ID\nw-1|doc-1\n')).toEqual({ refusal: 'no-id' });
+  });
+
+  it('a value confirmed or taken over since the download skips its row', () => {
+    const file = edited(download(), (c, h) => {
+      if (c[col(h, 'Plaid ID')] === 'w-3') c[col(h, 'POS')] = 'VERB';
+    });
+    const confirmed = rawDoc();
+    confirmed.textLayers[0].tokenLayers[1].spanLayers[0].spans[2].metadata.provConfirmed = true;
+    const taken = rawDoc();
+    taken.textLayers[0].tokenLayers[1].spanLayers[0].spans[2].metadata = {};
+    for (const raw of [confirmed, taken]) {
+      const sheet = readSheet(csv(file));
+      const out = planOf(sheet, [target(sheet, 'POS', POS)], docOf(raw));
+      expect(out.rows).toEqual([]);
+      expect(out.skips.map((x) => [x.reason, x.id])).toEqual([['changed', 'w-3']]);
+    }
+  });
+
+  it('an untouched cell over a value with outer spaces is no change', () => {
+    const raw = rawDoc();
+    const spans = raw.textLayers[0].tokenLayers[1].spanLayers[0].spans;
+    spans[0].value = '\tDET';
+    spans[1].value = 'N  ';
+    const doc = docOf(raw);
+    const sheet = readSheet(csv(download(doc)));
+    const out = planOf(sheet, [target(sheet, 'POS', POS)], doc);
+    expect(out.rows).toEqual([]);
+    expect(out.unchanged).toBe(3);
+  });
+
+  it('a row with every mapped cell blank is not listed, whatever its state', () => {
+    const file = download();
+    file.rows[0][col(file.header, 'Plaid ID')] = 'gone';
+    file.rows[1][col(file.header, 'Plaid ID')] = 'w-3';
+    file.rows[2][col(file.header, 'Coding')] = 'TP';
+    const sheet = readSheet(csv(file));
+    const out = planOf(sheet, [target(sheet, 'Coding', CODING)]);
+    expect(out.skips.map((x) => [x.reason, x.line])).toEqual([['twice', 4]]);
+    expect(out.blanks).toBe(2);
+  });
+
+  it('finds every row by its ids wherever the columns stand', () => {
+    const file = edited(download(), (c, h) => {
+      const id = c[col(h, 'Plaid ID')];
+      c[col(h, 'Coding')] = { 'w-1': 'one', 'w-2': 'two', 'w-3': 'three' }[id];
+      c[col(h, 'POS')] = { 'w-1': 'D', 'w-2': 'NN', 'w-3': 'VB' }[id];
+    });
+    // Plaid ID first, the two fields swapped, and a notes column after Check.
+    const order = [
+      'Plaid ID',
+      ...file.header.filter((h) => !['Plaid ID', 'POS', 'Coding'].includes(h)),
+      'Coding',
+      'POS',
+    ];
+    const moved = (r) => [...order.map((h) => r[file.header.indexOf(h)]), 'note'];
+    const sheet = readSheet(csv({ header: [...order, 'Notes'], rows: file.rows.map(moved) }));
+    expect(sheet.columns.map((c) => c.header)).toEqual(['Coding', 'POS', 'Notes']);
+    const out = planOf(sheet, [target(sheet, 'Coding', CODING), target(sheet, 'POS', POS)]);
+    const by = Object.fromEntries(out.rows.map((r) => [`${r.tokenId} ${r.field}`, r.new]));
+    expect(by).toEqual({
+      'w-1 Coding': 'one',
+      'w-2 Coding': 'two',
+      'w-3 Coding': 'three',
+      'w-1 POS': 'D',
+      'w-2 POS': 'NN',
+      'w-3 POS': 'VB',
+    });
+    expect(out.skips).toEqual([]);
+  });
+});
+
 describe('the rest', () => {
   it('every stored token is found by its id, a virtual morpheme never', () => {
     const raw = rawDoc();

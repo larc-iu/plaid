@@ -11,7 +11,7 @@
 // (unguardCell), so every value survives the trip, one that really starts
 // with an apostrophe included.
 
-import { cpSlice } from '@larc-iu/plaid-client';
+import { cpSlicer } from '@larc-iu/plaid-client';
 import { morphFormOf } from '@/domain/igtExport.js';
 import { translationFieldOf, translationFieldsOf } from '@/domain/sentenceRole.js';
 
@@ -66,10 +66,17 @@ const fnv1a = (s) => {
   return h >>> 0;
 };
 
+// What a value's provenance says about who stands behind it: whether it has
+// any origin mark (`prov`), and whether it is confirmed.
+const provMark = (metadata) =>
+  `${metadata?.prov != null ? 'p' : ''}${metadata?.provConfirmed ? 'c' : ''}`;
+
 /**
  * The check of a hit as it reads now: `k` and eight hex digits of a hash of
  * its form and the value of every field at its level that holds one, by the
- * field's layer id. Every string is read in NFC, so a value stored in
+ * field's layer id, each with its provenance mark. So a value confirmed or
+ * taken over since the download changes the check, as an edit does. Every
+ * string is read in NFC, so a value stored in
  * another Unicode form checks the same. An empty field is left out, so a
  * field added to the project later changes no check. `layers` is the
  * level's span layers ([{id, name}]) and `annotations` the entity's, keyed by
@@ -79,9 +86,10 @@ export const rowCheck = (form, annotations, layers) => {
   const parts = [nfc(form)];
   const byId = [...(layers || [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const l of byId) {
-    const value = annotations?.[l.name]?.value;
+    const span = annotations?.[l.name];
+    const value = span?.value;
     if (value == null || String(value) === '') continue;
-    parts.push(`${l.id}${UNIT}${nfc(value)}`);
+    parts.push(`${l.id}${UNIT}${nfc(value)}${UNIT}${provMark(span.metadata)}`);
   }
   return `k${fnv1a(parts.join(RECORD)).toString(16).padStart(8, '0')}`;
 };
@@ -105,12 +113,14 @@ export function hitEntities(doc, domain, hitIds) {
     const id = field ? entity.annotations?.[field]?.id : own;
     return id != null && hitIds.has(String(id)) && !seen.has(entity.id);
   };
+  // The body spread into code points once, not once per slice.
+  const slice = cpSlicer(doc.body || '');
   (doc.sentences || []).forEach((sentence, sentenceIndex) => {
-    const text = cpSlice(doc.body || '', sentence.begin, sentence.end);
     if (level === 'sentence') {
       if (hit(sentence)) {
         seen.add(sentence.id);
-        out.push({ level, sentence, sentenceIndex, entity: sentence, form: text });
+        const form = slice(sentence.begin, sentence.end);
+        out.push({ level, sentence, sentenceIndex, entity: sentence, form });
       }
       return;
     }
@@ -180,7 +190,7 @@ export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }
   const level = hitLevel(domain);
   const layers = levelLayers(layerInfo, level);
   const translationNames = translationFieldsOf(doc.layerInfo?.spanLayers?.sentence);
-  const body = doc.body || '';
+  const slice = cpSlicer(doc.body || '');
   const docName = doc.document?.name || '(untitled)';
   return hitEntities(doc, domain, hitIds).map((h) => {
     const s = h.sentence;
@@ -190,10 +200,10 @@ export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }
         : [
             docName,
             h.sentenceIndex + 1,
-            cpSlice(body, s.begin, h.word.begin).trim(),
+            slice(s.begin, h.word.begin).trim(),
             h.word.content,
             ...(level === 'morpheme' ? [h.form] : []),
-            cpSlice(body, h.word.end, s.end).trim(),
+            slice(h.word.end, s.end).trim(),
             ...(translation
               ? [s.annotations?.[translationFieldOf(translationNames, s.annotations)]?.value ?? '']
               : []),
@@ -213,8 +223,9 @@ export function hitsRows(doc, domain, hitIds, { layerInfo, translation, linkOf }
 // ---- the file ----------------------------------------------------------------------
 
 const BOM = String.fromCharCode(0xfeff);
-const FORMULA = /^'*[=+\-@]/;
-const GUARDED = /^'+[=+\-@]/;
+// A tab or a carriage return first is guarded too, as CSV injection advice has it.
+const FORMULA = /^'*[=+\-@\t\r]/;
+const GUARDED = /^'+[=+\-@\t\r]/;
 
 /** A cell Excel would read as a formula, with one more apostrophe in front. */
 export const guardCell = (v) => {
@@ -226,10 +237,11 @@ export const guardCell = (v) => {
 export const unguardCell = (s) => (GUARDED.test(s) ? s.slice(1) : s);
 
 // RFC 4180, as export/cldf.js quotes: a cell with a quote, a comma or a line
-// break is quoted, its quotes doubled.
+// break is quoted, its quotes doubled. So is one with a semicolon or a tab,
+// the other separators a spreadsheet may save the file back with.
 const csvCell = (v) => {
   const s = guardCell(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",;\t\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** A header and rows as the text of a CSV file, byte order mark first. */

@@ -17,7 +17,7 @@ import { readAll, readInOrder } from '@ui/lib/documentReads.js';
 import { shareVocabularies } from '@/domain/vocabLookup';
 import { readIgnoredTokens } from '@/domain/igtConfig';
 import { chunk, withMintedIds } from '@/domain/bulk';
-import { planSheetDoc, repeatedIds, valuesNow } from './sheetPlan.js';
+import { planSheetDoc, repeatedIds, valuesNow, wouldWrite } from './sheetPlan.js';
 import { dropPrecedent } from '@/domain/precedentCache';
 import { readVocabulary } from '@/domain/vocabCache';
 import { extractAnalysis, analysisSignature } from '@/domain/analysisMemory';
@@ -483,9 +483,22 @@ export async function planSheet(client, project, sheet, targets, onProgress) {
   const twice = repeatedIds(sheet.rows);
   const byDoc = new Map();
   const skips = [];
+  let blanks = 0;
+  const skipAll = (rs, reason, docId) => {
+    for (const r of rs) skips.push({ reason, line: r.line, id: r.id, docId });
+  };
   for (const r of sheet.rows) {
-    if (!r.id || !r.docId) {
-      skips.push({ reason: 'missing', line: r.line, id: r.id, docId: r.docId });
+    // A row that would write nothing is never read for, nor listed.
+    if (!wouldWrite(r, targets)) {
+      blanks += targets.length;
+      continue;
+    }
+    if (!UUID.test(r.docId)) {
+      skipAll([r], 'document', r.docId);
+      continue;
+    }
+    if (!r.id) {
+      skipAll([r], 'missing', r.docId);
       continue;
     }
     if (!byDoc.has(r.docId)) byDoc.set(r.docId, []);
@@ -497,16 +510,22 @@ export async function planSheet(client, project, sheet, targets, onProgress) {
     new IgtDocument({ raw, project, vocabularies: {}, client, projectId: project.id });
   const rows = [];
   const docs = [];
-  let blanks = 0;
   let unchanged = 0;
   const ids = [...byDoc.keys()];
   let done = 0;
   for await (const { id, value, error } of readInOrder(ids, read)) {
     onProgress?.((done += 1), ids.length);
+    // A document deleted, not this person's, refused as asked for (400), or
+    // in another project: its rows are skipped, and the rest planned. The
+    // project is checked here, never left to the server's refusal of this
+    // project's layers.
     if (error) {
-      if (!unreadable(error)) throw error;
-      for (const r of byDoc.get(id))
-        skips.push({ reason: 'document', line: r.line, id: r.id, docId: id });
+      if (!unreadable(error) && statusOf(error) !== 400) throw error;
+      skipAll(byDoc.get(id), 'document', id);
+      continue;
+    }
+    if (String(value?.project) !== String(project.id)) {
+      skipAll(byDoc.get(id), 'document', id);
       continue;
     }
     const doc = docOf(value);
@@ -530,6 +549,10 @@ export async function planSheet(client, project, sheet, targets, onProgress) {
   };
   return { rows, skips, blanks, unchanged, docs, versions: versionsOf(docs), replan };
 }
+
+// A document id as core mints them. Anything else in the column (a note, a
+// damaged cell) names no document.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A spreadsheet's change still reads as the preview showed it.
 const sameSheetChange = (a, b) => a.kind === b.kind && a.old === b.old && a.new === b.new;
