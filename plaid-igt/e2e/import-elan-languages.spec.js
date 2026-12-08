@@ -31,6 +31,9 @@ test.afterAll(async () => {
 
 const addFile = async (page, name, tierId) => {
   await page.goto(`/#/projects/${projectId}/import-elan`);
+  // A fresh read of the project: the screen plans from what it read, and a
+  // change made since refuses the import (409) by design.
+  await page.reload();
   await expect(
     page.getByRole('heading', { name: 'Add documents from ELAN, Praat or subtitles' }),
   ).toBeVisible();

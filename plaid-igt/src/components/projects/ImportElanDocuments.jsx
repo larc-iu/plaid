@@ -293,10 +293,13 @@ export const ImportElanDocuments = () => {
           }
         },
       });
-      if (structure.added.fields.length || structure.added.orthographies.length) {
-        // For the screen, whose pickers now have the new fields to offer.
-        setProject(await client.projects.get(projectId));
-      }
+      // The project as this run left it (its new fields for the pickers, the
+      // languages it recorded) and what is now imported, so a next run from
+      // this screen plans from them rather than from the read before.
+      setProject(await client.projects.get(projectId));
+      priorImports(client, projectId)
+        .then(setPrior)
+        .catch((err) => console.error('Could not read what is already imported:', err));
       const res = {
         ...structure.results,
         recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
