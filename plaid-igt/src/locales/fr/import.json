@@ -197,5 +197,6 @@
   "{n, plural, one {“{names}” is too long to import. Split it into smaller documents.} other {These documents are too long to import: {names}. Split each into smaller documents.}}": "{n, plural, one {« {names} » est trop long pour être importé. Divisez-le en documents plus petits.} other {Ces documents sont trop longs pour être importés : {names}. Divisez chacun en documents plus petits.}}",
   "{n, plural, one {# recording not added.} other {# recordings not added.}}": "{n, plural, one {# enregistrement non ajouté.} other {# enregistrements non ajoutés.}}",
   "{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}": "{n, plural, one {# document a été importé avant cela.} other {# documents ont été importés avant cela.}}",
-  "This project has no vocabulary named \"{name}\", so its entries were left out.": "Ce projet n’a pas de vocabulaire nommé « {name} », ses entrées ont donc été laissées de côté."
+  "This project has no vocabulary named \"{name}\", so its entries were left out.": "Ce projet n’a pas de vocabulaire nommé « {name} », ses entrées ont donc été laissées de côté.",
+  "The lexicon was changed by someone else since the import started. Nothing was imported. Start the import again.": "Le lexique a été modifié par quelqu’un d’autre depuis le début de l’import. Rien n’a été importé. Relancez l’import."
 }

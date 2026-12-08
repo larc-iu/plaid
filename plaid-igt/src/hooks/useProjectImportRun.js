@@ -27,11 +27,12 @@ import { t } from '@ui/lib/i18n.js';
 //   notify:        false for a screen that says how the run went itself (Copy
 //                  project): no toast at the end of a run
 //   start({ source, setupData, setupShare, vocabId, requireVocab, run })
-//   start({ source, planned, operation, limits, mix, mixQuality, onWarning, onProgress })
+//   start({ source, planned, operation, limits, mix, mixQuality, onWarning, onProgress, explainError })
 //     the run of a planned import instead (runPlannedImport): `planned()`
 //     makes the import structure (or a promise of it), sent under `operation` in requests of at
 //     most `limits` (ingestLimitsFor), with progress told to
-//     `onProgress(event, setProgress)`
+//     `onProgress(event, setProgress)`. `explainError(e)` gives the screen's
+//     own sentence for a refusal it knows, or null.
 //     source:       what the record names as the file (or null)
 //     setupData:    the setup-wizard input, or a function that makes it
 //     setupShare:   how much of the bar setup takes, 0.15 unless said
@@ -78,6 +79,9 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     mixQuality = 'full',
     onWarning = () => {},
     onProgress = () => {},
+    // The screen's own sentence for a refusal it knows, else null for the
+    // general one (humanizeError).
+    explainError = () => null,
   }) => {
     setStage('running');
     setRunError(null);
@@ -155,13 +159,14 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     } catch (e) {
       const cancelled = e instanceof ImportCancelled;
       if (!cancelled) console.error(`${kind} import failed:`, e);
-      setRunError(humanizeError(e));
+      const said = (!cancelled && explainError(e)) || humanizeError(e);
+      setRunError(said);
       setStopped(cancelled);
       if (projectIdRef.current) {
         setUnfinished({ id: projectIdRef.current, name });
       }
       setStage('review');
-      if (!cancelled && notify) notifyError(humanizeError(e), t('Failed to import'));
+      if (!cancelled && notify) notifyError(said, t('Failed to import'));
       return null;
     }
   };

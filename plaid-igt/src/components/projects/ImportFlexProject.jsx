@@ -42,6 +42,7 @@ import { matchKey } from '../../import/elan/buildDocuments';
 import { matchRecordings } from '../../import/flex/recordings';
 import { deriveImportConfig } from '../../import/flex/config';
 import { flexOperation, planFlexProject } from '../../import/flex/plan';
+import { flexRefusal } from '../../import/flex/run';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
@@ -256,6 +257,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
       operation: flexOperation(format),
       limits: ingestLimitsFor(limits),
       onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
+      explainError: flexRefusal,
     });
 
   const totalWarnings = parsed?.build.stats.warnings ?? 0;
