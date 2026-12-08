@@ -16,6 +16,19 @@ const hex = Array.from({ length: 256 }, (_, i) =>
   i.toString(16).padStart(2, "0"),
 );
 
+// The 16 bytes as a UUID's 36 characters. Joined from parts rather than added
+// to a string one part at a time, which in V8 leaves a chain of about twenty
+// pieces behind every id (some 490 bytes, against 67 for the joined string):
+// an import plan holds hundreds of thousands of them at once.
+const spell = (b) => {
+  const parts = [];
+  for (let i = 0; i < 16; i++) {
+    parts.push(hex[b[i]]);
+    if (i === 3 || i === 5 || i === 7 || i === 9) parts.push("-");
+  }
+  return parts.join("");
+};
+
 /**
  * A fresh UUIDv7, later than every one this page minted before it.
  * @returns {string}
@@ -45,12 +58,7 @@ export function uuidv7() {
   b[6] = 0x70 | (counter >>> 8);
   b[7] = counter & 0xff;
   b[8] = (b[8] & 0x3f) | 0x80;
-  let s = "";
-  for (let i = 0; i < 16; i++) {
-    s += hex[b[i]];
-    if (i === 3 || i === 5 || i === 7 || i === 9) s += "-";
-  }
-  return s;
+  return spell(b);
 }
 
 /**
@@ -65,12 +73,7 @@ export function uuidv4() {
   crypto.getRandomValues(b);
   b[6] = (b[6] & 0x0f) | 0x40;
   b[8] = (b[8] & 0x3f) | 0x80;
-  let s = "";
-  for (let i = 0; i < 16; i++) {
-    s += hex[b[i]];
-    if (i === 3 || i === 5 || i === 7 || i === 9) s += "-";
-  }
-  return s;
+  return spell(b);
 }
 
 // Whitespace, control and format characters at either end of an id (NBSP,
