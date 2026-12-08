@@ -324,7 +324,7 @@
 (deftest the-rewrite-covers-every-kind-of-row-a-document-owns
   (let [proj (create-test-project admin-request "CopyKinds")
         doc-id (create-test-document admin-request proj "Doc")]
-    ;; plaid-igt's importEngine.test.js reads this var from its case file
+    ;; plaid-igt's native/plan.test.js reads this var from its case file
     ;; (metadata_reference_kinds.json, held to it by
     ;; plaid.sql.shared-constants-test) and checks its own REFERENCE_KINDS
     ;; (src/import/native/references.js) against it, so the two lists cannot

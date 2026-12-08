@@ -207,8 +207,8 @@ const withMetadata = (row, metadata) =>
  * `sentences[].fields`, `words[].{begin, end, fields, morphemes}`, each
  * morpheme `{form, morphType, fields, equals}`, and `alignments`) as a
  * planned document under `targets` (resolveIgtTargets of the project,
- * planned or read). What `createDocumentShell`, `writeAlignments` and
- * `writeBuiltDocument` write, in the same order of ids within each layer:
+ * planned or read), its rows minted in the order the old engines wrote them
+ * within each layer:
  *
  *   - the document under `name` with `metadata` (a function of the new id,
  *     or a value), its name taken free ("name (2)") by core,

@@ -215,7 +215,7 @@ export const declareLexiconField = (name) => ({
 /**
  * `fields` (a vocabulary's field list) with `keys` it lacks appended, as
  * declareField makes them: merged into what the vocabulary declares, never
- * written over it, as the engine's mergeFieldSchema merges them.
+ * written over it, as the old engine merged them.
  */
 const mergeFields = (fields, keys) => {
   const out = { ...fields };

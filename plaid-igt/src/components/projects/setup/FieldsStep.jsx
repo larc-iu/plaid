@@ -15,7 +15,7 @@ export const FieldsStep = ({ data, onDataChange }) => {
     didSeedRef.current = true;
     onDataChange({
       // The same field set a FieldWorks import produces (import/flex/
-      // importEngine.js deriveImportConfig), so a blank project and an
+      // config.js deriveImportConfig), so a blank project and an
       // imported one look alike and services that write morpheme glosses
       // (Auto-analyze) have their field from the start.
       // i18n-ignore: default field names, stored in the project
