@@ -143,6 +143,14 @@ const DESCRIBE = [
 ];
 
 // A conversion that has not settled in this long has hung.
+/** The loss report for every target, in Chromium against Node. */
+const LOSSES = [
+  { from: 'eaf', mode: 'worker' },
+  { from: 'fwbackup', mode: 'page' },
+  { from: 'cldf', mode: 'worker', language: 'fr' },
+  { from: 'native', mode: 'page' },
+];
+
 const HUNG = 120_000;
 const settledWithin = (promise, ms) =>
   Promise.race([
@@ -429,6 +437,12 @@ async function main() {
       if (JSON.stringify(got.notes) !== JSON.stringify(expected.notes)) {
         problems.push(`notes ${JSON.stringify(got.notes)} / ${JSON.stringify(expected.notes)}`);
       }
+      // The loss report, the same in Chromium as in Node, sentences included.
+      if (JSON.stringify(got.losses) !== JSON.stringify(expected.losses)) {
+        problems.push(
+          `loss report ${JSON.stringify(got.losses).slice(0, 300)} / ${JSON.stringify(expected.losses).slice(0, 300)}`,
+        );
+      }
       // The choice changed the output: the suggestions' output differs.
       if (c.choose) {
         const plain = (await inNode({})).files[0];
@@ -502,6 +516,50 @@ async function main() {
         }
       }
       done([label, same ? `same (${Object.keys(expected.choices).length} choices)` : 'DIFFERS']);
+    }
+
+    // The loss report for every target, without converting.
+    for (const c of LOSSES) {
+      const label = `losses ${c.from} (${[c.mode, c.language].filter(Boolean).join(', ')})`;
+      await tab.setInputFiles('#files', paths[c.from]);
+      await node.setMessageLanguage(c.language ?? 'en');
+      let expected;
+      try {
+        expected = await node.losses(fixtures[c.from], { from: c.from });
+      } finally {
+        await node.setMessageLanguage('en');
+      }
+      const got = await settledWithin(
+        tab.evaluate((args) => window.lossesChosen(args), c),
+        HUNG,
+      );
+      const same = JSON.stringify(got) === JSON.stringify(expected);
+      if (!same) {
+        fail(
+          label,
+          `${JSON.stringify(got).slice(0, 300)} / ${JSON.stringify(expected).slice(0, 300)}`,
+        );
+      }
+      if (c.language === 'fr' && !/Ce format/.test(JSON.stringify(got))) {
+        fail(label, 'no French sentence');
+      }
+      done([label, same ? `same (${expected.targets.length} targets)` : 'DIFFERS']);
+    }
+
+    // The snapshot the report is made from, recordings hashed with Web
+    // Crypto, the same in Chromium as in Node.
+    for (const from of ['eaf', 'fwbackup', 'native']) {
+      await tab.setInputFiles('#files', paths[from]);
+      const core = node.memCore();
+      const { projectId } = await node.importFiles(core.client, { from, files: fixtures[from] });
+      const want = mask(JSON.stringify(await node.snapshotProject(core.client, projectId)));
+      const got = await tab.evaluate((args) => window.snapshotChosen(args), { from });
+      const same = mask(JSON.stringify(got)) === want;
+      if (!same) fail(`snapshot ${from}`, 'differs from Node');
+      if (from === 'eaf' && !/"sha256":"[0-9a-f]{64}"/.test(want)) {
+        fail(`snapshot ${from}`, 'no recording hashed');
+      }
+      done([`snapshot ${from} (page)`, same ? 'the same as Node' : 'DIFFERS']);
     }
 
     // A worker script that is not there: named in the error.

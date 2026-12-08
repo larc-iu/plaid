@@ -1,13 +1,24 @@
-// The browser test's page: the files chosen in #files, converted or
-// described on the page's thread (convert(), describe()) or in a worker
-// (convertInWorker(), describeInWorker()), and a conversion's output saved as
-// a download, as a person's page would. Every URL here is relative, so the
-// page works from any folder of any host.
-import { ChoiceError, convert, describe, setMessageLanguage } from './lib/plaid-convert.js';
+// The browser test's page: the files chosen in #files, converted, described
+// or reported on (the loss report) on the page's thread (convert(),
+// describe(), losses()) or in a worker (convertInWorker(), describeInWorker(),
+// lossesInWorker()), and a conversion's output saved as a download, as a
+// person's page would. Every URL here is relative, so the page works from any
+// folder of any host.
+import {
+  ChoiceError,
+  convert,
+  describe,
+  importFiles,
+  losses,
+  memCore,
+  setMessageLanguage,
+  snapshotProject,
+} from './lib/plaid-convert.js';
 import {
   ChoiceError as WorkerChoiceError,
   convertInWorker,
   describeInWorker,
+  lossesInWorker,
 } from './lib/plaid-convert-in-worker.js';
 
 window.violations = [];
@@ -90,6 +101,7 @@ window.convertChosen = async ({
       names: result.files.map((f) => f.name),
       warnings: result.warnings,
       notes: result.notes,
+      losses: result.losses,
       progress,
     };
   } catch (e) {
@@ -106,6 +118,24 @@ window.describeChosen = async ({ from, mode, choices = {}, language = 'en' }) =>
   } catch (e) {
     return failed(e, []);
   }
+};
+
+/** The loss report for what #files holds, for every target, in a worker or on the page's thread. */
+window.lossesChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
+  try {
+    return mode === 'worker'
+      ? await lossesInWorker(chosen(), { from, choices, language })
+      : await inLanguage(language, () => losses(chosen(), { from, choices }));
+  } catch (e) {
+    return failed(e, []);
+  }
+};
+
+/** What #files holds imported into a stand-in on the page's thread, read back as the fidelity snapshot, recordings hashed. */
+window.snapshotChosen = async ({ from }) => {
+  const core = memCore();
+  const { projectId } = await importFiles(core.client, { from, files: chosen() });
+  return snapshotProject(core.client, projectId);
 };
 
 /**

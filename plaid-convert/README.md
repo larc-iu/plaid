@@ -51,6 +51,46 @@ problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a
 failure of the converter.
 
+## The loss report
+
+Every conversion says what it loses. `convert` returns `losses` for its
+target, and `losses(files, {from, choices})` gives the same report for every
+target on offer, importing but not exporting, so a page can show what each
+target would lose before one is chosen:
+
+```js
+const report = await losses(inputs, { from: 'eaf' });
+// {from, catalog, scope, settings, features, notRead, targets, warnings, notes}
+for (const t of report.targets) console.log(t.to, t.sentence, t.lost.map((f) => f.sentence));
+```
+
+- `features`: the kinds of data the project holds that Plaid checks for,
+  each `{id, group, unit, count}`, with up to five `documents` (`{document,
+  name, count}`, `document` the place in the project's list by name, from 1)
+  and `inDocuments` where a count is the sum of each document's own.
+- `notRead`: what the input format's reader left out, each `{id, count,
+  unit, sentence}` and what the reader counted beside it (`tiers`, `fields`,
+  `columns`, `tables`, `details`): ELAN tiers given no role, FLEx texts,
+  writing systems, lexicon fields and variant links not chosen, and what a
+  backup holds that nothing reads (allomorphs, semantic domains,
+  pronunciations, etymologies, reversal entries, pictures), CLDF columns left
+  out and tables nothing reads, a lexicon table's columns left out and rows
+  not written, and the import's own warnings as `messages`.
+- `targets`: per output format `{to, list, check, summary, sentence, lost,
+  changed, unknown, groups, leftOut}`. `summary` counts what the format keeps
+  unchanged, changes and loses, `checked` false where the format has no loss
+  list (TextGrid, SRT and VTT), whose `sentence` then says nothing is known.
+  `lost` holds each feature lost with its `sentence` and `kind`, `groups` a
+  heading and sentence per group, `leftOut` the values the export's own
+  settings leave out (`null` when none).
+- `catalog` and `scope`: how many kinds of data the report knows of, and the
+  sentence saying it counts only those. `settings` says whether Plaid's own
+  project settings count, which they do only from a Plaid IGT archive.
+
+Every sentence is in the message language. The report is
+`plaid-igt/src/fidelity/lossReport.js`, read from the same loss lists the
+fidelity suite checks, so the app can show the same report.
+
 ## In Node
 
 ```js
@@ -71,14 +111,20 @@ shown. Inputs may be `{name, bytes}`, File objects or a FileList. `onProgress`
 gets `{stage: 'import', phase, ...}` while the files are read and imported
 (`phase` is `read`, `setup`, `lexicon`, `document` with `index`, `total` and
 `within`, then `done`), then `{stage: 'export', done, total, name}` as each
-document is written out.
+document is written out, then `{stage: 'losses'}` while the loss report is
+made.
 
 The command line does the same:
 
 ```
 plaid-convert describe eaf story.eaf story.wav > choices.json   # change a "value"
-plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/ [--name Story] [--lang fr] [--force]
+plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/ [--name Story] [--lang fr] [--force] [--json]
+plaid-convert losses eaf story.eaf story.wav [--choices choices.json] [--json]
 ```
+
+A conversion prints its loss report after the files it wrote, and `losses`
+prints it for every target without converting, each as a table, or as JSON
+with `--json`.
 
 ## In a browser
 
@@ -129,8 +175,10 @@ document.getElementById('files').addEventListener('change', async (e) => {
 
 The code is in a file of its own because the policy above refuses inline
 scripts. `convertInWorker(files, {from, to, choices, options, language,
-onProgress, signal, workerUrl})` and `describeInWorker(files, {from, choices,
-language, signal, workerUrl})` each start a worker, ended when it answers.
+onProgress, signal, workerUrl})`, `describeInWorker(files, {from, choices,
+language, signal, workerUrl})` and `lossesInWorker(files, {from, choices,
+language, onProgress, signal, workerUrl})` each start a worker, ended when it
+answers.
 `signal` is an AbortSignal that ends the worker and rejects with an
 AbortError. A refusal rejects with the `ChoiceError` that
 `plaid-convert-in-worker.js` exports (also told by `error.name ===
@@ -202,8 +250,15 @@ are nightly, from the repository root:
 
 ```
 bb convert-parity    # the stand-in against a private plaid-core, about a minute
+bb convert-losses    # the loss report against what conversions really lose
 bb convert-browser   # the browser build in Chromium against the Node build
 ```
+
+`e2e/losses.mjs` converts every fixture and the kitchen sink's archives to
+every format the converter reads back, reads each output back, and checks
+that what the catalog no longer counts is what the report said would go
+(`test/losses.js`, which `npm test` runs on the fixtures). It fails on a
+disagreement `test/losses.js` does not list with its reason.
 
 `e2e/parity.mjs` imports every format's made-up fixture, and the fidelity
 kitchen sink's archives, into a private core and into the stand-in, and
