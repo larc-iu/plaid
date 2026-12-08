@@ -194,7 +194,11 @@ function reviewFlex(source, answers, { limits }) {
     : answers.take('lexiconFields', {
         type: 'some',
         label: 'Other lexicon fields',
-        options: ir.lexiconFields.map((f) => ({ value: f.name, label: `${f.name} (${f.count})` })),
+        // Each field with the entries and senses that hold a value in it.
+        options: ir.lexiconFields.map((f) => ({
+          value: f.name,
+          label: `${f.name} (${f.entries + f.senses})`,
+        })),
         value: defaults.lexiconFields,
       });
   const recordings = matchRecordings({
