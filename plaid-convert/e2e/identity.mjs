@@ -200,12 +200,12 @@ async function runSide(tree, outDir, caseNames, real) {
       from: 'eaf',
       files: [fixtures.eaf('lake.eaf'), fixtures.eaf('lake two.eaf'), fixtures.wav()],
     },
-    // On the new side, sent in a request per document (each past the size
-    // given), with the import record in the first and cleared after.
+    // On the new side, run as the screen runs it (runPlannedImport): one
+    // request a document, the import record in the first and cleared after.
     'eaf-two-split': {
       from: 'eaf',
       files: [fixtures.eaf('lake.eaf'), fixtures.eaf('lake two.eaf'), fixtures.wav()],
-      limits: { maxBytes: 3000 },
+      limits: {},
     },
   };
   const runMod = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
