@@ -29,8 +29,7 @@ import { basename } from 'node:path';
 import PlaidClient, { cpSlice, cpLength } from '@larc-iu/plaid-client';
 import { parseFlextextFiles } from '../../../plaid-igt/src/import/flex/flextextParser.js';
 import { buildDocuments } from '../../../plaid-igt/src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../../plaid-igt/src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../../plaid-igt/src/components/projects/setup/executeSetup.js';
+import { runFlexImport } from '../../../plaid-igt/src/import/flex/run.js';
 import { IgtDocument } from '../../../plaid-igt/src/domain/IgtDocument.js';
 import { discoverExportLayers } from '../../../plaid-igt/src/export/exportLayers.js';
 import { newPreset } from '../../../plaid-igt/src/export/presets.js';
@@ -74,45 +73,12 @@ for (const p of first.paragraphs) {
 }
 ir.texts = [{ ...first, paragraphs }];
 const build = buildDocuments(ir);
-const config = deriveImportConfig(ir, build);
-
-const setup = await executeProjectSetup({
+// Planned and sent as the FLEx import screen does (a .flextext, no lexicon).
+const { projectId } = await runFlexImport({
   client,
-  isNewProject: true,
-  resumeProjectId: null,
-  setupData: {
-    basicInfo: { projectName: `igt-umr-roundtrip-${Date.now() % 1e7}` },
-    orthographies: {
-      orthographies: [
-        { name: 'Baseline', isBaseline: true },
-        ...config.orthographies.map((o) => ({ name: o.name })),
-      ],
-    },
-    fields: {
-      fields: config.fields.map((f) => ({
-        name: f.name,
-        scope: f.scope,
-        lang: f.ws ?? null,
-        isCustom: true,
-      })),
-      ignoredTokens: {
-        mode: 'unicode-punctuation',
-        unicodePunctuationExceptions: [],
-        explicitIgnoredTokens: [],
-      },
-    },
-    vocabulary: { vocabularies: [] },
-    documentMetadata: {
-      enabledFields: config.documentMetadata.map((m) => ({
-        name: m.name,
-        enabled: true,
-        isCustom: true,
-      })),
-    },
-  },
+  source: { format: 'flextext', ir, build },
+  choices: { projectName: `igt-umr-roundtrip-${Date.now() % 1e7}` },
 });
-if (setup.failures.length) throw new Error(`setup failed: ${setup.failures.join('; ')}`);
-const projectId = setup.projectId;
 
 const made = [projectId];
 const cleanup = async () => {
@@ -121,17 +87,6 @@ const cleanup = async () => {
 };
 
 try {
-  await runImport({
-    operation: 'Import FLEx texts',
-    client,
-    projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId: null,
-    shouldStop: null,
-    onProgress: null,
-  });
   const [{ id: documentId }] = await client.projects.listDocuments(projectId);
 
   // ---- 2. UMR adopts it and annotates ---------------------------------------
