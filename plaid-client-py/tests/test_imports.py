@@ -49,3 +49,17 @@ def test_an_import_is_never_queued_on_a_batch():
     with pytest.raises(PlaidAPIError, match='cannot be used in a batch'):
         batch.imports.ingest(BODY)
     batch.abort()
+
+
+def test_a_cells_value_and_expected_go_as_written_their_keys_never_recased():
+    client = PlaidClient('http://x', 'tok')
+    client.session = recording_session([{'project-id': 'p', 'documents': []}])
+    cell = {'namespace': 'igt', 'key': 'languages',
+            'value': {'object': {'tag': 'x', 'iso639P3': 'abc', 'glotto_code': 'a'}},
+            'expected': {'object': {'name': 'Kept', 'iso639P3': ''}}}
+    client.imports.ingest({'project': {'id': 'p', 'set_config': [cell],
+                                       'text_layers': [{'id': 't', 'token_layers': [
+                                           {'id': 'k', 'set_config': [cell]}]}]}})
+    body = json.loads(client.session.sent[0]['data'])
+    assert body['project']['set-config'] == [cell]
+    assert body['project']['text-layers'][0]['token-layers'][0]['set-config'] == [cell]

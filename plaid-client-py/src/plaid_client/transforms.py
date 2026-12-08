@@ -30,12 +30,16 @@ def key_from_snake(key):
 OPAQUE_KEYS = ('metadata', 'config', 'bindings')
 
 
+# Lists passed through verbatim: a request's ``metadata`` as a list of
+# metadata ops (a bulk update entry), whose values are user data, and an
+# import's ``set_config``, a list of config cells (``{namespace, key, value,
+# expected}``, already the wire's names) whose values are config.
+OPAQUE_LISTS = ('metadata', 'set_config')
+
+
 def _is_opaque_request_value(key, value):
-    # A request's ``metadata`` may also be a list of metadata ops (a bulk
-    # update entry), whose values are user data too, so it passes through
-    # verbatim.
     if isinstance(value, list):
-        return key == 'metadata'
+        return key in OPAQUE_LISTS
     return key in OPAQUE_KEYS and isinstance(value, dict)
 
 

@@ -44,3 +44,19 @@ test("an import is never queued on a batch", () => {
   assert.rejects(() => b.imports.ingest(body), /cannot be used in a batch/);
   b.abort();
 });
+
+test("a cell's value and expected go as written, their keys never re-cased", async () => {
+  const client = fakeClient();
+  const cell = {
+    namespace: "igt",
+    key: "languages",
+    value: { object: { tag: "x", iso639P3: "abc", glotto_code: "a" } },
+    expected: { object: { name: "Kept", iso639P3: "" } },
+  };
+  await client.imports.ingest({
+    project: { id: "p", setConfig: [cell], textLayers: [{ id: "t", tokenLayers: [{ id: "k", setConfig: [cell] }] }] },
+  });
+  const [sent] = client.requests;
+  assert.deepEqual(sent.body.project["set-config"], [cell]);
+  assert.deepEqual(sent.body.project["text-layers"][0]["token-layers"][0]["set-config"], [cell]);
+});

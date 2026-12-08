@@ -30,10 +30,13 @@ export function transformKeyFromCamel(key) {
 const OPAQUE_KEYS = new Set(['metadata', 'config', 'bindings']);
 
 // A request's `metadata` may also be a list of metadata ops (a bulk update
-// entry), whose values are user data too, so it passes through verbatim.
+// entry), whose values are user data too, so it passes through verbatim. So
+// does an import's `setConfig`, a list of config cells (`{namespace, key,
+// value, expected}`, already the wire's names) whose values are config.
+const OPAQUE_LISTS = new Set(['metadata', 'setConfig']);
 const isOpaque = (key, value) =>
   typeof value === 'object' && value !== null &&
-  (Array.isArray(value) ? key === 'metadata' : OPAQUE_KEYS.has(key));
+  (Array.isArray(value) ? OPAQUE_LISTS.has(key) : OPAQUE_KEYS.has(key));
 
 /**
  * Recursively transform request object keys from camelCase to kebab-case.
