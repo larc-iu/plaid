@@ -124,6 +124,15 @@ describe('readsOfPlan', () => {
     await expect(
       readsOfPlan({ project, documents: [doc('d1', 'one', { comments: [{ id: 'c' }] })] }),
     ).rejects.toThrow(/comments/);
+    // A layer the project does not hold, as core would refuse it.
+    await expect(
+      readsOfPlan({
+        project,
+        documents: [
+          doc('d1', 'one', { textLayers: [{ id: 'tl', tokenLayers: [{ id: 'nope' }] }] }),
+        ],
+      }),
+    ).rejects.toThrow(/token layer the project does not hold/);
   });
 });
 

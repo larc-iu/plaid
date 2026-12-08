@@ -219,9 +219,8 @@ describe('an archive written with no server reads back as it was', () => {
   for (const [from, files] of Object.entries(ALL())) {
     it(`${from} through the Plaid IGT archive`, async () => {
       const named = { name: { value: 'Round trip' } };
-      // A plan read as core serves it, or the stand-in.
+      // A plan read as the project it makes, or the stand-in read out.
       const first = await importWithoutServer(files, { from, choices: named });
-      const a = first;
       const archive = await exportReads(first.reads, 'plaid-igt-json', {
         exportedAt: new Date().toISOString(),
       });

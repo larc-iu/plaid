@@ -98,8 +98,9 @@ function refuseUnread(structure) {
  * What a new project's plan, `structure`, reads as once imported (view/
  * reads.js), its recordings (`structure.media`, each with a `file`) read as
  * uploaded. Several recordings for one document would be mixed by a browser,
- * which a converter has none of, so such a document gets none. Pure: the
- * same plan reads the same.
+ * which a converter has none of, so such a document gets the first of them
+ * (today's planners make one a document). Pure: the same plan reads the
+ * same.
  */
 export async function readsOfPlan(structure) {
   const p = structure.project;
@@ -179,6 +180,22 @@ export async function readsOfPlan(structure) {
   const taken = new Set();
   const documents = [];
   for (const d of structure.documents || []) {
+    // A layer the project does not hold would be refused by core, so it is
+    // refused here rather than left out of the read.
+    for (const xl of d.textLayers || []) {
+      if (layerById.get(xl.id) === undefined)
+        gap(`a text layer the project does not hold: ${xl.id}`);
+      for (const tl of xl.tokenLayers || []) {
+        if (layerById.get(tl.id) === undefined) {
+          gap(`a token layer the project does not hold: ${tl.id}`);
+        }
+        for (const sl of tl.spanLayers || []) {
+          if (layerById.get(sl.id) === undefined) {
+            gap(`a span layer the project does not hold: ${sl.id}`);
+          }
+        }
+      }
+    }
     let name = composeData(d.name);
     const base = name;
     for (let i = 2; taken.has(foldName(name)); i += 1) name = `${base} (${i})`;

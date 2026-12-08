@@ -238,10 +238,16 @@ const unknownFormat = (to) =>
 
 /**
  * Export project `projectId` on `client` as format `to`, with the preset the
- * Export screen makes for it, `options` laid over the preset's own.
+ * Export screen makes for it, `options` laid over the preset's own, stamped
+ * with `exportedAt` (an ISO time, now unless given).
  * Returns `{files: [{name, bytes}], warnings}`.
  */
-export async function exportProject(client, projectId, to, { options = {}, onProgress } = {}) {
+export async function exportProject(
+  client,
+  projectId,
+  to,
+  { options = {}, onProgress, exportedAt = new Date().toISOString() } = {},
+) {
   if (!EXPORTS[to]) throw new Error(unknownFormat(to));
   const project = await client.projects.get(projectId);
   const out = await runExport({
@@ -250,6 +256,7 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
     preset: presetFor(project, to, options),
     scope: { type: 'project' },
     onProgress,
+    exportedAt,
   });
   return {
     files: [{ name: out.filename, bytes: new Uint8Array(await out.blob.arrayBuffer()) }],
