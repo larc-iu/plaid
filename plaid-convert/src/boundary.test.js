@@ -20,6 +20,8 @@ describe('no app ships the converter', () => {
           '-C',
           REPO,
           'grep',
+          // Files not yet added too, so a local run sees a new file's import.
+          '--untracked',
           '-n',
           '-E',
           'plaid-convert',

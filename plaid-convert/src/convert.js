@@ -29,6 +29,20 @@ export const EXPORTS = {
   'plaid-igt-json': 'Plaid IGT archive (.zip)',
 };
 
+/** The formats that are a recording's times and nothing without them. */
+const TIMED = new Set(['textgrid', 'srt', 'vtt']);
+
+/** Whether the stand-in's project holds any token on its time-alignment layer. */
+const isAligned = (store, projectId) => {
+  const layers = new Set(
+    [...store.tokenLayers.values()]
+      .filter((l) => l.project === projectId && l.config?.plaid?.role === 'time-alignment')
+      .map((l) => l.id),
+  );
+  for (const t of store.tokens.values()) if (layers.has(t.layer)) return true;
+  return false;
+};
+
 /** Every format, `{id, label, direction}`. */
 export const listFormats = () => {
   const ids = new Set([...Object.keys(IMPORTS), ...Object.keys(EXPORTS)]);
@@ -45,7 +59,11 @@ export const listFormats = () => {
  * Returns `{files: [{name, bytes}], warnings}`.
  */
 export async function exportProject(client, projectId, to, { options = {}, onProgress } = {}) {
-  if (!EXPORTS[to]) throw new Error(`Unknown export format: ${to}`);
+  if (!EXPORTS[to]) {
+    throw new Error(
+      `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
+    );
+  }
   const project = await client.projects.get(projectId);
   const preset = newPreset(
     to,
@@ -67,15 +85,27 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
 }
 
 /**
- * Convert `inputs` from format `from` to format `to`. `name` names the
+ * Convert `inputs` from format `from` to format `to`. A format of times
+ * (TextGrid, SRT, VTT) is refused when nothing imported is timed. `name` names the
  * project, which the export names its files after (else the import's own
  * default). Throws when the stand-in met a request it does not model, even
  * where the app went on past it, since the output could then differ from
  * what Plaid gives.
  */
 export async function convert(inputs, { from, to, name = null, options = {}, onProgress } = {}) {
+  if (!EXPORTS[to]) {
+    throw new Error(
+      `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`,
+    );
+  }
   const core = memCore();
   const imported = await importFiles(core.client, { from, files: inputs, name });
+  // A file of times from a source with none would be empty (CONVSCOPE 8).
+  if (TIMED.has(to) && !isAligned(core.store, imported.projectId)) {
+    throw new Error(
+      `${EXPORTS[to]} holds times in a recording, and nothing read from these files is timed, so there is nothing to convert to it.`,
+    );
+  }
   const exported = await exportProject(core.client, imported.projectId, to, {
     options,
     onProgress,

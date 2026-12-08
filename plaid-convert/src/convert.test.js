@@ -36,9 +36,11 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-// A project made only of a lexicon has no document, and every format but the
-// archive exports documents: runExport refuses it with "Nothing to export".
-const TARGETS = (from) => (from === 'lexicon' ? ['plaid-igt-json'] : Object.keys(EXPORTS));
+// The sources with times. A format of times is refused for the others.
+const TIMED_SOURCES = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
+const TIMED_TARGETS = new Set(['textgrid', 'srt', 'vtt']);
+const TARGETS = (from) =>
+  Object.keys(EXPORTS).filter((to) => TIMED_SOURCES.has(from) || !TIMED_TARGETS.has(to));
 
 describe('every made-up input converts to every format that can take it', () => {
   for (const [from, files] of Object.entries(ALL())) {
@@ -62,9 +64,25 @@ describe('every made-up input converts to every format that can take it', () => 
     }
   }
 
-  it('refuses to export a lexicon alone to a format of documents', async () => {
-    await expect(convert(ALL().lexicon, { from: 'lexicon', to: 'flextext' })).rejects.toThrow(
-      /Nothing to export/,
+  for (const from of ['flextext', 'fwbackup', 'cldf']) {
+    for (const to of TIMED_TARGETS) {
+      it(`refuses ${from} to ${to}, a format of times, since nothing in it is timed`, async () => {
+        await expect(convert(ALL()[from], { from, to })).rejects.toThrow(
+          /nothing read from these files is timed/,
+        );
+      });
+    }
+  }
+
+  it('names an unknown format and a file the format does not read', async () => {
+    await expect(convert([srt()], { from: 'srt', to: 'docx' })).rejects.toThrow(
+      /Unknown output format "docx"/,
+    );
+    await expect(convert([srt()], { from: 'toolbox', to: 'vtt' })).rejects.toThrow(
+      /Unknown input format "toolbox"/,
+    );
+    await expect(convert([eaf()], { from: 'srt', to: 'vtt' })).rejects.toThrow(
+      /"srt" reads \.srt files, and none of these is one: lake\.eaf/,
     );
   });
 });
@@ -86,6 +104,31 @@ describe('what a conversion carries', () => {
     expect(xml).toContain('<item type="gls" lang="en">fish</item>');
     expect(xml).toContain('<item type="pos" lang="en">n</item>');
     expect(xml).toContain('<morph type="suffix">');
+  });
+
+  it('carries decomposed and astral letters through, composed as core stores them', async () => {
+    const out = await convert([eaf(), wav()], { from: 'eaf', to: 'elan' });
+    const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));
+    const composed = `p${String.fromCodePoint(0xe9)}ta`;
+    expect(xml).toContain(composed);
+    expect(xml).not.toContain(`pe${String.fromCodePoint(0x301)}ta`);
+    expect(xml).toContain(`${String.fromCodePoint(0x10330)}ka`);
+  });
+
+  it('says when a document has recordings only the browser can mix', async () => {
+    const out = await convert(
+      [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), wav('right.wav')],
+      {
+        from: 'eaf',
+        to: 'elan',
+      },
+    );
+    expect(out.warnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/its 2 recordings are mixed into one only in the browser/),
+      ]),
+    );
+    expect(Object.keys(entries(out.files[0])).some((p) => /\.wav$/i.test(p))).toBe(false);
   });
 
   it('carries the recording over to ELAN byte for byte', async () => {

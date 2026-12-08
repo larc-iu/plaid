@@ -24,13 +24,17 @@ what the conversion decided that the app's review screen would have asked.
 `listFormats()` names every format.
 
 Every choice an import screen asks a person is left at the screen's own
-suggestion. ELAN tier names that differ only in spelling are kept apart.
+suggestion. ELAN tier names that differ only in spelling are kept apart. A
+format of times (TextGrid, SRT, VTT) is refused when nothing read from the
+files is timed. Several recordings of one ELAN document are not mixed (that
+needs a browser), and the warnings say so. A lexicon table (Bulk Add) is not
+an input yet: its planning and writes still live in the app's dialog.
 
 From the command line, in plain Node (no browser, no loader hooks):
 
 ```
 cd plaid-convert && npm run build        # once, with plaid-igt installed
-node bin/plaid-convert.mjs eaf flextext story.eaf story.wav --out out/
+node bin/plaid-convert.mjs eaf flextext story.eaf story.wav --out out/   # --force replaces
 ```
 
 ## The stand-in for core
@@ -44,7 +48,8 @@ not model, and lists each in `gaps`: a conversion that met one fails.
 `e2e/parity.mjs` keeps it in step with core: it imports every format's
 made-up fixture, and the fidelity kitchen sink's archives, into a private core
 and into the stand-in, and compares the snapshots, the warnings and every
-export. `test/scenarios.js` holds what core enforces, checked against the
+export. It deletes what it made on core, so it can run again against a core
+kept up (`PLAID_FIDELITY_CORE_URL`). `test/scenarios.js` holds what core enforces, checked against the
 stand-in in the unit tests and against a private core in the parity run.
 
 ```

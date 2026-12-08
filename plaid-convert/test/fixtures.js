@@ -35,6 +35,11 @@ export function wav(name = 'lake.wav', seconds = 4) {
 // ---------------------------------------------------------------------------
 // The utterances every time-aligned fixture holds.
 
+// Decomposed (NFD) and astral letters, which every importer and core must
+// carry: an acute written as its own mark, and a Gothic letter.
+const ACUTE = String.fromCodePoint(0x301);
+const GOTHIC = String.fromCodePoint(0x10330);
+
 const UTTERANCES = [
   {
     id: 'a1',
@@ -75,6 +80,23 @@ const UTTERANCES = [
       { form: 'nela', morphs: [['nela', 'fly']] },
     ],
   },
+  {
+    id: 'a4',
+    begin: 3850,
+    end: 3990,
+    text: `pe${ACUTE}ta ${GOTHIC}ka`,
+    free: 'One story.',
+    words: [
+      { form: `pe${ACUTE}ta`, morphs: [[`pe${ACUTE}ta`, 'story']] },
+      {
+        form: `${GOTHIC}ka`,
+        morphs: [
+          [GOTHIC, 'one'],
+          ['-ka', 'PL'],
+        ],
+      },
+    ],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -82,6 +104,7 @@ const UTTERANCES = [
 // glosses under morphemes, and a free translation per utterance.
 
 export function eaf(name = 'lake.eaf', { media = 'lake.wav' } = {}) {
+  const recordings = [media].flat().filter(Boolean);
   const slots = [];
   const slot = (ms) => {
     const id = `ts${slots.length + 1}`;
@@ -122,11 +145,12 @@ export function eaf(name = 'lake.eaf', { media = 'lake.wav' } = {}) {
   }
   const text = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="" DATE="2026-12-08T00:00:00+00:00" FORMAT="3.0" VERSION="3.0">
-<HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">${
-    media
-      ? `<MEDIA_DESCRIPTOR MEDIA_URL="file:///${media}" MIME_TYPE="audio/x-wav" RELATIVE_MEDIA_URL="./${media}"/>`
-      : ''
-  }</HEADER>
+<HEADER MEDIA_FILE="" TIME_UNITS="milliseconds">${recordings
+    .map(
+      (m) =>
+        `<MEDIA_DESCRIPTOR MEDIA_URL="file:///${m}" MIME_TYPE="audio/x-wav" RELATIVE_MEDIA_URL="./${m}"/>`,
+    )
+    .join('')}</HEADER>
 <TIME_ORDER>${slots.join('')}</TIME_ORDER>
 ${tier('A', 'utterance', null, utt)}
 ${tier('wd@A', 'wd', 'A', wd)}
@@ -232,6 +256,8 @@ function flextext(name = 'lake.flextext') {
     big: 'grand',
     bird: 'oiseau',
     fly: 'voler',
+    story: 'histoire',
+    one: 'un',
   };
   const phrases = UTTERANCES.map(
     (u, i) => `<phrase guid="00000000-0000-4000-8000-0000000001${i}0">
@@ -545,24 +571,6 @@ function cldf(name = 'lake-cldf.zip') {
   };
 }
 
-// ---------------------------------------------------------------------------
-// A lexicon table, as a spreadsheet saves it.
-
-const lexiconTsv = (name = 'lake-lexicon.tsv') =>
-  file(
-    name,
-    [
-      'Form\tGloss\tPOS',
-      'tami\tfish\tn',
-      'nela\tswim\tv',
-      'ilo\tbig\tadj',
-      'sawé\tbird\tn',
-      'kolu\tstone\tn',
-      'tami\tlake fish\tn',
-      '',
-    ].join('\n'),
-  );
-
 /** Every made-up input, by the import format it is in, with its extra files. */
 export const ALL = () => ({
   eaf: [eaf(), wav()],
@@ -572,5 +580,4 @@ export const ALL = () => ({
   flextext: [flextext()],
   fwbackup: [fwbackup()],
   cldf: [cldf()],
-  lexicon: [lexiconTsv()],
 });

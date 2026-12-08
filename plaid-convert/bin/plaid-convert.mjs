@@ -18,14 +18,15 @@ const BUILD =
 
 const usage = (formats) =>
   [
-    'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>]',
+    'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>] [--force]',
     '',
     'from: the input format, to: the output format. Input formats:',
     ...formats.filter((f) => f.direction !== 'out').map((f) => `  ${f.id.padEnd(16)}${f.label}`),
     'Output formats:',
     ...formats.filter((f) => f.direction !== 'in').map((f) => `  ${f.id.padEnd(16)}${f.label}`),
     '',
-    'Give a recording beside an .eaf, a .flextext or a .fwbackup to carry it over.',
+    'Give a recording beside an .eaf or a .fwbackup to carry it over. An existing',
+    'output file is left as it is unless --force is given.',
   ].join('\n');
 
 if (!existsSync(BUILD)) {
@@ -41,6 +42,12 @@ const opt = (flag) => {
   const [, value] = args.splice(i, 2);
   return value;
 };
+const fail = (message) => {
+  console.error(`plaid-convert: ${message}`);
+  process.exit(1);
+};
+const force = args.includes('--force');
+if (force) args.splice(args.indexOf('--force'), 1);
 const out = opt('--out') ?? '.';
 const name = opt('--name');
 const [from, to, ...paths] = args;
@@ -48,6 +55,12 @@ if (!from || !to || !paths.length || args.includes('--help')) {
   console.error(usage(listFormats()));
   process.exit(from === '--help' ? 0 : 2);
 }
+
+const formats = listFormats();
+const known = (id, dir) => formats.some((f) => f.id === id && f.direction !== dir);
+if (!known(from, 'out')) fail(`unknown input format "${from}" (see plaid-convert --help)`);
+if (!known(to, 'in')) fail(`unknown output format "${to}" (see plaid-convert --help)`);
+for (const p of paths) if (!existsSync(p)) fail(`no such file: ${p}`);
 
 const files = await Promise.all(
   paths.map(async (p) => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
@@ -61,10 +74,14 @@ try {
     name: name ?? basename(paths[0]).replace(/\.[^.]+$/, ''),
   });
 } catch (e) {
-  console.error(`plaid-convert: ${e.message}`);
-  process.exit(1);
+  fail(e.message);
 }
 await mkdir(out, { recursive: true });
+for (const f of result.files) {
+  if (existsSync(join(out, f.name)) && !force) {
+    fail(`${join(out, f.name)} exists. Give --force to replace it.`);
+  }
+}
 for (const f of result.files) {
   await writeFile(join(out, f.name), f.bytes);
   console.log(join(out, f.name));

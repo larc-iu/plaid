@@ -31,12 +31,9 @@ import {
 import { readEaf } from '../../plaid-igt/src/import/elan/readEaf.js';
 import { readTextGridFile } from '../../plaid-igt/src/import/elan/readTextGrid.js';
 import { readSubtitles } from '../../plaid-igt/src/import/subtitles/readSubtitles.js';
-import {
-  compareSchemas,
-  SCOPE_OF_ROLE,
-  validateBatch,
-} from '../../plaid-igt/src/import/elan/schema.js';
+import { compareSchemas, validateBatch } from '../../plaid-igt/src/import/elan/schema.js';
 import { fieldWorksFieldNames } from '../../plaid-igt/src/import/elan/tierNaming.js';
+import { fieldTierEntries } from '../../plaid-igt/src/components/projects/elan/useElanBatch.js';
 import {
   buildElanBatch,
   defaultFieldName,
@@ -54,25 +51,7 @@ import {
 import { NATIVE_IMPORT_KIND } from '../../plaid-igt/src/domain/importFinish.js';
 import { setupDataFor } from '../../plaid-igt/src/import/project.js';
 import { runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
-import {
-  ENRICH_FILL,
-  CONFLICT_NEW,
-  AMBIGUOUS_NEW,
-  guessColumns,
-  IGNORE,
-  parseTable,
-  planVocabImport,
-  rowsToEntries,
-} from '../../plaid-igt/src/import/vocabBulk.js';
-import { readVocabFields } from '../../plaid-igt/src/domain/igtConfig.js';
-import {
-  exportedVocabFields,
-  FIELD_TYPES,
-  humanizeFieldName,
-} from '../../plaid-igt/src/domain/vocabFields.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
-import { metadataOps } from '../../plaid-client-js/src/metadataOps.js';
-import { withMintedIds } from '../../plaid-igt/src/domain/bulk.js';
 
 /** A file as `{name, bytes}` from either shape. */
 async function asBytes(file) {
@@ -82,8 +61,6 @@ async function asBytes(file) {
 
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
-
-const baseName = (name) => name.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '');
 
 const MEDIA = /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|mp4|m4v|mov|webm|mkv|avi)$/i;
 
@@ -249,19 +226,10 @@ const ANNOTATIONS = /\.(eaf|textgrid|srt|vtt)$/i;
 
 /**
  * A new project's field names for the tiers in a field role, as the review
- * suggests them (`newFieldNames` and `fieldTierEntries` in useElanBatch.js,
- * copied, guarded by importers.source.test.js).
+ * suggests them: `newFieldNames` in useElanBatch.js, which it does not
+ * export (its one line is copied, guarded by importers.source.test.js).
  */
-const newProjectFieldNames = (nodes, roles) =>
-  fieldWorksFieldNames(
-    nodes
-      .map((node) => ({
-        key: node.key,
-        name: defaultFieldName(node),
-        scope: SCOPE_OF_ROLE[roles[node.key]],
-      }))
-      .filter((e) => e.scope),
-  );
+const newProjectFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEntries(nodes, roles));
 
 async function importElan(client, { files, name }) {
   const annotated = files.filter((f) => ANNOTATIONS.test(f.name));
@@ -314,6 +282,14 @@ async function importElan(client, { files, name }) {
     recordMediaName: true,
     ignoredTokens: undefined,
   });
+  // Several recordings of one document are mixed into one in the browser
+  // (OfflineAudioContext), which Node does not have, and the engine then
+  // imports the document with none: said here, since the engine says nothing.
+  const unmixed = build.documents.filter((d) => !d.mediaFile && d.mediaTracks?.length >= 2);
+  const mixWarnings = unmixed.map(
+    (d) =>
+      `"${d.name}": its ${d.mediaTracks.length} recordings are mixed into one only in the browser, so it is converted with no recording.`,
+  );
   const projectName = name ?? 'ELAN corpus';
   const { projectId, result } = await runProjectImport({
     client,
@@ -325,7 +301,7 @@ async function importElan(client, { files, name }) {
     run: ({ projectId: id, shouldStop }) =>
       runElanImport({ client, projectId: id, build, shouldStop }),
   });
-  return { projectId, warnings: result?.warnings ?? [], notes };
+  return { projectId, warnings: [...mixWarnings, ...(result?.warnings ?? [])], notes };
 }
 
 // ---------------------------------------------------------------------------
@@ -349,106 +325,43 @@ async function importNative(client, { files, name }) {
 }
 
 // ---------------------------------------------------------------------------
-// A lexicon table (CSV or TSV) into a new project's vocabulary, with the
-// writes Bulk Add makes (BulkAddDialog.jsx `runImport`, as the fidelity
-// runner vocabTsv.mjs reproduces them): the columns guessed, the entries
-// planned against an empty vocabulary, created in chunks.
 
-const STRATEGIES = { enrich: ENRICH_FILL, conflict: CONFLICT_NEW, ambiguous: AMBIGUOUS_NEW };
-const CHUNK = 500;
-
-async function importLexicon(client, { files, name }) {
-  const tables = files.filter((f) => /\.(tsv|csv|txt)$/i.test(f.name));
-  if (tables.length !== 1) throw new Error('Choose one lexicon table (.tsv or .csv)');
-  const [table] = tables;
-  const projectName = name ?? baseName(table.name);
-  const vocabName = `${projectName} Lexicon`;
-  const notes = [];
-  const { projectId, result } = await runProjectImport({
-    client,
-    kind: 'Lexicon table',
-    source: table.name,
-    setupData: setupDataFor({
-      projectName,
-      orthographies: [],
-      fields: [],
-      vocabularies: [{ id: 'new-lexicon', name: vocabName }],
-      documentMetadata: [],
-    }),
-    vocabId: async ({ setup }) => setup.resources.vocabularies?.[0]?.id ?? null,
-    requireVocab: 'The vocabulary this import writes into is not on the project.',
-    run: async ({ vocabId }) => {
-      const vocab = await client.vocabLayers.get(vocabId, true);
-      const fieldNames = exportedVocabFields(readVocabFields(vocab.config))
-        .filter((f) => f.type !== FIELD_TYPES.ITEM)
-        .map((f) => f.name);
-      const { rows } = parseTable(decodeText(table.bytes, table.name), table.name);
-      const guess = guessColumns(rows, fieldNames, humanizeFieldName);
-      const entries = rowsToEntries(rows, guess.mapping, {
-        skip: guess.skip,
-        hasHeader: guess.hasHeader,
-        subHeader: guess.subHeader,
-      });
-      const plan = planVocabImport({
-        entries,
-        existingItems: vocab.items || [],
-        fieldNames,
-        caseInsensitive: false,
-        strategies: STRATEGIES,
-        overrides: {},
-      });
-      const ignored = guess.mapping.filter((f) => f === IGNORE);
-      if (ignored.length) notes.push(`${ignored.length} column(s) of the table were not read`);
-      await client.withOperation(`Bulk add to ${vocabName}`, async () => {
-        const specs = withMintedIds(
-          plan.creates.map((c) => ({
-            vocabLayerId: vocabId,
-            form: c.form,
-            ...(Object.keys(c.metadata).length ? { metadata: c.metadata } : {}),
-          })),
-        );
-        for (let i = 0; i < specs.length; i += CHUNK) {
-          await client.vocabItems.bulkCreate(specs.slice(i, i + CHUNK));
-        }
-        for (let i = 0; i < plan.updates.length; i += CHUNK) {
-          await client.vocabItems.bulkUpdate(
-            plan.updates
-              .slice(i, i + CHUNK)
-              .map((u) => ({ id: u.id, metadata: metadataOps(u.patch) })),
-          );
-        }
-      });
-      return { imported: plan.creates.length, warnings: [] };
-    },
-  });
-  return { projectId, warnings: result?.warnings ?? [], notes };
-}
-
-// ---------------------------------------------------------------------------
-
-/** The import formats, by the id `convert` takes as `from`. */
+/** The import formats, by the id `convert` takes as `from`, with the file extensions each reads. */
 export const IMPORTS = {
   fwbackup: {
     label: 'FLEx backup (.fwbackup)',
+    extensions: ['.fwbackup', '.zip'],
     run: (c, a) => importFlex(c, { ...a, format: 'fwbackup' }),
   },
   flextext: {
     label: 'FLEx interlinear text (.flextext)',
+    extensions: ['.flextext'],
     run: (c, a) => importFlex(c, { ...a, format: 'flextext' }),
   },
-  cldf: { label: 'CLDF dataset (.zip)', run: importCldf },
-  eaf: { label: 'ELAN (.eaf)', run: importElan },
-  textgrid: { label: 'Praat TextGrid', run: importElan },
-  srt: { label: 'SubRip subtitles (.srt)', run: importElan },
-  vtt: { label: 'WebVTT subtitles (.vtt)', run: importElan },
-  native: { label: 'Plaid IGT archive (.zip)', run: importNative },
-  lexicon: { label: 'Lexicon table (.tsv, .csv)', run: importLexicon },
+  cldf: { label: 'CLDF dataset (.zip)', extensions: ['.zip'], run: importCldf },
+  eaf: { label: 'ELAN (.eaf)', extensions: ['.eaf'], run: importElan },
+  textgrid: { label: 'Praat TextGrid', extensions: ['.textgrid'], run: importElan },
+  srt: { label: 'SubRip subtitles (.srt)', extensions: ['.srt'], run: importElan },
+  vtt: { label: 'WebVTT subtitles (.vtt)', extensions: ['.vtt'], run: importElan },
+  native: { label: 'Plaid IGT archive (.zip)', extensions: ['.zip'], run: importNative },
 };
 
 /** Import `files` as format `from` into a new project on `client`. */
 export async function importFiles(client, { from, files, name = null }) {
   const format = IMPORTS[from];
-  if (!format) throw new Error(`Unknown import format: ${from}`);
+  if (!format) {
+    throw new Error(
+      `Unknown input format "${from}". Input formats: ${Object.keys(IMPORTS).join(', ')}.`,
+    );
+  }
+  const fits = (f) => format.extensions.some((e) => f.name.toLowerCase().endsWith(e));
+  if (!files.some(fits)) {
+    throw new Error(
+      `"${from}" reads ${format.extensions.join(' or ')} files, and none of these is one: ${files
+        .map((f) => f.name)
+        .join(', ')}.`,
+    );
+  }
   const read = await Promise.all(files.map(asBytes));
   return format.run(client, { files: read, name });
 }
