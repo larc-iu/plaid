@@ -672,10 +672,12 @@ export const planVocabImport = ({
   // A headword and every sense under it carry the same form, so all of them
   // answer to a row. The numbers tell them apart on the comparison, and the
   // headword is what a bare form means (see `heads` below).
-  const numbers = buildItemNumbers(existingItems);
+  // One tree for the numbers, the headwords and the morph types below.
+  const tree = buildSenseTree(existingItems);
+  const numbers = buildItemNumbers(existingItems, tree);
   // An entry whose parent is gone, or whose parent chain loops, is a
   // headword, as the sense tree reads it.
-  const liveParent = buildSenseTree(existingItems).parentOf;
+  const liveParent = tree.parentOf;
 
   // The row's own answer wins over its bucket's, as long as it still makes
   // sense for how the row classified this time round. A targeted answer also
@@ -1096,7 +1098,6 @@ export const planVocabImport = ({
   // check waits until every row has landed. What an entry already stores is
   // not judged, only what this import writes.
   if (refuses) {
-    const tree = buildSenseTree(existingItems);
     for (const [d, target] of wrote) {
       const out = target.id == null ? target.pending.metadata : updates.get(target.id);
       const morphType =
