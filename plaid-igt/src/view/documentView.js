@@ -36,6 +36,7 @@
 //   document's links name that were not handed in, in the order the read
 //   names them. Each carries the document's links, in read order, each once.
 
+import { byCodePoint } from './order.js';
 import { getIgtLayerInfo } from '../domain/layerInfo.js';
 import { deriveAlignmentTokens, deriveDocumentData, deriveSentences } from '../domain/derive.js';
 import { readSpeakers } from '../domain/igtConfig.js';
@@ -85,7 +86,7 @@ export function speakersOf(project, alignmentTokens, storedMetadata) {
     if (s) set.add(s);
   }
   for (const s of readChannelSpeakers(storedMetadata) || []) if (s) set.add(s);
-  return [...set].filter((s) => typeof s === 'string' && s.trim() !== '').sort();
+  return [...set].filter((s) => typeof s === 'string' && s.trim() !== '').sort(byCodePoint);
 }
 
 /**

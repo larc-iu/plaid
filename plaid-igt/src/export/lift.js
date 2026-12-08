@@ -38,6 +38,7 @@
 // the importer's item-per-sense flattening. A vocabulary built by hand has no
 // such guids, so each of its items is an entry of its own.
 
+import { byCodePoint } from '../view/order.js';
 import { xmlEscape } from './xml.js';
 import {
   allExamples,
@@ -572,7 +573,7 @@ function rangesXml(ranges, analysisLang) {
   const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<lift-ranges>'];
   for (const [id, values] of ranges) {
     lines.push(`  <range id="${xmlEscape(id)}">`);
-    for (const value of [...values].sort()) {
+    for (const value of [...values].sort(byCodePoint)) {
       lines.push(
         `    <range-element id="${xmlEscape(value)}">`,
         ...wrap('      ', 'label', multitext('        ', [[analysisLang, value]])),
@@ -719,7 +720,7 @@ export function buildLiftLexicon({
     // data. FLEx decides for itself whether an unrecognized one lands in a
     // custom field or in import residue.
     header.push('    <fields>');
-    for (const name of [...ctx.customNames].sort()) {
+    for (const name of [...ctx.customNames].sort(byCodePoint)) {
       header.push(
         `      <field tag="${xmlEscape(name)}">`,
         ...multitext('        ', [[analysisLang, `${name}, exported from Plaid.`]]),
