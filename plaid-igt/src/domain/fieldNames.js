@@ -2,7 +2,7 @@
 //
 // An importer that makes fields in more than one analysis language puts each
 // one's tag in its name ("Gloss (pmy)", "Gloss (en)"; see deriveImportConfig
-// in import/flex/importEngine.js), and one that makes them in a single
+// in import/flex/config.js), and one that makes them in a single
 // language leaves the tag out. That is a NAMING convention: what language a
 // field's values are in is recorded on the field itself (config.igt.lang),
 // written by every importer, and shown and edited in the Fields settings. The

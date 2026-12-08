@@ -13,8 +13,7 @@ import { makeClient } from '../bugbash/harness.mjs';
 import { readFwbackup } from '../../src/import/flex/fwbackup.js';
 import { parseFwdata } from '../../src/import/flex/fwdataParser.js';
 import { buildDocuments } from '../../src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
+import { runFlexImport } from '../../src/import/flex/run.js';
 import { fixture } from '../../src/test/fixturesDir.js';
 
 const BACKUP =
@@ -31,7 +30,6 @@ const build = buildDocuments(ir);
 build.documents = [...build.documents]
   .sort((a, b) => a.words.length - b.words.length)
   .slice(0, DOCS);
-const config = { ...deriveImportConfig(ir, build), variants: true };
 console.log(`parsed in ${Date.now() - t0}ms:`, JSON.stringify(build.stats));
 
 const projectName = `Dictionary demo (${ir.projectName || 'FLEx'})`;
@@ -45,56 +43,15 @@ if (found) {
   vocabId = (await client.projects.get(projectId)).vocabs[0].id;
   console.log(`reusing project ${projectId}`);
 } else {
-  const setup = await executeProjectSetup({
+  // Planned and sent as the FLEx import screen does, with variants.
+  const run = await runFlexImport({
     client,
-    isNewProject: true,
-    resumeProjectId: null,
-    setupData: {
-      basicInfo: { projectName },
-      orthographies: {
-        orthographies: [
-          { name: 'Baseline', isBaseline: true },
-          ...config.orthographies.map((o) => ({ name: o.name })),
-        ],
-      },
-      fields: {
-        fields: config.fields.map((f) => ({ name: f.name, scope: f.scope, isCustom: true })),
-        ignoredTokens: {
-          mode: 'unicode-punctuation',
-          unicodePunctuationExceptions: [],
-          explicitIgnoredTokens: [],
-        },
-      },
-      vocabulary: {
-        vocabularies: [{ id: 'new-flex', name: vocabName, enabled: true, isCustom: true }],
-      },
-      documentMetadata: {
-        enabledFields: config.documentMetadata.map((m) => ({
-          name: m.name,
-          enabled: true,
-          isCustom: true,
-        })),
-      },
-    },
+    source: { format: 'fwbackup', ir, build },
+    choices: { projectName, variants: true, lexicon: { name: vocabName } },
   });
-  if (setup.failures.length) throw new Error(setup.failures.join('; '));
-  projectId = setup.projectId;
-  vocabId = setup.resources.vocabularies[0].id;
-
-  const res = await runImport({
-    client,
-    projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId,
-    onProgress: (p) => {
-      if (p.phase === 'document' && p.step === 'Starting')
-        process.stdout.write(
-          `\r  importing ${p.index + 1}/${p.total} ${p.doc.slice(0, 40).padEnd(42)}`,
-        );
-    },
-  });
+  projectId = run.projectId;
+  vocabId = run.plan.project.vocabs[0].id;
+  const res = run.result;
   console.log(`\nimported in ${((Date.now() - t0) / 1000).toFixed(1)}s:`, JSON.stringify(res));
 }
 

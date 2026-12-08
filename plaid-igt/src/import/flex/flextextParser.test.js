@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { joinPhrase, parseFlextext, parseFlextextFiles } from './flextextParser.js';
 import { buildDocuments } from './buildDocuments.js';
-import { deriveImportConfig } from './importEngine.js';
+import { deriveImportConfig } from './config.js';
 import { buildFlextextDocument } from '../../export/flextext.js';
 import { makeFixtureDoc, FLEXTEXT_OPTIONS } from '../../export/testFixtures.js';
 

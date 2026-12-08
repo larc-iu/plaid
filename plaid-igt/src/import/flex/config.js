@@ -226,7 +226,7 @@ export function deriveImportConfig(ir, build, opts = {}) {
 // What a text's notebook record contributes, in the order FLEx's Info tab
 // shows it. Named as FLEx labels them: "Sources" is the record's own list of
 // people, beside the text's own "Source" string.
-export const NOTEBOOK_FIELDS = [
+const NOTEBOOK_FIELDS = [
   'Researchers',
   'Sources',
   'Participants',
@@ -248,7 +248,7 @@ const participantsText = (groups) =>
  * same string in two writing systems is one fact and is kept once, under the
  * first writing system FLEx lists it in.
  */
-export const abbreviationsOf = (doc) => {
+const abbreviationsOf = (doc) => {
   const seen = new Set();
   return Object.entries(doc.abbreviations || {}).filter(([, abbr]) => {
     if (!abbr || seen.has(abbr)) return false;

@@ -148,7 +148,7 @@ const noteCount = (notes) => sum(notes || [], (n) => strings(n).length);
 
 /**
  * The import writes a sentence's notes in one language as one value, a line
- * each (importEngine.js), so three notes on a sentence are one span in the
+ * each (plan.js), so three notes on a sentence are one span in the
  * project (REV-RT 5). Each such span the plan makes, as its joined text, with
  * the note strings it is worth. A project span holding exactly that text
  * holds each of them, so a join that drops any note but the first counts its

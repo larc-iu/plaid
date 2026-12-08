@@ -177,12 +177,13 @@ describe('what a conversion carries', () => {
       await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
       expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
-      // A planned import (ELAN, .flextext) writes nothing, so reading is all it reports.
-      // CLDF is a plan sent to the stand-in's import route, request by request.
+      // A plan read as it stands (ELAN, .flextext) writes nothing, so reading
+      // is all it reports. A backup's plan and a CLDF plan are sent to the
+      // stand-in's import route, request by request.
       expect([...phases]).toEqual(
         ['eaf', 'flextext'].includes(from)
           ? ['read']
-          : from === 'cldf'
+          : ['fwbackup', 'cldf'].includes(from)
             ? ['read', 'ingest']
             : expect.arrayContaining(['read', 'setup', 'document', 'done']),
       );

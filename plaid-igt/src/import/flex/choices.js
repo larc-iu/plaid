@@ -1,8 +1,9 @@
 // What the FLEx import asks a person, and what it suggests, with no React:
 // reading the picked files, the defaults the review screen starts from, and
-// turning the answers into the engine's build, config and setup. The review
-// screen (ImportFlexProject.jsx) and the converter both run these, so a FLEx
-// import answered the screen's way is the same import in either.
+// turning the answers into the planner's build, config and setup. The review
+// screen (ImportFlexProject.jsx), the planner (plan.js) and the converter all
+// run these, so a FLEx import answered the screen's way is the same import in
+// each.
 
 import { readFwbackup } from './fwbackup.js';
 import { parseFwdata } from './fwdataParser.js';
@@ -10,7 +11,6 @@ import { parseFlextextFiles } from './flextextParser.js';
 import { buildDocuments } from './buildDocuments.js';
 import { setupDataFor } from '../project.js';
 import { readTextFile } from '@ui/lib/textFile.js';
-import { sameName } from '@ui/lib/nameKey.js';
 import { t } from '@ui/lib/i18n.js';
 
 /** The import record's kind and the audit label of each FieldWorks format. Stored, not shown. */
@@ -152,7 +152,7 @@ export const selectedBuild = (build, texts, recordings) => ({
     .map((d) => ({ ...d, mediaFile: recordings.byFile.get(d.guid) ?? null })),
 });
 
-/** The engine's config: deriveImportConfig's, with the orthographies' names and the variants answer. */
+/** The planner's config: deriveImportConfig's, with the orthographies' names and the variants answer. */
 export const runConfig = (liveConfig, orthographyNames, variants) => ({
   ...liveConfig,
   orthographies: liveConfig.orthographies.map((o) => ({
@@ -162,14 +162,12 @@ export const runConfig = (liveConfig, orthographyNames, variants) => ({
   variants,
 });
 
-/** The setup id of the lexicon a backup import makes. */
-export const NEW_LEXICON_ID = 'new-flex-lexicon';
-
 /**
- * The setup input for a FLEx import: the project, its orthographies, the
- * fields the config derives and `vocabularies` (none for .flextext).
+ * The setup input for a FLEx import's project: the project, its
+ * orthographies, the fields the config derives and its document metadata.
+ * The lexicon is the planner's (plan.js).
  */
-export const flexSetupData = ({ projectName, config, vocabularies }) =>
+export const flexSetupData = ({ projectName, config }) =>
   setupDataFor({
     projectName: projectName.trim(),
     orthographies: config.orthographies.map((o) => o.name),
@@ -186,17 +184,5 @@ export const flexSetupData = ({ projectName, config, vocabularies }) =>
       lexiconField: f.lexiconField,
       sentenceRole: f.sentenceRole,
     })),
-    vocabularies,
     documentMetadata: config.documentMetadata.map((m) => m.name),
   });
-
-/** The lexicon setup made for the import, else the project's of that name. */
-export async function madeLexiconId(client, { projectId, setup, vocabName }) {
-  const made = setup.resources.vocabularies?.[0]?.id;
-  if (made) return made;
-  const vocabs = (await client.projects.get(projectId)).vocabs || [];
-  return vocabs.find((v) => sameName(v.name, vocabName))?.id ?? null;
-}
-
-/** The refusal when the lexicon the run writes into cannot be found. */
-export const lexiconMissing = () => t('The lexicon this import writes into is not on the project.');

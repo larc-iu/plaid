@@ -3,7 +3,6 @@ import {
   createDocumentShell,
   resolveIgtTargets,
   setupDataFor,
-  writeAlignments,
   writeDocumentLayers,
 } from './project.js';
 import { defaultIgnoredTokensSetup } from '../domain/igtConfig.js';
@@ -280,7 +279,7 @@ describe('the shared import writers mint every id they create', () => {
     { name: 'Gloss', scope: 'Morpheme' },
   ]);
 
-  it('names an id on the text and on every token, span and alignment', async () => {
+  it('names an id on the text and on every token and span', async () => {
     const client = stubClient();
     client.spans = {
       bulkCreate: (specs) => {
@@ -312,16 +311,10 @@ describe('the shared import writers mint every id they create', () => {
         },
       ],
     });
-    await writeAlignments({
-      client,
-      targets,
-      textId: shell.textId,
-      alignments: [{ begin: 0, end: 2, timeBegin: 0, timeEnd: 1 }],
-    });
     const text = client.calls.find(([m]) => m === 'texts.create');
     expect(text[6]?.id).toMatch(UUIDV7);
     const rows = client.calls.filter(([m]) => m.endsWith('.bulkCreate')).flatMap(([, s]) => s);
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(6);
     for (const row of rows) expect(row.id).toMatch(UUIDV7);
   });
 });

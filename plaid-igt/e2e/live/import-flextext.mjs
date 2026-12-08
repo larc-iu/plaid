@@ -1,5 +1,5 @@
-// Live e2e for the FLEx .flextext import. Drives the REAL setup and import
-// engine against the live core (:8085) with real files, then reads every
+// Live e2e for the FLEx .flextext import. Drives the REAL planner and sending
+// code against the live core (:8085) with real files, then reads every
 // document back through IgtDocument (the editor's own read path) and counts it
 // against what the files hold.
 //
@@ -15,9 +15,8 @@ import { makeClient } from '../bugbash/harness.mjs';
 import { cpSlice } from '@larc-iu/plaid-client';
 import { parseFlextextFiles } from '../../src/import/flex/flextextParser.js';
 import { buildDocuments } from '../../src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
-import { setupDataFor } from '../../src/import/project.js';
+import { flexAnswers, flexRunConfig } from '../../src/import/flex/plan.js';
+import { runFlexImport } from '../../src/import/flex/run.js';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
 import { readIgnoredTokens } from '../../src/domain/igtConfig.js';
 import { isTokenIgnored } from '@ui/domain/igtWordBreaks.js';
@@ -42,56 +41,22 @@ const ir = parseFlextextFiles(
   FILES.map((p) => ({ name: basename(p), xml: readFileSync(p, 'utf8') })),
 );
 const build = buildDocuments(ir);
-const config = deriveImportConfig(ir, build);
+const source = { format: 'flextext', ir, build };
+// The config the plan is made with, for the checks below.
+const { config } = flexRunConfig(source, flexAnswers(source, {}));
 console.log(`parsed in ${Date.now() - t0}ms:`, JSON.stringify(build.stats));
 console.log('not read:', JSON.stringify(ir.unread), 'warnings:', ir.warnings.length);
 
-// ---- setup ----
+// ---- import: planned and sent as the import screen does ----
 const projectName = `flextext-import-e2e-${Date.now() % 1e7}`;
-const setup = await executeProjectSetup({
-  client,
-  isNewProject: true,
-  resumeProjectId: null,
-  // What the import screen hands setup (ImportFlexProject.jsx).
-  setupData: setupDataFor({
-    projectName,
-    orthographies: config.orthographies.map((o) => o.name),
-    fields: config.fields.map((f) => ({
-      name: f.name,
-      scope: f.scope,
-      lang: f.ws ?? null,
-      lexiconField: f.lexiconField,
-      sentenceRole: f.sentenceRole,
-    })),
-    vocabularies: [],
-    documentMetadata: config.documentMetadata.map((m) => m.name),
-  }),
-});
-check(setup.failures.length === 0, 'setup completed', setup.failures.join('; '));
-const projectId = setup.projectId;
+const t1 = Date.now();
+const run = await runFlexImport({ client, source, choices: { projectName } });
+const projectId = run.projectId;
+// The documents the run made, in the build's order: two texts may share a name.
+const made = run.plan.documents.map((d) => d.id);
 
 try {
-  // ---- import ----
-  // The documents the run makes, in the order it makes them, which is the
-  // build's order: two texts may share a name.
-  const made = [];
-  const create = client.documents.create.bind(client.documents);
-  client.documents.create = async (...a) => {
-    const doc = await create(...a);
-    made.push(doc.id ?? doc);
-    return doc;
-  };
-  const t1 = Date.now();
-  const res = await runImport({
-    operation: 'Import FLEx texts',
-    client,
-    projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId: null,
-  });
-  client.documents.create = create;
+  const res = run.result;
   console.log(`imported in ${((Date.now() - t1) / 1000).toFixed(1)}s:`, JSON.stringify(res));
   check(res.imported === build.documents.length, 'every document imported');
 

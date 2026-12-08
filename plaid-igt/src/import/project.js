@@ -331,44 +331,6 @@ export async function writeDocumentLayers({
 }
 
 /**
- * Where each segment sits in the recording: a token per segment on the
- * alignment layer, `{timeBegin, timeEnd, speaker}` in seconds in its metadata,
- * as the editor writes them. False when the project has no alignment layer,
- * for the importer to say so in its own words.
- */
-export async function writeAlignments({
-  client,
-  targets,
-  textId,
-  alignments,
-  check = () => {},
-  progress = () => {},
-}) {
-  if (!alignments?.length) return true;
-  if (!targets.alignmentLayerId) return false;
-  check();
-  progress(msg('Creating time alignment'));
-  await bulkInChunks(
-    withMintedIds(
-      alignments.map((a) => ({
-        tokenLayerId: targets.alignmentLayerId,
-        text: textId,
-        begin: a.begin,
-        end: a.end,
-        metadata: {
-          timeBegin: a.timeBegin,
-          timeEnd: a.timeEnd,
-          ...(a.speaker ? { speaker: a.speaker } : {}),
-        },
-      })),
-    ),
-    check,
-    (specs) => client.tokens.bulkCreate(specs),
-  );
-  return true;
-}
-
-/**
  * A document's last write: its recording, if the person supplied one. A
  * failed upload is a warning that sends the person to the Media tab.
  *

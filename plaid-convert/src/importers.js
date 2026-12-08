@@ -3,7 +3,8 @@
 // suggestion is what the screen suggests, computed by the function the screen
 // itself calls: the formats' choices, defaults and review rules live in
 // plaid-igt/src/import, beside the importers, and nothing of them is restated
-// here. The run is `runProjectImport`, which the screens run too.
+// here. The run is the screens' own: `runPlannedImport` for a format that
+// plans its import, `runProjectImport` for one that does not yet.
 //
 //   const source = await readSource('eaf', files)
 //   const review = reviewSource(source, { choices, limits })
@@ -20,20 +21,14 @@
 // and never reads (FLEx pronunciations and the like), and the import's own
 // warnings as `messages`.
 
-import { deriveImportConfig, runImport } from '../../plaid-igt/src/import/flex/importEngine.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
-import { flexOperation, planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
+import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
+import { runFlexImport } from '../../plaid-igt/src/import/flex/run.js';
 import {
-  FLEX_FORMATS,
-  NEW_LEXICON_ID,
   buildFlexDocuments,
   defaultLexiconName,
   flexDefaults,
-  flexSetupData,
-  lexiconMissing,
-  madeLexiconId,
   readFlexFiles,
-  runConfig,
   selectedBuild,
 } from '../../plaid-igt/src/import/flex/choices.js';
 import { readCldfDataset } from '../../plaid-igt/src/import/cldf/readDataset.js';
@@ -210,7 +205,6 @@ function reviewFlex(source, answers, { limits }) {
     maxBytes: limits?.mediaFileBytes ?? null,
   });
   const chosen = selectedBuild(build, new Set(texts), recordings);
-  const live = deriveImportConfig(ir, chosen, { analysisWss, posWs, lexiconFields });
   const orthographyNames = answers.take('orthographyNames', {
     type: 'each',
     label: 'Orthography names',
@@ -236,38 +230,35 @@ function reviewFlex(source, answers, { limits }) {
         label: `Variants and complex forms (${ir.lexicon.filter((e) => e.entryRefs.length).length} entries)`,
         value: defaults.variants,
       });
-  const config = runConfig(live, orthographyNames, variants);
   const vocabName = flextext ? null : (lexiconName ?? defaultLexiconName(name)).trim();
   const notes = [];
   if (recordings.missing?.length) {
     notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
   }
-  const planned = (opts = {}) =>
-    planFlexProject(
-      source,
-      {
-        projectName: name,
-        texts,
-        analysisWss,
-        posWs,
-        lexiconFields,
-        orthographyNames,
-        variants,
-        recordings,
-        lexicon: flextext ? null : { name: vocabName },
-      },
-      opts,
-    );
-  // What reading the files warned of, before anything is written, as a
-  // plan's warnings: the import's own come after these.
+  // The answers as a plan (import/flex/plan.js), with nothing written, its
+  // warnings opened by what reading the files said.
+  const planned = () =>
+    planFlexProject(source, {
+      projectName: name,
+      texts,
+      analysisWss,
+      posWs,
+      lexiconFields,
+      orthographyNames,
+      variants,
+      recordings,
+      lexicon: flextext ? null : { name: vocabName },
+    });
   const read = [
     ...ir.warnings.map((text) => ({ text, document: null })),
     ...build.documents.flatMap((d) =>
       d.warnings.map((w) => ({ text: `${d.name}: ${w}`, document: d.name })),
     ),
   ];
-  const readWarnings = () => read.map((w) => w.text);
-  const withReadWarnings = (plan) => ({ ...plan, warnings: [...read, ...plan.warnings] });
+  const plan = () => {
+    const made = planned();
+    return { ...made, warnings: [...read, ...made.warnings] };
+  };
   const fieldsOff = flextext ? [] : ir.lexiconFields.filter((f) => !lexiconFields.includes(f.name));
   const notRead = counted([
     { id: 'textsOff', count: build.documents.length - texts.length },
@@ -298,58 +289,20 @@ function reviewFlex(source, answers, { limits }) {
     notes,
     notRead,
     problems: [],
-    // The answers as a plan (import/flex/plan.js), with nothing written.
-    // A .flextext's is what `run` sends and what the converter exports, its
-    // warnings opened by what reading the files said. A backup's is not yet
-    // either: POST /imports does not take a lexicon yet.
-    ...(flextext ? { plan: () => withReadWarnings(planned()) } : {}),
-    flexPlan: ({ mint } = {}) => planned(mint ? { mint } : {}),
-    readWarnings,
+    // A .flextext's plan is read as core would serve it. A backup's is
+    // written into the stand-in by `run`, since the plan reader does not
+    // read a lexicon yet.
+    ...(flextext ? { plan } : {}),
     run: async (client, { onProgress } = {}) => {
-      if (flextext) {
-        const { projectId, result } = await runPlannedImport({
-          client,
-          kind: FLEX_FORMATS[format].kind,
-          source: source.sourceName,
-          structure: withReadWarnings(planned()),
-          operation: flexOperation(format),
-          limits: ingestLimitsFor(await client.server.limits()),
-          onProgress,
-        });
-        const warnings = result?.warnings ?? [];
-        return { projectId, warnings, notRead: messagesOf(warnings) };
-      }
-      const warnings = readWarnings();
-      const { projectId, result } = await runProjectImport({
+      const { projectId, result } = await runFlexImport({
         client,
-        onSetupProgress: setupProgress(onProgress),
-        kind: FLEX_FORMATS[format].kind,
-        source: source.sourceName,
-        setupData: flexSetupData({
-          projectName: name,
-          config,
-          vocabularies: [{ id: NEW_LEXICON_ID, name: vocabName }],
-        }),
-        vocabId: async ({ projectId: id, setup }) =>
-          madeLexiconId(client, { projectId: id, setup, vocabName }),
-        requireVocab: lexiconMissing(),
-        run: ({ projectId: id, vocabId, shouldStop, onEntriesMade }) =>
-          runImport({
-            operation: FLEX_FORMATS[format].operation,
-            format,
-            client,
-            projectId: id,
-            build: chosen,
-            lexicon: ir.lexicon,
-            config,
-            vocabId,
-            shouldStop,
-            onEntriesMade,
-            onProgress,
-          }),
+        source,
+        plan: plan(),
+        sourceName: source.sourceName,
+        onProgress,
       });
-      const all = [...warnings, ...(result?.warnings ?? [])];
-      return { projectId, warnings: all, notRead: messagesOf(all) };
+      const warnings = result?.warnings ?? [];
+      return { projectId, warnings, notRead: messagesOf(warnings) };
     },
   };
 }

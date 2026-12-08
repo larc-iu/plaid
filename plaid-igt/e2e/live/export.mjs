@@ -16,8 +16,7 @@ import { makeClient } from '../bugbash/harness.mjs';
 import { readFwbackup } from '../../src/import/flex/fwbackup.js';
 import { parseFwdata } from '../../src/import/flex/fwdataParser.js';
 import { buildDocuments } from '../../src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
+import { runFlexImport } from '../../src/import/flex/run.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
@@ -52,67 +51,21 @@ const { xml } = readFwbackup(new Uint8Array(readFileSync(BACKUP)));
 const ir = parseFwdata(xml);
 const build = buildDocuments(ir);
 build.documents = [...build.documents].sort((a, b) => a.words.length - b.words.length).slice(0, 3);
-const config = {
-  ...deriveImportConfig(ir, build),
-  orthographies: [{ ws: 'lez-Qaaa-AZ-x-Tran-lat', name: 'Translit' }],
-};
-
 const projectName = `export-e2e-${Date.now() % 1e7}`;
-const setupData = {
-  basicInfo: { projectName },
-  orthographies: {
-    orthographies: [
-      { name: 'Baseline', isBaseline: true },
-      ...config.orthographies.map((o) => ({ name: o.name })),
-    ],
-  },
-  fields: {
-    fields: config.fields.map((f) => ({ name: f.name, scope: f.scope, isCustom: true })),
-    ignoredTokens: {
-      mode: 'unicode-punctuation',
-      unicodePunctuationExceptions: [],
-      explicitIgnoredTokens: [],
-    },
-  },
-  vocabulary: {
-    vocabularies: [
-      { id: 'new-flex', name: `${projectName} Lexicon`, enabled: true, isCustom: true },
-    ],
-  },
-  documentMetadata: {
-    enabledFields: config.documentMetadata.map((m) => ({
-      name: m.name,
-      enabled: true,
-      isCustom: true,
-    })),
-  },
-};
-const setup = await executeProjectSetup({
+// Planned and sent as the import screen does, an orthography renamed.
+const run = await runFlexImport({
   client,
-  isNewProject: true,
-  resumeProjectId: null,
-  setupData,
+  source: { format: 'fwbackup', ir, build },
+  choices: {
+    projectName,
+    orthographyNames: { 'lez-Qaaa-AZ-x-Tran-lat': 'Translit' },
+    lexicon: { name: `${projectName} Lexicon` },
+  },
 });
-check(setup.failures.length === 0, 'setup completed', setup.failures.join('; '));
-const projectId = setup.projectId;
-const vocabId = setup.resources.vocabularies[0].id;
+const projectId = run.projectId;
+const vocabId = run.plan.project.vocabs[0].id;
 
 try {
-  await runImport({
-    client,
-    projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId,
-    onProgress: (p) => {
-      if (p.phase === 'document' && p.step === 'Starting') {
-        process.stdout.write(
-          `\r  importing ${p.index + 1}/${p.total} ${p.doc.slice(0, 40).padEnd(42)}`,
-        );
-      }
-    },
-  });
   console.log(`\nimported in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   const project = await client.projects.get(projectId);

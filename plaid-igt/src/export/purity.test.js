@@ -131,18 +131,11 @@ const KNOWN = {
   'plaid-igt/src/domain/otherLayers.js': [CLIENT],
   'plaid-igt/src/export/flextext.js': [CLIENT],
   'plaid-igt/src/export/nativeJson.js': [CLIENT],
-  'plaid-igt/src/import/lexicon.js': [CLIENT],
   'plaid-igt/src/view/contextRows.js': [CLIENT],
   // The import record's start time (importRecord), a writer's, beside the
   // config readers every exporter uses. Moving the record to the import
   // code ends it.
   'plaid-igt/src/domain/igtConfig.js': [CLIENT, 'the clock | startedAt: new Date().toISOString(),'],
-  // withMintedIds, an importer's, beside the chunking the domain code an
-  // export reads reaches. Never called by an export.
-  'plaid-igt/src/domain/bulk.js': [
-    CLIENT,
-    'a new id | export const withMintedIds = (specs) => specs.map((s) => (s.id ? s : { ...s, id: uuidv7() }));',
-  ],
   // newPreset's id, a new one unless the caller passes it (the converter
   // does), beside the format table every export reads.
   'plaid-igt/src/export/presets.js': [CLIENT, 'a new id | id = uuidv4(),'],

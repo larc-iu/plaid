@@ -2,12 +2,13 @@
 // or from FLEx interlinear texts (.flextext files), which have no lexicon.
 // One page for both, since past reading the file they are one import: the
 // .flextext reader produces the IR the backup parser does, and the same
-// engine writes it.
+// planner (import/flex/plan.js) makes the import of either.
 //
 // Flow: pick file(s) → parse client-side (streaming, drops non-IGT objects) →
 // review (project name, orthography names, derived fields, alignment
-// warnings) → run (shared project setup, then the import engine) → done. A
-// run that stops leaves a project that is only deleted (useProjectImportRun).
+// warnings) → run (the import planned, then sent by POST /imports, one
+// request a text) → done. A run that stops part way leaves a project that is
+// only deleted (useProjectImportRun).
 
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -29,22 +30,16 @@ import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import {
   FLEX_FORMATS,
-  NEW_LEXICON_ID,
   buildFlexDocuments,
   VARIANTS_BY_DEFAULT,
   defaultLexiconName as lexiconNameFor,
   flexDefaults,
-  flexSetupData,
   isMediaFile,
-  lexiconMissing,
-  madeLexiconId,
   readFlexFiles,
-  runConfig,
   selectedBuild,
 } from '../../import/flex/choices';
 import { matchKey } from '../../import/elan/buildDocuments';
 import { matchRecordings } from '../../import/flex/recordings';
-import { runImport } from '../../import/flex/importEngine';
 import { deriveImportConfig } from '../../import/flex/config';
 import { flexOperation, planFlexProject } from '../../import/flex/plan';
 import { ingestLimitsFor } from '../../import/ingest';
@@ -52,7 +47,7 @@ import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { formatBytes } from '@/utils/formatBytes';
 
-import { documentFraction, documentLabel, plannedImportProgress } from '../../import/progress';
+import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import { scopeBadgeClass } from '@/domain/scopeColors';
@@ -226,85 +221,42 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const lexiconChoiceValid =
     flextext || (lexiconMode === 'existing' ? !!existingVocab : !!effectiveLexiconName.trim());
 
-  const startImport = () => {
-    // A .flextext has no lexicon, so its plan is all POST /imports takes:
-    // planned and sent in one request a text (import/flex/plan.js).
-    if (flextext) {
-      return start({
-        source: parsed.sourceName,
-        planned: () =>
-          planFlexProject(
-            { format, ir: parsed.ir, build: parsed.build },
-            {
-              projectName,
-              texts: selectedTexts,
-              analysisWss: [...selectedWss],
-              posWs,
-              lexiconFields: [...selectedLexFields],
-              orthographyNames: orthoNames,
-              variants: importVariants,
-              recordings,
-            },
-          ),
-        operation: flexOperation(format),
-        limits: ingestLimitsFor(limits),
-        onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
-      });
-    }
-    const vocabName = lexiconMode === 'existing' ? existingVocab.name : effectiveLexiconName.trim();
-
-    const config = runConfig(liveConfig, orthoNames, importVariants);
-
-    return start({
+  // The import is planned whole from what this screen read and the answers
+  // on it (import/flex/plan.js), then sent by POST /imports, one request a
+  // text. A lexicon being added to is planned from a read of it made as the
+  // run starts: its senses already imported from this FLEx project are
+  // reused, and a change to it made after that read refuses the run.
+  const startImport = () =>
+    start({
       source: parsed.sourceName,
-      setupShare: 0.1,
-      setupData: () =>
-        flexSetupData({
-          projectName,
-          config,
-          vocabularies: [
-            lexiconMode === 'existing'
-              ? { id: existingVocab.id, name: vocabName, isCustom: false }
-              : { id: NEW_LEXICON_ID, name: vocabName },
-          ],
-        }),
-      // The lexicon the run writes into: the one chosen here, or the one
-      // setup just created.
-      vocabId: async ({ projectId, setup }) => {
-        if (lexiconMode === 'existing') return existingVocab.id;
-        return madeLexiconId(client, { projectId, setup, vocabName });
-      },
-      requireVocab: lexiconMissing(),
-      run: ({ projectId, vocabId, shouldStop, setProgress, onEntriesMade }) => {
-        const totalDocs = filteredBuild.documents.length;
-        return runImport({
-          operation: fmt.operation,
-          format,
-          client,
-          projectId,
-          build: filteredBuild,
-          lexicon: parsed.ir.lexicon,
-          config,
-          vocabId,
-          shouldStop,
-          onEntriesMade,
-          onProgress: (p) => {
-            if (p.phase === 'lexicon') {
-              setProgress({
-                label: t('Importing lexicon ({done}/{total})', { done: p.done, total: p.total }),
-                pct: 10 + (p.total ? (p.done / p.total) * 20 : 20),
-              });
-            } else if (p.phase === 'document') {
-              setProgress({
-                label: documentLabel(p, totalDocs),
-                pct: 30 + documentFraction(p, totalDocs) * 70,
-              });
-            }
+      planned: async () => {
+        const existing =
+          !flextext && lexiconMode === 'existing'
+            ? await client.vocabLayers.get(existingVocab.id, true)
+            : null;
+        return planFlexProject(
+          { format, ir: parsed.ir, build: parsed.build },
+          {
+            projectName,
+            texts: selectedTexts,
+            analysisWss: [...selectedWss],
+            posWs,
+            lexiconFields: [...selectedLexFields],
+            orthographyNames: orthoNames,
+            variants: importVariants,
+            recordings,
+            lexicon: flextext
+              ? null
+              : existing
+                ? { existing }
+                : { name: effectiveLexiconName.trim() },
           },
-        });
+        );
       },
+      operation: flexOperation(format),
+      limits: ingestLimitsFor(limits),
+      onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
     });
-  };
 
   const totalWarnings = parsed?.build.stats.warnings ?? 0;
   const warningSamples = parsed

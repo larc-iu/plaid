@@ -47,7 +47,7 @@ const NO_LEXICON_FIELD = '__none__';
 const NO_ROLE = '__none__';
 
 // Default annotation fields: the set a FieldWorks import produces (see
-// import/flex/importEngine.js deriveImportConfig). Keep in sync with the
+// import/flex/config.js deriveImportConfig). Keep in sync with the
 // setup wizard's seed in setup/FieldsStep.jsx.
 // Where a scope's fields stand in the Analyze grid, which the list follows.
 const SCOPE_RANK = { Word: 0, Morpheme: 1, Sentence: 2 };

@@ -333,34 +333,12 @@ async function runSide(tree, outDir, caseNames, real) {
   };
   const runMod = await import(`${tree}/plaid-igt/src/import/runProjectImport.js`);
   const importers = await import(`${tree}/plaid-convert/src/importers.js`);
-  // A backup on a tree that plans it: the review's answers as a plan,
-  // written by the test-only executor (flexPlanRun.mjs) until POST /imports
-  // takes a lexicon.
+  // Whether this tree plans its FLEx imports (and sends them the screen's
+  // way, through importFiles, like every other planned format).
   const flexPlanned = existsSync(`${tree}/plaid-igt/src/import/flex/plan.js`);
-  const flexRun = flexPlanned ? await import(`${tree}/plaid-convert/e2e/flexPlanRun.mjs`) : null;
-  const flexPlan = flexPlanned ? await import(`${tree}/plaid-igt/src/import/flex/plan.js`) : null;
-  const importFlex = async (kase, choices) => {
-    const review = importers.reviewSource(await importers.readSource(kase.from, kase.files), {
-      choices,
-      limits: await client.server.limits(),
-    });
-    if (review.problems.length) throw new Error(review.problems.join('\n'));
-    const plan = review.flexPlan();
-    const done = await flexRun.runFlexPlan(client, plan, {
-      operation: flexPlan.flexOperation(kase.from),
-    });
-    return {
-      projectId: done.projectId,
-      warnings: [...review.readWarnings(), ...done.warnings],
-      notes: review.notes,
-    };
-  };
   // A case with `limits` is imported as the screen would with a server of
   // that request size, on a tree that plans its imports.
   const importCase = async (kase, choices) => {
-    // A .flextext's plan is all POST /imports takes, and goes the screen's
-    // way (importFiles): a backup's, with its lexicon, through the executor.
-    if (flexPlanned && kase.from === 'fwbackup') return importFlex(kase, choices);
     if (!kase.limits || !runMod.runPlannedImport) {
       return importFiles(client, { from: kase.from, files: kase.files, choices });
     }
@@ -547,15 +525,17 @@ async function runSide(tree, outDir, caseNames, real) {
       ...build.documents.flatMap((doc) => doc.warnings.map((w) => `${doc.name}: ${w}`)),
     ];
     if (flexPlanned) {
+      // As the screen runs it: the lexicon read as the run starts, the
+      // import planned from it and sent.
+      const { runFlexImport } = await import(`${tree}/plaid-igt/src/import/flex/run.js`);
       const existing = await client.vocabLayers.get(vocabId, true);
-      const plan = flexPlan.planFlexProject(
-        { format: 'fwbackup', ir: read.ir, build },
-        { projectName, recordings, lexicon: { existing } },
-      );
-      const done = await flexRun.runFlexPlan(client, plan, {
-        operation: flexPlan.flexOperation('fwbackup'),
+      const { projectId, result } = await runFlexImport({
+        client,
+        source: { format: 'fwbackup', ir: read.ir, build },
+        choices: { projectName, recordings, lexicon: { existing } },
+        sourceName: files[0].name,
       });
-      return { projectId: done.projectId, warnings: [...warnings, ...done.warnings] };
+      return { projectId, warnings: [...warnings, ...result.warnings] };
     }
     const chosen = choicesMod.selectedBuild(build, new Set(d.texts), recordings);
     const live = engineMod.deriveImportConfig(read.ir, chosen, {

@@ -306,7 +306,7 @@ export function buildDocuments(ir, opts = {}) {
       name: text.names?.[baselineWs] ?? pickEn(text.names) ?? text.fallbackName ?? 'Untitled',
       names: text.names ?? {},
       // Every writing system's abbreviation, each distinct one kept under its
-      // own tag (documentMetadataOf in importEngine.js), since the name is the only
+      // own tag (documentMetadataOf in config.js), since the name is the only
       // record of the language a document field is in and the writing system
       // it goes back to FLEx in.
       abbreviations: text.abbreviations ?? {},

@@ -1,5 +1,5 @@
 // The FLEx planner: what a read and the review's answers make, as data. The
-// same facts the engine's tests asserted of its writes (importEngine.test.js),
+// same facts the deleted engine's tests asserted of its writes,
 // asserted of the plan, and what a plan promises besides: the same input and
 // id source give the same plan byte for byte, and making one reads no clock,
 // no random source and no network.

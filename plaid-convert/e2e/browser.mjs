@@ -104,7 +104,7 @@ const CHOOSE = {
 // Every input format and every output format at least once, each way of
 // running at least once, the heaviest zips on the page's thread too (where
 // fflate's blob: workers meet the page's policy).
-/** The formats imported as a plan (importers.js `plan`), which report no setup. */
+/** The formats read as a plan (importers.js `plan`), which report no setup. */
 const PLANNED = new Set(['eaf', 'textgrid', 'srt', 'vtt', 'flextext']);
 
 const CASES = [
@@ -459,7 +459,7 @@ async function main() {
       }
       // A format read from its plan writes nothing, so it reports only
       // reading. One written into the stand-in reports its setup, or, sent
-      // as a plan (the archive), each request it sends.
+      // as a plan (the archive, a FLEx backup), each request it sends.
       if (
         !PLANNED.has(c.from) &&
         !got.progress.some(

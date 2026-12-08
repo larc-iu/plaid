@@ -9,7 +9,6 @@ import {
   runConfig,
   selectedBuild,
   FLEX_FORMATS,
-  NEW_LEXICON_ID,
 } from './choices.js';
 
 // What the FLEx review screen starts from and what it makes of the answers,
@@ -103,14 +102,13 @@ describe('the answers', () => {
     expect(config.variants).toBe(true);
   });
 
-  it('sets up the project under its trimmed name, with the lexicon given', () => {
+  it('sets up the project under its trimmed name, the lexicon left to the planner', () => {
     const data = flexSetupData({
       projectName: ' Lake ',
       config: { orthographies: [], fields: [], documentMetadata: [] },
-      vocabularies: [{ id: NEW_LEXICON_ID, name: 'Lake Lexicon' }],
     });
     expect(data.basicInfo.projectName).toBe('Lake');
-    expect(data.vocabulary.vocabularies.map((v) => v.name)).toEqual(['Lake Lexicon']);
+    expect(data.vocabulary.vocabularies).toEqual([]);
     expect(FLEX_FORMATS.fwbackup.kind).toBe('FLEx');
   });
 });

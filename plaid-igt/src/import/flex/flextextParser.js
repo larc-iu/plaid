@@ -310,7 +310,7 @@ function readWord(w, census, vernaculars = []) {
   // FLEx marks an analysis it guessed and nobody approved (analysisStatus
   // "guess", or one of the two finer kinds another tool may write), which is
   // machine work. The status names the kind of guess, and stands where the
-  // .fwbackup import names the parser (flexSource in importEngine.js). A
+  // .fwbackup import names the parser (flexSource in config.js). A
   // guessed word without a morpheme breakdown still has an analysis, which is
   // what an empty list says, as it does for a .fwbackup.
   const machineAgents = [...guesses].sort();

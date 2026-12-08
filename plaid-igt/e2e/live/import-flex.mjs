@@ -1,5 +1,5 @@
 // Live e2e for the FLEx .fwbackup import (scratchpad-convention: disposable).
-// Drives the REAL setup + import engine against the live core (:8085) with the
+// Drives the REAL planner and sending code against the live core with the
 // Lezgi sample, then verifies the imported data via
 // IgtDocument (the exact read path the editor uses).
 //
@@ -14,9 +14,8 @@ import { cpSlice } from '@larc-iu/plaid-client';
 import { readFwbackup } from '../../src/import/flex/fwbackup.js';
 import { parseFwdata } from '../../src/import/flex/fwdataParser.js';
 import { buildDocuments } from '../../src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
-import { setupDataFor } from '../../src/import/project.js';
+import { flexAnswers, flexRunConfig } from '../../src/import/flex/plan.js';
+import { runFlexImport } from '../../src/import/flex/run.js';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
 import { fixture } from '../../src/test/fixturesDir.js';
 
@@ -42,61 +41,38 @@ if (SMALL) {
     .sort((a, b) => a.words.length - b.words.length)
     .slice(0, 3);
 }
-const config = {
-  // every analysis ws (the default) + one opt-in FLEx field, to see them land
-  ...deriveImportConfig(ir, build, { lexiconFields: ['SocioLinguisticsNote'] }),
-  // exercise orthography renaming
-  orthographies: [{ ws: 'lez-Qaaa-AZ-x-Tran-lat', name: 'Translit' }],
+// Every analysis ws (the default) and one opt-in FLEx field, to see them
+// land, and an orthography renamed.
+const choices = {
+  lexiconFields: ['SocioLinguisticsNote'],
+  orthographyNames: { 'lez-Qaaa-AZ-x-Tran-lat': 'Translit' },
 };
+const source = { format: 'fwbackup', ir, build };
+// The config the plan is made with, for the checks below.
+const { config } = flexRunConfig(source, flexAnswers(source, choices));
 console.log(`parsed in ${Date.now() - t0}ms:`, JSON.stringify(build.stats));
 
-// ---- setup ----
+// ---- import: planned and sent as the import screen does ----
 const projectName = `flex-import-e2e-${Date.now() % 1e7}`;
 const vocabName = `${projectName} Lexicon`;
-// The setup data the import screen hands setup (ImportFlexProject.jsx), so
-// the fields carry their language, Lexicon field and role as they do there.
-const setupData = setupDataFor({
-  projectName,
-  orthographies: config.orthographies.map((o) => o.name),
-  fields: config.fields.map((f) => ({
-    name: f.name,
-    scope: f.scope,
-    lang: f.ws ?? null,
-    lexiconField: f.lexiconField,
-    sentenceRole: f.sentenceRole,
-  })),
-  vocabularies: [{ id: 'new-flex', name: vocabName }],
-  documentMetadata: config.documentMetadata.map((m) => m.name),
-});
-const setup = await executeProjectSetup({
+const t1 = Date.now();
+const run = await runFlexImport({
   client,
-  isNewProject: true,
-  resumeProjectId: null,
-  setupData,
+  source,
+  choices: { ...choices, projectName, lexicon: { name: vocabName } },
+  onProgress: (p) => {
+    if (p.phase === 'ingest' && p.doc) {
+      process.stdout.write(
+        `\r  importing ${p.part + 1}/${p.parts} ${p.doc.slice(0, 40).padEnd(42)}`,
+      );
+    }
+  },
 });
-check(setup.failures.length === 0, 'setup completed', setup.failures.join('; '));
-const projectId = setup.projectId;
-const vocabId = setup.resources.vocabularies[0].id;
-console.log(`project ${projectId} set up in ${Date.now() - t0}ms`);
+const projectId = run.projectId;
+const vocabId = run.plan.project.vocabs[0].id;
+const res = run.result;
 
 try {
-  // ---- import ----
-  const t1 = Date.now();
-  const res = await runImport({
-    client,
-    projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId,
-    onProgress: (p) => {
-      if (p.phase === 'document' && p.step === 'Starting') {
-        process.stdout.write(
-          `\r  importing ${p.index + 1}/${p.total} ${p.doc.slice(0, 40).padEnd(42)}`,
-        );
-      }
-    },
-  });
   console.log(
     `\nimport finished in ${((Date.now() - t1) / 1000).toFixed(1)}s:`,
     JSON.stringify(res),

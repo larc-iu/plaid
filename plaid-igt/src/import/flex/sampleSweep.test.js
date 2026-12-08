@@ -6,69 +6,16 @@
 // (src/test/fixturesDir.js). Skipped when it is absent (CI).
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { applyMetadataOps, cpLength } from '@larc-iu/plaid-client';
+import { cpLength } from '@larc-iu/plaid-client';
 import { readFwbackup } from './fwbackup.js';
 import { parseFwdata } from './fwdataParser.js';
 import { buildDocuments } from './buildDocuments.js';
-import { deriveImportConfig, importLexicon } from './importEngine.js';
+import { deriveImportConfig } from './config.js';
+import { planFlexLexicon } from './lexiconPlan.js';
 import { buildLiftLexicon } from '../../export/lift.js';
 import { fixture, haveFixture } from '../../test/fixturesDir.js';
 
 const DIR = fixture('fwsamples');
-
-// Captures what importLexicon would create, so the sweep can push a real FLEx
-// lexicon straight back out as LIFT without a server.
-function lexiconCapture() {
-  const items = [];
-  const config = { igt: {} };
-  const byId = new Map();
-  const client = {
-    items,
-    config,
-    // placeSenses writes the tree on a batch, which is a view of the client
-    // with the same bundles. Here the view is the client itself.
-    batched: async (fn) => fn(client),
-    vocabLayers: {
-      // The first read, before creation, sees nothing. Later ones, from the
-      // variant-field merge, see what was made.
-      get: async () => ({ id: 'v1', items: [...items], config }),
-      // Kept, because the field schema is where the importer records which
-      // writing system a single-writing-system field is in, and the LIFT
-      // export reads it back out.
-      setConfig: async (_id, _ns, key, value) => {
-        config.igt[key] = value;
-      },
-    },
-    vocabItems: {
-      bulkCreate: async (body) => {
-        // Sequential, minted as each item lands: the sense tree points at
-        // these ids, so they have to be unique across chunks.
-        const ids = body.map((b) => {
-          const id = `i${items.length + 1}`;
-          const item = { id, form: b.form, metadata: b.metadata };
-          items.push(item);
-          byId.set(id, item);
-          return id;
-        });
-        return { ids };
-      },
-      // Models the real patch: the metadata ops applied as the server applies
-      // them. The sweep re-exports what this holds, so a fake that ignored a
-      // delete would export values the server would not have.
-      bulkUpdate: async (body) => {
-        for (const { id, form, metadata } of body) {
-          const item = byId.get(id);
-          if (!item) continue;
-          if (form !== undefined) item.form = form;
-          if (!metadata) continue;
-          item.metadata = applyMetadataOps(item.metadata, metadata);
-        }
-        return { count: body.length };
-      },
-    },
-  };
-  return client;
-}
 
 // Characters XML 1.0 forbids outright: no escaping saves them, and one of them
 // anywhere would make FLEx reject the whole file.
@@ -119,19 +66,21 @@ describe.skipIf(samples.length === 0)('fwbackup sample sweep', () => {
       // a multi-sense entry is a headword with senses under it: the export
       // builds entries from that tree and from nothing FLEx-specific.
       const config = deriveImportConfig(ir, build, { lexiconFields: ir.lexiconFields ?? [] });
-      const client = lexiconCapture();
-      await importLexicon({
-        client,
-        vocabId: 'v1',
-        lexicon: ir.lexicon,
+      // The lexicon as the import plans it, into a vocabulary that declares
+      // no field yet.
+      let n = 0;
+      const planned = planFlexLexicon(ir.lexicon, {
+        existing: { config: {}, items: [] },
         baselineWs: config.baselineWs,
         primaryAnalysisWs: config.primaryAnalysisWs,
         lexiconFields: config.lexiconFields,
         customFieldWs: config.customFieldWs,
         variants: true,
+        mint: () => `i${(n += 1)}`,
       });
+      const items = planned.items;
       const { lift, ranges, entryCount, senseCount } = buildLiftLexicon({
-        vocabularies: [{ id: 'v1', items: client.items, config: client.config }],
+        vocabularies: [{ id: 'v1', items, config: { igt: { fields: planned.fields } } }],
         options: { langs: { baseline: config.baselineWs, analysis: config.primaryAnalysisWs } },
         rangesHref: 'sweep.lift-ranges',
       });
@@ -150,14 +99,14 @@ describe.skipIf(samples.length === 0)('fwbackup sample sweep', () => {
       expect(dom.querySelectorAll('entry').length).toBe(entryCount);
       expect(dom.querySelectorAll('lexical-unit').length).toBe(entryCount);
       expect(dom.querySelectorAll('sense, subsense').length).toBe(senseCount);
-      expect(senseCount).toBeLessThanOrEqual(client.items.length);
+      expect(senseCount).toBeLessThanOrEqual(items.length);
 
       // Grouping, checked against the items rather than against the exporter's
       // own bookkeeping: one entry per headword (an item with no parent), which
       // for a FLEx import is also one per distinct FLEx entry guid. Counting
       // both here is what makes the assertion an oracle instead of a
       // restatement, and the second count is the independent one.
-      const formed = client.items.filter((i) => i.form);
+      const formed = items.filter((i) => i.form);
       const headwords = formed.filter((i) => !i.metadata?.parent).length;
       const distinctEntries = new Set(formed.map((i) => i.metadata?.flexEntry ?? `item:${i.id}`))
         .size;

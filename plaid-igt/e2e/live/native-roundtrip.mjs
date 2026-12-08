@@ -41,9 +41,7 @@ import { makeClient } from '../bugbash/harness.mjs';
 import { readFwbackup } from '../../src/import/flex/fwbackup.js';
 import { parseFwdata } from '../../src/import/flex/fwdataParser.js';
 import { buildDocuments } from '../../src/import/flex/buildDocuments.js';
-import { deriveImportConfig, runImport } from '../../src/import/flex/importEngine.js';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
-import { setupDataFor } from '../../src/import/project.js';
+import { runFlexImport } from '../../src/import/flex/run.js';
 import {
   findBaselineTextLayer,
   findAlignmentTokenLayer,
@@ -426,41 +424,24 @@ try {
   build.documents = [...build.documents]
     .sort((a, b) => a.words.length - b.words.length)
     .slice(0, 2);
-  const config = {
-    ...deriveImportConfig(ir, build),
-    orthographies: [{ ws: 'lez-Qaaa-AZ-x-Tran-lat', name: 'Translit' }],
-  };
   const nameA = `rt-a-${Date.now() % 1e7}`;
-  const setupA = await executeProjectSetup({
+  // Planned and sent as the FLEx import screen does, so the fields carry
+  // their language, Lexicon field and role into the archive.
+  const runA = await runFlexImport({
     client,
-    isNewProject: true,
-    resumeProjectId: null,
-    // What the FLEx import screen hands setup (ImportFlexProject.jsx), so the
-    // fields carry their language, Lexicon field and role into the archive.
-    setupData: setupDataFor({
+    source: { format: 'fwbackup', ir, build },
+    choices: {
       projectName: nameA,
-      orthographies: config.orthographies.map((o) => o.name),
-      fields: config.fields.map((f) => ({
-        name: f.name,
-        scope: f.scope,
-        lang: f.ws ?? null,
-        lexiconField: f.lexiconField,
-        sentenceRole: f.sentenceRole,
-      })),
-      vocabularies: [{ id: 'new-flex', name: `${nameA} Lexicon` }],
-      documentMetadata: config.documentMetadata.map((m) => m.name),
-    }),
+      orthographyNames: { 'lez-Qaaa-AZ-x-Tran-lat': 'Translit' },
+      lexicon: { name: `${nameA} Lexicon` },
+    },
   });
-  check(setupA.failures.length === 0, 'project A setup', setupA.failures.join('; '));
+  // The project and lexicon A is, as setup's resources named them.
+  const setupA = {
+    projectId: runA.projectId,
+    resources: { vocabularies: [{ id: runA.plan.project.vocabs[0].id }] },
+  };
   createdProjects.push(setupA.projectId);
-  await runImport({
-    client,
-    projectId: setupA.projectId,
-    build,
-    lexicon: ir.lexicon,
-    config,
-    vocabId: setupA.resources.vocabularies[0].id,
-  });
   console.log(`project A imported in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
   // Media + one sentence-extent alignment token on the first document, so the

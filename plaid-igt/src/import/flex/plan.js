@@ -92,10 +92,9 @@ export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
     throw new Error('A backup import needs a lexicon to write into.');
   }
 
-  const project = planNewProject(
-    flexSetupData({ projectName: answers.projectName, config, vocabularies: [] }),
-    { mint },
-  );
+  const project = planNewProject(flexSetupData({ projectName: answers.projectName, config }), {
+    mint,
+  });
   const languages = languagesToRecord(project.config, {
     object: config.baselineWs,
     meta: config.primaryAnalysisWs,
@@ -120,7 +119,13 @@ export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
     });
     senseToItem = lexicon.senseToItem;
     if (existing) {
-      const vocab = { id: vocabId, link: true };
+      // Planned from the lexicon as read: one changed since refuses the
+      // import, as an addition to a project does, rather than merging.
+      const vocab = {
+        id: vocabId,
+        link: true,
+        ...(existing.timeModified ? { expected: { timeModified: existing.timeModified } } : {}),
+      };
       if (!sameConfig(lexicon.fieldsBefore, lexicon.fields)) {
         vocab.setConfig = [
           {
@@ -182,6 +187,23 @@ export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
       out.media.push({ documentId: document.id, name: doc.name, file: doc.mediaFile });
     results.imported += 1;
   }
+  // The entries of a lexicon being added to that the links name, for a
+  // reader of the plan with no server (PLAN-SHAPE's `knownItems`).
+  const existing = lexiconChoice?.existing;
+  if (existing) {
+    const named = new Set(
+      out.documents.flatMap((d) => (d.vocabLinks || []).map((l) => l.vocabItem)),
+    );
+    const known = (existing.items || []).filter((it) => named.has(it.id));
+    if (known.length) {
+      out.knownItems = known.map((it) => ({
+        id: it.id,
+        form: it.form,
+        vocab: existing.id,
+        ...(it.metadata ? { metadata: it.metadata } : {}),
+      }));
+    }
+  }
   return out;
 }
 
@@ -208,7 +230,7 @@ const withMetadata = (row, metadata) =>
  * sentence times always have somewhere to go (the engine, which wrote into
  * whatever setup had made, warned when they had none).
  */
-export function planFlexDocument(doc, ctx) {
+function planFlexDocument(doc, ctx) {
   const { config, targets, fieldLayers, orthographyNames, senseToItem, senseTypes, vocabId, mint } =
     ctx;
   const documentId = mint();
