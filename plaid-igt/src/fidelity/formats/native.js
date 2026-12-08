@@ -190,6 +190,7 @@ export default {
 
     // Tokens
     'token.sentence': carried,
+    'sentence.link': carried,
     'token.word': carried,
     'token.ignoredWord': carried,
     'token.untokenizedText': carried,

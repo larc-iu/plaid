@@ -1488,6 +1488,19 @@ export const FEATURE_COPY = {
       'This format may not keep all of {n, plural, one {# sentence} other {# sentences}}.',
     ),
   },
+  'sentence.link': {
+    group: 'words',
+    unit: 'link',
+    lost: msg(
+      'This format has no place for {n, plural, one {# link between two sentences} other {# links between sentences}}.',
+    ),
+    partly: msg(
+      'This format keeps only {kept, number} of {n, plural, one {# link between two sentences} other {# links between sentences}}.',
+    ),
+    maybe: msg(
+      'This format may not keep all of {n, plural, one {# link between two sentences} other {# links between sentences}}.',
+    ),
+  },
   'token.word': {
     group: 'words',
     unit: 'word',

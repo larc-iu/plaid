@@ -499,6 +499,11 @@ export default {
 
     // Tokens
     'token.sentence': { carried: true, where: 'flextext <phrase>' },
+    'sentence.link': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A .flextext phrase has no link to another phrase.',
+    },
     'token.word': { carried: true, where: 'flextext <word><item type="txt">' },
     'token.ignoredWord': { carried: true, where: 'flextext <word><item type="punct">' },
     'token.untokenizedText': {

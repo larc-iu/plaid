@@ -462,6 +462,11 @@ export default {
       carried: 'changed',
       how: 'Each sentence comes back over its trimmed text plus the one newline after it, and the last one runs to the end of the text, so offsets shift wherever the baseline changes as text.multiline describes.',
     },
+    'sentence.link': {
+      carried: false,
+      kind: 'inherent',
+      why: 'The ExampleTable has no column for a link from one example to another.',
+    },
     'token.word': {
       carried: 'changed',
       how: 'Each word comes back, in order, over its own characters, with offsets shifted as token.sentence describes. The export writes the text of each word beside its analysis (Surface_Word), and the import places the word there. Several words in one run each come back over their own characters (token.wordsInOneRun).',

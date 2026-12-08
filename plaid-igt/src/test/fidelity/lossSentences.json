@@ -949,5 +949,10 @@
     "This format has no place for 3 comments on relations.",
     "This format keeps only 2 of 3 comments on relations.",
     "This format may not keep all of 3 comments on relations."
+  ],
+  "sentence.link": [
+    "This format has no place for 3 links between sentences.",
+    "This format keeps only 2 of 3 links between sentences.",
+    "This format may not keep all of 3 links between sentences."
   ]
 }

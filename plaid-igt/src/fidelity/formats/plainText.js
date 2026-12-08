@@ -252,6 +252,9 @@ export default {
       carried: true,
       where: 'one block per sentence, numbered (1), (2) and so on',
     },
+    'sentence.link': inherent(
+      'A plain-text block per sentence has no place for a link to another sentence.',
+    ),
     'token.word': {
       carried: true,
       where: 'one column per word on the word lines',

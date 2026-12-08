@@ -411,6 +411,11 @@ export default {
       carried: 'changed',
       how: 'The baseline is rebuilt from the sentences in document order. Each sentence’s text is trimmed and every run of whitespace inside it (spaces, tabs, line breaks) becomes one space. A sentence left empty is dropped together with its annotations. The texts are joined with a single newline, each sentence token covers its text and the newline after it, and the last one runs to the end of the body. Every other token’s offsets are re-derived against this body.',
     },
+    'sentence.link': {
+      carried: false,
+      kind: 'inherent',
+      why: 'An .eaf has no link from one annotation to another outside its own tier hierarchy.',
+    },
     'token.word': {
       carried: 'changed',
       how: 'The same words come back in the same order, each over the same text, with offsets re-derived against the rebuilt baseline as token.sentence describes.',

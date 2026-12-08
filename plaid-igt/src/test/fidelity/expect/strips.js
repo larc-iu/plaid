@@ -20,6 +20,7 @@
 
 import { fieldNameLang } from '../../../domain/fieldNames.js';
 import { isTokenIgnored } from '../../../domain/igtConfig.js';
+import { DEFAULT_LINK_LABELS } from '../../../domain/sentenceLinks.js';
 import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../../../domain/vocabFields.js';
 import { provState } from '@larc-iu/plaid-client';
 import {
@@ -52,6 +53,10 @@ const allSpans = (s) => docs(s).flatMap((d) => d.spans.map((sp) => [d, sp]));
 const tagsets = (s) => s.config?.igt?.tagsets || {};
 const wordLayer = (s) => layer(s, 'token:word');
 const morphemeLayer = (s) => layer(s, 'token:morpheme');
+// The sentence-link layers (domain/sentenceLinks.js): igt's own, which setup
+// makes in every project, so no strip of another app's layers takes them.
+const linkMark = (l) => l?.config?.igt?.sentenceLinks;
+const isLinkLayer = (l) => linkMark(l) === 'ends' || linkMark(l) === 'links';
 const PROV_KEYS = ['prov', 'provSource', 'provConfirmed', 'provProb', 'provDetail'];
 
 const pruneEmpty = (obj, key) => {
@@ -201,8 +206,9 @@ export const STRIPS = {
   'layers.foreignTokenLayer': (s) =>
     removeLayers(s, (l) => l.key.startsWith('token:') && !IGT_ROLES.has(l.config?.plaid?.role)),
   'layers.unscopedSpanLayer': (s) =>
-    removeLayers(s, (l) => l.key.startsWith('span:') && !l.config?.igt?.scope),
-  'layers.relationLayer': (s) => removeLayers(s, (l) => l.key.startsWith('relation:')),
+    removeLayers(s, (l) => l.key.startsWith('span:') && !l.config?.igt?.scope && !isLinkLayer(l)),
+  'layers.relationLayer': (s) =>
+    removeLayers(s, (l) => l.key.startsWith('relation:') && !isLinkLayer(l)),
   'layers.fieldEmpty': (s) => {
     const used = new Set(allSpans(s).map(([, sp]) => sp.layer));
     removeLayers(s, (l) => l.key.startsWith('span:') && !!l.config?.igt?.scope && !used.has(l.key));
@@ -620,7 +626,18 @@ export const STRIPS = {
 
   // ---- relations ----
   'relation.value': (s) => {
-    for (const d of docs(s)) removeRelations(s, d, () => true);
+    const links = new Set(s.layers.filter((l) => linkMark(l) === 'links').map((l) => l.key));
+    for (const d of docs(s)) removeRelations(s, d, (r) => !links.has(r.layer));
+  },
+
+  // The links go, with the end on each sentence they joined, and the label
+  // list is the default one setup writes for the project the import makes.
+  'sentence.link': (s) => {
+    const ends = new Set(s.layers.filter((l) => linkMark(l) === 'ends').map((l) => l.key));
+    for (const d of docs(s)) removeSpans(s, d, (sp) => ends.has(sp.layer));
+    for (const l of s.layers) {
+      if (linkMark(l) === 'links') l.config.igt.labels = [...DEFAULT_LINK_LABELS];
+    }
   },
 
   // ---- comments ----

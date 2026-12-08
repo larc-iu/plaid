@@ -219,6 +219,7 @@ export default {
 
     // Tokens
     'token.sentence': NOT_A_VOCABULARY,
+    'sentence.link': NOT_A_VOCABULARY,
     'token.word': NOT_A_VOCABULARY,
     'token.ignoredWord': NOT_A_VOCABULARY,
     'token.untokenizedText': NOT_A_VOCABULARY,

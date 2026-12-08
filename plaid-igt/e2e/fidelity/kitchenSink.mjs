@@ -46,6 +46,12 @@ import {
   declareSplitOnSpace,
 } from '../../../plaid-ui/src/domain/substrateConfig.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
+import { getIgtLayerInfo } from '../../src/domain/layerInfo.js';
+import {
+  DEFAULT_LINK_LABELS,
+  LINK_LABELS_KEY,
+  linksConstraints,
+} from '../../src/domain/sentenceLinks.js';
 import { newPreset } from '../../src/export/presets.js';
 import { wavBytes } from '../bugbash/harness.mjs';
 
@@ -784,6 +790,36 @@ async function buildStory(ctx) {
     anchorLabel: 'POS of mira',
   });
   await client.spans.delete(doomed);
+
+  // Links between sentences, over a label list of the project's own, written
+  // as the settings page writes it: the third sentence echoes the first, and
+  // the second is an ungrammatical form of it.
+  const linksLayer = getIgtLayerInfo(await client.projects.get(projectId)).sentenceLinks;
+  const labels = [...DEFAULT_LINK_LABELS, 'echo of'];
+  await client.batched((b) => {
+    b.relationLayers.setConfig(linksLayer.id, IGT_NAMESPACE, LINK_LABELS_KEY, labels);
+    b.relationLayers.setConstraints(
+      linksLayer.id,
+      IGT_NAMESPACE,
+      linksConstraints(labels),
+      undefined,
+      {
+        expected: linksLayer.constraints?.[IGT_NAMESPACE] ?? null,
+      },
+    );
+  });
+  doc = await reload(client, projectId, docId);
+  await must(
+    doc,
+    'link sentence 3 to 1',
+    doc.linkSentences(sentenceAt(doc, 2).id, sentenceAt(doc, 0).id, 'echo of'),
+  );
+  await must(
+    doc,
+    'link sentence 2 to 1',
+    doc.linkSentences(sentenceAt(doc, 1).id, sentenceAt(doc, 0).id, 'ungrammatical form of'),
+  );
+  await doc.whenSaved();
 
   // Promoted examples on the headword: one from this corpus, one as FLEx stores them.
   await client.vocabItems.patchMetadata(

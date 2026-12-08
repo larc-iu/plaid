@@ -55,6 +55,12 @@ const fieldLayers = (s) =>
     return !!role && l.key.startsWith(`span:${role}/`);
   });
 const scopeOf = (s, spanLayerKey) => layer(s, spanLayerKey)?.config?.igt?.scope ?? null;
+// The two layers that hold links between sentences (domain/sentenceLinks.js),
+// marked config.igt.sentenceLinks: the ends' span layer and the links' relation
+// layer. Neither is a field nor another app's.
+const linkMark = (l) => l?.config?.igt?.sentenceLinks;
+const isLinkLayer = (l) => linkMark(l) === 'ends' || linkMark(l) === 'links';
+const onLinkLayer = (s, key) => isLinkLayer(layer(s, key));
 const igt = (s) => s.config?.igt || {};
 const nonEmptyObject = (v) => !!v && typeof v === 'object' && Object.keys(v).length > 0;
 const tagsets = (s) => Object.values(igt(s).tagsets || {});
@@ -339,6 +345,7 @@ export const FEATURES = [
     detect: (s) => {
       const byParent = new Map();
       for (const l of spanLayers(s)) {
+        if (isLinkLayer(l)) continue;
         const parent = l.key.slice(0, l.key.indexOf('/'));
         if (!byParent.has(parent)) byParent.set(parent, []);
         byParent.get(parent).push(l);
@@ -393,13 +400,13 @@ export const FEATURES = [
   {
     key: 'layers.unscopedSpanLayer',
     what: 'a span layer with no IGT scope, made by another app',
-    detect: (s) => count(spanLayers(s), (l) => !l.config?.igt?.scope),
+    detect: (s) => count(spanLayers(s), (l) => !l.config?.igt?.scope && !isLinkLayer(l)),
     foreign: true,
   },
   {
     key: 'layers.relationLayer',
     what: 'a relation layer (plaid-ud’s dependencies)',
-    detect: (s) => count(s.layers, (l) => l.key.startsWith('relation:')),
+    detect: (s) => count(s.layers, (l) => l.key.startsWith('relation:') && !isLinkLayer(l)),
     foreign: true,
   },
 
@@ -1207,7 +1214,7 @@ export const FEATURES = [
   {
     key: 'span.onForeignLayer',
     what: 'an annotation in a span layer with no IGT scope',
-    detect: (s) => count(allSpans(s), (sp) => !scopeOf(s, sp.layer)),
+    detect: (s) => count(allSpans(s), (sp) => !scopeOf(s, sp.layer) && !onLinkLayer(s, sp.layer)),
     foreign: true,
   },
   {
@@ -1394,11 +1401,18 @@ export const FEATURES = [
       }, 0),
   },
 
+  // Links between sentences
+  {
+    key: 'sentence.link',
+    what: 'a labelled link from one sentence to another of the same document (an ungrammatical form, a paraphrase)',
+    detect: (s) => sum(s, (d) => count(d.relations, (r) => onLinkLayer(s, r.layer))),
+  },
+
   // Relations (plaid-ud)
   {
     key: 'relation.value',
     what: 'a relation between two annotations',
-    detect: (s) => sum(s, (d) => d.relations.length),
+    detect: (s) => sum(s, (d) => count(d.relations, (r) => !onLinkLayer(s, r.layer))),
     foreign: true,
   },
 
