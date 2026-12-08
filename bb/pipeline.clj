@@ -113,6 +113,15 @@
   (p/shell {:dir "plaid-ui"} "npm" "ci")
   (p/shell {:dir "plaid-ui"} "npm" "run" "lint"))
 
+;; The converter (plaid-convert): source that runs plaid-igt's own code, so,
+;; like plaid-ui, its tests run under plaid-igt's vitest and what it owns
+;; here is a lint gate. Its parity with core is a nightly run
+;; (`run-convert-parity!`).
+(defn- lint-convert! []
+  (step "Lint the converter (plaid-convert)")
+  (p/shell {:dir "plaid-convert"} "npm" "ci")
+  (p/shell {:dir "plaid-convert"} "npm" "run" "lint"))
+
 (defn- test-app!
   "One app's install, tests and lint, and with `build?` its Vite build, which
   is the check that every module still parses."
@@ -145,11 +154,12 @@
   [build?]
   (ensure-node!)
   (lint-ui!)
+  (lint-convert!)
   (doseq [app js-suites] (test-app! app build?))
   (test-client-js!))
 
 ;; Every JavaScript package `bb ci-fast js <package>` takes, one CI job each.
-(def ^:private js-packages (vec (concat ["plaid-ui"] js-suites ["plaid-client-js"])))
+(def ^:private js-packages (vec (concat ["plaid-ui"] js-suites ["plaid-client-js" "plaid-convert"])))
 
 ;; ci.yml's js matrix names the packages by hand. A package missing there
 ;; would go untested on every push, so each job checks the list first.
@@ -185,6 +195,7 @@
   (cond
     (= pkg "plaid-ui") (lint-ui!)
     (= pkg "plaid-client-js") (test-client-js!)
+    (= pkg "plaid-convert") (lint-convert!)
     :else (do (doseq [d (installs-before pkg)]
                 (step (str "Install " d))
                 (p/shell {:dir d} "npm" "ci"))
@@ -289,6 +300,21 @@
    ["mirror.mjs" "the editor shows what the server keeps after each reshape, and asks about what it deletes"]
    ["composedArchive.mjs" "an archive whose text keeps a mark apart for its own token imports, and round trips identical"]
    ["vocabTsv.mjs" "a vocabulary TSV export reads back through Bulk Add"]])
+
+(defn run-convert-parity!
+  "The converter's stand-in for core against a private core: the same
+  imports on both, the snapshots, warnings and every export compared, and
+  the rule scenarios run on both (plaid-convert/e2e/parity.mjs)."
+  []
+  (ensure-repo-root!)
+  (ensure-node!)
+  (when-not (fs/which "clojure")
+    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
+  (when-not (fs/exists? "plaid-igt/node_modules")
+    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
+  (step "Converter parity: the stand-in for core answers as core does")
+  (p/shell {:dir "plaid-igt"}
+           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/parity.mjs"))
 
 (defn run-fidelity! []
   (ensure-repo-root!)

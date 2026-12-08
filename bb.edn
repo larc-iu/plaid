@@ -34,6 +34,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-fidelity!)}
 
+  convert-parity
+  {:doc "Run the converter's parity check: every import format's made-up fixture, and the fidelity kitchen sink's archives, imported both into a private plaid-core (booted from source on its own port and database, as `bb fidelity` boots one) and into plaid-convert's in-memory stand-in for core, then compared by snapshot, import warnings and every export, with the rule scenarios of plaid-convert/test/scenarios.js run on both. Fails on any difference plaid-convert/e2e/parity.mjs does not list with its reason. About a minute. Prereqs as for `bb fidelity`. Nightly runs it after the fidelity round trips."
+   :requires ([pipeline :as pl])
+   :task (pl/run-convert-parity!)}
+
   sample-prompts
   {:doc "Regenerate every assistant's prompt snapshot (plaid-agent/docs/igt/, docs/ud/ and docs/umr/SAMPLE_PROMPT.md) from the real prompt builders and tool tables. Run it in the same change as any tool or prompt edit: the test gate fails while a snapshot is stale. Uses the pipeline's one Python (PLAID_PYTHON, PLAID_AGENT_PYTHON or the `plaid-agent` env's), so no activation is needed."
    :requires ([pipeline :as pl])

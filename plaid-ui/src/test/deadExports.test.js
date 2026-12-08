@@ -37,13 +37,25 @@ const IMPORTER_TREES = [
   'plaid-dict/src',
   'plaid-agent/tests',
   'plaid-client-js/test',
+  'plaid-convert/src',
+  'plaid-convert/e2e',
+  'plaid-convert/test',
 ];
 
 // Where a dead export is a finding: every live app (`./apps.js`) and the
 // package they share, plus the e2e helper modules beside their specs. Both
 // lists read that one roster, so a fourth app is judged the day it arrives
 // rather than two weeks later.
-const CENSUS_TREES = ['plaid-ui/src', 'plaid-ui/e2e', ...appTrees('src', 'e2e')];
+// The converter is no app, but it is held to the same rule: it runs igt's
+// code, and an export of its own that nothing imports is as dead as an app's.
+const CENSUS_TREES = [
+  'plaid-ui/src',
+  'plaid-ui/e2e',
+  ...appTrees('src', 'e2e'),
+  'plaid-convert/src',
+  'plaid-convert/e2e',
+  'plaid-convert/test',
+];
 
 const SOURCE = /\.(js|jsx|mjs)$/;
 
@@ -268,6 +280,7 @@ const packageEntries = () => {
     'plaid-umr',
     'plaid-dict',
     'plaid-client-js',
+    'plaid-convert',
   ]) {
     const file = path.join(repo, dir, 'package.json');
     if (!fs.existsSync(file)) continue;

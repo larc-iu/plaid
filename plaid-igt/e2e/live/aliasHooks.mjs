@@ -10,7 +10,9 @@ const PREFIXES = [
   ['@/', 'plaid-igt/src/'],
 ];
 
-const UI_SRC = new URL('plaid-ui/src/', REPO).href;
+// The packages with no node_modules of their own for what they run: the
+// shared UI package, and the converter, which runs this app's code.
+const SHARED = [new URL('plaid-ui/src/', REPO).href, new URL('plaid-convert/', REPO).href];
 const APP_ENTRY = new URL('plaid-igt/src/main.jsx', REPO).href;
 // Not a path, a URL or a node builtin.
 const BARE = /^(?![./]|node:|file:|data:)/;
@@ -44,7 +46,11 @@ export async function resolve(specifier, context, nextResolve) {
   // A package the shared code imports by name (i18next under lib/i18n.js) is
   // installed in the app, not beside the shared code, as plaid-ui/vite.js
   // arranges for a build. So it is looked up as though the app had asked.
-  if (BARE.test(specifier) && context.parentURL?.startsWith(UI_SRC)) {
+  if (
+    BARE.test(specifier) &&
+    SHARED.some((dir) => context.parentURL?.startsWith(dir)) &&
+    !context.parentURL.includes('/node_modules/')
+  ) {
     return nextResolve(specifier, { ...context, parentURL: APP_ENTRY });
   }
   return nextResolve(specifier, context);

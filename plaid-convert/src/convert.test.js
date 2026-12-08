@@ -1,0 +1,186 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { strFromU8, unzipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { convert, EXPORTS, exportProject, listFormats } from './convert.js';
+import { importFiles } from './importers.js';
+import { memCore } from './core/memCore.js';
+import { ALL, eaf, srt, wav } from '../test/fixtures.js';
+import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
+import { snapshotProject } from '../../plaid-igt/e2e/fidelity/snapshot.mjs';
+import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
+import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
+import nativeList from '../../plaid-igt/src/test/fidelity/formats/native.js';
+import { IMPORT_STAMP_KEYS } from '../../plaid-igt/src/import/stamps.js';
+
+const entries = (file) =>
+  file.bytes[0] === 0x50 && file.bytes[1] === 0x4b
+    ? Object.fromEntries(Object.entries(unzipSync(file.bytes)))
+    : { [file.name]: file.bytes };
+const texts = (file) =>
+  Object.fromEntries(
+    Object.entries(entries(file))
+      .filter(([p]) => !/\.wav$/i.test(p))
+      .map(([p, b]) => [p, strFromU8(b)]),
+  );
+
+let scratch;
+beforeAll(async () => {
+  scratch = await mkdtemp(join(tmpdir(), 'plaid-convert-'));
+});
+afterAll(async () => {
+  await rm(scratch, { recursive: true, force: true });
+});
+
+// A project made only of a lexicon has no document, and every format but the
+// archive exports documents: runExport refuses it with "Nothing to export".
+const TARGETS = (from) => (from === 'lexicon' ? ['plaid-igt-json'] : Object.keys(EXPORTS));
+
+describe('every made-up input converts to every format that can take it', () => {
+  for (const [from, files] of Object.entries(ALL())) {
+    for (const to of TARGETS(from)) {
+      it(`${from} to ${to}`, async () => {
+        const out = await convert(files, { from, to });
+        expect(out.files).toHaveLength(1);
+        // The format's own validator, where there is one (an XSD or RELAX NG
+        // schema through xmllint, pycldf), skipped where the tool is missing
+        // unless PLAID_VALIDATORS_REQUIRED says otherwise. The LaTeX book is
+        // compiled only in the nightly fidelity run.
+        if (to !== 'latex') {
+          const [file] = out.files;
+          const results = await validateExport(scratch, `${from}-${to}`, to, {
+            bytes: file.bytes,
+            filename: file.name,
+          });
+          expect(results.filter((r) => r.state === 'fail')).toEqual([]);
+        }
+      }, 60_000);
+    }
+  }
+
+  it('refuses to export a lexicon alone to a format of documents', async () => {
+    await expect(convert(ALL().lexicon, { from: 'lexicon', to: 'flextext' })).rejects.toThrow(
+      /Nothing to export/,
+    );
+  });
+});
+
+describe('what a conversion carries', () => {
+  it('carries an ELAN corpus into FLEx with its words, morphemes and times', async () => {
+    const out = await convert([eaf(), wav()], { from: 'eaf', to: 'flextext' });
+    const xml = Object.values(texts(out.files[0])).find((t) => t.includes('<document'));
+    for (const form of ['tamika', 'tami', 'ka', 'sawé']) expect(xml).toContain(`>${form}</item>`);
+    expect(xml).toContain('begin-time-offset="2900" end-time-offset="3800"');
+    // The tiers name the fields ("ge", "ft"), and a field FLEx has no item
+    // for goes as a note: the review screen is where a person renames them.
+    expect(xml).toContain('>The fish swim.</item>');
+  });
+
+  it('brings a FLEx text back to FLEx with its glosses, POS and morph types', async () => {
+    const out = await convert(ALL().flextext, { from: 'flextext', to: 'flextext' });
+    const xml = Object.values(texts(out.files[0])).find((t) => t.includes('<document'));
+    expect(xml).toContain('<item type="gls" lang="en">fish</item>');
+    expect(xml).toContain('<item type="pos" lang="en">n</item>');
+    expect(xml).toContain('<morph type="suffix">');
+  });
+
+  it('carries the recording over to ELAN byte for byte', async () => {
+    const recording = wav();
+    const out = await convert([eaf(), recording], { from: 'eaf', to: 'elan' });
+    const files = entries(out.files[0]);
+    const stored = Object.entries(files).find(([p]) => /\.wav$/i.test(p));
+    expect(stored?.[1]).toEqual(recording.bytes);
+    expect(strFromU8(Object.entries(files).find(([p]) => /\.eaf$/i.test(p))[1])).toContain(
+      'MEDIA_DESCRIPTOR',
+    );
+  });
+
+  it('carries a FieldWorks lexicon into LIFT, every entry', async () => {
+    const out = await convert(ALL().fwbackup, { from: 'fwbackup', to: 'flextext' });
+    const lift = Object.entries(texts(out.files[0])).find(([p]) => p.endsWith('.lift'))[1];
+    expect(lift.match(/<entry /g)).toHaveLength(6);
+    for (const form of ['tami', 'ka', 'nela', 'ilo', 'sawé', 'kolu']) expect(lift).toContain(form);
+  });
+
+  it('keeps the times from subtitles to subtitles', async () => {
+    const out = await convert([srt()], { from: 'srt', to: 'vtt' });
+    const vtt = Object.values(texts(out.files[0])).join('\n');
+    expect(vtt).toContain('00:00:00.000 --> 00:00:01.500');
+    expect(vtt).toContain('00:00:02.900 --> 00:00:03.800');
+  });
+
+  it('names the project after its input unless told', async () => {
+    const out = await convert(ALL().cldf, { from: 'cldf', to: 'plaintext', name: 'Shore' });
+    expect(out.files[0].name).toMatch(/^Shore/);
+  });
+
+  it('lists every format with its direction', () => {
+    const formats = Object.fromEntries(listFormats().map((f) => [f.id, f.direction]));
+    expect(formats).toMatchObject({ eaf: 'in', elan: 'out', flextext: 'both', textgrid: 'both' });
+  });
+});
+
+describe('an archive written by the stand-in reads back as it was', () => {
+  for (const [from, files] of Object.entries(ALL())) {
+    it(`${from} through the Plaid IGT archive`, async () => {
+      const first = memCore();
+      const a = await importFiles(first.client, { from, files, name: 'Round trip' });
+      const archive = await exportProject(first.client, a.projectId, 'plaid-igt-json');
+      const second = memCore();
+      const b = await importFiles(second.client, {
+        from: 'native',
+        files: archive.files,
+        name: 'Round trip',
+      });
+      const source = await snapshotProject(first.client, a.projectId);
+      // The import's own marks, which the archive leaves out by design
+      // (IMPORT_STAMP_KEYS in plaid-igt/src/import/stamps.js).
+      for (const d of source.documents) for (const k of IMPORT_STAMP_KEYS) delete d.metadata[k];
+      const { expected, actual } = expectRoundTrip({
+        list: nativeList,
+        source,
+        actual: await snapshotProject(second.client, b.projectId),
+        bare: null,
+        sameCore: false,
+      });
+      expect(diffSnapshots(expected, actual, { limit: 20 })).toEqual([]);
+      expect([...first.gaps, ...second.gaps]).toEqual([]);
+    });
+  }
+});
+
+describe('the command line', () => {
+  it('converts a file in plain node from a fresh build, with no loader hooks', async () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const outDir = join(scratch, 'dist');
+    // The build as `npm run build` makes it, in a child process: inside the
+    // test runner the config's own `import.meta.url` reads differently.
+    await promisify(execFile)(
+      process.execPath,
+      [
+        join(root, '../plaid-igt/node_modules/vite/bin/vite.js'),
+        'build',
+        '--config',
+        join(root, 'vite.config.js'),
+        '--outDir',
+        outDir,
+      ],
+      { cwd: root },
+    );
+    const input = join(scratch, 'lake.srt');
+    await writeFile(input, srt().bytes);
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [join(root, 'bin/plaid-convert.mjs'), 'srt', 'vtt', input, '--out', join(scratch, 'out')],
+      { env: { ...process.env, PLAID_CONVERT_BUILD: join(outDir, 'plaid-convert.mjs') } },
+    );
+    const written = stdout.trim().split('\n').at(-1);
+    expect(written).toMatch(/lake/);
+    const zip = new Uint8Array(await readFile(written));
+    expect(Object.values(texts({ name: written, bytes: zip })).join('\n')).toContain('WEBVTT');
+  }, 120_000);
+});

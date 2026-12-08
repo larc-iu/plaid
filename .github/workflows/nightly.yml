@@ -137,6 +137,14 @@ jobs:
           PLAID_VALIDATORS_REQUIRED: '1'
           PLAID_LATEX_REQUIRED: '1'
         run: bb fidelity
+      # The converter's stand-in for core (plaid-convert) against a private
+      # core: the same imports on both, compared by snapshot, warnings and
+      # every export. Nightly only, like the round trips above, since it
+      # boots a core.
+      - name: Run the converter parity
+        env:
+          PLAID_PYTHON: python
+        run: bb convert-parity
 
   # The Playwright suites, each on a plaid-core booted from source with a
   # fresh database and a Vite dev server of its own, one after another (about
