@@ -244,12 +244,11 @@ export const ImportElanDocuments = () => {
     try {
       // What the run is planned against: the project and what earlier
       // imports left in it, as read. A change made since refuses the run.
-      const snapshot = retrying
-        ? {
-            project: await client.projects.get(projectId),
-            prior: await priorImports(client, projectId),
-          }
-        : { project, prior };
+      // A listing the screen has not finished reading is read here.
+      const snapshot = {
+        project: retrying ? await client.projects.get(projectId) : project,
+        prior: retrying || !prior ? await priorImports(client, projectId) : prior,
+      };
       const structure = planElanAddition(batch.build, snapshot, {
         priorMode,
         done: doneForRetry(finished, mapping),
