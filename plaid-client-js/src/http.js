@@ -233,11 +233,24 @@ export function makeNetworkError(originalError, url, method) {
 // else's slow write instead of dying partway through.
 export const BUSY_RETRIES = 4;
 export const BUSY_BACKOFF_MS = 250;
+// Past that budget, a write refused because another holds the write lock
+// ("Database busy") keeps waiting, a try every BUSY_WAIT_STEP_MS, until
+// BUSY_WAIT_MS has passed since its first try. Someone else's large import
+// holds the lock for as long as one document takes to write, and a save made
+// meanwhile is then slow rather than lost. Any other 503 gives up as before.
+export const BUSY_WAIT_MS = 180_000;
+export const BUSY_WAIT_STEP_MS = 2_000;
+
+/** Whether `error` is core's refusal of a write that could not take the write lock. */
+const isLockBusy = (error) =>
+  error?.status === 503 && /^Database busy/.test(String(error?.responseData?.error ?? ''));
 
 /**
  * Run `attempt`, retrying while it rejects with a 503. Exponential backoff
  * with full jitter, so two clients that collide don't march in lockstep and
- * collide again on every retry.
+ * collide again on every retry. Past `retries`, a refusal for the write
+ * lock ("Database busy") is tried again every `stepMs` until `waitMs` has
+ * passed since the first try.
  *
  * `attempt` must perform the whole request, not just await a prepared one:
  * a fetch body and an AbortSignal.timeout are both single-use.
@@ -246,14 +259,25 @@ export const BUSY_BACKOFF_MS = 250;
  */
 export async function retryWhileBusy(
   attempt,
-  { retries = BUSY_RETRIES, baseDelayMs = BUSY_BACKOFF_MS, onRetry } = {},
+  {
+    retries = BUSY_RETRIES,
+    baseDelayMs = BUSY_BACKOFF_MS,
+    waitMs = BUSY_WAIT_MS,
+    stepMs = BUSY_WAIT_STEP_MS,
+    onRetry,
+  } = {},
 ) {
+  const started = Date.now();
   for (let i = 0; ; i += 1) {
     try {
       return await attempt();
     } catch (error) {
-      if (error?.status !== 503 || i >= retries) throw error;
-      const delay = Math.round(baseDelayMs * 2 ** i * (0.5 + Math.random()));
+      if (error?.status !== 503) throw error;
+      const waiting = i >= retries;
+      if (waiting && !(isLockBusy(error) && Date.now() - started < waitMs)) throw error;
+      const delay = waiting
+        ? stepMs
+        : Math.round(baseDelayMs * 2 ** i * (0.5 + Math.random()));
       onRetry?.({ attempt: i + 1, retries, delay, error });
       await new Promise((resolve) => setTimeout(resolve, delay));
     }

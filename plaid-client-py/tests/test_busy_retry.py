@@ -122,3 +122,29 @@ def test_a_batch_may_have_a_timeout_of_its_own():
             b.tokens.delete('01a145d5-de24-7000-8ec3-000000000000')
     assert seen == [0.05, 600.0, 0.07]
     assert client.batch_timeout == 600.0
+
+
+def test_past_the_budget_a_refusal_for_the_write_lock_keeps_waiting_until_the_wait_is_over():
+    def lock_busy():
+        return PlaidAPIError('Database busy, please retry', status=503,
+                             response_data={'error': 'Database busy, please retry'})
+
+    calls = []
+
+    def attempt():
+        calls.append(1)
+        if len(calls) < BUSY_RETRIES + 6:
+            raise lock_busy()
+        return 'ok'
+
+    assert retry_while_busy(attempt, base_delay=0, step=0) == 'ok'
+
+    calls.clear()
+
+    def always():
+        calls.append(1)
+        raise lock_busy()
+
+    with pytest.raises(PlaidAPIError):
+        retry_while_busy(always, base_delay=0, step=0.001, wait=0.02)
+    assert len(calls) > BUSY_RETRIES + 1

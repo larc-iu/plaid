@@ -123,6 +123,18 @@ def query_timeout(client):
 # is safe, including for a batch (which is all-or-nothing by construction).
 BUSY_RETRIES = 4
 BUSY_BACKOFF_S = 0.25
+# Past that budget, a write refused because another holds the write lock
+# ("Database busy") keeps waiting, a try every BUSY_WAIT_STEP_S, until
+# BUSY_WAIT_S has passed since its first try. Someone else's large import
+# holds the lock for as long as one document takes to write, and a save made
+# meanwhile is then slow rather than lost. Any other 503 gives up as before.
+BUSY_WAIT_S = 180.0
+BUSY_WAIT_STEP_S = 2.0
+
+
+def _is_lock_busy(e):
+    data = e.response_data if isinstance(getattr(e, 'response_data', None), dict) else {}
+    return getattr(e, 'status', None) == 503 and str(data.get('error') or '').startswith('Database busy')
 
 # Sentinel distinguishing "no per-call timeout override" from an explicit
 # ``timeout=None`` (which disables the timeout for that call).
@@ -172,8 +184,11 @@ class PlaidAPIError(Exception):
         self.idempotency_key = None
 
 
-def retry_while_busy(attempt, retries=BUSY_RETRIES, base_delay=BUSY_BACKOFF_S, on_retry=None):
-    """Run ``attempt``, retrying while it raises a 503.
+def retry_while_busy(attempt, retries=BUSY_RETRIES, base_delay=BUSY_BACKOFF_S, on_retry=None,
+                     wait=BUSY_WAIT_S, step=BUSY_WAIT_STEP_S):
+    """Run ``attempt``, retrying while it raises a 503. Past ``retries``, a
+    refusal for the write lock ("Database busy") is tried again every ``step``
+    seconds until ``wait`` seconds have passed since the first try.
 
     Exponential backoff with full jitter, so two clients that collide do not
     march in lockstep and collide again on every retry. ``attempt`` must
@@ -181,13 +196,17 @@ def retry_while_busy(attempt, retries=BUSY_RETRIES, base_delay=BUSY_BACKOFF_S, o
     ``on_retry`` hears ``{'attempt', 'retries', 'delay', 'error'}`` (delay in
     seconds) before each wait.
     """
+    started = time.monotonic()
     for i in itertools.count():
         try:
             return attempt()
         except PlaidAPIError as e:
-            if getattr(e, 'status', None) != 503 or i >= retries:
+            if getattr(e, 'status', None) != 503:
                 raise
-            delay = base_delay * 2 ** i * (0.5 + random.random())
+            waiting = i >= retries
+            if waiting and not (_is_lock_busy(e) and time.monotonic() - started < wait):
+                raise
+            delay = step if waiting else base_delay * 2 ** i * (0.5 + random.random())
             if on_retry:
                 on_retry({'attempt': i + 1, 'retries': retries, 'delay': delay, 'error': e})
             time.sleep(delay)

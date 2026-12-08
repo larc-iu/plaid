@@ -164,3 +164,27 @@ test('a batch may have a timeout of its own, for that batch alone', async () => 
     globalThis.fetch = realFetch;
   }
 });
+
+test("past the budget, a refusal for the write lock keeps waiting, until the wait is over", async () => {
+  const lockBusy = () =>
+    Object.assign(new Error("HTTP 503 Database busy, please retry"), {
+      status: 503,
+      responseData: { error: "Database busy, please retry" },
+    });
+  let attempts = 0;
+  const result = await retryWhileBusy(async () => {
+    attempts += 1;
+    if (attempts < BUSY_RETRIES + 6) throw lockBusy();
+    return "ok";
+  }, { baseDelayMs: 0, stepMs: 0 });
+  assert.strictEqual(result, "ok");
+  attempts = 0;
+  await assert.rejects(
+    retryWhileBusy(async () => {
+      attempts += 1;
+      throw lockBusy();
+    }, { baseDelayMs: 0, stepMs: 1, waitMs: 20 }),
+    (e) => e.status === 503,
+  );
+  assert.ok(attempts > BUSY_RETRIES + 1);
+});
