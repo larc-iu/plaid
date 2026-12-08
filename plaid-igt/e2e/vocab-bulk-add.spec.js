@@ -1,0 +1,109 @@
+import PlaidClient from '@larc-iu/plaid-client';
+import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { getFixture } from './fixtureProject.js';
+
+// Bulk Add through its dialog: a table pasted into a vocabulary that holds
+// two headwords spelled alike, a headword with a sense, and a closed list of
+// parts of speech. The review counts what the import will do, Add writes
+// exactly that (new entries, blanks filled, a value off the list left out),
+// and an entry changed by someone else between the review and Add makes the
+// dialog show the review again rather than write.
+
+const FIELDS = {
+  gloss: { inline: true, role: 'gloss' },
+  pos: { inline: true, role: 'pos', tagset: 'POS' },
+  morphType: { inline: false },
+};
+const TAGSETS = { POS: { mode: 'closed', values: [{ value: 'n' }, { value: 'v' }] } };
+const TABLE = [
+  'Form\tGloss\tPOS',
+  'pele\tsing\tv',
+  'kai\teat\tv',
+  'nima\thand\t',
+  'tami\tfish\tX',
+  'loa\twater\tn',
+].join('\n');
+
+let client;
+let projectId;
+const made = [];
+
+const lexicon = async (stamp) => {
+  const vocab = await client.vocabLayers.create(projectId, `bulk-add ${stamp}`);
+  made.push(vocab.id);
+  await client.vocabLayers.setConfig(vocab.id, 'igt', 'fields', FIELDS);
+  await client.vocabLayers.setConfig(vocab.id, 'igt', 'tagsets', TAGSETS);
+  const ids = {};
+  ids.p1 = (await client.vocabItems.create(vocab.id, 'pele', { gloss: 'sing' })).id;
+  ids.p2 = (await client.vocabItems.create(vocab.id, 'pele', { gloss: 'dance' })).id;
+  ids.n1 = (await client.vocabItems.create(vocab.id, 'nima', { pos: 'n' })).id;
+  ids.n2 = (
+    await client.vocabItems.create(vocab.id, 'nima', {
+      gloss: 'arm',
+      parent: ids.n1,
+      senseOrder: 1,
+    })
+  ).id;
+  return { vocab, ids };
+};
+
+const openReview = async (page, vocab) => {
+  await seedAuth(page);
+  await page.goto(`/#/vocabularies/${vocab.id}`);
+  await page.getByRole('button', { name: 'Bulk Add' }).click();
+  await page.locator('textarea').fill(TABLE);
+  await page.getByRole('button', { name: 'Next: columns' }).click();
+  await page.getByRole('button', { name: 'Next: review' }).click();
+};
+
+test.beforeAll(async () => {
+  client = new PlaidClient(CORE, readToken().token);
+  ({ projectId } = await getFixture());
+});
+
+test.afterAll(async () => {
+  for (const id of made) await client.vocabLayers.delete(id).catch(() => {});
+});
+
+test('writes what the review counts: new entries, blanks filled, an off-list value left out', async ({
+  page,
+}) => {
+  const { vocab, ids } = await lexicon(Date.now());
+  await openReview(page, vocab);
+  // kai, tami and loa are new. pele's first headword takes the part of
+  // speech, nima's headword the gloss its sense does not contradict.
+  const add = page.getByRole('button', { name: 'Add 3 · update 2' });
+  await expect(add).toBeVisible();
+  await add.click();
+  await expect(page.getByText('Bulk Add complete')).toBeVisible({ timeout: 30_000 });
+
+  const after = await client.vocabLayers.get(vocab.id, true);
+  const byId = new Map(after.items.map((it) => [it.id, it]));
+  expect(byId.get(ids.p1).metadata).toMatchObject({ gloss: 'sing', pos: 'v' });
+  expect(byId.get(ids.p2).metadata).toEqual({ gloss: 'dance' });
+  expect(byId.get(ids.n1).metadata).toMatchObject({ gloss: 'hand', pos: 'n' });
+  const added = after.items.filter((it) => !Object.values(ids).includes(it.id));
+  expect(added.map((it) => [it.form, it.metadata]).sort()).toEqual([
+    ['kai', { gloss: 'eat', pos: 'v' }],
+    ['loa', { gloss: 'water', pos: 'n' }],
+    // X is not on the closed list, so it is left out of the row.
+    ['tami', { gloss: 'fish' }],
+  ]);
+});
+
+test('shows the review again when an entry changed after it, and writes nothing', async ({
+  page,
+}) => {
+  const { vocab, ids } = await lexicon(Date.now() + 1);
+  await openReview(page, vocab);
+  await expect(page.getByRole('button', { name: 'Add 3 · update 2' })).toBeVisible();
+  // Someone else fills the blank this import would fill.
+  await client.vocabItems.patchMetadata(ids.n1, [{ op: 'set', path: ['gloss'], value: 'palm' }]);
+  await page.getByRole('button', { name: 'Add 3 · update 2' }).click();
+  await expect(
+    page.getByText('Entries changed since this review. Check the changes again.'),
+  ).toBeVisible({ timeout: 30_000 });
+  const after = await client.vocabLayers.get(vocab.id, true);
+  expect(after.items).toHaveLength(4);
+  expect(after.items.find((it) => it.id === ids.p1).metadata).toEqual({ gloss: 'sing' });
+});
