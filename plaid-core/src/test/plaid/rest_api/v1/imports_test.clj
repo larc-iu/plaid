@@ -249,13 +249,21 @@
     (is (= 201 (:status r)) (pr-str (:body r)))
     (is (= 2 (count-rows :project_vocabs)))
     (is (= 1 (count-rows :vocab_links)))
-    (testing "a borrowed vocabulary takes nothing from here"
+    (testing "a borrowed vocabulary takes no config or comments from here"
       (let [before (table-counts)
             r (send-import admin-request {:project {:id (:project p-ids)
-                                                    :vocabs [{:id qv :link true :items [{:id (id) :form "zz"}]}]}})]
+                                                    :vocabs [{:id qv :link true :config {:igt {:x 1}}}]}})]
         (is (= 400 (:status r)))
         (is (= "project.vocabs[0]" (get-in r [:body :at])))
         (is (= before (table-counts)))))
+    (testing "a borrowed vocabulary its importer may write takes entries and cells (a lexicon added to)"
+      (let [r (send-import admin-request {:project {:id (:project p-ids)
+                                                    :vocabs [{:id qv :link true
+                                                              :set-config [{:namespace "igt" :key "tagsets"
+                                                                            :value {} :expected nil}]
+                                                              :items [{:id (id) :form "zz"}]}]}})]
+        (is (= 201 (:status r)) (pr-str (:body r)))
+        (is (= 4 (:n (psc/q1 fixtures/db {:select [[:%count.* :n]] :from [:vocab_items] :where [:= :vocab_layer_id qv]}))))))
     (testing "nor is one of another project written as this project's"
       (let [before (table-counts)
             r (send-import admin-request {:project {:id (:project p-ids)
@@ -588,7 +596,10 @@
                                                                              (igt-document p-ids :name "Linked")
                                                                              (:item p-ids) (:item p-ids))]}
                 "a guideline into P" {:project {:id (:project p-ids) :guidelines [{:id (id) :title "Rules"}]}}
-                "P borrowing Q's vocabulary" {:project {:id (:project p-ids) :vocabs [{:id (:vocab q-ids) :link true}]}}}
+                "P borrowing Q's vocabulary" {:project {:id (:project p-ids) :vocabs [{:id (:vocab q-ids) :link true}]}}
+                "entries into Q's vocabulary, borrowed" {:project {:id (:project p-ids)
+                                                                   :vocabs [{:id (:vocab q-ids) :link true
+                                                                             :items [{:id (id) :form "zz"}]}]}}}
         outcomes (atom {})]
     (doseq [[caller [role request-fn]] (callers p-ids q-ids)
             [what body] bodies]
@@ -625,7 +636,9 @@
       (is (= 201 (@outcomes ["writer" "a document linking P's entry, with comments"])))
       (is (= 201 (@outcomes ["writer" "a guideline into P"])))
       (is (= 403 (@outcomes ["maintainer" "P borrowing Q's vocabulary"])))
-      (is (= 201 (@outcomes ["admin" "P borrowing Q's vocabulary"]))))
+      (is (= 201 (@outcomes ["admin" "P borrowing Q's vocabulary"])))
+      (is (= 403 (@outcomes ["maintainer" "entries into Q's vocabulary, borrowed"])))
+      (is (= 201 (@outcomes ["admin" "entries into Q's vocabulary, borrowed"]))))
     ;; The table, for whoever wants to read it.
     (when-let [f (System/getenv "PLAID_IMPORT_AUTH_OUT")]
       (spit f (pr-str (into (sorted-map) @outcomes))))))

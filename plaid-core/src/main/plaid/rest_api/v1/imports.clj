@@ -537,18 +537,20 @@
                          ". List a parent layer before its children.")))))
 
 (defn- vocab-misshapen
-  "The refusal of a vocabulary both made and borrowed, or borrowed with
-  anything but its id: a borrowed vocabulary is another project's, which
-  this import does not write."
+  "The refusal of a vocabulary both made and borrowed, or borrowed with its
+  own config or comments: a borrowed vocabulary is another project's, and an
+  import may add entries to it and compare and set its cells (as a lexicon
+  its maintainer adds to), each through the route that checks the home
+  project's rights, and nothing else."
   [{:keys [project]}]
   (first (for [[vi {:keys [name link] :as v}] (map-indexed vector (:vocabs project))
                :let [at (str "project.vocabs[" vi "]")]
                :when link
                :let [error (cond
                              name "A vocabulary is made here (name) or borrowed (link), not both."
-                             (seq (dissoc v :id :link))
-                             (str "A borrowed vocabulary is another project's: link takes nothing "
-                                  "but the vocabulary's id."))]
+                             (seq (dissoc v :id :link :items :set-config :expected))
+                             (str "A borrowed vocabulary is another project's: link takes the vocabulary's "
+                                  "id, the entries to add to it and cells compared and set, nothing else."))]
                :when error]
            (refusal 400 at error))))
 
