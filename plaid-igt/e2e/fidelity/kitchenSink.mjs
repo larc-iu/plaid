@@ -1,5 +1,5 @@
 // The kitchen sink: projects that between them hold every feature in
-// src/test/fidelity/catalog.js at least once.
+// src/fidelity/catalog.js at least once.
 //
 // Wherever the app has a code path for a feature, the builder takes it: the
 // setup wizard's executor, the settings screens' config writes, and the

@@ -35,9 +35,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { attribute, diffSnapshots } from '../../src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../src/test/fidelity/expect/index.js';
-import cldfList from '../../src/test/fidelity/formats/cldf.js';
-import elanList from '../../src/test/fidelity/formats/elan.js';
-import nativeList from '../../src/test/fidelity/formats/native.js';
+import cldfList from '../../src/fidelity/formats/cldf.js';
+import elanList from '../../src/fidelity/formats/elan.js';
+import nativeList from '../../src/fidelity/formats/native.js';
 import { coreForRun } from './core.mjs';
 import {
   copyFromRead,
@@ -49,7 +49,7 @@ import {
 import { canonicalExport, diffExports } from './fixedPoint.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
 import { REFUSALS } from './refusals.mjs';
-import { snapshotProject } from './snapshot.mjs';
+import { snapshotProject } from '../../src/fidelity/snapshot.js';
 
 // A copy is the native round trip made in one step, so it keeps what the
 // archive keeps.

@@ -22,10 +22,10 @@ import { readFile } from 'node:fs/promises';
 import { cpLength, cpIndexOf } from '@larc-iu/plaid-client';
 import { clone, diffSnapshots } from '../../src/test/fidelity/compare.js';
 import { finalize } from '../../src/test/fidelity/expect/snap.js';
-import nativeList from '../../src/test/fidelity/formats/native.js';
+import nativeList from '../../src/fidelity/formats/native.js';
 import { coreForRun } from './core.mjs';
 import { exportProject, importProject } from './drivers.mjs';
-import { snapshotProject } from './snapshot.mjs';
+import { snapshotProject } from '../../src/fidelity/snapshot.js';
 
 const keep = process.argv.includes('--keep');
 const t0 = Date.now();

@@ -22,7 +22,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { coreForRun } from '../../plaid-igt/e2e/fidelity/core.mjs';
 import { exportProject as fidelityExport } from '../../plaid-igt/e2e/fidelity/drivers.mjs';
 import { buildKitchenSink } from '../../plaid-igt/e2e/fidelity/kitchenSink.mjs';
-import { snapshotProject, stableStringify } from '../../plaid-igt/e2e/fidelity/snapshot.mjs';
+import { snapshotProject, stableStringify } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { memCore, STAND_IN_USER } from '../src/core/memCore.js';
 import { importFiles } from '../src/importers.js';

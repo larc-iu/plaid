@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { fixture } from '../../src/test/fixturesDir.js';
 import { coreForRun } from './core.mjs';
 import { importParsed, parseBackup } from './flexImport.mjs';
-import { snapshotProject } from './snapshot.mjs';
+import { snapshotProject } from '../../src/fidelity/snapshot.js';
 
 const DEFAULT_DIR = fixture('fwsamples');
 

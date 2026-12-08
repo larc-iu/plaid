@@ -13,8 +13,8 @@
 
 import { STRIPS } from './strips.js';
 import { IGT_NAMESPACE as IGT } from '../../../domain/igtConfig.js';
-import { FEATURE_KEYS } from '../catalog.js';
-import list from '../formats/vocabTsv.js';
+import { FEATURE_KEYS } from '../../../fidelity/catalog.js';
+import list from '../../../fidelity/formats/vocabTsv.js';
 
 /**
  * The vocabulary is the one thing the file IS about, so what it says about the

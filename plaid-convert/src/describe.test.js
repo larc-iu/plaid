@@ -5,7 +5,7 @@ import { importFiles } from './importers.js';
 import { ChoiceError } from './choices.js';
 import { memCore } from './core/memCore.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from '../test/fixtures.js';
-import { snapshotProject } from '../../plaid-igt/e2e/fidelity/snapshot.mjs';
+import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../../plaid-igt/src/import/vocabBulk.js';
 import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';

@@ -65,8 +65,8 @@ not clobber each other's and fail with `browserContext.close: ENOENT`.
 - `fidelity/`: the import/export fidelity campaign. Unlike everything above it
   runs on a PRIVATE core it boots from source (`core.mjs`), never on :8085.
   `kitchenSink.mjs` builds projects holding every feature in
-  `src/test/fidelity/catalog.js`, `snapshot.mjs` reads a project back as one
-  id-free value, and `coverage.mjs` checks the one against the other.
+  `src/fidelity/catalog.js`, `src/fidelity/snapshot.js` reads a project back as
+  one id-free value, and `coverage.mjs` checks the one against the other.
   `roundTrip.mjs` exports the kitchen sink through native, CLDF and ELAN
   (`drivers.mjs`, the screens' own calls), imports each export, and compares the
   new project with what the format's loss list says should come back
@@ -98,5 +98,7 @@ not clobber each other's and fail with `browserContext.close: ENOENT`.
     afterwards, side by side (`flexImport.mjs` drives the import for this and
     for `realFiles.mjs`).
 
-  The per-format loss lists and the guards that keep the catalog in step with
-  core are in `src/test/fidelity/` and run with `npm test`.
+  The catalog, the per-format loss lists and the snapshot are product code in
+  `src/fidelity/`, since the converter's loss report reads them too. The guards
+  that keep the catalog in step with core are in `src/test/fidelity/` and run
+  with `npm test`.

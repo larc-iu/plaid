@@ -2,7 +2,7 @@
 // can name.
 //
 // Each feature has a stable `key`, a sentence saying what it is, and `detect`,
-// which counts it in one project snapshot (e2e/fidelity/snapshot.mjs). Three
+// which counts it in one project snapshot (src/fidelity/snapshot.js). Three
 // things lean on this list:
 //
 //   - the kitchen-sink builder (e2e/fidelity/kitchenSink.mjs) has to make every
@@ -24,12 +24,11 @@
 // show. Every other detector must count zero there, which is what catches a
 // detector that is true of everything.
 
-import { provState } from '@larc-iu/plaid-client';
-import { isProvKey } from './expect/snap.js';
-import { sanitizeFilename } from '@ui/lib/download.js';
-import { fieldNameLang } from '../../domain/fieldNames.js';
-import { hasLanguageIdentity, isTokenIgnored } from '../../domain/igtConfig.js';
-import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../../domain/vocabFields.js';
+import { PROVENANCE_KEYS, provState } from '@larc-iu/plaid-client';
+import { sanitizeFilename } from '@ui/lib/filename.js';
+import { fieldNameLang } from '../domain/fieldNames.js';
+import { hasLanguageIdentity, isTokenIgnored } from '../domain/igtConfig.js';
+import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../domain/vocabFields.js';
 
 // ---- snapshot helpers ---------------------------------------------------------
 
@@ -78,6 +77,7 @@ const spanOnRole = (sp, role) =>
 const cps = (str) => [...(str ?? '')];
 const hasProv = (md, key) => md && md[key] != null;
 const provIs = (state) => (x) => provState(x.metadata) === state;
+const isProvKey = (k) => PROVENANCE_KEYS.includes(k);
 const baseline = (d) => d.texts.find((t) => t.layer === 'text:baseline')?.body ?? null;
 
 // "word:4-9" -> "4-9", for matching a morpheme to its word by extent.

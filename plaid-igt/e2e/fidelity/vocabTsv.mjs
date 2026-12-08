@@ -12,7 +12,7 @@
 //
 // Only a vocabulary's entries are in the file, so each side is compared as a
 // project holding one vocabulary and nothing else, against the vocabTsv loss
-// list (src/test/fidelity/formats/vocabTsv.js).
+// list (src/fidelity/formats/vocabTsv.js).
 //
 // The core is the campaign's private one (core.mjs), never the dev core.
 
@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { attribute, diffSnapshots } from '../../src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../src/test/fidelity/expect/index.js';
-import list from '../../src/test/fidelity/formats/vocabTsv.js';
+import list from '../../src/fidelity/formats/vocabTsv.js';
 import {
   AMBIGUOUS_NEW,
   CONFLICT_NEW,
@@ -38,7 +38,7 @@ import { IGT_NAMESPACE } from '../../src/domain/igtConfig.js';
 import { coreForRun } from './core.mjs';
 import { exportProject } from './drivers.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
-import { snapshotProject } from './snapshot.mjs';
+import { snapshotProject } from '../../src/fidelity/snapshot.js';
 
 const arg = (name, fallback = null) => {
   const i = process.argv.indexOf(name);

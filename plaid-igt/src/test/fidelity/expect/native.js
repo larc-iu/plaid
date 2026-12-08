@@ -7,7 +7,7 @@
 // rather than written onto the expected one, because the date it holds is the
 // comment's creation date, which a snapshot does not keep.
 
-import { stableStringify } from '../stable.js';
+import { stableStringify } from '../../../fidelity/stable.js';
 import { docs } from './snap.js';
 
 const NOTE =

@@ -1,4 +1,4 @@
-// Editing a project snapshot (e2e/fidelity/snapshot.mjs) into the shape an
+// Editing a project snapshot (src/fidelity/snapshot.js) into the shape an
 // import is expected to give back.
 //
 // A snapshot names everything by id-free keys built from content: a token is
@@ -7,11 +7,11 @@
 // every reference to it, so it does not. While a snapshot is being edited, a
 // key is only an identity: change a token's `begin`, a document's `name` or an
 // entry's `form` and leave the key alone. `finalize` then recomputes every key
-// the way snapshot.mjs does and rewrites every reference with it. Anything new
+// the way snapshot.js does and rewrites every reference with it. Anything new
 // an expectation adds needs a key no other row has (`newKey`).
 
 import { PROVENANCE_KEYS } from '@larc-iu/plaid-client';
-import { stableStringify } from '../stable.js';
+import { stableStringify } from '../../../fidelity/stable.js';
 
 const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const sortByKey = (rows, keyOf) =>
@@ -218,7 +218,7 @@ export function renameSpanLayer(s, key, name) {
 
 // ---- recomputing keys --------------------------------------------------------------
 
-// A reference marker snapshot.mjs writes in place of an id inside metadata or
+// A reference marker snapshot.js writes in place of an id inside metadata or
 // config: `«["kind", ...key parts]»`.
 const MARKER = /«(\[.*?\])»/g;
 
@@ -264,7 +264,7 @@ function remarkReferences(s, remark) {
 const relationRef = (r) => `${r.layer}|${r.source}>${r.target}`;
 
 /**
- * Recompute every key in a snapshot the way snapshot.mjs builds them, rewrite
+ * Recompute every key in a snapshot the way snapshot.js builds them, rewrite
  * every reference to match, and put every list back in snapshot order. Run it
  * on both sides of a comparison.
  */
@@ -406,7 +406,7 @@ export function finalize(s) {
     }
     v.comments = sortByKey(v.comments || [], stableStringify);
   }
-  // The reference markers snapshot.mjs puts in metadata and config, moved
+  // The reference markers snapshot.js puts in metadata and config, moved
   // with the keys recomputed above.
   const tokenIn = (d, k) => tokenMapByDoc.get(d)?.get(k) ?? k;
   const remark = (parts) => {

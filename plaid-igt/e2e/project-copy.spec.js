@@ -1,7 +1,7 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { createScratchProject, makeClient } from './fixtureProject.js';
 import { resolveLayers, cpTokenize, wavBytes } from './bugbash/harness.mjs';
-import { snapshotProject, stableStringify } from './fidelity/snapshot.mjs';
+import { snapshotProject, stableStringify } from '../src/fidelity/snapshot.js';
 
 // Copy project on the General settings: a project with two analysed
 // documents (one with a recording), a vocabulary with entries linked from

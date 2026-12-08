@@ -47,9 +47,12 @@
 // timestamps, permissions (readers, writers, maintainers), comment ids. Comment
 // authors and dates ARE kept (a comparison decides what to ignore), and so is
 // the whole config of every layer and vocabulary.
+//
+// It runs in Node and in a browser alike, against a real core or the
+// converter's stand-in for one: recordings are hashed with Web Crypto, which
+// both have, rather than node:crypto.
 
-import { createHash } from 'node:crypto';
-import { stableStringify } from '../../src/test/fidelity/stable.js';
+import { stableStringify } from './stable.js';
 
 export { stableStringify };
 
@@ -74,7 +77,13 @@ async function readMedia(client, documentId) {
   else if (data && typeof data.arrayBuffer === 'function')
     bytes = new Uint8Array(await data.arrayBuffer());
   else throw new Error(`unrecognized media response for document ${documentId}`);
-  return { bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
+  return { bytes: bytes.byteLength, sha256: await sha256Hex(bytes) };
+}
+
+/** The SHA-256 of `bytes` as lowercase hex. */
+async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** Item-reference fields of a vocabulary: name -> many. */

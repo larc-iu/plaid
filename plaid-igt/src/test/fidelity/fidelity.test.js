@@ -17,7 +17,7 @@
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FEATURES, FEATURE_KEYS } from './catalog.js';
+import { FEATURES, FEATURE_KEYS } from '../../fidelity/catalog.js';
 import { coreSchema, setConfigCalls } from './schema.js';
 import { MODULES, expectRoundTrip, moduleGaps } from './expect/index.js';
 import { finalize, removeTokens } from './expect/snap.js';
@@ -28,7 +28,7 @@ import { fieldConfigCells } from '../../domain/igtConfig.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const repo = (p) => path.join(root, p);
 
-const formats = Object.values(import.meta.glob('./formats/*.js', { eager: true })).map(
+const formats = Object.values(import.meta.glob('../../fidelity/formats/*.js', { eager: true })).map(
   (m) => m.default,
 );
 
@@ -121,7 +121,7 @@ describe('round-trip expectations', () => {
     });
   }
 
-  // A two-word document, keyed the way snapshot.mjs keys it.
+  // A two-word document, keyed the way snapshot.js keys it.
   const sample = () => ({
     config: {},
     layers: [],

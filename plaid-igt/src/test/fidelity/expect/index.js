@@ -12,7 +12,7 @@
 // What is left different between the two is a failure: either the format does
 // not do what its list says, or the list or this module says it wrong.
 
-import { FEATURE_KEYS } from '../catalog.js';
+import { FEATURE_KEYS } from '../../../fidelity/catalog.js';
 import { clone } from '../compare.js';
 import { finalize } from './snap.js';
 import { STRIPS } from './strips.js';

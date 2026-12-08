@@ -11,10 +11,10 @@ import { importFiles } from './importers.js';
 import { memCore } from './core/memCore.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotProject } from '../../plaid-igt/e2e/fidelity/snapshot.mjs';
+import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
-import nativeList from '../../plaid-igt/src/test/fidelity/formats/native.js';
+import nativeList from '../../plaid-igt/src/fidelity/formats/native.js';
 import { IMPORT_STAMP_KEYS } from '../../plaid-igt/src/import/stamps.js';
 
 const entries = (file) =>

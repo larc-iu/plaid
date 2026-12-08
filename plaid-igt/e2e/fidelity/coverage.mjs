@@ -2,7 +2,7 @@
 //
 //   node --import ./e2e/live/aliases.mjs e2e/fidelity/coverage.mjs [--out <dir>] [--keep]
 //
-// Fails when a feature in src/test/fidelity/catalog.js appears nowhere in the
+// Fails when a feature in src/fidelity/catalog.js appears nowhere in the
 // kitchen-sink projects (the builder does not make it), or when the bare
 // project, which holds nothing but setup, shows a feature not marked `bare`
 // (the detector is true of too much). `--out` writes each project's snapshot
@@ -14,10 +14,10 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FEATURES, detectFeatures } from '../../src/test/fidelity/catalog.js';
+import { FEATURES, detectFeatures } from '../../src/fidelity/catalog.js';
 import { coreForRun } from './core.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
-import { snapshotProject, stableStringify } from './snapshot.mjs';
+import { snapshotProject, stableStringify } from '../../src/fidelity/snapshot.js';
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);

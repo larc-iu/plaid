@@ -1,4 +1,4 @@
-// Comparing two project snapshots (e2e/fidelity/snapshot.mjs) and saying what
+// Comparing two project snapshots (src/fidelity/snapshot.js) and saying what
 // the differences are about.
 //
 // `diffSnapshots` walks both values and lists every place they differ, by path.
@@ -15,8 +15,8 @@
 // difference that moves no count is still listed by path, and is itself a
 // finding: the catalog has no feature that sees it.
 
-import { stableStringify } from './stable.js';
-import { FEATURES } from './catalog.js';
+import { stableStringify } from '../../fidelity/stable.js';
+import { FEATURES } from '../../fidelity/catalog.js';
 
 /** A deep copy of a snapshot, which is plain JSON. */
 export const clone = (v) => structuredClone(v);
