@@ -1045,6 +1045,22 @@
   (when id
     (col (psc/q1 db {:select [col] :from [table] :where [:= :id id]}))))
 
+(defn- column-by-id
+  "`column-of` for many ids at once: `{id value}` of column `col` of the
+  `table` rows whose ids are among `ids` (nils skipped), keyed by each id's
+  `str`, the very string bound for it, so a key is there exactly when
+  `column-of` would find the row. The value is coerced as `column-of`'s is.
+  One statement, the ids bound as one JSON array, each sought by the
+  table's key."
+  [db table col ids]
+  (let [ids (into [] (comp (remove nil?) (map str) (distinct)) ids)]
+    (if (empty? ids)
+      {}
+      (into {} (map (juxt :k col))
+            (psc/q db [(str "SELECT j.value AS k, t." (name col) " AS " (name col)
+                            " FROM json_each(?) AS j CROSS JOIN " (name table) " AS t ON t.id = j.value")
+                       (psc/write-json ids)])))))
+
 (defn entity-resolvers
   "The gate and document-version resolvers of a document-scoped kind whose
   rows carry their own `document_id`, as a map of `:project-id` and
@@ -1108,15 +1124,28 @@
                    (if-let [id (get-in params [:path path-key])]
                      (of-row db id)
                      (of-body db (:body params)))))
-        ;; Judged once per distinct [layer, parent] pair: a tokenizer's
-        ;; thousand tokens name one pair.
+        ;; `elsewhere?` for every distinct [layer, parent] pair of the
+        ;; entries, true when any pair's projects are both known and differ.
+        ;; The layers' projects, the parents' documents and those documents'
+        ;; projects are read in one statement each (`column-by-id`), not three
+        ;; per pair: an annotation's parent is its first token, so 500 spans
+        ;; were 500 pairs and 1,500 statements under the write lock, twice a
+        ;; request (PERF-WRITE C1).
         bulk-elsewhere? (fn [db entries]
                           (when create-layer
-                            (let [[lk] create-layer
-                                  [dk] create-document]
-                              (->> entries
-                                   (into #{} (comp (filter map?) (map (fn [e] [(body-id e lk) (body-id e dk)]))))
-                                   (some (fn [[l d]] (elsewhere? db {lk l dk d})))))))
+                            (let [[lk lt] create-layer
+                                  [dk dt] create-document
+                                  pairs (into #{} (comp (filter map?) (map (fn [e] [(body-id e lk) (body-id e dk)])))
+                                              entries)
+                                  layer-project (column-by-id db lt :project_id (map first pairs))
+                                  parent-document (column-by-id db dt :document_id (map second pairs))
+                                  document-project (column-by-id db :documents :project_id (vals parent-document))]
+                              (some (fn [[l d]]
+                                      (let [lp (when l (get layer-project (str l)))
+                                            dp (when d
+                                                 (some->> (get parent-document (str d)) str (get document-project)))]
+                                        (and lp dp (not= (str lp) (str dp)))))
+                                    pairs))))
         bulk (fn [of-row of-body]
                (let [resolve (bulk-resolver (fn [db entry]
                                               (cond
