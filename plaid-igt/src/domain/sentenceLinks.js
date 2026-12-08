@@ -205,22 +205,25 @@ export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = defaultLink
   const ends = plannedSentenceLinkLayers(sentenceLayerId, labels, ids);
   const [links] = ends.relationLayers;
   b.spanLayers.create(sentenceLayerId, ends.name, undefined, { id: ends.id });
-  for (const [ns, cells] of Object.entries(ends.config)) {
-    for (const [key, value] of Object.entries(cells))
-      b.spanLayers.setConfig(ends.id, ns, key, value);
-  }
-  for (const [ns, rules] of Object.entries(ends.constraints)) {
-    b.spanLayers.setConstraints(ends.id, ns, rules, undefined, { expected: null });
-  }
+  b.spanLayers.setConfig(ends.id, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINK_ENDS);
+  b.spanLayers.setConstraints(ends.id, IGT_NAMESPACE, ends.constraints[IGT_NAMESPACE], undefined, {
+    expected: null,
+  });
   b.relationLayers.create(ends.id, links.name, undefined, { id: links.id });
-  for (const [ns, cells] of Object.entries(links.config)) {
-    for (const [key, value] of Object.entries(cells)) {
-      b.relationLayers.setConfig(links.id, ns, key, value);
-    }
-  }
-  for (const [ns, rules] of Object.entries(links.constraints)) {
-    b.relationLayers.setConstraints(links.id, ns, rules, undefined, { expected: null });
-  }
+  b.relationLayers.setConfig(links.id, IGT_NAMESPACE, SENTENCE_LINKS_KEY, LINKS);
+  b.relationLayers.setConfig(
+    links.id,
+    IGT_NAMESPACE,
+    LINK_LABELS_KEY,
+    links.config[IGT_NAMESPACE][LINK_LABELS_KEY],
+  );
+  b.relationLayers.setConstraints(
+    links.id,
+    IGT_NAMESPACE,
+    links.constraints[IGT_NAMESPACE],
+    undefined,
+    { expected: null },
+  );
   return { endsId: ends.id, linksId: links.id };
 };
 
