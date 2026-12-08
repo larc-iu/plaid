@@ -566,7 +566,7 @@ When the sentences change, the links follow them:
 * A merge keeps the links of both sentences. A link between the two merged sentences goes, and so does a second copy of a link the merged sentence already holds.
 * **Copy** on a document's Details tab, **Copy project**, a restore from History and the Plaid IGT JSON archive keep the links.
 
-The LaTeX book prints linked sentences together as one example, (12a), (12b), with the sentence the others link to first.
+The LaTeX book prints each linked sentence as its own example, with a line under it giving the label and the other sentence's example number, on both sentences.
 No other export carries a link.
 
 The assistant sees each sentence's links when it reads, and can propose making, relabelling or removing one in a plan you approve (see <<_plans>>).
@@ -1878,7 +1878,7 @@ Where several fields hold the gloss, the definition or the part of speech, CLDF'
 
 A LaTeX book export turns the documents in its scope into a book of interlinear texts: a title, a table of contents, a list of abbreviations, and one chapter per document.
 Each sentence is a numbered example with the lines the Analyze tab shows, then the free translation and the other sentence fields.
-Sentences joined by a sentence link are one example with lettered parts, (12a), (12b), and the vocabulary's references to them carry the letter.
+Each example keeps its sentence's number from the Analyze tab, and a sentence link prints under both of its examples as the label and the other example's number.
 The preset's **Example lines** and **Sentence fields** lists turn each line on or off and set their order.
 
 With **Vocabulary chapter** on, the book ends with the project's vocabulary, either the entries the texts link to or every entry.
@@ -1968,9 +1968,11 @@ With morphemes off, a word whose only morpheme is linked shows that link on the 
 
 This section also holds the project's **tagsets** (see <<_tagsets>>) and the **document metadata** fields shown on every document's Details tab.
 
-**Sentence links** lists the labels a link between two sentences can take (see <<_sentence_links>>), with buttons to add, reorder and remove one.
-A label that links use cannot be removed until those links are changed.
-A new project starts with five: ungrammatical form of, variant of, paraphrase of, response to, and correction of.
+**Sentence links** lists the labels a link between two sentences can take (see <<_sentence_links>>), with buttons to add a label, and to rename, move or remove each one.
+Renaming a label changes it on every link that uses it, in one History entry.
+A label cannot be renamed to one already listed, and a label that links use cannot be removed until those links are changed.
+A new project starts with five, in the language the app is in at the time, English or French: ungrammatical form of, variant of, paraphrase of, response to, and correction of.
+They are the project's own from then on, and do not change with the app's language.
 In a project made before sentence links, the first link is made by a maintainer.
 
 === Ignored tokens rule

@@ -49,8 +49,8 @@ to one label.
   relabel  document, sentence, other, label: the link between the two, given another label. PLAN.
   unlink   document, sentence, other: the link between the two removed. PLAN.
 
-The list of labels is the project's: a label not in it is refused, and a new label is added by a maintainer \
-under Settings, Annotation, Sentence links. A judgment mark (*, ?) is a sentence field, not a link.'''
+The list of labels is the project's: a label not in it is refused, and a maintainer adds or renames a label \
+under Settings, Annotation, Sentence links (a rename changes every link that uses it). A judgment mark (*, ?) is a sentence field, not a link.'''
 
 
 def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: Optional[str] = None,
