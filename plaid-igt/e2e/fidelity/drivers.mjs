@@ -18,9 +18,8 @@
 
 import { File } from 'node:buffer';
 import { unzipSync } from 'fflate';
-import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
-import { markImportStarted, readLanguages } from '../../src/domain/igtConfig.js';
-import { finishImport } from '../../src/domain/importFinish.js';
+import { readLanguages } from '../../src/domain/igtConfig.js';
+import { runProjectImport as runImport } from '../../src/import/runProjectImport.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
@@ -86,27 +85,18 @@ export const exportDocument = (client, projectId, documentId, formatId) =>
 
 // useProjectImportRun's `start`, without the React state: setup, the import
 // record written as soon as the project exists, the engine, and the record
-// cleared.
+// cleared (src/import/runProjectImport.js, which the hook runs too).
 async function runProjectImport(client, { kind, source, setupData, vocabId = null, run }) {
-  const pending = [];
-  const setup = await executeProjectSetup({
+  const { projectId, result, cleared } = await runImport({
     client,
-    isNewProject: true,
-    resumeProjectId: null,
+    kind,
+    source,
     setupData,
-    onProjectCreated: (id) => pending.push(markImportStarted(client, id, kind, source)),
+    vocabId,
+    run,
   });
-  await Promise.all(pending);
-  if (setup.failures.length > 0) throw new Error(`setup failed: ${setup.failures.join('. ')}`);
-  const projectId = setup.projectId;
-  const vocab = typeof vocabId === 'function' ? await vocabId({ projectId, setup }) : vocabId;
-  const res = await run({ projectId, vocabId: vocab });
-  const said = res?.warnings ?? [];
-  // The record cleared as the wizards clear it, with IGT's rules put in
-  // force first, and the warnings the run's own did not already give.
-  const { cleared, warnings } = await finishImport(client, projectId);
   if (!cleared) throw new Error('the import record could not be cleared');
-  return { projectId, warnings: [...said, ...warnings.filter((w) => !said.includes(w))] };
+  return { projectId, warnings: result?.warnings ?? [] };
 }
 
 async function importNative(client, bytes, name) {
@@ -114,7 +104,7 @@ async function importNative(client, bytes, name) {
   return runProjectImport(client, {
     kind: 'Plaid IGT archive',
     source: archive.manifest?.project?.name ?? null,
-    setupData: nativeSetupData(archive.manifest, name),
+    setupData: nativeSetupData(archive.manifest, name, archive.vocabularies),
     run: (ctx) => runNativeImport({ client, projectId: ctx.projectId, archive }),
   });
 }

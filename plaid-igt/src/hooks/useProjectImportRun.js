@@ -1,12 +1,6 @@
 import { useRef, useState } from 'react';
-import { executeProjectSetup } from '@/components/projects/setup/executeSetup';
-import {
-  markImportFinished,
-  markImportStarted,
-  recordImportEntries,
-  recordImportVocab,
-} from '@/domain/igtConfig';
-import { finishImport } from '@/domain/importFinish';
+import { markImportFinished } from '@/domain/igtConfig';
+import { runProjectImport } from '@/import/runProjectImport';
 import { ImportCancelled } from '@/import/stamps';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
@@ -84,48 +78,30 @@ export function useProjectImportRun({ client, kind, notify = true }) {
     try {
       const data = typeof setupData === 'function' ? setupData() : setupData;
       name = data?.basicInfo?.projectName ?? null;
-      // The record as last written: each vocabulary setup makes joins it.
-      let record = null;
-      const setup = await executeProjectSetup({
-        client,
-        isNewProject: true,
-        resumeProjectId: null,
-        setupData: data,
-        onProgress: (pct, msg) => setProgress({ label: msg, pct: pct * setupShare }),
-        onProjectCreated: async (id) => {
-          projectIdRef.current = id;
-          record = await markImportStarted(client, id, kind, source);
-        },
-        onVocabCreated: async (id) => {
-          record = await recordImportVocab(client, projectIdRef.current, record, id);
-        },
-      });
-      if (setup.failures.length > 0) throw new Error(setup.failures.join('. '));
-      const projectId = setup.projectId;
-      projectIdRef.current = projectId;
-      const vocab = typeof vocabId === 'function' ? await vocabId({ projectId, setup }) : vocabId;
-      if (requireVocab && !vocab) throw new Error(requireVocab);
-
-      const ran = await run({
+      const {
         projectId,
-        vocabId: vocab,
+        result: res,
+        cleared: clearedFirst,
+      } = await runProjectImport({
+        client,
+        kind,
+        source,
+        setupData: data,
+        vocabId,
+        requireVocab,
+        run,
+        onSetupProgress: (pct, msg) => setProgress({ label: msg, pct: pct * setupShare }),
+        onProjectCreated: (id) => {
+          projectIdRef.current = id;
+        },
         shouldStop: () => stopRef.current,
         setProgress,
-        // Entries made in a vocabulary this import did not make, counted on
-        // the record as they are made: they stay whatever becomes of the run.
-        onEntriesMade: async (vocabularyId, n) => {
-          if (!n || record.vocabsMade.includes(vocabularyId)) return;
-          record = await recordImportEntries(client, projectId, record, vocabularyId, n);
-        },
       });
-      const finished = await finishImport(client, projectId);
+      projectIdRef.current = projectId;
       // The import is whole whatever this answers: the clear is tried again,
       // and failing that the screen offers to try once more, never Delete.
-      const cleared = finished.cleared || (await clearAgain(projectId));
+      const cleared = clearedFirst || (await clearAgain(projectId));
       setFinishPending(!cleared);
-      const said = new Set(ran?.warnings || []);
-      const more = finished.warnings.filter((w) => !said.has(w));
-      const res = more.length ? { ...ran, warnings: [...(ran?.warnings || []), ...more] } : ran;
       setResults(res);
       setStage('done');
       const warnings = res.warnings?.length ?? 0;
