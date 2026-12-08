@@ -44,6 +44,11 @@
    :requires ([pipeline :as pl])
    :task (pl/run-convert-browser!)}
 
+  convert-pack
+  {:doc "Pack the converter (plaid-convert) as an npm tarball in dist-artifacts/, both bundles built fresh, with the version given (`bb convert-pack 0.2.0-alpha.1`) or the repository's 0.0.0. Not part of `bb build`, so a converter build can never fail a server release. Nothing is published: the package is private."
+   :requires ([pipeline :as pl])
+   :task (pl/pack-convert! (first *command-line-args*))}
+
   sample-prompts
   {:doc "Regenerate every assistant's prompt snapshot (plaid-agent/docs/igt/, docs/ud/ and docs/umr/SAMPLE_PROMPT.md) from the real prompt builders and tool tables. Run it in the same change as any tool or prompt edit: the test gate fails while a snapshot is stale. Uses the pipeline's one Python (PLAID_PYTHON, PLAID_AGENT_PYTHON or the `plaid-agent` env's), so no activation is needed."
    :requires ([pipeline :as pl])

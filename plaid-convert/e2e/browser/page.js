@@ -1,9 +1,14 @@
-// The browser test's page: the files chosen in #files, converted on the
-// page's thread with convert() or in a worker with convertInWorker(), and
-// the output saved as a download, as a person's page would. Every URL here
-// is relative, so the page works from any folder of any host.
-import { convert, setMessageLanguage } from './lib/plaid-convert.js';
-import { convertInWorker } from './lib/plaid-convert-in-worker.js';
+// The browser test's page: the files chosen in #files, converted or
+// described on the page's thread (convert(), describe()) or in a worker
+// (convertInWorker(), describeInWorker()), and a conversion's output saved as
+// a download, as a person's page would. Every URL here is relative, so the
+// page works from any folder of any host.
+import { ChoiceError, convert, describe, setMessageLanguage } from './lib/plaid-convert.js';
+import {
+  ChoiceError as WorkerChoiceError,
+  convertInWorker,
+  describeInWorker,
+} from './lib/plaid-convert-in-worker.js';
 
 window.violations = [];
 document.addEventListener('securitypolicyviolation', (e) => {
@@ -21,33 +26,60 @@ const download = ({ name, bytes }) => {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 };
 
+const chosen = () => document.getElementById('files').files;
+
+/** An error as the test reads it, with whether the page can tell it is a ChoiceError. */
+const failed = (e, progress) => ({
+  error: e.message,
+  errorName: e.name,
+  choiceError: e instanceof ChoiceError || e instanceof WorkerChoiceError,
+  progress,
+});
+
+/** On the page's thread, in the language asked for, then back to English. */
+const inLanguage = async (language, work) => {
+  await setMessageLanguage(language);
+  try {
+    return await work();
+  } finally {
+    await setMessageLanguage('en');
+  }
+};
+
 /**
  * Convert what #files holds. `mode` is 'worker' or 'page'. Answers what the
- * conversion said, or `{error, errorName}`, and downloads the output.
+ * conversion said, or `{error, errorName, choiceError}`, and downloads the
+ * output.
  */
-window.convertChosen = async ({ from, to, mode, language = 'en', abort = false }) => {
-  const files = [...document.getElementById('files').files];
+window.convertChosen = async ({
+  from,
+  to,
+  mode,
+  choices = {},
+  language = 'en',
+  abort = false,
+  workerUrl,
+}) => {
   const progress = [];
   try {
     let result;
     if (mode === 'worker') {
       const controller = new AbortController();
-      const running = convertInWorker(files, {
+      const running = convertInWorker(chosen(), {
         from,
         to,
+        choices,
         language,
+        workerUrl,
         signal: controller.signal,
         onProgress: (p) => progress.push(p),
       });
       if (abort) controller.abort();
       result = await running;
     } else {
-      await setMessageLanguage(language);
-      try {
-        result = await convert(files, { from, to, onProgress: (p) => progress.push(p) });
-      } finally {
-        await setMessageLanguage('en');
-      }
+      result = await inLanguage(language, () =>
+        convert(chosen(), { from, to, choices, onProgress: (p) => progress.push(p) }),
+      );
     }
     for (const f of result.files) download(f);
     return {
@@ -57,8 +89,38 @@ window.convertChosen = async ({ from, to, mode, language = 'en', abort = false }
       progress,
     };
   } catch (e) {
-    return { error: e.message, errorName: e.name, progress };
+    return failed(e, progress);
   }
+};
+
+/** Describe what #files holds, in a worker or on the page's thread. */
+window.describeChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
+  try {
+    return mode === 'worker'
+      ? await describeInWorker(chosen(), { from, choices, language })
+      : await inLanguage(language, () => describe(chosen(), { from, choices }));
+  } catch (e) {
+    return failed(e, []);
+  }
+};
+
+/**
+ * Whether a worker can fetch `url`: started through convertInWorker's
+ * blob: shim (`shim` true), or from its own URL as a page would without it.
+ * probe-worker.js answers as the converter's worker does.
+ */
+window.probeFetch = async (url, { shim }) => {
+  if (shim) return convertInWorker([], { from: url, workerUrl: './probe-worker.js' });
+  const worker = new Worker('./probe-worker.js', { type: 'module' });
+  return new Promise((resolve) => {
+    worker.onmessage = ({ data }) => {
+      if (data.type === 'ready') worker.postMessage({ from: url });
+      if (data.type === 'done') {
+        worker.terminate();
+        resolve(data.result);
+      }
+    };
+  });
 };
 
 window.ready = true;

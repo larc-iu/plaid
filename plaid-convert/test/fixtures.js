@@ -503,11 +503,12 @@ const fwbackup = (name = 'Lake.fwbackup') => ({
 
 // ---------------------------------------------------------------------------
 // CLDF TextCorpus: the utterances as examples of two texts (contributions),
-// with analyzed words, glosses, translations and a comment.
+// with analyzed words, glosses, translations and a comment. `speaker` adds
+// a column CLDF has no term for, which the import asks where to put.
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 
-function cldf(name = 'lake-cldf.zip') {
+export function cldf(name = 'lake-cldf.zip', { speaker = false } = {}) {
   const col = (n, term, extra = {}) => ({
     name: n,
     ...(term ? { propertyUrl: `${TERMS}${term}` } : {}),
@@ -534,6 +535,7 @@ function cldf(name = 'lake-cldf.zip') {
             col('Comment', 'comment'),
             col('Contribution_ID', 'contributionReference'),
             col('Position', 'exampleReference', { datatype: 'integer' }),
+            ...(speaker ? [col('Speaker', null)] : []),
           ],
         },
       },
@@ -555,9 +557,10 @@ function cldf(name = 'lake-cldf.zip') {
     i === 0 ? 'said twice' : '',
     i < 2 ? 'lake' : 'birds',
     '',
+    ...(speaker ? [i % 2 ? 'Ana' : 'Ben'] : []),
   ]);
   const examples = [
-    'ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Comment,Contribution_ID,Position',
+    `ID,Language_ID,Primary_Text,Analyzed_Word,Gloss,Translated_Text,Comment,Contribution_ID,Position${speaker ? ',Speaker' : ''}`,
     ...rows.map((r) => r.map(q).join(',')),
   ].join('\r\n');
   const contributions = ['ID,Name', 'lake,At the lake', 'birds,Birds'].join('\r\n');
