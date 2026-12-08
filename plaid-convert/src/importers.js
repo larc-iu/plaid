@@ -9,11 +9,16 @@
 //   const review = reviewSource(source, { choices, limits })
 //     // { choices, problems, notes, targets, run }
 //   const imported = await importFiles(client, { from: 'eaf', files, choices })
-//     // { projectId, warnings, notes }
+//     // { projectId, warnings, notes, notRead }
 //
 // `files` are `{name, bytes}` (or File objects). `warnings` are what the
 // screen would show the person, `notes` what the conversion decided that a
-// screen would have shown or asked about.
+// screen would have shown or asked about. `notRead` is what the files hold
+// that the import leaves out, each `{id, count, ...}` with a sentence in
+// plaid-igt/src/fidelity/lossCopy.js (NOT_READ_COPY): what a choice left
+// out (a tier, a text, a column, a lexicon field), what the reader counts
+// and never reads (FLEx pronunciations and the like), and the import's own
+// warnings as `messages`.
 
 import { deriveImportConfig, runImport } from '../../plaid-igt/src/import/flex/importEngine.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
@@ -33,6 +38,7 @@ import {
 import { readCldfDataset } from '../../plaid-igt/src/import/cldf/readDataset.js';
 import {
   GLOSS_SCOPES,
+  READ_COMPONENTS,
   buildCldfDocuments,
   columnMapping,
   columnScopes,
@@ -87,6 +93,7 @@ import {
   ENRICH_SKIP,
   FORM,
   IGNORE,
+  bodyStart,
   columnsAt,
   countRejected,
   parseTable,
@@ -137,6 +144,13 @@ const nameChoice = (value) => ({
   required: true,
   name: true,
 });
+
+/** The import's own warnings as what was not read, when it gave any. */
+const messages = (warnings) =>
+  warnings.length ? [{ id: 'messages', count: warnings.length, details: warnings }] : [];
+
+/** `{id, count, ...}` for each count above zero. */
+const counted = (entries) => entries.filter((e) => e.count > 0);
 
 // ---------------------------------------------------------------------------
 // FLEx: .fwbackup and .flextext (ImportFlexProject.jsx, import/flex/choices.js)
@@ -222,9 +236,29 @@ function reviewFlex(source, answers, { limits }) {
   if (recordings.missing?.length) {
     notes.push(`No file was given for these recordings: ${recordings.missing.join(', ')}`);
   }
+  const fieldsOff = flextext ? [] : ir.lexiconFields.filter((f) => !lexiconFields.includes(f.name));
+  const notRead = counted([
+    { id: 'textsOff', count: build.documents.length - texts.length },
+    {
+      id: 'writingSystemsOff',
+      count: defaults.analysisWss.filter((ws) => !analysisWss.includes(ws)).length,
+    },
+    {
+      id: 'lexiconFieldsOff',
+      count: fieldsOff.reduce((n, f) => n + f.entries + f.senses, 0),
+      fields: fieldsOff.length,
+    },
+    {
+      id: 'variantsOff',
+      count: flextext || variants ? 0 : ir.lexicon.filter((e) => e.entryRefs.length).length,
+    },
+    // What the backup's reader counts and nothing imports (fwdataParser.js).
+    ...Object.entries(ir.unread ?? {}).map(([id, count]) => ({ id, count })),
+  ]);
   return {
     timed: chosen.documents.some((d) => d.alignments?.length),
     notes,
+    notRead,
     problems: [],
     run: async (client, { onProgress } = {}) => {
       const warnings = [...ir.warnings];
@@ -257,7 +291,8 @@ function reviewFlex(source, answers, { limits }) {
             onProgress,
           }),
       });
-      return { projectId, warnings: [...warnings, ...(result?.warnings ?? [])] };
+      const all = [...warnings, ...(result?.warnings ?? [])];
+      return { projectId, warnings: all, notRead: messages(all) };
     },
   };
 }
@@ -340,9 +375,31 @@ function reviewCldf(source, answers) {
   const build = buildCldfDocuments(dataset, options);
   // The screen imports nothing without a document.
   const problems = build.documents.length ? [] : ['The dataset holds no examples to import.'];
+  // The columns left out, by their values, and the tables no part of the
+  // import reads, by their rows.
+  const filled = (row, column) => String(row[column] ?? '').trim() !== '';
+  const examples = dataset.components?.ExampleTable?.rows ?? [];
+  const off = columns.filter((c) => scopes[c.name] === OFF);
+  const unread = Object.entries(dataset.components ?? {}).filter(
+    ([component]) => !READ_COMPONENTS.includes(component),
+  );
+  const notRead = counted([
+    {
+      id: 'columnsOff',
+      count: off.reduce((n, c) => n + examples.filter((r) => filled(r, c.name)).length, 0),
+      columns: off.length,
+    },
+    {
+      id: 'tablesUnread',
+      count: unread.reduce((n, [, table]) => n + table.rows.length, 0),
+      tables: unread.length,
+      details: unread.map(([component, table]) => ({ label: component, count: table.rows.length })),
+    },
+  ]);
   return {
     timed: false,
     notes: [],
+    notRead,
     problems,
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
@@ -354,14 +411,12 @@ function reviewCldf(source, answers) {
         run: ({ projectId: id, shouldStop }) =>
           runCldfImport({ client, projectId: id, build, shouldStop, onProgress }),
       });
-      return {
-        projectId,
-        warnings: [
-          ...(dataset.warnings || []),
-          ...(build.warnings || []),
-          ...(result?.warnings ?? []),
-        ],
-      };
+      const warnings = [
+        ...(dataset.warnings || []),
+        ...(build.warnings || []),
+        ...(result?.warnings ?? []),
+      ];
+      return { projectId, warnings, notRead: messages(warnings) };
     },
   };
 }
@@ -574,9 +629,20 @@ function reviewElan(source, answers) {
   }
 
   const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  // The tiers given no role, by their values, as the review screen counts them.
+  const skipped = build?.stats.skipped ?? [];
+  const notRead = counted([
+    {
+      id: 'tiersOff',
+      count: skipped.reduce((n, t) => n + t.values, 0),
+      tiers: skipped.length,
+      details: skipped.map((t) => ({ label: t.label, count: t.values })),
+    },
+  ]);
   return {
     timed: !!build?.documents.some((d) => d.alignments?.length),
     notes,
+    notRead,
     problems,
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
@@ -587,7 +653,8 @@ function reviewElan(source, answers) {
         run: ({ projectId: id, shouldStop }) =>
           runElanImport({ client, projectId: id, build, shouldStop, onProgress }),
       });
-      return { projectId, warnings: result?.warnings ?? [] };
+      const warnings = result?.warnings ?? [];
+      return { projectId, warnings, notRead: messages(warnings) };
     },
   };
 }
@@ -610,6 +677,7 @@ function reviewNative(source, answers) {
   return {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
+    notRead: [],
     problems: [],
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runProjectImport({
@@ -621,7 +689,8 @@ function reviewNative(source, answers) {
         run: ({ projectId: id, shouldStop }) =>
           runNativeImport({ client, projectId: id, archive, shouldStop, onProgress }),
       });
-      return { projectId, warnings: result?.warnings ?? [] };
+      const warnings = result?.warnings ?? [];
+      return { projectId, warnings, notRead: messages(warnings) };
     },
   };
 }
@@ -768,10 +837,20 @@ function reviewLexicon(source, answers) {
     ]),
   };
   const lexicon = (vocabName ?? defaultLexiconName(name)).trim();
+  const body = rows.slice(bodyStart(at));
+  const ignored = at.mapping.map((m, i) => (m === IGNORE ? i : null)).filter((i) => i !== null);
+  const filledCell = (row, i) => String(row.cells[i] ?? '').trim() !== '';
   return {
     timed: false,
     lexiconOnly: true,
     notes: [],
+    notRead: counted([
+      {
+        id: 'tableColumnsOff',
+        count: ignored.reduce((n, i) => n + body.filter((r) => filledCell(r, i)).length, 0),
+        columns: ignored.length,
+      },
+    ]),
     problems: at.mapping.includes(FORM) ? [] : ['No column is the form (choice "columns").'],
     run: async (client, { onProgress } = {}) => {
       let added = null;
@@ -796,6 +875,10 @@ function reviewLexicon(source, answers) {
       return {
         projectId,
         warnings,
+        notRead: counted([
+          { id: 'rowsNotWritten', count: left },
+          { id: 'rowsWithValuesLeftOut', count: rejected },
+        ]),
         notes: [
           `${added.created} entr${added.created === 1 ? 'y' : 'ies'} added, ${added.updated} filled in${left ? `, ${left} row(s) not written` : ''}.`,
         ],
@@ -883,7 +966,8 @@ export async function readSource(from, files) {
 
 /**
  * The review of a read source under `choices`: `{choices, problems, notes,
- * timed, lexiconOnly, run}`, `run(client, {onProgress})` the import. `limits` are the
+ * notRead, timed, lexiconOnly, run}`, `run(client, {onProgress})` the import,
+ * which gives `{projectId, warnings, notRead, notes?}`. `limits` are the
  * server's (the largest recording it takes).
  */
 export function reviewSource(source, { choices = {}, limits = null } = {}) {
@@ -911,5 +995,6 @@ export async function importFiles(client, { from, files, choices = {} }) {
     projectId: imported.projectId,
     warnings: imported.warnings,
     notes: [...review.notes, ...(imported.notes ?? [])],
+    notRead: [...review.notRead, ...imported.notRead],
   };
 }

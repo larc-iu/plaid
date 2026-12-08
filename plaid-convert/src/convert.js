@@ -5,8 +5,9 @@
 //   const described = await describe(inputs, { from: 'eaf' })
 //   // { from, files, choices, problems, notes, targets }
 //   described.choices.name.value = 'Story'
-//   const { files, warnings, notes } = await convert(inputs, {
+//   const { files, warnings, notes, losses } = await convert(inputs, {
 //     from: 'eaf', to: 'flextext', choices: described.choices })
+//   const report = await losses(inputs, { from: 'eaf', choices })
 //
 // `inputs` are `{name, bytes}` (or File objects). `describe` reads them and
 // says what the import would ask (choices.js has their shape), what stops it
@@ -16,11 +17,23 @@
 // where the format makes one) as `{name, bytes}`. `warnings` are what the
 // app would show after the import and the export, `notes` what the
 // conversion decided that a screen would have shown or asked.
+//
+// `losses` is the loss report (plaid-igt/src/fidelity/lossReport.js): the
+// kinds of data the imported project holds, what the source's reader left
+// out (`notRead`), and what the target has no place for. `losses()` gives
+// the same report for every target on offer, importing but not exporting,
+// so a page can show what each target would lose before one is chosen.
 
 import { readLanguages } from '../../plaid-igt/src/domain/igtConfig.js';
 import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js';
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
+import { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+import {
+  fieldsLeftOut,
+  lossReport,
+  projectFeatures,
+} from '../../plaid-igt/src/fidelity/lossReport.js';
 import { memCore } from './core/memCore.js';
 import { IMPORTS, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
@@ -93,6 +106,52 @@ const isAligned = (store, projectId) => {
   return false;
 };
 
+/** The preset the Export screen makes for `project` and format `to`, `options` laid over its own. */
+const presetFor = (project, to, options = {}) => {
+  const preset = newPreset(
+    to,
+    discoverExportLayers(project),
+    'Converter',
+    readLanguages(project.config),
+  );
+  return { ...preset, options: { ...preset.options, ...options } };
+};
+
+/**
+ * The loss report for the project `projectId` on `client`, imported from
+ * format `from`, for the export formats `targets`, each exported with its
+ * preset and `options` over it. Plaid's own project settings count only
+ * when the source is a Plaid IGT archive: from any other format the
+ * conversion's own setup made them.
+ */
+export async function reportLosses(
+  client,
+  projectId,
+  { from, targets, notRead = [], options = {} },
+) {
+  const settings = from === 'native';
+  const project = await client.projects.get(projectId);
+  const snapshot = await snapshotProject(client, projectId, { media: false });
+  const leftOut = Object.fromEntries(
+    targets.map((to) => [to, fieldsLeftOut(snapshot, presetFor(project, to, options).options)]),
+  );
+  return lossReport(projectFeatures(snapshot, { settings }), {
+    targets,
+    notRead,
+    settings,
+    leftOut,
+  });
+}
+
+/** Throws when the stand-in met a request it does not model. */
+const checkGaps = (core) => {
+  if (core.gaps.length) {
+    throw new Error(
+      `The conversion asked what the stand-in does not model:\n${core.gaps.join('\n')}`,
+    );
+  }
+};
+
 /** Every format, `{id, label, direction}`. */
 export const listFormats = () => {
   const ids = new Set([...Object.keys(IMPORTS), ...Object.keys(EXPORTS)]);
@@ -115,16 +174,10 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
     );
   }
   const project = await client.projects.get(projectId);
-  const preset = newPreset(
-    to,
-    discoverExportLayers(project),
-    'Converter',
-    readLanguages(project.config),
-  );
   const out = await runExport({
     client,
     project,
-    preset: { ...preset, options: { ...preset.options, ...options } },
+    preset: presetFor(project, to, options),
     scope: { type: 'project' },
     onProgress,
   });
@@ -145,7 +198,8 @@ export async function exportProject(client, projectId, to, { options = {}, onPro
  * what Plaid gives. `onProgress` gets the import's events as
  * `{stage: 'import', phase, ...}` (phase 'read' while the files are read,
  * then those importers.js's setupProgress lists),
- * then the export's as `{stage: 'export', done, total, name}`.
+ * then the export's as `{stage: 'export', done, total, name}`, then
+ * `{stage: 'losses'}` while the loss report is made (`losses` in the result).
  */
 export async function convert(inputs, { from, to, choices = {}, options = {}, onProgress } = {}) {
   if (!EXPORTS[to]) {
@@ -172,14 +226,51 @@ export async function convert(inputs, { from, to, choices = {}, options = {}, on
     options,
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
-  if (core.gaps.length) {
-    throw new Error(
-      `The conversion asked what the stand-in does not model:\n${core.gaps.join('\n')}`,
-    );
-  }
+  onProgress?.({ stage: 'losses' });
+  const report = await reportLosses(core.client, imported.projectId, {
+    from,
+    targets: [to],
+    notRead: [...review.notRead, ...imported.notRead],
+    options,
+  });
+  checkGaps(core);
   return {
     files: exported.files,
     warnings: [...imported.warnings, ...exported.warnings],
+    notes: [...review.notes, ...(imported.notes ?? [])],
+    losses: report,
+  };
+}
+
+/**
+ * The loss report for `inputs` read as format `from` with `choices`, for
+ * every output format that can take what was imported, without exporting:
+ * `{from, catalog, scope, settings, features, notRead, targets, warnings,
+ * notes}`, `targets` one report per format in EXPORTS' order (lossReport.js
+ * has their shape). Refuses what `convert` refuses before it exports.
+ * `onProgress` gets the import's events, then `{stage: 'losses'}`.
+ */
+export async function losses(inputs, { from, choices = {}, onProgress } = {}) {
+  const core = memCore();
+  onProgress?.({ stage: 'import', phase: 'read' });
+  const source = await readSource(from, inputs);
+  const review = reviewSource(source, { choices, limits: await core.client.server.limits() });
+  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  const imported = await review.run(core.client, {
+    onProgress: onProgress && ((p) => onProgress({ stage: 'import', ...p })),
+  });
+  const aligned = isAligned(core.store, imported.projectId);
+  onProgress?.({ stage: 'losses' });
+  const report = await reportLosses(core.client, imported.projectId, {
+    from,
+    targets: targetsOf(review).filter((to) => aligned || !TIMED.has(to)),
+    notRead: [...review.notRead, ...imported.notRead],
+  });
+  checkGaps(core);
+  return {
+    from,
+    ...report,
+    warnings: imported.warnings,
     notes: [...review.notes, ...(imported.notes ?? [])],
   };
 }

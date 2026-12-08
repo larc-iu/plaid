@@ -171,7 +171,7 @@ describe('what a conversion carries', () => {
     expect(vtt).toContain('00:00:02.900 --> 00:00:03.800');
   });
 
-  it("reports the import's progress, then the export's", async () => {
+  it("reports the import's progress, then the export's, then the loss report's", async () => {
     for (const from of ['eaf', 'fwbackup', 'cldf', 'flextext']) {
       const seen = [];
       await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
@@ -179,8 +179,9 @@ describe('what a conversion carries', () => {
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
       expect([...phases]).toEqual(expect.arrayContaining(['read', 'setup', 'document', 'done']));
       const lastImport = seen.findLastIndex((p) => p.stage === 'import');
-      expect(seen.slice(lastImport + 1).every((p) => p.stage === 'export')).toBe(true);
-      expect(seen.at(-1)).toMatchObject({ stage: 'export' });
+      expect(seen.slice(lastImport + 1, -1).every((p) => p.stage === 'export')).toBe(true);
+      expect(seen.at(-2)).toMatchObject({ stage: 'export' });
+      expect(seen.at(-1)).toEqual({ stage: 'losses' });
       // Each crosses to a page as it is.
       expect(structuredClone(seen)).toEqual(seen);
     }
@@ -281,6 +282,24 @@ describe('the command line', () => {
     // The command line's own default name, which describe reports.
     expect(described.choices.name.value).toBe('lake');
     expect(described.targets).toContain('vtt');
+    // `losses` prints the loss report for every target, as a table or as JSON,
+    // and a conversion prints its own after the files it wrote.
+    const table = (await run(['losses', 'srt', input])).stdout;
+    expect(table).toContain(
+      'WebVTT subtitles (.vtt): What this format keeps has not been checked.',
+    );
+    expect(table).toMatch(/Plaid IGT archive \(\.zip\): Of the \d+ kinds of data in this project/);
+    expect(table.trim().split('\n').at(-1)).toMatch(/^Only the \d+ kinds of data Plaid checks for/);
+    const report = JSON.parse((await run(['losses', 'srt', input, '--json'])).stdout);
+    expect(report.targets.map((t) => t.to)).toEqual(described.targets);
+    const converted = await run(['srt', 'cldf', input, '--out', join(scratch, 'report')]);
+    expect(converted.stderr).toMatch(/CLDF dataset \(\.zip\): Of the \d+ kinds/);
+    expect(converted.stderr).toContain('time-aligned segments.');
+    const asJson = JSON.parse(
+      (await run(['srt', 'cldf', input, '--out', join(scratch, 'json'), '--json'])).stdout,
+    );
+    expect(asJson.files).toHaveLength(1);
+    expect(asJson.losses.targets.map((t) => t.to)).toEqual(['cldf']);
     const choicesFile = join(scratch, 'choices.json');
     // Given back unchanged, it converts to what no choices give, file name and all.
     await writeFile(choicesFile, JSON.stringify(described));

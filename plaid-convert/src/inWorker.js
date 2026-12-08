@@ -2,9 +2,10 @@
 // runs off the page's thread, so the page keeps answering while a large file
 // is read, and the worker is ended when it is done, which frees what it held.
 //
-//   import { convertInWorker, describeInWorker } from './plaid-convert-in-worker.js';
+//   import { convertInWorker, describeInWorker, lossesInWorker } from './plaid-convert-in-worker.js';
 //   const { choices } = await describeInWorker(input.files, { from: 'eaf' });
-//   const { files, warnings, notes } = await convertInWorker(input.files, {
+//   const { targets } = await lossesInWorker(input.files, { from: 'eaf', choices });
+//   const { files, warnings, notes, losses } = await convertInWorker(input.files, {
 //     from: 'eaf', to: 'flextext', choices, onProgress: (p) => console.log(p),
 //   });
 //
@@ -103,8 +104,8 @@ function inWorker(message, { onProgress, signal, workerUrl } = {}) {
  *               an AbortError
  *   workerUrl   where the worker script is, if not beside this file
  *
- * Resolves to `{files: [{name, bytes}], warnings, notes}`, as convert()
- * does. Rejects with a ChoiceError for a choice or an input refused.
+ * Resolves to `{files: [{name, bytes}], warnings, notes, losses}`, as
+ * convert() does. Rejects with a ChoiceError for a choice or an input refused.
  */
 export function convertInWorker(
   files,
@@ -129,5 +130,22 @@ export function describeInWorker(
   return inWorker(
     { op: 'describe', files: [...files], from, choices, language },
     { signal, workerUrl },
+  );
+}
+
+/**
+ * losses() in a new Web Worker: `files` read as format `from` and imported,
+ * not exported, and the loss report for every output format on offer,
+ * `{from, catalog, scope, settings, features, notRead, targets, warnings,
+ * notes}`. Takes `choices`, `language`, `onProgress`, `signal` and
+ * `workerUrl` as convertInWorker does, and rejects the same ways.
+ */
+export function lossesInWorker(
+  files,
+  { from, choices = {}, language = 'en', onProgress, signal, workerUrl } = {},
+) {
+  return inWorker(
+    { op: 'losses', files: [...files], from, choices, language },
+    { onProgress, signal, workerUrl },
   );
 }

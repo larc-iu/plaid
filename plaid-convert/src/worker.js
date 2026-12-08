@@ -4,16 +4,16 @@
 //
 // It says `{type: 'ready'}` once its code has loaded, then takes one message,
 // `{op, files, from, to, choices, options, language}`, where `op` is
-// 'convert' or 'describe' and `files` are File objects or `{name, bytes}`,
+// 'convert', 'describe' or 'losses' and `files` are File objects or `{name, bytes}`,
 // and answers with
 //   {type: 'progress', progress}         as convert() reports it
-//   {type: 'done', result}               what convert() or describe() gives
+//   {type: 'done', result}               what convert(), describe() or losses() gives
 //   {type: 'error', message, choice}     what they threw, `choice` true for a
 //                                        ChoiceError (a choice or an input refused)
 
 // From the library's own entry, so the browser build's worker imports
 // plaid-convert.js rather than a copy of it.
-import { ChoiceError, convert, describe, setMessageLanguage } from './index.js';
+import { ChoiceError, convert, describe, losses, setMessageLanguage } from './index.js';
 
 self.onmessage = async ({ data }) => {
   const { op, files, from, to, choices = {}, options = {}, language = 'en' } = data;
@@ -21,6 +21,15 @@ self.onmessage = async ({ data }) => {
     await setMessageLanguage(language);
     if (op === 'describe') {
       self.postMessage({ type: 'done', result: await describe(files, { from, choices }) });
+      return;
+    }
+    if (op === 'losses') {
+      const result = await losses(files, {
+        from,
+        choices,
+        onProgress: (progress) => self.postMessage({ type: 'progress', progress }),
+      });
+      self.postMessage({ type: 'done', result });
       return;
     }
     const result = await convert(files, {

@@ -308,11 +308,13 @@ ${phrases.join('\n')}
 // ---------------------------------------------------------------------------
 // FLEx .fwbackup: a FieldWorks project with a lexicon of six entries (one
 // suffix, one entry with two senses), one text of two segments, analyses a
-// person approved, an unanalyzed word and punctuation.
+// person approved, an unanalyzed word and punctuation. `unread` adds what
+// the import never reads: two pronunciations, an etymology, three reversal
+// entries and a picture, each an object of its own.
 
 const g = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-function fwdataXml() {
+function fwdataXml({ unread = false } = {}) {
   const rt = (cls, guid, body, owner) =>
     `<rt class="${cls}" guid="${guid}"${owner ? ` ownerguid="${owner}"` : ''}>${body}</rt>`;
   const os = (guid, t = 'r') => `<objsur guid="${guid}" t="${t}"/>`;
@@ -493,22 +495,35 @@ function fwdataXml() {
       P,
     ),
   );
+  if (unread) {
+    const objects = [
+      ['LexPronunciation', 900],
+      ['LexPronunciation', 901],
+      ['LexEtymology', 902],
+      ['ReversalIndexEntry', 903],
+      ['ReversalIndexEntry', 904],
+      ['ReversalIndexEntry', 905],
+      ['CmPicture', 906],
+    ];
+    for (const [cls, n] of objects) out.push(rt(cls, g(n), ''));
+  }
   return `<?xml version="1.0" encoding="utf-8"?>\n<languageproject version="7000072">\n${out.join('\n')}\n</languageproject>\n`;
 }
 
-const fwbackup = (name = 'Lake.fwbackup') => ({
+export const fwbackup = (name = 'Lake.fwbackup', { unread = false } = {}) => ({
   name,
-  bytes: zipSync({ 'Lake.fwdata': strToU8(fwdataXml()) }),
+  bytes: zipSync({ 'Lake.fwdata': strToU8(fwdataXml({ unread })) }),
 });
 
 // ---------------------------------------------------------------------------
 // CLDF TextCorpus: the utterances as examples of two texts (contributions),
 // with analyzed words, glosses, translations and a comment. `speaker` adds
-// a column CLDF has no term for, which the import asks where to put.
+// a column CLDF has no term for, which the import asks where to put, and
+// `parameters` a ParameterTable of three rows, which no part of the import reads.
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 
-export function cldf(name = 'lake-cldf.zip', { speaker = false } = {}) {
+export function cldf(name = 'lake-cldf.zip', { speaker = false, parameters = false } = {}) {
   const col = (n, term, extra = {}) => ({
     name: n,
     ...(term ? { propertyUrl: `${TERMS}${term}` } : {}),
@@ -544,6 +559,15 @@ export function cldf(name = 'lake-cldf.zip', { speaker = false } = {}) {
         'dc:conformsTo': `${TERMS}ContributionTable`,
         tableSchema: { columns: [col('ID', 'id'), col('Name', 'name')] },
       },
+      ...(parameters
+        ? [
+            {
+              url: 'parameters.csv',
+              'dc:conformsTo': `${TERMS}ParameterTable`,
+              tableSchema: { columns: [col('ID', 'id'), col('Name', 'name')] },
+            },
+          ]
+        : []),
     ],
   };
   const q = (v) => (/[",\n\t]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
@@ -570,6 +594,9 @@ export function cldf(name = 'lake-cldf.zip', { speaker = false } = {}) {
       'cldf-metadata.json': strToU8(JSON.stringify(metadata, null, 1)),
       'examples.csv': strToU8(`${examples}\r\n`),
       'contributions.csv': strToU8(`${contributions}\r\n`),
+      ...(parameters
+        ? { 'parameters.csv': strToU8('ID,Name\r\nfish,fish\r\nbird,bird\r\nstone,stone\r\n') }
+        : {}),
     }),
   };
 }

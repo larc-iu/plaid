@@ -5,9 +5,13 @@
 //   node plaid-convert/bin/plaid-convert.mjs <from> <to> <file>... [--out <dir>] [--name <project>]
 //       [--choices <file.json>]
 //   node plaid-convert/bin/plaid-convert.mjs describe <from> <file>... [--choices <file.json>]
+//   node plaid-convert/bin/plaid-convert.mjs losses <from> <file>... [--choices <file.json>] [--json]
 //
 // `describe` prints what the import would ask, as JSON: save it, change a
-// choice's "value", and give the file back with --choices.
+// choice's "value", and give the file back with --choices. A conversion
+// prints its loss report after the files it wrote, and `losses` prints the
+// report for every output format without converting. --json prints either
+// as JSON instead.
 //
 // It runs the converter's Node build (dist/node/plaid-convert.mjs), which
 // `npm run build` in plaid-convert makes (with plaid-igt installed).
@@ -26,9 +30,13 @@ const usage = (formats) =>
     'usage: plaid-convert <from> <to> <file>... [--out <dir>] [--name <project name>]',
     '                     [--choices <file.json>] [--lang en|fr] [--force]',
     '       plaid-convert describe <from> <file>... [--choices <file.json>] [--lang en|fr]',
+    '       plaid-convert losses <from> <file>... [--choices <file.json>] [--lang en|fr] [--json]',
     '',
     'describe prints the choices the import offers, each with the value it would use,',
     'as JSON. Change a "value" in that file and give it back with --choices.',
+    'losses prints what each output format has no place for, and what the input',
+    "format's reader left out, without converting. A conversion prints the same",
+    'for its output format. --json prints the report (and the files written) as JSON.',
     '',
     'from: the input format, to: the output format. Input formats:',
     ...formats.filter((f) => f.direction !== 'out').map((f) => `  ${f.id.padEnd(16)}${f.label}`),
@@ -44,9 +52,8 @@ if (!existsSync(BUILD)) {
   console.error('The converter is not built. Run `npm run build` in plaid-convert first.');
   process.exit(2);
 }
-const { convert, describe, listFormats, setMessageLanguage, MESSAGE_LANGUAGES } = await import(
-  BUILD
-);
+const { convert, describe, listFormats, losses, setMessageLanguage, MESSAGE_LANGUAGES } =
+  await import(BUILD);
 
 const args = process.argv.slice(2);
 const opt = (flag) => {
@@ -59,8 +66,13 @@ const fail = (message) => {
   console.error(`plaid-convert: ${message}`);
   process.exit(1);
 };
-const force = args.includes('--force');
-if (force) args.splice(args.indexOf('--force'), 1);
+const flag = (name) => {
+  const on = args.includes(name);
+  if (on) args.splice(args.indexOf(name), 1);
+  return on;
+};
+const force = flag('--force');
+const json = flag('--json');
 const out = opt('--out') ?? '.';
 const name = opt('--name');
 const lang = opt('--lang') ?? 'en';
@@ -68,8 +80,8 @@ const choicesFile = opt('--choices');
 if (choicesFile === undefined || choicesFile?.startsWith('--')) {
   fail('--choices wants a file: a JSON file that `describe` printed, or its choices alone');
 }
-const describing = args[0] === 'describe';
-if (describing) args.shift();
+const command = ['describe', 'losses'].includes(args[0]) ? args.shift() : 'convert';
+const describing = command !== 'convert';
 const [from, ...rest] = args;
 const to = describing ? null : rest.shift();
 const paths = rest;
@@ -123,11 +135,59 @@ if (!Object.hasOwn(choices, 'name')) {
 const files = await Promise.all(
   paths.map(async (p) => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
 );
-if (describing) {
+if (command === 'describe') {
   try {
     console.log(JSON.stringify(await describe(files, { from, choices }), null, 2));
   } catch (e) {
     fail(e.message);
+  }
+  process.exit(0);
+}
+
+const LABELS = Object.fromEntries(formats.map((f) => [f.id, f.label]));
+
+/** A loss report as lines of a table: per target its summary, then each loss by group. */
+function reportLines(report) {
+  const lines = [];
+  const row = (count, unit, sentence, id) =>
+    `    ${String(count).padStart(7)}  ${unit.padEnd(13)}${sentence}  [${id}]`;
+  const where = (f) =>
+    f.documents
+      ? `      in document${f.inDocuments === 1 ? '' : 's'} ${f.documents.map((d) => d.document).join(', ')}${f.inDocuments > f.documents.length ? ` and ${f.inDocuments - f.documents.length} more` : ''}`
+      : null;
+  if (report.notRead.length) {
+    lines.push('Not read from the input:');
+    for (const r of report.notRead) lines.push(row(r.count, r.unit, r.sentence, r.id));
+    lines.push('');
+  }
+  for (const target of report.targets) {
+    lines.push(`${LABELS[target.to]}: ${target.sentence}`);
+    if (target.leftOut) lines.push(`  ${target.leftOut.sentence}`);
+    for (const g of target.groups) {
+      lines.push(`  ${g.sentence}`);
+      for (const f of target.lost.filter((x) => x.group === g.id)) {
+        lines.push(row(f.count, f.unit, f.sentence, f.id));
+        if (where(f)) lines.push(where(f));
+      }
+    }
+    lines.push('');
+  }
+  lines.push(report.scope);
+  return lines;
+}
+
+if (command === 'losses') {
+  let report;
+  try {
+    report = await losses(files, { from, choices });
+  } catch (e) {
+    fail(e.message);
+  }
+  if (json) console.log(JSON.stringify(report, null, 2));
+  else {
+    for (const line of reportLines(report)) console.log(line);
+    for (const w of report.warnings) console.error(`warning: ${w}`);
+    for (const n of report.notes) console.error(`note: ${n}`);
   }
   process.exit(0);
 }
@@ -146,8 +206,16 @@ for (const f of result.files) {
 }
 for (const f of result.files) {
   await writeFile(join(out, f.name), f.bytes);
-  console.log(join(out, f.name));
+  if (!json) console.log(join(out, f.name));
 }
-for (const w of result.warnings) console.error(`warning: ${w}`);
-for (const n of result.notes) console.error(`note: ${n}`);
+if (json) {
+  const { warnings, notes, losses: report } = result;
+  const written = result.files.map((f) => join(out, f.name));
+  console.log(JSON.stringify({ files: written, warnings, notes, losses: report }, null, 2));
+} else {
+  for (const w of result.warnings) console.error(`warning: ${w}`);
+  for (const n of result.notes) console.error(`note: ${n}`);
+  console.error('');
+  for (const line of reportLines(result.losses)) console.error(line);
+}
 console.error(`converted in ${((performance.now() - started) / 1000).toFixed(1)} s`);
