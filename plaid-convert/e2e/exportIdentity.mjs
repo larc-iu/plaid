@@ -16,6 +16,17 @@
 // a zip's entry times are the same on both sides and nothing is masked.
 //
 //   node plaid-convert/e2e/exportIdentity.mjs --base <sha> [--real] [--only <case>] [--keep]
+//     [--new-env 'TZ=Asia/Tokyo LANG=sv_SE.UTF-8 LC_ALL=sv_SE.UTF-8']
+//
+// Each difference is told as one of content, of order alone (every differing
+// file holds the same lines in another order) or of zip headers alone.
+//
+// Not exercised: the options no changed preset flips (ELAN tier names and
+// field subsets, FLEx field, metadata and language maps, CLDF extras, the
+// LaTeX rows, sentence fields and a subset of vocabularies, TextGrid field
+// subsets and orthographies), `zip: false`, cancellation, retries, failed
+// reads, a historical read of a state that differs from now (the as-of time
+// is the end of setup), and the converter's own path (bb convert-parity).
 //
 // The earlier commit is checked out as a git worktree beside the repo, with
 // this tree's installed packages linked in (as identity.mjs does).
@@ -303,7 +314,7 @@ function linkModules(from, to) {
   }
 }
 
-function child(tree, args) {
+function child(tree, args, env = {}) {
   const r = spawnSync(
     NODE,
     [
@@ -314,12 +325,12 @@ function child(tree, args) {
       fileURLToPath(import.meta.url),
       ...args,
     ],
-    { stdio: 'inherit', env: process.env, cwd: join(tree, 'plaid-igt') },
+    { stdio: 'inherit', env: { ...process.env, ...env }, cwd: join(tree, 'plaid-igt') },
   );
   if (r.status !== 0) throw new Error(`the run in ${tree} failed`);
 }
 
-// Every difference of bytes, and whether only the order of lines differs.
+// Every difference of bytes, and its kind: zip headers only, order only, or content.
 const orders = [];
 
 function compare(name, a, b) {
@@ -346,18 +357,27 @@ function compare(name, a, b) {
       const paths = [...new Set([...ex.keys(), ...ey.keys()])].filter(
         (p) => ex.get(p) !== ey.get(p),
       );
-      // Each differing file whose lines are the same lines in another order.
-      const lx = new Map((x.entries || []).map((e) => [e[0], e[3]]));
-      const ly = new Map((y.entries || []).map((e) => [e[0], e[3]]));
-      const orderOnly = x.entries
-        ? paths.every((p) => lx.get(p) && lx.get(p) === ly.get(p))
-        : x.lines === y.lines;
-      orders.push({ name, key, orderOnly, paths });
       const order =
         JSON.stringify((x.entries || []).map((e) => e[0])) !==
         JSON.stringify((y.entries || []).map((e) => e[0]));
+      // What kind of difference it is: a zip whose files are all the same,
+      // in the same order, differs in its headers alone (entry times). Else
+      // it is one of order when every differing file holds the same lines in
+      // another order, and otherwise one of content.
+      const lx = new Map((x.entries || []).map((e) => [e[0], e[3]]));
+      const ly = new Map((y.entries || []).map((e) => [e[0], e[3]]));
+      let kind;
+      if (x.entries && y.entries && !paths.length && !order) kind = 'zip headers only';
+      else if (
+        x.entries && y.entries
+          ? !order && paths.every((p) => lx.get(p) && lx.get(p) === ly.get(p))
+          : !x.entries && !y.entries && x.lines === y.lines
+      ) {
+        kind = 'order only';
+      } else kind = 'content';
+      orders.push({ name, key, kind, paths });
       diffs.push(
-        `${name} ${key}: bytes differ${paths.length ? ` in ${paths.slice(0, 5).join(', ')}` : ''}${order ? ', entry order differs' : ''}`,
+        `${name} ${key}: ${kind}${paths.length ? ` in ${paths.slice(0, 5).join(', ')}` : ''}${order ? ', entry order differs' : ''}`,
       );
     }
   }
@@ -368,6 +388,15 @@ async function runAll() {
   const base = arg('--base');
   if (!base) throw new Error('--base <commit> is required');
   const only = arg('--only');
+  // `--new-env 'TZ=Asia/Tokyo LANG=sv_SE.UTF-8'` runs the new side alone with
+  // those variables, so a dependence on the machine's time zone or language
+  // shows as a difference.
+  const newEnv = Object.fromEntries(
+    (arg('--new-env') || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]),
+  );
   const real = process.argv.includes('--real');
   const keep = process.argv.includes('--keep');
   const scratch = mkdtempSync(join(process.env.TMPDIR || '/tmp', 'plaid-export-identity-'));
@@ -408,7 +437,11 @@ async function runAll() {
     ]) {
       console.log(`${side} (${side === 'base' ? base : 'this tree'})`);
       mkdirSync(join(scratch, `out-${side}`));
-      child(tree, ['--side', tree, '--manifest', manifest, '--out', join(scratch, `out-${side}`)]);
+      child(
+        tree,
+        ['--side', tree, '--manifest', manifest, '--out', join(scratch, `out-${side}`)],
+        side === 'new' ? newEnv : {},
+      );
     }
     const { projects } = JSON.parse(readFileSync(manifest, 'utf8'));
     const all = [];
@@ -427,13 +460,10 @@ async function runAll() {
       all.push(...compare(name, a, b));
     }
     for (const d of all) console.log(`DIFF ${d}`);
-    const reordered = orders.filter((o) => o.orderOnly);
+    const count = (k) => orders.filter((o) => o.kind === k).length;
     console.log(
-      `order: ${orders.length} exports differ in bytes, ${reordered.length} of them only in the order of their lines`,
+      `kinds: ${orders.length} exports differ in bytes: ${count('zip headers only')} in zip headers only, ${count('order only')} in the order of their lines only, ${count('content')} in content`,
     );
-    for (const o of orders.filter((x) => !x.orderOnly)) {
-      console.log(`NOT ORDER ONLY ${o.name} ${o.key} ${o.paths.join(', ')}`);
-    }
     for (const [f, c] of Object.entries(perFormat)) {
       console.log(
         `format ${f}: ${c.exports} exports compared (${c.refused} refused alike on both sides)`,
