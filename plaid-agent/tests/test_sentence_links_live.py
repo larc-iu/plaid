@@ -1,7 +1,7 @@
 """sentence_links on a real core, approved through the assistant service:
 the link the plan makes, relabels and removes reads back from the server
-as the app reads it, with the span on each sentence made once and taken
-away with the sentence's last link.
+as the app reads it, with the span on each sentence made once and left in
+place when the link goes, and one plan reverses a link.
 
 Runs on the session's core (``live.py``), or the one PLAID_TEST_URL names."""
 
@@ -72,6 +72,32 @@ def test_a_link_is_made_relabelled_and_removed_through_approval():
         ws = workspace(c, s)
         call_tool(ws, 'sentence_links', {'action': 'unlink', 'document': doc, 'sentence': 's2', 'other': 's1'})
         approve(c, s.project_id, ws)
-        assert _links(c, s) == ([], [None, None])
+        # The ends stay, holding no link (REV-SENTLINK F3).
+        links, ends = _links(c, s)
+        assert links == [] and all(ends)
+    finally:
+        s.delete()
+
+
+def test_one_plan_reverses_a_link():
+    """Unlink then link the same pair the other way, in one plan: the
+    unlink leaves the ends the link names (REV-SENTLINK F3)."""
+    c = _client()
+    s, _ = seeded(c, base_project(), [document_raw()], name='sentence links live reverse')
+    try:
+        _with_link_layers(c, s)
+        doc = s.ids['d1']
+        ws = workspace(c, s)
+        call_tool(ws, 'sentence_links', {'action': 'link', 'document': doc, 'sentence': 's2', 'other': 's1',
+                                         'label': 'paraphrase of'})
+        approve(c, s.project_id, ws)
+        ws = workspace(c, s)
+        call_tool(ws, 'sentence_links', {'action': 'unlink', 'document': doc, 'sentence': 's2', 'other': 's1'})
+        out = call_tool(ws, 'sentence_links', {'action': 'link', 'document': doc, 'sentence': 's1', 'other': 's2',
+                                               'label': 'ungrammatical form of'})
+        assert out.startswith('Planned'), out
+        _, h, _ = approve(c, s.project_id, ws)
+        assert h.errors == [], h.errors
+        assert _links(c, s)[0] == [(1, 2, 'ungrammatical form of')]
     finally:
         s.delete()

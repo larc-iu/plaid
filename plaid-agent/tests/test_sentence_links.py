@@ -79,7 +79,7 @@ def test_a_project_without_the_layers_reads_as_before():
     assert 'Sentence links' not in render_document(w.doc('d1'), w.project)
     out = call_tool(w, 'sentence_links', {'action': 'link', 'document': 'd1', 'sentence': 's2', 'other': 's1',
                                           'label': 'paraphrase of'})
-    assert 'no sentence links' in out and not w.ops
+    assert 'has to make the first sentence link' in out and not w.ops
 
 
 def test_a_sentence_with_many_links_shows_a_bounded_line():
@@ -157,7 +157,8 @@ def test_relabel_and_unlink_stage_one_op_each():
     w2 = ws()
     call_tool(w2, 'sentence_links', {'action': 'unlink', 'document': 'd1', 'sentence': 's2', 'other': 's1'})
     [op] = w2.ops
-    assert (op['kind'], op['link_id'], op['spare_ends']) == ('unlink_sentences', 'r-1', ['e-2', 'e-1'])
+    # The ends stay (an end holding no link is harmless).
+    assert (op['kind'], op['link_id'], op['spare_ends']) == ('unlink_sentences', 'r-1', [])
     assert op['label'] == 'Text 1 s2: remove the link to s1 ("paraphrase of")'
     out = call_tool(bare_ws(), 'sentence_links', {'action': 'unlink', 'document': 'd1', 'sentence': 's2',
                                                   'other': 's1'})
@@ -218,7 +219,7 @@ def test_approval_relabels_and_unlinks():
     call_tool(w2, 'sentence_links', {'action': 'unlink', 'document': 'd1', 'sentence': 's2', 'other': 's1'})
     c2 = applied(w2)
     assert [p if isinstance(p, str) else p[0] for p in c2.payloads('relations.delete')] == ['r-1']
-    assert sorted(p if isinstance(p, str) else p[0] for p in c2.payloads('spans.delete')) == ['e-1', 'e-2']
+    assert c2.payloads('spans.delete') == []
 
 
 # --- jobs and the trace --------------------------------------------------------------------
@@ -235,3 +236,38 @@ def test_the_trace_says_what_each_action_did():
     assert say({'action': 'link', 'sentence': 's2', 'other': 's1', 'label': 'paraphrase of', 'document': 'd1'}) \
         .startswith('Planned linking s2 to s1 as “paraphrase of”')
     assert say({'action': 'unlink', 'sentence': 's2', 'other': 's1'}).startswith('Planned removing the link')
+
+
+def test_a_plan_reverses_a_link_by_unlinking_then_linking_the_pair():
+    w = ws()
+    call_tool(w, 'sentence_links', {'action': 'unlink', 'document': 'd1', 'sentence': 's2', 'other': 's1'})
+    out = call_tool(w, 'sentence_links', {'action': 'link', 'document': 'd1', 'sentence': 's1', 'other': 's2',
+                                          'label': 'paraphrase of'})
+    assert out.startswith('Planned'), out
+    link = w.ops[1]
+    assert (link['source_end'], link['target_end']) == ('e-1', 'e-2')
+    c = applied(w)
+    assert [p if isinstance(p, str) else p[0] for p in c.payloads('relations.delete')] == ['r-1']
+    [rel] = c.payloads('relations.create')
+    assert rel['args'][1:4] == ('e-1', 'e-2', 'paraphrase of') or list(rel['args'][1:4]) == ['e-1', 'e-2', 'paraphrase of']
+
+
+def test_a_merge_keeps_both_sentences_links():
+    """s2 merged into s1, both holding ends: s2's link to a third sentence
+    moves to s1's end, and the link between the two goes."""
+    d = linked_document([('r-1', 'e-2', 'e-1', 'paraphrase of'), ('r-2', 'e-2', 'e-3', 'variant of')])
+    tl = d['text_layers'][0]
+    tl['text']['body'] += ' Gam.'
+    sent = next(t for t in tl['token_layers'] if t['id'] == SENT_LAYER)
+    sent['tokens'].append({'id': 's-3', 'begin': 26, 'end': 30})
+    sent['span_layers'][-1]['spans'].append({'id': 'e-3', 'tokens': ['s-3'], 'value': None})
+    w = ws(d)
+    out = call_tool(w, 'merge_sentences', {'document': 'd1', 'ref': 's2'})
+    assert out.startswith('Planned'), out
+    [op] = w.ops
+    assert op['links'] == {'gone_end': 'e-2', 'kept_end': 'e-1',
+                           'moves': [{'id': 'r-2', 'end': 'source'}], 'drops': ['r-1']}
+    c = applied(w)
+    kinds = [k for k, _ in c.calls if k.startswith(('relations.', 'spans.delete', 'tokens.merge'))]
+    assert kinds.index('relations.set_source') < kinds.index('tokens.merge')
+    assert kinds.index('spans.delete') < kinds.index('tokens.merge')

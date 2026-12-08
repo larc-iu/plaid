@@ -15,7 +15,8 @@ the relation layer marked ``"links"``, its value the label. Both layers are
 read by their mark (``project.sentence_link_layers``). A link is a person's:
 the executor writes no provenance on it, so the card offers one Approve.
 
-A job never gets the tool (``toolkit.JOB_LEFT_OUT``) and lists a link it
+An unlink leaves the ends in place, so a link the same plan makes after it
+can name them. A job never gets the tool (``toolkit.JOB_LEFT_OUT``) and lists a link it
 somehow holds as proposed, never applied (``jobapply.PROPOSED_KINDS``).
 """
 
@@ -64,8 +65,8 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
         raise ToolError('action is one of help, list, link, relabel, unlink. Call with action "help" first.',
                         kind='invalid-argument')
     if not ws.project.links_layer_id:
-        raise ToolError('This project has no sentence links. A maintainer sets them up under Settings, Annotation, '
-                        'Sentence links.', kind='not-found')
+        raise ToolError('This project has no sentence links yet. A project maintainer has to make the first sentence '
+                        'link, in the Analyze tab.', kind='not-found')
     doc = ws.doc(_need(document, 'document'))
     a = _sentence(doc, _need(sentence, 'sentence'))
     b = _sentence(doc, _need(other, 'other'))
@@ -73,6 +74,10 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
         raise ToolError(f'{sentence} and {other} are one sentence. A sentence is never linked to itself.',
                         kind='invalid-argument')
     held = _held(a, b)
+    # A link this plan removes is gone for what the plan stages after it, so
+    # unlink then link reverses a link or gives it to another pair.
+    if held and any(op.get('kind') == UNLINK and op.get('link_id') == held.id for op in ws.ops):
+        held = None if act == 'link' else held
     planned = _planned(ws, a, b)
     place = f'{ws.doc_label(doc.id)} s{a.index}'
     if act == 'link':
@@ -97,10 +102,9 @@ def t_sentence_links(ws, action: str, document: Optional[str] = None, sentence: 
                               f'relabel the link to s{tgt.index}: {qv(held.label)} → {qv(lab)}')})
         return ws.planned_note(1)
     src, tgt = (a, b) if held.source == a.index else (b, a)
-    # The span on each sentence that holds no other link goes with it, as the
-    # app removes it.
-    spare = [end for s, end in ((src, held.source_end), (tgt, held.target_end))
-             if not any(l.id != held.id for l in s.links)]
+    # The ends stay: an end holding no link is harmless, and a link the same
+    # plan makes may name it (REV-SENTLINK F3).
+    spare: list = []
     ws.add_op({'kind': UNLINK, 'document_id': doc.id, 'link_id': held.id, 'spare_ends': spare,
                'sentence_id': src.id,
                **labelled(f'{ws.doc_label(doc.id)} s{src.index}',

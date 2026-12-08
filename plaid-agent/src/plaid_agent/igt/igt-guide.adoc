@@ -552,7 +552,7 @@ To link a sentence, press **Link** among its tools, choose a label, and pick the
 The label reads from the sentence you started on to the one you picked: sentence 12 is an ungrammatical form of sentence 9.
 The labels are the project's own list (see <<_annotation>>).
 
-Both sentences then show a chip under their fields: "ungrammatical form of 9" on sentence 12, and "12 is ungrammatical form of this" on sentence 9.
+Both sentences then show a chip under their fields: "ungrammatical form of 9" on sentence 12, and an arrow with "12 ungrammatical form of" on sentence 9.
 A chip is a link to the other sentence, and its ▾ button changes the label or removes the link.
 
 A link joins two sentences of one document, never sentences of two documents.
@@ -563,7 +563,7 @@ When the sentences change, the links follow them:
 
 * A split keeps the links on the first part.
 * A sentence whose text is deleted takes its links with it, and **Reset to single sentence** deletes every link.
-* A merge keeps the links of the first sentence. When only the second has links, the merged sentence keeps those.
+* A merge keeps the links of both sentences. A link between the two merged sentences goes, and so does a second copy of a link the merged sentence already holds.
 * **Copy** on a document's Details tab, **Copy project**, a restore from History and the Plaid IGT JSON archive keep the links.
 
 The LaTeX book prints linked sentences together as one example, (12a), (12b), with the sentence the others link to first.
@@ -1971,7 +1971,7 @@ This section also holds the project's **tagsets** (see <<_tagsets>>) and the **d
 **Sentence links** lists the labels a link between two sentences can take (see <<_sentence_links>>), with buttons to add, reorder and remove one.
 A label that links use cannot be removed until those links are changed.
 A new project starts with five: ungrammatical form of, variant of, paraphrase of, response to, and correction of.
-A project made before sentence links shows that list with a **Set up sentence links** button, and links can be made once a maintainer presses it.
+In a project made before sentence links, the first link is made by a maintainer.
 
 === Ignored tokens rule
 

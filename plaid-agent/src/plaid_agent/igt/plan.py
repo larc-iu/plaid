@@ -64,7 +64,8 @@ wire's key recasing):
                    the merge's own transaction, for the card and the guards, and are not written)
   delete_word     {word_id, morpheme_ids}
   split_sentence  {sentence_id, position}
-  merge_sentences {sentence_id, other_id, spans: [...]}
+  merge_sentences {sentence_id, other_id, spans: [...], links?: {gone_end, kept_end, moves: [{id, end}], drops}}
+                  (links: what the merge writes so both sentences keep their links, shape.link_merge)
   delete_sentence {document_id, sentence_id, old, word_ids, morpheme_ids, span_ids, link_ids, mwe_ids}
                   (its text deleted as plaid-igt deletes text, the whitespace around it with it but one
                    separator, and core's cascade takes the sentence and everything on it. Written last, from the
@@ -818,6 +819,18 @@ def _confirm_merged(ctx: Context) -> None:
 
 
 def _apply_merge_sentences(ctx: Context, op) -> int:
+    # The merged-away sentence's links first, onto the survivor's end, in the
+    # merge's own batch (shape.link_merge), so both sentences' links stay.
+    links = op.get('links')
+    if links:
+        if links['drops']:
+            ctx.b.add(lambda batch, ids=list(links['drops']): batch.relations.bulk_delete(ids))
+        for m in links['moves']:
+            if m['end'] == 'source':
+                ctx.b.add(lambda batch, i=m['id']: batch.relations.set_source(i, links['kept_end']))
+            else:
+                ctx.b.add(lambda batch, i=m['id']: batch.relations.set_target(i, links['kept_end']))
+        ctx.drop('spans', links['gone_end'])
     return _merge(ctx, op, 'sentence_id', [op['other_id']])
 
 
