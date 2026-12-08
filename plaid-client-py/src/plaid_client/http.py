@@ -717,7 +717,7 @@ def json_body(value, default=None) -> bytes:
 
 def make_request(client, method, path, *, body=None, raw_body=None, form_data=False,
                  query_params=None, no_batch=False, out_of_band=False,
-                 no_operation=False, skip_response_transform=False,
+                 own_transaction=False, no_operation=False, skip_response_transform=False,
                  no_auth=False, binary_response=False, audit_message=None,
                  timeout=_UNSET, on_upload_progress=None, versioned=True,
                  no_busy_retry=False, to_path=None, on_download_progress=None,
@@ -738,6 +738,9 @@ def make_request(client, method, path, *, body=None, raw_body=None, form_data=Fa
             batch cannot carry at all (see the note at the top of
             this file); never for a read. Nothing here: a call that reached
             this function is going over the wire.
+        own_transaction: If True, raise when made on a batch, as
+            ``no_batch``, but keyed like any write: a write that is a
+            transaction of its own (an import). Nothing here either.
         out_of_band: If True, the call is a signal rather than a write of
             project data: made on a batch it still goes over the wire, and it
             never joins an open logical operation (see the note at the top of

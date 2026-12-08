@@ -20,7 +20,14 @@ import {
 import { normalizeUserId } from "./ids.js";
 import { openBatch, postBatch } from "./batch.js";
 import { messagesApi } from "./apiMessages.js";
-import { commentsApi, eventsApi, guidelinesApi, operationGroupsApi, projectsApi } from "./apiProject.js";
+import {
+  commentsApi,
+  eventsApi,
+  guidelinesApi,
+  importsApi,
+  operationGroupsApi,
+  projectsApi,
+} from "./apiProject.js";
 import { jobsApi } from "./apiJobs.js";
 import { adminApi, announcementsApi, auditApi, serverApi } from "./apiServer.js";
 import { apiTokensApi, authApi, invitesApi, userDataApi, usersApi } from "./apiPeople.js";
@@ -362,6 +369,7 @@ class PlaidClient {
     this.comments = commentsApi(this);
     this.events = eventsApi(this);
     this.operationGroups = operationGroupsApi(this);
+    this.imports = importsApi(this);
     this.jobs = jobsApi(this);
 
     this.server = serverApi(this);

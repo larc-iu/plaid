@@ -813,3 +813,39 @@ export function operationGroupsApi(client) {
       }),
   };
 }
+
+/** @param {import("./client.js").PlaidClient} client */
+export function importsApi(client) {
+  return {
+    /**
+     * Write a project, or an addition to one, in one transaction: every part
+     * is written by the request the small routes take, with their gates and
+     * checks, and a refusal of any part writes nothing (its status and body,
+     * with `at` naming the part). See the core manual, "Imports".
+     *
+     * `body.project` is the project's layer tree as `projects.get` reads it
+     * (`textLayers`, each `tokenLayers` with `overlapMode` and
+     * `parentTokenLayer`, `spanLayers`, `relationLayers`), each layer with
+     * `config` and `constraints`. A project or layer with a `name` is made;
+     * one without is an existing one named by its `id`, which may take new
+     * layers and `setConfig` cells (`{namespace, key, value, expected}`, each
+     * refused with a 409 unless it still holds `expected`).
+     * `body.deletedDocuments` are deleted first. Each of `body.documents` is a
+     * deep document read (`{id, name, metadata, freeName, textLayers: [{id,
+     * text, tokenLayers: [{id, tokens, spanLayers: [{id, spans,
+     * relationLayers: [{id, relations}]}]}]}]}`). Every id is the caller's
+     * (see uuidv7). Cannot be made on a batch.
+     * @param {object} body - The import
+     * @param {string} [auditMessage] - Audit message for each write
+     * @returns {Promise<{projectId: string, documents: Array<{id: string, name: string}>}>}
+     *   the project's id and each document's id and stored name
+     */
+    ingest: (body, auditMessage) =>
+      client._request("POST", "/api/v1/imports", {
+        auditMessage,
+        body,
+        ownTransaction: true,
+        timeout: client.batchTimeout,
+      }),
+  };
+}

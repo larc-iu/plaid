@@ -207,7 +207,9 @@ export async function queueRequest(batch, method, path, options = {}) {
   if (!batch.open) {
     throw new Error(`This batch was already submitted or aborted: ${path}`);
   }
-  if (options.noBatch) {
+  // `ownTransaction`: a write that is a transaction of its own (an import),
+  // which a batch cannot hold but which is keyed like any other write.
+  if (options.noBatch || options.ownTransaction) {
     throw new Error(`This endpoint cannot be used in a batch: ${path}`);
   }
   const { url, requestBody, stampedDocument, stampedGroup } = prepareRequest(

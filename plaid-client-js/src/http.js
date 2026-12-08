@@ -755,6 +755,9 @@ export function noteAuthError(client, error) {
  *   noBatch         - If true, throw when made on a batch. Only for calls a
  *                     batch cannot carry at all (see the note at the
  *                     top of this file); never for a read.
+ *   ownTransaction  - If true, throw when made on a batch, as noBatch, but
+ *                     keyed like any write: a write that is a transaction of
+ *                     its own (an import). Nothing here.
  *   outOfBand       - If true, the call is a signal rather than a write of
  *                     project data: made on a batch it still goes over the
  *                     wire, and it never joins an open logical operation (see

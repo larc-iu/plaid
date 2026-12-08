@@ -110,6 +110,13 @@ export function defaultAnswer({ kind, method, body }) {
     return { ids: body.map((entry) => entry?.id ?? uuidv7()) };
   }
   if (/\.(create|copy|split)$/.test(kind ?? "")) return { id: body?.id ?? uuidv7() };
+  // An import answers its project and each document under the name it was sent with.
+  if (kind === "imports.ingest") {
+    return {
+      projectId: body?.project?.id,
+      documents: (body?.documents ?? []).map((d) => ({ id: d.id, name: d.name })),
+    };
+  }
   if (method === "GET") return { entries: [], nextCursor: null };
   return {};
 }

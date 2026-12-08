@@ -4215,6 +4215,40 @@ class OperationGroupsResource(_Resource):
         return self._request('PATCH', f'/api/v1/operation-groups/{segment(id)}', body={'message': message})
 
 
+
+class ImportsResource(_Resource):
+    """Imports: a project, or an addition to one, written in one transaction."""
+
+    def ingest(self, body: dict, audit_message: str | None = None) -> Any:
+        """Write a project, or an addition to one, in one transaction: every
+        part is written by the request the small routes take, with their gates
+        and checks, and a refusal of any part writes nothing (its status and
+        body, with ``at`` naming the part). See the core manual, "Imports".
+
+        ``body['project']`` is the project's layer tree as ``projects.get``
+        reads it (``text_layers``, each ``token_layers`` with ``overlap_mode``
+        and ``parent_token_layer``, ``span_layers``, ``relation_layers``), each
+        layer with ``config`` and ``constraints``. A project or layer with a
+        ``name`` is made; one without is an existing one named by its ``id``,
+        which may take new layers and ``set_config`` cells (``{namespace, key,
+        value, expected}``, each refused with a 409 unless it still holds
+        ``expected``). ``body['deleted_documents']`` are deleted first. Each of
+        ``body['documents']`` is a deep document read (``{id, name, metadata,
+        free_name, text_layers: [{id, text, token_layers: [{id, tokens,
+        span_layers: [{id, spans, relation_layers: [{id, relations}]}]}]}]}``).
+        Every id is the caller's (see uuidv7). Cannot be made on a batch.
+
+        Args:
+            body: The import
+            audit_message: Audit message for each write
+
+        Returns:
+            The project's id and each document's id and stored name:
+            ``{'project_id', 'documents': [{'id', 'name'}]}``
+        """
+        return self._request('POST', '/api/v1/imports', body=body, audit_message=audit_message,
+                             own_transaction=True, timeout=self._client.batch_timeout)
+
 def _install_resources(target):
     """The API resources (``documents``, ``tokens``, ...), built on ``target``:
     the client, or a batch opened on it (see PlaidBatch)."""
@@ -4245,6 +4279,7 @@ def _install_resources(target):
     target.audit = AuditResource(target)
     target.announcements = AnnouncementsResource(target)
     target.operation_groups = OperationGroupsResource(target)
+    target.imports = ImportsResource(target)
     target.jobs = JobsResource(target)
 
 

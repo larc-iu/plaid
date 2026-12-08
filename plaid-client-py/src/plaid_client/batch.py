@@ -171,7 +171,8 @@ def _unsendable(v):
     raise TypeError(f'Object of type {type(v).__name__} is not JSON serializable')
 
 
-def queue_request(batch, method, path, *, no_batch=False, out_of_band=False, **kwargs):
+def queue_request(batch, method, path, *, no_batch=False, out_of_band=False,
+                  own_transaction=False, **kwargs):
     """A call made on a batch (see ``PlaidClient.batch``). A write of project
     data is queued as one operation of the batch and answers
     ``{'batched': True}``; its result is the matching entry of what
@@ -182,7 +183,9 @@ def queue_request(batch, method, path, *, no_batch=False, out_of_band=False, **k
         return batch.client._request(method, path, out_of_band=out_of_band, **kwargs)
     if not batch.open:
         raise PlaidAPIError(f'This batch was already submitted or aborted: {path}')
-    if no_batch:
+    # ``own_transaction``: a write that is a transaction of its own (an
+    # import), which a batch cannot hold but which is keyed like any other.
+    if no_batch or own_transaction:
         raise PlaidAPIError(f'This endpoint cannot be used in a batch: {path}')
     prep = {k: v for k, v in kwargs.items()
             if k in ('body', 'raw_body', 'form_data', 'query_params', 'no_operation',
