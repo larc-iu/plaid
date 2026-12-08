@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { PLAID_UI_SRC, plaidUiDeps } from '../plaid-ui/vite.js';
+import { plaidConvertDeps } from '../plaid-convert/vite.js';
 
 // Unit tests for the framework-agnostic domain layer (IgtDocument + mutations)
 // and pure utils. happy-dom gives the island/DOM tests a lightweight document.
@@ -12,7 +13,12 @@ import { PLAID_UI_SRC, plaidUiDeps } from '../plaid-ui/vite.js';
 // helpers), and without them an island test fails to resolve rather than fails
 // an assertion.
 export default defineConfig({
-  plugins: [plaidUiDeps(fileURLToPath(new URL('.', import.meta.url)))],
+  plugins: [
+    plaidUiDeps(fileURLToPath(new URL('.', import.meta.url))),
+    // The converter runs this app's code, and its tests run here for the
+    // same reason plaid-ui's do (../plaid-convert/README.md).
+    plaidConvertDeps(fileURLToPath(new URL('.', import.meta.url))),
+  ],
   // The shared package's own test files sit outside this app's root, so the
   // module server has to be allowed to read them.
   server: { fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] } },
@@ -47,6 +53,7 @@ export default defineConfig({
       'src/**/*.{test,spec}.{js,jsx}',
       '../plaid-ui/src/**/*.{test,spec}.{js,jsx}',
       '../plaid-ui/*.{test,spec}.{js,jsx}',
+      '../plaid-convert/src/**/*.test.js',
     ],
     exclude: ['node_modules', 'dist', 'e2e'],
   },

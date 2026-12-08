@@ -1,0 +1,25 @@
+{
+  "name": "@larc-iu/plaid-convert",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Plaid IGT's importers and exporters run against an in-memory stand-in for plaid-core, to convert files with no server.",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "plaid-convert": "bin/plaid-convert.mjs"
+  },
+  "scripts": {
+    "build": "node ../plaid-igt/node_modules/vite/bin/vite.js build --config vite.config.js",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write \"**/*.{js,mjs}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs}\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.10.0",
+    "globals": "^17.12.0",
+    "prettier": "3.6.2"
+  }
+}
