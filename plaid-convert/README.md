@@ -4,13 +4,13 @@ Converts language-data files between the formats Plaid IGT reads and writes,
 in a browser or in Node, with no server. It runs Plaid IGT's own importers and
 exporters, unchanged. ELAN, TextGrid, SRT, VTT and FLEx .flextext are imported
 as a plan of what a Plaid server would store, read as the project it would
-make (`src/planReads.js`). The Plaid IGT archive is planned too, and its plan
-is written into an in-memory stand-in for the Plaid server, since the plan
-reader does not read a lexicon yet. The other formats are imported into the
-stand-in by their engines and read out of it once. Either way the exporters,
-the loss report and the snapshot read that project held in memory (`reads`),
-with pure code and no client: the same files, choices and `exportedAt` give
-the same bytes.
+make (`src/planReads.js`). The Plaid IGT archive, a FLEx backup and a CLDF
+dataset are planned too, and their plans are written into an in-memory
+stand-in for the Plaid server, since the plan reader does not read a lexicon
+yet. A lexicon table is added to a vocabulary made in the stand-in. Either
+way the exporters, the loss report and the snapshot read that project held in
+memory (`reads`), with pure code and no client: the same files, choices and
+`exportedAt` give the same bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -130,7 +130,8 @@ shown. Inputs may be `{name, bytes}`, File objects or a FileList. `onProgress`
 gets `{stage: 'import', phase, ...}` while the files are read and imported
 (`phase` is `read`, `setup`, `lexicon`, `document` with `index`, `total` and
 `within`, then `done`, only `read` for a format read from its plan, and
-`ingest` with `part` and `parts` for the archive, whose plan is sent), then
+`ingest` with `part` and `parts` for the archive and a FLEx backup, whose plans
+are sent), then
 `{stage: 'export', done, total, name}` as each document is written out, then
 `{stage: 'losses'}` while the loss report is made.
 
