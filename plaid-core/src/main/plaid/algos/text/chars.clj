@@ -49,7 +49,8 @@
 ;; skin-tone modifiers, which are letters), pictographs and the built-in
 ;; tokenizer's break class, read from the table igt and plaid-client-py read
 ;; (`resources/punctuation_classes.txt`, written by plaid-igt's
-;; `tools/punctuationClasses.mjs` with plaid-ui's `punctuationClasses.js`),
+;; `tools/punctuationClasses.mjs` with plaid-convert's
+;; `src/ui/domain/punctuationClasses.js`),
 ;; and the scripts written without spaces (`resources/spaceless_scripts.txt`,
 ;; plaid-igt's `tools/spacelessScripts.mjs`), never from Java's own Unicode
 ;; tables, which are a version behind igt's (Java 21 has Unicode 15, the
