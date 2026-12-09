@@ -46,12 +46,11 @@ import { PlanGap } from './planGap.js';
 import { rulesAfterOfPlan } from './planRules.js';
 import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingest.js';
 import { checkPlan } from '../../plaid-igt/src/import/planShape.js';
-import { mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
-import { mediaFailedNote } from '../../plaid-igt/src/import/project.js';
+import { mediaFailedNote, mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
 import {
   convertedNote,
-  prepareRecording,
-} from '../../plaid-igt/src/domain/media/playableRecording.js';
+  prepareRecordingWith,
+} from '../../plaid-igt/src/domain/media/readyRecording.js';
 import { t } from '../../plaid-ui/src/lib/i18n.js';
 
 const gap = (what) => {
@@ -152,7 +151,9 @@ async function uploaded(structure) {
     try {
       let file = m.file;
       if (m.prepare) {
-        const ready = await prepareRecording(file);
+        // Only a WAV's coding decides, as in Node: no player is asked, so
+        // the same file reads the same on every machine.
+        const ready = await prepareRecordingWith(file, { canPlay: () => true });
         if (ready.convertedFrom) {
           warnings.push(convertedNote([{ name: ready.file.name, from: ready.convertedFrom }]));
         }

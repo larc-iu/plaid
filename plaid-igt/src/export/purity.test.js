@@ -149,9 +149,9 @@ const KNOWN = {
   // The rule decisions (igtConstraints.js) sit beside queueNewField, which
   // mints a field layer's id, and pull in bulk.js's withMintedIds. doublesIn
   // sits beside findDoubles, which sorts its rows for the screen in the
-  // person's language. The upload's warning (mediaFailedNote) sits beside
-  // the import writers in project.js, which mint ids. Moving each pure
-  // function to a module of its own ends these.
+  // person's language. The ingest split (splitForIngest in ingest.js) sits
+  // beside the sender's upload in project.js, whose import writers mint ids.
+  // Moving each pure function to a module of its own ends these.
   'plaid-igt/src/domain/igtConstraints.js': [
     CLIENT,
     'a new id | const layer = newFieldLayer(field, projectConfig, uuidv7());',
@@ -184,10 +184,12 @@ const KNOWN = {
   'plaid-igt/src/domain/importFinish.js': [
     'a screen or a hook | ../components/projects/settings/refusedValues.js',
   ],
-  // A recording made playable (prepareRecording) asks a browser's player
-  // only where there is a page (`document`): in Node, as the converter
-  // runs, it reads the file's header alone. The probe ends where no player
-  // is asked.
+  // The app's recording readiness asks a browser's player and paints
+  // before a conversion. The converter's reading of a plan never calls it
+  // (it decides with readyRecording.js, every type playable): the module is
+  // reached only through the sender's upload in import/project.js, beside
+  // the ingest split the reader uses. Moving splitForIngest out of ingest.js
+  // ends it.
   'plaid-igt/src/domain/media/playableRecording.js': [
     'a timer | const timer = setTimeout(() => resolve(true), timeoutMs);',
     'a timer | const timer = setTimeout(resolve, 100);',

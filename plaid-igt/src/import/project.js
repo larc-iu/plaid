@@ -22,7 +22,7 @@ import { createdIds, uuidv7, metadataOps } from '@larc-iu/plaid-client';
 import { msg, t } from '@ui/lib/i18n.js';
 import { bulkInChunks, withMintedIds } from '../domain/bulk.js';
 import { convertedNote, prepareRecording } from '../domain/media/playableRecording.js';
-import { mediaUploadFailure } from './mediaUpload.js';
+import { mediaFailedNote, mediaUploadFailure } from './mediaUpload.js';
 import { CHANNEL_SPEAKERS_KEY } from '../domain/media/channelSpeakers.js';
 import {
   defaultIgnoredTokensSetup,
@@ -383,13 +383,6 @@ export async function finishDocument({
     return false;
   }
 }
-
-/** The warning for a document whose recording did not go up, for `reason`. */
-export const mediaFailedNote = (name, reason) =>
-  t('"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.', {
-    name,
-    reason,
-  });
 
 /**
  * Several recordings (`[{file, offset, speaker}]`) as the one to upload:

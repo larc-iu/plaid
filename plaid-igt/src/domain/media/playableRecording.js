@@ -8,14 +8,12 @@
 // of the same rate and channels (the same length, so no time in the document
 // moves), and any other coding is refused by name. Anything else is asked of a media element.
 
-import { t } from '@ui/lib/i18n.js';
-import { adpcmWavToPcm, readWavInfo, wavCodingName, wavVerdict } from './wavAdpcm.js';
 import { bareMediaType, mediaTypeForName } from './mediaTypes.js';
+import { convertedNote, prepareRecordingWith } from './readyRecording.js';
+
+export { convertedNote };
 
 const PROBE_TIMEOUT_MS = 5000;
-
-const fileReader = (file) => async (from, to) =>
-  new Uint8Array(await file.slice(from, Math.min(to, file.size)).arrayBuffer());
 
 /**
  * Whether this browser can play `file`. `canPlayType` first, which answers at
@@ -74,53 +72,22 @@ const nextPaint = () =>
   });
 
 /**
- * `file` (a File or Blob with a name) ready to upload:
- *   `{ file, convertedFrom: null }`   — it plays as it is
- *   `{ file, convertedFrom: 'IMA ADPCM' }` — a new PCM WAV of the same name
- *   `{ refused: '<message naming the file>' }`
- *
- * `canPlay` decides a file that is not a WAV (browserCanPlay unless given).
- * `onConvert(name)` is told before a conversion, which holds the tab for
- * about 30 ms a MB, and the screen paints once before it starts.
+ * `file` (a File or Blob with a name) ready to upload, as
+ * prepareRecordingWith (readyRecording.js) gives it: `canPlay` decides a file
+ * that is not a WAV (browserCanPlay unless given), and `onConvert(name)` is
+ * told before a conversion, which holds the tab for about 30 ms a MB, and the
+ * screen paints once before it starts.
  */
-export async function prepareRecording(file, { canPlay = browserCanPlay, onConvert } = {}) {
-  const name = file.name || 'recording';
-  const info = await readWavInfo(fileReader(file), file.size).catch(() => null);
-  if (info) {
-    // A WAV of no frames stores and then only fails to play (H2-3-3).
-    if (!(info.dataSize >= Math.max(1, info.blockAlign)))
-      return { refused: t('{name} has no audio.', { name }) };
-    const verdict = wavVerdict(info);
-    if (verdict === 'play') return { file, convertedFrom: null };
-    if (verdict === 'convert') {
-      // A file that cannot be read, or too large to decode in this tab's
-      // memory, is refused like one that cannot be decoded at all, so the
-      // person is told instead of the choice coming to nothing.
-      try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        if (onConvert) {
-          onConvert(name);
-          await nextPaint();
-        }
-        const pcm = adpcmWavToPcm(info, bytes);
-        return {
-          file: new File([pcm], name, { type: 'audio/wav', lastModified: file.lastModified }),
-          convertedFrom: wavCodingName(info.tag, info.bitsPerSample),
-        };
-      } catch (error) {
-        console.error('Converting a recording failed:', error);
-        return { refused: t('{name} could not be converted to PCM WAV.', { name }) };
-      }
-    }
-    return {
-      refused: t('{name} cannot be played in a browser ({coding} WAV).', {
-        name,
-        coding: wavCodingName(info.tag, info.bitsPerSample),
+export function prepareRecording(file, { canPlay = browserCanPlay, onConvert } = {}) {
+  return prepareRecordingWith(file, {
+    canPlay,
+    onConvert:
+      onConvert &&
+      (async (name) => {
+        onConvert(name);
+        await nextPaint();
       }),
-    };
-  }
-  if (await canPlay(file)) return { file, convertedFrom: null };
-  return { refused: t('{name} cannot be played in this browser.', { name }) };
+  });
 }
 
 /**
@@ -141,16 +108,4 @@ export async function prepareRecordings(files, options) {
     }
   }
   return out;
-}
-
-/** The one line that says what was converted, or null when nothing was. */
-export function convertedNote(converted) {
-  if (!converted.length) return null;
-  if (converted.length === 1) {
-    return t('Converted {name} from {from} to PCM WAV.', {
-      name: converted[0].name,
-      from: converted[0].from,
-    });
-  }
-  return t('Converted {n} recordings to PCM WAV.', { n: converted.length });
 }
