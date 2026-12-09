@@ -1,12 +1,14 @@
 // The loss report as the converter gives it: with every conversion for its
 // target, and from `losses()` for every target on offer, with what the
 // source's reader left out. The report's own module is tested in
-// plaid-igt/src/fidelity/lossReport.test.js, and its truth in losses.test.js.
+// src/igt/fidelity/lossReport.test.js, and its truth in src/losses.test.js.
+// It is here, outside src/, because it switches the message language, which
+// the converter's tool/language.js does with the app's catalogs.
 
 import { describe as group, expect, it } from 'vitest';
-import { convert, describe, losses } from './convert.js';
+import { convert, describe, losses } from '../src/convert.js';
 import { setMessageLanguage } from '../tool/language.js';
-import { ALL, cldf, eaf, fwbackup, lexiconTsv } from '../test/fixtures.js';
+import { ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
 
 const values = (described, changes) =>
   Object.fromEntries(

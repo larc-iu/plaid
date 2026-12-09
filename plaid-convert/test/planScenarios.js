@@ -16,7 +16,7 @@
 // and a partitioning layer's tokens written twice (a plan writes a layer's
 // tokens once).
 
-import { uuidv7 } from '../../plaid-client-js/src/ids.js';
+import { uuidv7 } from '../src/client/ids.js';
 
 /** The outcome of an import that may be refused: what it read as, or how it was refused. */
 const attempt = async (fn) => {

@@ -24,13 +24,9 @@
 // Run by src/losses.test.js on the made-up fixtures, and by e2e/losses.mjs
 // on those and the fidelity kitchen sink every night.
 
-import { FEATURES } from '../../plaid-igt/src/fidelity/catalog.js';
-import {
-  EXPORT_LOSS_LISTS,
-  LOSS_LISTS,
-  projectFeatures,
-} from '../../plaid-igt/src/fidelity/lossReport.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
+import { FEATURES } from '../src/igt/fidelity/catalog.js';
+import { EXPORT_LOSS_LISTS, LOSS_LISTS, projectFeatures } from '../src/igt/fidelity/lossReport.js';
+import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { READ_BACK, convert, importWithoutServer, readBackFiles } from '../src/convert.js';
 import { ALL, fwbackup } from './fixtures.js';
 
