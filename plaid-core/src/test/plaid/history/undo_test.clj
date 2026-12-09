@@ -777,7 +777,7 @@
           (let [g (str (random-uuid))
                 r (in-group admin-request g)
                 _ (assert-ok (update-span r (nth spans 0) :value "g"))
-                _ (assert-ok (update-vocab-item r fox (str "f" (rand-int 1000))))
+                _ (assert-ok (update-vocab-item r fox (str "f " what)))
                 summary (:body (undo (signed token) g))]
             (is (= {fox "not-permitted"} (reasons summary)))
             (is (= 1 (:total summary)))
