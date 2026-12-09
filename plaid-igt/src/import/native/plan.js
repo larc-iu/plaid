@@ -59,12 +59,7 @@ import { NATIVE_ITEM_KEY } from '../lexicon.js';
 import { attributedBody } from './commentAttribution.js';
 import { tokenEdges } from './readArchive.js';
 import { remapIds } from './otherLayers.js';
-import {
-  LINK_LABELS_KEY,
-  findSentenceLinkLayers,
-  linkLabelsOf,
-  linksConstraints,
-} from '../../domain/sentenceLinks.js';
+import { findSentenceLinkLayers } from '../../domain/sentenceLinks.js';
 import { rewriteReferences } from './references.js';
 
 /** The operation an archive import is filed under in History. */
@@ -287,21 +282,6 @@ export function planNativeProject(
   const words = findWordTokenLayer(ownLayers);
   const morphemes = findMorphemeTokenLayer(ownLayers);
   const linkLayers = findSentenceLinkLayers(findSentenceTokenLayer(ownLayers));
-
-  // A label a link of the archive uses and its list lacks joins the end of
-  // the list, so the rule over the list holds for every link it brings.
-  if (linkLayers.links) {
-    const listed = linkLabelsOf(linkLayers.links);
-    const used = archive.documents.flatMap((d) =>
-      (d.data?.sentenceLinks || []).map((l) => l.label).filter((l) => typeof l === 'string'),
-    );
-    const missing = [...new Set(used)].filter((l) => !listed.includes(l));
-    if (missing.length) {
-      const labels = [...listed, ...missing];
-      setCell(linkLayers.links.config, IGT_NAMESPACE, LINK_LABELS_KEY, labels);
-      linkLayers.links.constraints = { [IGT_NAMESPACE]: linksConstraints(labels) };
-    }
-  }
 
   // "Tokenize new text" is on unless the word layer says false, morphemes
   // show unless the morpheme layer says false, and the ignored-tokens rule

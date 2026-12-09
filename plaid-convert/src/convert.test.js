@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
 import { importFiles } from './importers.js';
@@ -251,6 +251,36 @@ describe('an archive written with no server reads back as it was', () => {
       expect([...first.gaps, ...second.gaps]).toEqual([]);
     });
   }
+});
+
+describe('an archive with a link whose label is off its list', () => {
+  it('reads back with its list and the link as they were', async () => {
+    const at = { exportedAt: '2026-01-01T00:00:00.000Z', measure: false };
+    const named = { name: { value: 'Round trip' } };
+    const toArchive = (files, from) =>
+      convert(files, { from, to: 'plaid-igt-json', choices: named, ...at });
+    const read = (out) =>
+      Object.fromEntries(
+        Object.entries(unzipSync(out.files[0].bytes)).map(([p, b]) => [
+          p,
+          JSON.parse(strFromU8(b)),
+        ]),
+      );
+    const archive = read(await toArchive([eaf()], 'eaf'));
+    const manifest = archive['project.json'];
+    const doc = archive['documents/lake.json'];
+    const [first, second] = doc.sentences.map((s) => s.id);
+    manifest.schema.sentenceLinks = { labels: ['variant of'] };
+    doc.sentenceLinks = [{ id: 'link-1', source: second, target: first, label: 'echo of' }];
+    const zipped = zipSync(
+      Object.fromEntries(
+        Object.entries(archive).map(([p, j]) => [p, strToU8(JSON.stringify(j, null, 2))]),
+      ),
+    );
+    const back = read(await toArchive([{ name: 'a.zip', bytes: zipped }], 'native'));
+    expect(back['project.json'].schema.sentenceLinks).toEqual({ labels: ['variant of'] });
+    expect(back['documents/lake.json'].sentenceLinks.map((l) => l.label)).toEqual(['echo of']);
+  });
 });
 
 describe('the command line', () => {

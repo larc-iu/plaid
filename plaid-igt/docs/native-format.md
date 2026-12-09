@@ -282,8 +282,9 @@ appears in `schema.fields`, `extraSpans` or `otherLayers`.
 
 On import, the project the archive is planned into holds both layers, as every
 new project does, with `schema.sentenceLinks.labels` as their list and the rule
-that holds the links to it. A label a link uses that the list lacks joins the end
-of the list. An archive from before the key gets the default labels, and `null`
+that holds the links to it. A link keeps its label when the list lacks it, since
+an import's values are exempt from the rule, and the list stays the archive's.
+An archive from before the key gets the default labels, and `null`
 makes neither layer, so a link in such an archive is skipped and counted in a
 warning.
 

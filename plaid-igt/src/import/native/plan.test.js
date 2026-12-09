@@ -792,16 +792,19 @@ describe('planNativeProject, links between sentences', () => {
     expect(docEnds(p.documents[0], endsOf(p).id)).toBeUndefined();
   });
 
-  it('adds a label a link uses to the end of a list that lacks it, so the rule holds', () => {
+  it('keeps a label its list lacks on the link, and the list as the archive has it', () => {
     const archive = linkedArchive({ labels: ['variant of'] });
     const data = archive.documents[0].data;
     const [first, second] = data.sentences.map((s) => s.id);
     data.sentenceLinks = [{ id: 'link-1', source: second, target: first, label: 'echo of' }];
-    const links = endsOf(plan(archive)).relationLayers[0];
-    expect(links.config.igt.labels).toEqual(['variant of', 'echo of']);
-    expect(links.constraints.igt).toEqual([
-      { type: 'value-set', values: ['variant of', 'echo of'] },
-    ]);
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    expect(p.warnings).toEqual([]);
+    const links = endsOf(p).relationLayers[0];
+    expect(links.config.igt.labels).toEqual(['variant of']);
+    expect(links.constraints.igt).toEqual([{ type: 'value-set', values: ['variant of'] }]);
+    const ends = docEnds(p.documents[0], endsOf(p).id);
+    expect(ends.relationLayers[0].relations.map((r) => r.value)).toEqual(['echo of']);
   });
 
   it('skips a link whose sentence is not in the document, and says so', () => {
