@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,19 @@ test("a strict TypeScript consumer type-checks against the generated declaration
       run(["-p", "tsconfig.json", "--outDir", join(dir, "dts")]),
       "",
     );
-    cpSync(join(root, "typecheck", "consumer.ts"), join(dir, "consumer.ts"));
+    // The client re-exports helpers that moved to plaid-convert/src/client,
+    // so tsc's root is the repository's and the index's declarations land
+    // under dts/plaid-client-js/src. The consumer is pointed there.
+    const index = existsSync(join(dir, "dts", "plaid-client-js"))
+      ? "./dts/plaid-client-js/src/index.js"
+      : "./dts/index.js";
+    writeFileSync(
+      join(dir, "consumer.ts"),
+      readFileSync(join(root, "typecheck", "consumer.ts"), "utf8").replace(
+        '"./dts/index.js"',
+        JSON.stringify(index),
+      ),
+    );
     writeFileSync(
       join(dir, "tsconfig.json"),
       JSON.stringify({

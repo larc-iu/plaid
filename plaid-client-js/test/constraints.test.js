@@ -185,7 +185,11 @@ const KINDS = JSON.parse(
 );
 
 test("the LayerConstraint type lists every rule type core has", () => {
-  const src = readFileSync(new URL("../src/constraints.js", import.meta.url), "utf8");
+  // constraints.js moved to plaid-convert/src/client.
+  const src = readFileSync(
+    new URL("../../plaid-convert/src/client/constraints.js", import.meta.url),
+    "utf8",
+  );
   const union = src.match(/@typedef \{\{type: ([^}]*)\}/)[1];
   const listed = [...union.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...listed].sort(), KINDS.types);
