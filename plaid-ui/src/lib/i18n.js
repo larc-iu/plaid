@@ -127,9 +127,9 @@ export { tx } from './i18nMarkup.js';
 /** The language in use, as a BCP 47 code, for Intl formatters. */
 export const language = () => i18next.language;
 
-// The pure code in plaid-convert (the importers, the exporters, the shared
-// helpers) writes its messages through this layer too: it is given t() at
-// load (plaid-convert/src/messages.js).
+// The pure code the apps share with the converter (the importers, the
+// exporters, the shared helpers) writes its messages through this layer too:
+// plaid-convert/src/messages.js is given t() at load.
 setTranslator({ t, language });
 
 /**

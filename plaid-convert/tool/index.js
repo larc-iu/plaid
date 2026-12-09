@@ -1,4 +1,9 @@
 // The converter's public surface. See README.md.
+
+// plaid-ui's language layer, which gives the package's code its translator
+// (src/messages.js) and is where the messages' language is chosen.
+import '../../plaid-ui/src/lib/i18n.js';
+
 export {
   convert,
   describe,

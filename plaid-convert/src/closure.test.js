@@ -49,7 +49,7 @@ describe.each(['node', 'browser'])('the %s build', (mode) => {
       'plaid-igt/src/export/runExport.js',
       'plaid-igt/src/import/runProjectImport.js',
       'plaid-ui/src/lib/i18n.js',
-      'plaid-ui/src/lib/filename.js',
+      'plaid-convert/src/ui/lib/filename.js',
       'plaid-convert/src/planReads.js',
     ]) {
       expect(modules, id).toHaveProperty([id]);

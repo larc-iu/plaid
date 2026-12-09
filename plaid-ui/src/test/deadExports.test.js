@@ -37,6 +37,8 @@ const IMPORTER_TREES = [
   'plaid-dict/src',
   'plaid-agent/tests',
   'plaid-client-js/test',
+  // The client re-exports the helpers that moved to plaid-convert/src/client.
+  'plaid-client-js/src',
   'plaid-convert/src',
   'plaid-convert/tool',
   'plaid-convert/e2e',

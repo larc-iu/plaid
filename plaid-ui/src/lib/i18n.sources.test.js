@@ -18,8 +18,27 @@ const TRANSLATED = LANGUAGES.map((l) => l.code).filter((code) => code !== 'en');
 // The values i18next reads for itself (see lib/i18n.js).
 const RESERVED = new Set(['count', 'context', 'lng', 'lngs', 'ns', 'defaultValue', 'replace']);
 
+// The pure code plaid-ui and Plaid IGT moved into plaid-convert keeps its
+// messages in their catalogs, so it is read as theirs.
+const MOVED = { 'plaid-ui': 'plaid-convert/src/ui', 'plaid-igt': 'plaid-convert/src/igt' };
+// A finished path, and the package path its moved code sits at.
+const doneHere = (file, done) => {
+  const at = rel(file);
+  const pkg = done.split('/')[0];
+  const moved = MOVED[pkg] && `${MOVED[pkg]}${done.slice(`${pkg}/src`.length)}`;
+  return [done, moved].some((d) => d && (at === d || at.startsWith(`${d}/`)));
+};
+
 const scanned = Object.fromEntries(
-  PACKAGES.map((pkg) => [pkg, scanPath(path.join(root, pkg, 'src'))]),
+  PACKAGES.map((pkg) => [
+    pkg,
+    [
+      ...scanPath(path.join(root, pkg, 'src')),
+      ...(MOVED[pkg] && fs.existsSync(path.join(root, MOVED[pkg]))
+        ? scanPath(path.join(root, MOVED[pkg]))
+        : []),
+    ],
+  ]),
 );
 
 // {message: {translation, file}} for one package and language, and the
@@ -118,9 +137,7 @@ describe.each(TRANSLATED)('the %s catalogs', (lng) => {
     for (const done of I18N_DONE) {
       const pkg = done.split('/')[0];
       const own = readCatalog(pkg, lng).entries;
-      const files = scanned[pkg].filter(
-        (f) => rel(f.file) === done || rel(f.file).startsWith(`${done}/`),
-      );
+      const files = scanned[pkg].filter((f) => doneHere(f.file, done));
       if (!files.length) bad.push(`${done}: no such source`);
       for (const f of files) {
         for (const u of f.unwrapped) {
