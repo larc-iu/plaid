@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 export const PLAID_CONVERT_ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 /**
- * Resolve this package's own bare imports (fflate, vitest) from the app that
- * compiles it, as plaid-ui's `plaidUiDeps` does for that package: the code
+ * Resolve this package's own bare imports (fflate, saxes, xmlchars,
+ * intl-messageformat, vitest) from the app that compiles it, as plaid-ui's `plaidUiDeps` does for that package: the code
  * the converter runs is plaid-igt's, installed in plaid-igt. The package's
  * own `node_modules` holds only its lint and format tools.
  */

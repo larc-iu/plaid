@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
 import { PLAID_UI_PUBLIC, PLAID_UI_SRC, plaidUiDeps } from '../plaid-ui/vite.js';
+import { PLAID_CONVERT_ROOT, plaidConvertDeps } from '../plaid-convert/vite.js';
 
 const PLAID_CLIENT_SRC = fileURLToPath(new URL('../plaid-client-js/src', import.meta.url));
 
@@ -31,8 +32,13 @@ export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     plaidUiDeps(fileURLToPath(new URL('.', import.meta.url))),
+    // The pure code the app shares with the converter lives in plaid-convert
+    // (src/), outside this app, as plaid-ui's does: its bare imports resolve
+    // from here, and its saves reload like the app's own.
+    plaidConvertDeps(fileURLToPath(new URL('.', import.meta.url))),
     watchLocalPlaidClient(PLAID_CLIENT_SRC),
     watchLocalPlaidClient(PLAID_UI_SRC),
+    watchLocalPlaidClient(`${PLAID_CONVERT_ROOT}src`),
   ],
   resolve: {
     preserveSymlinks: true,
