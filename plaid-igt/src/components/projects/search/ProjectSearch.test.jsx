@@ -14,7 +14,9 @@ vi.mock('@/utils/feedback', async () => {
       e?.status === 422 ? humanizeError(e, fallback) : String(e?.message ?? e),
   };
 });
-vi.mock('@/domain/layerInfo', () => ({ getIgtLayerInfo: () => ({}) }));
+vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
+  getIgtLayerInfo: () => ({}),
+}));
 vi.mock('./searchQueries.js', async (orig) => ({
   ...(await orig()),
   searchDomains: () => [{ id: 'words', kind: 'token', label: 'Words' }],

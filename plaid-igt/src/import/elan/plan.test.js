@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
-import { __test as i18nTest } from '../../../messages.js';
+import { __test as i18nTest } from '@ui/lib/i18n.js';
 import { deriveSetupData, doneForRetry, planElanAddition, planElanProject } from './plan.js';
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';

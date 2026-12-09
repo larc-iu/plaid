@@ -12,7 +12,9 @@ const domains = vi.hoisted(() => ({
   list: [{ id: 'words', kind: 'token', label: 'Words' }],
 }));
 vi.mock('@/utils/feedback', () => ({ notifyError: vi.fn(), humanizeError: (e) => String(e) }));
-vi.mock('@/domain/layerInfo', () => ({ getIgtLayerInfo: () => ({}) }));
+vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
+  getIgtLayerInfo: () => ({}),
+}));
 vi.mock('./searchQueries.js', async (orig) => ({
   ...(await orig()),
   searchDomains: () => domains.list,

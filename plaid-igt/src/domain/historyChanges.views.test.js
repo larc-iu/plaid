@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The view must be built once per list, however many rows name an entry.
 
 const built = vi.hoisted(() => ({ n: 0 }));
-vi.mock('./vocabDictionary.js', async (importOriginal) => {
+vi.mock('../../../plaid-convert/src/igt/domain/vocabDictionary.js', async (importOriginal) => {
   const real = await importOriginal();
   return {
     ...real,

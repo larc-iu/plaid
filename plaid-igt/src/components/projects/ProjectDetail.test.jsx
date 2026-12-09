@@ -15,7 +15,7 @@ import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
 const listed = vi.hoisted(() => []);
 // The list counts words on the layer named after the project it was drawn
 // for, so the list says which project it was handed.
-vi.mock('@/domain/layerInfo', () => ({
+vi.mock('../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
   getIgtLayerInfo: (project) => ({ primaryTokenLayer: { id: project?.id } }),
 }));
 vi.mock('@ui/components/shared/ProjectDocumentsList.jsx', () => ({

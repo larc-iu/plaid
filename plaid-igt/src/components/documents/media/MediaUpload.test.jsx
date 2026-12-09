@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // The screen as the decode found it: the decode holds the tab, so what it
 // sees is what the person sees while it runs.
 const decode = vi.hoisted(() => ({ screen: null, bar: null, container: null }));
-vi.mock('@/domain/media/wavAdpcm.js', async (orig) => {
+vi.mock('../../../../../plaid-convert/src/igt/domain/media/wavAdpcm.js', async (orig) => {
   const real = await orig();
   return {
     ...real,

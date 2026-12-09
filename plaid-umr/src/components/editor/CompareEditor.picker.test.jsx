@@ -27,7 +27,9 @@ vi.mock('@ui/hooks/useDocumentEditor.js', () => ({
   }),
 }));
 vi.mock('@ui/hooks/useDocumentTitle.js', () => ({ useDocumentTitle: () => {} }));
-vi.mock('@ui/domain/permissions.js', () => ({ canEditProject: () => true }));
+vi.mock('../../../../plaid-convert/src/ui/domain/permissions.js', () => ({
+  canEditProject: () => true,
+}));
 vi.mock('../../contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ user: { id: 'u' }, getClient: () => client }),
 }));

@@ -2,10 +2,8 @@
 // plaid-ui. The package refuses to build a storage key for an app that named no
 // prefix, so a list mounted without this fails loudly rather than remembering
 // its sort somewhere nobody chose.
+import { beforeAll } from 'vitest';
 import { configureUi } from '@ui/lib/uiConfig.js';
-// The language layer, as main.jsx loads it: it gives plaid-convert's code its
-// translator (plaid-convert/src/messages.js), whichever module a test imports.
-import '@ui/lib/i18n.js';
 import { APP_ROUTES } from '../appRoutes.js';
 
 // The shared package's own tests run here as well as this app's, and a shared
@@ -34,3 +32,11 @@ Element.prototype.scrollIntoView ??= () => {};
 if (typeof HTMLMediaElement !== 'undefined') {
   HTMLMediaElement.prototype.canPlayType = () => 'maybe';
 }
+
+// The language layer, as main.jsx loads it: it gives plaid-convert's code its
+// translator (plaid-convert/src/messages.js), whichever module a test imports.
+// Loaded before each file's tests but after its imports, so a file that mocks
+// what the layer imports (intl-messageformat) has its mock in the layer too.
+beforeAll(async () => {
+  await import('@ui/lib/i18n.js');
+});

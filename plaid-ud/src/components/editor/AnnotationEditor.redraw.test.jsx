@@ -17,7 +17,7 @@ const client = vi.hoisted(() => ({ enterStrictMode: () => {}, exitStrictMode: ()
 vi.mock('../../contexts/AuthContext.jsx', () => ({
   useAuth: () => ({ getClient: () => client, user: { id: 'u1' } }),
 }));
-vi.mock('@ui/domain/permissions.js', async (original) => ({
+vi.mock('../../../../plaid-convert/src/ui/domain/permissions.js', async (original) => ({
   ...(await original()),
   canEditProject: () => true,
 }));
