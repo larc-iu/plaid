@@ -29,7 +29,6 @@
 import { readLanguages } from '../../plaid-igt/src/domain/igtConfig.js';
 import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js';
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
-import { runExport } from '../../plaid-igt/src/export/runExport.js';
 import { readsSource, writeExport } from '../../plaid-igt/src/export/writeExport.js';
 import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import {
@@ -103,7 +102,7 @@ export async function describe(inputs, { from, choices = {}, mint = uuidv7 } = {
 }
 
 /** The preset the Export screen makes for `project` and format `to`, `options` laid over its own. */
-const presetFor = (project, to, options = {}) => {
+export const presetFor = (project, to, options = {}) => {
   // A preset the converter makes for the run and keeps nowhere, so it needs
   // no id of its own.
   const preset = newPreset(
@@ -212,36 +211,8 @@ export const listFormats = () => {
   }));
 };
 
-const unknownFormat = (to) =>
+export const unknownFormat = (to) =>
   `Unknown output format "${to}". Output formats: ${Object.keys(EXPORTS).join(', ')}.`;
-
-/**
- * Export project `projectId` on `client` as format `to`, with the preset the
- * Export screen makes for it, `options` laid over the preset's own, stamped
- * with `exportedAt` (an ISO time, now unless given).
- * Returns `{files: [{name, bytes}], warnings}`.
- */
-export async function exportProject(
-  client,
-  projectId,
-  to,
-  { options = {}, onProgress, exportedAt = new Date().toISOString() } = {},
-) {
-  if (!EXPORTS[to]) throw new Error(unknownFormat(to));
-  const project = await client.projects.get(projectId);
-  const out = await runExport({
-    client,
-    project,
-    preset: presetFor(project, to, options),
-    scope: { type: 'project' },
-    onProgress,
-    exportedAt,
-  });
-  return {
-    files: [{ name: out.filename, bytes: new Uint8Array(await out.blob.arrayBuffer()) }],
-    warnings: out.warnings ?? [],
-  };
-}
 
 /**
  * Export a project as it reads (`reads`, plaid-igt's view/reads.js) as format

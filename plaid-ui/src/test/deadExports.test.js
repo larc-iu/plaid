@@ -38,6 +38,7 @@ const IMPORTER_TREES = [
   'plaid-agent/tests',
   'plaid-client-js/test',
   'plaid-convert/src',
+  'plaid-convert/tool',
   'plaid-convert/e2e',
   'plaid-convert/test',
 ];
@@ -53,6 +54,7 @@ const CENSUS_TREES = [
   'plaid-ui/e2e',
   ...appTrees('src', 'e2e'),
   'plaid-convert/src',
+  'plaid-convert/tool',
   'plaid-convert/e2e',
   'plaid-convert/test',
 ];
@@ -292,12 +294,12 @@ const packageEntries = () => {
 
 // The converter's build entries: its package.json publishes the bundles
 // plaid-convert/vite.config.js makes from these, and each is named there as
-// r('src/<file>').
+// r('tool/<file>').
 const convertEntries = () => {
   const config = path.join(repo, 'plaid-convert/vite.config.js');
   if (!fs.existsSync(config)) return [];
   const src = fs.readFileSync(config, 'utf8');
-  return [...src.matchAll(/\br\('(src\/[^']+\.js)'\)/g)]
+  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g)]
     .map((m) => resolveFile(path.posix.join('plaid-convert', m[1])))
     .filter(Boolean);
 };

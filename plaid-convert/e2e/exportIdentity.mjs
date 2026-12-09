@@ -162,7 +162,7 @@ const FORMATS = Object.keys(VARIANTS);
 
 async function runSetup(manifestPath, caseNames, real) {
   const { default: PlaidClient } = await import(`${REPO}/plaid-client-js/src/index.js`);
-  const { importFiles } = await import(`${REPO}/plaid-convert/src/importers.js`);
+  const { importFiles } = await import(`${REPO}/plaid-convert/tool/server.js`);
   const fixtures = await import(`${REPO}/plaid-convert/test/fixtures.js`);
   const { buildKitchenSink } = await import(`${REPO}/plaid-igt/e2e/fidelity/kitchenSink.mjs`);
   const client = new PlaidClient(

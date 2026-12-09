@@ -245,7 +245,13 @@ function realCases() {
 
 async function runSide(tree, outDir, caseNames, real) {
   const { default: PlaidClient } = await import(`${tree}/plaid-client-js/src/index.js`);
-  const { importFiles } = await import(`${tree}/plaid-convert/src/importers.js`);
+  // The import into a server moved to plaid-convert/tool/server.js with the
+  // package's move to its own code.
+  const { importFiles } = await import(
+    existsSync(`${tree}/plaid-convert/tool/server.js`)
+      ? `${tree}/plaid-convert/tool/server.js`
+      : `${tree}/plaid-convert/src/importers.js`
+  );
   const fixtures = await import(`${tree}/plaid-convert/test/fixtures.js`);
   const drivers = await import(`${tree}/plaid-igt/e2e/fidelity/drivers.mjs`);
   const { canonicalExport } = await import(`${tree}/plaid-igt/e2e/fidelity/fixedPoint.mjs`);

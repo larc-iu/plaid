@@ -94,7 +94,7 @@ const node = {
   ...shared,
   ssr: { noExternal: true, target: 'node' },
   build: {
-    ssr: r('src/index.js'),
+    ssr: r('tool/index.js'),
     outDir: r('dist/node'),
     emptyOutDir: true,
     minify: false,
@@ -124,9 +124,9 @@ const browser = {
     sourcemap: false,
     lib: {
       entry: {
-        'plaid-convert': r('src/index.js'),
-        'plaid-convert-worker': r('src/worker.js'),
-        'plaid-convert-in-worker': r('src/inWorker.js'),
+        'plaid-convert': r('tool/index.js'),
+        'plaid-convert-worker': r('tool/worker.js'),
+        'plaid-convert-in-worker': r('tool/inWorker.js'),
       },
       formats: ['es'],
     },

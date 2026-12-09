@@ -5,7 +5,7 @@
 
 import { describe as group, expect, it } from 'vitest';
 import { convert, describe, losses } from './convert.js';
-import { setMessageLanguage } from './language.js';
+import { setMessageLanguage } from '../tool/language.js';
 import { ALL, cldf, eaf, fwbackup, lexiconTsv } from '../test/fixtures.js';
 
 const values = (described, changes) =>

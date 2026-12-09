@@ -34,8 +34,8 @@ import {
   stableStringify,
 } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
-import { importFiles } from '../src/importers.js';
-import { EXPORTS, exportProject, exportReads, importWithoutServer } from '../src/convert.js';
+import { exportProject, importFiles } from '../tool/server.js';
+import { EXPORTS, exportReads, importWithoutServer } from '../src/convert.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
 import { PLAN_SCENARIOS } from '../test/planScenarios.js';
 import { readsOfPlan } from '../src/planReads.js';

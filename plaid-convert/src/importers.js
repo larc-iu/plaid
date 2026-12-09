@@ -3,14 +3,16 @@
 // suggestion is what the screen suggests, computed by the function the screen
 // itself calls: the formats' choices, defaults and review rules live in
 // plaid-igt/src/import, beside the importers, and nothing of them is restated
-// here. The run is the screens' own: `runPlannedImport` for a format that
-// plans its import, `runProjectImport` for one that does not yet.
+// here. Nothing here writes to a server: a review's `send` says what the
+// screens' own run takes (`runPlannedImport` for a format that plans its
+// import, `runProjectImport` for one that does not yet), and sendReview in
+// tool/server.js runs it.
 //
 //   const source = await readSource('eaf', files)
 //   const review = reviewSource(source, { choices, limits, mint: uuidv7 })
-//     // { choices, problems, notes, targets, run }
+//     // { choices, problems, notes, targets, plan, send }
 //   const imported = await importFiles(client, { from: 'eaf', files, choices })
-//     // { projectId, warnings, notes, notRead }
+//     // (tool/server.js) { projectId, warnings, notes, notRead }
 //
 // `files` are `{name, bytes}` (or File objects). `warnings` are what the
 // screen would show the person, `notes` what the conversion decided that a
@@ -21,10 +23,8 @@
 // and never reads (FLEx pronunciations and the like), and the import's own
 // warnings as `messages`.
 
-import { uuidv7 } from '../../plaid-client-js/src/ids.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
 import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
-import { runFlexImport } from '../../plaid-igt/src/import/flex/run.js';
 import {
   buildFlexDocuments,
   defaultLexiconName,
@@ -44,15 +44,8 @@ import {
   groupingChoices,
   SINGLE_TEXT,
 } from '../../plaid-igt/src/import/cldf/buildDocuments.js';
+import { cldfProjectName, planCldfProject } from '../../plaid-igt/src/import/cldf/plan.js';
 import {
-  CLDF_IMPORT_KIND,
-  CLDF_OPERATION,
-  cldfProjectName,
-  cldfSource,
-  planCldfProject,
-} from '../../plaid-igt/src/import/cldf/plan.js';
-import {
-  ELAN_IMPORT_KIND,
   ELAN_PROJECT_NAME,
   RECORD_MEDIA_NAME_BY_DEFAULT,
   adoptBatch,
@@ -68,11 +61,10 @@ import {
 } from '../../plaid-igt/src/import/elan/session.js';
 import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
-import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
+import { planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../plaid-igt/src/import/ingestParts.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import { nativeProjectName, planNativeProject } from '../../plaid-igt/src/import/native/plan.js';
-import { runArchiveImport } from '../../plaid-igt/src/import/native/run.js';
 import {
   AMBIGUOUS_NEW,
   AMBIGUOUS_SKIP,
@@ -94,14 +86,12 @@ import {
   bulkAddDefaults,
   bulkAddFieldNames,
   bulkAddParts,
-  bulkAddTable,
   planVocabAddition,
   vocabularyTargets,
 } from '../../plaid-igt/src/import/vocabBulkWrite.js';
 import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/projectSetup.js';
-import { runPlannedImport, runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';
@@ -117,15 +107,6 @@ const asBytes = async (file) =>
   file instanceof Blob
     ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
     : { name: file.name, bytes: file.bytes };
-
-/**
- * Setup's progress (a share and a sentence) as an import progress event,
- * `{phase: 'setup', pct, message}`. The engines' own events follow it:
- * `{phase: 'lexicon', done, total}`, `{phase: 'document', doc, step, index,
- * total, within}` and `{phase: 'done', ...}`, as each engine reports them.
- */
-const setupProgress = (onProgress) =>
-  onProgress ? (pct, message) => onProgress({ phase: 'setup', pct, message }) : undefined;
 
 /** A File (Node has the global) for `{name, bytes}`. */
 const asFile = ({ name, bytes }) => new File([bytes], name);
@@ -298,19 +279,10 @@ function reviewFlex(source, answers, { limits, mint }) {
     notRead,
     problems: [],
     // What the import makes, with nothing written: the converter reads it
-    // as the project it would make, and `run` sends it to a server.
+    // as the project it would make, and `send` is what sends it to a server
+    // (sendReview in tool/server.js).
     plan,
-    run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runFlexImport({
-        client,
-        source,
-        plan: plan(),
-        sourceName: source.sourceName,
-        onProgress,
-      });
-      const warnings = result?.warnings ?? [];
-      return { projectId, warnings, notRead: messagesOf(warnings) };
-    },
+    send: { via: 'flex', source, plan },
   };
 }
 
@@ -422,23 +394,7 @@ function reviewCldf(source, answers, { mint }) {
     // the dataset said comes before the import's own warnings.
     plan: () => planCldfProject(build, name.trim(), { mint }),
     warningsBefore: [...(dataset.warnings || []), ...(build.warnings || [])],
-    run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runPlannedImport({
-        client,
-        kind: CLDF_IMPORT_KIND,
-        source: cldfSource(dataset),
-        structure: planCldfProject(build, name.trim()),
-        operation: CLDF_OPERATION,
-        limits: ingestLimitsFor(await client.server.limits()),
-        onProgress,
-      });
-      const warnings = [
-        ...(dataset.warnings || []),
-        ...(build.warnings || []),
-        ...(result?.warnings ?? []),
-      ];
-      return { projectId, warnings, notRead: messagesOf(warnings) };
-    },
+    send: { via: 'cldf', dataset, build, name: name.trim() },
   };
 }
 
@@ -661,7 +617,7 @@ function reviewElan(source, answers, { mint }) {
     },
   ]);
   // What the import makes, with nothing written: the converter exports it as
-  // it stands, and `run` sends it to a server.
+  // it stands, and `send` is what sends it to a server.
   const plan = () => planElanProject(build, name.trim(), { mint });
   return {
     timed: !!build?.documents.some((d) => d.alignments?.length),
@@ -669,18 +625,7 @@ function reviewElan(source, answers, { mint }) {
     notRead,
     problems,
     plan,
-    run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runPlannedImport({
-        client,
-        kind: ELAN_IMPORT_KIND,
-        structure: plan(),
-        operation: ELAN_OPERATION,
-        limits: ingestLimitsFor(await client.server.limits()),
-        onProgress,
-      });
-      const warnings = result?.warnings ?? [];
-      return { projectId, warnings, notRead: messagesOf(warnings) };
-    },
+    send: { via: 'elan', plan },
   };
 }
 
@@ -708,16 +653,7 @@ function reviewNative(source, answers, { mint }) {
     notRead: [],
     problems: [],
     plan,
-    run: async (client, { onProgress } = {}) => {
-      const { projectId, result } = await runArchiveImport({
-        client,
-        archive,
-        projectName: name.trim(),
-        onProgress,
-      });
-      const warnings = result?.warnings ?? [];
-      return { projectId, warnings, notRead: messagesOf(warnings) };
-    },
+    send: { via: 'native', archive, name: name.trim() },
   };
 }
 
@@ -731,22 +667,8 @@ function reviewNative(source, answers, { mint }) {
 // and "Lexicon") are the converter's own defaults, with no screen behind them.
 
 /** The setup of a project holding one new vocabulary. */
-const lexiconSetup = (projectName, vocabName) =>
+export const lexiconSetup = (projectName, vocabName) =>
   setupDataFor({ projectName, vocabularies: [{ id: 'new-lexicon', name: vocabName }] });
-
-/** Run a lexicon project's setup on `client`, `fill` given the new vocabulary. */
-const withNewLexicon = (client, projectName, vocabName, fill, onProgress) =>
-  runProjectImport({
-    client,
-    onSetupProgress: setupProgress(onProgress),
-    // The converter's own: no screen makes such a project. Stored, and
-    // cleared at the end of the run.
-    kind: 'Lexicon table',
-    setupData: lexiconSetup(projectName, vocabName),
-    vocabId: async ({ setup }) => setup.resources.vocabularies?.[0]?.id ?? null,
-    requireVocab: 'The vocabulary this import writes into is not on the project.',
-    run: async ({ vocabId }) => fill(await client.vocabLayers.get(vocabId, true)),
-  });
 
 async function readLexicon(files) {
   if (files.length !== 1) throw new ChoiceError('Choose one table (.tsv, .csv or .txt).');
@@ -940,22 +862,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
     // The rows a value was left out of are counted in `notRead` already.
     warningsBefore: told.warnings,
     warningsCounted: true,
-    run: async (client, { onProgress } = {}) => {
-      let added = null;
-      const { projectId } = await withNewLexicon(
-        client,
-        name.trim(),
-        lexicon,
-        async (vocabulary) => {
-          added = await bulkAddTable(client, { vocabulary, rows, answers: at });
-          return { warnings: [] };
-        },
-        onProgress,
-      );
-      // The rows' counts and the note are the review's already, made by the
-      // same plan over the same new vocabulary.
-      return { projectId, warnings: outcome(added).warnings, notRead: [], notes: [] };
-    },
+    send: { via: 'lexicon', name: name.trim(), lexicon, rows, answers: at, outcome },
   };
 }
 
@@ -1038,13 +945,15 @@ export async function readSource(from, files) {
 
 /**
  * The review of a read source under `choices`: `{choices, problems, notes,
- * notRead, timed, lexiconOnly, run}`, `run(client, {onProgress})` the import,
+ * notRead, timed, lexiconOnly, plan, send}`, `send` what the import
+ * into a server takes (sendReview in tool/server.js),
  * which gives `{projectId, warnings, notRead, notes?}`. `limits` are the
  * server's (the largest recording it takes).
  */
 export function reviewSource(source, { choices = {}, limits = null, mint } = {}) {
   // The ids the plan makes come from `mint`, which the caller passes: the
-  // converter's own edge (convert.js) or the import into a server below.
+  // converter's own edge (convert.js) or the import into a server (importFiles
+  // in tool/server.js).
   if (typeof mint !== 'function') throw new Error('reviewSource needs mint, an id source');
   const answers = new Answers(source.from, choices);
   const review = IMPORTS[source.from].review(source.value, answers, { limits, mint });
@@ -1053,27 +962,5 @@ export function reviewSource(source, { choices = {}, limits = null, mint } = {})
     ...review,
     choices: described,
     problems: [...answers.problems, ...review.problems],
-  };
-}
-
-/**
- * Import `files` as format `from` into a new project on `client`, with
- * `choices` (as `describe` gives them) over the screen's suggestions.
- * Refuses what the screen would not import.
- */
-export async function importFiles(client, { from, files, choices = {} }) {
-  const source = await readSource(from, files);
-  const review = reviewSource(source, {
-    choices,
-    limits: await client.server.limits(),
-    mint: uuidv7,
-  });
-  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
-  const imported = await review.run(client);
-  return {
-    projectId: imported.projectId,
-    warnings: imported.warnings,
-    notes: [...review.notes, ...(imported.notes ?? [])],
-    notRead: [...review.notRead, ...imported.notRead],
   };
 }
