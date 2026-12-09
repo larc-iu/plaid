@@ -1,14 +1,16 @@
-// The package's code is pure: nothing it imports, at any depth, reaches a
-// client, React, a screen or a hook, or touches the network, the page,
-// storage, the clock, a timer or chance. The import graph is walked from every
-// module under src/ but the tests (the readers and planners, the writers, the
-// view, the reading of a plan, the shared helpers), and each module reached
-// is read for those uses. What is found must be exactly KNOWN: a new use
-// fails, and so does a known one that is gone, so the list only ever shrinks.
-// Each known one says why it is there and what would take it out. In the
-// style of the converter's closure guard (closure.test.js), which builds the
-// bundle instead. What reaches a server or the page's language is in tool/,
-// which is not walked.
+// What the package's code reaches of the world. Nothing it imports, at any
+// depth, may reach a client, React, a screen or a hook, or touch the
+// network, the page, storage, the console, the clock, a timer or chance, or
+// call a server through a client passed in (a parameter named `client`), but
+// what KNOWN lists, so the package is pure but for KNOWN's entries. The
+// import graph is walked from every module under src/ but the tests (the
+// readers and planners, the writers, the view, the reading of a plan, the
+// shared helpers), and each module reached is read for those uses. What is
+// found must be exactly KNOWN: a new use fails, and so does a known one that
+// is gone, so the list only ever shrinks. Each known one says why it is there
+// and what would take it out. In the style of the converter's closure guard
+// (closure.test.js), which builds the bundle instead. The converter's own
+// export from a server and import into one are in tool/, which is not walked.
 
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -51,6 +53,12 @@ const FORBIDDEN_USES = [
   [/\bwindow\./, 'the window'],
   [/\b(localStorage|sessionStorage)\b/, 'storage'],
   [/\bnavigator\./, 'the browser'],
+  [/\bgetComputedStyle\b/, 'the page'],
+  [/\bconsole\.\w+/, 'the console'],
+  // A server reached through a client the caller passes in: the package
+  // imports no client, but a function that takes one calls it. Every such
+  // function names its parameter `client`.
+  [/\bclient\s*\.\s*\w+/, 'a server, through a client passed in'],
   [/\bDate\.now\s*\(/, 'the clock'],
   // `new Date`, `new Date()`: the clock. `new Date(x)` reads x.
   [/\bnew\s+Date\b(?!\s*\(\s*[^)\s])/, 'the clock'],
@@ -181,6 +189,45 @@ const KNOWN = {
   ],
   // countOf writes a number in the machine's own way, for the English-only
   // screens. The export writes its README's numbers itself (writeExport.js).
+  // Writes to a server through the client its caller passes in, each moved
+  // as it was. Moving each to the app, as updateExportPresets went back,
+  // ends it. ensureLayerConstraints' declaration in one audited operation:
+  'plaid-convert/src/ui/lib/layerConstraints.js': [
+    'a server, through a client passed in | await client.batched((b) => toDeclare.forEach((p) => declare(b, p.entry, p.target)));',
+    'a server, through a client passed in | await client.withOperation(',
+    'a server, through a client passed in | const answers = await client.batched((b) =>',
+  ],
+  // recordProjectLanguages, the project's languages written after an import:
+  'plaid-convert/src/igt/import/projectLanguages.js': [
+    "a server, through a client passed in | await client.projects.setConfig(project.id, IGT_NAMESPACE, 'languages', next);",
+  ],
+  // Reads from a server through a client passed in, and logs what failed.
+  // priorImports reads every document of a project for its import stamps:
+  'plaid-convert/src/igt/import/stamps.js': [
+    'a server, through a client passed in | const docs = await Promise.all(listed.map((d) => client.documents.get(d.id)));',
+    'a server, through a client passed in | const listed = await client.projects.listDocuments(projectId);',
+    "the console | .catch((err) => console.error('Could not read what is already imported:', err));",
+  ],
+  // mediaUploadFailure reads the server's upload limit for its wording:
+  'plaid-convert/src/igt/import/mediaUpload.js': [
+    'a server, through a client passed in | max = (await client.server.limits())?.mediaFileBytes ?? null;',
+  ],
+  // valueRefusals asks the server which values a rule would refuse, and
+  // reachableCount logs a count it could not read:
+  'plaid-convert/src/igt/domain/igtLayerRules.js': [
+    'a server, through a client passed in | client.spanLayers',
+    "the console | console.warn('Could not count the doubled annotations:', err);",
+  ],
+  // Logs a recording the browser could not convert, beside the message it
+  // returns. Returning the error alone ends it.
+  'plaid-convert/src/igt/domain/media/readyRecording.js': [
+    "the console | console.error('Converting a recording failed:', error);",
+  ],
+  // isRtlBox asks the page's layout which way a field runs, false where
+  // there is none. Its callers are the screens: moving it there ends it.
+  'plaid-convert/src/ui/lib/bidi.js': [
+    "the page | return globalThis.getComputedStyle?.(el)?.direction === 'rtl';",
+  ],
   'plaid-convert/src/ui/lib/plural.js': [
     "the person's language | `${n.toLocaleString()} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;",
   ],
@@ -262,7 +309,7 @@ function walk() {
   return { found, seen };
 }
 
-it('the package reaches no client, screen, network, page, clock, timer or chance', () => {
+it('the package reaches no client, screen, network, page, console, clock, timer or chance but what KNOWN lists', () => {
   const { found, seen } = walk();
   if (process.env.PURITY_DUMP) {
     writeFileSync(process.env.PURITY_DUMP, JSON.stringify(found, null, 1));
