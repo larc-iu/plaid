@@ -106,7 +106,7 @@ for (const t of report.targets) console.log(t.to, t.sentence);
   link) count, which they do only from a Plaid IGT archive.
 
 Every sentence is in the message language. The report is
-`plaid-igt/src/fidelity/lossReport.js`, read from the same loss lists the
+`src/igt/fidelity/lossReport.js`, read from the same loss lists the
 fidelity suite checks, so the app can show the same report.
 
 ## In Node
@@ -248,8 +248,17 @@ build carries.
 
 ## Working on it
 
-The package compiles plaid-igt's, plaid-ui's and plaid-client-js's source, as
-the apps do, so it builds only inside the Plaid repository, with plaid-igt
+The package holds the pure code the apps share with it: Plaid IGT's
+readers, planners and writers in `src/igt/`, plaid-ui's helpers in
+`src/ui/` and the client's in `src/client/`, which the apps import through
+re-exports at their old paths. Their messages go through `src/messages.js`,
+which plaid-ui's language layer gives its translator at load. `src/` imports
+nothing else of the repository (`src/boundary.test.js`) and reaches no
+server, page or clock but what `src/purity.test.js` lists. What does is in
+`tool/`: the build's entries, the message language, and `tool/server.js`,
+an export from a server and an import into one, which runs the app's own
+senders. So the build compiles plaid-igt's and plaid-ui's source too, as the
+apps do, and builds only inside the Plaid repository, with plaid-igt
 installed:
 
 ```
