@@ -318,6 +318,72 @@ describe('a plan core would refuse', () => {
     );
   });
 
+  it('is refused for a guideline body past its length', async () => {
+    await refusedWith(
+      {
+        project: {
+          ...project,
+          guidelines: [{ id: 'g1', title: 'Glosses', body: 'a'.repeat(20001) }],
+        },
+      },
+      'HTTP 400 Guideline body exceeds 20000 characters',
+    );
+  });
+
+  it('is refused for values set on an entry past the metadata caps', async () => {
+    const vocab = {
+      id: 'v1',
+      name: 'Lexicon',
+      config: {},
+      items: [{ id: 'i1', form: 'ab' }],
+      setItemMetadata: [{ id: 'i1', metadata: { gloss: 'x'.repeat(10 * 1024 + 1) } }],
+    };
+    await refusedWith(
+      { project: { ...project, vocabs: [vocab] } },
+      'Metadata string value exceeds max length of 10240 characters',
+    );
+  });
+
+  it('is refused for a same-ancestor rule naming a token layer of another text layer', async () => {
+    const tokenLayer = (id, spanLayers) => ({
+      id,
+      name: id.toUpperCase(),
+      overlapMode: 'non-overlapping',
+      config: {},
+      spanLayers,
+    });
+    const withRule = {
+      ...project,
+      textLayers: [
+        {
+          ...project.textLayers[0],
+          tokenLayers: [
+            tokenLayer('k', [
+              {
+                id: 's',
+                name: 'S',
+                config: {},
+                relationLayers: [
+                  {
+                    id: 'r',
+                    name: 'R',
+                    config: {},
+                    constraints: { app: [{ type: 'same-ancestor', 'token-layer': U('k2') }] },
+                  },
+                ],
+              },
+            ]),
+          ],
+        },
+        { id: 'tl2', name: 'Other Text', config: {}, tokenLayers: [tokenLayer('k2', [])] },
+      ],
+    };
+    await refusedWith(
+      { project: withRule, documents: [] },
+      /Constraint 1 \(same-ancestor\) needs token-layer, the id of a token layer on the text layer/,
+    );
+  });
+
   it('is refused for a comment’s anchor label past 200 code points, and keeps one trimmed', async () => {
     const withLabel = (anchorLabel) => ({
       project,
