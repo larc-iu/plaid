@@ -1,35 +1,33 @@
-// The export code and the view are pure: nothing they import, at any depth,
-// reaches a client, React, a screen or a hook, or touches the network, the
-// page, storage, the clock, a timer or chance. The import graph is walked from
-// every module of src/view and src/export (but runExport.js, the app's shell
-// over a client, and the tests), and from the converter's reading of a plan
-// (plaid-convert's planReads.js, planRules.js and served/), and each module
-// reached is read for those uses. What is found must be exactly KNOWN: a new use fails, and so does a
-// known one that is gone, so the list only ever shrinks. Each known one says
-// why it is there and what would take it out. In the style of the
-// converter's closure guard (plaid-convert/src/closure.test.js), which builds
-// the bundle instead.
+// The package's code is pure: nothing it imports, at any depth, reaches a
+// client, React, a screen or a hook, or touches the network, the page,
+// storage, the clock, a timer or chance. The import graph is walked from every
+// module under src/ but the tests (the readers and planners, the writers, the
+// view, the reading of a plan, the shared helpers), and each module reached
+// is read for those uses. What is found must be exactly KNOWN: a new use
+// fails, and so does a known one that is gone, so the list only ever shrinks.
+// Each known one says why it is there and what would take it out. In the
+// style of the converter's closure guard (closure.test.js), which builds the
+// bundle instead. What reaches a server or the page's language is in tool/,
+// which is not walked.
 
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
-const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = resolve(SRC, '../..');
+const CONVERT = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(CONVERT, '../..');
 const ALIASES = {
   '@/': join(REPO, 'plaid-igt/src/'),
   '@ui/': join(REPO, 'plaid-ui/src/'),
 };
 
-const CONVERT = join(REPO, 'plaid-convert/src');
-const ROOTS = [
-  ...['view', 'export'].flatMap((d) => readdirSync(join(SRC, d)).map((f) => join(SRC, d, f))),
-  ...['planReads.js', 'planRules.js', 'planGap.js'].map((f) => join(CONVERT, f)),
-  ...readdirSync(join(CONVERT, 'served')).map((f) => join(CONVERT, 'served', f)),
-]
+// Every module under src/, at any depth, but the tests and the fixtures the
+// export tests share.
+const ROOTS = readdirSync(CONVERT, { recursive: true })
+  .map((f) => join(CONVERT, f))
   .filter((f) => /\.js$/.test(f) && !/\.test\.js$/.test(f))
-  .filter((f) => !/\/(runExport|testFixtures)\.js$/.test(f));
+  .filter((f) => !/\/testFixtures\.js$/.test(f));
 
 // Imports that are not allowed whatever the depth.
 const FORBIDDEN_IMPORTS = [
@@ -248,7 +246,7 @@ function walk() {
   return { found, seen };
 }
 
-it('the export code, the view and the reading of a plan reach no client, screen, network, page, clock, timer or chance', () => {
+it('the package reaches no client, screen, network, page, clock, timer or chance', () => {
   const { found, seen } = walk();
   if (process.env.PURITY_DUMP) {
     writeFileSync(process.env.PURITY_DUMP, JSON.stringify(found, null, 1));

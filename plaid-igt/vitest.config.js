@@ -54,6 +54,7 @@ export default defineConfig({
       '../plaid-ui/src/**/*.{test,spec}.{js,jsx}',
       '../plaid-ui/*.{test,spec}.{js,jsx}',
       '../plaid-convert/src/**/*.test.js',
+      '../plaid-convert/test/**/*.test.js',
     ],
     exclude: ['node_modules', 'dist', 'e2e'],
   },

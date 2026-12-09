@@ -6,14 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
-import { ALL, eaf, srt, wav } from '../test/fixtures.js';
+import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from '../src/convert.js';
+import { ALL, eaf, srt, wav } from './fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotOfReads } from './igt/fidelity/snapshotReads.js';
+import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
-import nativeList from './igt/fidelity/formats/native.js';
-import { IMPORT_STAMP_KEYS } from './igt/import/stamps.js';
+import nativeList from '../src/igt/fidelity/formats/native.js';
+import { IMPORT_STAMP_KEYS } from '../src/igt/import/stamps.js';
 
 const entries = (file) =>
   file.bytes[0] === 0x50 && file.bytes[1] === 0x4b
