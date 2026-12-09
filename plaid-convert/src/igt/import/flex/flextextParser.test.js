@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { joinPhrase, parseFlextext, parseFlextextFiles } from './flextextParser.js';
 import { buildDocuments } from './buildDocuments.js';
 import { deriveImportConfig } from './config.js';
@@ -175,9 +175,15 @@ describe('a lone morph that is only the word', () => {
   });
 });
 
+// Each file is read before its tests, not as they are gathered: the reader
+// writes its warnings through the translator, which the test setup gives the
+// package then (plaid-igt/src/test/setup.js).
 describe('parseFlextext', () => {
-  const { texts, languages, census, warnings } = parseFlextext(TEXT, 'dog.flextext');
-  const [text] = texts;
+  let texts, languages, census, warnings, text;
+  beforeAll(() => {
+    ({ texts, languages, census, warnings } = parseFlextext(TEXT, 'dog.flextext'));
+    [text] = texts;
+  });
 
   it('reads the text-level items', () => {
     expect(text.guid).toBe('t-1');
@@ -278,7 +284,10 @@ describe('parseFlextext', () => {
 });
 
 describe('parseFlextextFiles', () => {
-  const ir = parseFlextextFiles([{ name: 'dog.flextext', xml: TEXT }]);
+  let ir;
+  beforeAll(() => {
+    ir = parseFlextextFiles([{ name: 'dog.flextext', xml: TEXT }]);
+  });
 
   it('takes the writing systems from what the words and glosses use', () => {
     expect(ir.writingSystems).toEqual({ vernacular: ['xx', 'xx-Latn'], analysis: ['en', 'ru'] });
@@ -403,9 +412,12 @@ describe('a word of punctuation only', () => {
 });
 
 describe('a .flextext Plaid wrote, read back', () => {
-  const xml = buildFlextextDocument([makeFixtureDoc()], FLEXTEXT_OPTIONS);
-  const ir = parseFlextextFiles([{ name: 'out.flextext', xml }]);
-  const [doc] = buildDocuments(ir).documents;
+  let xml, ir, doc;
+  beforeAll(() => {
+    xml = buildFlextextDocument([makeFixtureDoc()], FLEXTEXT_OPTIONS);
+    ir = parseFlextextFiles([{ name: 'out.flextext', xml }]);
+    [doc] = buildDocuments(ir).documents;
+  });
 
   it('comes back with its text, words and morphemes', () => {
     expect(doc.body).toBe('perros corren.');
@@ -464,9 +476,12 @@ describe('a category named in more than one writing system', () => {
     </languages>
   </interlinear-text>
 </document>`;
-  const ir = parseFlextextFiles([{ name: 'two.flextext', xml: XML }]);
-  const build = buildDocuments(ir);
-  const [word] = build.documents[0].words;
+  let ir, build, word;
+  beforeAll(() => {
+    ir = parseFlextextFiles([{ name: 'two.flextext', xml: XML }]);
+    build = buildDocuments(ir);
+    [word] = build.documents[0].words;
+  });
 
   it('keeps every name, and offers them most used first', () => {
     expect(word.pos).toEqual({ en: 'v', id: 'kt.kerja' });
