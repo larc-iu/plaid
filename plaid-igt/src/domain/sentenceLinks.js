@@ -177,7 +177,9 @@ export const linksConstraints = (labels) => [{ type: 'value-set', values: [...la
  *
  * `labels` are data the caller gives: a planner reads no app language, so
  * it gets the fixed English list when given none, and a screen passes the
- * app's (`defaultLinkLabels()`).
+ * app's (`defaultLinkLabels()`). A cell added here must be added to
+ * `queueSentenceLinkLayers` too, which names each cell for the fidelity
+ * census.
  */
 export const plannedSentenceLinkLayers = (
   sentenceLayerId,
