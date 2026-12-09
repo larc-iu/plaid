@@ -92,7 +92,7 @@ export function checkPlan(plan) {
     if (typeof id !== 'string' || !UUIDV7.test(id)) {
       say(
         at,
-        `id ${JSON.stringify(id)} is not a UUIDv7 string (uuidv7() from @larc-iu/plaid-client)`,
+        `id ${JSON.stringify(id)} is not a UUIDv7 string (made with uuidv7 from @larc-iu/plaid-client)`,
       );
       return;
     }

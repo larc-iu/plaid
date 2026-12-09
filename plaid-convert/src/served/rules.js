@@ -138,7 +138,7 @@ const KINDS = {
 const isBlank = (s) => typeof s === 'string' && s.trim() === '';
 
 /** A declared list checked as core's `validate-list` checks it, in the stored shape. */
-export function validateList(kind, layer, constraints) {
+export function validateList(kind, layer, constraints, layers = new Map()) {
   if (!Array.isArray(constraints)) throw bad('constraints must be a list.');
   const types = constraints.map((c) => c?.type);
   const dup = types.find((t, i) => types.indexOf(t) !== i);
@@ -162,6 +162,19 @@ export function validateList(kind, layer, constraints) {
     }
     if (t === 'max-in-degree' && !(Number.isInteger(c.max) && c.max >= 1)) {
       throw bad(`${where} (max-in-degree) needs max, an integer of at least 1.`);
+    }
+    if (t === 'same-ancestor') {
+      const ancestor = layers.get(c['token-layer']);
+      if (ancestor?.kind !== 'token' || ancestor.textLayer !== layer.textLayer) {
+        throw bad(
+          `${where} (same-ancestor) needs token-layer, the id of a token layer on the text layer this relation layer's spans are on.`,
+        );
+      }
+      if (!['partitioning', 'non-overlapping'].includes(ancestor.overlapMode)) {
+        throw bad(
+          `${where} (same-ancestor): token layer ${c['token-layer']} must be partitioning or non-overlapping.`,
+        );
+      }
     }
     if (t === 'coextensive' && !layer.parent) {
       throw bad(`${where} (coextensive): the layer has no parent token layer.`);

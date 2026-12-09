@@ -53,7 +53,7 @@ function rulesServer(layers, docs) {
   return {
     check: (w, rules, limit = 100) => {
       const layer = layerOf(w.layerId, w.kind);
-      return checkAnswer(docs, layer, validateList(w.kind, layer, rules), limit);
+      return checkAnswer(docs, layer, validateList(w.kind, layer, rules, layers), limit);
     },
     refusedValues: (layerId, rule) => refusedValues(layerOf(layerId, 'span'), rule),
     declare: (w, list) => {
@@ -64,7 +64,7 @@ function rulesServer(layers, docs) {
           error: `Namespace "${ns}" must start with a lowercase letter and hold only letters and digits`,
         });
       }
-      const cs = validateList(w.kind, layer, list);
+      const cs = validateList(w.kind, layer, list, layers);
       if (!sameConstraints(w.stored ?? null, layer.constraints[ns] ?? null)) {
         throw refused(409, {
           error: "This namespace's constraints on the layer changed since they were read.",

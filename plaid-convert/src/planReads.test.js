@@ -10,6 +10,44 @@ import { readPlan, readsOfPlan } from './planReads.js';
 import { convert } from './convert.js';
 import { eaf, wav } from '../test/fixtures.js';
 
+// Ids are names here. Core takes only UUIDv7 ids (and so does the reader,
+// with checkPlan), so each name is made into one that sorts as the name does
+// (its characters' codes, left-aligned), and the reads are given back with
+// the names in place of the ids.
+const ID = /^(p|tl|k|s|r|t|v|x|nope|sp|sq|[a-z]{1,2}\d+)$/;
+const U = (name) =>
+  `01900000-0000-7000-8000-${[...name]
+    .map((c) => c.charCodeAt(0).toString(16).padStart(2, '0'))
+    .join('')
+    .padEnd(12, '0')}`;
+const UUID = /01900000-0000-7000-8000-([0-9a-f]{12})/g;
+const nameOf = (hex) =>
+  (hex.match(/../g) || [])
+    .filter((h) => h !== '00')
+    .map((h) => String.fromCharCode(parseInt(h, 16)))
+    .join('');
+// What holds no ids: values, names, bodies, metadata, config.
+const NO_IDS = new Set(['metadata', 'body', 'value', 'name', 'form', 'title', 'config']);
+const isPlain = (x) =>
+  x !== null && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype;
+const uuided = (x) => {
+  if (typeof x === 'string') return ID.test(x) ? U(x) : x;
+  if (Array.isArray(x)) return x.map(uuided);
+  if (!isPlain(x)) return x;
+  return Object.fromEntries(
+    Object.entries(x).map(([k, v]) => [ID.test(k) ? U(k) : k, NO_IDS.has(k) ? v : uuided(v)]),
+  );
+};
+const named = (x) => {
+  if (typeof x === 'string') return x.replace(UUID, (_, hex) => nameOf(hex));
+  if (Array.isArray(x)) return x.map(named);
+  if (x instanceof Map) return new Map([...x].map(([k, v]) => [named(k), named(v)]));
+  if (!isPlain(x)) return x;
+  return Object.fromEntries(Object.entries(x).map(([k, v]) => [named(k), named(v)]));
+};
+const reading = async (plan) => named(await readsOfPlan(uuided(plan)));
+const readingPlan = async (plan) => named(await readPlan(uuided(plan)));
+
 const project = {
   id: 'p',
   name: 'P',
@@ -41,7 +79,7 @@ const doc = (id, name, extra = {}) => ({
 
 describe('readsOfPlan', () => {
   it('lists documents by name, then id', async () => {
-    const { documents } = await readsOfPlan({
+    const { documents } = await reading({
       project,
       documents: [doc('d1', 'zebra'), doc('d2', 'apple'), doc('d0', 'apple')],
     });
@@ -82,7 +120,7 @@ describe('readsOfPlan', () => {
     });
     const {
       documents: [read],
-    } = await readsOfPlan({ project, documents: [d] });
+    } = await reading({ project, documents: [d] });
     const k = read.textLayers[0].tokenLayers[0];
     expect(k.tokens.map((t) => t.id)).toEqual(['t2', 't3', 't1', 't4', 't5']);
     expect(k.spanLayers[0].spans.map((s) => s.id)).toEqual(['sp', 'sq']);
@@ -90,10 +128,10 @@ describe('readsOfPlan', () => {
   });
 
   it('reads the same plan the same, and changes nothing of it', async () => {
-    const plan = {
+    const plan = uuided({
       project,
       documents: [doc('d1', 'one', { metadata: { b: 1, a: 2 } }), doc('d2', 'two')],
-    };
+    });
     const before = JSON.stringify(plan);
     const a = await readsOfPlan(plan);
     const b = await readsOfPlan(plan);
@@ -103,30 +141,30 @@ describe('readsOfPlan', () => {
 
   it('refuses a taken name the plan does not ask to free, as core does', async () => {
     const d = (id) => ({ ...doc(id, 'apple'), freeName: undefined });
-    await expect(readsOfPlan({ project, documents: [d('d1'), d('d2')] })).rejects.toThrow(
+    await expect(reading({ project, documents: [d('d1'), d('d2')] })).rejects.toThrow(
       /HTTP 422 A document named “apple” already exists/,
     );
   });
 
   it('refuses what it does not read rather than reading less', async () => {
-    await expect(readsOfPlan({ project: { id: 'p' }, documents: [] })).rejects.toThrow(
+    await expect(reading({ project: { id: 'p' }, documents: [] })).rejects.toThrow(
       /only a new project/,
     );
     await expect(
-      readsOfPlan({ project: { ...project, vocabs: [{ id: 'v', link: true }] }, documents: [] }),
+      reading({ project: { ...project, vocabs: [{ id: 'v', link: true }] }, documents: [] }),
     ).rejects.toThrow(/a vocabulary the plan does not make/);
-    await expect(readsOfPlan({ project, deletedDocuments: ['d9'], documents: [] })).rejects.toThrow(
+    await expect(reading({ project, deletedDocuments: ['d9'], documents: [] })).rejects.toThrow(
       /documents to delete/,
     );
     // A layer the project does not hold, as core would refuse it.
     await expect(
-      readsOfPlan({
+      reading({
         project,
         documents: [
           doc('d1', 'one', { textLayers: [{ id: 'tl', tokenLayers: [{ id: 'nope' }] }] }),
         ],
       }),
-    ).rejects.toThrow(/token layer the project does not hold/);
+    ).rejects.toThrow(/is not a token layer of the plan's project/);
   });
 
   it('refuses a token past its text as core does', async () => {
@@ -139,9 +177,163 @@ describe('readsOfPlan', () => {
         },
       ],
     });
-    await expect(readsOfPlan({ project, documents: [d] })).rejects.toThrow(
+    await expect(reading({ project, documents: [d] })).rejects.toThrow(
       'HTTP 400 Token ends beyond the end of its associated text',
     );
+  });
+});
+
+describe('a plan core would refuse', () => {
+  const tokens = (list) =>
+    doc('d1', 'one', {
+      textLayers: [
+        { id: 'tl', text: { id: 'x', body: 'abcdef' }, tokenLayers: [{ id: 'k', tokens: list }] },
+      ],
+    });
+  const refusedWith = (plan, message) => expect(reading(plan)).rejects.toThrow(message);
+
+  it('is refused for an id named twice', async () => {
+    await refusedWith(
+      {
+        project,
+        documents: [
+          tokens([
+            { id: 't1', begin: 0, end: 1 },
+            { id: 't1', begin: 1, end: 2 },
+          ]),
+        ],
+      },
+      /HTTP 400 The plan is not well formed: .*tokens\[1\]: id .* is made twice/,
+    );
+  });
+
+  it('is refused for an id that is not a UUIDv7', async () => {
+    await expect(readsOfPlan({ project: { ...project, id: 'p' }, documents: [] })).rejects.toThrow(
+      /HTTP 400 The plan is not well formed: project: id "p" is not a UUIDv7 string/,
+    );
+  });
+
+  it('is refused for a key core does not read', async () => {
+    const d = tokens([{ id: 't1', begin: 0, end: 1 }]);
+    d.textLayers[0].text.tokenEdge = [0, 1];
+    await refusedWith({ project, documents: [d] }, /unknown key "tokenEdge"/);
+  });
+
+  it('is refused for a comment about another document’s row, or a row that is not there', async () => {
+    const one = tokens([{ id: 't1', begin: 0, end: 1 }]);
+    const two = {
+      ...doc('d2', 'two'),
+      comments: [{ id: 'c1', entityType: 'token', entityId: 't1', body: 'astray' }],
+    };
+    await refusedWith(
+      { project, documents: [one, two] },
+      /documents\[1\]\.comments\[0\]: token .* is not this document or one of its rows/,
+    );
+    const three = {
+      ...doc('d3', 'three'),
+      comments: [{ id: 'c2', entityType: 'token', entityId: 't9', body: 'nowhere' }],
+    };
+    await refusedWith({ project, documents: [three] }, /is not this document or one of its rows/);
+  });
+
+  it('is refused for a nested token layer core would not make', async () => {
+    const nested = (parentMode, childMode) => ({
+      ...project,
+      textLayers: [
+        {
+          ...project.textLayers[0],
+          tokenLayers: [
+            { id: 'k', name: 'K', overlapMode: parentMode, config: {} },
+            { id: 'k2', name: 'K2', overlapMode: childMode, parentTokenLayer: 'k', config: {} },
+          ],
+        },
+      ],
+    });
+    await refusedWith(
+      { project: nested('partitioning', 'partitioning'), documents: [] },
+      'HTTP 400 A nested token layer may not use overlap-mode :partitioning',
+    );
+    await refusedWith(
+      { project: nested('any', 'any'), documents: [] },
+      'HTTP 400 Parent token layer must be :non-overlapping or :partitioning',
+    );
+  });
+
+  it('is refused for a same-ancestor rule over a token layer whose tokens may overlap', async () => {
+    const withRule = {
+      ...project,
+      textLayers: [
+        {
+          ...project.textLayers[0],
+          tokenLayers: [
+            {
+              ...project.textLayers[0].tokenLayers[0],
+              spanLayers: [
+                {
+                  id: 's',
+                  name: 'S',
+                  config: {},
+                  relationLayers: [
+                    {
+                      id: 'r',
+                      name: 'R',
+                      config: {},
+                      constraints: { app: [{ type: 'same-ancestor', 'token-layer': U('k') }] },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    await refusedWith(
+      { project: withRule, documents: [] },
+      /Constraint 1 \(same-ancestor\): token layer .* must be partitioning or non-overlapping/,
+    );
+  });
+
+  it('is refused for a guideline title past its length', async () => {
+    await refusedWith(
+      { project: { ...project, guidelines: [{ id: 'g1', title: 'a'.repeat(101), body: '' }] } },
+      'HTTP 400 Guideline title exceeds 100 characters',
+    );
+  });
+
+  it('is refused for values set twice on one entry in one request', async () => {
+    const vocab = {
+      id: 'v1',
+      name: 'Lexicon',
+      config: {},
+      items: [{ id: 'i1', form: 'ab' }],
+      setItemMetadata: [
+        { id: 'i1', metadata: { gloss: 'x' } },
+        { id: 'i1', metadata: { gloss: 'y' } },
+      ],
+    };
+    await refusedWith(
+      { project: { ...project, vocabs: [vocab] } },
+      'HTTP 400 A vocab item may appear only once in a bulk update',
+    );
+  });
+
+  it('is refused for a comment’s anchor label past 200 code points, and keeps one trimmed', async () => {
+    const withLabel = (anchorLabel) => ({
+      project,
+      documents: [
+        {
+          ...doc('d1', 'one'),
+          comments: [{ id: 'c1', entityType: 'document', entityId: 'd1', body: 'b', anchorLabel }],
+        },
+      ],
+    });
+    await refusedWith(
+      withLabel('\u{1D538}'.repeat(201)),
+      'HTTP 400 Comment anchor label exceeds 200 characters',
+    );
+    expect((await reading(withLabel('  w  '))).comments[0].anchorLabel).toBe('w');
+    expect((await reading(withLabel('   '))).comments[0].anchorLabel).toBeNull();
   });
 });
 
@@ -239,7 +431,7 @@ describe('a plan with a lexicon, links, relations, comments and guidelines', () 
   });
 
   it('reads each as core serves it', async () => {
-    const reads = await readsOfPlan(full());
+    const reads = await reading(full());
     expect(reads.project.vocabs.map((v) => v.id)).toEqual(['v1', 'v2']);
     const lexicon = reads.vocabularies.find((v) => v.id === 'v2');
     expect(lexicon.config).toEqual({ igt: { kind: 'lexicon' } });
@@ -265,7 +457,7 @@ describe('a plan with a lexicon, links, relations, comments and guidelines', () 
   });
 
   it('keeps the authors and times the source gives its comments', async () => {
-    const reads = await readsOfPlan(full());
+    const reads = await reading(full());
     expect(reads.comments.map((c) => [c.id, c.authorId, c.createdAt, c.updatedAt])).toEqual([
       ['c1', 'u1', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'],
       ['c2', 'u2', '2026-02-01T00:00:00Z', null],
@@ -279,7 +471,7 @@ describe('a plan with a lexicon, links, relations, comments and guidelines', () 
 
   it('counts the write that takes the importing mark off a vocabulary when the import is recorded', async () => {
     const plan = { ...full(), rulesAfter: { other: [] }, media: [{ documentId: 'd9' }] };
-    const [read] = (await readsOfPlan(plan)).documents;
+    const [read] = (await reading(plan)).documents;
     expect(read.version).toBe(7);
   });
 
@@ -300,7 +492,7 @@ describe('a plan with a lexicon, links, relations, comments and guidelines', () 
         ],
       },
     };
-    const { reads, warnings } = await readPlan(plan);
+    const { reads, warnings } = await readingPlan(plan);
     const k = reads.project.textLayers[0].tokenLayers[0];
     expect(k.constraints).toEqual({ app: [{ type: 'single-link' }] });
     expect(k.spanLayers[0].constraints).toEqual({ app: [{ type: 'single-span' }] });
@@ -308,14 +500,14 @@ describe('a plan with a lexicon, links, relations, comments and guidelines', () 
     expect(warnings).toEqual([]);
     // A second link on t1 breaks the first rule, which core would repair.
     plan.documents[0].vocabLinks.push({ id: 'l3', vocabItem: 'i2', tokens: ['t1'] });
-    await expect(readPlan(plan)).rejects.toThrow(/repairs the data/);
+    await expect(readingPlan(plan)).rejects.toThrow(/repairs the data/);
   });
 
   it('refuses a document that breaks a rule its layer holds from the start', async () => {
     const plan = full();
     plan.project.textLayers[0].tokenLayers[0].constraints = { app: [{ type: 'single-link' }] };
     plan.documents[0].vocabLinks.push({ id: 'l3', vocabItem: 'i2', tokens: ['t1'] });
-    await expect(readsOfPlan(plan)).rejects.toThrow(
+    await expect(reading(plan)).rejects.toThrow(
       'HTTP 422 A token of "K" has 2 vocabulary links (at most 1 is allowed).',
     );
   });
@@ -341,7 +533,7 @@ describe('a recording core would refuse', () => {
   });
 
   it('is left out of the read, with the app’s warning', async () => {
-    const { reads, warnings } = await readPlan({
+    const { reads, warnings } = await readingPlan({
       project,
       documents: [doc('d1', 'One')],
       media: [{ documentId: 'd1', name: 'One', file: new File([unplayable().bytes], 'lake.wav') }],
@@ -375,7 +567,7 @@ describe('a recording', () => {
   });
 
   it('is served with the type core gives it, read from its bytes', async () => {
-    const { reads, warnings } = await readPlan(withRecording(wavHeader(1), 'talk.bin'));
+    const { reads, warnings } = await readingPlan(withRecording(wavHeader(1), 'talk.bin'));
     expect(reads.media.get('d1').type).toBe('audio/wav');
     expect(reads.documents[0].mediaUrl).toMatch(/\/documents\/d1\/media/);
     // The document, its text, and its recording.
@@ -384,7 +576,7 @@ describe('a recording', () => {
   });
 
   it('whose type the reader cannot tell is a PlanGap, never a guess', async () => {
-    await expect(readPlan(withRecording(new Uint8Array(64), 'talk.xyz'))).rejects.toThrow(
+    await expect(readingPlan(withRecording(new Uint8Array(64), 'talk.xyz'))).rejects.toThrow(
       /media type of talk.xyz is not modelled/,
     );
   });

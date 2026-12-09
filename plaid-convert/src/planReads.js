@@ -45,6 +45,7 @@ import {
 import { PlanGap } from './planGap.js';
 import { rulesAfterOfPlan } from './planRules.js';
 import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingest.js';
+import { checkPlan } from '../../plaid-igt/src/import/planShape.js';
 import { mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
 import { mediaFailedNote } from '../../plaid-igt/src/import/project.js';
 import {
@@ -179,30 +180,53 @@ async function uploaded(structure) {
   return { recordings, warnings };
 }
 
-/** The layers of a planned project by id, each with its rules as core stores them. */
+/**
+ * The layers of a planned project by id, each with its rules as core stores
+ * them. A nested token layer is refused as core's route refuses it, and the
+ * rules are read once every layer is known, since a same-ancestor rule names
+ * a token layer.
+ */
 function layersOf(p) {
   const layers = new Map();
+  const planned = [];
   const add = (l, kind, extra = {}) => {
     assertName(composeData(l.name));
     const layer = { id: l.id, kind, name: composeData(l.name), constraints: {}, ...extra };
     layers.set(l.id, layer);
-    for (const [ns, rules] of Object.entries(l.constraints || {})) {
-      if (kind === 'text') gap('rules on a text layer');
-      const list = validateList(kind, layer, composeData(rules));
-      if (list.length) layer.constraints[ns] = list;
-    }
+    planned.push([l, layer]);
   };
   for (const xl of p.textLayers || []) {
     add(xl, 'text');
     for (const tl of xl.tokenLayers || []) {
-      add(tl, 'token', {
-        parent: tl.parentTokenLayer ?? null,
-        overlapMode: tl.overlapMode ?? 'any',
-      });
+      const parent = tl.parentTokenLayer ?? null;
+      const overlapMode = tl.overlapMode ?? 'any';
+      if (parent && overlapMode === 'partitioning') {
+        throw refused(400, {
+          error:
+            'A nested token layer may not use overlap-mode :partitioning (partitioning is only allowed on root token layers).',
+        });
+      }
+      if (
+        parent &&
+        !['non-overlapping', 'partitioning'].includes(layers.get(parent)?.overlapMode)
+      ) {
+        throw refused(400, {
+          error:
+            "Parent token layer must be :non-overlapping or :partitioning (a parent's tokens must be disjoint so child containment is unambiguous).",
+        });
+      }
+      add(tl, 'token', { parent, overlapMode, textLayer: xl.id });
       for (const sl of tl.spanLayers || []) {
         add(sl, 'span');
-        for (const rl of sl.relationLayers || []) add(rl, 'relation');
+        for (const rl of sl.relationLayers || []) add(rl, 'relation', { textLayer: xl.id });
       }
+    }
+  }
+  for (const [l, layer] of planned) {
+    for (const [ns, rules] of Object.entries(l.constraints || {})) {
+      if (layer.kind === 'text') gap('rules on a text layer');
+      const list = validateList(layer.kind, layer, composeData(rules), layers);
+      if (list.length) layer.constraints[ns] = list;
     }
   }
   return layers;
@@ -216,6 +240,13 @@ function layersOf(p) {
  * Pure: the same plan reads the same.
  */
 export async function readPlan(structure) {
+  // A plan core would refuse for its shape or its ids is refused here too,
+  // as the request core refuses: one sentence, where it is.
+  const problems = checkPlan(structure);
+  if (problems.length) {
+    const [{ at, error }] = problems;
+    throw refused(400, { error: `The plan is not well formed: ${at || '(plan)'}: ${error}` });
+  }
   refuseUnread(structure);
   const p = structure.project;
   // The requests the sender makes: a document too large for one is refused
@@ -270,10 +301,17 @@ export async function readPlan(structure) {
       items.set(it.id, item);
       vocab.items.push(item);
     }
-    for (const u of v.setItemMetadata || []) {
+    const updates = v.setItemMetadata || [];
+    for (let at = 0; at < updates.length; at += CHUNK) {
+      const ids = updates.slice(at, at + CHUNK).map((u) => u.id);
+      if (new Set(ids).size !== ids.length) {
+        throw refused(400, { error: 'A vocab item may appear only once in a bulk update' });
+      }
+    }
+    for (const u of updates) {
       const item = items.get(u.id);
       if (!item || item.vocab !== v.id) gap('values set on an entry the plan does not make');
-      item.metadata = nonEmpty({ ...(item.metadata ?? {}), ...decoded(composeData(u.metadata)) });
+      item.metadata = storedMetadata({ ...(item.metadata ?? {}), ...u.metadata });
     }
     vocabs.push(vocab);
   }
@@ -297,13 +335,26 @@ export async function readPlan(structure) {
       });
     }
     assertStorable('Comment body', body);
+    // Core's anchor label: a string of at most 200 code points, stored
+    // trimmed, and a blank one as none.
+    let anchorLabel = c.anchorLabel ?? null;
+    if (anchorLabel !== null) {
+      if (typeof anchorLabel !== 'string') {
+        throw refused(400, { error: 'Comment anchor label must be a string' });
+      }
+      if (cpLength(anchorLabel) > 200) {
+        throw refused(400, { error: 'Comment anchor label exceeds 200 characters' });
+      }
+      assertStorable('Comment anchor label', anchorLabel);
+      anchorLabel = composeData(anchorLabel).trim() || null;
+    }
     const source = sources[c.id] ?? {};
     const authorId = source.author?.id ?? null;
     if (authorId && !Object.hasOwn(users, authorId)) users[authorId] = source.author?.name ?? null;
     return {
       entityType: c.entityType,
       vocabLayerId,
-      anchorLabel: composeData(c.anchorLabel ?? null),
+      anchorLabel,
       entityId: c.entityId,
       edited: false,
       documentId,
@@ -701,6 +752,20 @@ export async function readPlan(structure) {
           throw refused(400, { error: 'Guideline title cannot be blank' });
         }
         const body = composeData(g.body ?? '');
+        // Core counts these two in UTF-16 units (Clojure's count).
+        if (title.length > LIMITS.guidelineTitleLength) {
+          throw refused(400, {
+            error: `Guideline title exceeds ${LIMITS.guidelineTitleLength} characters`,
+          });
+        }
+        if (typeof body !== 'string') {
+          throw refused(400, { error: 'Guideline body must be a string' });
+        }
+        if (body.length > LIMITS.guidelineBodyLength) {
+          throw refused(400, {
+            error: `Guideline body exceeds ${LIMITS.guidelineBodyLength} characters`,
+          });
+        }
         assertStorable('Guideline title', title);
         assertStorable('Guideline body', body);
         return { id: g.id, project: p.id, title, pinned: !!g.pinned, body };
