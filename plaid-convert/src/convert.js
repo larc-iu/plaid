@@ -42,6 +42,7 @@ import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
+import { uuidv7 } from '../../plaid-client-js/src/ids.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
 export const EXPORTS = {
@@ -84,11 +85,12 @@ const refusalOf = (review, to) => {
  * have shown) and `targets` (the output formats that can take it). Refuses a
  * choice that is not on offer, with a ChoiceError.
  */
-export async function describe(inputs, { from, choices = {} } = {}) {
+export async function describe(inputs, { from, choices = {}, mint = uuidv7 } = {}) {
   const source = await readSource(from, inputs);
   const review = reviewSource(source, {
     choices,
     limits: { ...LIMITS },
+    mint,
   });
   return {
     from,
@@ -278,8 +280,10 @@ export async function exportReads(reads, to, { options = {}, onProgress, exporte
  * Where the converter reads the format back (READ_BACK), the report counts
  * what really came back, which `measure: false` leaves out: then the
  * report says what the format's loss list says. `exportedAt` (an ISO time,
- * now unless given) is the time the files say they were written: the same
- * inputs, choices and time give the same bytes.
+ * now unless given) is the time the files say they were written, and
+ * `mint` (a fresh UUIDv7 each call unless given, sequentialIds for one that
+ * repeats) the source of every id the import makes: the same inputs,
+ * choices, time and id source give the same bytes.
  */
 export async function convert(
   inputs,
@@ -291,10 +295,11 @@ export async function convert(
     onProgress,
     measure = true,
     exportedAt = new Date().toISOString(),
+    mint = uuidv7,
   } = {},
 ) {
   if (!EXPORTS[to]) throw new ChoiceError(unknownFormat(to));
-  const imported = await importWithoutServer(inputs, { from, choices, to, onProgress });
+  const imported = await importWithoutServer(inputs, { from, choices, to, onProgress, mint });
   // A file of times from a source with none would be empty (CONVSCOPE 8):
   // checked again on what was imported, whatever the review expected.
   if (TIMED.has(to) && !imported.aligned) {
@@ -330,8 +335,8 @@ export async function convert(
  * has their shape). Refuses what `convert` refuses before it exports.
  * `onProgress` gets the import's events, then `{stage: 'losses'}`.
  */
-export async function losses(inputs, { from, choices = {}, onProgress } = {}) {
-  const imported = await importWithoutServer(inputs, { from, choices, onProgress });
+export async function losses(inputs, { from, choices = {}, onProgress, mint = uuidv7 } = {}) {
+  const imported = await importWithoutServer(inputs, { from, choices, onProgress, mint });
   onProgress?.({ stage: 'losses' });
   const report = await reportLosses(imported.reads, {
     from,
@@ -375,10 +380,13 @@ const planAligned = (structure) => {
  * (plaid-igt's view/reads.js). `convert` and `losses` export and report from
  * `reads`, and the tests and the parity run compare it with a core.
  */
-export async function importWithoutServer(inputs, { from, choices = {}, to, onProgress } = {}) {
+export async function importWithoutServer(
+  inputs,
+  { from, choices = {}, to, onProgress, mint = uuidv7 } = {},
+) {
   onProgress?.({ stage: 'import', phase: 'read' });
   const source = await readSource(from, inputs);
-  const review = reviewSource(source, { choices, limits: { ...LIMITS } });
+  const review = reviewSource(source, { choices, limits: { ...LIMITS }, mint });
   if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
   const refused = to && refusalOf(review, to);
   if (refused) throw new ChoiceError(refused);

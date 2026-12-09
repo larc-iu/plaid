@@ -21,6 +21,7 @@
 // and never reads (FLEx pronunciations and the like), and the import's own
 // warnings as `messages`.
 
+import { uuidv7 } from '../../plaid-client-js/src/ids.js';
 import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
 import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
 import { runFlexImport } from '../../plaid-igt/src/import/flex/run.js';
@@ -162,7 +163,7 @@ async function readFlex(format, files) {
   return { format, ...read, liftEntries, build: buildFlexDocuments(format, read.ir) };
 }
 
-function reviewFlex(source, answers, { limits }) {
+function reviewFlex(source, answers, { limits, mint }) {
   const { format, ir, build } = source;
   const flextext = format === 'flextext';
   const defaults = flexDefaults(ir, build);
@@ -241,17 +242,21 @@ function reviewFlex(source, answers, { limits }) {
   // The answers as a plan (import/flex/plan.js), with nothing written, its
   // warnings opened by what reading the files said.
   const planned = () =>
-    planFlexProject(source, {
-      projectName: name,
-      texts,
-      analysisWss,
-      posWs,
-      lexiconFields,
-      orthographyNames,
-      variants,
-      recordings,
-      lexicon: flextext ? null : { name: vocabName },
-    });
+    planFlexProject(
+      source,
+      {
+        projectName: name,
+        texts,
+        analysisWss,
+        posWs,
+        lexiconFields,
+        orthographyNames,
+        variants,
+        recordings,
+        lexicon: flextext ? null : { name: vocabName },
+      },
+      { mint },
+    );
   const read = [
     ...ir.warnings.map((text) => ({ text, document: null })),
     ...build.documents.flatMap((d) =>
@@ -318,7 +323,7 @@ async function readCldf(files) {
   return { fileName: zips[0].name, dataset: readCldfDataset(zips[0].bytes) };
 }
 
-function reviewCldf(source, answers) {
+function reviewCldf(source, answers, { mint }) {
   const { dataset } = source;
   const name = answers.take('name', nameChoice(cldfProjectName(dataset, source.fileName)));
   const options = deriveImportOptions(dataset);
@@ -415,7 +420,7 @@ function reviewCldf(source, answers) {
     problems,
     // Planned as the screen plans it, and sent as it sends it. What reading
     // the dataset said comes before the import's own warnings.
-    plan: () => planCldfProject(build, name.trim()),
+    plan: () => planCldfProject(build, name.trim(), { mint }),
     warningsBefore: [...(dataset.warnings || []), ...(build.warnings || [])],
     run: async (client, { onProgress } = {}) => {
       const { projectId, result } = await runPlannedImport({
@@ -451,7 +456,7 @@ async function readElan(files) {
 /** The node of session `s` holding tier `id`. */
 const nodeWith = (s, id) => s.comparison.nodes.find((n) => n.tierIds.includes(id));
 
-function reviewElan(source, answers) {
+function reviewElan(source, answers, { mint }) {
   let s = adoptBatch(emptySession(), source.parsed);
   const problems = [];
   const notes = [];
@@ -657,7 +662,7 @@ function reviewElan(source, answers) {
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `run` sends it to a server.
-  const plan = () => planElanProject(build, name.trim());
+  const plan = () => planElanProject(build, name.trim(), { mint });
   return {
     timed: !!build?.documents.some((d) => d.alignments?.length),
     notes,
@@ -688,7 +693,7 @@ async function readNative(files) {
   return { fileName: zips[0].name, archive: readNativeArchive(zips[0].bytes) };
 }
 
-function reviewNative(source, answers) {
+function reviewNative(source, answers, { mint }) {
   const { archive } = source;
   const name = answers.take(
     'name',
@@ -696,7 +701,7 @@ function reviewNative(source, answers) {
   );
   // What the import makes, with nothing written: with no server, no
   // dictionary address is taken.
-  const plan = () => planNativeProject(archive, { projectName: name.trim() });
+  const plan = () => planNativeProject(archive, { projectName: name.trim(), mint });
   return {
     timed: archive.documents.some((d) => d.data?.alignment?.length),
     notes: [],
@@ -759,7 +764,7 @@ async function readLexicon(files) {
   return { fileName: table.name, rows, fieldNames };
 }
 
-function reviewLexicon(source, answers, { limits }) {
+function reviewLexicon(source, answers, { limits, mint }) {
   const { rows, fieldNames } = source;
   const name = answers.take('name', nameChoice(source.fileName.replace(/\.[^.]+$/, '')));
   const vocabName = answers.take('lexiconName', {
@@ -897,7 +902,7 @@ function reviewLexicon(source, answers, { limits }) {
   // new (no entries). A table too large for one Bulk Add is refused, as
   // the dialog refuses it.
   const planned = () => {
-    const project = planNewProject(lexiconSetup(name.trim(), lexicon));
+    const project = planNewProject(lexiconSetup(name.trim(), lexicon), { mint });
     const [vocab] = project.vocabs;
     const plan = planVocabAddition(
       { rows },
@@ -910,6 +915,7 @@ function reviewLexicon(source, answers, { limits }) {
           items: [],
         },
       },
+      { mint },
     );
     bulkAddParts(plan, ingestLimitsFor(limits));
     const [added] = plan.project.vocabs;
@@ -1036,9 +1042,12 @@ export async function readSource(from, files) {
  * which gives `{projectId, warnings, notRead, notes?}`. `limits` are the
  * server's (the largest recording it takes).
  */
-export function reviewSource(source, { choices = {}, limits = null } = {}) {
+export function reviewSource(source, { choices = {}, limits = null, mint } = {}) {
+  // The ids the plan makes come from `mint`, which the caller passes: the
+  // converter's own edge (convert.js) or the import into a server below.
+  if (typeof mint !== 'function') throw new Error('reviewSource needs mint, an id source');
   const answers = new Answers(source.from, choices);
-  const review = IMPORTS[source.from].review(source.value, answers, { limits });
+  const review = IMPORTS[source.from].review(source.value, answers, { limits, mint });
   const described = answers.finish();
   return {
     ...review,
@@ -1054,7 +1063,11 @@ export function reviewSource(source, { choices = {}, limits = null } = {}) {
  */
 export async function importFiles(client, { from, files, choices = {} }) {
   const source = await readSource(from, files);
-  const review = reviewSource(source, { choices, limits: await client.server.limits() });
+  const review = reviewSource(source, {
+    choices,
+    limits: await client.server.limits(),
+    mint: uuidv7,
+  });
   if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
   const imported = await review.run(client);
   return {

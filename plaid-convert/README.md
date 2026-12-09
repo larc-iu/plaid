@@ -7,7 +7,7 @@ server would store, read as the project it would make (`src/planReads.js`).
 A lexicon table is planned as the app's setup makes its project and Bulk Add
 plans its rows. The exporters, the loss report and the snapshot read that
 project held in memory (`reads`), with pure code and no client: the same
-files, choices and `exportedAt` give the same bytes.
+files, choices, `exportedAt` and id source (`mint`) give the same bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -48,10 +48,12 @@ has a `label`, its `options` where it has some, and a `value`: the screen's
 own suggestion. `problems` are what refuses the import as it stands,
 `targets` the output formats that can take it.
 
-`convert(files, {from, to, choices, exportedAt})` takes the choices back, any `value`
+`convert(files, {from, to, choices, exportedAt, mint})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
 `exportedAt` is the ISO time the files say they were written, now unless
-given.
+given. `mint` makes every id the import makes, a fresh UUIDv7 each call
+unless given. `sequentialIds(ms)` gives one that repeats, so a conversion
+run twice with it and the same `exportedAt` gives the same bytes.
 A choice left out keeps its suggestion. A choice that is not on offer, a
 problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a
