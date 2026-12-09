@@ -6,7 +6,7 @@
 // format, and the two sides are compared. The converter's side is
 // snapshotted and exported from what it reads as (`reads`), with no client.
 // Any difference fails the run unless EXCEPTIONS names it with its reason,
-// but for a comment's author, which is listed per case (SOURCE_AUTHORS).
+// but for a comment's author, which is listed per case (AUTHOR_CASES).
 // The import warnings are compared too.
 //
 // The inputs are the made-up fixtures of every import format
@@ -66,10 +66,17 @@ const excepted = (caseName, where) =>
 // makes the person who imports the author of every comment. Of the kitchen
 // sink's authors, core's own user is masked on both sides already. The other,
 // its contributor, is put in core's user's place on the plan's side, so the
-// rest is compared as before, and each case this changes is listed.
+// rest is compared as before. AUTHOR_CASES lists, case by case, where that
+// changes the plan's side: a change anywhere else is a difference, and so is
+// a listed place where nothing changed. Each comment's author on the plan's
+// side is also checked against the archive's own comment of the same body,
+// so a comment given the wrong one of two authors shows too.
 const SOURCE_AUTHORS = [{ email: 'contributor@example.com', name: 'Cora Contributor' }];
 const AUTHORS_WHY =
   "a comment keeps its source's author, where core makes the importer the author of every comment";
+const AUTHOR_CASES = {
+  'native-main': ['snapshot', 'plaid-igt-json:documents/Story the dog.json'],
+};
 const escaped = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const asImporter = (text, user) =>
   SOURCE_AUTHORS.reduce(
@@ -88,6 +95,26 @@ const asImporter = (text, user) =>
         ),
     text,
   );
+
+/**
+ * Each comment the plan reads whose author is not the author the archive
+ * `bytes` gives the comment of the same body. A body the archive gives two
+ * authors is not checked.
+ */
+function authorsAsArchived(bytes, reads) {
+  const byBody = new Map();
+  for (const [path, entry] of Object.entries(unzipSync(bytes))) {
+    if (!/^(documents|vocabularies)\/.*\.json$/.test(path)) continue;
+    for (const c of JSON.parse(strFromU8(entry)).comments || []) {
+      const author = c.author?.id ?? null;
+      byBody.set(c.body, byBody.has(c.body) && byBody.get(c.body) !== author ? undefined : author);
+    }
+  }
+  const read = [...reads.comments, ...Object.values(reads.vocabComments).flat()];
+  return read
+    .filter((c) => byBody.get(c.body) !== undefined && byBody.get(c.body) !== c.authorId)
+    .map((c) => `a comment's author is ${c.authorId}, the archive's ${byBody.get(c.body)}`);
+}
 
 // ---- normalizing what differs by design ---------------------------------------
 
@@ -265,14 +292,29 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
       report(caseName, 'export', `${to}:${path}`, detail);
     }
   }
+  const listed = new Set(AUTHOR_CASES[caseName] || []);
   for (const where of authored) {
-    results.push({
-      caseName,
-      kind: 'authors',
-      where,
-      detail: 'comment authors',
-      known: AUTHORS_WHY,
-    });
+    if (listed.has(where)) {
+      results.push({
+        caseName,
+        kind: 'authors',
+        where,
+        detail: 'comment authors',
+        known: AUTHORS_WHY,
+      });
+    } else {
+      report(caseName, 'authors', where, 'a comment keeps an author no listed case allows here');
+    }
+  }
+  for (const where of listed) {
+    if (!authored.has(where)) {
+      report(caseName, 'authors', where, 'listed in AUTHOR_CASES, and no comment author differs');
+    }
+  }
+  if (from === 'native') {
+    for (const problem of authorsAsArchived(files[0].bytes, onPlan.reads)) {
+      report(caseName, 'authors', 'archive', problem);
+    }
   }
   // What the case made on core goes, its own vocabularies with it, so the
   // run can be repeated against a core kept up (PLAID_FIDELITY_CORE_URL):
@@ -372,11 +414,16 @@ try {
       const fromCore = await outcome(onCore(core.client));
       const fromPlan = await outcome(readsOfPlan);
       if (fromCore !== want)
-        report('rules', 'core', scenario.name, `expected ${want}, core gave ${fromCore}`);
+        report('plan scenarios', 'core', scenario.name, `expected ${want}, core gave ${fromCore}`);
       if (fromPlan !== want)
-        report('rules', 'plan', scenario.name, `expected ${want}, the plan gave ${fromPlan}`);
+        report(
+          'plan scenarios',
+          'plan',
+          scenario.name,
+          `expected ${want}, the plan gave ${fromPlan}`,
+        );
     }
-    console.log(`  rules: ${PLAN_SCENARIOS.length} scenarios compared`);
+    console.log(`  plan scenarios: ${PLAN_SCENARIOS.length} compared`);
   }
 } finally {
   await core.stop();
@@ -391,12 +438,6 @@ for (const r of results) {
 }
 const used = new Set(known.map((r) => r.known));
 const stale = EXCEPTIONS.filter((e) => !used.has(e.why));
-// The kitchen sink's contributor wrote comments, so a run of its archive
-// that lists no author has stopped comparing them.
-if (!noNative && !only && !used.has(AUTHORS_WHY)) {
-  console.log(`UNUSED listed difference: ${AUTHORS_WHY}`);
-  stale.push({ why: AUTHORS_WHY });
-}
 for (const e of stale) console.log(`UNUSED exception (${e.case} ${e.where}): ${e.why}`);
 console.log(
   `parity: ${unknown.length} unlisted differences, ${known.length} listed, ${stale.length} unused exceptions (${((Date.now() - t0) / 1000).toFixed(0)}s)`,
