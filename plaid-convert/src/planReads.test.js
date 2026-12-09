@@ -5,7 +5,7 @@
 // family's data cannot show (no ties of begin within a layer, no span over
 // several tokens).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readPlan, readsOfPlan } from './planReads.js';
 import { convert } from './convert.js';
 import { eaf, wav } from '../test/fixtures.js';
@@ -573,6 +573,31 @@ describe('a recording', () => {
     // The document, its text, and its recording.
     expect(reads.documents[0].version).toBe(3);
     expect(warnings).toEqual([]);
+  });
+
+  // The sender asks the page whether it plays a recording. The reader asks no
+  // player (REV-STANDIN M2), so the same file reads the same on every machine:
+  // a reader that asked would make a media element here, and wait on it.
+  it('made playable first asks no media element, and is kept as it is', async () => {
+    const ogg = new Uint8Array(64);
+    ogg.set(
+      [...'OggS'].map((c) => c.charCodeAt(0)),
+      0,
+    );
+    const plan = withRecording(ogg, 'talk.ogg');
+    plan.media[0].prepare = true;
+    const made = vi.spyOn(document, 'createElement');
+    try {
+      const { reads, warnings } = await readingPlan(plan);
+      const tags = made.mock.calls.map(([tag]) => String(tag).toLowerCase());
+      expect(tags).not.toContain('audio');
+      expect(tags).not.toContain('video');
+      expect(reads.media.get('d1').type).toBe('audio/ogg');
+      expect(reads.media.get('d1').bytes).toEqual(ogg);
+      expect(warnings).toEqual([]);
+    } finally {
+      made.mockRestore();
+    }
   });
 
   it('whose type the reader cannot tell is a PlanGap, never a guess', async () => {
