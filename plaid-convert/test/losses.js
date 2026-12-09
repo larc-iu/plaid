@@ -30,7 +30,7 @@ import {
   LOSS_LISTS,
   projectFeatures,
 } from '../../plaid-igt/src/fidelity/lossReport.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import { READ_BACK, convert, importWithoutServer, readBackFiles } from '../src/convert.js';
 import { ALL, fwbackup } from './fixtures.js';
 

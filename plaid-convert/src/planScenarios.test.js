@@ -3,7 +3,7 @@
 // each, so the reader is held to core through these.
 
 import { describe, expect, it } from 'vitest';
-import { stableStringify } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { stableStringify } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import { readsOfPlan } from './planReads.js';
 import { PLAN_SCENARIOS } from '../test/planScenarios.js';
 

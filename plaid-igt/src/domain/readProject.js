@@ -8,6 +8,8 @@
 // conversion, not the app's Export, which reads one document at a time
 // (export/runExport.js).
 
+import { sha256Hex } from '../fidelity/snapshotReads.js';
+
 /** A recording's bytes from what `documents.getMedia` answers. */
 async function bytesOf(data, documentId) {
   if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -16,12 +18,6 @@ async function bytesOf(data, documentId) {
   if (data && typeof data.arrayBuffer === 'function')
     return new Uint8Array(await data.arrayBuffer());
   throw new Error(`unrecognized media response for document ${documentId}`);
-}
-
-/** The SHA-256 of `bytes` as lowercase hex, by Web Crypto (a browser has it too). */
-export async function sha256Hex(bytes) {
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**

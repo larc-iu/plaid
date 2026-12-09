@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { convert, describe, EXPORTS, importWithoutServer } from './convert.js';
 import { ChoiceError } from './choices.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from '../test/fixtures.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../../plaid-igt/src/import/vocabBulk.js';
 import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';

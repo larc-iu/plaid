@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
 import nativeList from '../../plaid-igt/src/fidelity/formats/native.js';

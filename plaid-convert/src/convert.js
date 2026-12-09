@@ -31,7 +31,7 @@ import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js
 import { newPreset } from '../../plaid-igt/src/export/presets.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
 import { readsSource, writeExport } from '../../plaid-igt/src/export/writeExport.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshot.js';
+import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
 import {
   fieldsLeftOut,
   lossReport,
