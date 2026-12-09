@@ -13,7 +13,7 @@ import {
   sameConstraints,
   settleLayerConstraints,
 } from '../../plaid-ui/src/lib/layerConstraints.js';
-import { doublesIn } from '../../plaid-igt/src/domain/doubles.js';
+import { doublesIn } from '../../plaid-igt/src/domain/doublesIn.js';
 import { rulesAfterInForce } from '../../plaid-igt/src/import/rulesAfter.js';
 import {
   checkAnswer,
