@@ -7,7 +7,7 @@
 // plans its import, `runProjectImport` for one that does not yet.
 //
 //   const source = await readSource('eaf', files)
-//   const review = reviewSource(source, { choices, limits })
+//   const review = reviewSource(source, { choices, limits, mint: uuidv7 })
 //     // { choices, problems, notes, targets, run }
 //   const imported = await importFiles(client, { from: 'eaf', files, choices })
 //     // { projectId, warnings, notes, notRead }

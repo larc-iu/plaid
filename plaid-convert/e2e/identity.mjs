@@ -368,6 +368,9 @@ async function runSide(tree, outDir, caseNames, real) {
     const review = importers.reviewSource(await importers.readSource(kase.from, kase.files), {
       choices,
       limits: await client.server.limits(),
+      // An import into a server, so fresh ids, as importFiles mints them.
+      // A tree before ids were passed in leaves this out.
+      mint: (await import(`${tree}/plaid-client-js/src/ids.js`)).uuidv7,
     });
     const planMod = await import(`${tree}/plaid-igt/src/import/elan/plan.js`);
     const { projectId, result } = await runMod.runPlannedImport({
