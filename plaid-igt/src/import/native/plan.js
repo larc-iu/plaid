@@ -1430,7 +1430,8 @@ function planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, sa
   const ends = spanLayerOf(targets.sentenceLayerId, linkLayers.ends.id);
   const endOf = new Map();
   for (const sentence of new Set(kept.flatMap((l) => [l.source, l.target]))) {
-    const span = { id: mint(), tokens: [maps.token.get(sentence)] };
+    // Core takes a span's value as a required key: an end holds none.
+    const span = { id: mint(), tokens: [maps.token.get(sentence)], value: null };
     ends.spans.push(span);
     endOf.set(sentence, span.id);
   }
@@ -1440,7 +1441,7 @@ function planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, sa
         id: mint(),
         source: endOf.get(l.source),
         target: endOf.get(l.target),
-        ...(l.label != null ? { value: l.label } : {}),
+        value: l.label ?? null,
       },
       l.metadata,
     );
