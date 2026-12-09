@@ -38,6 +38,21 @@ export const APPS = [
   { tag: 'umr', dir: 'plaid-umr' },
 ];
 
+/**
+ * Where each tree's pure code went in plaid-convert (the package move,
+ * 2026-12-09). A gate that scans a tree scans its moved code too, so a rule
+ * about plaid-ui's, an app's or the client's source holds over the code that
+ * left it for the package.
+ */
+export const MOVED = {
+  'plaid-ui/src': 'plaid-convert/src/ui',
+  'plaid-igt/src': 'plaid-convert/src/igt',
+  'plaid-client-js/src': 'plaid-convert/src/client',
+};
+
+/** `trees`, each followed by where its moved code is. */
+export const withMoved = (trees) => trees.flatMap((t) => (MOVED[t] ? [t, MOVED[t]] : [t]));
+
 /** Every app tree of a given kind that exists, as repo-relative paths. */
 export const appTrees = (...kinds) => {
   const repo = repoRoot();

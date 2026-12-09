@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAINTAINER_HINT } from './permissions.js';
+import { withMoved } from '../test/apps.js';
 
 // Two things about the project roles that no rendered screen can check, because
 // the point is agreement BETWEEN screens in two apps.
@@ -28,7 +29,7 @@ const repoRoot = () => {
 };
 const repo = repoRoot();
 
-const APPS = ['plaid-igt/src', 'plaid-ud/src'];
+const APPS = withMoved(['plaid-igt/src', 'plaid-ud/src']);
 
 const sources = (dir) =>
   fs.existsSync(dir)

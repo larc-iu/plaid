@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APPS, repoRoot } from './apps.js';
+import { APPS, repoRoot, withMoved } from './apps.js';
 
 // The success and warning hues (index.css) are for a tint, a border or an
 // icon. As the colour of words they read at 3.7:1 and 2.1:1 on a card, under
@@ -11,7 +11,7 @@ import { APPS, repoRoot } from './apps.js';
 // an attribute line reads with the bare `<Check` that opens it above.
 
 const repo = repoRoot();
-const ROOTS = ['plaid-ui/src', ...APPS.map((a) => `${a.dir}/src`)];
+const ROOTS = withMoved(['plaid-ui/src', ...APPS.map((a) => `${a.dir}/src`)]);
 const BARE = /\btext-(success|warning)(?![-\w])/;
 const ICON = /<[A-Z][A-Za-z]*(Icon)?\b[^>]*className=|iconClass|<Check|<AlertTriangle|<Circle/;
 

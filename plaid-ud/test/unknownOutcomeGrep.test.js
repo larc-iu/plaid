@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withMoved } from '../../plaid-ui/src/test/apps.js';
 
 const REPO = normalize(join(dirname(fileURLToPath(import.meta.url)), '../..'));
 
@@ -19,10 +20,11 @@ const walk = (dir) =>
 
 test('no app source tests for status 0 by hand', () => {
   const found = [];
-  for (const app of ['plaid-ud', 'plaid-umr', 'plaid-igt', 'plaid-dict', 'plaid-ui']) {
-    for (const file of walk(join(REPO, app, 'src'))) {
+  const apps = ['plaid-ud', 'plaid-umr', 'plaid-igt', 'plaid-dict', 'plaid-ui'];
+  for (const tree of withMoved(apps.map((app) => `${app}/src`))) {
+    for (const file of walk(join(REPO, tree))) {
       const rel = file.slice(REPO.length + 1);
-      if (rel === 'plaid-ui/src/lib/errors.js') continue;
+      if (rel === 'plaid-convert/src/ui/lib/errors.js') continue;
       readFileSync(file, 'utf8')
         .split('\n')
         .forEach((line, i) => {

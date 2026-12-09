@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withMoved } from '../test/apps.js';
 
 // A reader takes the one spelling of a key its path gets (A8-1). The JS
 // client camelCases every answer but a refusal's raw body and the opaque
@@ -9,14 +10,14 @@ import { fileURLToPath } from 'node:url';
 // `violationCount` to `['violation-count']`, never runs, and it would hide a
 // path that skips the transform. These two shapes find such a fallback.
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const SCANNED = [
+const SCANNED = withMoved([
   'plaid-ui/src',
   'plaid-igt/src',
   'plaid-ud/src',
   'plaid-umr/src',
   'plaid-dict/src',
   'plaid-client-js/src',
-];
+]);
 const FALLBACKS = [
   /\.([a-z]+)([A-Z][a-z]+)\w*\s*(\?\?|\|\|)\s*\S*\.\1_/,
   /\.([a-z]+)([A-Z][a-z]+)\w*\s*(\?\?|\|\|)\s*\S*\[['"]\1-/,

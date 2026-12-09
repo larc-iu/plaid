@@ -1,14 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { repoRoot } from './apps.js';
+import { repoRoot, withMoved } from './apps.js';
 
 // Every confirm's title is a question ("Delete token?", "Delete project?"),
 // by ruling (2026-09-27). The titles are strings at the call sites, so the
 // rule is read off the source: each `confirm({ title })` and each
 // `<ConfirmDeleteDialog title>` in the trees below. plaid-igt's own test
 // (src/test/confirmTitles.test.js there) also reads its hand-built dialogs.
-const TREES = ['plaid-ui/src', 'plaid-ud/src', 'plaid-umr/src', 'plaid-igt/src', 'plaid-dict/src'];
+const TREES = withMoved([
+  'plaid-ui/src',
+  'plaid-ud/src',
+  'plaid-umr/src',
+  'plaid-igt/src',
+  'plaid-dict/src',
+]);
 
 const sources = (dir) =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

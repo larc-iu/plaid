@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FEATURES, FEATURE_KEYS } from '../../fidelity/catalog.js';
 import { coreSchema, setConfigCalls } from './schema.js';
+import { withMoved } from '@ui/test/apps.js';
 import { MODULES, expectRoundTrip, moduleGaps } from './expect/index.js';
 import { finalize, removeTokens } from './expect/snap.js';
 import { RESERVED_ITEM_KEYS } from '../../domain/vocabFields.js';
@@ -667,7 +668,7 @@ describe('what core stores and the app writes', () => {
   });
 
   it('accounts for every config key the apps write', () => {
-    const calls = setConfigCalls([repo('plaid-igt/src'), repo('plaid-ui/src')]);
+    const calls = setConfigCalls(withMoved(['plaid-igt/src', 'plaid-ui/src']).map(repo));
     expect(calls.length).toBeGreaterThan(20);
     const problems = [];
     for (const call of calls) {

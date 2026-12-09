@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { appTrees, repoRoot } from './apps.js';
+import { appTrees, repoRoot, withMoved } from './apps.js';
 
 // The provenance convention's rules live in plaid-client's provenance.js, and
 // the apps read them from there (beta review A7-1, A7-4, A7-8). Each pattern
@@ -62,7 +62,7 @@ describe('the provenance rules have one home', () => {
   it('no app or plaid-ui source restates them', () => {
     const repo = repoRoot();
     const found = [];
-    for (const tree of [...appTrees('src'), 'plaid-ui/src']) {
+    for (const tree of withMoved([...appTrees('src'), 'plaid-ui/src'])) {
       for (const file of sources(path.join(repo, tree))) {
         fs.readFileSync(file, 'utf8')
           .split('\n')

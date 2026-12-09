@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withMoved } from '../test/apps.js';
 import { escapeJsRegex } from './jsRegex.js';
 
 describe('escapeJsRegex', () => {
@@ -16,9 +17,9 @@ describe('escapeJsRegex', () => {
 // share plaid-ui drifts from it. The Markdown escaper replaces with the same
 // `'\\$&'` and is the one Markdown escaper.
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const SCANNED = ['plaid-ui/src', 'plaid-igt/src', 'plaid-umr/src'];
+const SCANNED = withMoved(['plaid-ui/src', 'plaid-igt/src', 'plaid-umr/src']);
 const ALLOWED = new Set([
-  'plaid-ui/src/lib/jsRegex.js',
+  'plaid-convert/src/ui/lib/jsRegex.js',
   'plaid-ui/src/components/assistant/citations.js',
 ]);
 

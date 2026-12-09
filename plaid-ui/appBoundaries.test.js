@@ -46,6 +46,11 @@ const SPECIFIER =
 
 const packageOf = (rel) => rel.split('/')[0];
 
+// Plaid IGT's pure code lives in plaid-convert/src/igt (the package move), and
+// is still igt's: another app or plaid-ui reaching it there reaches igt.
+const IGT_MOVED = 'plaid-convert/src/igt/';
+const ownerOf = (rel) => (rel.startsWith(IGT_MOVED) ? 'plaid-igt' : packageOf(rel));
+
 /** Where a specifier in `file` lands, repo-relative, or null for a package. */
 const target = (file, spec) => {
   const own = packageOf(file);
@@ -72,7 +77,7 @@ export const crossings = (files) => {
       for (const m of line.matchAll(SPECIFIER)) {
         const to = target(file, m[1]);
         if (!to) continue;
-        const into = packageOf(to);
+        const into = ownerOf(to);
         if (into === own || !APP_DIRS.includes(into)) continue;
         const ok = ALLOWED.some(
           (a) =>
@@ -114,6 +119,8 @@ describe('an app imports no other app', () => {
         'plaid-umr/src/b.jsx': "const m = await import('@igt/domain/vocabUmr.js');",
         'plaid-ui/src/c.js': "export { y } from '../../plaid-umr/src/domain/ilg.js';",
         'plaid-dict/src/d.js': "import { z } from '@igt/domain/vocabUmr.js';",
+        'plaid-umr/src/g.js':
+          "import { w } from '../../plaid-convert/src/igt/domain/igtConfig.js';",
         'plaid-igt/test/e.test.js': "vi.mock('../../plaid-ud/src/f.js');",
         // Allowed, its own, a package, or prose.
         'plaid-dict/src/ok.js': "import { a } from '@igt/domain/vocabFields.js';",
@@ -127,6 +134,7 @@ describe('an app imports no other app', () => {
       'plaid-umr/src/b.jsx:1 -> plaid-igt/src/domain/vocabUmr.js',
       'plaid-ui/src/c.js:1 -> plaid-umr/src/domain/ilg.js',
       'plaid-dict/src/d.js:1 -> plaid-igt/src/domain/vocabUmr.js',
+      'plaid-umr/src/g.js:1 -> plaid-convert/src/igt/domain/igtConfig.js',
       'plaid-igt/test/e.test.js:1 -> plaid-ud/src/f.js',
     ]);
   });

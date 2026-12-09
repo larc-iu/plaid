@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DYES, CATEGORICAL } from './dyes.js';
 import { gitGrep } from '../test/repoGates.js';
-import { appTrees, repoRoot } from '../test/apps.js';
+import { MOVED, appTrees, repoRoot, withMoved } from '../test/apps.js';
 
 // The dyes have one home, DYES. CSS reads the copy in plaid-ui's index.css and
 // Tailwind the preset's, and every other surface names a dye rather than
@@ -30,7 +30,13 @@ describe('the dyes', () => {
     const hits = gitGrep(
       repo,
       [`(?i)#(${hexes.join('|')})\\b`],
-      ['plaid-ui', ...appTrees('src'), 'plaid-dict/src', ...HOMES.map((h) => `:!${h}`)],
+      [
+        'plaid-ui',
+        MOVED['plaid-ui/src'],
+        ...withMoved(appTrees('src')),
+        'plaid-dict/src',
+        ...HOMES.map((h) => `:!${h}`),
+      ],
     );
     expect(hits.map((h) => `${h.file}:${h.line}`)).toEqual([]);
   });
