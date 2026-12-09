@@ -9,7 +9,7 @@
 // encoding cannot hold: a Windows-1252 "café" from Excel would otherwise
 // import as "caf" plus U+FFFD, with nothing on screen to say so (ruled
 // 2026-09-27: refuse, never repair or guess another encoding).
-import { t } from './i18n.js';
+import { t } from '../../messages.js';
 
 export class NotUtf8FileError extends Error {
   constructor(name) {

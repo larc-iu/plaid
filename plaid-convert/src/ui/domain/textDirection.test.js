@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyMetadataOps } from '@larc-iu/plaid-client';
+import { applyMetadataOps } from '../../client/metadataOps.js';
 
 import {
   AUTO,

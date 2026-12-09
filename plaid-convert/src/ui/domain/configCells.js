@@ -1,5 +1,5 @@
 import { statusOf } from '../lib/errors.js';
-import { msg } from '../lib/i18n.js';
+import { msg } from '../../messages.js';
 
 // Settings pages write config one cell at a time: one `namespace/key` on a
 // project or a layer. Each write names the value the page read for that cell

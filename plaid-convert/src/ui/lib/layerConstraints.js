@@ -12,7 +12,7 @@
 // opens.
 
 import { isConstraintViolation, statusOf } from './errors.js';
-import { violationCountOf, violationsOf } from '../../../plaid-client-js/src/constraints.js';
+import { violationCountOf, violationsOf } from '../../client/constraints.js';
 
 const REMEDIABLE = new Set(['coextensive', 'single-span', 'single-link', 'same-ancestor']);
 

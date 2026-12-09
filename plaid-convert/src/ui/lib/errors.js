@@ -7,8 +7,8 @@
 
 // The client's reader of a layer rule's refusal. By its real path: this file
 // is reached from plain node, and that module imports nothing of the page.
-import { violationsOf } from '../../../plaid-client-js/src/constraints.js';
-import { msg, t } from './i18n.js';
+import { violationsOf } from '../../client/constraints.js';
+import { msg, t } from '../../messages.js';
 
 // A write refused because the document moved on since it was read. A
 // message: the place that shows it calls t().

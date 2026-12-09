@@ -11,7 +11,7 @@
 //
 // The server enforces all of this regardless; these helpers drive the UI so a
 // user is never shown an action they can't perform.
-import { msg, t } from '../lib/i18n.js';
+import { msg, t } from '../../messages.js';
 
 // What the two app-agnostic levels grant, said where the choice is made.
 //

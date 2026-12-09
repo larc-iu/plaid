@@ -92,7 +92,7 @@ import {
 import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/projectSetup.js';
-import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
+import { decodeText } from './ui/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';
 

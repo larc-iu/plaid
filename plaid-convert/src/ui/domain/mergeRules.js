@@ -8,8 +8,8 @@
 // Generic over the document read's span layers, with nothing of any app.
 // Relative imports only, so plaid-ud's node suite and igt's setup can load it.
 
-import { PROV, PROVENANCE_KEYS, isMachine } from '../../../plaid-client-js/src/provenance.js';
-import { valueSetAllows } from '../../../plaid-client-js/src/constraints.js';
+import { PROV, PROVENANCE_KEYS, isMachine } from '../../client/provenance.js';
+import { valueSetAllows } from '../../client/constraints.js';
 
 const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
