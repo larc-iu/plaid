@@ -122,7 +122,10 @@ export class IgtEditor {
     this.onOpenAutoAnalyze = onOpenAutoAnalyze;
     this.onAskAssistant = onAskAssistant;
     // The page of sentences turned to, which the page around keeps in its URL
-    // (`?page=`), so a reload, Back and a shared link open the same page.
+    // (`?page=`), so a reload and Back open the same page. The number is a
+    // page at the reader's own size (_perPage): a shared link, or a history
+    // entry made before the size changed, opens that page number at the size
+    // this browser keeps now.
     // Told `(page, { replace })`, replace for a turn the reader did not make
     // with the pager (a citation landing on another page).
     this.onPageChange = onPageChange;
