@@ -188,19 +188,24 @@ export class CellEngine {
   }
 
   /** The conflict standing on the cell, `{ typed, stored, recut }`, or null. */
+  // Asked of every cell on every drawing, and nothing is held almost always:
+  // the key is not settled (a regular expression over it) for an empty map.
   conflictOf(key) {
+    if (!this._conflicts.size) return null;
     const c = this._conflicts.get(this._canonical(key));
     return c ? { typed: c.typed, stored: c.stored, recut: c.recut } : null;
   }
 
   /** The value waiting to be sent again from the cell, `{ typed, saved }`, or null. */
   unsentOf(key) {
+    if (!this._unsent.size) return null;
     const u = this._unsent.get(this._canonical(key));
     return u ? { typed: u.typed, saved: u.saved } : null;
   }
 
   /** A value a refusal put back into the focused cell, or null. */
   putBackOf(key) {
+    if (!this._putBacks.size) return null;
     return this._putBacks.get(this._canonical(key)) ?? null;
   }
 
@@ -209,6 +214,7 @@ export class CellEngine {
    * `stored` is still the one it was typed over, else `stored`.
    */
   display(key, stored) {
+    if (!this._unsent.size) return stored;
     const u = this._unsent.get(this._canonical(key));
     return u && same(stored, u.saved) ? u.typed : stored;
   }
