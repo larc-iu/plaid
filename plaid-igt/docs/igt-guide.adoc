@@ -387,9 +387,10 @@ The built-in detector's options change what is proposed:
 
 The **Analyze** tab is where interlinearization happens.
 It shows each sentence with its words, the morphemes under each word, and a row for every annotation field.
-Long documents are shown twenty-five sentences at a time, with a pager above and below the grid.
-The select beside the pager sets how many sentences a page holds: 5, 10, 25 or 50.
-The choice holds for every document, in this browser.
+Long documents are shown a page of sentences at a time, with a pager above and below the grid.
+A select beside the pager, or beside the sentence count when the document fits on one page, sets how many sentences a page holds: 5, 10, 25 or 50.
+A page holds 25 until you choose, and the choice holds for every document, in this browser.
+A page number in a link counts pages at the size of whoever opens it, so to point someone at a sentence, link to the sentence.
 
 Click a row's label to choose which rows show.
 A minimized row stays as a thin stripe you can click back open.
@@ -2358,7 +2359,7 @@ A spelling is refused when it:
 
 === Keys at the edge of a page
 
-The grid shows twenty-five sentences to a page, and the keys cross pages:
+The grid shows one page of sentences at a time, and the keys cross pages:
 
 * A key that moves along the row from the last or first cell of a page goes on to the next or previous page, to the same row there, or to its first or last cell when it has none of that row.
 * **Ctrl/Cmd+Enter** and **Ctrl/Cmd+Backspace** on a page's last word go to the next page's first word.
