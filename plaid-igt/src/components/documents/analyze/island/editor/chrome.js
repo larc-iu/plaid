@@ -239,8 +239,10 @@ export const chrome = {
   // document (editor/pageSize.js). The page shown is the one holding the
   // sentence the reader was on: the cell's they came to the select from, else
   // the first sentence on screen. The URL is told in place, as a page no one
-  // turned to. From the foot of the page, the top of the new page is
-  // scrolled to, as the foot pager does.
+  // turned to. Nothing is scrolled: Chrome changes a closed select on every
+  // arrow key, and a scroll would leave the select being arrowed through off
+  // screen. A change from the foot keeps focus on the foot select, or on the
+  // top one when the new size leaves a single page and the foot pager goes.
   _setPageSize(size, where = 'top') {
     if (!PAGE_SIZES.includes(size) || size === this._perPage()) return;
     const sentences = this.doc.sentences || [];
@@ -254,12 +256,17 @@ export const chrome = {
       this._page = page;
       this._tell(page, { replace: true });
     }
+    const kept = this._sizeAnchor;
     this._render(true);
     if (where === 'bottom') {
-      try {
-        this.container.scrollIntoView({ block: 'start' });
-      } catch {
-        /* noop */
+      const select =
+        this.container.querySelector('.igt-pager-foot select.igt-pager__size') ??
+        this.container.querySelector('.igt-toolbar select.igt-pager__size');
+      if (select && document.activeElement !== select) {
+        select.focus();
+        // Its focus came from no cell: the sentence the first pick kept
+        // stays the one the next pick keeps.
+        this._sizeAnchor = kept;
       }
     }
   },
