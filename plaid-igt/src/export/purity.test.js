@@ -145,18 +145,7 @@ const KNOWN = {
   // does), beside the format table every export reads.
   'plaid-igt/src/export/presets.js': [CLIENT, 'a new id | id = uuidv4(),'],
   // The converter's reading of a plan decides with the app's own functions,
-  // each pure, beside others in its module that are not (CLIENT as above).
-  // The rule decisions (igtConstraints.js) sit beside queueNewField, which
-  // mints a field layer's id, and reach findDoubles (doubles.js), which
-  // sorts its rows for the screen in the person's language. Moving each
-  // pure function to a module of its own ends these.
-  'plaid-igt/src/domain/igtConstraints.js': [
-    CLIENT,
-    'a new id | const layer = newFieldLayer(field, projectConfig, uuidv7());',
-  ],
-  'plaid-igt/src/domain/doubles.js': [
-    "the person's language | a.docName.localeCompare(b.docName) ||",
-  ],
+  // each pure (CLIENT as above).
   'plaid-igt/src/domain/doublesIn.js': [CLIENT],
   // The tagset editor's order of values and its summaries, in the person's
   // language, beside the tagset readers the LaTeX book uses. No export calls

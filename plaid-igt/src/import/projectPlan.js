@@ -23,7 +23,7 @@ import { sameName } from '../../../plaid-ui/src/lib/nameKey.js';
 import { seedDefaultFields } from '../domain/vocabFields.js';
 import { statusFieldSeed } from '../domain/vocabDictionary.js';
 import { IGT_NAMESPACE, isOrthographyKey, storedIgnoredTokens } from '../domain/igtConfig.js';
-import { newFieldLayer } from '../domain/igtConstraints.js';
+import { newFieldLayer } from '../domain/igtLayerRules.js';
 import {
   BASELINE_LAYER_NAME,
   baselinePlaidConfig,

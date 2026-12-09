@@ -5,7 +5,7 @@
 // domain/igtConstraints.js gives a client's). Relative imports only: the
 // converter runs this from plain node.
 
-import { declareIgtRulesWith } from '../domain/igtConstraints.js';
+import { declareIgtRulesWith } from '../domain/igtLayerRules.js';
 import { notInForceText } from '../domain/refusedValues.js';
 import { humanizeError } from '../../../plaid-ui/src/lib/errors.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';

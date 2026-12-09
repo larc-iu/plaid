@@ -16,7 +16,7 @@ import {
   readOrthographies,
   readScope,
 } from '../domain/igtConfig.js';
-import { newFieldLayer } from '../domain/igtConstraints.js';
+import { newFieldLayer } from '../domain/igtLayerRules.js';
 import { lexiconFieldChoices, withLexiconFields } from '../domain/lexiconField.js';
 import { withSentenceRoles } from '../domain/sentenceRole.js';
 

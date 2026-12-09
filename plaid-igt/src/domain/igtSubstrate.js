@@ -13,7 +13,7 @@ import {
   ROLES,
   SPLIT_ON_SPACE_KEY,
 } from '@larc-iu/plaid-client';
-import { morphemeLayerConstraints, wordLayerConstraints } from './igtConstraints.js';
+import { morphemeLayerConstraints, wordLayerConstraints } from './igtLayerRules.js';
 import { plannedSentenceLinkLayers } from './sentenceLinks.js';
 
 // The text layer's name is internal (it is matched by role, never surfaced),
