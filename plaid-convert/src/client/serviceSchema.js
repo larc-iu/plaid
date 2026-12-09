@@ -60,13 +60,13 @@
  * without an explicit `overwrite` parameter. See the manual, "Provenance".
  */
 export const TASKS = Object.freeze({
-  TOKENIZE: "tokenize",
-  PARSE: "parse",
-  TRANSCRIBE: "transcribe",
+  TOKENIZE: 'tokenize',
+  PARSE: 'parse',
+  TRANSCRIBE: 'transcribe',
   /** Create vocab links for unlinked tokens. */
-  LINK_VOCAB: "link-vocab",
+  LINK_VOCAB: 'link-vocab',
   /** Propose an interlinear analysis (morpheme segmentation + glosses) for words. */
-  ANALYZE: "analyze",
+  ANALYZE: 'analyze',
   /**
    * Draft a meaning representation graph over the sentences of a document,
    * for correction by hand. The request names a `scope` ('document' or
@@ -80,9 +80,9 @@ export const TASKS = Object.freeze({
    * a while, so every app offering an analyze spot offered the other app's
    * services, which could not answer the request they would have been given.
    */
-  DRAFT_GRAPH: "draft-graph",
+  DRAFT_GRAPH: 'draft-graph',
   /** Propose a free translation for each sentence. */
-  TRANSLATE: "translate",
+  TRANSLATE: 'translate',
   /**
    * Propose time-aligned speech regions for a recording.
    *
@@ -92,16 +92,16 @@ export const TASKS = Object.freeze({
    * `{segments: [{timeBegin, timeEnd, speaker?}]}` (seconds), and the app
    * holds them as proposals until a person types into one.
    */
-  DETECT_SPEECH: "detect-speech",
+  DETECT_SPEECH: 'detect-speech',
   /** A conversational assistant over a project (chat turns; see plaid-agent). */
-  ASSIST: "assist",
+  ASSIST: 'assist',
   /**
    * Score one document's annotation against another document's of the same
    * text (two annotators' copies), writing a report on the scored document's
    * metadata and never an annotation. The request names the other document
    * as `against`. See plaid-umr's AnCast service.
    */
-  COMPARE: "compare",
+  COMPARE: 'compare',
 });
 
 /**
@@ -229,7 +229,7 @@ export function getParamSchema(service) {
  * @returns {string}
  */
 export function getServiceSummary(service) {
-  return service?.extras?.summary || service?.description || "";
+  return service?.extras?.summary || service?.description || '';
 }
 
 /** Valid option values for an enum/multiselect param. */
@@ -244,25 +244,23 @@ function optionValues(param) {
  */
 function defaultForParam(param) {
   const opts = optionValues(param);
-  if (param.type === "enum") {
-    if (param.default != null && opts.includes(param.default))
-      return param.default;
-    return opts[0] ?? "";
+  if (param.type === 'enum') {
+    if (param.default != null && opts.includes(param.default)) return param.default;
+    return opts[0] ?? '';
   }
-  if (param.type === "multiselect") {
+  if (param.type === 'multiselect') {
     const arr = Array.isArray(param.default) ? param.default : [];
     return opts.length ? arr.filter((x) => opts.includes(x)) : arr;
   }
-  if (param.default !== undefined && param.default !== null)
-    return param.default;
+  if (param.default !== undefined && param.default !== null) return param.default;
   switch (param.type) {
-    case "number":
-      return typeof param.min === "number" ? param.min : 0;
-    case "boolean":
+    case 'number':
+      return typeof param.min === 'number' ? param.min : 0;
+    case 'boolean':
       return false;
-    case "string":
+    case 'string':
     default:
-      return "";
+      return '';
   }
 }
 
@@ -297,8 +295,8 @@ const DECIMAL = /^[ \t\n\v\f\r]*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\
 /** `v` as a finite number when it is one or a decimal string, else null. */
 function numberOf(v) {
   let n = null;
-  if (typeof v === "number") n = v;
-  else if (typeof v === "string" && DECIMAL.test(v)) n = Number(v);
+  if (typeof v === 'number') n = v;
+  else if (typeof v === 'string' && DECIMAL.test(v)) n = Number(v);
   return n !== null && Number.isFinite(n) ? n : null;
 }
 
@@ -313,41 +311,40 @@ export function coerceParamValues(schema, raw) {
     if (v === undefined) v = defaultForParam(param);
 
     switch (param.type) {
-      case "number": {
+      case 'number': {
         // A finite number, or a string holding a decimal one; anything else
         // (blank, a boolean, a list, hex, an underscore, Infinity, a value too
         // large to be finite) is the param's default. The Python client's
         // `coerce` reads the same rule.
         let n = numberOf(v);
         if (n === null) n = defaultForParam(param);
-        if (typeof param.min === "number") n = Math.max(param.min, n);
-        if (typeof param.max === "number") n = Math.min(param.max, n);
+        if (typeof param.min === 'number') n = Math.max(param.min, n);
+        if (typeof param.max === 'number') n = Math.min(param.max, n);
         v = n;
         break;
       }
-      case "boolean":
-        v = v === true || v === "true";
+      case 'boolean':
+        v = v === true || v === 'true';
         break;
-      case "enum": {
+      case 'enum': {
         const opts = optionValues(param);
         if (opts.length && !opts.includes(v)) v = defaultForParam(param);
         break;
       }
-      case "multiselect": {
+      case 'multiselect': {
         const opts = optionValues(param);
-        const arr = Array.isArray(v) ? v : v == null || v === "" ? [] : [v];
+        const arr = Array.isArray(v) ? v : v == null || v === '' ? [] : [v];
         v = opts.length ? arr.filter((x) => opts.includes(x)) : arr;
         break;
       }
-      case "string":
+      case 'string':
       default:
-        v = v == null ? "" : String(v);
+        v = v == null ? '' : String(v);
         break;
     }
 
     if (param.required) {
-      const empty =
-        v === "" || v == null || (Array.isArray(v) && v.length === 0);
+      const empty = v === '' || v == null || (Array.isArray(v) && v.length === 0);
       if (empty) errors[k] = `${param.label || k} is required`;
     }
     values[k] = v;

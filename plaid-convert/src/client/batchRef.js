@@ -11,8 +11,7 @@
  * no JSON value can be, so data can never be taken for one here either.
  */
 
-const MISPLACED =
-  "b.ref() stands for an id only in the body of a later write on the same batch";
+const MISPLACED = 'b.ref() stands for an id only in the body of a later write on the same batch';
 
 export class BatchRef {
   #batch;
@@ -57,7 +56,7 @@ export function makeBatchRef(batch, opIndex, index) {
 }
 
 const isPlainObject = (v) => {
-  if (v === null || typeof v !== "object") return false;
+  if (v === null || typeof v !== 'object') return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 };

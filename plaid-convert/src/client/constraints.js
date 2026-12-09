@@ -5,7 +5,7 @@
  * the core manual, "Layer constraints".
  */
 
-import { transformResponse } from "./transforms.js";
+import { transformResponse } from './transforms.js';
 
 /**
  * A constraint an app declares on a layer, e.g. `{type: "value-set", values: ["N"]}`.
@@ -55,14 +55,14 @@ export function violationsOf(err) {
 export function violationCountOf(err) {
   const vs = violationsOf(err);
   if (!vs) return null;
-  const n = err.responseData["violation-count"];
-  return typeof n === "number" ? n : vs.length;
+  const n = err.responseData['violation-count'];
+  return typeof n === 'number' ? n : vs.length;
 }
 
 /** The request body of a constraint write: the list, and `expected` when given. */
 export function constraintsBody(constraints, options) {
   const body = constraints === undefined ? {} : { constraints };
-  if (options && Object.hasOwn(options, "expected")) {
+  if (options && Object.hasOwn(options, 'expected')) {
     body.expected = options.expected === undefined ? null : options.expected;
   }
   return body;
@@ -71,14 +71,14 @@ export function constraintsBody(constraints, options) {
 // What String.prototype.trim trims. The server trims a value-set's parts the
 // same way, so a value read as listed here is read so there.
 const splitParts = (value, delimiters) => {
-  const set = new Set([...(delimiters || "")]);
+  const set = new Set([...(delimiters || '')]);
   if (!set.size) return [value];
   const out = [];
-  let part = "";
+  let part = '';
   for (const ch of value) {
     if (set.has(ch)) {
       out.push(part);
-      part = "";
+      part = '';
     } else {
       part += ch;
     }
@@ -98,15 +98,15 @@ const splitParts = (value, delimiters) => {
  */
 export function valueSetAllows(constraint, value) {
   if (value == null) return true;
-  if (typeof value !== "string") return false;
-  if (value.trim() === "") return true;
-  const delimiters = constraint?.delimiters || "";
+  if (typeof value !== 'string') return false;
+  if (value.trim() === '') return true;
+  const delimiters = constraint?.delimiters || '';
   const values = constraint?.values || [];
   const parts = splitParts(value, delimiters);
-  if (constraint?.parts === "first") {
+  if (constraint?.parts === 'first') {
     const firsts = new Set(values.map((v) => splitParts(v, delimiters)[0].trim()));
     return firsts.has(parts[0].trim());
   }
   const allowed = new Set(values);
-  return parts.every((p) => p.trim() !== "" && allowed.has(p.trim()));
+  return parts.every((p) => p.trim() !== '' && allowed.has(p.trim()));
 }

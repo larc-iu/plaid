@@ -115,5 +115,5 @@ export function readIgnoredTokens(config) {
  * @returns {T | null}
  */
 export function findByRole(layers, role) {
-  return (layers || []).find(l => readRole(l?.config) === role) || null;
+  return (layers || []).find((l) => readRole(l?.config) === role) || null;
 }

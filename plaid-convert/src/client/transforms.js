@@ -1,4 +1,4 @@
-import { BatchRef } from "./batchRef.js";
+import { BatchRef } from './batchRef.js';
 
 /**
  * Convert kebab-case/namespaced key to camelCase.
@@ -18,7 +18,7 @@ export function transformKeyToCamel(key) {
  * 'layerId' -> 'layer-id'
  */
 export function transformKeyFromCamel(key) {
-  return key.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+  return key.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 }
 
 // `metadata` and `config` are opaque, client-agnostic buckets: their contents
@@ -35,7 +35,8 @@ const OPAQUE_KEYS = new Set(['metadata', 'config', 'bindings']);
 // value, expected}`, already the wire's names) whose values are config.
 const OPAQUE_LISTS = new Set(['metadata', 'setConfig']);
 const isOpaque = (key, value) =>
-  typeof value === 'object' && value !== null &&
+  typeof value === 'object' &&
+  value !== null &&
   (Array.isArray(value) ? OPAQUE_LISTS.has(key) : OPAQUE_KEYS.has(key));
 
 /**
@@ -46,7 +47,7 @@ export function transformRequest(obj) {
   if (obj === null || obj === undefined) return obj;
   // A batch ref is taken out whole when its write is queued.
   if (obj instanceof BatchRef) return obj;
-  if (Array.isArray(obj)) return obj.map(item => transformRequest(item));
+  if (Array.isArray(obj)) return obj.map((item) => transformRequest(item));
   if (typeof obj !== 'object') return obj;
 
   const transformed = {};
@@ -67,13 +68,18 @@ export function transformRequest(obj) {
  */
 export function transformResponse(obj) {
   if (obj === null || obj === undefined) return obj;
-  if (Array.isArray(obj)) return obj.map(item => transformResponse(item));
+  if (Array.isArray(obj)) return obj.map((item) => transformResponse(item));
   if (typeof obj !== 'object') return obj;
 
   const transformed = {};
   for (const [key, value] of Object.entries(obj)) {
     const newKey = transformKeyToCamel(key);
-    if (OPAQUE_KEYS.has(newKey) && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    if (
+      OPAQUE_KEYS.has(newKey) &&
+      typeof value === 'object' &&
+      value !== null &&
+      !Array.isArray(value)
+    ) {
       transformed[newKey] = value;
     } else {
       transformed[newKey] = transformResponse(value);

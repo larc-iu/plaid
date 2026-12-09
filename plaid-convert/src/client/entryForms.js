@@ -15,41 +15,41 @@
 
 /** FieldWorks' morph types, the values a stored morph type may take. */
 export const MORPH_TYPES = Object.freeze([
-  "stem",
-  "bound stem",
-  "root",
-  "bound root",
-  "prefix",
-  "suffix",
-  "infix",
-  "circumfix",
-  "simulfix",
-  "suprafix",
-  "infixing interfix",
-  "prefixing interfix",
-  "suffixing interfix",
-  "clitic",
-  "enclitic",
-  "proclitic",
-  "particle",
-  "phrase",
-  "discontiguous phrase",
+  'stem',
+  'bound stem',
+  'root',
+  'bound root',
+  'prefix',
+  'suffix',
+  'infix',
+  'circumfix',
+  'simulfix',
+  'suprafix',
+  'infixing interfix',
+  'prefixing interfix',
+  'suffixing interfix',
+  'clitic',
+  'enclitic',
+  'proclitic',
+  'particle',
+  'phrase',
+  'discontiguous phrase',
 ]);
 
 /** @type {Readonly<Record<string, readonly [string, string]>>} */
 const MORPH_TYPE_MARKERS = Object.freeze({
-  "bound root": ["*", ""],
-  "bound stem": ["*", ""],
-  enclitic: ["=", ""],
-  infix: ["-", "-"],
-  "infixing interfix": ["-", "-"],
-  prefix: ["", "-"],
-  "prefixing interfix": ["", "-"],
-  proclitic: ["", "="],
-  simulfix: ["=", "="],
-  suffix: ["-", ""],
-  "suffixing interfix": ["-", ""],
-  suprafix: ["~", "~"],
+  'bound root': ['*', ''],
+  'bound stem': ['*', ''],
+  enclitic: ['=', ''],
+  infix: ['-', '-'],
+  'infixing interfix': ['-', '-'],
+  prefix: ['', '-'],
+  'prefixing interfix': ['', '-'],
+  proclitic: ['', '='],
+  simulfix: ['=', '='],
+  suffix: ['-', ''],
+  'suffixing interfix': ['-', ''],
+  suprafix: ['~', '~'],
 });
 
 // The one plain type each pair of "-" and "=" markers names, keyed
@@ -58,12 +58,12 @@ const MORPH_TYPE_MARKERS = Object.freeze({
 // also occur in forms as themselves (a reconstructed "*kwa").
 /** @type {Readonly<Record<string, string>>} */
 const TYPE_BY_MARKERS = Object.freeze({
-  "-,": "suffix",
-  ",-": "prefix",
-  "-,-": "infix",
-  "=,": "enclitic",
-  ",=": "proclitic",
-  "=,=": "simulfix",
+  '-,': 'suffix',
+  ',-': 'prefix',
+  '-,-': 'infix',
+  '=,': 'enclitic',
+  ',=': 'proclitic',
+  '=,=': 'simulfix',
 });
 
 /**
@@ -79,23 +79,16 @@ const TYPE_BY_MARKERS = Object.freeze({
  * @param {{ equalsBefore?: boolean }} [options]
  * @returns {F | string}
  */
-export function decorateWithAffixMarkers(
-  morphType,
-  form,
-  { equalsBefore = false } = {},
-) {
-  if (form == null || form === "") return form;
-  const marks = MORPH_TYPE_MARKERS[String(morphType ?? "").toLowerCase()] ?? [
-    "",
-    "",
-  ];
-  return `${equalsBefore ? "=" : marks[0]}${form}${marks[1]}`;
+export function decorateWithAffixMarkers(morphType, form, { equalsBefore = false } = {}) {
+  if (form == null || form === '') return form;
+  const marks = MORPH_TYPE_MARKERS[String(morphType ?? '').toLowerCase()] ?? ['', ''];
+  return `${equalsBefore ? '=' : marks[0]}${form}${marks[1]}`;
 }
 
 /** @param {string} form @param {string} type */
 const strips = (form, type) => {
-  const [before, after] = MORPH_TYPE_MARKERS[type] ?? ["", ""];
-  return before + after !== "" &&
+  const [before, after] = MORPH_TYPE_MARKERS[type] ?? ['', ''];
+  return before + after !== '' &&
     form.length > before.length + after.length &&
     form.startsWith(before) &&
     form.endsWith(after)
@@ -106,13 +99,11 @@ const strips = (form, type) => {
 // A form whose bare middle holds whitespace is free text ("-du, du-"), so its
 // markers name no type and stay. WHITESPACE spells out JS's \s, so the
 // Python client's copy matches it character for character.
-const WHITESPACE =
-  /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
+const WHITESPACE = /[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
 /** @param {string} form */
 const markedType = (form) => {
   const m = /^([-=]?)(.+?)([-=]?)$/su.exec(form);
-  const type =
-    m && !WHITESPACE.test(m[2]) && TYPE_BY_MARKERS[`${m[1]},${m[3]}`];
+  const type = m && !WHITESPACE.test(m[2]) && TYPE_BY_MARKERS[`${m[1]},${m[3]}`];
   return type && m ? { form: m[2], morphType: type } : null;
 };
 
@@ -129,9 +120,9 @@ const markedType = (form) => {
  * @returns {{ form: string | null | undefined, morphType: string | null }}
  */
 export function readAffixMarkers(morphType, form) {
-  const named = String(morphType ?? "").toLowerCase();
+  const named = String(morphType ?? '').toLowerCase();
   const known = MORPH_TYPES.includes(named) ? named : null;
-  if (form == null || form === "") return { form, morphType: known };
+  if (form == null || form === '') return { form, morphType: known };
   if (known) return { form: strips(form, known) ?? form, morphType: known };
   return markedType(form) ?? { form, morphType: null };
 }
@@ -153,8 +144,8 @@ export function readAffixMarkers(morphType, form) {
  * @returns {{ form: string | null | undefined, morphType: T | string }}
  */
 export function entryForm(morphType, form) {
-  if (typeof form !== "string" || form === "") return { form, morphType };
-  const own = typeof morphType === "string" ? morphType.toLowerCase() : "";
+  if (typeof form !== 'string' || form === '') return { form, morphType };
+  const own = typeof morphType === 'string' ? morphType.toLowerCase() : '';
   const given = MORPH_TYPES.includes(own);
   const bare = given ? strips(form, own) : null;
   if (bare != null) return { form: bare, morphType };

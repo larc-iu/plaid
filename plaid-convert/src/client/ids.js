@@ -12,9 +12,7 @@
 let lastMs = 0;
 let counter = 0;
 
-const hex = Array.from({ length: 256 }, (_, i) =>
-  i.toString(16).padStart(2, "0"),
-);
+const hex = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
 // The 16 bytes as a UUID's 36 characters. Joined from parts rather than added
 // to a string one part at a time, which in V8 leaves a chain of about twenty
@@ -24,9 +22,9 @@ const spell = (b) => {
   const parts = [];
   for (let i = 0; i < 16; i++) {
     parts.push(hex[b[i]]);
-    if (i === 3 || i === 5 || i === 7 || i === 9) parts.push("-");
+    if (i === 3 || i === 5 || i === 7 || i === 9) parts.push('-');
   }
-  return parts.join("");
+  return parts.join('');
 };
 
 /**
@@ -93,7 +91,7 @@ const ID_EDGES = /^[\p{Z}\p{Cc}\p{Cf}]+|[\p{Z}\p{Cc}\p{Cf}]+$/gu;
  * @returns {string}
  */
 export function normalizeUserId(id) {
-  return typeof id === "string"
-    ? id.normalize("NFC").replace(ID_EDGES, "").toLowerCase().normalize("NFC")
+  return typeof id === 'string'
+    ? id.normalize('NFC').replace(ID_EDGES, '').toLowerCase().normalize('NFC')
     : id;
 }

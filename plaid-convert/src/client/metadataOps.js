@@ -94,21 +94,24 @@ const applyOp = (node, path, depth, o) => {
  * @returns {Record<string, any>}
  */
 export const applyMetadataOps = (metadata, ops) =>
-  (ops || []).reduce((m, o) => {
-    if (!Array.isArray(o.path) || o.path.length === 0) {
-      throw new Error('A metadata op needs a non-empty path');
-    }
-    if (!validMetadataKey(o.path[0])) {
-      throw new Error('Invalid metadata key');
-    }
-    if (o.op !== 'set' && o.op !== 'delete') {
-      throw new Error(`Unknown metadata op '${o.op}': expected set or delete`);
-    }
-    if (o.op === 'set' && !('value' in o)) {
-      throw new Error('A set op needs a value');
-    }
-    return applyOp(m, o.path, 0, o);
-  }, { ...(metadata || {}) });
+  (ops || []).reduce(
+    (m, o) => {
+      if (!Array.isArray(o.path) || o.path.length === 0) {
+        throw new Error('A metadata op needs a non-empty path');
+      }
+      if (!validMetadataKey(o.path[0])) {
+        throw new Error('Invalid metadata key');
+      }
+      if (o.op !== 'set' && o.op !== 'delete') {
+        throw new Error(`Unknown metadata op '${o.op}': expected set or delete`);
+      }
+      if (o.op === 'set' && !('value' in o)) {
+        throw new Error('A set op needs a value');
+      }
+      return applyOp(m, o.path, 0, o);
+    },
+    { ...(metadata || {}) },
+  );
 
 /**
  * Merge a top-level fragment into a local copy, a null value deleting the

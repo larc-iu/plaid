@@ -41,7 +41,7 @@ import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
-import { uuidv7 } from '../../plaid-client-js/src/ids.js';
+import { uuidv7 } from './client/ids.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
 export const EXPORTS = {

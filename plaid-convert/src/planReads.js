@@ -52,7 +52,7 @@ import {
   convertedNote,
   prepareRecordingWith,
 } from '../../plaid-igt/src/domain/media/readyRecording.js';
-import { t } from '../../plaid-ui/src/lib/i18n.js';
+import { t } from './messages.js';
 
 const gap = (what) => {
   throw new PlanGap(what);
