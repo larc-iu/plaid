@@ -303,12 +303,23 @@
             (when-not (= module "index")
               (str "src/" module ext)))))
 
+(defn- client-js-dev-file
+  "The working tree's file for the client file `rel` (`src/<name>`). Ten of
+  the client's helpers live in plaid-convert/src/client, and plaid-client-js's
+  src/ holds re-exports of them that reach outside it, so a name that exists
+  there is served from there, as `bb build` stages the jar's copy. `rel` is
+  one of client-js-file's answers, so `<name>` is letters, digits, `-` and `_`
+  and an extension, with no path segment or `..`."
+  [dev-dir rel]
+  (let [moved (io/file dev-dir ".." "plaid-convert" "src" "client" (subs rel (count "src/")))]
+    (if (.isFile moved) moved (io/file dev-dir rel))))
+
 (defn- client-js-entry
   "The bytes of the client file `rel` and an ETag that is their SHA-256, read
   from `dev-dir` when it is set and from the classpath otherwise, or nil."
   [dev-dir rel]
   (when-let [^bytes body (if dev-dir
-                           (let [f (io/file dev-dir rel)]
+                           (let [f (client-js-dev-file dev-dir rel)]
                              (when (.isFile f) (Files/readAllBytes (.toPath f))))
                            (when-let [url (io/resource (str client-js-resource-root rel))]
                              (with-open [in (io/input-stream url)] (.readAllBytes in))))]

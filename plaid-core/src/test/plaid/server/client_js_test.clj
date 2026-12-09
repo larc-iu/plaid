@@ -41,6 +41,21 @@
         (is (= (slurp (io/file client-dir "src/index.js")) (body-str r))
             "the entry is the package's src/index.js as it is")))))
 
+(deftest serves-a-moved-helper-from-plaid-convert
+  ;; plaid-client-js/src/ids.js re-exports ../../plaid-convert/src/client/ids.js,
+  ;; which no /client/ path could reach, so the dev core serves the helper
+  ;; itself. A file that did not move is served from the client as before.
+  (with-client-handler
+    (fn [handler]
+      (let [ids (get-uri handler "/client/ids.js")]
+        (is (= 200 (:status ids)))
+        (is (= (slurp (io/file "../plaid-convert/src/client/ids.js")) (body-str ids))
+            "the helper itself, not the client's re-export of it")
+        (is (not (str/includes? (body-str ids) "plaid-convert"))))
+      (is (= (slurp (io/file client-dir "src/http.js"))
+             (body-str (get-uri handler "/client/http.js")))
+          "an unmoved module is the client's own"))))
+
 (deftest serves-the-generated-declarations
   ;; The declarations are generated from the JSDoc when the package is built,
   ;; beside each module in src/, so a checkout has none: a package dir made
