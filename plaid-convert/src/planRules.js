@@ -80,8 +80,11 @@ function planServer(server, readDocument) {
               throw new PlanGap('rules whose declaration repairs the data are not read');
             }
             // A batch of declarations stands when each would stand on its
-            // own, and one refusal rolls it back for each to be declared on
-            // its own: either way, each is declared on its own.
+            // own, since each rule is checked against the data alone, never
+            // against another rule of the batch, and one refusal rolls it
+            // back for each to be declared on its own: either way, each is
+            // declared on its own. A rule kind that reads another layer's
+            // rules would end that.
             const one = await declareEach(
               toDeclare,
               async (w, list) => server.declare(w, list),
