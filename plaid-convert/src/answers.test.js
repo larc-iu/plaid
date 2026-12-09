@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { convert, describe } from './convert.js';
 import { ChoiceError } from './choices.js';
 import { ALL, eaf } from '../test/fixtures.js';
-import { ROLES } from '../../plaid-igt/src/import/elan/schema.js';
+import { ROLES } from './igt/import/elan/schema.js';
 
 // How answers are read back: in the items' order whatever the keys' order,
 // each one kept or refused, nested near misses merged parents first, and the

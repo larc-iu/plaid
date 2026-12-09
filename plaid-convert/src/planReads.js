@@ -44,14 +44,11 @@ import {
 } from './served/rules.js';
 import { PlanGap } from './planGap.js';
 import { rulesAfterOfPlan } from './planRules.js';
-import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingestParts.js';
-import { checkPlan } from '../../plaid-igt/src/import/planShape.js';
-import { isRecorded } from '../../plaid-igt/src/import/rulesAfter.js';
-import { mediaFailedNote, mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
-import {
-  convertedNote,
-  prepareRecordingWith,
-} from '../../plaid-igt/src/domain/media/readyRecording.js';
+import { ingestLimitsFor, splitForIngest } from './igt/import/ingestParts.js';
+import { checkPlan } from './igt/import/planShape.js';
+import { isRecorded } from './igt/import/rulesAfter.js';
+import { mediaFailedNote, mediaUploadFailure } from './igt/import/mediaUpload.js';
+import { convertedNote, prepareRecordingWith } from './igt/domain/media/readyRecording.js';
 import { t } from './messages.js';
 
 const gap = (what) => {

@@ -26,16 +26,12 @@
 // the same report for every target on offer, importing but not exporting,
 // so a page can show what each target would lose before one is chosen.
 
-import { readLanguages } from '../../plaid-igt/src/domain/igtConfig.js';
-import { discoverExportLayers } from '../../plaid-igt/src/export/exportLayers.js';
-import { newPreset } from '../../plaid-igt/src/export/presets.js';
-import { readsSource, writeExport } from '../../plaid-igt/src/export/writeExport.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
-import {
-  fieldsLeftOut,
-  lossReport,
-  projectFeatures,
-} from '../../plaid-igt/src/fidelity/lossReport.js';
+import { readLanguages } from './igt/domain/igtConfig.js';
+import { discoverExportLayers } from './igt/export/exportLayers.js';
+import { newPreset } from './igt/export/presets.js';
+import { readsSource, writeExport } from './igt/export/writeExport.js';
+import { snapshotOfReads } from './igt/fidelity/snapshotReads.js';
+import { fieldsLeftOut, lossReport, projectFeatures } from './igt/fidelity/lossReport.js';
 import { LIMITS } from './served/server.js';
 import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';

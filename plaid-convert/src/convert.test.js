@@ -9,11 +9,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from './convert.js';
 import { ALL, eaf, srt, wav } from '../test/fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
+import { snapshotOfReads } from './igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
-import nativeList from '../../plaid-igt/src/fidelity/formats/native.js';
-import { IMPORT_STAMP_KEYS } from '../../plaid-igt/src/import/stamps.js';
+import nativeList from './igt/fidelity/formats/native.js';
+import { IMPORT_STAMP_KEYS } from './igt/import/stamps.js';
 
 const entries = (file) =>
   file.bytes[0] === 0x50 && file.bytes[1] === 0x4b

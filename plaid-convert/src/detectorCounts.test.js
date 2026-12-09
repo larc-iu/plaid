@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { fixtureCases } from '../test/losses.js';
 import pinned from '../test/detectorCounts.json';
 import { importWithoutServer } from './convert.js';
-import { snapshotOfReads } from '../../plaid-igt/src/fidelity/snapshotReads.js';
-import { projectFeatures } from '../../plaid-igt/src/fidelity/lossReport.js';
+import { snapshotOfReads } from './igt/fidelity/snapshotReads.js';
+import { projectFeatures } from './igt/fidelity/lossReport.js';
 
 describe('the catalog counts the fixtures as counted by hand', () => {
   for (const c of fixtureCases()) {

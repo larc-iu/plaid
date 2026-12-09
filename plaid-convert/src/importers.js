@@ -23,16 +23,16 @@
 // and never reads (FLEx pronunciations and the like), and the import's own
 // warnings as `messages`.
 
-import { matchRecordings } from '../../plaid-igt/src/import/flex/recordings.js';
-import { planFlexProject } from '../../plaid-igt/src/import/flex/plan.js';
+import { matchRecordings } from './igt/import/flex/recordings.js';
+import { planFlexProject } from './igt/import/flex/plan.js';
 import {
   buildFlexDocuments,
   defaultLexiconName,
   flexDefaults,
   readFlexFiles,
   selectedBuild,
-} from '../../plaid-igt/src/import/flex/choices.js';
-import { readCldfDataset } from '../../plaid-igt/src/import/cldf/readDataset.js';
+} from './igt/import/flex/choices.js';
+import { readCldfDataset } from './igt/import/cldf/readDataset.js';
 import {
   GLOSS_SCOPES,
   READ_COMPONENTS,
@@ -43,8 +43,8 @@ import {
   deriveImportOptions,
   groupingChoices,
   SINGLE_TEXT,
-} from '../../plaid-igt/src/import/cldf/buildDocuments.js';
-import { cldfProjectName, planCldfProject } from '../../plaid-igt/src/import/cldf/plan.js';
+} from './igt/import/cldf/buildDocuments.js';
+import { cldfProjectName, planCldfProject } from './igt/import/cldf/plan.js';
 import {
   ELAN_PROJECT_NAME,
   RECORD_MEDIA_NAME_BY_DEFAULT,
@@ -58,13 +58,13 @@ import {
   setName,
   setRole,
   undecidedNearMisses,
-} from '../../plaid-igt/src/import/elan/session.js';
-import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
-import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
-import { planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
-import { ingestLimitsFor } from '../../plaid-igt/src/import/ingestParts.js';
-import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
-import { nativeProjectName, planNativeProject } from '../../plaid-igt/src/import/native/plan.js';
+} from './igt/import/elan/session.js';
+import { nodeLabel, ROLES } from './igt/import/elan/schema.js';
+import { matchMediaFiles, mixesTracks } from './igt/import/elan/buildDocuments.js';
+import { planElanProject } from './igt/import/elan/plan.js';
+import { ingestLimitsFor } from './igt/import/ingestParts.js';
+import { readNativeArchive } from './igt/import/native/readArchive.js';
+import { nativeProjectName, planNativeProject } from './igt/import/native/plan.js';
 import {
   AMBIGUOUS_NEW,
   AMBIGUOUS_SKIP,
@@ -81,17 +81,17 @@ import {
   parseTable,
   rejectedFields,
   withColumn,
-} from '../../plaid-igt/src/import/vocabBulk.js';
+} from './igt/import/vocabBulk.js';
 import {
   bulkAddDefaults,
   bulkAddFieldNames,
   bulkAddParts,
   planVocabAddition,
   vocabularyTargets,
-} from '../../plaid-igt/src/import/vocabBulkPlan.js';
-import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
-import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
-import { setupDataFor } from '../../plaid-igt/src/import/projectSetup.js';
+} from './igt/import/vocabBulkPlan.js';
+import { planNewProject } from './igt/import/projectPlan.js';
+import { humanizeFieldName } from './igt/domain/vocabFields.js';
+import { setupDataFor } from './igt/import/projectSetup.js';
 import { decodeText } from './ui/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';

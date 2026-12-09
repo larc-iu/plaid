@@ -1,0 +1,1462 @@
+// Parsed .eaf files + a tier mapping → importable document models. Pure.
+//
+// The hard part of ELAN import is that EAF HAS NO TEXT. There is no baseline
+// string anywhere in the file: the text lives distributed across annotations,
+// and everything below the utterance is a reference to a parent annotation
+// rather than a character range. So the baseline is SYNTHESIZED here by joining
+// the utterance values with newlines, and every offset below it is re-derived:
+//
+//   utterance  → one sentence token over its slice of the synthesized body
+//   words      → aligned inside that slice (../align.js, via alignWords), the
+//                same problem the CLDF and FLEx importers already solve
+//   morphemes  → no alignment needed; a Plaid morpheme shares its word's whole
+//                extent and carries metadata.form
+//
+// Newline as the joiner is deliberate: it is what the .flextext exporter reads
+// as a paragraph break, and it keeps one utterance per line so the synthesized
+// body is legible in the baseline editor.
+//
+// UTTERANCE ORDER is by start time, stably, so a multi-speaker file interleaves
+// correctly instead of emitting all of one speaker and then all of the next.
+// EAF allows unaligned annotations (a time slot with no TIME_VALUE), and those
+// have no place in a time ordering, so they keep their document order and
+// follow the timed ones.
+//
+// TIME goes back to seconds: EAF stores milliseconds, Plaid's alignment layer
+// stores seconds in metadata.timeBegin/timeEnd.
+
+import {
+  makeCpIndexer,
+  matchesAt,
+  alignWords,
+  alignSurfaces,
+  cutsAWord,
+  composeOnEdges,
+  placingSpelling,
+} from '../align.js';
+import { ROLES, nodeLabel, groupRoles, groupValues } from './schema.js';
+import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { joinPhrase } from '../flex/flextextParser.js';
+import {
+  fieldOfMorphemeTier,
+  fieldWorksFieldNames,
+  parseElanFlexTierName,
+  parseFlexTierName,
+} from './tierNaming.js';
+import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
+import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
+import {
+  DEFAULT_IGNORED_TOKENS,
+  MEDIA_FILE_FIELD,
+  orthographyKey,
+} from '../../domain/igtConfig.js';
+import { tokenizeText } from '../../utils/tokenizationUtils.js';
+import { cpLength, cpSlice } from '../../../client/codepoint.js';
+import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
+import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
+import { isolate } from '../../../ui/lib/bidi.js';
+import { t } from '../../../messages.js';
+
+// A value that is only punctuation (or symbols), as FLEx's punctuation is.
+const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
+
+/** EAF milliseconds → Plaid seconds. */
+const toSeconds = (ms) => Math.round(ms) / 1000;
+
+// An annotation's times in seconds: a TextGrid's own, which are finer than a
+// millisecond, else its milliseconds.
+const beginOf = (ann) => ann.beginSeconds ?? toSeconds(ann.beginMs);
+const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
+
+// HEADER properties ELAN maintains for itself. They are not annotation and a
+// user would only ever see them as noise in the document metadata panel.
+// So is the exporter's record of which field a tier is.
+const INTERNAL_PROPERTIES = new Set(['lastUsedAnnotationId', 'URN', ELAN_FIELD_NAMES_PROPERTY]);
+
+/**
+ * Strip a leading Leipzig joint from a morph form and read a morph type off it.
+ *
+ * Interlinear morph tiers write attachment markers into the form ("-s", "=lo"),
+ * including the ones our own .eaf exporter emits. The marker is display-only in
+ * Plaid, so it comes off here. Only "=" implies anything storable: it says a
+ * clitic boundary is present, which inverts the exporter's joiner rule exactly,
+ * so a round trip reproduces the same joint. "-" says a boundary exists but not
+ * what sits on either side, so it asserts no type. Same reasoning, and the same
+ * outcome, as the CLDF importer.
+ */
+export function readMorphForm(value) {
+  const raw = String(value ?? '');
+  const m = /^\s*([-=])(.*)$/.exec(raw);
+  if (!m) return { form: raw.trim(), morphType: null };
+  return { form: m[2].trim(), morphType: m[1] === '=' ? 'enclitic' : null };
+}
+
+/**
+ * Place an ordered list of multi-word strings inside a slice of the body.
+ *
+ * NOT alignWords: that one walks whitespace-delimited runs and hands back one
+ * run per form, which is right for words and wrong here, where a segment is
+ * usually several words ("los perros"). Segments partition their utterance in
+ * order, so a forward scan from a cursor is enough, case-folded through
+ * matchesAt for the same reasons the word matcher folds.
+ *
+ * A segment whose text is not in the utterance at all gets a null span: its
+ * time is real but no character range can be claimed for it truthfully.
+ */
+export function alignSegments(body, begin, end, texts) {
+  const spans = [];
+  let cursor = begin;
+  for (const text of texts) {
+    const form = String(text ?? '').trim();
+    if (!form) {
+      spans.push(null);
+      continue;
+    }
+    let found = null;
+    for (let at = cursor; at < end; at += 1) {
+      const past = matchesAt(body, at, form);
+      if (past && past <= end) {
+        found = { beginU16: at, endU16: past };
+        break;
+      }
+    }
+    spans.push(found);
+    if (found) cursor = found.endU16;
+  }
+  return spans;
+}
+
+/** The last path segment of a URL as written, or '' when there is none. */
+const lastSegment = (url) =>
+  String(url || '')
+    .split(/[\\/]/)
+    .pop() || '';
+
+/**
+ * A name percent-decoded ("Market%20talk.wav" is "Market talk.wav",
+ * H2-13-1), or null when it has no escape or a malformed one.
+ */
+const decodedName = (name) => {
+  if (!name.includes('%')) return null;
+  try {
+    const decoded = decodeURIComponent(name);
+    return decoded === name ? null : decoded;
+  } catch {
+    return null;
+  }
+};
+
+/** The last path segment of a media descriptor's URL, or '' when there is none. */
+const descriptorName = (d) => lastSegment(d?.relativeUrl || d?.url);
+
+/**
+ * The recordings a file names that stand on their own: a descriptor whose
+ * EXTRACTED_FROM names another descriptor is the audio already inside that
+ * one, and is left out. Each is `{ name, decoded?, mimeType, timeOrigin }`,
+ * `decoded` the name with its escapes read out when it has any, the
+ * origin in milliseconds or null.
+ */
+export const mediaDescriptors = (eaf) => {
+  const named = new Set((eaf?.media || []).map((d) => descriptorName(d)).filter(Boolean));
+  return (eaf?.media || [])
+    .filter((d) => {
+      const from = lastSegment(d.extractedFrom);
+      return !(from && named.has(from));
+    })
+    .map((d) => {
+      const name = descriptorName(d);
+      const decoded = decodedName(name);
+      return {
+        name,
+        // A URL's escapes read out, tried after the name as written, so a
+        // file really named with "%20" in it still matches (REV-G3-4).
+        ...(decoded ? { decoded } : {}),
+        mimeType: d.mimeType || '',
+        timeOrigin: d.timeOrigin ?? null,
+      };
+    })
+    .filter((d) => d.name);
+};
+
+/**
+ * A file name as matching compares it: case-folded, and in one Unicode
+ * normalization, since macOS writes `ó` as `o` plus a combining accent where
+ * Windows (and so FieldWorks and most .eaf files) writes one character.
+ */
+export const matchKey = (name) => nameKey(name).toLowerCase();
+
+/** A file name without its path or extension. */
+const rawStem = (name) =>
+  String(name || '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.[^.]*$/, '');
+
+/** A file name without its extension, as matchKey compares it. */
+const stem = (name) => matchKey(rawStem(name));
+
+/**
+ * Pair picked media files with the .eaf files that reference them.
+ *
+ * The .eaf names its recording in MEDIA_DESCRIPTOR, so that name is the key: a
+ * file called `oni-lifestory-ah-c.mp4` belongs to `oni-lifestory-ah.eaf`
+ * because the .eaf says so, not because the names look alike.
+ *
+ * The extension is not part of that: `oni-lifestory-ah-c.mp3` is still the
+ * recording the .eaf names, whether it was converted here (a video too large
+ * to upload becomes audio) or outside Plaid before it arrived. Failing both, a
+ * media file whose stem matches the .eaf's OWN name is taken as its recording,
+ * which is the other convention corpora follow.
+ *
+ * Each file is claimed once, so two .eafs cannot take the same recording.
+ * With `shared`, a file goes to every entry that names it instead: FLEx texts
+ * cut from one long session are each timed against the whole recording.
+ *
+ * A file naming several recordings (one per speaker, say) has each matched:
+ * `tracks` lists them in the file's order, each with the File chosen for it
+ * or null. `byFile` holds the one file of a file naming one recording, and
+ * the first matched of a file naming several.
+ *
+ * @returns {{byFile: Map<string, File>, tracks: Map<string, Array<{name, mimeType, timeOrigin, file}>>,
+ *   unmatched: File[], missing: string[]}}
+ *   missing = the media names .eaf files reference but nothing supplied, each
+ *   once.
+ */
+export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
+  const pool = [...(mediaFiles || [])];
+  const taken = new Set();
+  const byFile = new Map();
+  const tracks = new Map();
+  const missing = [];
+  const claim = (predicate) => pool.find((f, i) => (shared || !taken.has(i)) && predicate(f, i));
+  // A name is matched as written (in one Unicode normalization) before it is
+  // matched in any case, so of two recordings whose names differ only in
+  // case, such as Story.wav and story.wav, each goes to the file that names
+  // it in that case.
+  const claimName = (n) =>
+    claim((f) => nameKey(f.name) === nameKey(n)) || claim((f) => matchKey(f.name) === matchKey(n));
+  const claimStem = (n) =>
+    claim((f) => nameKey(rawStem(f.name)) === nameKey(rawStem(n))) ||
+    claim((f) => stem(f.name) === stem(n));
+  const miss = (name) => {
+    if (name && !missing.some((m) => matchKey(m) === matchKey(name))) missing.push(name);
+  };
+  for (const eaf of eafs || []) {
+    const descriptors = mediaDescriptors(eaf);
+    const matched = descriptors.map((d) => {
+      const names = d.decoded ? [d.name, d.decoded] : [d.name];
+      const pick =
+        names.reduce((p, n) => p || claimName(n), null) ||
+        names.reduce((p, n) => p || claimStem(n), null) ||
+        // A file naming one recording may be named after it instead.
+        (descriptors.length === 1 ? claimStem(eaf.fileName) : null);
+      if (pick) taken.add(pool.indexOf(pick));
+      else miss(d.name);
+      return { ...d, file: pick ?? null };
+    });
+    // A file naming no recording may still be named after one.
+    if (!descriptors.length) {
+      const pick = claimStem(eaf.fileName);
+      if (pick) {
+        taken.add(pool.indexOf(pick));
+        matched.push({ name: pick.name, mimeType: '', timeOrigin: null, file: pick });
+      }
+    }
+    tracks.set(eaf.fileName, matched);
+    const first = matched.find((t) => t.file);
+    if (first) byFile.set(eaf.fileName, first.file);
+  }
+  return {
+    byFile,
+    tracks,
+    unmatched: pool.filter((_, i) => !taken.has(i)),
+    missing,
+  };
+}
+
+/**
+ * The speaker of a recording among several on one file: the participant
+ * whose name is the recording's file name without its extension, else none.
+ * Only that exact match, so nothing is read into a name that merely
+ * resembles a participant: the person sets the rest on the Media tab.
+ */
+export function trackSpeaker(fileName, participants) {
+  const key = stem(fileName);
+  const hits = [...new Set((participants || []).filter(Boolean))].filter(
+    (p) => matchKey(p) === key,
+  );
+  return hits.length === 1 ? hits[0] : '';
+}
+
+/**
+ * Whether the chosen recordings of one file (matchMediaFiles tracks with a
+ * file) are mixed into one: two or more, all audio. A descriptor whose
+ * MIME_TYPE is a video's is never mixed: the file's recording is then the
+ * first chosen, as with one, and the rest are not used.
+ */
+export const mixesTracks = (chosen) =>
+  chosen.length >= 2 && !chosen.some((t) => /^video\//i.test(t.mimeType || ''));
+
+/**
+ * The recordings of one file as the import uploads them: `mediaTracks`
+ * (`[{file, offset, speaker, name}]`) when they are mixed (mixesTracks), each
+ * with a channel of one recording, else null and `mediaFile` as before.
+ * `name` is the name the file gives the recording that was chosen (the first
+ * of a mix), null with none chosen. `warnings` gets a line when some were
+ * not chosen or not used.
+ */
+function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
+  const listed = mediaTracks?.get(eaf.fileName) ?? [];
+  const chosen = listed.filter((t) => t.file);
+  const mixed = mixesTracks(chosen);
+  if (listed.length >= 2 && chosen.length < listed.length) {
+    const notChosen = listed.filter((t) => !t.file).map((t) => t.name);
+    const values = { n: notChosen.length, total: listed.length, names: notChosen.join(', ') };
+    warnings.push(
+      mixed
+        ? t(
+            '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The others are mixed into its recording.',
+            values,
+          )
+        : chosen.length === 1
+          ? t(
+              '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). Its recording is the one chosen.',
+              values,
+            )
+          : chosen.length
+            ? t(
+                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}).',
+                values,
+              )
+            : t(
+                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The document is imported without media.',
+                values,
+              ),
+    );
+  }
+  // A TIME_ORIGIN is the stretch of a file before ELAN's timeline starts:
+  // timeline time t plays the file at t + origin. Mixed, each file's start is
+  // cut by its origin. Alone, the times move onto the file (`origin`, in ms).
+  if (!mixed) {
+    const mediaFile = mediaByFile?.get(eaf.fileName) ?? null;
+    const own = mediaFile
+      ? chosen.find((t) => t.file === mediaFile)
+      : listed.length === 1
+        ? listed[0]
+        : null;
+    const unused = chosen.filter((t) => t !== own);
+    if (own && unused.length) {
+      warnings.push(
+        t('Its recording is {name}. Not used: {unused}.', {
+          name: own.name,
+          unused: unused.map((u) => u.name).join(', '),
+        }),
+      );
+    }
+    return {
+      mediaFile,
+      mediaTracks: null,
+      origin: own?.timeOrigin ?? 0,
+      name: (mediaFile && own?.name) || null,
+    };
+  }
+  const participants = eaf.tiers.map((t) => t.participant);
+  return {
+    mediaFile: null,
+    mediaTracks: chosen.map((t) => ({
+      file: t.file,
+      name: t.name,
+      offset: t.timeOrigin ? -t.timeOrigin / 1000 : 0,
+      speaker: trackSpeaker(t.file.name, participants),
+    })),
+    origin: 0,
+    name: chosen[0].name,
+  };
+}
+
+/**
+ * Default target name for a field/orthography node: the tier's name, except a
+ * word's text in another writing system from ELAN's FLEx import
+ * (`A_word-txt-dis-Latn-AF`), which is named by that writing system as the
+ * FLEx importer names an orthography, and a tier "Gloss (morpheme)", which
+ * is the field Gloss (fieldOfMorphemeTier).
+ */
+export const defaultFieldName = (node) => {
+  const flex = parseElanFlexTierName(nodeLabel(node));
+  if (flex?.level === 'word' && flex.itemType === 'txt' && flex.ws) return nameKey(flex.ws);
+  return nameKey(fieldOfMorphemeTier(nodeLabel(node)));
+};
+
+/**
+ * Whether a time-aligned child annotation (Time_Subdivision, Included_In)
+ * lies in a parent annotation. With both timed, by the child's midpoint, so
+ * a child whose edge slips a few milliseconds past its parent's still has
+ * one parent: the one its middle is in, the end excluded so a child is never
+ * in two neighbours. Otherwise by TIME_ORDER: the child's slots between the
+ * parent's own. ELAN writes the inner boundaries of a Time_Subdivision as
+ * slots with no time, between the slots the first and last child share with
+ * their parent, so the words of a tier nobody aligned are found this way. A
+ * child whose start slot does not come before its end slot lies in nothing.
+ * A zero-length annotation at its parent's end lies in no parent either.
+ */
+const isTimed = (a) => a.beginMs != null && a.endMs != null;
+const isSlotted = (a) => a.slotIndex != null && a.endSlotIndex != null;
+function liesIn(child, parent) {
+  if (isTimed(child) && isTimed(parent)) {
+    const mid = (child.beginMs + child.endMs) / 2;
+    return mid >= parent.beginMs && mid < parent.endMs;
+  }
+  if (!isSlotted(child) || !isSlotted(parent)) return false;
+  return (
+    child.slotIndex < child.endSlotIndex &&
+    child.slotIndex >= parent.slotIndex &&
+    child.endSlotIndex <= parent.endSlotIndex
+  );
+}
+
+/**
+ * The parent each annotation of a time-aligned child tier lies in, found once
+ * for a pair of tiers rather than by scanning the child tier per parent. The
+ * annotations of one tier do not overlap, so a child has one candidate: the
+ * last parent starting at or before its midpoint, else the last starting at
+ * or before its start slot, of those that start together the longest.
+ * liesIn decides. `childrenOf` maps a parent's id to its children in file
+ * order (containedIn puts them in order), and `placed` holds every child
+ * that has a parent.
+ */
+function placeChildren(childTier, parentTier) {
+  const lastAtOrBefore = (list, keyOf, value) => {
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (keyOf(list[mid]) <= value) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo ? list[lo - 1] : null;
+  };
+  const byTime = parentTier.annotations
+    .filter(isTimed)
+    .sort((a, b) => a.beginMs - b.beginMs || a.endMs - b.endMs);
+  const bySlot = parentTier.annotations
+    .filter(isSlotted)
+    .sort((a, b) => a.slotIndex - b.slotIndex || a.endSlotIndex - b.endSlotIndex);
+  const childrenOf = new Map();
+  const placed = new Set();
+  for (const child of childTier.annotations) {
+    let parent = null;
+    if (isTimed(child)) {
+      const p = lastAtOrBefore(byTime, (a) => a.beginMs, (child.beginMs + child.endMs) / 2);
+      if (p && liesIn(child, p)) parent = p;
+    }
+    if (!parent && isSlotted(child)) {
+      const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
+      if (p && liesIn(child, p)) parent = p;
+    }
+    if (!parent) continue;
+    placed.add(child);
+    if (!childrenOf.has(parent.id)) childrenOf.set(parent.id, []);
+    childrenOf.get(parent.id).push(child);
+  }
+  return { childrenOf, placed };
+}
+
+/** Resolve the mapping to role → the schema nodes holding it. */
+function resolveMapping(nodes, roles) {
+  const byRole = new Map();
+  for (const node of nodes) {
+    const role = roles[node.key] ?? ROLES.OFF;
+    if (role === ROLES.OFF) continue;
+    if (!byRole.has(role)) byRole.set(role, []);
+    byRole.get(role).push(node);
+  }
+  return { byRole };
+}
+
+/**
+ * Tiers of one parsed file occupying any of the given schema nodes. A role can
+ * hold SEVERAL nodes: a corpus may give each speaker a whole tier tree of their
+ * own, named by prefix (`W-Spch`, `K-Spch`) rather than by `@participant`.
+ * Children are found by ANNOTATION_REF from a specific parent, so pooling the
+ * tiers of one role cannot mix two speakers up.
+ */
+const tiersOfNodes = (eaf, nodeList) => {
+  const ids = new Set(nodeList.flatMap((n) => n.tierIds));
+  return eaf.tiers.filter((t) => ids.has(t.id));
+};
+
+/**
+ * The speaker each utterance tier with no PARTICIPANT names, when the
+ * utterance role holds several tiers: a corpus that gives each speaker a tier
+ * tree of its own names them by prefix (`W-Spch`, `K-Spch`). The parts of the
+ * name every such tier shares (`Spch`) are the tier's type, and what is left
+ * is the speaker (`W`). A name with nothing left is the speaker whole. One
+ * tier alone is one voice, and names none. Nor does a tier named as a
+ * participant's tier is without the participant (`Sentence` beside
+ * `Sentence@Ana`): that is the tier of whoever was not named, as this app's
+ * own export writes it. A map of tier id to speaker.
+ */
+function tierSpeakers(tiers) {
+  const partsOf = (name) => name.split(/[-_@.\s]+/).filter(Boolean);
+  const plain = new Set(
+    tiers
+      .filter((t) => t.participant)
+      .map((t) => {
+        const who = new Set(partsOf(t.participant));
+        return partsOf(t.id)
+          .filter((part) => !who.has(part))
+          .join('-');
+      })
+      .filter(Boolean),
+  );
+  const unnamed = tiers.filter((t) => !t.participant && !plain.has(partsOf(t.id).join('-')));
+  if (tiers.length < 2 || !unnamed.length) return new Map();
+  const parts = unnamed.map((t) => partsOf(t.id));
+  const shared =
+    unnamed.length < 2
+      ? new Set()
+      : new Set(parts[0].filter((part) => parts.every((ps) => ps.includes(part))));
+  return new Map(
+    unnamed.map((t, i) => {
+      const left = parts[i].filter((part) => !shared.has(part)).join('-');
+      return [t.id, left || t.id];
+    }),
+  );
+}
+
+/**
+ * Utterances in reading order. The aligned ones go by start time. An
+ * unaligned one has no time, but TIME_ORDER still places its slot among the
+ * others (`slotIndex`), so it follows the aligned utterance whose start slot
+ * comes last before its own, and one with no such utterance leads. That keeps
+ * a document part way through alignment in its own order, even where two
+ * speakers overlap and the times alone disagree with TIME_ORDER. One with no
+ * slot at all (a reference annotation) comes last. Ties keep tier order.
+ */
+function orderUtterances(utterances) {
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  const timed = utterances
+    .filter((u) => u.ann.beginMs != null)
+    .sort(
+      (a, b) =>
+        cmp(a.ann.beginMs, b.ann.beginMs) ||
+        cmp(a.ann.slotIndex ?? Infinity, b.ann.slotIndex ?? Infinity),
+    );
+  const placed = utterances.filter((u) => u.ann.beginMs == null && u.ann.slotIndex != null);
+  const loose = utterances.filter((u) => u.ann.beginMs == null && u.ann.slotIndex == null);
+  const after = new Map([[null, []], ...timed.map((u) => [u, []])]);
+  for (const u of placed) {
+    let anchor = null;
+    for (const t of timed) {
+      const at = t.ann.slotIndex ?? Infinity;
+      if (at < u.ann.slotIndex && (anchor === null || at > anchor.ann.slotIndex)) anchor = t;
+    }
+    after.get(anchor).push(u);
+  }
+  const bySlot = (list) => list.sort((a, b) => a.ann.slotIndex - b.ann.slotIndex);
+  return [
+    ...bySlot(after.get(null)),
+    ...timed.flatMap((t) => [t, ...bySlot(after.get(t))]),
+    ...loose,
+  ];
+}
+
+/**
+ * Build importable documents from files that share one tier tree.
+ *
+ * @param files  parsed .eaf objects (readEaf output)
+ * @param nodes  the agreed schema (schema.js tierSchema, one shared shape)
+ * @param roles  {nodeKey: ROLES.*}
+ * @param options {fieldNames: {nodeKey: string}, mediaByFile, recordMediaName: boolean,
+ *   ignoredTokens}
+ *   recordMediaName (default true) records each recording's file name in a
+ *   Media file metadata field. ignoredTokens is the stored ignored-tokens rule
+ *   of the project the documents go into (null for a project that has none),
+ *   which splits an utterance into words when no tier holds them. Left out, it
+ *   is the rule a new project starts with.
+ * @returns {{documents, schema, stats, warnings}}
+ */
+export function buildElanDocuments(files, nodes, roles, options = {}) {
+  return {
+    ...buildGroup(files, nodes, roles, options),
+    warnings: batchWarnings(files, options.mediaByFile || null),
+  };
+}
+
+/**
+ * Build a whole batch, whose files may fall into several tier trees: each
+ * group is built on its own tree under the mapping chosen on the rows
+ * (schema.js compareSchemas, groupRoles), and the results are put together as
+ * one build over the files in the order they were chosen.
+ *
+ * @param comparison  compareSchemas output, consistent
+ * @param roles  {rowKey: ROLES.*}
+ * @param options  as buildElanDocuments, with fieldNames filed by row key
+ */
+export function buildElanBatch(comparison, roles, options = {}) {
+  const parts = comparison.groups.map((group) => ({
+    group,
+    built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
+      ...options,
+      fieldNames: groupValues(group, options.fieldNames || {}),
+    }),
+  }));
+  const order = new Map(comparison.files.map((f, i) => [f, i]));
+  const documents = parts
+    .flatMap(({ group, built }) => built.documents.map((doc, i) => ({ doc, file: group.files[i] })))
+    .sort((a, b) => order.get(a.file) - order.get(b.file))
+    .map(({ doc }) => doc);
+  // One field per scope and name, where the largest group's tree puts it, with
+  // the writing system any group's tier name declares.
+  const mergeFields = (list) => {
+    const byName = new Map();
+    for (const f of list) {
+      const key = `${f.scope}:${f.name}`;
+      const kept = byName.get(key);
+      if (!kept) byName.set(key, { ...f });
+      else if (!kept.lang && f.lang) kept.lang = f.lang;
+    }
+    return [...byName.values()];
+  };
+  const unique = (list, keyOf) => [...new Map(list.map((x) => [keyOf(x), x])).values()];
+  const schemas = parts.map((p) => p.built.schema);
+  const stats = parts.map((p) => p.built.stats);
+  const sum = (key) => stats.reduce((n, s) => n + s[key], 0);
+  const skipped = new Map();
+  for (const s of stats.flatMap((x) => x.skipped)) {
+    const prev = skipped.get(s.label) || { label: s.label, values: 0, tiers: new Set() };
+    prev.values += s.values;
+    for (const t of s.tiers) prev.tiers.add(t);
+    skipped.set(s.label, prev);
+  }
+  return {
+    documents,
+    schema: {
+      baselineLang: schemas[0]?.baselineLang ?? null,
+      fields: mergeFields(schemas.flatMap((s) => s.fields)),
+      orthographies: [...new Set(schemas.flatMap((s) => s.orthographies))],
+      documentMetadata: unique(
+        schemas.flatMap((s) => s.documentMetadata),
+        (m) => m.name,
+      ),
+    },
+    stats: {
+      files: sum('files'),
+      sentences: sum('sentences'),
+      words: sum('words'),
+      morphemes: sum('morphemes'),
+      alignments: sum('alignments'),
+      speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(),
+      skipped: [...skipped.values()]
+        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort() }))
+        .sort((a, b) => b.values - a.values),
+    },
+    warnings: batchWarnings(comparison.files, options.mediaByFile || null),
+  };
+}
+
+// What is said once for a whole batch rather than once per document.
+function batchWarnings(files, mediaByFile) {
+  const warnings = [];
+  // ANNOTATOR is per-tier in EAF and Plaid has nowhere per-tier to put it, so it
+  // is not imported. Saying so beats dropping a curation record in silence.
+  const annotators = [
+    ...new Set(files.flatMap((f) => f.tiers.map((t) => t.annotator).filter(Boolean))),
+  ].sort();
+  if (annotators.length) {
+    warnings.push(
+      t(
+        'The .eaf files name an annotator on some tiers ({names}). ELAN records that per tier, which has no equivalent here, so it is not imported.',
+        { names: annotators.join(', ') },
+      ),
+    );
+  }
+
+  // Only the recordings nobody supplied: one that was picked rides along with
+  // its document (mediaFile) and needs no warning.
+  const unsupplied = files.filter((f) => f.media.length && !mediaByFile?.get(f.fileName));
+  if (unsupplied.length) {
+    warnings.push(
+      files.length === 1
+        ? t(
+            'This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.',
+          )
+        : t(
+            '{n} of {total} files name a recording that was not chosen. Those documents are imported without media, which can be attached on the Media tab afterwards.',
+            { n: unsupplied.length, total: files.length },
+          ),
+    );
+  }
+  return warnings;
+}
+
+function buildGroup(files, nodes, roles, options = {}) {
+  const fieldNames = options.fieldNames || {};
+  const mediaByFile = options.mediaByFile || null;
+  const mediaTracks = options.mediaTracks || null;
+  // The recording's original file name goes in a Media file metadata field
+  // unless the person turns that off.
+  const recordMediaName = options.recordMediaName !== false;
+  const ignoredTokens =
+    options.ignoredTokens === undefined ? DEFAULT_IGNORED_TOKENS : options.ignoredTokens;
+  const { byRole } = resolveMapping(nodes, roles);
+  // The tiers whose values the mapping takes in, for the losses below.
+  const mappedTiers = new Set([...byRole.values()].flat().flatMap((n) => n.tierIds));
+
+  const utteranceNodes = byRole.get(ROLES.UTTERANCE) || [];
+  if (!utteranceNodes.length) throw new Error(t('No tier is mapped to the sentences.'));
+  const alignmentNodes = byRole.get(ROLES.ALIGNMENT) || [];
+  const wordNodes = byRole.get(ROLES.WORD) || [];
+  const morphNodes = byRole.get(ROLES.MORPHEME) || [];
+  const sentFieldNodes = byRole.get(ROLES.SENTENCE_FIELD) || [];
+  const wordFieldNodes = byRole.get(ROLES.WORD_FIELD) || [];
+  const morphFieldNodes = byRole.get(ROLES.MORPH_FIELD) || [];
+  const orthographyNodes = byRole.get(ROLES.ORTHOGRAPHY) || [];
+  const morphTypeNodes = byRole.get(ROLES.MORPH_TYPE) || [];
+  const fromFlexViaElan = utteranceNodes.every(
+    (node) => parseElanFlexTierName(nodeLabel(node))?.level === 'phrase',
+  );
+  const textFromWords = fromFlexViaElan && wordNodes.length > 0;
+  // A field below another field (validateRoles, anchorOf) is reached from its
+  // sentence, word or morpheme through the tiers between: the path of nodes
+  // from just below the anchor down to the field itself.
+  const nodeByKey = new Map(nodes.map((n) => [n.key, n]));
+  const pathCache = new Map();
+  const pathTo = (anchorTier, node) => {
+    const cacheKey = `${anchorTier.id}\u0000${node.key}`;
+    if (pathCache.has(cacheKey)) return pathCache.get(cacheKey);
+    const path = [node];
+    let cur = node.parentKey ? nodeByKey.get(node.parentKey) : null;
+    while (cur && !cur.tierIds.includes(anchorTier.id) && path.length < 50) {
+      path.unshift(cur);
+      cur = cur.parentKey ? nodeByKey.get(cur.parentKey) : null;
+    }
+    // Not below this tier at all: look for it directly, which finds nothing.
+    const found = cur ? path : [node];
+    pathCache.set(cacheKey, found);
+    return found;
+  };
+  // A field nobody named is called what the review screen would have offered:
+  // the FLEx importer's name for a FieldWorks-shaped tier, else the tier's.
+  const fieldWorksNames = fieldWorksFieldNames(
+    [...sentFieldNodes, ...wordFieldNodes, ...morphFieldNodes].map((node) => ({
+      key: node.key,
+      name: defaultFieldName(node),
+    })),
+  );
+  const nameOf = (node) =>
+    nameKey(fieldNames[node.key] || fieldWorksNames[node.key] || defaultFieldName(node)).trim();
+
+  const documents = [];
+  const stats = {
+    files: files.length,
+    sentences: 0,
+    words: 0,
+    morphemes: 0,
+    alignments: 0,
+    speakers: new Set(),
+  };
+
+  // What the mapping leaves behind. A tier with no role is silently dropped
+  // otherwise: the counts above only describe what IS imported, so a corpus can
+  // lose a whole second speaker or an entire gesture stream and still look like
+  // a clean import. Counted here so the review screen can say so out loud.
+  const skipped = new Map();
+  for (const eaf of files) {
+    for (const tier of eaf.tiers) {
+      const node = nodes.find((n) => n.tierIds?.includes(tier.id));
+      const key = node ? node.key : null;
+      if (key && (roles[key] ?? ROLES.OFF) !== ROLES.OFF) continue;
+      const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
+      if (!filled) continue;
+      const label = node ? nodeLabel(node) : tier.baseName || tier.id;
+      const prev = skipped.get(label) || { label, values: 0, tiers: new Set() };
+      prev.values += filled;
+      prev.tiers.add(tier.id);
+      skipped.set(label, prev);
+    }
+  }
+
+  for (const eaf of files) {
+    // What the reader of a subtitle file could not read comes first.
+    const docWarnings = [...(eaf.warnings || [])];
+
+    // Both indexes are built ONCE per file. tierOfAnnotation used to be rebuilt
+    // inside the per-utterance loop, which re-scanned every annotation in the
+    // document for every utterance in it.
+    const tierOfAnnotation = new Map();
+    for (const tier of eaf.tiers) {
+      for (const ann of tier.annotations) tierOfAnnotation.set(ann.id, tier);
+    }
+    // Index every annotation's children by parent id.
+    const childrenByParent = new Map();
+    for (const tier of eaf.tiers) {
+      for (const ann of tier.annotations) {
+        if (!ann.ref) continue;
+        if (!childrenByParent.has(ann.ref)) childrenByParent.set(ann.ref, []);
+        childrenByParent.get(ann.ref).push({ ann, tier });
+      }
+    }
+    // Children of one annotation, on the tiers of the given nodes.
+    //
+    // EAF records parentage TWO different ways and the stereotype decides which.
+    // Symbolic_Subdivision and Symbolic_Association children are REF_ANNOTATIONs
+    // that name their parent. Time_Subdivision and Included_In children are
+    // ALIGNABLE_ANNOTATIONs with no ANNOTATION_REF at all: they belong to the
+    // annotation whose time interval contains them, on the tier that declares it
+    // as parent. Real corpora use the time-aligned form for words as often as
+    // the symbolic one, so getting this wrong loses every word in the file.
+    // Contained means liesIn: by the midpoint, or by TIME_ORDER when a time
+    // is missing, and then in that order. Placed once per pair of tiers.
+    const placements = new Map();
+    const placementOf = (childTier, parentTier) => {
+      const key = `${childTier.id}\u0000${parentTier.id}`;
+      if (!placements.has(key)) placements.set(key, placeChildren(childTier, parentTier));
+      return placements.get(key);
+    };
+    const containedIn = (parentAnn, parentTier, node) => {
+      const out = [];
+      for (const tier of tiersOfNodes(eaf, [node])) {
+        if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
+        out.push(...(placementOf(tier, parentTier).childrenOf.get(parentAnn.id) || []));
+      }
+      return out.every(isTimed)
+        ? out.sort((a, b) => a.beginMs - b.beginMs)
+        : out.sort((a, b) => a.slotIndex - b.slotIndex);
+    };
+    const childrenOn = (parentAnn, parentTier, nodeList) => {
+      if (!nodeList || !nodeList.length) return [];
+      const out = [];
+      for (const node of nodeList) {
+        if (node.alignable && node.stereotype) {
+          out.push(...containedIn(parentAnn, parentTier, node));
+        } else {
+          const ids = new Set(node.tierIds);
+          const kids = (childrenByParent.get(parentAnn.id) || [])
+            .filter((c) => ids.has(c.tier.id))
+            .map((c) => c.ann);
+          out.push(...chainOrder(kids));
+        }
+      }
+      return out;
+    };
+    // A Symbolic_Association holds at most one child per parent; anything more
+    // is a subdivision being used as a field, so the first value wins and the
+    // rest are reported rather than silently concatenated.
+    const fieldValueOn = (parentAnn, parentTier, node) => {
+      let ann = parentAnn;
+      let tier = parentTier;
+      for (const step of pathTo(parentTier, node).slice(0, -1)) {
+        ann = childrenOn(ann, tier, [step])[0];
+        if (!ann) return '';
+        tier = tierOfAnnotation.get(ann.id) ?? tier;
+      }
+      const found = childrenOn(ann, tier, [node]);
+      if (found.length > 1) {
+        docWarnings.push(
+          t('{tier} has {n} annotations under one parent. The first is kept.', {
+            tier: nodeLabel(node),
+            n: found.length,
+          }),
+        );
+      }
+      return found[0]?.value?.trim() ?? '';
+    };
+
+    // One phrase's text and its words, from the word tier. A word with no
+    // text of its own is FLEx's punctuation, whose characters ELAN's import
+    // writes on the word's text tier in another writing system: it goes into
+    // the text as punctuation and is not a word. Word spans are where the
+    // join put each word, found in order, so nothing is matched.
+    const rebuildFromWords = (uttAnn, uttTier) => {
+      const pieces = [];
+      const words = [];
+      let unplaced = 0;
+      for (const w of childrenOn(uttAnn, uttTier, wordNodes)) {
+        const form = String(w.value ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (form) {
+          pieces.push({ kind: 'word', text: form });
+          words.push({ ann: w, form });
+          continue;
+        }
+        const punct = (childrenByParent.get(w.id) || [])
+          .filter(({ tier }) => {
+            const item = parseElanFlexTierName(tier.baseName || tier.id);
+            return item?.level === 'word' && (item.itemType === 'txt' || item.itemType === 'punct');
+          })
+          .map(({ ann }) => String(ann.value ?? '').trim())
+          .find((v) => PUNCTUATION.test(v));
+        if (punct) pieces.push({ kind: 'punct', text: punct });
+        else unplaced += 1;
+      }
+      const text = joinPhrase(pieces).trimEnd();
+      const at = [];
+      let cursor = 0;
+      for (const piece of pieces) {
+        const found = text.indexOf(piece.text, cursor);
+        if (piece.kind === 'word') at.push(found);
+        cursor = found + piece.text.length;
+      }
+      return {
+        text,
+        words: words.map(({ ann, form }, i) => ({ ann, at: at[i], length: form.length })),
+        unplaced,
+      };
+    };
+
+    // --- what the file holds that no parent reaches ----------------------
+    // Counted on the mapped tiers below the sentences only: an unmapped tier
+    // is counted whole as skipped, and an utterance is read from its own tier.
+    const utteranceTierIds = new Set(utteranceNodes.flatMap((n) => n.tierIds));
+    const counted = (tier) => mappedTiers.has(tier.id) && !utteranceTierIds.has(tier.id);
+    const filled = (ann) => String(ann.value ?? '').trim() !== '';
+    const tierById = new Map(eaf.tiers.map((tier) => [tier.id, tier]));
+    // A tier named as the other warnings name it, by its row in Tiers.
+    const labelOf = (tier) => {
+      const node = nodes.find((n) => n.tierIds?.includes(tier.id));
+      return node ? nodeLabel(node) : tier.baseName || tier.id;
+    };
+    const timeChildTiers = new Map();
+    for (const tier of eaf.tiers) {
+      const st = stereotypeOf(eaf, tier);
+      if (!tier.parentRef || !st || !isAlignableStereotype(st)) continue;
+      if (!timeChildTiers.has(tier.parentRef)) timeChildTiers.set(tier.parentRef, []);
+      timeChildTiers.get(tier.parentRef).push(tier);
+    }
+    // The values on mapped tiers anywhere below one annotation.
+    const lostUnder = (ann, tier, seen = new Set()) => {
+      if (seen.has(ann.id)) return 0;
+      seen.add(ann.id);
+      const kids = [
+        ...(childrenByParent.get(ann.id) || []),
+        ...(timeChildTiers.get(tier.id) || []).flatMap((ct) =>
+          (placementOf(ct, tier).childrenOf.get(ann.id) || []).map((a) => ({ ann: a, tier: ct })),
+        ),
+      ];
+      return kids.reduce(
+        (n, k) => n + (counted(k.tier) && filled(k.ann) ? 1 : 0) + lostUnder(k.ann, k.tier, seen),
+        0,
+      );
+    };
+    // Per mapped tier: a time-aligned annotation in no annotation of its
+    // parent tier, a reference to an annotation the file does not have, and a
+    // time-aligned annotation on a dependent tier whose type the file does not
+    // declare, which is read by reference and so never found.
+    const unreadAnnotations = () => {
+      const out = [];
+      for (const tier of eaf.tiers) {
+        if (!counted(tier)) continue;
+        const parent = tier.parentRef ? tierById.get(tier.parentRef) : null;
+        const st = stereotypeOf(eaf, tier);
+        const anns = tier.annotations.filter(filled);
+        if (parent && st && isAlignableStereotype(st)) {
+          const { placed } = placementOf(tier, parent);
+          const n = anns.filter((a) => a.kind === 'alignable' && !placed.has(a)).length;
+          if (n) {
+            out.push(
+              t(
+                '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
+                { tier: labelOf(tier), n, parent: labelOf(parent) },
+              ),
+            );
+          }
+        }
+        const dangling = anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)).length;
+        if (dangling) {
+          out.push(
+            t(
+              '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
+              { tier: labelOf(tier), n: dangling },
+            ),
+          );
+        }
+        if (parent && !Object.hasOwn(eaf.linguisticTypes || {}, tier.typeRef)) {
+          const n = anns.filter((a) => a.kind === 'alignable').length;
+          if (n) {
+            out.push(
+              t(
+                '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
+                { tier: labelOf(tier), n, type: tier.typeRef },
+              ),
+            );
+          }
+        }
+      }
+      return out;
+    };
+
+    // --- collect the utterances, in the order TIME_ORDER places them -------
+    // A text from ELAN's FLEx import is written from its words (textFromWords),
+    // as FLEx writes a phrase and as the .flextext importer rebuilds one. Its
+    // phrase line is another spelling of the same text: it leaves out the
+    // words an analysis adds ("[0]" for a zero argument, which carries that
+    // argument's annotations) and joins what the words split ("jama" for
+    // "ja-ma"), so no word could be placed in it faithfully.
+    const utterances = [];
+    const blankUtterances = [];
+    let unplacedWords = 0;
+    const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
+    const speakerOfTier = tierSpeakers(utteranceTiers);
+    for (const tier of utteranceTiers) {
+      for (const ann of tier.annotations) {
+        const rebuilt = textFromWords ? rebuildFromWords(ann, tier) : null;
+        if (rebuilt) unplacedWords += rebuilt.unplaced;
+        // A blank annotation is a placeholder ELAN users leave behind. It has
+        // no transcription to anchor a sentence to, and keeping one would put a
+        // zero-width token in the sentence partition (which the server refuses)
+        // or a sentence holding nothing but the newline joining its neighbours.
+        if (!(rebuilt ? rebuilt.text : String(ann.value ?? '').trim())) {
+          blankUtterances.push({ ann, tier });
+          continue;
+        }
+        const speaker = tier.participant || speakerOfTier.get(tier.id) || null;
+        utterances.push({ ann, tier, speaker, rebuilt });
+      }
+    }
+    if (blankUtterances.length) {
+      docWarnings.push(
+        t(
+          'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on the utterance tier.',
+          { n: blankUtterances.length },
+        ),
+      );
+      const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
+      if (under) {
+        docWarnings.push(
+          t(
+            'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on the utterance tier.',
+            { n: under },
+          ),
+        );
+      }
+    }
+    docWarnings.push(...unreadAnnotations());
+    if (unplacedWords) {
+      docWarnings.push(
+        t(
+          'Skipped {n, plural, one {# empty word that is} other {# empty words that are}} not punctuation.',
+          { n: unplacedWords },
+        ),
+      );
+    }
+
+    // --- synthesize the baseline -------------------------------------------
+    // Word forms: the mapped tier, whitespace collapsed as the utterance's
+    // is, so a word holding a tab or a line break is still found in the text.
+    const formsOf = (anns) =>
+      anns.map((a) =>
+        String(a.value ?? '')
+          .replace(/\s+/g, ' ')
+          .trim(),
+      );
+    const pieces = [];
+    let bodyU16 = '';
+    for (const u of orderUtterances(utterances)) {
+      let text = u.rebuilt
+        ? u.rebuilt.text
+        : String(u.ann.value ?? '')
+            .replace(/\s+/g, ' ')
+            .trim();
+      // A word that begins or ends inside a character of the utterance (a
+      // tone mark that is a word of its own) is found in it only decomposed
+      // (placingSpelling), and the piece is then read decomposed throughout.
+      let decomposed = false;
+      if (!u.rebuilt && wordNodes.length && text) {
+        const spelled = placingSpelling(
+          text,
+          formsOf(childrenOn(u.ann, u.tier, wordNodes)),
+          (t, forms) => {
+            const exact = alignSurfaces(t, 0, t.length, forms);
+            return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
+          },
+        );
+        ({ text, decomposed } = spelled);
+      }
+      const beginU16 = bodyU16.length;
+      bodyU16 += text;
+      pieces.push({ ...u, text, decomposed, beginU16, endU16: bodyU16.length });
+      bodyU16 += '\n';
+    }
+    // As the piece is spelled: decomposed where it was read so.
+    const spelledAs = (piece, s) => (piece.decomposed ? String(s ?? '').normalize('NFD') : s);
+    const body = bodyU16.replace(/\n$/, '');
+    const toCp = makeCpIndexer(body);
+    // The sentence layer PARTITIONS the text, so the sentence tokens have to
+    // tile [0, len) exactly. Each sentence therefore absorbs the newline that
+    // joins it to the next one, and the last runs to the end of the body. The
+    // piece's own endU16 stays the text-only extent, which is what words and
+    // alignments are placed against.
+    pieces.forEach((piece, i) => {
+      piece.sentEndU16 = i + 1 < pieces.length ? pieces[i + 1].beginU16 : body.length;
+    });
+
+    // --- sentences, words, morphemes ---------------------------------------
+    const sentences = [];
+    const words = [];
+    const alignments = [];
+    // The utterance each segment is in, by number, for the time rule's warnings.
+    const alignmentUtterances = [];
+    const pushAlignment = (si, a) => {
+      alignments.push(a);
+      alignmentUtterances.push(si + 1);
+    };
+
+    pieces.forEach((piece, si) => {
+      const fields = {};
+      for (const node of sentFieldNodes) {
+        const v = fieldValueOn(piece.ann, piece.tier, node);
+        if (v) fields[nameOf(node)] = v;
+      }
+      sentences.push({ begin: toCp(piece.beginU16), end: toCp(piece.sentEndU16), fields });
+      if (piece.speaker) stats.speakers.add(piece.speaker);
+
+      // Time alignment: a dedicated tier when one is mapped, else the utterance
+      // itself. Segments carry their own times but no text position, so they
+      // are placed inside the utterance the same way words are.
+      if (!alignmentNodes.length) {
+        if (piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
+          pushAlignment(si, {
+            begin: toCp(piece.beginU16),
+            end: toCp(piece.endU16),
+            timeBegin: beginOf(piece.ann),
+            timeEnd: endOf(piece.ann),
+            speaker: piece.speaker,
+          });
+        }
+      } else {
+        // Included_In / Time_Subdivision children are alignable annotations, so
+        // they hold no ANNOTATION_REF: they belong to the utterance whose time
+        // interval contains them, on the tier that declares it as parent.
+        const segments = childrenOn(piece.ann, piece.tier, alignmentNodes);
+        const spans = alignSegments(
+          body,
+          piece.beginU16,
+          piece.endU16,
+          segments.map((s) => spelledAs(piece, s.value)),
+        );
+        // A segment whose time is no stretch of the recording is left out
+        // here, before the utterance's own time is fallen back on, and said
+        // once for the utterance.
+        let placed = 0;
+        let badTimes = 0;
+        segments.forEach((seg, i) => {
+          const span = spans[i];
+          if (!span || span.beginU16 >= span.endU16) return;
+          const times = { timeBegin: beginOf(seg), timeEnd: endOf(seg) };
+          if (timeProblem(times)) {
+            badTimes += 1;
+            return;
+          }
+          placed += 1;
+          pushAlignment(si, {
+            begin: toCp(span.beginU16),
+            end: toCp(span.endU16),
+            ...times,
+            speaker: piece.speaker,
+          });
+        });
+        if (placed + badTimes < segments.length) {
+          docWarnings.push(
+            t('Utterance {n}: {missing} of {total} time segments do not appear in its text.', {
+              n: si + 1,
+              missing: segments.length - placed - badTimes,
+              total: segments.length,
+            }),
+          );
+        }
+        if (badTimes) {
+          docWarnings.push(
+            t(
+              '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
+              { n: si + 1, bad: badTimes },
+            ),
+          );
+        }
+        // A segment tier that shares no text with the utterance (an independent
+        // transcription rather than a subdivision of this one) leaves the
+        // utterance unaligned, so fall back to its own coarser time span rather
+        // than losing the alignment altogether.
+        if (placed === 0 && piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
+          pushAlignment(si, {
+            begin: toCp(piece.beginU16),
+            end: toCp(piece.endU16),
+            timeBegin: beginOf(piece.ann),
+            timeEnd: endOf(piece.ann),
+            speaker: piece.speaker,
+          });
+        }
+      }
+
+      if (!piece.text) return;
+
+      // Word forms: the mapped tier, or the Tokenize tab's words of the
+      // utterance when the corpus has no word tier at all (very common: a
+      // transcription and a translation, nothing else).
+      let wordSpans;
+      let wordAnns = [];
+      if (piece.rebuilt) {
+        wordAnns = piece.rebuilt.words.map((w) => w.ann);
+        wordSpans = piece.rebuilt.words.map((w) => ({
+          beginU16: piece.beginU16 + w.at,
+          endU16: piece.beginU16 + w.at + w.length,
+        }));
+      } else if (wordNodes.length) {
+        wordAnns = childrenOn(piece.ann, piece.tier, wordNodes);
+        const forms = formsOf(wordAnns).map((f) => spelledAs(piece, f));
+        // Our own export writes each word as it stands in the text, so a word
+        // that holds a space ("West Bengal") is placed where its text is. When
+        // the forms are not all there in order, or would cut a word of the
+        // text in two, the words are aligned run by run instead.
+        const exact = alignSurfaces(body, piece.beginU16, piece.endU16, forms);
+        const aligned =
+          exact && !cutsAWord(body, exact.spans)
+            ? exact
+            : alignWords(body, piece.beginU16, piece.endU16, forms);
+        wordSpans = aligned.spans;
+        for (const w of aligned.warnings) {
+          docWarnings.push(t('Utterance {n}: {warning}', { n: si + 1, warning: w }));
+        }
+        // A Plaid word token is a RANGE over the baseline, not a form of its
+        // own, and the matcher case-folds. So when the word tier spells a word
+        // differently from the transcription it sits in, the transcription
+        // wins and the word tier's spelling is gone. Say so: the alternative is
+        // that "Oranje" becomes "oranje" and nothing anywhere mentions it.
+        // Only worth saying when the alignment was otherwise clean. Once
+        // alignWords has fallen back to position, every word after the first
+        // discrepancy is sitting on the wrong text and would be reported here
+        // as a respelling, which is both noise and a misdescription of what
+        // happened. That case already has its own warning.
+        if (!aligned.warnings.length) {
+          const respelled = [];
+          aligned.spans.forEach((span, wi) => {
+            if (!span) return;
+            const inText = body.slice(span.beginU16, span.endU16);
+            const onTier = forms[wi];
+            if (onTier && inText && !sameName(inText, onTier)) {
+              respelled.push(`${isolate(nameKey(onTier))} → ${isolate(nameKey(inText))}`);
+            }
+          });
+          if (respelled.length) {
+            docWarnings.push(
+              t(
+                'Utterance {n}: the word tier spells {words, plural, one {# word} other {# words}} differently from the text, and the text wins ({examples}).',
+                {
+                  n: si + 1,
+                  words: respelled.length,
+                  examples: `${respelled.slice(0, 4).join(', ')}${respelled.length > 4 ? ', …' : ''}`,
+                },
+              ),
+            );
+          }
+        }
+      } else {
+        // The words the Tokenize tab would make of the utterance, under the
+        // rule of the project the import writes into.
+        const whole = [{ start: 0, end: cpLength(piece.text) }];
+        const u16 = (cp) => piece.beginU16 + cpSlice(piece.text, 0, cp).length;
+        wordSpans = tokenizeText(piece.text, ignoredTokens, whole).map((t) => ({
+          beginU16: u16(t.begin),
+          endU16: u16(t.end),
+        }));
+      }
+
+      wordSpans.forEach((span, wi) => {
+        if (!span || span.beginU16 >= span.endU16) return;
+        const ann = wordAnns[wi] ?? null;
+        const annTier = ann ? (tierOfAnnotation.get(ann.id) ?? piece.tier) : piece.tier;
+        const wordFields = {};
+        if (ann) {
+          for (const node of wordFieldNodes) {
+            const v = fieldValueOn(ann, annTier, node);
+            if (v) wordFields[nameOf(node)] = v;
+          }
+          // Orthography values ride in token metadata under their orthography key,
+          // the convention the editor and the other importers share.
+          for (const node of orthographyNodes) {
+            const v = fieldValueOn(ann, annTier, node);
+            if (v) wordFields[orthographyKey(nameOf(node))] = v;
+          }
+        }
+        const morphAnns = ann ? childrenOn(ann, annTier, morphNodes) : [];
+        const read = morphAnns.map((mAnn) => {
+          const mTier = tierOfAnnotation.get(mAnn.id) ?? annTier;
+          // A morph type tier names the type (FLEx's own words, "suffix"),
+          // and the markers that type writes come off the form. Without one,
+          // or with a type FLEx does not have, the markers say what they can.
+          const named = morphTypeNodes.map((node) => fieldValueOn(mAnn, mTier, node)).find(Boolean);
+          // Only on a morph with a form: a blank template morph is not made an
+          // analysis by the type written beside it.
+          const raw = String(mAnn.value ?? '').trim();
+          const typed = named && raw ? readAffixMarkers(named, raw) : null;
+          const { form, morphType } = typed?.morphType ? typed : readMorphForm(mAnn.value);
+          const mFields = {};
+          for (const node of morphFieldNodes) {
+            const v = fieldValueOn(mAnn, mTier, node);
+            if (v) mFields[nameOf(node)] = v;
+          }
+          return { form, morphType, fields: mFields };
+        });
+        // A template-made corpus (FieldWorks writes one) carries a morph
+        // annotation under every word whether or not anyone has segmented it.
+        // One that says nothing at all is dropped, so the word reads as
+        // unanalyzed and shows its own text where its morpheme goes. A word's
+        // only morpheme with a gloss and no form keeps the gloss, and its null
+        // form falls back to the word. Among several, a blank form stays
+        // blank: the word's text would be wrong there.
+        const kept = read.filter((m) => m.form || m.morphType || Object.keys(m.fields).length);
+        // One morph that is only the word again, with no type and no values,
+        // is no segmentation: our own export writes one for every word nobody
+        // segmented, and an unsegmented word has no morpheme of its own.
+        const [only] = kept;
+        const bare =
+          kept.length === 1 &&
+          !only.morphType &&
+          !Object.keys(only.fields).length &&
+          sameName(only.form, body.slice(span.beginU16, span.endU16));
+        let morphemes = kept;
+        if (bare) morphemes = [];
+        else if (kept.length === 1 && !only.form) morphemes = [{ ...only, form: null }];
+        words.push({
+          begin: toCp(span.beginU16),
+          end: toCp(span.endU16),
+          sentenceIndex: si,
+          fields: wordFields,
+          morphemes,
+        });
+        stats.morphemes += morphemes.length;
+      });
+    });
+
+    // ELAN's FLEx import has no recording to align to and gives each phrase
+    // a stretch of whole seconds instead. Times like that are placeholders,
+    // and a document aligned to them would play the wrong stretch of any
+    // recording attached later, so they are left out. The test is narrow on
+    // purpose, all of: sentences from a tier that import named, no recording
+    // named or chosen, and every time on a whole second. Any other file keeps
+    // its times, including one whose recording was never linked.
+    if (
+      alignments.length &&
+      fromFlexViaElan &&
+      !eaf.media.length &&
+      !mediaByFile?.get(eaf.fileName)
+    ) {
+      const times = eaf.tiers.flatMap((t) =>
+        t.annotations.flatMap((a) => [a.beginMs, a.endMs]).filter((ms) => ms != null),
+      );
+      if (times.length && times.every((ms) => ms % 1000 === 0)) {
+        docWarnings.push(
+          t(
+            'The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.',
+          ),
+        );
+        alignments.length = 0;
+      }
+    }
+
+    stats.sentences += sentences.length;
+    stats.words += words.length;
+    stats.alignments += alignments.length;
+
+    // Document metadata: the HEADER properties, minus the one that is the name
+    // and minus ELAN's own bookkeeping, which means nothing outside ELAN.
+    const metadata = {};
+    for (const [key, value] of Object.entries(eaf.properties || {})) {
+      if (key === 'documentName' || INTERNAL_PROPERTIES.has(key) || !value) continue;
+      metadata[key] = value;
+    }
+    if (recordMediaName && eaf.media.length) {
+      const name = eaf.media[0].relativeUrl || eaf.media[0].url;
+      if (name) metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+    }
+
+    // Composed as the server stores it with these tokens on it: an utterance
+    // read decomposed keeps only the character a word edge falls inside so.
+    const kept = keepTimeRule(alignments, alignmentUtterances, docWarnings);
+    const composed = composeOnEdges(
+      body,
+      [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),
+    );
+    const moved = (t) => ({ ...t, begin: composed.at(t.begin), end: composed.at(t.end) });
+    const media = documentMedia(eaf, mediaByFile, mediaTracks, docWarnings);
+    // The Media file field names the recording the document got, which is
+    // not the file's first when that one was not chosen.
+    if (metadata[MEDIA_FILE_FIELD] && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+    documents.push({
+      id: eaf.fileName,
+      name: eaf.documentName,
+      metadata,
+      body: composed.body,
+      tokenEdges: composed.tokenEdges,
+      sentences: sentences.map(moved),
+      words: words.map(moved),
+      alignments: kept.map(moved).map((a) =>
+        media.origin
+          ? {
+              ...a,
+              timeBegin: toSeconds(a.timeBegin * 1000 + media.origin),
+              timeEnd: toSeconds(a.timeEnd * 1000 + media.origin),
+            }
+          : a,
+      ),
+      // The File the user picked for this .eaf, when they picked one (see
+      // matchMediaFiles). The CLDF importer carries media as bytes because its
+      // zip already holds them in memory; here the file is on disk and a
+      // recording can be hundreds of megabytes, so the File itself rides along
+      // and the upload streams it. Several chosen for one file are
+      // `mediaTracks`, mixed into one recording by the engine.
+      mediaFile: media.mediaFile,
+      mediaTracks: media.mediaTracks,
+      warnings: docWarnings,
+    });
+  }
+
+  // Two files naming the same document both keep that name, as Plaid allows.
+
+  // `lang` is the writing system the tier's name declares, when it declares
+  // one: a corpus prepared for FieldWorks says so (`Translation-gls-nl`), and
+  // a field created from that tier can record it instead of being read back
+  // out of its name later.
+  const fieldsOf = (list, scope) =>
+    list.map((node) => ({
+      name: nameOf(node),
+      scope,
+      lang: parseFlexTierName(nodeLabel(node))?.ws ?? null,
+    }));
+  // Two nodes may deliberately carry the same field name (one tier per speaker),
+  // and the project needs that span layer once, not twice.
+  const dedupeFields = (list) => {
+    const seen = new Set();
+    return list.filter((f) => {
+      const key = `${f.scope}:${f.name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  return {
+    documents,
+    schema: {
+      // The writing system the transcription tier's name declares, when it
+      // does (`Transcription-txt-oni`): the language documented.
+      baselineLang: parseFlexTierName(nodeLabel(utteranceNodes[0]))?.ws ?? null,
+      fields: dedupeFields([
+        ...fieldsOf(sentFieldNodes, 'Sentence'),
+        ...fieldsOf(wordFieldNodes, 'Word'),
+        ...fieldsOf(morphFieldNodes, 'Morpheme'),
+      ]),
+      orthographies: [...new Set(orthographyNodes.map(nameOf))],
+      documentMetadata: [...new Set(documents.flatMap((d) => Object.keys(d.metadata)))].map(
+        (name) => ({ name }),
+      ),
+    },
+    stats: {
+      ...stats,
+      speakers: [...stats.speakers].sort(),
+      skipped: [...skipped.values()]
+        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort() }))
+        .sort((a, b) => b.values - a.values),
+    },
+  };
+}

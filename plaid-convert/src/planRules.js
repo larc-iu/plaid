@@ -9,8 +9,8 @@
 // annotations, and what core does to them is not modelled here.
 
 import { declareEach, sameConstraints, settleLayerConstraints } from './ui/lib/layerConstraints.js';
-import { doublesIn } from '../../plaid-igt/src/domain/doublesIn.js';
-import { rulesAfterInForce } from '../../plaid-igt/src/import/rulesAfter.js';
+import { doublesIn } from './igt/domain/doublesIn.js';
+import { rulesAfterInForce } from './igt/import/rulesAfter.js';
 import {
   checkAnswer,
   checkRule,
