@@ -82,7 +82,9 @@ const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
  * makes it, a parent layer before its children, a span, relation, link or
  * comment against what its document holds, config only on what the plan
  * makes, a borrowed vocabulary given nothing but its id, and `expected`
- * only on a vocabulary that exists.
+ * only on a vocabulary that exists. In places it is stricter than core's
+ * /imports, where no planner makes such a plan, so it is not core's exact
+ * rule (REV-STANDIN-2 N2).
  */
 export function checkPlan(plan) {
   const problems = [];
