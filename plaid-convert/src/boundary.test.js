@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -46,5 +47,73 @@ describe('no app ships the converter', () => {
     const converter = (line) =>
       [...line.matchAll(/plaid-convert\S*/g)].some((m) => !SHARED.test(m[0]));
     expect(out.split('\n').filter(Boolean).filter(converter)).toEqual([]);
+  });
+});
+
+// The other way: the package depends on nothing else in the repository (the
+// owner's decision 2). Every module under src/, tests too, imports only the
+// package's own files and the outside packages it may use: fflate, saxes
+// (with xmlchars) and intl-messageformat, and in a test vitest and Node's.
+const SRC = join(REPO, 'plaid-convert/src');
+const PACKAGE = join(REPO, 'plaid-convert');
+const OUTSIDE_PACKAGES = new Set(['fflate', 'saxes', 'xmlchars', 'intl-messageformat']);
+const TEST_PACKAGES = new Set(['vitest']);
+// LIFT's writer stays in the app unedited (the brief), and the package
+// reaches it through a re-export at the path it would have had.
+const ALLOWED = new Set(['igt/export/lift.js | ../../../../plaid-igt/src/export/lift.js']);
+
+/** Every module a file names: imports, re-exports, `import()` and vi.mock. */
+const namedModules = (code) => {
+  const out = [];
+  const re =
+    /(?:^|\n)\s*(?:import|export)\s[^;'"`]*?\sfrom\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|\b(?:import|vi\.mock|vi\.doMock|vi\.importActual)\(\s*['"]([^'"]+)['"]/g;
+  for (const m of code.matchAll(re)) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+};
+
+const packageName = (spec) =>
+  spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+
+const leaves = (file, spec) => {
+  if (spec.startsWith('.')) {
+    const target = resolve(dirname(file), spec.split('?')[0]);
+    return !target.startsWith(`${PACKAGE}/`);
+  }
+  if (spec.startsWith('node:')) return !/\.test\.js$/.test(file);
+  const name = packageName(spec);
+  if (OUTSIDE_PACKAGES.has(name)) return false;
+  return !(TEST_PACKAGES.has(name) && /\.test\.js$/.test(file));
+};
+
+describe('the package', () => {
+  it('imports nothing outside itself but fflate, saxes, xmlchars and intl-messageformat', () => {
+    const found = [];
+    for (const f of readdirSync(SRC, { recursive: true })) {
+      if (!/\.(js|mjs)$/.test(f)) continue;
+      const file = join(SRC, f);
+      for (const spec of namedModules(readFileSync(file, 'utf8'))) {
+        const at = `${relative(SRC, file)} | ${spec}`;
+        if (leaves(file, spec) && !ALLOWED.has(at)) found.push(at);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('finds what leaves it', () => {
+    const at = join(SRC, 'igt/export/x.js');
+    expect(leaves(at, '../../../../plaid-igt/src/domain/x.js')).toBe(true);
+    expect(leaves(at, '@ui/lib/i18n.js')).toBe(true);
+    expect(leaves(at, '@larc-iu/plaid-client')).toBe(true);
+    expect(leaves(at, 'i18next')).toBe(true);
+    expect(leaves(at, 'node:fs')).toBe(true);
+    expect(leaves(at, '../domain/y.js')).toBe(false);
+    expect(leaves(at, 'fflate')).toBe(false);
+    expect(leaves(join(SRC, 'x.test.js'), '../test/fixtures.js')).toBe(false);
+    expect(leaves(join(SRC, 'x.test.js'), 'vitest')).toBe(false);
+    expect(namedModules("import a from './a.js';\nexport * from 'b';\nvi.mock('c');")).toEqual([
+      './a.js',
+      'b',
+      'c',
+    ]);
   });
 });

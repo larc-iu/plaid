@@ -121,64 +121,74 @@ const usesIn = (code) => {
 // What the walk finds today, use by use (`what | the line`), each with why it
 // is there. A new use, even in a file listed here, fails, and so does a
 // listed one that is gone.
-const CLIENT = 'the client package | @larc-iu/plaid-client';
 const KNOWN = {
-  // Every module that imports the client package for its pure helpers
-  // (provState, provOrigin, cpSlice, ROLES, findByRole, createdIds) reaches
-  // the client with them, since the package's index exports both. The
-  // package's decision 2 moves those helpers into plaid-convert, which ends
-  // these.
-  'plaid-igt/src/domain/affixMarkers.js': [CLIENT],
-  'plaid-igt/src/domain/derive.js': [CLIENT],
-  'plaid-igt/src/domain/mwe.js': [CLIENT],
-  'plaid-igt/src/domain/otherLayers.js': [CLIENT],
-  'plaid-igt/src/export/flextext.js': [CLIENT],
-  'plaid-igt/src/export/nativeJson.js': [CLIENT],
-  'plaid-igt/src/view/contextRows.js': [CLIENT],
-  // The import record's start time (importRecord), a writer's, beside the
-  // config readers every exporter uses. Moving the record to the import
-  // code ends it.
-  'plaid-igt/src/domain/igtConfig.js': [CLIENT, 'the clock | startedAt: new Date().toISOString(),'],
-  // newPreset's id, a new one unless the caller passes it (the converter
-  // does), beside the format table every export reads.
-  'plaid-igt/src/export/presets.js': [CLIENT, 'a new id | id = uuidv4(),'],
-  // The converter's reading of a plan decides with the app's own functions,
-  // each pure (CLIENT as above).
-  'plaid-igt/src/domain/doublesIn.js': [CLIENT],
+  // The id source a planner (mint) and newPreset take when their caller
+  // passes none, as the app's screens do. The converter passes its own (its
+  // mint, and the preset id 'converter'). Every caller passing one ends these.
+  'plaid-convert/src/client/ids.js': [
+    'a new id | export function uuidv4() {',
+    'a new id | export function uuidv7() {',
+    'chance | crypto.getRandomValues(b);',
+    'chance | crypto.getRandomValues(b);',
+    'the clock | const now = Date.now();',
+  ],
+  'plaid-convert/src/igt/export/presets.js': ['a new id | id = uuidv4(),'],
+  // The time a conversion's files say they were written, now unless the
+  // caller gives one (the tests and the identity runs do).
+  'plaid-convert/src/convert.js': ['the clock | exportedAt = new Date().toISOString(),'],
+  // LIFT's writer stays in the app unedited (the brief), so the package
+  // reaches it outside itself, through a re-export at the path it would have.
+  // Moving lift.js in, its t() taken from messages.js, ends it.
+  'plaid-convert/src/igt/export/lift.js': [
+    'outside the package | ../../../../plaid-igt/src/export/lift.js',
+  ],
+  // humanizeError words a lock held by the signed-in person as theirs, and
+  // reads who that is from storage. Passing the person in ends it.
+  'plaid-convert/src/ui/lib/errors.js': [
+    "storage | return globalThis.localStorage?.getItem('userId') || null;",
+  ],
   // The tagset editor's order of values and its summaries, in the person's
-  // language, beside the tagset readers the LaTeX book uses. No export calls
-  // them. Moving them to the editor's code ends these.
-  'plaid-igt/src/domain/tagsets.js': [
+  // language, beside the tagset readers the LaTeX book uses. Moving them to
+  // the editor's code ends these.
+  'plaid-convert/src/igt/domain/tagsets.js': [
     "the person's language | .sort((a, b) => b.count - a.count || a.part.localeCompare(b.part));",
     "the person's language | const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });",
     "the person's language | return [...byValue.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));",
   ],
-  // The language layer: the signed-in user's id for an error's wording, the
-  // language a person chose, i18next, the list format of a running list, and
-  // tx, React's half, which i18n.js re-exports (a bundler leaves it out, as
-  // the converter's closure guard checks). All of it ends with the package's
-  // decision 3, messages as data rendered outside.
-  'plaid-ui/src/lib/errors.js': [
-    "storage | return globalThis.localStorage?.getItem('userId') || null;",
+  // Orders the readers, the loss report and the shared name collation sort
+  // in, by the machine's language and ICU. An order is part of what they
+  // give, and this move changes no order. A fixed collation ends them.
+  'plaid-convert/src/ui/domain/collation.js': [
+    "the person's language | collationKey(a).localeCompare(collationKey(b), undefined, { numeric: true });",
+    "the person's language | const numericCollator = new Intl.Collator(undefined, { numeric: true });",
   ],
-  'plaid-ui/src/lib/i18n.js': [
-    'a package | i18next',
-    'a package | i18next-icu',
-    'storage | globalThis.localStorage?.setItem(STORE_KEY, code);',
-    'storage | return globalThis.localStorage?.getItem(STORE_KEY) ?? null;',
-    "the person's language | return new Intl.ListFormat(lng, { type: 'conjunction' }).format(names.map(String));",
+  'plaid-convert/src/igt/import/flex/flextextParser.js': [
+    "the person's language | a.name.localeCompare(b.name, undefined, { numeric: true }),",
   ],
-  'plaid-ui/src/lib/i18nMarkup.js': ['React or a toast | react', 'a package | i18next'],
+  'plaid-convert/src/igt/import/flex/fwdataParser.js': [
+    "the person's language | .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || a.name.localeCompare(b.name));",
+  ],
+  'plaid-convert/src/igt/import/cldf/readDataset.js': [
+    "the person's language | .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));",
+  ],
+  'plaid-convert/src/igt/fidelity/catalog.js': [
+    "the person's language | const sorted = [...names].sort((a, b) => a.localeCompare(b));",
+  ],
+  // Bulk Add's operation label, which History shows, writes its count in the
+  // machine's way.
+  'plaid-convert/src/igt/import/vocabBulkPlan.js': [
+    "the person's language | `Bulk add: ${created.toLocaleString()} ${created === 1 ? 'entry' : 'entries'} added, ${updated} updated`;",
+  ],
   // countOf writes a number in the machine's own way, for the English-only
   // screens. The export writes its README's numbers itself (writeExport.js).
-  'plaid-ui/src/lib/plural.js': [
+  'plaid-convert/src/ui/lib/plural.js': [
     "the person's language | `${n.toLocaleString()} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;",
   ],
   // The plain text export pads columns by grapheme, which Intl.Segmenter
   // counts. Its rules are not the person's language but they are ICU's, of
   // the version the browser or Node carries. A grapheme splitter of its own
   // would end it.
-  'plaid-ui/src/lib/displayWidth.js': [
+  'plaid-convert/src/ui/lib/displayWidth.js': [
     "the person's language | segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });",
   ],
 };
@@ -237,6 +247,12 @@ function walk() {
       const bad = FORBIDDEN_IMPORTS.find(([re]) => re.test(next));
       if (bad) {
         note(file, `${bad[1]} | ${spec}`);
+        continue;
+      }
+      // What is outside the package is not the package's (boundary.test.js
+      // refuses it), so the walk stops there.
+      if (!next.startsWith(`${CONVERT}/`)) {
+        note(file, `outside the package | ${spec}`);
         continue;
       }
       queue.push(next);
