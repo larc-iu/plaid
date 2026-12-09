@@ -665,7 +665,12 @@ export const chrome = {
     const sctx = { sentence, index, posMap, lanes, pending, pendingIdx: sel ? pendingIdx : null };
     return html`
       <div
-        class="igt-sentence"
+        class=${
+          // The popover or the copy menu open in it (igt-editor.css).
+          (this._popover && this._popoverSentence === sentence.id) || this._copyMenu === sentence.id
+            ? 'igt-sentence igt-sentence--holds-pop'
+            : 'igt-sentence'
+        }
         data-sentence-id=${sentence.id}
         dir=${this.doc.textDirection}
         style=${`--igt-mwe-lanes:${lanes + (sel ? 1 : 0)}`}

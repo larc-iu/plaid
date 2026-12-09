@@ -15,7 +15,7 @@ import { arrowStep, caretAtArrowEdge } from '@ui/lib/bidi.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
 import { namesPendingId, settleKey } from '@ui/domain/pendingIds.js';
-import { cellByKey, morphFormOf, sameCell } from './shared.js';
+import { cellByKey, morphFormOf, sameCell, sizesItself } from './shared.js';
 import { readCell } from './cellReader.js';
 
 // An annotation cell's life: focus, typing, commit, the keyboard chords that
@@ -1061,7 +1061,7 @@ export const cells = {
   },
 
   _autoGrow(el) {
-    if (!el) return;
+    if (!el || sizesItself()) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   },

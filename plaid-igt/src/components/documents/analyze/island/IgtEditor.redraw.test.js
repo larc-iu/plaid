@@ -568,6 +568,8 @@ describe('numbers and guesses', () => {
   it('a sentence that comes back onto the page where it was last drawn is worked out and sized again', async () => {
     const size = IgtEditor.PAGE_SIZE;
     IgtEditor.PAGE_SIZE = 3;
+    // A browser without CSS field-sizing, where the island sizes the boxes.
+    vi.stubGlobal('CSS', { supports: () => false });
     try {
       const doc = mount();
       await settle(6);
@@ -596,7 +598,23 @@ describe('numbers and guesses', () => {
       const box = host.querySelector('[data-sentence-id="s-4"] textarea.igt-field--sentence');
       expect(box.style.height).not.toBe('');
     } finally {
+      vi.unstubAllGlobals();
       IgtEditor.PAGE_SIZE = size;
+    }
+  });
+
+  it('a browser with CSS field-sizing sizes the sentence boxes itself', async () => {
+    vi.stubGlobal('CSS', {
+      supports: (prop, value) => prop === 'field-sizing' && value === 'content',
+    });
+    try {
+      mount();
+      await settle(6);
+      const boxes = [...host.querySelectorAll('textarea.igt-field--sentence')];
+      expect(boxes.length).toBeGreaterThan(0);
+      for (const box of boxes) expect(box.style.height).toBe('');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

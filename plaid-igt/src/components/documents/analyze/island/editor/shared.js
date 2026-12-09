@@ -53,6 +53,14 @@ export const cellByKey = (root, key, sel = '') => {
 export const numHtml = (sub, cls) => (sub ? html`<sub class="${cls}__num">${sub}</sub>` : nothing);
 
 export const EMPTY_SET = new Set();
+
+// Whether the browser grows a sentence's textarea to its text by CSS alone
+// (field-sizing, igt-editor.css). Where it does not, the island measures each
+// box (IgtEditor.js _sizeSentenceFields, cells.js _autoGrow).
+export const sizesItself = () =>
+  typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+    ? CSS.supports('field-sizing', 'content')
+    : false;
 // Minimum time between tab-focus-triggered checks of the project precedent
 // (see _onVisibility in the constructor and the check path in
 // _ensurePrecedent). A check that finds a save made elsewhere counts again.

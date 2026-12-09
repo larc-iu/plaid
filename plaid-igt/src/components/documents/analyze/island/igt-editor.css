@@ -279,6 +279,22 @@
   padding-block: 20px;
   /* The wide side is the gutter the sentence number sits in. */
   padding-inline: 34px 12px;
+  /* A sentence off screen is not laid out or painted, which on a page of
+     long, many-field sentences was most of a page turn and of every edit's
+     frame. `auto` keeps the height it last had once it has been drawn. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 600px;
+}
+/* What it implies would clip a menu that hangs below the sentence and would
+   place a popover (position: fixed) by the sentence rather than the window:
+   the sentence holding one is drawn as any other block. */
+.igt-sentence.igt-sentence--holds-pop {
+  content-visibility: visible;
+}
+@media print {
+  .igt-sentence {
+    content-visibility: visible;
+  }
 }
 .igt-sentence:nth-child(odd) {
   background: var(--igt-surface);
@@ -1421,8 +1437,12 @@
   background-position: left center;
   background-repeat: repeat-x;
 }
+/* Its height follows its text up to 200px, by field-sizing where the browser
+   has it, else by the island (_sizeSentenceFields, _autoGrow). Its width is
+   the flex basis below either way. */
 .igt-field--sentence {
-  field-sizing: auto; /* width/height are controlled by flex + _autoGrow */
+  field-sizing: content;
+  max-height: 200px;
   /* A basis, not a minimum: a fixed minimum overflowed a phone, and in a
      right-to-left document past the left edge where nothing scrolls. */
   flex: 1 1 280px;

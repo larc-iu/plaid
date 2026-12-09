@@ -30,6 +30,7 @@ import {
   PRECEDENT_REFRESH_MIN_MS,
   ACCEPTS_FIELD,
   provClass,
+  sizesItself,
   uncontrolledValue,
 } from './editor/shared.js';
 import { comments } from './editor/comments.js';
@@ -698,6 +699,9 @@ export class IgtEditor {
   // textarea. What a box needs depends on the grid's width as well as its
   // text, so a change of width sizes every one (`_resizeObserver`).
   _sizeSentenceFields(ids = null) {
+    // A browser with CSS field-sizing sizes them itself (igt-editor.css), and
+    // reading every box's height here laid out the whole page once more.
+    if (sizesItself()) return;
     const areas = ids
       ? ids.flatMap((id) => [
           ...(this.container

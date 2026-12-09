@@ -105,3 +105,25 @@ describe('the lexicon popover on a word whose first gloss is being saved', () =>
     expect(popover()).not.toBeNull();
   });
 });
+
+// A sentence is skipped while off screen (content-visibility in
+// igt-editor.css), which would clip a popover drawn in it and place a fixed
+// one by the sentence: the sentence holding the popover is drawn as a plain
+// block while it is open.
+describe('the sentence a popover is open in', () => {
+  it('is marked while the popover is open and not after', async () => {
+    mount();
+    await settle(6);
+    const sentence = () => host.querySelector('.igt-sentence');
+    expect(sentence().classList.contains('igt-sentence--holds-pop')).toBe(false);
+    host
+      .querySelector('button[data-vocab-opener="virtual:w-2"]')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(popover()).not.toBeNull();
+    expect(sentence().classList.contains('igt-sentence--holds-pop')).toBe(true);
+    document.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle(2);
+    expect(popover()).toBeNull();
+    expect(sentence().classList.contains('igt-sentence--holds-pop')).toBe(false);
+  });
+});
