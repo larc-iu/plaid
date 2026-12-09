@@ -88,3 +88,28 @@ test('the size picked beside the count pages the document, and a reload keeps it
   // The foot pager carries the same select.
   await expect(page.locator('.igt-pager-foot select.igt-pager__size')).toHaveValue('10');
 });
+
+// Chrome changes a closed select on each arrow key. From the foot, the select
+// stays on screen with focus, and when the new size leaves one page and the
+// foot pager goes, focus moves to the select in the run row.
+test('arrow keys in the foot select keep focus on a select that is drawn', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
+  await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
+  await page.waitForLoadState('networkidle');
+  await sizeSelect(page).selectOption('5');
+  await expect(label(page)).toHaveText('1–5 of 12');
+
+  const foot = page.locator('.igt-pager-foot select.igt-pager__size');
+  await foot.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(label(page)).toHaveText('1–10 of 12');
+  await expect(foot).toBeFocused();
+  await expect(foot).toBeInViewport();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.igt-toolbar .igt-toolbar__count')).toHaveText('12 sentences');
+  await expect(foot).toHaveCount(0);
+  await expect(page.locator('.igt-toolbar select.igt-pager__size')).toBeFocused();
+  await expect(page.locator('.igt-toolbar select.igt-pager__size')).toHaveValue('25');
+});

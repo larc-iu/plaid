@@ -173,7 +173,7 @@ describe('changing the size', () => {
 });
 
 // Chrome changes a closed select on every arrow key, so a change from the foot
-// neither scrolls nor leaves focus off the page.
+// does not scroll to the top, and focus stays on a select kept in sight.
 describe('a change from the foot select', () => {
   const foot = () => host.querySelector('.igt-pager-foot select.igt-pager__size');
   const top = () => host.querySelector('.igt-toolbar select.igt-pager__size');
@@ -186,7 +186,7 @@ describe('a change from the foot select', () => {
     delete Element.prototype.scrollIntoView;
   });
 
-  it('does not scroll, and focus stays on the foot select', () => {
+  it('scrolls only to keep the foot select in sight, and focus stays on it', () => {
     const scrolled = scrolls();
     mount(60);
     foot().focus();
@@ -194,7 +194,8 @@ describe('a change from the foot select', () => {
     expect(shown()).toHaveLength(10);
     expect(document.activeElement).toBe(foot());
     expect(foot().value).toBe('10');
-    expect(scrolled).not.toHaveBeenCalled();
+    expect(scrolled.mock.contexts).toEqual([foot()]);
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
   });
 
   it('puts focus on the top select when the new size leaves one page', () => {
@@ -205,7 +206,8 @@ describe('a change from the foot select', () => {
     expect(foot()).toBeNull();
     expect(document.activeElement).toBe(top());
     expect(top().value).toBe('50');
-    expect(scrolled).not.toHaveBeenCalled();
+    expect(scrolled.mock.contexts).toEqual([top()]);
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
   });
 
   it('keeps the sentence the first pick kept when focus moves to the top select', () => {
