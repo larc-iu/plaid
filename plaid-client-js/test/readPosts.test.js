@@ -18,7 +18,8 @@ const pyPattern = (source) =>
   source.match(/_READ_POSTS = re\.compile\(r'(.+)'\)/)[1];
 
 test("errors.js, services.js and services.py keep one list", () => {
-  const ui = jsPattern(read("../../plaid-ui/src/lib/errors.js"));
+  // plaid-ui's errors.js moved to plaid-convert/src/ui.
+  const ui = jsPattern(read("../../plaid-convert/src/ui/lib/errors.js"));
   assert.equal(jsPattern(read("../src/services.js")), ui);
   assert.equal(pyPattern(read("../../plaid-client-py/src/plaid_client/services.py")), ui);
 });
