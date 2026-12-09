@@ -5,6 +5,14 @@
 // an import set (value-set, max-in-degree, acyclic), every row here is one
 // an import set, since a plan is one import.
 //
+// A port by hand: core's checks are Clojure and run in SQL, so they cannot be
+// shared. What holds the port to core is test/planScenarios.js, which the
+// parity run (e2e/parity.mjs) checks against a private core every night: the
+// overlap modes, a partitioning layer tiled whole, nesting, the rules a
+// layer holds from the start (single-span, coextensive, single-link,
+// same-ancestor), the closed list's exemption, max-in-degree's and
+// acyclic's, and IGT's rules put in force with no repair.
+//
 // A document's rows, as the plan reader (../planReads.js) holds them:
 //
 //   {id, tokens: Map layerId -> [token], spans: Map layerId -> [span],

@@ -2,7 +2,7 @@
 // drivers run this from plain node.
 import { markImportFinished, readImportState, readInitialized } from './igtConfig.js';
 import { declareIgtRules } from './igtConstraints.js';
-import { notInForceText } from '../components/projects/settings/refusedValues.js';
+import { notInForceText } from './refusedValues.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 
 /** The import record's kind for a Plaid IGT archive (ImportNativeProject.jsx). Stored, not shown. */

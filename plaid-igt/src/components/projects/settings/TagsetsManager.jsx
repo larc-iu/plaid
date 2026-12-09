@@ -10,7 +10,7 @@ import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
 import { ConfirmDeleteDialog } from '@ui/components/shared/ConfirmDeleteDialog';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { RefusedValuesNotice } from './RefusedValuesNotice.jsx';
-import { REFUSED_TITLE, refusedValuesText } from './refusedValues.js';
+import { REFUSED_TITLE, refusedValuesText } from '../../../domain/refusedValues.js';
 import {
   MODES,
   RESERVED_VALUE_KEYS,

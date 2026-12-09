@@ -1,6 +1,7 @@
 // The rules a plan puts in force after its last request (`rulesAfter`,
-// PLAN-SHAPE.md), decided over the planned rows with the app's own
-// functions: what runPlannedImport's rulesAfterInForce asks a server, a
+// PLAN-SHAPE.md), decided by the app's own sequence (rulesAfterInForce in
+// plaid-igt/src/import/rulesAfter.js, settleLayerConstraints in plaid-ui's
+// layerConstraints.js) over a server that answers from the planned rows: a
 // check here answers over the rows (served/rules.js). The layers' stored
 // lists change as the server's would, and the warnings are the app's.
 //
@@ -9,24 +10,11 @@
 
 import {
   declareEach,
-  pendingAfter,
-  plansToDeclare,
-  rulePlans,
   sameConstraints,
+  settleLayerConstraints,
 } from '../../plaid-ui/src/lib/layerConstraints.js';
-import {
-  igtRulesWanted,
-  notInForceAfter,
-  withoutRefusedLists,
-} from '../../plaid-igt/src/domain/igtConstraints.js';
 import { doublesIn } from '../../plaid-igt/src/domain/doubles.js';
-import {
-  otherRuleEntries,
-  otherRulesNotInForce,
-  otherRulesNotSet,
-} from '../../plaid-igt/src/import/native/otherLayers.js';
-import { rulesNotSetNote } from '../../plaid-igt/src/import/runProjectImport.js';
-import { notInForceText } from '../../plaid-igt/src/components/projects/settings/refusedValues.js';
+import { rulesAfterInForce } from '../../plaid-igt/src/import/rulesAfter.js';
 import {
   checkAnswer,
   checkRule,
@@ -81,71 +69,55 @@ function rulesServer(layers, docs) {
   };
 }
 
-/** ensureLayerConstraints' outcome for `wanted` over the planned rows: `{pending}`. */
-async function ensured(server, wanted, repair) {
-  const plans = await rulePlans(wanted, server.check, { repair });
-  if (!plans.length) return { pending: [] };
-  const pendingOf = new Map();
-  for (const p of plans) if (p.pending) pendingOf.set(p.entry.layerId, { ...p.pending });
-  const toDeclare = plansToDeclare(plans);
-  if (toDeclare.some((p) => p.repair.length)) {
-    throw new PlanGap('rules whose declaration repairs the data are not read');
-  }
-  // A batch of declarations stands when each would stand on its own, and
-  // one refusal rolls it back for each to be declared on its own: either
-  // way, each is declared on its own.
-  await declareEach(
-    toDeclare,
-    async (w, list) => server.declare(w, list),
-    pendingOf,
-    async () => {},
-  );
-  return { pending: pendingAfter(plans, pendingOf) };
+/**
+ * The server rulesAfterInForce asks, answered from `docs` (the planned
+ * rows) and `layers`, `readDocument(id)` a planned document as read.
+ */
+function planServer(server, readDocument) {
+  return {
+    ensure: (wanted, { repair = true } = {}) =>
+      settleLayerConstraints(
+        {
+          check: server.check,
+          declareAll: async (toDeclare, pendingOf) => {
+            if (toDeclare.some((p) => p.repair.length)) {
+              throw new PlanGap('rules whose declaration repairs the data are not read');
+            }
+            // A batch of declarations stands when each would stand on its
+            // own, and one refusal rolls it back for each to be declared on
+            // its own: either way, each is declared on its own.
+            const one = await declareEach(
+              toDeclare,
+              async (w, list) => server.declare(w, list),
+              pendingOf,
+              async () => {},
+            );
+            return { changed: !!one, repaired: false };
+          },
+        },
+        wanted,
+        { repair },
+      ),
+    refusedValues: async (layerId, rule) => server.refusedValues(layerId, rule),
+    doubles: async (layerId) => {
+      const all = server.check({ kind: 'span', layerId }, [{ type: 'single-span' }], Infinity);
+      return doublesIn(all, readDocument, layerId, 0);
+    },
+  };
 }
 
 /**
- * The warnings putting `rulesAfter` in force gives (rulesAfterInForce's),
- * other apps' rules first, then IGT's, the layers' stored lists changed to
- * what the server would hold. `projectRead()` answers the project as read
- * now, and `readDocument(id)` a planned document as read with its body.
+ * The warnings putting `rulesAfter` in force gives, other apps' rules first,
+ * then IGT's, the layers' stored lists changed to what the server would
+ * hold. `projectRead()` answers the project as read now, and
+ * `readDocument(id)` a planned document as read with its body. A PlanGap
+ * goes through, where the app would have told a failure.
  */
 export async function rulesAfterOfPlan({ rulesAfter, layers, docs, projectRead, readDocument }) {
-  const warnings = [];
-  const server = rulesServer(layers, docs);
-  const kept = (err) => {
-    if (err instanceof PlanGap) throw err;
-  };
-  for (const r of rulesAfter?.other || []) {
-    try {
-      const { pending } = await ensured(server, otherRuleEntries(r, new Map()), true);
-      for (const p of pending) warnings.push(otherRulesNotInForce(r, p));
-    } catch (err) {
-      kept(err);
-      warnings.push(otherRulesNotSet(r, err));
-    }
-  }
-  if (rulesAfter?.igt) {
-    const repair = !!rulesAfter.igt.repair;
-    try {
-      const asked = igtRulesWanted(projectRead());
-      if (asked.wanted.length) {
-        const { entries, notInForce } = await withoutRefusedLists(
-          asked,
-          async (layerId, rule) => server.refusedValues(layerId, rule),
-          5,
-        );
-        const { pending } = await ensured(server, entries, repair);
-        await notInForceAfter({ ...asked, notInForce, pending, repair }, async (layerId) => {
-          const w = { kind: 'span', layerId };
-          const all = server.check(w, [{ type: 'single-span' }], Infinity);
-          return doublesIn(all, readDocument, layerId, 0);
-        });
-        warnings.push(...notInForce.map((f) => notInForceText([f])));
-      }
-    } catch (err) {
-      kept(err);
-      warnings.push(rulesNotSetNote(err));
-    }
-  }
-  return warnings;
+  return rulesAfterInForce(
+    planServer(rulesServer(layers, docs), readDocument),
+    rulesAfter,
+    async () => projectRead(),
+    { passThrough: (err) => err instanceof PlanGap },
+  );
 }

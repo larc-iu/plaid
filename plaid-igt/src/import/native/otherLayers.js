@@ -3,11 +3,10 @@
 //
 //   remapIds(value, ids)               archive layer ids in a setting or rule
 //                                      written as the ids the import made
-//   declareOtherLayerRules(...)        other apps' rules put in force once
+//   otherRulesInForce(...)             other apps' rules put in force once
 //                                      every document is in, where the data
-//                                      allows (runPlannedImport's rulesAfter)
+//                                      allows (rulesAfter.js)
 
-import { ensureLayerConstraints } from '../../../../plaid-ui/src/lib/layerConstraints.js';
 import { humanizeError } from '../../../../plaid-ui/src/lib/errors.js';
 import { t } from '../../../../plaid-ui/src/lib/i18n.js';
 import { escapeJsRegex } from '../../../../plaid-ui/src/lib/jsRegex.js';
@@ -44,12 +43,12 @@ export const remapIds = (value, ids) => {
 };
 
 /**
- * What `declareOtherLayerRules` asks to declare for rule `r` (one of the
+ * What `otherRulesInForce` asks to declare for rule `r` (one of the
  * archive's, `{kind, layerId, name, constraints, stored}`), as
  * ensureLayerConstraints takes it: one entry a namespace with a list, a rule
  * naming a layer by its archive id (`ids`) naming the layer made for it. Pure.
  */
-export const otherRuleEntries = (r, ids = new Map()) =>
+const otherRuleEntries = (r, ids = new Map()) =>
   Object.entries(r.constraints)
     .filter(([, list]) => Array.isArray(list) && list.length)
     .map(([namespace, list]) => ({
@@ -61,35 +60,36 @@ export const otherRuleEntries = (r, ids = new Map()) =>
     }));
 
 /** The warning for rule `r` left out of force on a layer (`p`, a pending entry). */
-export const otherRulesNotInForce = (r, p) =>
+const otherRulesNotInForce = (r, p) =>
   t(
     'Another app\'s rules for "{name}" are not in force ({n, plural, one {# annotation breaks} other {# annotations break}} them)',
     { name: r.name, n: p.violationCount },
   );
 
 /** The warning for rule `r` the server refused to declare with `err`. */
-export const otherRulesNotSet = (r, err) =>
+const otherRulesNotSet = (r, err) =>
   t('Another app\'s rules for "{name}" were not set: {reason}', {
     name: r.name,
     reason: humanizeError(err),
   });
 
 /**
- * Declare again the layer rules the archive carries for the layers
- * the plan made or found (plan.js `restoreOtherLayers`), once every document is in, so the
- * import is never refused by them partway. A rule naming a layer by its
- * archive id names the layer made for it. Rules the stored data still breaks
- * are left out and named in a warning, as are rules the server refuses.
+ * Declare again the layer rules the archive carries for the layers the plan
+ * made or found (plan.js `restoreOtherLayers`), once every document is in, so
+ * the import is never refused by them partway, over a server given as
+ * `ensure(wanted)`, as ensureLayerConstraints answers. A rule naming a layer
+ * by its archive id (`ids`) names the layer made for it. Rules the stored
+ * data still breaks are left out and named in `warnings`, as are rules the
+ * server refuses. An error `passThrough` names is thrown rather than told.
  */
-export async function declareOtherLayerRules({ client, restored, warnings = [] }) {
-  if (!restored?.rules?.length) return;
-  const ids = restored.ids ?? new Map();
-  for (const r of restored.rules) {
+export async function otherRulesInForce(ensure, rules, ids, warnings, passThrough = () => false) {
+  for (const r of rules) {
     const wanted = otherRuleEntries(r, ids);
     try {
-      const { pending } = await ensureLayerConstraints(client, wanted, { canManage: true });
+      const { pending } = await ensure(wanted);
       for (const p of pending) warnings.push(otherRulesNotInForce(r, p));
     } catch (err) {
+      if (passThrough(err)) throw err;
       warnings.push(otherRulesNotSet(r, err));
     }
   }

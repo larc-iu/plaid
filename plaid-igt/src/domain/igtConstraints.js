@@ -383,33 +383,40 @@ export const notInForceAfter = async ({ notInForce, pending, fields, names, repa
  * shows, `findDoubles`) and `scope` (Word, Morpheme or Sentence). Returns
  * `{changed, notInForce}`.
  *
- * What it decides is decided by `igtRulesWanted`, `withoutRefusedLists`,
- * `planRules` (ensureLayerConstraints') and `notInForceAfter`, over what the
- * server answers, so a reading of a plan with no server decides with the
- * same functions over the planned data.
+ * It is declareIgtRulesWith over the server `client` reaches (clientRules).
  */
-export const declareIgtRules = async (
-  client,
-  projectId,
+export const declareIgtRules = async (client, projectId, options) =>
+  declareIgtRulesWith(clientRules(client), await client.projects.get(projectId), options);
+
+/**
+ * declareIgtRules over `project` as read and a server given as three calls
+ * (clientRules gives a client's): `ensure(entries, {repair})`, as
+ * ensureLayerConstraints answers, `refusedValues(layerId, rule, options)`,
+ * and `doubles(layerId)`, as findDoubles answers with no limit. The
+ * converter's server is the planned data, so it decides in this one
+ * sequence too.
+ */
+export const declareIgtRulesWith = async (
+  server,
+  project,
   { fieldsOnly = false, repair = true, layers = null, limit = 5 } = {},
 ) => {
-  const project = await client.projects.get(projectId);
   const asked = igtRulesWanted(project, { fieldsOnly, layers });
   if (!asked.wanted.length) return { changed: false, notInForce: [] };
-  const { entries, notInForce } = await withoutRefusedLists(
-    asked,
-    (layerId, rule, options) => client.spanLayers.refusedValues(layerId, rule, options),
-    limit,
-  );
-  const { changed, pending } = await ensureLayerConstraints(client, entries, {
-    canManage: true,
-    repair,
-  });
-  await notInForceAfter({ ...asked, notInForce, pending, repair }, (layerId) =>
-    findDoubles(client, layerId, { limit: 0 }),
-  );
+  const { entries, notInForce } = await withoutRefusedLists(asked, server.refusedValues, limit);
+  const { changed, pending } = await server.ensure(entries, { repair });
+  await notInForceAfter({ ...asked, notInForce, pending, repair }, server.doubles);
   return { changed, notInForce };
 };
+
+/** The rule calls declareIgtRulesWith makes, answered by the server `client` reaches. */
+export const clientRules = (client) => ({
+  ensure: (entries, { repair = true } = {}) =>
+    ensureLayerConstraints(client, entries, { canManage: true, repair }),
+  refusedValues: (layerId, rule, options) =>
+    client.spanLayers.refusedValues(layerId, rule, options),
+  doubles: (layerId) => findDoubles(client, layerId, { limit: 0 }),
+});
 
 /**
  * The fields whose rules on the server differ from what their settings want,

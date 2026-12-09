@@ -8,8 +8,8 @@
 // sending the plan as the app sends it and reading the project back. So each
 // expectation is core's, checked every night.
 //
-// What no plan can show is left to core's own tests: an id core refuses (a planner mints UUIDv7 ids
-// for a new project), a document's version moved by a write after the
+// What no plan can show is left to core's own tests: a document's version
+// moved by a write after the
 // import, a stale claim, a body read narrowed to some layers, a vocabulary
 // borrowed from another project (the reader refuses it, PlanGap), a value
 // written again after the import, an entry form changed, a metadata patch,
@@ -723,6 +723,167 @@ export const PLAN_SCENARIOS = [
         tokens: layerOf(d, p.ids.morphemes).tokens.map((t) => extent.get(t.id)),
         relation: [rel.source === ids[2], rel.target === ids[0]],
       };
+    },
+  },
+  {
+    name: 'a same-ancestor rule held from the start refuses a relation across its token layer, and one over a layer whose tokens may overlap',
+    expect: {
+      inside: { ok: 1 },
+      across: { status: 422, violations: ['same-ancestor'] },
+      overlapping: { status: 400 },
+    },
+    run: async (importPlan) => {
+      const ruled = (tokenLayer) => {
+        const p = project();
+        p.plan.project.textLayers[0].tokenLayers[1].spanLayers[0].relationLayers[0].constraints = {
+          scenario: [{ type: 'same-ancestor', 'token-layer': p.ids[tokenLayer] }],
+        };
+        return p;
+      };
+      const linked = (p, words) => {
+        const a = uuidv7();
+        const b = uuidv7();
+        return withDocuments(
+          p,
+          document(p, 'ab cd', {
+            sentences: [
+              [0, 3],
+              [3, 5],
+            ],
+            words,
+            spans: [
+              [0, 'x', a],
+              [1, 'y', b],
+            ],
+            relations: [[a, b, 'r']],
+          }),
+        );
+      };
+      const p = ruled('sentences');
+      const inside = await attempt(async () => {
+        const read = only(
+          await importPlan(
+            linked(p, [
+              [0, 1],
+              [1, 2],
+            ]),
+          ),
+        );
+        return layerOf(read, p.ids.deps).relations.length;
+      });
+      const q = ruled('sentences');
+      const across = await attempt(() =>
+        importPlan(
+          linked(q, [
+            [0, 2],
+            [3, 5],
+          ]),
+        ),
+      );
+      const r = ruled('morphemes');
+      const overlapping = await attempt(() => importPlan(withDocuments(r)));
+      return { inside, across, overlapping };
+    },
+  },
+  {
+    name: 'max-in-degree and acyclic do not refuse the relations an import writes, held from the start or put in force after',
+    expect: {
+      held: { ok: { relations: 3, rules: ['acyclic', 'max-in-degree'] } },
+      after: { ok: { relations: 3, rules: ['acyclic', 'max-in-degree'] } },
+    },
+    run: async (importPlan) => {
+      const rules = [{ type: 'max-in-degree', max: 1 }, { type: 'acyclic' }];
+      // Two relations into one span, and a cycle.
+      const cyclic = (p) => {
+        const [a, b, c] = [uuidv7(), uuidv7(), uuidv7()];
+        return withDocuments(
+          p,
+          document(p, 'ab cd ef', {
+            words: [
+              [0, 2],
+              [3, 5],
+              [6, 8],
+            ],
+            spans: [
+              [0, 'x', a],
+              [1, 'y', b],
+              [2, 'z', c],
+            ],
+            relations: [
+              [a, b, 'r'],
+              [c, b, 'r'],
+              [b, a, 'r'],
+            ],
+          }),
+        );
+      };
+      const outcome = (p, plan) =>
+        attempt(async () => {
+          const deps = layerOf(only(await importPlan(plan)), p.ids.deps);
+          return {
+            relations: deps.relations.length,
+            rules: (deps.constraints.scenario || []).map((c) => c.type).sort(),
+          };
+        });
+      const p = project();
+      p.plan.project.textLayers[0].tokenLayers[1].spanLayers[0].relationLayers[0].constraints = {
+        scenario: rules,
+      };
+      const held = await outcome(p, cyclic(p));
+      const q = project();
+      const plan = cyclic(q);
+      plan.rulesAfter = {
+        other: [
+          {
+            kind: 'relation',
+            layerId: q.ids.deps,
+            name: 'Links',
+            constraints: { scenario: rules },
+            stored: null,
+          },
+        ],
+      };
+      const after = await outcome(q, plan);
+      return { held, after };
+    },
+  },
+  {
+    name: "IGT's rules put in force after the import with no repair leave out a field's rule its data breaks",
+    expect: {
+      ok: { gloss: [], words: ['single-link'], morphemes: ['coextensive', 'single-link'] },
+    },
+    run: async (importPlan) => {
+      const p = project();
+      const [text] = p.plan.project.textLayers;
+      const role = (layer, name) => {
+        layer.config = { ...layer.config, plaid: { role: name } };
+      };
+      role(text, 'baseline');
+      role(text.tokenLayers[0], 'sentence');
+      role(text.tokenLayers[1], 'word');
+      role(text.tokenLayers[2], 'morpheme');
+      text.tokenLayers[1].spanLayers[0].config = { igt: { scope: 'Word' } };
+      // Two glosses on the first word.
+      const d = document(p, 'ab cd', {
+        words: [
+          [0, 2],
+          [3, 5],
+        ],
+        spans: [
+          [0, 'x'],
+          [0, 'y'],
+        ],
+      });
+      const plan = { ...withDocuments(p, d), rulesAfter: { igt: { repair: false } } };
+      return attempt(async () => {
+        const read = only(await importPlan(plan));
+        const igt = (id) => (layerOf(read, id).constraints.igt || []).map((c) => c.type).sort();
+        return {
+          gloss: igt(p.ids.gloss),
+          words: igt(p.ids.words),
+          morphemes: igt(p.ids.morphemes),
+        };
+      });
     },
   },
 ];

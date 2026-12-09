@@ -25,11 +25,8 @@ import {
   recordImportVocab,
 } from '../domain/igtConfig.js';
 import { finishImport } from '../domain/importFinish.js';
-import { declareIgtRules } from '../domain/igtConstraints.js';
-import { notInForceText } from '../components/projects/settings/refusedValues.js';
-import { humanizeError } from '../../../plaid-ui/src/lib/errors.js';
-import { t } from '../../../plaid-ui/src/lib/i18n.js';
-import { declareOtherLayerRules } from './native/otherLayers.js';
+import { clientRules } from '../domain/igtConstraints.js';
+import { isRecorded, rulesAfterInForce } from './rulesAfter.js';
 import { ingestStructure, splitForIngest } from './ingest.js';
 
 /**
@@ -143,10 +140,7 @@ export async function runPlannedImport({
   // after it: a later request, rules to put in force, recordings to send. A
   // tab closed before that is done leaves a project that does not open and
   // is offered for Delete, as the old engines left one.
-  const recorded =
-    parts.length > 1 ||
-    !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
-    !!structure.media?.length;
+  const recorded = isRecorded(structure, parts);
   // The entries added to a vocabulary the plan does not make, as the record
   // counts them: what the first request writes, then each later request's
   // added once it lands (a lexicon cut across requests), so a run that
@@ -172,7 +166,9 @@ export async function runPlannedImport({
       }
     },
     onWritten: async () => {
-      for (const w of await rulesAfterInForce(client, structure.project.id, structure.rulesAfter)) {
+      for (const w of await rulesAfterInForce(clientRules(client), structure.rulesAfter, () =>
+        client.projects.get(structure.project.id),
+      )) {
         ruleWarnings.push(w);
         onWarning(w, { document: null });
       }
@@ -257,38 +253,4 @@ function withImportRecord(part, kind, source, entriesAdded = null) {
         : {}),
     },
   };
-}
-
-/** The warning for IGT's rules the server refused to put in force with `err`. */
-export const rulesNotSetNote = (err) =>
-  t('The annotation rules were not set: {reason}', { reason: humanizeError(err) });
-
-/**
- * Put in force the rules a plan names for after its last request
- * (`rulesAfter`, PLAN-SHAPE.md): other apps' rules on the layers it made,
- * each where the data allows (`declareOtherLayerRules`), then IGT's own on
- * the project as it now stands (`declareIgtRules`, repairing or not as the
- * plan says). Answers the warnings: each rule left out, or a failure to
- * declare. Never throws: the documents are written whatever the rules do.
- */
-async function rulesAfterInForce(client, projectId, rulesAfter) {
-  const warnings = [];
-  if (rulesAfter?.other?.length) {
-    await declareOtherLayerRules({
-      client,
-      restored: { rules: rulesAfter.other, ids: new Map() },
-      warnings,
-    });
-  }
-  if (rulesAfter?.igt) {
-    try {
-      const { notInForce } = await declareIgtRules(client, projectId, {
-        repair: !!rulesAfter.igt.repair,
-      });
-      warnings.push(...notInForce.map((f) => notInForceText([f])));
-    } catch (err) {
-      warnings.push(rulesNotSetNote(err));
-    }
-  }
-  return warnings;
 }

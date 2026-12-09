@@ -130,7 +130,7 @@ const planRules = async (entry, check, mayRepair = true) => {
  * in order, `check(entry, rules)` answering each check. With `repair: false`
  * a rule with a remedy the data breaks is pending rather than repaired.
  */
-export async function rulePlans(wanted, check, { repair = true } = {}) {
+async function rulePlans(wanted, check, { repair = true } = {}) {
   const plans = [];
   for (const w of wanted.filter((x) => !sameConstraints(x.stored, x.constraints))) {
     plans.push(await planRules(w, (rules) => check(w, rules), repair));
@@ -139,8 +139,7 @@ export async function rulePlans(wanted, check, { repair = true } = {}) {
 }
 
 /** The plans whose list to declare differs from the one stored. */
-export const plansToDeclare = (plans) =>
-  plans.filter((p) => !sameConstraints(p.entry.stored, p.target));
+const plansToDeclare = (plans) => plans.filter((p) => !sameConstraints(p.entry.stored, p.target));
 
 const pendingEntry = (entry, constraints, violationCount, needs) => ({
   layerId: entry.layerId,
@@ -171,64 +170,87 @@ export async function ensureLayerConstraints(
   wanted,
   { canManage = false, repair = true } = {},
 ) {
-  const result = { changed: false, repaired: false, pending: [] };
-  if (!canManage) return result;
+  if (!canManage) return { changed: false, repaired: false, pending: [] };
+  return settleLayerConstraints(
+    {
+      check: (w, rules) => client[BUNDLE[w.kind]].checkConstraints(w.layerId, rules),
+      declareAll: (toDeclare, pendingOf) => declareOnServer(client, toDeclare, pendingOf),
+    },
+    wanted,
+    { repair },
+  );
+}
 
+/**
+ * What ensureLayerConstraints does, over a server given as two calls:
+ * `check(entry, rules)`, a check's answer, and `declareAll(toDeclare,
+ * pendingOf)`, which declares the plans `plansToDeclare` gives (repairing
+ * first where a plan says), adds what a refusal names to `pendingOf`, and
+ * answers `{changed, repaired}`. Answers `{changed, repaired, pending}`. The
+ * app's server is a client (ensureLayerConstraints), and the converter's is
+ * the planned data, so both decide in this one sequence.
+ */
+export async function settleLayerConstraints(server, wanted, { repair = true } = {}) {
+  const result = { changed: false, repaired: false, pending: [] };
   // Reads only: each layer is checked before anything is written, so clean
   // data is declared with no repair, and a layer the data still breaks costs
   // its checks.
-  const plans = await rulePlans(
-    wanted,
-    (w, rules) => client[BUNDLE[w.kind]].checkConstraints(w.layerId, rules),
-    { repair },
-  );
+  const plans = await rulePlans(wanted, server.check, { repair });
   if (!plans.length) return result;
   const pendingOf = new Map();
   for (const p of plans) if (p.pending) pendingOf.set(p.entry.layerId, { ...p.pending });
   const toDeclare = plansToDeclare(plans);
-
   if (toDeclare.length) {
-    await client.withOperation(
-      'Set up layer rules', // i18n-ignore: an audit label, sent to the server
-      async () => {
-        const toRepair = toDeclare.filter((p) => p.repair.length);
-        if (toRepair.length) {
-          const answers = await client.batched((b) =>
-            toRepair.forEach((p) =>
-              b[BUNDLE[p.entry.kind]].repairConstraints(p.entry.layerId, p.repair),
-            ),
-          );
-          // A batch answers `{status, headers, body}` per operation.
-          result.repaired = answers.some((a) => a.body?.repaired?.length > 0);
-        }
-
-        const declare = (api, w, list) =>
-          api[BUNDLE[w.kind]].setConstraints(w.layerId, w.namespace, list, undefined, {
-            expected: w.stored ?? null,
-          });
-        if (toDeclare.length > 1) {
-          try {
-            await client.batched((b) => toDeclare.forEach((p) => declare(b, p.entry, p.target)));
-            result.changed = true;
-            return;
-          } catch (e) {
-            if (!isConstraintViolation(e) && statusOf(e) !== 409) throw e;
-          }
-        }
-        // One layer, or one refusal rolled the whole batch back: declare each
-        // on its own, taking out the rules each refusal names.
-        const one = await declareEach(
-          toDeclare,
-          (w, list) => declare(client, w, list),
-          pendingOf,
-          (w) => client[BUNDLE[w.kind]].get(w.layerId),
-        );
-        if (one) result.changed = true;
-      },
-      { kind: 'repair' },
-    );
+    const done = await server.declareAll(toDeclare, pendingOf);
+    result.changed = !!done.changed;
+    result.repaired = !!done.repaired;
   }
   result.pending = pendingAfter(plans, pendingOf);
+  return result;
+}
+
+/** ensureLayerConstraints' declarations through `client`, in one audited operation. */
+async function declareOnServer(client, toDeclare, pendingOf) {
+  const result = { changed: false, repaired: false };
+  await client.withOperation(
+    'Set up layer rules', // i18n-ignore: an audit label, sent to the server
+    async () => {
+      const toRepair = toDeclare.filter((p) => p.repair.length);
+      if (toRepair.length) {
+        const answers = await client.batched((b) =>
+          toRepair.forEach((p) =>
+            b[BUNDLE[p.entry.kind]].repairConstraints(p.entry.layerId, p.repair),
+          ),
+        );
+        // A batch answers `{status, headers, body}` per operation.
+        result.repaired = answers.some((a) => a.body?.repaired?.length > 0);
+      }
+
+      const declare = (api, w, list) =>
+        api[BUNDLE[w.kind]].setConstraints(w.layerId, w.namespace, list, undefined, {
+          expected: w.stored ?? null,
+        });
+      if (toDeclare.length > 1) {
+        try {
+          await client.batched((b) => toDeclare.forEach((p) => declare(b, p.entry, p.target)));
+          result.changed = true;
+          return;
+        } catch (e) {
+          if (!isConstraintViolation(e) && statusOf(e) !== 409) throw e;
+        }
+      }
+      // One layer, or one refusal rolled the whole batch back: declare each
+      // on its own, taking out the rules each refusal names.
+      const one = await declareEach(
+        toDeclare,
+        (w, list) => declare(client, w, list),
+        pendingOf,
+        (w) => client[BUNDLE[w.kind]].get(w.layerId),
+      );
+      if (one) result.changed = true;
+    },
+    { kind: 'repair' },
+  );
   return result;
 }
 
@@ -282,7 +304,7 @@ export async function declareEach(toDeclare, declare, pendingOf, changedElsewher
  * pending, and what a declaration was refused for), with what it needs.
  * Without refusals, `pendingOf` is the plans' own pending.
  */
-export function pendingAfter(
+function pendingAfter(
   plans,
   pendingOf = new Map(plans.filter((p) => p.pending).map((p) => [p.entry.layerId, p.pending])),
 ) {

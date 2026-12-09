@@ -30,7 +30,7 @@ import { queueStated, tagsetsChangedError } from './tagsetsSave.js';
 import { CORE_VOCAB_FIELDS } from './vocabFields.js';
 import { dropsReservedStatus } from './vocabDictionary.js';
 import { refusedMetadataBySave } from './refusedMetadata.js';
-import { refusedValuesText } from '../components/projects/settings/refusedValues.js';
+import { refusedValuesText } from './refusedValues.js';
 import { t } from '@ui/lib/i18n.js';
 
 const SETTINGS_KINDS = Object.freeze(['set_tagset', 'assign_tagset']);

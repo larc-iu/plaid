@@ -46,6 +46,7 @@ import { PlanGap } from './planGap.js';
 import { rulesAfterOfPlan } from './planRules.js';
 import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingest.js';
 import { checkPlan } from '../../plaid-igt/src/import/planShape.js';
+import { isRecorded } from '../../plaid-igt/src/import/rulesAfter.js';
 import { mediaFailedNote, mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';
 import {
   convertedNote,
@@ -253,10 +254,7 @@ export async function readPlan(structure) {
   // The requests the sender makes: a document too large for one is refused
   // here as there, and whether the import is recorded is theirs.
   const parts = splitForIngest(structure, ingestLimitsFor(LIMITS));
-  const recorded =
-    parts.length > 1 ||
-    !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
-    !!structure.media?.length;
+  const recorded = isRecorded(structure, parts);
   assertName(composeData(p.name));
 
   const layers = layersOf(p);

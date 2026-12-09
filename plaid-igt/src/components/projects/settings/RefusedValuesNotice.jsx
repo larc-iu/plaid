@@ -6,7 +6,7 @@ import {
   countWord,
   unlistedParts,
   withMore,
-} from './refusedValues.js';
+} from '../../../domain/refusedValues.js';
 
 const mono = (c) => <span className="font-mono">{c}</span>;
 

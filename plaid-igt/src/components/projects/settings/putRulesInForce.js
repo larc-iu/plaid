@@ -1,7 +1,7 @@
 import { declareIgtRules } from '@/domain/igtConstraints';
 import { humanizeError, notifyError, notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
-import { NOT_IN_FORCE_TITLE, notInForceText } from './refusedValues.js';
+import { NOT_IN_FORCE_TITLE, notInForceText } from '../../../domain/refusedValues.js';
 
 /**
  * After a save of tagsets or fields: every field's rules on the server made

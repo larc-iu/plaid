@@ -14,14 +14,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // Plain modules that live under components/ beside the screens that use
 // them, and that the importers and exporters run: the project setup, the
-// search the LIFT examples come from, the words of a refused value. None of
+// search the LIFT examples come from. None of
 // them imports React.
 const PLAIN_UNDER_COMPONENTS = new Set([
   'plaid-igt/src/components/projects/setup/executeSetup.js',
   'plaid-igt/src/components/projects/search/searchRunner.js',
   'plaid-igt/src/components/projects/search/searchQueries.js',
   'plaid-igt/src/components/projects/search/hitsCsv.js',
-  'plaid-igt/src/components/projects/settings/refusedValues.js',
 ]);
 
 const forbidden = (id) =>

@@ -169,21 +169,6 @@ const KNOWN = {
     'a new id | const id = uuidv7();',
     'a new id | { id: uuidv7(), ...(tokenEdges?.length ? { tokenEdges } : {}) },',
   ],
-  // The warning a rule left out of force gives (notInForceText) lives beside
-  // the settings screen that shows it, and the sender's own warning
-  // (rulesNotSetNote) beside the sender, which runs the setup screen's
-  // executor for the engines that do not plan. Moving the two warnings to
-  // domain code ends these.
-  'plaid-convert/src/planRules.js': [
-    'a screen or a hook | ../../plaid-igt/src/components/projects/settings/refusedValues.js',
-  ],
-  'plaid-igt/src/import/runProjectImport.js': [
-    'a screen or a hook | ../components/projects/settings/refusedValues.js',
-    'a screen or a hook | ../components/projects/setup/executeSetup.js',
-  ],
-  'plaid-igt/src/domain/importFinish.js': [
-    'a screen or a hook | ../components/projects/settings/refusedValues.js',
-  ],
   // The app's recording readiness asks a browser's player and paints
   // before a conversion. The converter's reading of a plan never calls it
   // (it decides with readyRecording.js, every type playable): the module is
