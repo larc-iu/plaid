@@ -11,8 +11,15 @@ export const copy = {
   // button copies in the user's favorite format (persisted in localStorage);
   // the caret opens a format menu, and picking a format copies AND becomes
   // the new favorite.
+  // Storage that cannot be read (blocked site data) gives the default, and
+  // one that refuses the write leaves the favorite as it was.
   _favoriteCopyFormat() {
-    const stored = localStorage.getItem(COPY_FORMAT_STORAGE_KEY);
+    let stored = null;
+    try {
+      stored = localStorage.getItem(COPY_FORMAT_STORAGE_KEY);
+    } catch {
+      /* storage unavailable */
+    }
     return COPY_FORMATS.some((f) => f.id === stored) ? stored : 'plain';
   },
 
@@ -197,7 +204,11 @@ export const copy = {
                     class="igt-copy__item ${f.id === fav ? 'is-fav' : ''}"
                     role="menuitem"
                     @click=${() => {
-                      localStorage.setItem(COPY_FORMAT_STORAGE_KEY, f.id);
+                      try {
+                        localStorage.setItem(COPY_FORMAT_STORAGE_KEY, f.id);
+                      } catch {
+                        /* storage unavailable */
+                      }
                       this._copySentence(sentence, ctx, f.id);
                     }}
                   >
