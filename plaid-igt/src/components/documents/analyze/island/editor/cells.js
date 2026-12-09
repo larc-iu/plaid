@@ -518,7 +518,7 @@ export const cells = {
   // first: a value it refuses (a closed tagset) keeps the page, and the
   // refusal puts focus and the typed text back in the cell (REV-HFT-1).
   _navAcrossPage(current, tier, dir) {
-    const pageCount = Math.ceil((this.doc.sentences || []).length / this.constructor.PAGE_SIZE);
+    const pageCount = Math.ceil((this.doc.sentences || []).length / this._perPage());
     const target = this._page + (dir === 'next' ? 1 : -1);
     if (target < 0 || target >= pageCount) return false;
     this._refusedLeave = null;

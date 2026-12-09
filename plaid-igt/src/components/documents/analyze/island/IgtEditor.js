@@ -52,6 +52,7 @@ import { pairPicker } from './editor/pairPicker.js';
 import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
 import { redraw } from './editor/redraw.js';
+import { readPageSize } from './editor/pageSize.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
 import { keys } from '@/lib/keymap.js';
 import { onOnlineChange } from '@ui/lib/retrying.js';
@@ -173,6 +174,9 @@ export class IgtEditor {
     // Sentence pagination: big documents (hundreds of sentences) make the full
     // grid multi-second to build, so only one page of sentences is in the DOM.
     this._page = page;
+    // How many sentences a page holds: the size this person picked in this
+    // browser (editor/pageSize.js), else PAGE_SIZE. Read through _perPage.
+    this._pageSize = readPageSize();
     // Pluggable gloss-guess source (see domain/glossGuess.js): assign a
     // different (sentences, fields) => { id, guessFor } factory to swap the
     // algorithm (e.g. a service-backed one). The default asks the linked
@@ -389,7 +393,7 @@ export class IgtEditor {
       analyzeFocus.clear(); // stale target — drop it
       return;
     }
-    this._setPage(Math.floor(idx / this.constructor.PAGE_SIZE), false, { replace: true });
+    this._setPage(Math.floor(idx / this._perPage()), false, { replace: true });
     requestAnimationFrame(() => {
       const el = this.container.querySelector(
         `.igt-sentence[data-sentence-id="${req.sentenceId}"]`,
@@ -1014,6 +1018,8 @@ export class IgtEditor {
     >`;
   }
 
+  // The sentences on a page for a person who has not picked a size
+  // (editor/pageSize.js). Tests set it lower.
   static PAGE_SIZE = 25;
 }
 

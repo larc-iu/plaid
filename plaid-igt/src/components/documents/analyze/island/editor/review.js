@@ -439,7 +439,7 @@ export const review = {
   // stay as they were and false is returned. The cell being left is committed
   // first, and a value it refuses keeps the page (REV-HFT-1).
   _sweepAcrossPages(dir, stops) {
-    const pageCount = Math.ceil((this.doc.sentences || []).length / this.constructor.PAGE_SIZE);
+    const pageCount = Math.ceil((this.doc.sentences || []).length / this._perPage());
     const from = this._page;
     const step = dir === 'next' ? 1 : -1;
     if (from + step < 0 || from + step >= pageCount) return false;

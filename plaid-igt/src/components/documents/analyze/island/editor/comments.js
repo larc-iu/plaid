@@ -92,7 +92,7 @@ export const comments = {
   // Nothing changed there, nothing drawn.
   _renderComments() {
     const ids = [];
-    const size = this.constructor.PAGE_SIZE;
+    const size = this._perPage();
     const start = this._page * size;
     for (const s of (this.doc.sentences || []).slice(start, start + size)) {
       const was = this._drawnWith?.get(s.id);

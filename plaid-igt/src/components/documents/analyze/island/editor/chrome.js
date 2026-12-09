@@ -26,6 +26,7 @@ import {
   PAGER_FOOT,
 } from '@ui/components/shared/runBar.js';
 import { t } from '@ui/lib/i18n.js';
+import { PAGE_SIZES, writePageSize } from './pageSize.js';
 
 // The grid's frame: the page template, the pager and toolbar, the legend,
 // the tooltips' wording, and one sentence's block.
@@ -157,10 +158,11 @@ export const chrome = {
     // it runs from a click handler rather than from render.
     this._lastCtx = ctx;
 
-    // One page of sentences in the DOM (see PAGE_SIZE). Sentence numbering
-    // stays GLOBAL; cross-page movement is handled by the pager and the search
+    // One page of sentences in the DOM (_perPage). Sentence numbering stays
+    // GLOBAL; cross-page movement is handled by the pager and the search
     // click-through (_consumeFocusRequest pages first).
-    const pageCount = Math.max(1, Math.ceil(sentences.length / this.constructor.PAGE_SIZE));
+    const size = this._perPage();
+    const pageCount = Math.max(1, Math.ceil(sentences.length / size));
     const clamped = Math.min(Math.max(0, this._page), pageCount - 1);
     // A page past the end (a link, or deletes that took pages away) shows the
     // last, and the URL is told so in place: it never names a page not shown.
@@ -168,8 +170,8 @@ export const chrome = {
       this._page = clamped;
       this._tell(clamped, { replace: true });
     }
-    const pageStart = this._page * this.constructor.PAGE_SIZE;
-    const pageSentences = sentences.slice(pageStart, pageStart + this.constructor.PAGE_SIZE);
+    const pageStart = this._page * size;
+    const pageSentences = sentences.slice(pageStart, pageStart + size);
     // Which of them this render works out again (redraw.js): their guard key
     // moves, and every other sentence keeps the drawing it has.
     const redrawn = this._sentencesToRedraw(this._renderWhy || {}, pageSentences, pageStart);
@@ -228,6 +230,80 @@ export const chrome = {
     }
   },
 
+  // How many sentences a page holds now.
+  _perPage() {
+    return this._pageSize ?? this.constructor.PAGE_SIZE;
+  },
+
+  // Show `size` sentences a page from now on, in this browser for every
+  // document (editor/pageSize.js). The page shown is the one holding the
+  // sentence the reader was on: the cell's they came to the select from, else
+  // the first sentence on screen. The URL is told in place, as a page no one
+  // turned to. From the foot of the page, the top of the new page is
+  // scrolled to, as the foot pager does.
+  _setPageSize(size, where = 'top') {
+    if (!PAGE_SIZES.includes(size) || size === this._perPage()) return;
+    const sentences = this.doc.sentences || [];
+    const anchor = this._sizeAnchor ?? this._firstSentenceOnScreen();
+    let at = anchor == null ? -1 : sentences.findIndex((s) => s.id === anchor);
+    if (at < 0) at = Math.min(this._page * this._perPage(), Math.max(0, sentences.length - 1));
+    this._pageSize = size;
+    writePageSize(size);
+    const page = Math.floor(at / size);
+    if (page !== this._page) {
+      this._page = page;
+      this._tell(page, { replace: true });
+    }
+    this._render(true);
+    if (where === 'bottom') {
+      try {
+        this.container.scrollIntoView({ block: 'start' });
+      } catch {
+        /* noop */
+      }
+    }
+  },
+
+  // The id of the first sentence of the page still on screen, or null.
+  _firstSentenceOnScreen() {
+    for (const el of this.container.querySelectorAll('.igt-sentence')) {
+      if (el.getBoundingClientRect().bottom > 0) return el.dataset.sentenceId;
+    }
+    return null;
+  },
+
+  // The select of sentences per page, beside the pager or the count. Not
+  // drawn for a document no larger than the smallest choice. The sentence
+  // of the cell focus came from is kept while the select has focus, so each
+  // pick in it keeps that sentence on the page (_setPageSize).
+  _pageSizeSelect(total, where) {
+    if (total <= PAGE_SIZES[0]) return nothing;
+    const size = this._perPage();
+    return html`<select
+      class="igt-pager__size"
+      aria-label=${t('Sentences per page')}
+      @click=${(e) => e.stopPropagation()}
+      @focus=${(e) => {
+        const from = e.relatedTarget;
+        this._sizeAnchor = from && this.container.contains(from) ? this._sentenceOf(from) : null;
+      }}
+      @blur=${() => {
+        this._sizeAnchor = null;
+      }}
+      @change=${(e) => {
+        e.stopPropagation();
+        this._setPageSize(Number(e.target.value), where);
+      }}
+    >
+      ${PAGE_SIZES.map(
+        (n) =>
+          html`<option value=${String(n)} .selected=${n === size}>
+            ${t('{n} per page', { n })}
+          </option>`,
+      )}
+    </select>`;
+  },
+
   // Tell the page around the island the page shown, kept until its echo
   // comes back (setPage).
   _tell(page, opts) {
@@ -239,8 +315,8 @@ export const chrome = {
   // plaid-ui's RunBarPager in lit-html: in the run row at the top, and the
   // same pager centred under the last sentence.
   _pager(total, pageCount, where) {
-    const start = this._page * this.constructor.PAGE_SIZE;
-    const end = Math.min(total, start + this.constructor.PAGE_SIZE);
+    const start = this._page * this._perPage();
+    const end = Math.min(total, start + this._perPage());
     const btn = (icon, target, title, disabled) =>
       html` <button
         type="button"
@@ -267,7 +343,9 @@ export const chrome = {
       </div>
     `;
     return where === 'bottom'
-      ? html`<div class="igt-pager-foot ${PAGER_FOOT}">${pager}</div>`
+      ? html`<div class="igt-pager-foot ${PAGER_FOOT}">
+          ${pager}${this._pageSizeSelect(total, 'bottom')}
+        </div>`
       : pager;
   },
 
@@ -317,6 +395,7 @@ export const chrome = {
           : html`<span class="igt-toolbar__count ${RUN_COUNT}"
               >${t('{n, plural, one {# sentence} other {# sentences}}', { n: nSent })}</span
             >`}
+        ${this._pageSizeSelect(nSent, 'top')}
         <span class="igt-status-mount ms-auto"></span>
         <button
           type="button"

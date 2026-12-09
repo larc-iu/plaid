@@ -91,6 +91,7 @@ export const redraw = {
       this.assistantOnline,
       this._dockFits,
       this._page,
+      this._perPage(),
       [...this._collapsedRows].join('\u0000'),
       this._copyMenu,
       this._copiedFlash,

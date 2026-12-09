@@ -388,6 +388,8 @@ The built-in detector's options change what is proposed:
 The **Analyze** tab is where interlinearization happens.
 It shows each sentence with its words, the morphemes under each word, and a row for every annotation field.
 Long documents are shown twenty-five sentences at a time, with a pager above and below the grid.
+The select beside the pager sets how many sentences a page holds: 5, 10, 25 or 50.
+The choice holds for every document, in this browser.
 
 Click a row's label to choose which rows show.
 A minimized row stays as a thin stripe you can click back open.
