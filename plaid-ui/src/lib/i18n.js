@@ -37,6 +37,7 @@
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
 import { IntlMessageFormat } from 'intl-messageformat';
+import { setTranslator } from '../../../plaid-convert/src/messages.js';
 
 /** The languages the interface comes in, each named in itself. */
 export const LANGUAGES = Object.freeze([
@@ -125,6 +126,11 @@ export { tx } from './i18nMarkup.js';
 
 /** The language in use, as a BCP 47 code, for Intl formatters. */
 export const language = () => i18next.language;
+
+// The pure code in plaid-convert (the importers, the exporters, the shared
+// helpers) writes its messages through this layer too: it is given t() at
+// load (plaid-convert/src/messages.js).
+setTranslator({ t, language });
 
 /**
  * Names in a running list, joined as the language joins them: "A", "A and

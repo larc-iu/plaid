@@ -3,6 +3,9 @@
 // prefix, so a list mounted without this fails loudly rather than remembering
 // its sort somewhere nobody chose.
 import { configureUi } from '@ui/lib/uiConfig.js';
+// The language layer, as main.jsx loads it: it gives plaid-convert's code its
+// translator (plaid-convert/src/messages.js), whichever module a test imports.
+import '@ui/lib/i18n.js';
 import { APP_ROUTES } from '../appRoutes.js';
 
 // The shared package's own tests run here as well as this app's, and a shared
