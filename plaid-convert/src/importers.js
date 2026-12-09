@@ -88,7 +88,7 @@ import {
   bulkAddParts,
   planVocabAddition,
   vocabularyTargets,
-} from '../../plaid-igt/src/import/vocabBulkWrite.js';
+} from '../../plaid-igt/src/import/vocabBulkPlan.js';
 import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
 import { setupDataFor } from '../../plaid-igt/src/import/projectSetup.js';
