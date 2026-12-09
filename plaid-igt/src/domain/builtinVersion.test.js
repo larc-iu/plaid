@@ -65,9 +65,12 @@ describe('a built-in rule version', () => {
   for (const [name, entries] of Object.entries(ENTRIES)) {
     it(`${name} names every file its writes depend on, in path order`, () => {
       const autoPass = `${D}autoPass.js`;
+      // The provenance helpers, which the closure reaches itself, named once.
       const expected = [
-        ...importClosure([autoPass, ...entries.map((e) => D + e)], [autoPass]),
-        PROVENANCE,
+        ...new Set([
+          ...importClosure([autoPass, ...entries.map((e) => D + e)], [autoPass]),
+          PROVENANCE,
+        ]),
       ].sort();
       expect(BUILTIN_SOURCES[name]).toEqual(expected);
       expect(BUILTIN_SOURCES[name]).toContain(`${D}precedent.js`);
