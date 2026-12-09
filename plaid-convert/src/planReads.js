@@ -769,7 +769,7 @@ export async function readPlan(structure) {
         assertStorable('Guideline body', body);
         return { id: g.id, project: p.id, title, pinned: !!g.pinned, body };
       })
-      .sort((a, b) => byString(a.title, b.title) || byString(a.id, b.id)),
+      .sort((a, b) => byUtf8(a.title, b.title) || byString(a.id, b.id)),
     media: recordings,
     users,
     tokenLayers,

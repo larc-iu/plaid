@@ -264,7 +264,9 @@ limits, the name folding, the orders, composition and the rule checks. The
 rules an import puts in force after its last request are decided by the
 app's own functions (`src/planRules.js`). A plan that asks for something the
 reader does not model throws a `PlanGap`: the conversion fails, never
-guesses.
+guesses. So does a rule the app would put in force by repairing the data
+(a FLEx backup or a CLDF dataset whose field holds two values on one word):
+the converter gives no output rather than a changed one.
 
 The tests run under plaid-igt's vitest (`npm test` there), as plaid-ui's do.
 Lint and Prettier are this package's own (`npm ci && npm run lint`). Two runs
