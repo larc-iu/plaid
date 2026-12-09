@@ -3,70 +3,96 @@
 // bundle holds it. A module of its own, loaded the first time a rule stamps,
 // so the page does not carry this text until a rule runs.
 
-import s0 from '../../../plaid-client-js/src/provenance.js?raw';
-import s24 from '../../../plaid-client-js/src/ids.js?raw';
-import s1 from './affixMarkers.js?raw';
-import s2 from './analysisMemory.js?raw';
-import s3 from './autoLink.js?raw';
-import s4 from './autoPass.js?raw';
-import s6 from './fieldNames.js?raw';
-import s7 from './igtConfig.js?raw';
-import s9 from './mutations/analysisCopy.js?raw';
-import s10 from './mutations/vocab.js?raw';
-import s11 from './mwe.js?raw';
-import s12 from './precedent.js?raw';
-import s13 from './tagsets.js?raw';
-import s14 from './virtualMorpheme.js?raw';
-import s15 from './vocabDictionary.js?raw';
-import s16 from './vocabFields.js?raw';
-import s17 from './vocabLookup.js?raw';
-import s18 from './zeroMorph.js?raw';
-import s19 from '@ui/domain/collation.js?raw';
-import s20 from '@ui/domain/morphemes.js?raw';
-import s21 from '@ui/domain/pendingIds.js?raw';
-import s23 from '@ui/domain/setupGuard.js?raw';
-import s25 from '@ui/domain/glossCase.js?raw';
-import s30 from '@ui/lib/unicodeRanges.js?raw';
-import s26 from '@ui/domain/punctuationClasses.js?raw';
-import s31 from '@ui/domain/igtWordBreaks.js?raw';
-import s32 from './mutations/spans.js?raw';
-import s33 from './mutations/equalsRule.js?raw';
-import s34 from './writeLabel.js?raw';
-import s35 from '@ui/lib/i18n.js?raw';
-import s37 from '@ui/lib/i18nMarkup.js?raw';
-import s36 from './wordLink.js?raw';
+import s0 from '../../../plaid-client-js/src/ids.js?raw';
+import s1 from '../../../plaid-convert/src/client/entryForms.js?raw';
+import s2 from '../../../plaid-convert/src/client/ids.js?raw';
+import s3 from '../../../plaid-convert/src/client/provenance.js?raw';
+import s4 from '../../../plaid-convert/src/client/roles.js?raw';
+import s5 from '../../../plaid-convert/src/igt/domain/affixMarkers.js?raw';
+import s6 from '../../../plaid-convert/src/igt/domain/fieldNames.js?raw';
+import s7 from '../../../plaid-convert/src/igt/domain/igtConfig.js?raw';
+import s8 from '../../../plaid-convert/src/igt/domain/mutations/equalsRule.js?raw';
+import s9 from '../../../plaid-convert/src/igt/domain/mwe.js?raw';
+import s10 from '../../../plaid-convert/src/igt/domain/tagsets.js?raw';
+import s11 from '../../../plaid-convert/src/igt/domain/virtualMorpheme.js?raw';
+import s12 from '../../../plaid-convert/src/igt/domain/vocabDictionary.js?raw';
+import s13 from '../../../plaid-convert/src/igt/domain/vocabFields.js?raw';
+import s14 from '../../../plaid-convert/src/igt/domain/vocabLookup.js?raw';
+import s15 from '../../../plaid-convert/src/igt/domain/zeroMorph.js?raw';
+import s16 from '../../../plaid-convert/src/messages.js?raw';
+import s17 from '../../../plaid-convert/src/ui/domain/collation.js?raw';
+import s18 from '../../../plaid-convert/src/ui/domain/glossCase.js?raw';
+import s19 from '../../../plaid-convert/src/ui/domain/igtWordBreaks.js?raw';
+import s20 from '../../../plaid-convert/src/ui/domain/morphemes.js?raw';
+import s21 from '../../../plaid-convert/src/ui/domain/punctuationClasses.js?raw';
+import s22 from '../../../plaid-convert/src/ui/lib/unicodeRanges.js?raw';
+import s23 from './affixMarkers.js?raw';
+import s24 from './analysisMemory.js?raw';
+import s25 from './autoLink.js?raw';
+import s26 from './autoPass.js?raw';
+import s27 from './igtConfig.js?raw';
+import s28 from './mutations/analysisCopy.js?raw';
+import s29 from './mutations/equalsRule.js?raw';
+import s30 from './mutations/spans.js?raw';
+import s31 from './mutations/vocab.js?raw';
+import s32 from './mwe.js?raw';
+import s33 from './precedent.js?raw';
+import s34 from './virtualMorpheme.js?raw';
+import s35 from './vocabDictionary.js?raw';
+import s36 from './vocabLookup.js?raw';
+import s37 from './wordLink.js?raw';
+import s38 from './writeLabel.js?raw';
+import s39 from './zeroMorph.js?raw';
+import s40 from '../../../plaid-ui/src/domain/collation.js?raw';
+import s41 from '../../../plaid-ui/src/domain/pendingIds.js?raw';
+import s42 from '../../../plaid-ui/src/domain/setupGuard.js?raw';
+import s43 from '../../../plaid-ui/src/lib/i18n.js?raw';
+import s44 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
 
 export const SOURCE_TEXTS = {
-  'plaid-client-js/src/ids.js': s24,
-  'plaid-client-js/src/provenance.js': s0,
-  'plaid-igt/src/domain/affixMarkers.js': s1,
-  'plaid-igt/src/domain/analysisMemory.js': s2,
-  'plaid-igt/src/domain/autoLink.js': s3,
-  'plaid-igt/src/domain/autoPass.js': s4,
-  'plaid-igt/src/domain/fieldNames.js': s6,
-  'plaid-igt/src/domain/igtConfig.js': s7,
-  'plaid-igt/src/domain/mutations/analysisCopy.js': s9,
-  'plaid-igt/src/domain/mutations/equalsRule.js': s33,
-  'plaid-igt/src/domain/mutations/spans.js': s32,
-  'plaid-igt/src/domain/mutations/vocab.js': s10,
-  'plaid-igt/src/domain/mwe.js': s11,
-  'plaid-igt/src/domain/precedent.js': s12,
-  'plaid-igt/src/domain/tagsets.js': s13,
-  'plaid-igt/src/domain/virtualMorpheme.js': s14,
-  'plaid-igt/src/domain/vocabDictionary.js': s15,
-  'plaid-igt/src/domain/vocabFields.js': s16,
-  'plaid-igt/src/domain/vocabLookup.js': s17,
-  'plaid-igt/src/domain/wordLink.js': s36,
-  'plaid-igt/src/domain/writeLabel.js': s34,
-  'plaid-igt/src/domain/zeroMorph.js': s18,
-  'plaid-ui/src/domain/collation.js': s19,
-  'plaid-ui/src/domain/glossCase.js': s25,
-  'plaid-ui/src/domain/morphemes.js': s20,
-  'plaid-ui/src/domain/pendingIds.js': s21,
-  'plaid-ui/src/domain/igtWordBreaks.js': s31,
-  'plaid-ui/src/domain/punctuationClasses.js': s26,
-  'plaid-ui/src/domain/setupGuard.js': s23,
-  'plaid-ui/src/lib/i18n.js': s35,
-  'plaid-ui/src/lib/i18nMarkup.js': s37,
-  'plaid-ui/src/lib/unicodeRanges.js': s30,
+  'plaid-client-js/src/ids.js': s0,
+  'plaid-convert/src/client/entryForms.js': s1,
+  'plaid-convert/src/client/ids.js': s2,
+  'plaid-convert/src/client/provenance.js': s3,
+  'plaid-convert/src/client/roles.js': s4,
+  'plaid-convert/src/igt/domain/affixMarkers.js': s5,
+  'plaid-convert/src/igt/domain/fieldNames.js': s6,
+  'plaid-convert/src/igt/domain/igtConfig.js': s7,
+  'plaid-convert/src/igt/domain/mutations/equalsRule.js': s8,
+  'plaid-convert/src/igt/domain/mwe.js': s9,
+  'plaid-convert/src/igt/domain/tagsets.js': s10,
+  'plaid-convert/src/igt/domain/virtualMorpheme.js': s11,
+  'plaid-convert/src/igt/domain/vocabDictionary.js': s12,
+  'plaid-convert/src/igt/domain/vocabFields.js': s13,
+  'plaid-convert/src/igt/domain/vocabLookup.js': s14,
+  'plaid-convert/src/igt/domain/zeroMorph.js': s15,
+  'plaid-convert/src/messages.js': s16,
+  'plaid-convert/src/ui/domain/collation.js': s17,
+  'plaid-convert/src/ui/domain/glossCase.js': s18,
+  'plaid-convert/src/ui/domain/igtWordBreaks.js': s19,
+  'plaid-convert/src/ui/domain/morphemes.js': s20,
+  'plaid-convert/src/ui/domain/punctuationClasses.js': s21,
+  'plaid-convert/src/ui/lib/unicodeRanges.js': s22,
+  'plaid-igt/src/domain/affixMarkers.js': s23,
+  'plaid-igt/src/domain/analysisMemory.js': s24,
+  'plaid-igt/src/domain/autoLink.js': s25,
+  'plaid-igt/src/domain/autoPass.js': s26,
+  'plaid-igt/src/domain/igtConfig.js': s27,
+  'plaid-igt/src/domain/mutations/analysisCopy.js': s28,
+  'plaid-igt/src/domain/mutations/equalsRule.js': s29,
+  'plaid-igt/src/domain/mutations/spans.js': s30,
+  'plaid-igt/src/domain/mutations/vocab.js': s31,
+  'plaid-igt/src/domain/mwe.js': s32,
+  'plaid-igt/src/domain/precedent.js': s33,
+  'plaid-igt/src/domain/virtualMorpheme.js': s34,
+  'plaid-igt/src/domain/vocabDictionary.js': s35,
+  'plaid-igt/src/domain/vocabLookup.js': s36,
+  'plaid-igt/src/domain/wordLink.js': s37,
+  'plaid-igt/src/domain/writeLabel.js': s38,
+  'plaid-igt/src/domain/zeroMorph.js': s39,
+  'plaid-ui/src/domain/collation.js': s40,
+  'plaid-ui/src/domain/pendingIds.js': s41,
+  'plaid-ui/src/domain/setupGuard.js': s42,
+  'plaid-ui/src/lib/i18n.js': s43,
+  'plaid-ui/src/lib/i18nMarkup.js': s44,
 };

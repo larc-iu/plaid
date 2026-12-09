@@ -51,7 +51,7 @@ const importClosure = (entries, leaves) => {
 const D = 'plaid-igt/src/domain/';
 // The convention's helpers: the stamp a rule writes, and which links count as
 // machine-unverified and so may be replaced.
-const PROVENANCE = 'plaid-client-js/src/provenance.js';
+const PROVENANCE = 'plaid-convert/src/client/provenance.js';
 const ENTRIES = {
   [BUILTIN_LINK_PRECEDENT]: ['autoLink.js', 'mutations/vocab.js'],
   [BUILTIN_ANALYSIS_COPY]: ['analysisMemory.js', 'mutations/analysisCopy.js'],
