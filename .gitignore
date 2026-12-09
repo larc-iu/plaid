@@ -74,5 +74,7 @@ playwright-report/
 
 # Agent-facing plan, kept out of history (see the agent-doc convention)
 
-# The client's type declarations, generated from its JSDoc by `npm run types`
+# The client's type declarations, generated from its JSDoc by `npm run types`,
+# with those of its helpers that moved to plaid-convert
 /plaid-client-js/src/*.d.ts
+/plaid-convert/src/client/*.d.ts

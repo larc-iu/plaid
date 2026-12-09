@@ -20,7 +20,7 @@
   "scripts": {
     "test": "node --test",
     "types": "npm run clean-types && tsc -p .",
-    "clean-types": "node -e \"const fs = require('fs'); for (const f of fs.readdirSync('src')) if (f.endsWith('.d.ts')) fs.rmSync('src/' + f)\"",
+    "clean-types": "node -e \"const fs = require('fs'); for (const d of ['src/', '../plaid-convert/src/client/']) for (const f of fs.readdirSync(d)) if (f.endsWith('.d.ts')) fs.rmSync(d + f)\"",
     "prepack": "npm run types",
     "postpack": "npm run clean-types"
   },
