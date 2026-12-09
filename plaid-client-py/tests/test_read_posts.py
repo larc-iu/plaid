@@ -35,7 +35,8 @@ def _py_pattern(source):
 
 
 def test_errors_js_services_js_and_services_py_keep_one_list():
-    ui = _js_pattern(_read('plaid-ui', 'src', 'lib', 'errors.js'))
+    # plaid-ui's errors.js moved to plaid-convert/src/ui.
+    ui = _js_pattern(_read('plaid-convert', 'src', 'ui', 'lib', 'errors.js'))
     assert _js_pattern(_read('plaid-client-js', 'src', 'services.js')) == ui
     assert _py_pattern(_read('plaid-client-py', 'src', 'plaid_client', 'services.py')) == ui
 

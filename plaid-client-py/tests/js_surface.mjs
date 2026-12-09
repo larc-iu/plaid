@@ -81,8 +81,16 @@ function bodyOf(rest) {
 // constructor of PlaidClient, by name: its parameter list and body.
 const FUNCS = {};
 const srcDir = dirname(fileURLToPath(pathToFileURL(process.argv[2]).href));
-for (const file of readdirSync(srcDir).filter((f) => f.endsWith('.js'))) {
-  const text = readFileSync(join(srcDir, file), 'utf8');
+// The client's pure helpers moved to plaid-convert/src/client, and the client
+// re-exports them, so their functions are read there.
+const movedDir = join(srcDir, '../../plaid-convert/src/client');
+const sources = [srcDir, movedDir].flatMap((dir) =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith('.js') && !f.endsWith('.test.js'))
+    .map((f) => join(dir, f)),
+);
+for (const file of sources) {
+  const text = readFileSync(file, 'utf8');
   for (const m of text.matchAll(/^(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/gm)) {
     const [list, rest] = header(text.slice(m.index + m[0].length - 1));
     FUNCS[m[1]] = { list, body: bodyOf(rest) };
