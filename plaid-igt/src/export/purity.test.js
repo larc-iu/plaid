@@ -147,39 +147,16 @@ const KNOWN = {
   // The converter's reading of a plan decides with the app's own functions,
   // each pure, beside others in its module that are not (CLIENT as above).
   // The rule decisions (igtConstraints.js) sit beside queueNewField, which
-  // mints a field layer's id, and pull in bulk.js's withMintedIds. doublesIn
-  // sits beside findDoubles, which sorts its rows for the screen in the
-  // person's language. The ingest split (splitForIngest in ingest.js) sits
-  // beside the sender's upload in project.js, whose import writers mint ids.
-  // Moving each pure function to a module of its own ends these.
+  // mints a field layer's id. doublesIn sits beside findDoubles, which sorts
+  // its rows for the screen in the person's language. Moving each pure
+  // function to a module of its own ends these.
   'plaid-igt/src/domain/igtConstraints.js': [
     CLIENT,
     'a new id | const layer = newFieldLayer(field, projectConfig, uuidv7());',
   ],
-  'plaid-igt/src/domain/bulk.js': [
-    CLIENT,
-    'a new id | export const withMintedIds = (specs) => specs.map((s) => (s.id ? s : { ...s, id: uuidv7() }));',
-  ],
   'plaid-igt/src/domain/doubles.js': [
     CLIENT,
     "the person's language | a.docName.localeCompare(b.docName) ||",
-  ],
-  'plaid-igt/src/import/project.js': [
-    CLIENT,
-    'a new id | const id = uuidv7();',
-    'a new id | { id: uuidv7(), ...(tokenEdges?.length ? { tokenEdges } : {}) },',
-  ],
-  // The app's recording readiness asks a browser's player and paints
-  // before a conversion. The converter's reading of a plan never calls it
-  // (it decides with readyRecording.js, every type playable): the module is
-  // reached only through the sender's upload in import/project.js, beside
-  // the ingest split the reader uses. Moving splitForIngest out of ingest.js
-  // ends it.
-  'plaid-igt/src/domain/media/playableRecording.js': [
-    'a timer | const timer = setTimeout(() => resolve(true), timeoutMs);',
-    'a timer | const timer = setTimeout(resolve, 100);',
-    'a timer | setTimeout(() => {',
-    "the page | const el = document.createElement(type.startsWith('video/') ? 'video' : 'audio');",
   ],
   // The tagset editor's order of values and its summaries, in the person's
   // language, beside the tagset readers the LaTeX book uses. No export calls

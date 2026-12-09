@@ -1,12 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { fakeClient } from '../../../plaid-client-js/src/testing.js';
-import {
-  DEFAULT_INGEST_BYTES,
-  DocumentTooLarge,
-  ingestLimitsFor,
-  ingestStructure,
-  splitForIngest,
-} from './ingest.js';
+import { DEFAULT_INGEST_BYTES } from './ingestParts.js';
+import { DocumentTooLarge, ingestLimitsFor, ingestStructure, splitForIngest } from './ingest.js';
 import { runPlannedImport } from './runProjectImport.js';
 import { ImportCancelled } from './stamps.js';
 

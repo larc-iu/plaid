@@ -44,7 +44,7 @@ import {
 } from './served/rules.js';
 import { PlanGap } from './planGap.js';
 import { rulesAfterOfPlan } from './planRules.js';
-import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingest.js';
+import { ingestLimitsFor, splitForIngest } from '../../plaid-igt/src/import/ingestParts.js';
 import { checkPlan } from '../../plaid-igt/src/import/planShape.js';
 import { isRecorded } from '../../plaid-igt/src/import/rulesAfter.js';
 import { mediaFailedNote, mediaUploadFailure } from '../../plaid-igt/src/import/mediaUpload.js';

@@ -69,7 +69,7 @@ import {
 import { nodeLabel, ROLES } from '../../plaid-igt/src/import/elan/schema.js';
 import { matchMediaFiles, mixesTracks } from '../../plaid-igt/src/import/elan/buildDocuments.js';
 import { ELAN_OPERATION, planElanProject } from '../../plaid-igt/src/import/elan/plan.js';
-import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
+import { ingestLimitsFor } from '../../plaid-igt/src/import/ingestParts.js';
 import { readNativeArchive } from '../../plaid-igt/src/import/native/readArchive.js';
 import { nativeProjectName, planNativeProject } from '../../plaid-igt/src/import/native/plan.js';
 import { runArchiveImport } from '../../plaid-igt/src/import/native/run.js';
