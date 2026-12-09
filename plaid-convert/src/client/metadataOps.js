@@ -34,6 +34,7 @@ const MAX_KEY_LENGTH = 200;
 // whitespace controls.
 const isJavaWhitespace = (c) =>
   (/[\p{Zs}\p{Zl}\p{Zp}]/u.test(c) && c !== '\u00A0' && c !== '\u2007' && c !== '\u202F') ||
+  // eslint-disable-next-line no-control-regex -- the controls are the point
   /[\t\n\u000B\f\r\u001C-\u001F]/.test(c);
 
 /**
@@ -45,6 +46,7 @@ const isJavaWhitespace = (c) =>
 const validMetadataKey = (k) =>
   typeof k === 'string' &&
   k.length <= MAX_KEY_LENGTH &&
+  // eslint-disable-next-line no-control-regex -- the controls are the point
   !/[\u0000-\u001F\u007F]/.test(k) &&
   ![...k].every(isJavaWhitespace);
 

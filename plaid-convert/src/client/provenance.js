@@ -287,7 +287,6 @@ export const verifyOnEdit = (metadata) => (needsReview(metadata) ? PROV_CONFIRME
  * @param {string} userId
  * @returns {{prov: "contributed", provSource: string, provConfirmed: null}}
  */
-// eslint-disable-next-line no-unused-vars
 export const contributeOnEdit = (metadata, userId) => ({
   ...stampContributed(userId),
   [PROV.confirmedKey]: null,
