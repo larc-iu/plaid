@@ -205,6 +205,28 @@
         (is (= 1 (count (:token-layer/tokens m))))
         (is (= {"timeBegin" 0.5 "timeEnd" 1.25} (stringify-keys (:metadata (first (:token-layer/tokens a))))))))))
 
+;; PLAN-SHAPE gives `value` as optional, while the bulk routes require the key.
+(deftest a-span-and-a-relation-without-a-value-go-in-as-null
+  (let [ids (ids)
+        links (id)
+        project (update-in (igt-project ids) [:text-layers 0 :token-layers 0 :span-layers 0]
+                           assoc :relation-layers [{:id links :name "Links"}])
+        doc (igt-document ids)
+        [s1 s2] (map :id (tokens-of doc 0))
+        [a b] [(id) (id)]
+        doc (assoc-in doc [:text-layers 0 :token-layers 0 :span-layers 0]
+                      {:id (:translation ids)
+                       :spans [{:id a :tokens [s1]} {:id b :tokens [s2]}]
+                       :relation-layers [{:id links :relations [{:id (id) :source a :target b}]}]})
+        r (send-import admin-request {:project project :documents [doc]})]
+    (is (= 201 (:status r)) (pr-str (:body r)))
+    (let [d (:body (get-json admin-request (str "/api/v1/documents/" (:id doc) "?include-body=true")))
+          sl (-> d :document/text-layers first :text-layer/token-layers first
+                 :token-layer/span-layers first)]
+      (is (= [nil nil] (map :span/value (:span-layer/spans sl))))
+      (is (= [nil] (map :relation/value (-> sl :span-layer/relation-layers first
+                                            :relation-layer/relations)))))))
+
 (deftest makes-a-project-with-its-lexicon-guidelines-links-and-comments
   (let [ids (ids)
         vid (id)

@@ -418,20 +418,21 @@
                              :let [at (str at ".span-layers[" si "]")]
                              o (concat
                                 (bulk-ops (str at ".spans") "/api/v1/spans/bulk"
-                                          (for [{:keys [id tokens value metadata] :as s} (:spans sl)]
-                                            (cond-> (with-metadata {:id (str id) :span-layer-id (str (:id sl))
-                                                                    :tokens (mapv str tokens)}
-                                                      metadata)
-                                              (contains? s :value) (assoc :value value)))
+                                          ;; :value always goes, nil when the plan leaves it
+                                          ;; out, since the bulk route requires the key.
+                                          (for [{:keys [id tokens value metadata]} (:spans sl)]
+                                            (with-metadata {:id (str id) :span-layer-id (str (:id sl))
+                                                            :tokens (mapv str tokens) :value value}
+                                              metadata))
                                           false)
                                 (for [[ri rl] (map-indexed vector (:relation-layers sl))
                                       o (bulk-ops (str at ".relation-layers[" ri "].relations")
                                                   "/api/v1/relations/bulk"
-                                                  (for [{:keys [id source target value metadata] :as r} (:relations rl)]
-                                                    (cond-> (with-metadata {:id (str id) :relation-layer-id (str (:id rl))
-                                                                            :source (str source) :target (str target)}
-                                                              metadata)
-                                                      (contains? r :value) (assoc :value value)))
+                                                  (for [{:keys [id source target value metadata]} (:relations rl)]
+                                                    (with-metadata {:id (str id) :relation-layer-id (str (:id rl))
+                                                                    :source (str source) :target (str target)
+                                                                    :value value}
+                                                      metadata))
                                                   false)]
                                   o))]
                          o))]
