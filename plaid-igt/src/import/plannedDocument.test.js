@@ -2,7 +2,7 @@
 // behaviours the CLDF engine's tests pinned before it was a plan.
 import { describe, expect, it } from 'vitest';
 import { planBuiltDocument, planNewProject } from './projectPlan.js';
-import { setupDataFor } from './project.js';
+import { setupDataFor } from './projectSetup.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../domain/sentenceLinks.js';
 
 const counter = () => {

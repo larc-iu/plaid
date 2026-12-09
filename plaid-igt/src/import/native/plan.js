@@ -53,7 +53,7 @@ import {
   readScope,
   orthographyKey,
 } from '../../domain/igtConfig.js';
-import { resolveIgtTargets, setupDataFor } from '../project.js';
+import { resolveIgtTargets, setupDataFor } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
 import { NATIVE_ITEM_KEY } from '../lexicon.js';
 import { attributedBody } from './commentAttribution.js';

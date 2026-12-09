@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  createDocumentShell,
-  resolveIgtTargets,
-  setupDataFor,
-  writeDocumentLayers,
-} from './project.js';
+import { createDocumentShell, writeDocumentLayers } from './project.js';
+import { resolveIgtTargets, setupDataFor } from './projectSetup.js';
 import { defaultIgnoredTokensSetup } from '../domain/igtConfig.js';
 
 const role = (r) => ({ plaid: { role: r } });

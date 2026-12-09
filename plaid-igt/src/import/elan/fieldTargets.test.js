@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { similarField, missingFields } from './fieldTargets.js';
 import { existingFields } from '../../domain/fieldInventory.js';
-import { missingOrthographies, planNewFields, planOrthographies } from '../project.js';
+import { missingOrthographies, planNewFields, planOrthographies } from '../projectSetup.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (s) => ({ igt: { scope: s } });

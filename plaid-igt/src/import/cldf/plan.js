@@ -26,7 +26,12 @@ import { sameConfig } from '@ui/domain/configCells.js';
 import { IGT_NAMESPACE, readVocabFields } from '../../domain/igtConfig.js';
 import { ENTRY_ROLES, isReservedFieldName } from '../../domain/vocabFields.js';
 import { languagesToRecord } from '../projectLanguages.js';
-import { planNewFields, planOrthographies, resolveIgtTargets, setupDataFor } from '../project.js';
+import {
+  planNewFields,
+  planOrthographies,
+  resolveIgtTargets,
+  setupDataFor,
+} from '../projectSetup.js';
 import { planBuiltDocument, planNewProject } from '../projectPlan.js';
 import { missingFields } from '../elan/fieldTargets.js';
 

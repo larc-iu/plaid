@@ -48,7 +48,7 @@ import { ImportCancelled, priorImports, rereadPriorImports } from '../../import/
 import { elanTally } from '../../import/elan/tally';
 import { missingFields, similarField } from '../../import/elan/fieldTargets';
 import { existingFields } from '../../domain/fieldInventory';
-import { missingOrthographies } from '../../import/project';
+import { missingOrthographies } from '../../import/projectSetup';
 import { discoverExportLayers } from '../../export/exportLayers';
 import { shownNodeLabel } from './elan/shownNodeLabel.js';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../import/elan/tierNaming';

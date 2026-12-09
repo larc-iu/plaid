@@ -9,7 +9,7 @@ import { readFwbackup } from './fwbackup.js';
 import { parseFwdata } from './fwdataParser.js';
 import { parseFlextextFiles } from './flextextParser.js';
 import { buildDocuments } from './buildDocuments.js';
-import { setupDataFor } from '../project.js';
+import { setupDataFor } from '../projectSetup.js';
 import { readTextFile } from '@ui/lib/textFile.js';
 import { t } from '@ui/lib/i18n.js';
 

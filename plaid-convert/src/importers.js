@@ -100,7 +100,7 @@ import {
 } from '../../plaid-igt/src/import/vocabBulkWrite.js';
 import { planNewProject } from '../../plaid-igt/src/import/projectPlan.js';
 import { humanizeFieldName } from '../../plaid-igt/src/domain/vocabFields.js';
-import { setupDataFor } from '../../plaid-igt/src/import/project.js';
+import { setupDataFor } from '../../plaid-igt/src/import/projectSetup.js';
 import { runPlannedImport, runProjectImport } from '../../plaid-igt/src/import/runProjectImport.js';
 import { decodeText } from '../../plaid-ui/src/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';

@@ -16,7 +16,7 @@ import { confirmedInferred, stampInferred, uuidv7 } from '@larc-iu/plaid-client'
 import { sameConfig } from '@ui/domain/configCells.js';
 import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
-import { resolveIgtTargets } from '../project.js';
+import { resolveIgtTargets } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
 import { FLEX_FORMATS, flexDefaults, flexSetupData, runConfig, selectedBuild } from './choices.js';
 import {

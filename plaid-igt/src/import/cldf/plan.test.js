@@ -9,7 +9,7 @@ import { buildCldfDocuments, deriveImportOptions } from './buildDocuments.js';
 import { CLDF_OPERATION, planCldfAddition, planCldfProject, planLexiconItems } from './plan.js';
 import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
-import { resolveIgtTargets } from '../project.js';
+import { resolveIgtTargets } from '../projectSetup.js';
 import { checkPlan } from '../planShape.js';
 
 const OPTIONS = {
