@@ -26,12 +26,14 @@ async function takenDictionarySlugs(client, archive) {
 
 /**
  * The archive `archive` planned as project `projectName` against `client`'s
- * server (the dictionary addresses it holds read first).
+ * server (the dictionary addresses it holds read first). `sentenceLinks`
+ * (`{labels}`) is what a project gets when the archive names no labels.
  */
-export async function planArchiveImport(client, archive, projectName) {
+export async function planArchiveImport(client, archive, projectName, { sentenceLinks } = {}) {
   return planNativeProject(archive, {
     projectName,
     takenSlugs: await takenDictionarySlugs(client, archive),
+    sentenceLinks,
   });
 }
 

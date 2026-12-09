@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { __test as i18nTest } from '@ui/lib/i18n.js';
 import { deriveSetupData, doneForRetry, planElanAddition, planElanProject } from './plan.js';
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
-import { linkLayerIds } from '../../domain/sentenceLinks.js';
+import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -202,6 +203,28 @@ describe('planElanProject', () => {
   it('gives a document with an empty body no text', () => {
     const p = planElanProject({ ...BUILD, documents: [doc('e.eaf', 'Empty', { body: '' })] }, 'C');
     expect(p.documents[0].textLayers).toEqual([]);
+  });
+});
+
+describe('planElanProject, the labels of links between sentences', () => {
+  afterEach(() => i18nTest.switchLanguage('en'));
+  const labelsOf = (plan) =>
+    plan.project.textLayers[0].tokenLayers[0].spanLayers[1].relationLayers[0].config.igt.labels;
+
+  it("gives the same plan whatever the app's language", async () => {
+    const english = planElanProject(BUILD, 'Corpus', { mint: counter() });
+    await i18nTest.switchLanguage('fr');
+    const french = planElanProject(BUILD, 'Corpus', { mint: counter() });
+    expect(french).toEqual(english);
+    expect(labelsOf(french)).toEqual([...DEFAULT_LINK_LABELS]);
+  });
+
+  it('takes the labels the screen gives', () => {
+    const plan = planElanProject(BUILD, 'Corpus', {
+      mint: counter(),
+      sentenceLinks: { labels: ['variante de'] },
+    });
+    expect(labelsOf(plan)).toEqual(['variante de']);
   });
 });
 

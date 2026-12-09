@@ -42,6 +42,7 @@ import { matchKey } from '../../import/elan/buildDocuments';
 import { matchRecordings } from '../../import/flex/recordings';
 import { deriveImportConfig } from '../../import/flex/config';
 import { flexOperation, planFlexProject } from '../../import/flex/plan';
+import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { flexRefusal } from '../../import/flex/run';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
@@ -252,6 +253,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 ? { existing }
                 : { name: effectiveLexiconName.trim() },
           },
+          { sentenceLinks: { labels: defaultLinkLabels() } },
         );
       },
       operation: flexOperation(format),

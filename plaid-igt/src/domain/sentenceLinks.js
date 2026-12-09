@@ -174,10 +174,14 @@ export const linksConstraints = (labels) => [{ type: 'value-set', values: [...la
  * its mark, `labels` and the rule over them. Under the ids `linkLayerIds`
  * derives unless given. What setup's table makes (domain/igtSubstrate.js),
  * what a planned import makes, and what a first link queues.
+ *
+ * `labels` are data the caller gives: a planner reads no app language, so
+ * it gets the fixed English list when given none, and a screen passes the
+ * app's (`defaultLinkLabels()`).
  */
 export const plannedSentenceLinkLayers = (
   sentenceLayerId,
-  labels = defaultLinkLabels(),
+  labels = DEFAULT_LINK_LABELS,
   { endsId, linksId } = linkLayerIds(sentenceLayerId),
 ) => ({
   id: endsId,

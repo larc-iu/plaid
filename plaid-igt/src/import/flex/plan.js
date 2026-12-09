@@ -81,9 +81,10 @@ export function flexRunConfig(source, answers) {
  * fields, its lexicon (a new vocabulary, or items added to an existing one
  * the project borrows), and every chosen text, as an import plan with
  * `media` (each text's chosen recording), `warnings` (`{text, document}`),
- * `results` (`{imported, entriesAdded}`) and `rulesAfter`.
+ * `results` (`{imported, entriesAdded}`) and `rulesAfter`. `sentenceLinks`
+ * is planNewProject's.
  */
-export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
+export function planFlexProject(source, choices = {}, { mint = uuidv7, sentenceLinks } = {}) {
   const answers = flexAnswers(source, choices);
   const { build, config } = flexRunConfig(source, answers);
   const { ir } = source;
@@ -94,6 +95,7 @@ export function planFlexProject(source, choices = {}, { mint = uuidv7 } = {}) {
 
   const project = planNewProject(flexSetupData({ projectName: answers.projectName, config }), {
     mint,
+    sentenceLinks,
   });
   const languages = languagesToRecord(project.config, {
     object: config.baselineWs,

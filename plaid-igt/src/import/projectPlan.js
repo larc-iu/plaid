@@ -2,7 +2,7 @@
 // each document the engine would write, in the shape core reads them back
 // (import/structure.js says the shape). Nothing here talks to a server.
 //
-//   planNewProject(setupData, {mint})        the project a new import makes
+//   planNewProject(setupData, {mint, sentenceLinks})  the project a new import makes
 //   planBuiltDocument(doc, targets, opts)    one built document under it
 //
 // A planned project is shaped as `client.projects.get` answers, so what
@@ -51,9 +51,15 @@ const SCOPE_PARENT = { Sentence: ROLES.SENTENCE, Word: ROLES.WORD, Morpheme: ROL
  * substrate-only setup (an archive of a project IGT never set up) is the
  * shared layers it names and the vocabularies, unseeded.
  *
- * `mint` makes each id (uuidv7 unless given).
+ * `mint` makes each id (uuidv7 unless given). `sentenceLinks` (`{labels}`)
+ * gives the sentence-link labels when `setupData` names none: an import
+ * screen passes the defaults in the app's language. With neither, the fixed
+ * English defaults, so a plan never depends on the app's language.
  */
-export function planNewProject(setupData, { mint = uuidv7 } = {}) {
+export function planNewProject(setupData, { mint = uuidv7, sentenceLinks } = {}) {
+  if (sentenceLinks !== undefined && setupData.sentenceLinks === undefined) {
+    setupData = { ...setupData, sentenceLinks };
+  }
   // A native archive of a project IGT never set up (R37): only the shared
   // layers it had, each with its role alone, and its vocabularies unseeded.
   const substrate = setupData.substrateOnly ? new Set(setupData.substrateOnly.roles) : null;

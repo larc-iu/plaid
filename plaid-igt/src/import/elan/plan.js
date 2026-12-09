@@ -154,10 +154,11 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint }) {
  * A new project from the files: the project setup would make for the
  * build's schema, named `projectName`, with every document in it.
  * Answers an import structure with `media`, `warnings` (`{text, document}`)
- * and `results`, the tally the screens show.
+ * and `results`, the tally the screens show. `sentenceLinks` is
+ * planNewProject's.
  */
-export function planElanProject(build, projectName, { mint = uuidv7 } = {}) {
-  const project = planNewProject(deriveSetupData(build, projectName), { mint });
+export function planElanProject(build, projectName, { mint = uuidv7, sentenceLinks } = {}) {
+  const project = planNewProject(deriveSetupData(build, projectName), { mint, sentenceLinks });
   const languages = languagesOf(build, project);
   if (languages) project.config[IGT_NAMESPACE].languages = languages;
   const targets = resolveIgtTargets(project, build.schema.fields);

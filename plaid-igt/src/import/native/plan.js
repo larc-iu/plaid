@@ -3,7 +3,7 @@
 // to the project it makes, in the plan's shape (PLAN-SHAPE.md, checked by
 // ../planShape.js), with nothing written. `runPlannedImport` sends it.
 //
-//   planNativeProject(archive, {projectName, takenSlugs, mint}) -> plan
+//   planNativeProject(archive, {projectName, takenSlugs, mint, sentenceLinks}) -> plan
 //
 // It is what setup (planNewProject, from deriveSetupData) and the archive's
 // write loop made, decided before anything is written. Archive ids are
@@ -258,13 +258,18 @@ const setCell = (config, ns, key, value) => {
  * as a new project named `projectName`. `takenSlugs` are the dictionary
  * addresses other vocabularies the importer can read already have (the
  * screen reads them, the converter has none). `mint` makes each id.
+ * `sentenceLinks` (`{labels}`) is planNewProject's, used when the archive
+ * names no labels.
  *
  * Answers the plan, with `warnings` (`[{text, document}]`, in the order the
  * old engine gave them), `results: {imported}`, `media` (each recording,
  * read late through the archive's `loadMedia` where it has one) and
  * `rulesAfter` (IGT's rules, without repair, and other apps' rules).
  */
-export function planNativeProject(archive, { projectName, takenSlugs = [], mint = uuidv7 } = {}) {
+export function planNativeProject(
+  archive,
+  { projectName, takenSlugs = [], mint = uuidv7, sentenceLinks } = {},
+) {
   const { manifest } = archive;
   const warnings = [];
   const warn = (text, document = null) => warnings.push({ text, document });
@@ -274,6 +279,7 @@ export function planNativeProject(archive, { projectName, takenSlugs = [], mint 
   // What setup made.
   const project = planNewProject(deriveSetupData(manifest, projectName, archive.vocabularies), {
     mint,
+    sentenceLinks,
   });
   const targets = resolveNativeTargets(project, manifest);
   const textLayer = findBaselineTextLayer(project.textLayers || []);

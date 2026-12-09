@@ -294,13 +294,14 @@ function planDocuments(build, targets, warn, mint) {
  * Answers an import structure with `media` (each document's recording, to be
  * made playable before it goes up: `prepare`), `warnings` (`{text,
  * document}`, the build's then each document's), `results` (`{imported}`)
- * and `rulesAfter`. `mint` makes each id.
+ * and `rulesAfter`. `mint` makes each id, and `sentenceLinks` is
+ * planNewProject's.
  */
-export function planCldfProject(build, projectName, { mint = uuidv7 } = {}) {
+export function planCldfProject(build, projectName, { mint = uuidv7, sentenceLinks } = {}) {
   const setupData = deriveSetupData(build, projectName);
   // The vocabularies are setup's, seeded as it seeds them, and the entries
   // go into them below.
-  const project = planNewProject(setupData, { mint });
+  const project = planNewProject(setupData, { mint, sentenceLinks });
   const vocabs = project.vocabs || [];
 
   // The dataset's LanguageTable is where the project's language identity

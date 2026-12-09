@@ -45,6 +45,7 @@ import {
   cldfSource,
   planCldfProject,
 } from '../../import/cldf/plan';
+import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
@@ -128,7 +129,10 @@ export const ImportCldfProject = () => {
   const startImport = () =>
     start({
       source: cldfSource(dataset),
-      planned: () => planCldfProject(build, projectName.trim()),
+      planned: () =>
+        planCldfProject(build, projectName.trim(), {
+          sentenceLinks: { labels: defaultLinkLabels() },
+        }),
       operation: CLDF_OPERATION,
       limits: ingestLimitsFor(limits),
       onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),

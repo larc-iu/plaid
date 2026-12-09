@@ -22,6 +22,7 @@ import { notifyError, humanizeError } from '@/utils/feedback';
 import { readNativeArchive } from '../../import/native/readArchive';
 import { NATIVE_OPERATION, nativeProjectName, nativeSource } from '../../import/native/plan';
 import { planArchiveImport } from '../../import/native/run';
+import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
@@ -87,7 +88,10 @@ export const ImportNativeProject = () => {
   const startImport = () =>
     start({
       source: nativeSource(archive.manifest),
-      planned: () => planArchiveImport(client, archive, projectName.trim()),
+      planned: () =>
+        planArchiveImport(client, archive, projectName.trim(), {
+          sentenceLinks: { labels: defaultLinkLabels() },
+        }),
       operation: NATIVE_OPERATION,
       limits: ingestLimitsFor(limits),
       onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
