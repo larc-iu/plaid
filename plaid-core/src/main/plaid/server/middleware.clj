@@ -271,9 +271,11 @@
 
 ;; The JavaScript client, for pages served from static_resources_path (or from
 ;; anywhere else) to import instead of bundling their own copy. `bb build`
-;; copies plaid-client-js/src into resources/client/, with the type
-;; declarations it generates from the JSDoc beside each module, so the jar holds
-;; the package's files byte for byte, in the package's own layout.
+;; stages plaid-client-js (its stage.mjs: src/, with the helpers that live in
+;; plaid-convert/src/client copied over their re-exports) into
+;; resources/client/, with the type declarations it generates from the JSDoc
+;; beside each module, so the jar holds the files the npm tarball holds, in
+;; the package's own layout.
 ;; They are served as they are, unbundled: every module imports its siblings
 ;; by relative path, so the entry at /client/plaid-client.js pulls the rest
 ;; from /client/<module>.js with no build step in between.

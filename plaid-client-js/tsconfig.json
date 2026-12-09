@@ -9,5 +9,5 @@
     "lib": ["es2022", "dom"],
     "skipLibCheck": true
   },
-  "include": ["src/*.js", "../plaid-convert/src/client/*.js"]
+  "include": ["src/*.js"]
 }

@@ -443,6 +443,19 @@
     (step "Regenerate the assistant prompt snapshots")
     (p/shell {:dir "plaid-agent" :extra-env (python-env)} py "tests/sample_prompt.py")))
 
+;; The JavaScript client as it ships, staged by plaid-client-js/stage.mjs into
+;; a temporary folder (which also checks it), and its src/ copied to `dest`:
+;; every module and the declaration beside it, nothing else.
+(defn stage-client-js! [dest]
+  (let [stage (fs/create-temp-dir {:prefix "plaid-client-stage-"})]
+    (try
+      (p/shell {:dir "plaid-client-js"} "node" "stage.mjs" (str stage))
+      (fs/create-dirs dest)
+      (doseq [f (concat (fs/glob (fs/path stage "src") "*.js")
+                        (fs/glob (fs/path stage "src") "*.d.ts"))]
+        (fs/copy f (fs/path dest (fs/file-name f)) {:replace-existing true}))
+      (finally (rm-rf stage)))))
+
 ;; Boot the jar unattended and assert /health reports the release version
 ;; (proves version.edn + the SPAs/services were bundled). Runs in a throwaway
 ;; temp dir so the auto-generated data/, services/, config.toml don't dirty the
@@ -509,15 +522,14 @@
                                          (java.util.Arrays/equals (fs/read-all-bytes body)
                                                                   (fs/read-all-bytes src)))
                             (throw (ex-info (str path " did not serve " src " from the jar") {:path path})))))]
-            (fetch "/client/plaid-client.js" "plaid-client-js/src/index.js")
+            ;; Against the staged client the jar was built from, which holds
+            ;; the helpers themselves where plaid-client-js/src re-exports them.
+            (fetch "/client/plaid-client.js" "plaid-core/resources/client/src/index.js")
             (fetch "/client/plaid-client.d.ts" "plaid-core/resources/client/src/index.d.ts")
-            (doseq [f (fs/glob "plaid-client-js/src" "*.js")
+            (doseq [f (concat (fs/glob "plaid-core/resources/client/src" "*.js")
+                              (fs/glob "plaid-core/resources/client/src" "*.d.ts"))
                     :let [n (str (fs/file-name f))]
-                    :when (not= n "index.js")]
-              (fetch (str "/client/" n) (str f)))
-            (doseq [f (fs/glob "plaid-core/resources/client/src" "*.d.ts")
-                    :let [n (str (fs/file-name f))]
-                    :when (not= n "index.d.ts")]
+                    :when (not (#{"index.js" "index.d.ts"} n))]
               (fetch (str "/client/" n) (str f))))
           (println "  JavaScript client served at /client/plaid-client.js")
           ;; First boot must also have extracted the bundled services next to data/.
@@ -615,13 +627,16 @@
       ;; import it instead of bundling their own (see wrap-client-js). The
       ;; package's own files in its own layout, unbundled: its modules import
       ;; each other by relative path, so a browser loads them as they are.
-      ;; Its type declarations are generated from the JSDoc by tsc, one beside
-      ;; each module. `npm pack` makes them again for the npm tarball.
+      ;; Ten of its helpers live in plaid-convert/src/client and src/ holds
+      ;; re-exports of them, so the client is staged first (stage.mjs): src/
+      ;; with each helper copied over its re-export, and the type declarations
+      ;; tsc generates from the JSDoc, one beside each module. The staging
+      ;; fails if a staged module imports a file not beside it, or if Node
+      ;; cannot import the entry. The npm tarball is packed from a staging too.
       (rm-rf "plaid-core/resources/client")
-      (fs/copy-tree "plaid-client-js/src" "plaid-core/resources/client/src")
-      (step "Generate the JavaScript client's type declarations")
+      (step "Stage the JavaScript client and generate its type declarations")
       (p/shell {:dir "plaid-client-js"} "npm" "ci")
-      (p/shell {:dir "plaid-client-js"} "npx" "tsc" "-p" "." "--outDir" "../plaid-core/resources/client/src")
+      (stage-client-js! "plaid-core/resources/client/src")
 
       ;; Each app's services/*.py rides the jar and is extracted next to data/
       ;; on boot. manifest.edn maps filename -> sha256 (the extractor enumerates
@@ -663,7 +678,14 @@
         (do
           (step "Pack npm client")
           (p/shell {:dir "plaid-client-js"} "npm" "version" version "--no-git-tag-version" "--allow-same-version")
-          (p/shell {:dir "plaid-client-js"} "npm" "pack" "--pack-destination" (str art))
+          ;; Packed from a staging (stage-client-js!), whose package.json is
+          ;; the one just stamped, less its scripts. plaid-client-js/src alone
+          ;; would ship re-exports of files the tarball does not hold.
+          (let [stage (fs/create-temp-dir {:prefix "plaid-client-pack-"})]
+            (try
+              (p/shell {:dir "plaid-client-js"} "node" "stage.mjs" (str stage))
+              (p/shell {:dir (str stage)} "npm" "pack" "--pack-destination" (str art))
+              (finally (rm-rf stage))))
           (build-python! pep art))
         (println "\n(skipping npm + Python client builds — --skip-clients)"))
 

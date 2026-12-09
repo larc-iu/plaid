@@ -36,4 +36,4 @@ A page served by Plaid, for example from the folder set as `static_resources_pat
 
 ## Types
 
-The type declarations are generated from the JSDoc in `src/` by `npm run types` (TypeScript's `tsc`), which `npm pack` runs. The JSDoc is their only source.
+The type declarations are generated from the JSDoc in `src/` by TypeScript's `tsc`. The JSDoc is their only source. Ten of the client's helpers live in `plaid-convert/src/client`, and `src/` re-exports them, so the client ships from a staged copy with the helpers in place: `node stage.mjs DIR` writes it, with the declarations, and checks it imports nothing outside itself. `bb build` packs that copy and serves it at `/client/`, and `npm run types` writes its declarations beside `src/`'s modules.
