@@ -3,7 +3,7 @@
 // reads names and ids in, how it compares document names, the type it stores
 // a recording under, and the shape of its refusals.
 
-import CASEFOLD_TABLE from '../../../plaid-core/resources/casefold.txt?raw';
+import CASEFOLD_TABLE from './casefold.txt?raw';
 
 /** The limits `/api/v1/info` serves, as a server with the default settings serves them. */
 export const LIMITS = {
@@ -45,7 +45,8 @@ export const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // A document name as core compares names (`plaid.sql.document-names/fold`):
 // composed, folded by Python's full `str.casefold`, composed again. The
-// table is core's own resources/casefold.txt, read here as it is.
+// table is a copy of core's own resources/casefold.txt, read here as it is
+// (casefold.test.js holds the two the same).
 const CASE_FOLDS = new Map(
   CASEFOLD_TABLE.split('\n')
     .filter((line) => line.trim() && !line.startsWith('#'))
