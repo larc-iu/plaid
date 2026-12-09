@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sameConfig } from '../../ui/domain/configCells.js';
+import { sameConfig } from '@ui/domain/configCells.js';
 import { updateExportPresets, readExportPresets } from './presets.js';
 
 // The preset list is one config value. A page that wrote the whole list from
