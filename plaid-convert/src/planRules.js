@@ -39,7 +39,7 @@ function rulesServer(layers, docs) {
       const layer = layerOf(w.layerId, w.kind);
       return checkAnswer(docs, layer, validateList(w.kind, layer, rules, layers), limit);
     },
-    refusedValues: (layerId, rule) => refusedValues(layerOf(layerId, 'span'), rule),
+    refusedValues: (layerId, rule) => refusedValues(layerOf(layerId, 'span'), rule, layers),
     declare: (w, list) => {
       const layer = layerOf(w.layerId, w.kind);
       const ns = w.namespace;

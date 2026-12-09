@@ -145,8 +145,13 @@ const KINDS = {
 
 const isBlank = (s) => typeof s === 'string' && s.trim() === '';
 
-/** A declared list checked as core's `validate-list` checks it, in the stored shape. */
-export function validateList(kind, layer, constraints, layers = new Map()) {
+/**
+ * A declared list checked as core's `validate-list` checks it, in the stored
+ * shape. `layers` is every layer by id, which a same-ancestor rule's token
+ * layer is looked up in.
+ */
+export function validateList(kind, layer, constraints, layers) {
+  if (!(layers instanceof Map)) throw new Error('validateList needs the layers by id');
   if (!Array.isArray(constraints)) throw bad('constraints must be a list.');
   const types = constraints.map((c) => c?.type);
   const dup = types.find((t, i) => types.indexOf(t) !== i);
@@ -286,11 +291,12 @@ export const checkRule = (docs, rule) => docs.flatMap((d) => CHECKS[rule.type](r
 /**
  * The value-set rule `rule` (`{values, delimiters, parts}`) over layer
  * `layer`'s values, as core's refused-values answers it: `{count,
- * valueCount, values}`. Every value of a plan is one an import set, which
- * the rule exempts: none is refused.
+ * valueCount, values}`, `layers` every layer by id (validateList). Every
+ * value of a plan is one an import set, which the rule exempts: none is
+ * refused.
  */
-export function refusedValues(layer, rule) {
-  validateList(layer.kind, layer, [{ ...rule, type: 'value-set' }]);
+export function refusedValues(layer, rule, layers) {
+  validateList(layer.kind, layer, [{ ...rule, type: 'value-set' }], layers);
   return { count: 0, valueCount: 0, values: [] };
 }
 
