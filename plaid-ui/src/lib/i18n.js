@@ -17,7 +17,7 @@
 // Never name a value `count`, `context`, `lng`, `ns`, `defaultValue` or
 // `replace`: i18next reads those itself.
 //
-// THREE WAYS IN:
+// THE WAYS IN:
 //   t(message, values)    a string, anywhere: React, the lit-html island, a
 //                         pure domain function building a warning.
 //   tx(message, values)   React nodes, for a sentence with markup inside it:
@@ -28,6 +28,10 @@
 //                         of labels), which is read before the language is
 //                         known. It returns the English, and the place that
 //                         shows it calls t() on it.
+//   tm(m)                 a string, for what the shared code says: a
+//                         message as data, `{message, values}`, or an error
+//                         it threw. That code keeps no language: the place
+//                         that shows its message calls tm() on it.
 //
 // `t` is never called at module level, for that same reason.
 //
@@ -37,7 +41,7 @@
 import i18next from 'i18next';
 import ICU from 'i18next-icu';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { setTranslator } from '../../../plaid-convert/src/messages.js';
+import { isMessage, valuesShown } from '../../../plaid-convert/src/messages.js';
 
 /** The languages the interface comes in, each named in itself. */
 export const LANGUAGES = Object.freeze([
@@ -99,8 +103,26 @@ const formatted = (key, values) => {
   }
 };
 
-/** The message in the interface's language, its values filled in. */
-export const t = (message, values) => formatted(message, values);
+/**
+ * The message in the interface's language, its values filled in. A value
+ * that is a message made by the shared code is shown first.
+ */
+export const t = (message, values) => formatted(message, valuesShown(values, tm));
+
+/**
+ * What the shared code says, in the interface's language: a message
+ * (`{message, values}`, see plaid-convert/src/messages.js), or an error it
+ * threw (its `messageId` and `values`). Text, from a file or a server, or
+ * already shown, is shown as it is.
+ */
+export const tm = (m) => {
+  if (isMessage(m)) return t(m.message, m.values);
+  if (m instanceof Error) return m.messageId === undefined ? m.message : t(m.messageId, m.values);
+  return m;
+};
+
+/** Whether a value is a message the shared code made, not text. */
+export { isMessage };
 
 /**
  * A message whose English word means two things that another language says
@@ -126,11 +148,6 @@ export { tx } from './i18nMarkup.js';
 
 /** The language in use, as a BCP 47 code, for Intl formatters. */
 export const language = () => i18next.language;
-
-// The pure code the apps share with the converter (the importers, the
-// exporters, the shared helpers) writes its messages through this layer too:
-// plaid-convert/src/messages.js is given t() at load.
-setTranslator({ t, language });
 
 /**
  * Names in a running list, joined as the language joins them: "A", "A and

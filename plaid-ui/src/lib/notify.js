@@ -5,15 +5,20 @@ import {
   saysUnknownOutcome,
   UNKNOWN_OUTCOME_TITLE,
 } from './errors.js';
-import { t } from './i18n.js';
+import { t, tm } from './i18n.js';
 
 // The package's own toast primitives, for the screens that live here and for
 // both apps, whose `utils/feedback` modules re-export them. No domain class
 // imports these: a document reports through its `onError` callback and the
 // screen that owns it decides what to show.
 
+// A message the shared code (plaid-convert/src/messages.js) made is shown
+// in the interface's language.
 export const notifySuccess = (message, title, options) =>
-  toast.success(title || message, { ...(title ? { description: message } : {}), ...options });
+  toast.success(tm(title) || tm(message), {
+    ...(title ? { description: tm(message) } : {}),
+    ...options,
+  });
 
 // Callers hand over either a client error or a message. `humanizeError` reads
 // the status off the object where there is one, and parses it back out of the
@@ -30,15 +35,21 @@ export const notifyError = (message, title, options) => {
   if (isUnknownOutcome(message) || saysUnknownOutcome(said)) {
     return toast.error(t(UNKNOWN_OUTCOME_TITLE), { description: said, ...options });
   }
-  return toast.error(title || said, { ...(title ? { description: said } : {}), ...options });
+  return toast.error(tm(title) || said, { ...(title ? { description: said } : {}), ...options });
 };
 
 export const notifyWarning = (message, title, options) =>
-  toast.warning(title || message, { ...(title ? { description: message } : {}), ...options });
+  toast.warning(tm(title) || tm(message), {
+    ...(title ? { description: tm(message) } : {}),
+    ...options,
+  });
 
 // Neither good news nor bad: a run someone stopped, a state that simply is.
 export const notifyInfo = (message, title, options) =>
-  toast(title || message, { ...(title ? { description: message } : {}), ...options });
+  toast(tm(title) || tm(message), {
+    ...(title ? { description: tm(message) } : {}),
+    ...options,
+  });
 
 // A toast for work in flight, updated in place when the promise settles.
 // `success` and `error` may be strings or functions of the settled value.

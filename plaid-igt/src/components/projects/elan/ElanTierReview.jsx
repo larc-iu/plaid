@@ -21,7 +21,7 @@ import {
 import { NAMED_ROLES, ROLES } from '@/import/elan/schema';
 import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
-import { msg, t, tx } from '@ui/lib/i18n.js';
+import { msg, t, tx, tm } from '@ui/lib/i18n.js';
 import { shownNodeLabel } from './shownNodeLabel.js';
 import { isEnter } from '@ui/lib/chords.js';
 
@@ -365,7 +365,7 @@ export const ElanProblems = ({ batch }) => {
       {problems.length > 0 && (
         <Panel tone="warning" title={t('Finish the mapping')}>
           <ul className="mt-1 list-inside list-disc text-xs">
-            {problems.map((p) => (
+            {problems.map(tm).map((p) => (
               <li key={p}>{p}</li>
             ))}
           </ul>
@@ -378,7 +378,7 @@ export const ElanProblems = ({ batch }) => {
           title={t('{n, plural, one {# warning} other {# warnings}}', { n: build.warnings.length })}
         >
           <ul className="mt-1 list-inside list-disc text-xs">
-            {build.warnings.map((w) => (
+            {build.warnings.map(tm).map((w) => (
               <li key={w}>{w}</li>
             ))}
           </ul>

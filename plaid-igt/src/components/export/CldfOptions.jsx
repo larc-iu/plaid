@@ -13,7 +13,7 @@ import {
 } from '@ui/components/ui/select';
 import { hasLanguageIdentity } from '@/domain/igtConfig';
 import { BASELINE, cldfLossSummary, DEFAULT_CLDF_OPTIONS } from '@/export/cldf';
-import { t, tx } from '@ui/lib/i18n.js';
+import { t, tm, tx } from '@ui/lib/i18n.js';
 
 const NONE = '__none__';
 
@@ -129,7 +129,13 @@ export const CldfOptions = ({ options, layers, languages, projectId, onChange })
     [layers, o.glossField, o.translationField, o.commentField, o.primaryText],
   );
 
-  const summary = cldfLossSummary(layers, { ...o, extras });
+  // Its labels are messages, shown in the app's language.
+  const said = cldfLossSummary(layers, { ...o, extras });
+  const summary = {
+    ...said,
+    custom: said.custom.map(tm),
+    dropped: said.dropped.map(tm),
+  };
   const languagesSet =
     hasLanguageIdentity(languages?.object) && hasLanguageIdentity(languages?.meta);
 

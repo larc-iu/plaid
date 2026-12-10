@@ -26,7 +26,7 @@ import {
 import { textIncludes } from '@ui/domain/collation.js';
 import { sameConfig } from '@ui/domain/configCells.js';
 import { nameKey } from '@ui/lib/nameKey.js';
-import { t, tx, msg, listOf, tc } from '@ui/lib/i18n.js';
+import { t, tx, msg, listOf, tc, tm } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
 // The editor for a project's tagsets. Owns a draft of the whole map and hands
@@ -165,7 +165,7 @@ export const TagsetsManager = ({
         if (name) setRefused({ name, fields: error.refusedValues });
         else {
           setRefused(null);
-          notifyError(refusedValuesText(error.refusedValues), t(REFUSED_TITLE));
+          notifyError(tm(refusedValuesText(error.refusedValues)), t(REFUSED_TITLE));
         }
       }
       return false;

@@ -30,7 +30,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { freeDocumentName } from '@ui/lib/documentNames.js';
 import { isEnter } from '@ui/lib/chords.js';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
@@ -250,7 +250,7 @@ export const CopyProjectCard = ({ project }) => {
               </p>
               <ul className="mt-2 max-h-48 list-disc overflow-y-auto pl-5 text-xs">
                 {(run.results.warnings || []).map((w, i) => (
-                  <li key={i}>{w}</li>
+                  <li key={i}>{tm(w)}</li>
                 ))}
               </ul>
             </Notice>

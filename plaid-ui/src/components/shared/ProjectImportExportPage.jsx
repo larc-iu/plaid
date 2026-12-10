@@ -28,7 +28,7 @@ import { Notice } from './Notice.jsx';
 import { NotSetUpNotice } from './NotSetUpNotice.jsx';
 import { SectionHeader } from './SectionHeader.jsx';
 import { FileDropzone } from './FileDropzone.jsx';
-import { msg, t, tx } from '../../lib/i18n.js';
+import { msg, t, tm, tx } from '../../lib/i18n.js';
 
 const isZip = (file) => /\.zip$/i.test(file.name);
 // What an operating system puts in a zip beside the files: macOS's
@@ -216,7 +216,7 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
           file: file.name,
           name,
           status: 'rejected',
-          reason: err instanceof NotUtf8FileError ? err.message : t('Failed to read the file'),
+          reason: err instanceof NotUtf8FileError ? tm(err) : t('Failed to read the file'),
         });
         continue;
       }

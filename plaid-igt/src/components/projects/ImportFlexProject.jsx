@@ -54,7 +54,7 @@ import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import { scopeBadgeClass } from '@/domain/scopeColors';
-import { t, tx, msg } from '@ui/lib/i18n.js';
+import { t, tx, msg, tm } from '@ui/lib/i18n.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { withLiveMarks } from '@/domain/igtConfig';
@@ -404,7 +404,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   </p>
                   <ul className="mt-1 list-disc pl-5 text-warning-foreground">
                     {warningSamples.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                     {totalWarnings > warningSamples.length && (
                       <li>{t('…and {n} more', { n: totalWarnings - warningSamples.length })}</li>
@@ -426,7 +426,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                   </p>
                   <ul className="mt-1 list-disc pl-5 text-warning-foreground">
                     {irWarningSamples.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                     {irWarnings.length > irWarningSamples.length && (
                       <li>
@@ -797,7 +797,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 {results?.warnings?.length > 0 && (
                   <ul className="mt-2 list-disc ps-5">
                     {results.warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                   </ul>
                 )}

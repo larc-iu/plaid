@@ -95,8 +95,11 @@ export async function runProjectImport({
     },
   });
   const finished = await finishImport(client, projectId);
-  const said = new Set(ran?.warnings || []);
-  const more = finished.warnings.filter((w) => !said.has(w));
+  // A warning is text or a message (plaid-convert/src/messages.js), each
+  // made anew, so the two are matched by what they say.
+  const sameAs = (w) => JSON.stringify(w);
+  const said = new Set((ran?.warnings || []).map(sameAs));
+  const more = finished.warnings.filter((w) => !said.has(sameAs(w)));
   const result = more.length ? { ...ran, warnings: [...(ran?.warnings || []), ...more] } : ran;
   return { projectId, result, cleared: finished.cleared };
 }

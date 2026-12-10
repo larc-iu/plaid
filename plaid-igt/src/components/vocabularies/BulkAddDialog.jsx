@@ -67,7 +67,7 @@ import {
   tableEntries,
 } from '@/import/vocabBulkWrite';
 import { ingestLimitsFor, ingestStructure } from '@/import/ingest';
-import { msg, t, tx, tc } from '@ui/lib/i18n.js';
+import { msg, t, tx, tc, tm } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 
 // What a plan writes, as the server gets it: pending ids named by the ids the
@@ -297,7 +297,7 @@ const DecisionRow = ({ d, columns, override, fallback, onChoose }) => {
         <div className="min-w-0 flex-1 text-xs">
           <span className="font-medium">{d.form || <em>{t('(no form)')}</em>}</span>{' '}
           <span className={actionTone(d)}>{actionLabel(d)}</span>
-          <span className="text-muted-foreground"> ({d.detail})</span>
+          <span className="text-muted-foreground"> ({tm(d.detail)})</span>
         </div>
         <div className="w-40 shrink-0">
           {OVERRIDE_VALUES[d.kind] && (
@@ -620,7 +620,7 @@ export const BulkAddDialog = ({
     } catch (err) {
       console.error('Could not read the file:', err);
       notifyError(
-        err instanceof NotUtf8FileError ? err.message : t('That file could not be read.'),
+        err instanceof NotUtf8FileError ? tm(err) : t('That file could not be read.'),
         t('Failed to read the file'),
       );
     }
@@ -630,7 +630,7 @@ export const BulkAddDialog = ({
 
   const downloadReport = () => {
     saveBlob(
-      new Blob([serializeImportReport(plan.review.decisions)], {
+      new Blob([serializeImportReport(plan.review.decisions, tm)], {
         type: 'text/tab-separated-values;charset=utf-8',
       }),
       `${sanitizeFilename(vocabularyName || 'vocabulary')}-import-plan.tsv`,

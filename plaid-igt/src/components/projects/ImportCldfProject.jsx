@@ -49,7 +49,7 @@ import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
-import { t, tx, msg } from '@ui/lib/i18n.js';
+import { t, tx, msg, tm } from '@ui/lib/i18n.js';
 
 import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -300,7 +300,7 @@ export const ImportCldfProject = () => {
                   <SelectContent>
                     {groupChoices.map((c) => (
                       <SelectItem key={c.value} value={c.value}>
-                        {c.label}
+                        {tm(c.label)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -391,7 +391,7 @@ export const ImportCldfProject = () => {
               <Notice tone="warning" className="p-3">
                 <ul className="flex list-disc flex-col gap-1 ps-4">
                   {build.warnings.map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <li key={i}>{tm(w)}</li>
                   ))}
                 </ul>
               </Notice>
@@ -427,7 +427,7 @@ export const ImportCldfProject = () => {
                 {results.warnings.length > 0 && (
                   <ul className="mt-2 list-disc pl-5">
                     {results.warnings.slice(0, 8).map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                     {results.warnings.length > 8 && (
                       <li>{t('…and {n} more', { n: results.warnings.length - 8 })}</li>

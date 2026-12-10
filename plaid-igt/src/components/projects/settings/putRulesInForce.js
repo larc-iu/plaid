@@ -1,6 +1,6 @@
 import { declareIgtRules } from '@/domain/igtConstraints';
 import { humanizeError, notifyError, notifyWarning } from '@/utils/feedback';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 import { NOT_IN_FORCE_TITLE, notInForceText } from '../../../domain/refusedValues.js';
 
 /**
@@ -36,6 +36,6 @@ export const putRulesInForce = async (
     return null;
   }
   const all = [...named, ...notInForce];
-  if (!quiet && all.length) notifyWarning(notInForceText(all, { here }), t(NOT_IN_FORCE_TITLE));
+  if (!quiet && all.length) notifyWarning(tm(notInForceText(all, { here })), t(NOT_IN_FORCE_TITLE));
   return all;
 };

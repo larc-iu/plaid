@@ -5,12 +5,13 @@
 
 import { convertedNote, prepareRecordings } from '@/domain/media/playableRecording';
 import { notifyError, notifyInfo } from '@/utils/feedback';
+import { tm } from '@ui/lib/i18n.js';
 
 /** The files to stage, converted ones in place and refused ones left out. */
 export async function readyRecordings(files, options) {
   const { files: ready, converted, refused } = await prepareRecordings(files, options);
-  for (const message of refused) notifyError(message);
+  for (const message of refused) notifyError(tm(message));
   const note = convertedNote(converted);
-  if (note) notifyInfo(note);
+  if (note) notifyInfo(tm(note));
   return ready;
 }

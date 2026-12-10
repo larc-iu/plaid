@@ -1,6 +1,5 @@
 // Moved to plaid-convert/src/igt/export/presets.js, but for the write of a
 // project's presets to a server, which is the app's.
-import '../../../plaid-ui/src/lib/i18n.js';
 import { statusOf } from '../../../plaid-ui/src/lib/errors.js';
 import { IGT_NAMESPACE } from '../domain/igtConfig.js';
 import {

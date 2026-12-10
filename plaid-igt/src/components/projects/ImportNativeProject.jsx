@@ -26,7 +26,7 @@ import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { ingestLimitsFor } from '../../import/ingest';
 import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useServerLimits } from '@/hooks/useServerLimits';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 import { plannedImportProgress } from '../../import/progress';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -194,7 +194,7 @@ export const ImportNativeProject = () => {
                 {results.warnings.length > 0 && (
                   <ul className="mt-2 list-disc pl-5">
                     {results.warnings.slice(0, 8).map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                     {results.warnings.length > 8 && (
                       <li>{t('…and {n} more', { n: results.warnings.length - 8 })}</li>

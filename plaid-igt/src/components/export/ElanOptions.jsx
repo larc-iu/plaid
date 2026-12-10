@@ -1,6 +1,6 @@
 import { elanLossSummary } from '@/export/elan';
 import { CheckGroup, Toggle } from './optionControls.jsx';
-import { t, tx } from '@ui/lib/i18n.js';
+import { t, tm, tx } from '@ui/lib/i18n.js';
 
 // Step 2 (.eaf): which tiers to emit, plus the three shape decisions. ELAN has
 // a tier for everything IGT holds, so the only loss is what's left unselected.
@@ -80,11 +80,16 @@ export const ElanOptions = ({ options, layers, onChange }) => {
 
       <div className="flex flex-col gap-1 border-t pt-3 text-xs text-muted-foreground">
         {summary.tiers.length > 0 && (
-          <p>{tx('<b>Tiers:</b> {tiers}', { tiers: summary.tiers.join(', '), b: strong })}</p>
+          <p>
+            {tx('<b>Tiers:</b> {tiers}', { tiers: summary.tiers.map(tm).join(', '), b: strong })}
+          </p>
         )}
         {summary.dropped.length > 0 && (
           <p>
-            {tx('<b>Not exported:</b> {tiers}', { tiers: summary.dropped.join(', '), b: strong })}
+            {tx('<b>Not exported:</b> {tiers}', {
+              tiers: summary.dropped.map(tm).join(', '),
+              b: strong,
+            })}
           </p>
         )}
         <p>

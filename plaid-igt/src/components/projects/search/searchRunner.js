@@ -15,6 +15,7 @@ import { readVocabulary } from '@/domain/vocabCache';
 import { readLayerIds } from '@/domain/documentReads';
 import { readAll } from '@ui/lib/documentReads.js';
 import { buildContextRows, locateHits } from '@/view/contextRows.js';
+import { isMessage, tm } from '@ui/lib/i18n.js';
 import {
   CSV_ROW_CAP,
   hasTranslation,
@@ -58,6 +59,14 @@ async function runAll(client, queries) {
 
 // locateHits and buildContextRows live with the view (view/contextRows.js).
 export { buildContextRows, locateHits };
+
+// A row's notes with each part the view made a message (contextRows.js)
+// in the app's language.
+const shownRows = (rows) =>
+  rows.map((r) => ({
+    ...r,
+    notes: r.notes.map((parts) => parts.map((p) => (isMessage(p) ? tm(p) : p))),
+  }));
 
 /**
  * The hit ids in one derived document that `keep` accepts. `keep` is asked
@@ -179,7 +188,7 @@ export async function runHitsSearch(
       // More hits in this one document than a single query returns, so its rows
       // stop short of its count. The group says so rather than the count lying.
       capped,
-      rows: buildContextRows(doc, domain, hitIds),
+      rows: shownRows(buildContextRows(doc, domain, hitIds)),
     }))
     // A document with nothing left to list goes, unless its hits were capped:
     // the ones past the cap may be the ones that fail.

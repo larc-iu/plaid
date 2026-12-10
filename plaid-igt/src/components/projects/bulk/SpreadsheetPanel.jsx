@@ -12,7 +12,7 @@ import { NotUtf8FileError, readTextFile } from '@ui/lib/textFile.js';
 import { notifyError, notifySuccess, notifyWarning } from '@/utils/feedback';
 import { scopeTextClass } from '@/domain/scopeColors';
 import { delimiterName, SPREADSHEET_FILE } from '@/import/vocabBulk';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 import { searchDomains } from '../search/searchQueries.js';
 import { readSheet, SHEET_REFUSALS, SKIP_REASONS, sheetApplyLabel } from './sheetPlan.js';
 import { planSheet, applySheet } from './bulkRunner.js';
@@ -126,7 +126,7 @@ export const SpreadsheetPanel = ({ project, projectId, client, layerInfo }) => {
     } catch (err) {
       console.error('Could not read the file:', err);
       notifyError(
-        err instanceof NotUtf8FileError ? err.message : t('That file could not be read.'),
+        err instanceof NotUtf8FileError ? tm(err) : t('That file could not be read.'),
         t('Failed to read the file'),
       );
     }

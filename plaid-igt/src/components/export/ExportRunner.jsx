@@ -12,7 +12,7 @@ import { ScopeStep } from './ScopeStep.jsx';
 import { FlexImportSteps } from './FlexImportSteps.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 const formatLabel = (id) => {
   const label = EXPORT_FORMATS.find((f) => f.id === id)?.label;
@@ -120,7 +120,7 @@ export const ExportRunner = ({
             filename: result.filename,
             n,
           }),
-          lines: result.warnings,
+          lines: result.warnings.map(tm),
         });
       } else {
         notifySuccess(

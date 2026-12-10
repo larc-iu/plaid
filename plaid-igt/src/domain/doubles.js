@@ -8,6 +8,7 @@
 
 // Relative imports only: an import's finish runs this from plain node too.
 import { doublesIn, unitsIn } from './doublesIn.js';
+import { tm } from '../../../plaid-ui/src/lib/i18n.js';
 
 export * from './doublesIn.js';
 
@@ -33,6 +34,8 @@ export const findDoubles = async (client, layerId, { limit = SHOWN_DOUBLES } = {
     answer = await client.spanLayers.checkConstraints(layerId, rules, { limit: unitsIn(answer) });
   }
   const found = await doublesIn(answer, (id) => client.documents.get(id, true), layerId, limit);
+  // A document with no name is named in the app's language.
+  for (const row of found.rows) row.docName = tm(row.docName);
   found.rows.sort(
     (a, b) =>
       a.docName.localeCompare(b.docName) ||

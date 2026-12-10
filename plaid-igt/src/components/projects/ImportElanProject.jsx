@@ -51,7 +51,7 @@ import { mixFiles } from '@/domain/media/mixRecordings';
 import { useRecordingConversion } from './elan/useRecordingConversion';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
-import { t, tx } from '@ui/lib/i18n.js';
+import { t, tx, tm } from '@ui/lib/i18n.js';
 
 export const ImportElanProject = () => {
   useDocumentTitle(t('Import from ELAN, Praat or subtitles'));
@@ -303,7 +303,7 @@ export const ImportElanProject = () => {
                 >
                   <ul className="mt-1 list-inside list-disc text-xs">
                     {results.warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                   </ul>
                 </Panel>

@@ -71,7 +71,7 @@ import { useMaintainersOnly } from './useMaintainersOnly.js';
 import { UnfinishedImportScreen } from './UnfinishedImport.jsx';
 import { readImportState } from '@/domain/igtConfig';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
-import { t, tx } from '@ui/lib/i18n.js';
+import { t, tx, tm } from '@ui/lib/i18n.js';
 
 const NEW_FIELD = '__new__';
 
@@ -610,7 +610,7 @@ export const ImportElanDocuments = () => {
                 >
                   <ul className="mt-1 list-inside list-disc text-xs">
                     {results.warnings.map((w, i) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{tm(w)}</li>
                     ))}
                   </ul>
                 </Panel>

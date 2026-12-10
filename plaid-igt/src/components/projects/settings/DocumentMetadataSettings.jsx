@@ -9,7 +9,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { queueStated, tagsetsChangedError } from '@/domain/tagsetsSave';
 import { refusedMetadataBySave } from '@/domain/refusedMetadata.js';
 import { REFUSED_TITLE, refusedValuesText } from '../../../domain/refusedValues.js';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 // A save refused because what it read changed elsewhere: the fields, or the
 // tagsets it points them at.
@@ -133,7 +133,7 @@ export const DocumentMetadataSettings = ({
   // Handle errors
   const handleError = (error) => {
     if (error?.refusedValues) {
-      notifyError(refusedValuesText(error.refusedValues), t(REFUSED_TITLE));
+      notifyError(tm(refusedValuesText(error.refusedValues)), t(REFUSED_TITLE));
       return;
     }
     if (!isStale(error)) setHasError(true);

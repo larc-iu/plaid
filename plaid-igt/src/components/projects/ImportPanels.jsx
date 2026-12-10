@@ -20,7 +20,7 @@ import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { notifySuccess } from '@/utils/feedback';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 import { UnfinishedImport } from './UnfinishedImport.jsx';
 
 const newProjectCrumbs = () => [
@@ -121,13 +121,13 @@ export const WarningLog = ({ log }) => {
   const groups = [];
   for (const entry of log.slice(0, LOG_RENDER_LIMIT)) {
     const last = groups[groups.length - 1];
-    if (last && last.document === entry.document) last.items.push(entry.text);
-    else groups.push({ document: entry.document, items: [entry.text] });
+    if (last && last.document === entry.document) last.items.push(tm(entry.text));
+    else groups.push({ document: entry.document, items: [tm(entry.text)] });
   }
   const hidden = log.length - Math.min(log.length, LOG_RENDER_LIMIT);
   // Copy takes the whole log, not just the part on screen: the cap is about
   // what is readable, not about what was recorded.
-  const asText = () => log.map((e) => `${e.document ?? t('Corpus')}\t${e.text}`).join('\n');
+  const asText = () => log.map((e) => `${e.document ?? t('Corpus')}\t${tm(e.text)}`).join('\n');
   return (
     <Panel
       tone="warning"
