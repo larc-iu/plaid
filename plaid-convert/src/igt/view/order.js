@@ -1,13 +1,26 @@
-// The two orders an export sorts text by. Both are plain code, the same on
+// The package's one order for text. Every list of text the package returns
+// or writes (an export's files, a reader's results, the fidelity catalog,
+// the loss report) that it sorts by the text itself sorts by one of the two
+// options below, and by nothing else. Both are plain code, the same on
 // every machine, in every browser and in every language a person uses the
 // app in: no Intl collator, no localeCompare (the owner's ruling on the
-// standalone package, 2026-12-08). A collator is out because it follows the
-// machine's language wherever the locale asked for is not supported (V8 has
-// no 'und', so 'und' is the machine's own) and its tables change with the
-// ICU version, which differs between browsers and Node. Pure.
+// standalone package, 2026-12-08, decision 4). A collator is out because it
+// follows the machine's language wherever the locale asked for is not
+// supported (V8 has no 'und', so 'und' is the machine's own) and its tables
+// change with the ICU version, which differs between browsers and Node.
+// The purity guard (purity.test.js) fails on a localeCompare or an Intl
+// constructor anywhere in the package but the few it lists. Pure.
+//
+// What the two options use of the engine is the Unicode Character Database
+// alone (String.prototype.normalize and toLowerCase, which take no locale),
+// so they agree everywhere for every character both engines know.
 //
 // 1. Data files, the ones a program reads (the archive): by code point.
-// 2. Lists a person reads (the LaTeX book's vocabulary and abbreviations):
+//    Not by UTF-16 unit, so an astral character files after U+FFFD. A string
+//    files before every longer string it begins, so "" is first. No
+//    normalization: two spellings of one letter are two strings.
+// 2. Lists a person reads (the LaTeX book's vocabulary and abbreviations,
+//    the documents and files an import reads, the fields of a FLEx lexicon):
 //    by a folded key, the string decomposed (NFD), the combining diacritics
 //    of the Latin, Greek and Cyrillic kind taken out (the blocks U+0300 to
 //    U+036F, U+1AB0 to U+1AFF, U+1DC0 to U+1DFF, U+20D0 to U+20FF and U+FE20

@@ -77,6 +77,8 @@ const READS_BESIDE = new Set([
   'boundary.test.js',
   'purity.test.js',
   'closure.test.js',
+  // Runs order.js beside it in a child Node under other languages.
+  'igt/view/order.test.js',
 ]);
 
 /** Every module a file names: imports, re-exports, `import()` and vi.mock. */
