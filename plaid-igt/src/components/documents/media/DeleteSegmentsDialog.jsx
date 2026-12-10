@@ -20,11 +20,14 @@ export function DeleteSegmentsDialog({ open, onOpenChange, doc, alignmentTokens 
   const [scope, setScope] = useState('empty');
   const [value, setValue] = useState('');
 
+  // Counted only while the dialog is open: closed, it is drawn again on every
+  // change to the document, and counting reads every segment's text.
   const targets = useMemo(() => {
+    if (!open) return [];
     if (scope === 'all') return alignmentTokens;
     if (scope === 'empty') return segmentsWithText(alignmentTokens, doc.body, '');
     return value.trim() === '' ? [] : segmentsWithText(alignmentTokens, doc.body, value);
-  }, [scope, value, alignmentTokens, doc.body]);
+  }, [open, scope, value, alignmentTokens, doc.body]);
   const count = targets.length;
 
   const confirm = async () => {

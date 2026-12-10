@@ -68,7 +68,7 @@ import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '../writeLabel.js';
 import { builtinRun } from '../builtinVersion.js';
 import { isTokenIgnored, orthographyKey, readIgnoredTokens } from '../igtConfig.js';
-import { cpSlice } from '@larc-iu/plaid-client';
+import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { BUILTIN_TOKENIZE_RULE_BASED } from '../serviceDefaults.js';
 
 const findCoincidentMorphemeIds = (morphemeTokens, targets) => {
@@ -564,9 +564,9 @@ export const tokenMutations = {
   async clearTokens() {
     const info = this.layerInfo;
     const cfg = readIgnoredTokens(info.primaryTokenLayer?.config);
-    const body = this.body;
+    const slice = cpSlicer(this.body);
     const wordTokens = (info.primaryTokenLayer?.tokens || []).filter(
-      (tok) => !isTokenIgnored(cpSlice(body, tok.begin, tok.end), cfg),
+      (tok) => !isTokenIgnored(slice(tok.begin, tok.end), cfg),
     );
     if (wordTokens.length === 0) return true;
     const label = msg('Failed to clear tokens');

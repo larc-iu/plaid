@@ -1,5 +1,5 @@
 import React from 'react';
-import { cpSlice } from '@larc-iu/plaid-client';
+import { cpSlicer } from '@larc-iu/plaid-client';
 import { ZoomIn, ZoomOut, Play, Pause, Scissors, FoldHorizontal } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
@@ -306,6 +306,10 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
     playingSelection?.end === selection.end;
 
   const speakers = doc.knownSpeakers;
+  // The body spread into code points once per text, and each segment's text
+  // cut from that, not spread again twice per segment on every render.
+  const body = doc.body || '';
+  const sliceBody = React.useMemo(() => cpSlicer(body), [body]);
 
   // Overlapping segments (cross-talk) stack in lanes instead of painting over
   // each other; a transcript with no overlap is one full-height lane.
@@ -729,12 +733,12 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
                       speaker
                         ? t('{speaker}: {text} ({from} - {to})', {
                             speaker,
-                            text: cpSlice(doc.body || '', token.begin, token.end) || '',
+                            text: sliceBody(token.begin, token.end) || '',
                             from: formatTime(displayStart),
                             to: formatTime(displayEnd),
                           })
                         : t('{text} ({from} - {to})', {
-                            text: cpSlice(doc.body || '', token.begin, token.end) || '',
+                            text: sliceBody(token.begin, token.end) || '',
                             from: formatTime(displayStart),
                             to: formatTime(displayEnd),
                           })
@@ -803,7 +807,7 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
                           '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
                       }}
                     >
-                      {cpSlice(doc.body || '', token.begin, token.end) || ''}
+                      {sliceBody(token.begin, token.end) || ''}
                     </div>
 
                     {/* Right resize handle */}

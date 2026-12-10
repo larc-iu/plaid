@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Trash2, X } from 'lucide-react';
-import { cpSlice, provState, PROV_STATES } from '@larc-iu/plaid-client';
+import { cpSlice, cpSlicer, provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
 import { hasLoss, lossWithin } from '@ui/domain/annotationLoss.js';
@@ -1017,6 +1017,9 @@ export function TranscriptList({
 
   const segments = useMemo(() => [...doc.alignmentTokens].sort(byTime), [doc.alignmentTokens]);
   const body = doc.body || '';
+  // The body spread into code points once, and every row's text cut from
+  // that: `cpSlice` per row spread the whole body once per row.
+  const sliceBody = useMemo(() => cpSlicer(body), [body]);
   const {
     currentTime = 0,
     isPlaying,
@@ -1496,7 +1499,7 @@ export function TranscriptList({
             key={row.key}
             token={row.token}
             index={row.index}
-            text={cpSlice(body, row.token.begin, row.token.end)}
+            text={sliceBody(row.token.begin, row.token.end)}
             active={row.token.id === activeId}
             playing={row.token.id === playingId}
             canPlay={canPlay}
@@ -1538,7 +1541,7 @@ export function TranscriptList({
       ),
     [
       rows,
-      body,
+      sliceBody,
       activeId,
       playingId,
       canPlay,

@@ -6,7 +6,7 @@
 // A new spelling that holds whitespace is not followed: a morpheme form never
 // holds a space, so the form keeps its old spelling.
 
-import { cpSlice } from '@larc-iu/plaid-client';
+import { cpSlicer } from '@larc-iu/plaid-client';
 
 const hasForm = (m) => !!m?.metadata && Object.prototype.hasOwnProperty.call(m.metadata, 'form');
 
@@ -28,10 +28,12 @@ const morphemesByExtent = (info) => {
 export function soleForms(info, body) {
   const by = morphemesByExtent(info);
   const out = new Map();
+  // One spread of the body for every word (`cpSlice` spreads it per call).
+  const slice = cpSlicer(body);
   for (const w of info.primaryTokenLayer?.tokens || []) {
     const ms = by.get(`${w.begin}:${w.end}`);
     if (ms?.length !== 1 || !hasForm(ms[0])) continue;
-    const text = cpSlice(body, w.begin, w.end);
+    const text = slice(w.begin, w.end);
     if (ms[0].metadata.form === text) out.set(w.id, { morphemeId: ms[0].id, form: text });
   }
   return out;
@@ -47,10 +49,11 @@ export function followedForms(before, info, body) {
   if (!before?.size) return [];
   const by = morphemesByExtent(info);
   const out = [];
+  const slice = cpSlicer(body);
   for (const w of info.primaryTokenLayer?.tokens || []) {
     const was = before.get(w.id);
     if (!was) continue;
-    const text = cpSlice(body, w.begin, w.end);
+    const text = slice(w.begin, w.end);
     if (text === was.form || text === '' || /\s/u.test(text)) continue;
     const ms = by.get(`${w.begin}:${w.end}`);
     if (ms?.length !== 1 || ms[0].id !== was.morphemeId || ms[0].metadata?.form !== was.form) {

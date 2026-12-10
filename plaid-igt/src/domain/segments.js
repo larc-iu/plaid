@@ -2,12 +2,17 @@
 // about them, without React or the document: which ones carry a given text,
 // and where sentence breaks would go to make one sentence per segment.
 
-import { cpSlice } from '@larc-iu/plaid-client';
+import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
 import { t, msg } from '@ui/lib/i18n.js';
 
-/** A segment's own stretch of the baseline, trimmed. */
-export const segmentText = (body, token) => cpSlice(body ?? '', token.begin, token.end).trim();
+/**
+ * A segment's own stretch of the baseline, trimmed. `slice` is a `cpSlicer`
+ * of `body`, for a caller that reads many segments of one text: `cpSlice`
+ * spreads the whole body on every call.
+ */
+export const segmentText = (body, token, slice = null) =>
+  (slice ? slice(token.begin, token.end) : cpSlice(body ?? '', token.begin, token.end)).trim();
 
 /**
  * The segments whose text is `value` (trimmed on both sides), which for an
@@ -16,7 +21,8 @@ export const segmentText = (body, token) => cpSlice(body ?? '', token.begin, tok
  */
 export const segmentsWithText = (tokens, body, value) => {
   const want = String(value ?? '').trim();
-  return (tokens || []).filter((tok) => segmentText(body, tok) === want);
+  const slice = cpSlicer(body ?? '');
+  return (tokens || []).filter((tok) => segmentText(body, tok, slice) === want);
 };
 
 /**

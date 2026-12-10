@@ -21,6 +21,14 @@ describe('segmentsWithText', () => {
   it('reads a segment as its own stretch of the baseline', () => {
     expect(segmentText(body, seg('x', 8, 12))).toBe('saw');
   });
+
+  it('counts offsets in code points, with or without a slicer of the body', () => {
+    // An astral character before the segment: two UTF-16 units, one code point.
+    const astral = '\u{1F600} ab cd';
+    const tokens2 = [seg('a', 2, 4), seg('b', 5, 7)];
+    expect(segmentsWithText(tokens2, astral, 'cd').map((t) => t.id)).toEqual(['b']);
+    expect(segmentText(astral, tokens2[0])).toBe('ab');
+  });
 });
 
 describe('splitPointsFromSegments', () => {
