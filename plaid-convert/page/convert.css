@@ -339,9 +339,63 @@ button:disabled {
   color: var(--muted-foreground);
 }
 
+/* ---- converting ---- */
+
+/* The Convert button fills with Plaid's tartan while it works. The fill is a
+   transform, so it keeps moving while the conversion holds the page. */
+button.working {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  opacity: 1;
+  background: var(--primary-hover);
+}
+
+button.working::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: #1e293b;
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 20px,
+      rgb(214 211 209 / 0.85) 20px 21.5px,
+      transparent 21.5px 40px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 20px,
+      rgb(214 211 209 / 0.85) 20px 21.5px,
+      transparent 21.5px 40px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(127 29 29 / 0.72) 0 14px,
+      transparent 14px 27px,
+      rgb(77 124 15 / 0.5) 27px 32px,
+      transparent 32px 40px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgb(127 29 29 / 0.72) 0 14px,
+      transparent 14px 27px,
+      rgb(77 124 15 / 0.5) 27px 32px,
+      transparent 32px 40px
+    );
+  transform: translateX(-100%);
+  animation: fill 700ms ease-out forwards;
+}
+
+@keyframes fill {
+  to {
+    transform: translateX(0);
+  }
+}
+
 /* ---- the result ---- */
 
-.result,
 .error {
   margin-top: 1rem;
   padding: 1.25rem 1.5rem;
@@ -351,7 +405,7 @@ button:disabled {
 }
 
 .result h2 {
-  margin: 1.5rem 0 0.5rem;
+  margin: 1.25rem 0 0.5rem;
   font-size: 1rem;
   font-weight: 600;
 }
@@ -365,21 +419,83 @@ button:disabled {
   margin: 0.5rem 0;
 }
 
+.result > p:first-child {
+  margin-top: 0;
+}
+
 .download {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   max-width: 100%;
-  padding: 0.5rem 1.25rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 1.5rem 0.5rem 1.125rem;
   border-radius: calc(var(--radius) - 2px);
   background: var(--primary);
   color: var(--primary-foreground);
   font-weight: 600;
   text-decoration: none;
   overflow-wrap: anywhere;
+  animation: arrive 220ms ease-out;
 }
 
 .download:hover {
   background: var(--primary-hover);
   color: var(--primary-foreground);
+}
+
+.tick {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: draw 320ms 120ms ease-out forwards;
+}
+
+@keyframes arrive {
+  from {
+    transform: scale(0.96);
+  }
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.result summary {
+  width: fit-content;
+  margin-top: 0.75rem;
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.result summary:hover {
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.working::before,
+  .download,
+  .tick {
+    animation: none;
+  }
+
+  button.working::before {
+    transform: none;
+  }
+
+  .tick {
+    stroke-dashoffset: 0;
+  }
 }
 
 .scope {

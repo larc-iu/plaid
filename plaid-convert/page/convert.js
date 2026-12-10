@@ -97,6 +97,7 @@ const clearResult = () => {
   urls = [];
   $('result').replaceChildren();
   $('result').hidden = true;
+  $('run').hidden = false;
 };
 
 /** The import formats that read at least one of the files, by their extensions. */
@@ -290,26 +291,56 @@ function render() {
 
 // ---- converting -----------------------------------------------------------------
 
+// How long the button takes to fill, in step with convert.css. The result
+// waits for it, so a quick conversion still shows the fill.
+const FILL_MS = 700;
+
 async function convert() {
   const mine = ++run;
   const to = $('to').value;
+  const button = $('run');
   showError(null);
   clearResult();
-  $('run').disabled = true;
-  await status('Converting…');
+  button.disabled = true;
+  button.classList.add('working');
+  button.textContent = 'Converting…';
+  $('convert').dataset.busy = 'true';
+  const filled = new Promise((resolve) => setTimeout(resolve, FILL_MS));
+  // Painted before the work holds the thread.
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
   try {
     const out = await call('convert', files, { from, to, choices: answers });
+    await filled;
     if (mine !== run) return;
     showResult(out);
   } catch (e) {
     if (mine !== run) return;
     showError(e);
   } finally {
-    $('run').disabled = false;
+    button.disabled = false;
+    button.classList.remove('working');
+    button.textContent = 'Convert';
     settled(mine);
   }
 }
 
+/** The check mark drawn in the download button. */
+const check = () => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('tick');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', 'M4 10.5l4 4 8-9');
+  svg.append(path);
+  return svg;
+};
+
+const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The download takes the Convert button's place. Under it, one line says how
+// many warnings and losses there are, and opens to the package's own words.
 function showResult({ files: made, warnings, notes, losses }) {
   const links = made.map((f) => {
     const url = URL.createObjectURL(new Blob([f.bytes]));
@@ -317,36 +348,51 @@ function showResult({ files: made, warnings, notes, losses }) {
     return el(
       'p',
       {},
-      el('a', {
-        className: 'download',
-        href: url,
-        download: f.name,
-        textContent: `Download ${f.name}`,
-      }),
+      el(
+        'a',
+        { className: 'download', href: url, download: f.name },
+        check(),
+        `Download ${f.name}`,
+      ),
     );
   });
-  const parts = [...links];
-  if (warnings.length || notes.length) {
-    parts.push(el('h2', { textContent: 'Warnings' }), list([...warnings, ...notes]));
-  }
+  const said = [...warnings, ...notes];
   // The report's parts, each said once: what the files held that was not
   // read, the counts, then each loss.
   const target = losses.targets[0];
   const unread = losses.notRead.filter((r) => r.kind === 'unread').map((r) => r.sentence);
-  parts.push(el('h2', { textContent: 'Losses' }));
-  if (unread.length) parts.push(list(unread));
+  const each = target
+    ? [
+        target.leftOut?.sentence,
+        ...target.lost.map((f) => f.sentence),
+        ...target.dropped.map((f) => f.sentence),
+      ].filter(Boolean)
+    : [];
+  const kept = unread.length + each.length;
+  const summary = [
+    said.length ? counted(said.length, 'warning', 'warnings') : null,
+    kept
+      ? counted(kept, 'thing this format could not keep', 'things this format could not keep')
+      : null,
+  ].filter(Boolean);
+  const more = [];
+  if (said.length) more.push(el('h2', { textContent: 'Warnings' }), list(said));
+  more.push(el('h2', { textContent: 'Losses' }));
+  if (unread.length) more.push(list(unread));
   if (target) {
-    const each = [
-      target.leftOut?.sentence,
-      ...target.lost.map((f) => f.sentence),
-      ...target.dropped.map((f) => f.sentence),
-    ].filter(Boolean);
-    parts.push(el('p', { textContent: target.counts }));
-    if (each.length) parts.push(list(each));
+    more.push(el('p', { textContent: target.counts }));
+    if (each.length) more.push(list(each));
   }
-  parts.push(el('p', { className: 'scope', textContent: losses.scope }));
-  $('result').replaceChildren(...parts);
+  more.push(el('p', { className: 'scope', textContent: losses.scope }));
+  const details = el(
+    'details',
+    {},
+    el('summary', { textContent: summary.join(' · ') || 'What this format kept' }),
+    ...more,
+  );
+  $('result').replaceChildren(...links, details);
   $('result').hidden = false;
+  $('run').hidden = true;
 }
 
 // ---- the files ------------------------------------------------------------------
