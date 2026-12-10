@@ -202,6 +202,10 @@
       (doseq [f ["node_modules/@playwright/test/cli.js" "node_modules/vite/bin/vite.js"]]
         (when-not (fs/exists? (fs/path (str "plaid-" a) f))
           (pl/fail (str "plaid-" a "/" f " is missing: install the app first (`npm ci` there)")))))
+    ;; The specs that build a project load plaid-convert's code in plain node,
+    ;; which resolves its imports from plaid-convert's own node_modules.
+    (when-not (fs/exists? "plaid-convert/node_modules/intl-messageformat")
+      (pl/fail "plaid-convert/node_modules is missing: install it first (`npm ci` there)"))
     (let [results (mapv #(run-suite! % pw-args) chosen)]
       (pl/step "e2e summary")
       (doseq [{:keys [app exit dir]} results]

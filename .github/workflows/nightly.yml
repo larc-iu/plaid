@@ -202,9 +202,11 @@ jobs:
             ~/.gitlibs
           key: ${{ runner.os }}-cljdeps-${{ hashFiles('plaid-core/deps.edn') }}
           restore-keys: ${{ runner.os }}-cljdeps-
+      # plaid-convert too: the specs that build a project load its code in
+      # plain node, which resolves intl-messageformat beside it.
       - name: Install the apps and their browser
         run: |
-          for d in plaid-ui plaid-igt plaid-ud plaid-umr; do (cd "$d" && npm ci); done
+          for d in plaid-ui plaid-convert plaid-igt plaid-ud plaid-umr; do (cd "$d" && npm ci); done
           for d in plaid-igt plaid-ud plaid-umr; do (cd "$d" && npx playwright install --with-deps chromium); done
       - name: Install the assistant
         run: |

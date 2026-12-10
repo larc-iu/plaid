@@ -25,7 +25,7 @@
              (pl/build-artifacts! (pl/parse-build-args *command-line-args*)))}
 
   e2e
-  {:doc "Run the Playwright suites, each on a core of its own: per app, a plaid-core from this checkout's source on a free port with a fresh database, an API token minted on it, the app's Vite dev server on another free port proxying /api to that core, then Playwright with one worker. Nothing reaches the dev core on :8085. Usage: bb e2e [igt|ud|umr ...] [-- <playwright args>], all three in turn with no app. Logs and Playwright output stay in a directory per run (under PLAID_E2E_DIR when set, else the temp dir). Prereqs: Node >= 24 active, `clojure` on PATH, each app installed (`npm ci` there) with its Playwright browser (`npx playwright install chromium`). Never runs `npm ci` itself. Nightly runs it."
+  {:doc "Run the Playwright suites, each on a core of its own: per app, a plaid-core from this checkout's source on a free port with a fresh database, an API token minted on it, the app's Vite dev server on another free port proxying /api to that core, then Playwright with one worker. Nothing reaches the dev core on :8085. Usage: bb e2e [igt|ud|umr ...] [-- <playwright args>], all three in turn with no app. Logs and Playwright output stay in a directory per run (under PLAID_E2E_DIR when set, else the temp dir). Prereqs: Node >= 24 active, `clojure` on PATH, each app and plaid-convert installed (`npm ci` there: the specs that build a project load plaid-convert's code in plain node), each app with its Playwright browser (`npx playwright install chromium`). Never runs `npm ci` itself. Nightly runs it."
    :requires ([e2e :as e2e])
    :task (e2e/run-e2e! *command-line-args*)}
 
