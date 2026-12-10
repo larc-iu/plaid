@@ -61,30 +61,17 @@ const stampedSource = (doc) => {
 };
 
 /**
- * What an earlier import left in the project, keyed by source id. One read
- * per document, since the listing carries no metadata.
+ * What an earlier import left in the project, keyed by source id, from its
+ * documents as read one by one (the listing carries no metadata). The app's
+ * priorImports (plaid-igt's import/stamps.js) reads them.
  *
  * @returns {{find: (sourceId: string) => object|null}}
  */
-export async function priorImports(client, projectId) {
-  const listed = await client.projects.listDocuments(projectId);
-  const docs = await Promise.all(listed.map((d) => client.documents.get(d.id)));
+export function priorImportsIn(docs) {
   const bySource = new Map();
   for (const d of docs) {
     const source = stampedSource(d);
     if (source) bySource.set(nameKey(source), d);
   }
   return { find: (sourceId) => bySource.get(nameKey(sourceId)) ?? null };
-}
-
-/**
- * Read the listing again after a run, through `setPrior`. It is cleared
- * first, so a run started before the new listing lands reads it itself
- * rather than plan from the one before this run.
- */
-export function rereadPriorImports(client, projectId, setPrior) {
-  setPrior(null);
-  return priorImports(client, projectId)
-    .then(setPrior)
-    .catch((err) => console.error('Could not read what is already imported:', err));
 }

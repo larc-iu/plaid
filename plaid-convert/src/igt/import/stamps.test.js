@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { importStamp, priorImports, rereadPriorImports } from './stamps.js';
-
-// A client holding the given documents, enough for priorImports.
-const clientWith = (docs) => ({
-  projects: { listDocuments: async () => docs.map(({ id, name }) => ({ id, name })) },
-  documents: { get: async (id) => docs.find((d) => d.id === id) },
-});
+import { importStamp, priorImportsIn } from './stamps.js';
 
 describe('importStamp', () => {
   it('marks a document with its own id and the source id', () => {
@@ -28,11 +22,10 @@ describe('importStamp', () => {
     });
   });
 
-  it('keeps a source id with a colon in it whole', async () => {
-    const prior = await priorImports(
-      clientWith([{ id: 'd1', name: 'S', metadata: importStamp({}, 'urn:x:1', 'd1') }]),
-      'p',
-    );
+  it('keeps a source id with a colon in it whole', () => {
+    const prior = priorImportsIn([
+      { id: 'd1', name: 'S', metadata: importStamp({}, 'urn:x:1', 'd1') },
+    ]);
     expect(prior.find('urn:x:1')?.id).toBe('d1');
   });
 });
@@ -49,30 +42,13 @@ describe('a copy of an imported document', () => {
   // Core's copy carries the metadata over as it is.
   const copy = { id: 'copy', name: 'story (copy)', metadata: { ...original.metadata } };
 
-  it('is never taken for the document the file made', async () => {
-    const prior = await priorImports(clientWith([original, copy]), 'p');
+  it('is never taken for the document the file made', () => {
+    const prior = priorImportsIn([original, copy]);
     expect(prior.find('story.eaf')?.id).toBe('orig');
   });
 
-  it('is not found at all once the original is gone', async () => {
-    const prior = await priorImports(clientWith([copy]), 'p');
+  it('is not found at all once the original is gone', () => {
+    const prior = priorImportsIn([copy]);
     expect(prior.find('story.eaf')).toBeNull();
-  });
-});
-
-describe('rereadPriorImports', () => {
-  it('clears the listing before it reads it, so a run started meanwhile reads it itself', async () => {
-    let answer;
-    const client = {
-      projects: { listDocuments: () => new Promise((r) => (answer = r)) },
-      documents: { get: async () => ({}) },
-    };
-    const set = [];
-    const read = rereadPriorImports(client, 'p1', (p) => set.push(p));
-    expect(set).toEqual([null]);
-    answer([]);
-    await read;
-    expect(set).toHaveLength(2);
-    expect(set[1].find('anything')).toBeNull();
   });
 });
