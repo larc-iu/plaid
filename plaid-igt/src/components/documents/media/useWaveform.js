@@ -2,14 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { decodeShared } from '../../../domain/vad/sharedDecode.js';
-import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
-import {
-  MAX_CANVAS_WIDTH,
-  TIMELINE_HEIGHT,
-  barsFor,
-  peaksOfInSlices,
-  peaksOfPcmWav,
-} from './waveform.js';
+import { MAX_CANVAS_WIDTH, TIMELINE_HEIGHT, barsFor, peaksOfInSlices } from './waveform.js';
+import { wavEnvelopeOf, wavEnvelopeOffThread } from './wavEnvelope.js';
 
 // Drawing the timeline's waveform: decode once, redraw the stretch on screen.
 //
@@ -69,10 +63,12 @@ const themeColor = (name, alpha) => {
 const decodeForEnvelope = (blob, perChannel) => decodeShared(blob, { perChannel });
 
 const envelopesOf = async (blob, duration, perChannel, slices) => {
-  const read = async (from, to) =>
-    new Uint8Array(await blob.slice(from, Math.min(to, blob.size)).arrayBuffer());
-  const info = await readWavInfo(read, blob.size).catch(() => null);
-  const fromBytes = info && (await peaksOfPcmWav(read, info, duration, { perChannel, ...slices }));
+  // In a worker where the page can start one, else here a slice at a time,
+  // as it is too when the worker fails.
+  const onPage = () => wavEnvelopeOf(blob, duration, perChannel, slices);
+  const fromBytes = await (wavEnvelopeOffThread(blob, duration, perChannel, slices)?.catch(
+    onPage,
+  ) ?? onPage());
   if (fromBytes || slices.cancelled()) return fromBytes;
   const { samples, channels, channelCount } = await decodeForEnvelope(blob, perChannel);
   const envelope = await peaksOfInSlices([samples], duration, slices);
