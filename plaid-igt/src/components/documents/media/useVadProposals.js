@@ -162,15 +162,31 @@ export function useVadProposals({
   }, [mediaBlob]);
   const media = print.blob === mediaBlob ? print.media : null;
 
-  // Read only when the recording changes. As a dependency it
-  // would fire on our own write and undo whatever happened since.
+  // Read when the recording changes, and when the document holds other cuts
+  // than the ones this hook last read or wrote: a History version and the
+  // document now each hold their own, and so does a document restored or
+  // changed elsewhere. Compared in the one shape the writer builds, so this
+  // hook's own write, read back, is not taken for a change.
   const savedRef = useRef(saved);
   savedRef.current = saved;
+  const savedEncoded = JSON.stringify(
+    saved
+      ? payloadOf(
+          saved.media ?? null,
+          { key: saved.method ?? null, name: saved.methodName || null },
+          unpackRegions(saved),
+          new Set(saved.dismissed ?? []),
+        )
+      : null,
+  );
   const persistRef = useRef(onPersist);
   persistRef.current = onPersist;
   // The payload the document already holds, so an unchanged one is not written
   // back. Set at restore, and again after every write.
   const writtenRef = useRef(null);
+  // What this hook last read from the document or wrote to it, in the shape
+  // of `savedEncoded`.
+  const knownRef = useRef(savedEncoded);
   // A write waiting out its delay, kept so leaving the tab can send it.
   const pendingRef = useRef(null);
   const flush = useCallback(() => {
@@ -178,6 +194,7 @@ export function useVadProposals({
     if (!next) return;
     pendingRef.current = null;
     writtenRef.current = next.encoded;
+    knownRef.current = next.encoded;
     persistRef.current?.(next.payload);
   }, []);
 
@@ -186,21 +203,36 @@ export function useVadProposals({
   // method is chosen now, under the method that made it, until a new run
   // replaces it (the owner's ruling of 2026-11-18: a service's proposals show
   // with the service offline, and to someone whose browser chose another).
-  useEffect(() => {
+  const restore = useCallback(() => {
     const kept = savedRef.current;
     const mine = kept && media && kept.media === media ? kept : null;
     const restored = mine ? unpackRegions(mine) : null;
     const by = mine ? { key: mine.method ?? null, name: mine.methodName || null } : null;
+    abortRef.current?.abort();
     setAnalysis(null);
     setServiceRegions(restored);
     setMadeBy(by);
     setStatus(restored ? 'ready' : 'idle');
     setError(null);
     setDismissed(new Set(mine?.dismissed ?? []));
+    pendingRef.current = null;
     writtenRef.current = JSON.stringify(
       payloadOf(media, by, restored, new Set(mine?.dismissed ?? [])),
     );
-  }, [mediaKey, mediaBlob, media]);
+  }, [media]);
+  useEffect(() => {
+    knownRef.current = savedEncoded;
+    restore();
+    // savedEncoded is read through knownRef: it is the effect below's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaKey, mediaBlob, restore]);
+  // Other cuts on the document than these: a History version's, the
+  // document's again on leaving it, or a restore's.
+  useEffect(() => {
+    if (savedEncoded === knownRef.current) return;
+    knownRef.current = savedEncoded;
+    restore();
+  }, [savedEncoded, restore]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 

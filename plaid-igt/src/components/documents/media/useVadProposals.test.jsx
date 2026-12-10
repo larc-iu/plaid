@@ -218,6 +218,45 @@ describe('useVadProposals persistence', () => {
     expect(onPersist).toHaveBeenCalledWith(kept(REGIONS, ['vad-3.800-7.550']));
   });
 
+  // A History version holds its own cuts, and leaving it for the document now
+  // shows the document's again (they stayed the version's until a reload,
+  // and the next discard wrote the version's back over them).
+  it('shows the cuts the document holds when they change from outside', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    const now = kept(REGIONS, ['vad-0.420-3.100']);
+    const past = kept(REGIONS);
+    const r = await renderComponent(<Probe saved={now} onPersist={onPersist} />);
+    expect(shown(r)).toBe('vad-3.800-7.550');
+    await r.rerender(<Probe saved={past} onPersist={null} />);
+    expect(shown(r)).toBe('vad-0.420-3.100 vad-3.800-7.550');
+    await r.rerender(<Probe saved={null} onPersist={null} />);
+    expect(shown(r)).toBe('');
+    await r.rerender(<Probe saved={now} onPersist={onPersist} />);
+    expect(shown(r)).toBe('vad-3.800-7.550');
+    await r.step(() => vi.advanceTimersByTime(5000));
+    expect(onPersist).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('does not take its own write, read back in the server’s key order, for a change', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    const r = await renderComponent(
+      <Probe saved={kept(REGIONS)} onPersist={onPersist} onReady={(v) => (api = v)} />,
+    );
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    const written = onPersist.mock.calls.at(-1)[0];
+    const reordered = Object.fromEntries(Object.entries(written).reverse());
+    await r.rerender(<Probe saved={reordered} onPersist={onPersist} onReady={(v) => (api = v)} />);
+    // Another discard made straight after is kept, not undone by a restore.
+    await r.step(() => api.dismiss('vad-3.800-7.550'));
+    expect(shown(r)).toBe('');
+    await r.unmount();
+  });
+
   it('names the metadata key it keeps them under', () => {
     expect(VAD_METADATA_KEY).toBe('speechDetection');
   });
