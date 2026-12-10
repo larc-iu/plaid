@@ -164,13 +164,10 @@ jobs:
       - name: Run the converter in the browser
         if: ${{ !cancelled() }}
         run: bb convert-browser
-      # The converter's page on the docs site (convert.html), built by
-      # `bb docs` as docs.yml builds it, in the same Chromium: each download
-      # compared with the Node build's bytes, the network cut after the page
-      # loads. Asciidoctor builds the site, from the runner's own Ruby.
-      - name: Install Asciidoctor for the converter's page
-        if: ${{ !cancelled() }}
-        run: sudo gem install --no-document asciidoctor
+      # The converter's page on the docs site (convert.html), built as
+      # `bb docs` builds it, in the same Chromium: each download compared
+      # with the Node build's bytes, the network cut after the page loads,
+      # nothing sent and nothing kept.
       - name: Run the converter's page
         if: ${{ !cancelled() }}
         run: bb convert-page

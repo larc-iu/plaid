@@ -396,18 +396,22 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/browser.mjs"))
 
-(declare build-docs!)
+(declare build-convert-page!)
 
 (defn run-convert-page!
-  "The docs site built as `bb docs` builds it, then the converter's page in
-  it run in Chromium, each download compared with the Node build's output for
-  the same files, ids and time (plaid-convert/e2e/page.mjs)."
+  "The converter's page built into _site/ as `bb docs` builds it (the page
+  alone, which needs no Asciidoctor), then run in Chromium, each download
+  compared with the Node build's output for the same files, ids and time
+  (plaid-convert/e2e/page.mjs)."
   []
   (ensure-repo-root!)
   (ensure-node!)
   (when-not (fs/exists? "plaid-igt/node_modules")
     (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
-  (build-docs!)
+  (let [site (fs/absolutize "_site")]
+    (fs/create-dirs site)
+    (fs/copy "plaid-ui/public/plaid.svg" (fs/path site "plaid.svg") {:replace-existing true})
+    (build-convert-page! site))
   (step "The converter's page: the same outputs as in Node, with the network cut")
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/page.mjs"))
@@ -794,13 +798,13 @@
       (fs/copy (str "plaid-ui/src/fonts/source-sans-3/" f) (fs/path dir "fonts" f)))
     (println "  • convert.html and convert/")
     (if-not (and (fs/which "node") (fs/exists? "plaid-igt/node_modules"))
-      (println "  ⚠ skipped the converter: node or plaid-igt/node_modules is missing, so the page says it is unavailable")
+      (println "::warning title=Converter page::the converter was not built (node or plaid-igt/node_modules is missing), so convert.html says it is unavailable")
       (let [r (p/sh {:dir "plaid-convert"}
                     "node" "../plaid-igt/node_modules/vite/bin/vite.js" "build" "--mode" "browser")]
         (if (zero? (:exit r))
           (do (fs/copy-tree "plaid-convert/dist/browser" (fs/path dir "lib"))
               (println "  • convert/lib/, the converter"))
-          (println "  ⚠ skipped the converter: its build failed, so the page says it is unavailable:\n"
+          (println "::warning title=Converter page::the converter's build failed, so convert.html says it is unavailable\n"
                    (:err r) (:out r)))))))
 
 ;; Build the documentation site into _site/, as docs.yml does before it
