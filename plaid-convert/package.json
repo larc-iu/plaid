@@ -1,8 +1,24 @@
 {
   "name": "@larc-iu/plaid-convert",
-  "private": true,
   "version": "0.0.0",
-  "description": "Convert language-data files (FLEx, CLDF, ELAN, Praat TextGrid, SRT, WebVTT, LaTeX, plain text, Plaid IGT archives) with Plaid IGT's own importers and exporters, in a browser or in Node, with nothing sent anywhere.",
+  "description": "Convert language-data files between FLEx, CLDF, ELAN, Praat TextGrid, SRT, WebVTT, LaTeX, plain text and Plaid IGT archives, in Node or a browser, with Plaid IGT's own importers and exporters and no server.",
+  "keywords": [
+    "linguistics",
+    "language-documentation",
+    "interlinear",
+    "igt",
+    "flex",
+    "fieldworks",
+    "lift",
+    "elan",
+    "praat",
+    "textgrid",
+    "cldf",
+    "subtitles",
+    "converter",
+    "plaid"
+  ],
+  "author": "Luke Gessler",
   "license": "MIT",
   "type": "module",
   "sideEffects": [
@@ -14,6 +30,9 @@
     "directory": "plaid-convert"
   },
   "homepage": "https://github.com/larc-iu/plaid/tree/master/plaid-convert#readme",
+  "bugs": {
+    "url": "https://github.com/larc-iu/plaid/issues"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -43,7 +62,8 @@
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write \"**/*.{js,mjs}\"",
     "format:check": "prettier --check \"**/*.{js,mjs}\"",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "prepublishOnly": "node -e \"if (require('./package.json').version === '0.0.0') { console.error('The version is the placeholder 0.0.0: the release pipeline stamps it and publishes the tarball it checked (bb/pipeline.clj, release.yml).'); process.exit(1); }\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
