@@ -55,9 +55,10 @@ html {
 }
 
 body {
-  margin: 0 auto;
-  max-width: 46rem;
-  padding: 0 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-ui);
@@ -94,8 +95,19 @@ code {
 
 /* ---- the top ---- */
 
+.top,
+main,
+.foot-in {
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
 .top {
-  padding: 2.5rem 0 1.5rem;
+  padding-top: 2.5rem;
+  padding-bottom: 1.5rem;
 }
 
 .mark {
@@ -120,12 +132,8 @@ h1 {
   line-height: 1.2;
 }
 
-.lead {
-  margin: 0;
-  color: var(--muted-foreground);
-}
-
 main {
+  flex: 1;
   padding-bottom: 3rem;
 }
 
@@ -177,16 +185,10 @@ main {
   border-color: var(--ring);
 }
 
-.facts {
+.note {
   margin: 0.75rem 0 0;
-  padding: 0;
-  list-style: none;
   color: var(--muted-foreground);
   font-size: 0.9375rem;
-}
-
-.facts li {
-  margin: 0.125rem 0;
 }
 
 #setup {
@@ -373,33 +375,35 @@ button:disabled {
 /* ---- the footer ---- */
 
 .foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 1rem 2rem;
-  padding: 1.5rem 0 3rem;
-  border-top: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 0.9375rem;
+  background: var(--foreground);
+  color: hsl(40 14% 80%);
+  font-size: 0.875rem;
 }
 
-.foot h2 {
-  margin: 0 0 0.25rem;
-  color: var(--foreground);
-  font-size: 0.9375rem;
-  font-weight: 600;
+.foot-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
 }
 
 .foot p {
-  margin: 0.25rem 0;
+  margin: 0;
+}
+
+.foot a,
+.foot a:hover {
+  color: hsl(40 23% 97%);
+}
+
+.foot a:focus-visible {
+  outline-color: hsl(40 23% 97%);
 }
 
 .foot code {
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-
-@media (max-width: 34rem) {
-  .foot {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  background: hsl(222 30% 20%);
+  color: hsl(40 23% 97%);
 }

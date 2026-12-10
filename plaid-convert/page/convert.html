@@ -44,10 +44,6 @@
         ><img src="plaid.svg" alt="" width="32" height="32" />Plaid</a
       >
       <h1>Converter</h1>
-      <p class="lead">
-        Converts FLEx, ELAN, CLDF, Praat TextGrid, subtitle and Plaid IGT files in the browser: the
-        files never leave this computer.
-      </p>
     </header>
 
     <main>
@@ -60,13 +56,7 @@
           <span class="drop-text">Drop files here or choose them</span>
           <input type="file" id="files" multiple />
         </label>
-        <ul class="facts">
-          <li>Files are converted in this browser tab.</li>
-          <li>
-            Nothing is uploaded or sent anywhere, and nothing is kept after the tab is closed.
-          </li>
-          <li>Once the page has loaded, it works offline.</li>
-        </ul>
+        <p class="note">Your data never leaves your computer.</p>
 
         <section id="setup" hidden>
           <p class="names" id="names"></p>
@@ -91,25 +81,20 @@
     </main>
 
     <footer class="foot">
-      <div>
-        <h2>Plaid</h2>
+      <div class="foot-in">
         <p>
-          <a href="index.html">Documentation</a> ·
+          <a href="index.html">Plaid</a> ·
           <a href="https://github.com/larc-iu/plaid">GitHub</a>
         </p>
-      </div>
-      <div>
-        <h2>Command line</h2>
         <p>
-          <a href="https://www.npmjs.com/package/@larc-iu/plaid-convert">@larc-iu/plaid-convert</a>
-          ·
+          <code>npm install @larc-iu/plaid-convert@alpha</code> ·
+          <a href="https://www.npmjs.com/package/@larc-iu/plaid-convert">npm</a> ·
           <a
             href="https://github.com/larc-iu/plaid/blob/master/plaid-convert/README.md#the-command-line"
             >README</a
           >
-          · <a href="https://github.com/larc-iu/plaid/blob/master/LICENSE">MIT licence</a>
+          · <a href="https://github.com/larc-iu/plaid/blob/master/LICENSE">MIT</a>
         </p>
-        <p><code>npm install @larc-iu/plaid-convert@alpha</code></p>
       </div>
     </footer>
   </body>
