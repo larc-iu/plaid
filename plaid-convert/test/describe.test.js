@@ -8,8 +8,8 @@ import {
 } from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
 import { ChoiceError } from '../src/choices.js';
-import { formatMessage } from '../src/messages.js';
-import { ALL, eaf, lexiconTsv, srt, wav } from './fixtures.js';
+import { formatMessage, isMessage } from '../src/messages.js';
+import { ALL, cldf, eaf, lexiconTsv, srt, wav } from './fixtures.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../src/igt/import/vocabBulk.js';
@@ -327,5 +327,61 @@ group('a changed answer does what the screen does with it', () => {
     // That row is data, so nothing names the columns and they go in order.
     expect(described.choices.header.value).toBe(false);
     expect(described.choices.columns.value[0]).toBe(FORM);
+  });
+});
+
+group('options in words', () => {
+  // Options whose values are the code's own are labelled in the words the
+  // app's import screens use. Options that are the files' own data (a
+  // tier, a column, a writing system) are not checked here.
+  const options = (choice) => [
+    ...(choice.options ?? []),
+    ...(choice.items ?? []).flatMap((i) => i.options ?? []),
+  ];
+  // A label made as a message is words the catalogs hold. A CLDF scope's
+  // word is its value ("Sentence"), so the text alone cannot tell.
+  const unlabelled = (choice) =>
+    options(choice)
+      .filter((o) => !isMessage(o.label))
+      .map((o) => o.value);
+  const sameAsValue = (choice) =>
+    options(choice)
+      .filter((o) => formatMessage(o.label) === String(o.value))
+      .map((o) => o.value);
+
+  it('labels every ELAN role, CLDF scope and lexicon policy in words, not by its value', async () => {
+    const elan = (await describe([eaf(), wav()], { from: 'eaf' })).choices;
+    const table = (await describe([lexiconTsv()], { from: 'lexicon' })).choices;
+    const corpus = (await describe([cldf('lake-cldf.zip', { speaker: true })], { from: 'cldf' }))
+      .choices;
+    const coded = {
+      roles: elan.roles,
+      glossScope: corpus.glossScope,
+      columns: corpus.columns,
+      enrich: table.enrich,
+      conflict: table.conflict,
+      ambiguous: table.ambiguous,
+    };
+    for (const [id, choice] of Object.entries(coded)) {
+      expect(options(choice).length, id).toBeGreaterThan(0);
+      expect(unlabelled(choice), id).toEqual([]);
+    }
+    for (const id of ['roles', 'glossScope', 'enrich', 'conflict', 'ambiguous']) {
+      expect(sameAsValue(coded[id]), id).toEqual([]);
+    }
+    expect(elan.roles.items[0].options.map((o) => o.value)).toEqual(Object.values(ROLES));
+    expect(
+      formatMessage(
+        elan.roles.items[0].options.find((o) => o.value === ROLES.SENTENCE_FIELD).label,
+      ),
+    ).toBe('Sentence field');
+  });
+
+  it("each loss report target's counts is the sentence its own sentence ends with", async () => {
+    const out = await convert([eaf(), wav()], { from: 'eaf', to: 'flextext' });
+    const [target] = out.losses.targets;
+    const counts = formatMessage(target.counts);
+    expect(counts).toMatch(/^Of the \d+ kinds of data read from these files, this format keeps/);
+    expect(formatMessage(target.sentence).endsWith(` ${counts}`)).toBe(true);
   });
 });
