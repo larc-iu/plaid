@@ -270,7 +270,7 @@ describe('parseFlextext', () => {
 
   it('leaves out a phrase with no text, and says so', () => {
     expect(text.paragraphs[2].segments).toHaveLength(1);
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       'A dog: 1 word with no text left out of sentence 3',
       'A dog: sentence 3 has no text and was left out with its translation',
     ]);

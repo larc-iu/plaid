@@ -12,6 +12,7 @@ import { discoverExportLayers } from './exportLayers.js';
 import { newPreset } from './presets.js';
 import { buildLiftLexicon } from './lift.js';
 import { makeFixtureDoc, FLEXTEXT_OPTIONS } from './testFixtures.js';
+import { english } from '../../../plaid-convert/test/english.js';
 
 const wellFormed = (xml) => {
   const p = new SaxesParser({ xmlns: false });
@@ -155,7 +156,7 @@ describe('an export that drops forbidden characters says where', () => {
         preset: newPreset(format, discoverExportLayers(PROJECT), 'x'),
         scope: { type: 'document', id: 'd1' },
       });
-      expect(result.warnings).toEqual(['"Story": invisible control characters left out']);
+      expect(english(result.warnings)).toEqual(['"Story": invisible control characters left out']);
     });
   }
 
@@ -166,7 +167,7 @@ describe('an export that drops forbidden characters says where', () => {
       preset: newPreset('flextext', discoverExportLayers(PROJECT), 'x'),
       scope: { type: 'document', id: 'd1' },
     });
-    expect(result.warnings).toEqual([
+    expect(english(result.warnings)).toEqual([
       'Invisible control characters were left out of the .lift file.',
     ]);
   });

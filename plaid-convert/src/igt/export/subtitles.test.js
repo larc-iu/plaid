@@ -7,6 +7,7 @@ import {
   vttEscape,
 } from './subtitles.js';
 import { makeAlignmentToken, makeSentence } from './testFixtures.js';
+import { english } from '../../../test/english.js';
 
 // "uno dos\ntres\ncuatro": three sentences, one per line, with a Translation.
 const BODY = 'uno dos\ntres\ncuatro';
@@ -133,7 +134,7 @@ describe('buildSubtitles', () => {
       context,
     );
     expect(out).toBe('1\n00:00:07,000 --> 00:00:08,000\ncuatro\n');
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       '1 segment with no time was left out.',
       '1 segment shorter than a millisecond was left out.',
       '1 segment with no text was left out.',
@@ -154,7 +155,7 @@ describe('buildSubtitles', () => {
     );
     expect(out).toBe('WEBVTT\n\n00:00:00.000 --> 00:00:01.000\ncuatro\n');
     expect(out).not.toContain('-0');
-    expect(warnings).toEqual(['2 segments with no time were left out.']);
+    expect(english(warnings)).toEqual(['2 segments with no time were left out.']);
   });
 
   it('writes a sentence field for each sentence the segment overlaps, repeated over a sentence of two', () => {
@@ -186,7 +187,7 @@ describe('buildSubtitles', () => {
       { sentField: 'Translation' },
       context,
     );
-    expect(warnings).toEqual(['1 segment with no Translation was left out.']);
+    expect(english(warnings)).toEqual(['1 segment with no Translation was left out.']);
   });
 
   it('writes the header alone for a document with no segments', () => {

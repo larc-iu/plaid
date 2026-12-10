@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { convertedNote, prepareRecording, prepareRecordings } from './playableRecording.js';
 import { emptyWav } from './mixdown.js';
 import { tm } from '@ui/lib/i18n.js';
+import { english } from '../../../../plaid-convert/test/english.js';
 
 const fixture = (name, as = name) =>
   new File(
@@ -44,14 +45,16 @@ describe('prepareRecording', () => {
   it('refuses a WAV with no audio in it, and takes one with a frame (H2-3-3)', async () => {
     const wav = (frames, channels = 3) =>
       new File([emptyWav(channels, frames, 48000)], 'mix.wav', { type: 'audio/wav' });
-    expect(await prepareRecording(wav(0))).toEqual({ refused: 'mix.wav has no audio.' });
-    expect(await prepareRecording(wav(0, 1))).toEqual({ refused: 'mix.wav has no audio.' });
+    expect(english(await prepareRecording(wav(0)))).toEqual({ refused: 'mix.wav has no audio.' });
+    expect(english(await prepareRecording(wav(0, 1)))).toEqual({
+      refused: 'mix.wav has no audio.',
+    });
     const one = wav(1);
     expect(await prepareRecording(one)).toEqual({ file: one, convertedFrom: null });
   });
 
   it('refuses a WAV coding it cannot decode, by file name and coding', async () => {
-    expect(await prepareRecording(fixture('gsm.wav', 'call.wav'))).toEqual({
+    expect(english(await prepareRecording(fixture('gsm.wav', 'call.wav')))).toEqual({
       refused: 'call.wav cannot be played in a browser (GSM 6.10 WAV).',
     });
   });
@@ -63,7 +66,7 @@ describe('prepareRecording', () => {
       throw new RangeError('Array buffer allocation failed');
     };
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await prepareRecording(unreadable)).toEqual({
+    expect(english(await prepareRecording(unreadable))).toEqual({
       refused: 'long.wav could not be converted to PCM WAV.',
     });
     expect(error).toHaveBeenCalled();
@@ -72,7 +75,7 @@ describe('prepareRecording', () => {
 
   it('asks the browser about anything else', async () => {
     const amr = new File(['#!AMR\n'], 'note.amr', { type: 'audio/amr' });
-    expect(await prepareRecording(amr, { canPlay: async () => false })).toEqual({
+    expect(english(await prepareRecording(amr, { canPlay: async () => false }))).toEqual({
       refused: 'note.amr cannot be played in this browser.',
     });
     expect(await prepareRecording(amr, { canPlay: async () => true })).toEqual({
@@ -93,7 +96,9 @@ describe('prepareRecordings', () => {
     expect(out.files.map((f) => f.name)).toEqual(['a.wav', 'c.wav']);
     expect(out.files[0]).toBe(pcm);
     expect(out.converted).toEqual([{ name: 'c.wav', from: 'MS ADPCM' }]);
-    expect(out.refused).toEqual(['b.wav cannot be played in a browser (G.721 ADPCM WAV).']);
+    expect(english(out.refused)).toEqual([
+      'b.wav cannot be played in a browser (G.721 ADPCM WAV).',
+    ]);
     expect(tm(convertedNote(out.converted))).toBe('Converted c.wav from MS ADPCM to PCM WAV.');
     expect(tm(convertedNote([...out.converted, { name: 'd.wav', from: 'IMA ADPCM' }]))).toBe(
       'Converted 2 recordings to PCM WAV.',

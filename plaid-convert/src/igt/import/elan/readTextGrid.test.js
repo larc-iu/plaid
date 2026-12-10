@@ -5,6 +5,7 @@ import { compareSchemas, suggestRoles, validateRoles, ROLES } from './schema.js'
 import { buildElanDocuments } from './buildDocuments.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
+import { english } from '../../../../test/english.js';
 
 // A long-format TextGrid from tiers of [begin, end, text] (gaps filled).
 const longGrid = (xmax, tiers) => {
@@ -184,7 +185,7 @@ describe('readTextGrid', () => {
     const [doc] = built.documents;
     expect(doc.body).toBe('negative start\nnormal one');
     expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[6, 9]]);
-    expect(doc.warnings).toEqual([
+    expect(english(doc.warnings)).toEqual([
       'Utterance 1 has a time that starts before 0. That time is not imported.',
     ]);
     // Praat writes neither of these, so they are written here by hand.
@@ -213,7 +214,7 @@ describe('readTextGrid', () => {
     const [d2] = build([[hostile, 'r.TextGrid']]).build.documents;
     expect(d2.body).toBe('reversed one\nzero length\nnormal one');
     expect(d2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[6, 9]]);
-    expect(d2.warnings).toEqual([
+    expect(english(d2.warnings)).toEqual([
       'Utterance 1 has a time that ends before it starts. That time is not imported.',
       'Utterance 2 has a time that ends where it starts. That time is not imported.',
     ]);

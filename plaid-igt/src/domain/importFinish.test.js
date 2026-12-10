@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { finishImport } from './importFinish.js';
+import { english } from '../../../plaid-convert/test/english.js';
 
 // REV3-WIRE-1: the end of an import puts the tagsets' lists in force, on
 // the project as the import left it.
@@ -87,7 +88,7 @@ describe('finishImport', () => {
       values: [{ value: 'QQ', parts: ['QQ'], count: 1 }],
     });
     const out = await finishImport(client, 'p');
-    expect(out).toEqual({
+    expect(english(out)).toEqual({
       cleared: true,
       warnings: [
         '“Leipzig” is not in force on Morph Gloss: 1 annotation not in the list, QQ (1). Change these values, then choose Put in force under Validation.',
@@ -137,7 +138,7 @@ describe('finishImport', () => {
       const out = await finishImport(client, 'p');
       expect(client.calls.some(([c]) => c === 'repairConstraints')).toBe(repaired);
       if (!repaired) {
-        expect(out.warnings).toEqual([
+        expect(english(out.warnings)).toEqual([
           'Morph Gloss: 1 morpheme with more than one annotation. Leave one annotation on each, then choose Put in force under Validation.',
         ]);
       }

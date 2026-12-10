@@ -21,6 +21,7 @@ import { deriveSetupData, planNativeProject, planVocabRelink } from './plan.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 import { __test as i18nTest, tm } from '@ui/lib/i18n.js';
 import fr from '../../locales/fr.js';
+import { english } from '../../../../plaid-convert/test/english.js';
 
 const VOCAB = {
   id: 'vocab1',
@@ -325,7 +326,7 @@ describe('planVocabRelink: a dictionary survives the round trip', () => {
     // headword. Absent, it would have stayed dangling.
     expect(byId['new-orphan']).toEqual([del('parent')]);
     expect(byId['new-head']).toBeUndefined(); // nothing to relink
-    expect(dropped).toEqual(['run: seeAlso', 'run: example', 'x: parent']);
+    expect(english(dropped)).toEqual(['run: seeAlso', 'run: example', 'x: parent']);
     // And where each one ends up, which is where the whole-map write left it.
     expect(applied(meta['old-sense'], 'old-sense', byId['new-sense'])).toEqual({
       gloss: 'lion',

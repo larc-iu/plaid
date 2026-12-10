@@ -2,8 +2,6 @@
 // plaid-ui. The package refuses to build a storage key for an app that named no
 // prefix, so a list mounted without this fails loudly rather than remembering
 // its sort somewhere nobody chose.
-import { expect } from 'vitest';
-import { formatMessage, isMessage } from '../../../plaid-convert/src/messages.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
 import { APP_ROUTES } from '../appRoutes.js';
 
@@ -33,16 +31,3 @@ Element.prototype.scrollIntoView ??= () => {};
 if (typeof HTMLMediaElement !== 'undefined') {
   HTMLMediaElement.prototype.canPlayType = () => 'maybe';
 }
-
-// plaid-convert's code writes its messages as data, `{message, values}`
-// (plaid-convert/src/messages.js), and the tests that pin what it says pin
-// the English. A message and a string are equal when the message reads as
-// that string in English. Only toEqual and the matchers built on it compare
-// so: toBe and toContain still want the string itself.
-expect.addEqualityTesters([
-  function messageReads(a, b) {
-    if (isMessage(a) && typeof b === 'string') return formatMessage(a) === b;
-    if (isMessage(b) && typeof a === 'string') return formatMessage(b) === a;
-    return undefined;
-  },
-]);

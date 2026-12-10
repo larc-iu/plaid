@@ -6,6 +6,7 @@
 import { expect, it } from 'vitest';
 import pinned from './lossSentences.json';
 import { FEATURE_COPY, lostSentence, partlySentence } from '../../fidelity/lossCopy.js';
+import { english } from '../../../../plaid-convert/test/english.js';
 
 it('every feature says what it says', () => {
   const now = Object.fromEntries(
@@ -18,5 +19,5 @@ it('every feature says what it says', () => {
       ],
     ]),
   );
-  expect(now).toEqual(pinned);
+  expect(english(now)).toEqual(pinned);
 });

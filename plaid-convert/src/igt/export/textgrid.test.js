@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildTextGrid, defaultTextGridOptions } from './textgrid.js';
 import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
 import { formatMessage } from '../../messages.js';
+import { english } from '../../../test/english.js';
 
 const OPTIONS = {
   orthographies: ['Translit'],
@@ -97,7 +98,7 @@ describe('buildTextGrid', () => {
       buildTextGrid(makeFixtureDoc(), OPTIONS, { onWarning: (w) => warnings.push(w) }),
     );
     expect(grid.byName.Sentence.texts).toEqual([]);
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       '1 sentence with no time-aligned segment inside it was left out. A TextGrid holds only what has a time.',
     ]);
   });
@@ -206,7 +207,7 @@ describe('buildTextGrid', () => {
     );
     expect(crossTalk.byName.Segment.texts.map((iv) => iv.text)).toEqual(['perros']);
     expect(crossTalk.byName.Sentence.texts.map((iv) => [iv.begin, iv.end])).toEqual([[1, 4]]);
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       '1 segment overlapping another inside one sentence was left out of the Segment tier.',
     ]);
   });

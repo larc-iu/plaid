@@ -12,6 +12,7 @@ import {
   serializeDocumentNative,
   NATIVE_FORMAT_VERSION,
 } from './nativeJson.js';
+import { english } from '../../../plaid-convert/test/english.js';
 
 const makeDoc = (raw = buildRaw()) =>
   new IgtDocument({ raw, project: buildProject(), vocabularies: {} });
@@ -291,7 +292,7 @@ describe('serializeDocumentNative — comments', () => {
       onWarning: (msg) => warnings.push(msg),
     });
     expect(comments.map((c) => c.id)).toEqual(['c1']);
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       '6 comments not exported (what they are about is deleted, or belongs to another app)',
     ]);
   });
@@ -302,7 +303,7 @@ describe('serializeDocumentNative — comments', () => {
       comments: [comment({ entityId: 'deleted-token' })],
       onWarning: (msg) => warnings.push(msg),
     });
-    expect(warnings).toEqual([
+    expect(english(warnings)).toEqual([
       '1 comment not exported (what they are about is deleted, or belongs to another app)',
     ]);
   });
@@ -419,7 +420,7 @@ describe('serializeVocabularyNative — comments', () => {
       onWarning: (msg) => warnings.push(msg),
     });
     expect(comments.map((c) => c.id)).toEqual(['c1']);
-    expect(warnings).toEqual(['1 comment on deleted entries not exported']);
+    expect(english(warnings)).toEqual(['1 comment on deleted entries not exported']);
   });
 });
 

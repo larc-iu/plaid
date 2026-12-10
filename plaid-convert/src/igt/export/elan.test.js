@@ -252,7 +252,7 @@ describe('time alignment', () => {
       OPTIONS,
       { ...CONTEXT, onWarning: (m) => warnings.push(m) },
     );
-    expect(warnings).toEqual(['1 segment crosses a sentence break and was left out.']);
+    expect(english(warnings)).toEqual(['1 segment crosses a sentence break and was left out.']);
     const none = [];
     buildEafDocument(twoSentenceDoc([makeAlignmentToken('a1', 0, 7, 0.5, 2.0)]), OPTIONS, {
       ...CONTEXT,

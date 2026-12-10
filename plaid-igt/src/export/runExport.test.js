@@ -7,6 +7,7 @@ import { newPreset } from './presets.js';
 import { readTextGrid } from '../import/elan/readTextGrid.js';
 import { matchMediaFiles } from '../import/elan/buildDocuments.js';
 import { tm } from '@ui/lib/i18n.js';
+import { english } from '../../../plaid-convert/test/english.js';
 
 // ---- minimal raw IGT document + project fixtures ---------------------------
 
@@ -431,7 +432,7 @@ describe('runExport', () => {
     });
     const files = await unzipBlob(result.blob);
     expect(new TextDecoder().decode(files['Flex.lift'])).not.toContain('<example>');
-    expect(result.warnings).toEqual([
+    expect(english(result.warnings)).toEqual([
       'Example document "Other" failed to load: boom',
       '1 example could not be read from the document it points into and was left out of the .lift file.',
     ]);
@@ -467,7 +468,7 @@ describe('runExport', () => {
     });
     const line =
       '3 morphemes in words of two or more morphemes have no type. FLEx reads them as stems unless their entries carry a morph type.';
-    expect(result.warnings).toEqual([line]);
+    expect(english(result.warnings)).toEqual([line]);
     const readme = new TextDecoder().decode((await unzipBlob(result.blob))['README.txt']);
     expect(readme.replace(/\s+/g, ' ')).toContain(line);
   });
@@ -1164,7 +1165,7 @@ describe('runExport — native plaid-igt-json', () => {
     const entries = await unzipBlob(result.blob);
     const doc = JSON.parse(new TextDecoder().decode(entries['documents/A.json']));
     expect(doc.comments.map((c) => c.id)).toEqual(['c3']);
-    expect(result.warnings).toEqual([
+    expect(english(result.warnings)).toEqual([
       '"A": 2 comments not exported (what they are about is deleted, or belongs to another app)',
     ]);
   });
@@ -1205,7 +1206,9 @@ describe('runExport — native plaid-igt-json', () => {
         updatedAt: '2026-08-14T00:00:00Z',
       },
     ]);
-    expect(result.warnings).toEqual(['"Lexicon": 1 comment on deleted entries not exported']);
+    expect(english(result.warnings)).toEqual([
+      '"Lexicon": 1 comment on deleted entries not exported',
+    ]);
     // One name lookup for the whole export, shared with the documents.
     expect(client.calls.filter((c) => c[0] === 'users.get')).toHaveLength(1);
   });
