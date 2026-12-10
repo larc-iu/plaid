@@ -1,7 +1,9 @@
 // The declaration of an app's layer rules (plaid-core's layer constraints),
 // shared by every app. Each app builds the list it wants for each layer it
 // owns from its layer info (a pure `wantedConstraints`), and its setup (or a
-// one-off script, as administrator) hands it here: a layer whose stored list
+// one-off script, as administrator) hands it to ensureLayerConstraints
+// (plaid-ui's lib/layerConstraints.js, which asks the server and writes
+// there, through settleLayerConstraints here): a layer whose stored list
 // differs is checked, repaired first when the check finds data its rules with
 // a remedy would change, then declared. A rule the stored data still breaks
 // (one with no remedy: two heads on a word, a cycle, an off-list value, or a
@@ -16,7 +18,8 @@ import { violationCountOf, violationsOf } from '../../client/constraints.js';
 
 const REMEDIABLE = new Set(['coextensive', 'single-span', 'single-link', 'same-ancestor']);
 
-const BUNDLE = { token: 'tokenLayers', span: 'spanLayers', relation: 'relationLayers' };
+/** The client's bundle of each kind of layer. */
+export const BUNDLE = { token: 'tokenLayers', span: 'spanLayers', relation: 'relationLayers' };
 
 // A value with every object's keys in order, so two lists that differ only in
 // key order compare equal.
@@ -151,43 +154,12 @@ const pendingEntry = (entry, constraints, violationCount, needs) => ({
 });
 
 /**
- * Declare the rules in `wanted` whose stored list differs.
- *
- * @param {object} client - a PlaidClient
- * @param {Array<{kind: 'token'|'span'|'relation', layerId: string, namespace: string,
- *   constraints: Array<object>, stored: Array<object>|null}>} wanted
- * @param {{canManage?: boolean, repair?: boolean}} options - only a maintainer
- *   declares. With `repair: false` no stored data is changed: a rule the data
- *   breaks is left out even when it has a remedy, and is pending with its
- *   types under `repair` and the number of violations under `repairCount`.
- * @returns {Promise<{changed: boolean, repaired: boolean, pending: Array<object>}>}
- *   `changed` when a list was declared, `repaired` when stored data was
- *   changed (the caller reloads), `pending` for each layer with rules left
- *   undeclared, naming them.
- */
-export async function ensureLayerConstraints(
-  client,
-  wanted,
-  { canManage = false, repair = true } = {},
-) {
-  if (!canManage) return { changed: false, repaired: false, pending: [] };
-  return settleLayerConstraints(
-    {
-      check: (w, rules) => client[BUNDLE[w.kind]].checkConstraints(w.layerId, rules),
-      declareAll: (toDeclare, pendingOf) => declareOnServer(client, toDeclare, pendingOf),
-    },
-    wanted,
-    { repair },
-  );
-}
-
-/**
  * What ensureLayerConstraints does, over a server given as two calls:
  * `check(entry, rules)`, a check's answer, and `declareAll(toDeclare,
  * pendingOf)`, which declares the plans `plansToDeclare` gives (repairing
  * first where a plan says), adds what a refusal names to `pendingOf`, and
  * answers `{changed, repaired}`. Answers `{changed, repaired, pending}`. The
- * app's server is a client (ensureLayerConstraints), and the converter's is
+ * app's server is a client (plaid-ui's ensureLayerConstraints), and the converter's is
  * the planned data, so both decide in this one sequence.
  */
 export async function settleLayerConstraints(server, wanted, { repair = true } = {}) {
@@ -206,51 +178,6 @@ export async function settleLayerConstraints(server, wanted, { repair = true } =
     result.repaired = !!done.repaired;
   }
   result.pending = pendingAfter(plans, pendingOf);
-  return result;
-}
-
-/** ensureLayerConstraints' declarations through `client`, in one audited operation. */
-async function declareOnServer(client, toDeclare, pendingOf) {
-  const result = { changed: false, repaired: false };
-  await client.withOperation(
-    'Set up layer rules', // i18n-ignore: an audit label, sent to the server
-    async () => {
-      const toRepair = toDeclare.filter((p) => p.repair.length);
-      if (toRepair.length) {
-        const answers = await client.batched((b) =>
-          toRepair.forEach((p) =>
-            b[BUNDLE[p.entry.kind]].repairConstraints(p.entry.layerId, p.repair),
-          ),
-        );
-        // A batch answers `{status, headers, body}` per operation.
-        result.repaired = answers.some((a) => a.body?.repaired?.length > 0);
-      }
-
-      const declare = (api, w, list) =>
-        api[BUNDLE[w.kind]].setConstraints(w.layerId, w.namespace, list, undefined, {
-          expected: w.stored ?? null,
-        });
-      if (toDeclare.length > 1) {
-        try {
-          await client.batched((b) => toDeclare.forEach((p) => declare(b, p.entry, p.target)));
-          result.changed = true;
-          return;
-        } catch (e) {
-          if (!isConstraintViolation(e) && statusOf(e) !== 409) throw e;
-        }
-      }
-      // One layer, or one refusal rolled the whole batch back: declare each
-      // on its own, taking out the rules each refusal names.
-      const one = await declareEach(
-        toDeclare,
-        (w, list) => declare(client, w, list),
-        pendingOf,
-        (w) => client[BUNDLE[w.kind]].get(w.layerId),
-      );
-      if (one) result.changed = true;
-    },
-    { kind: 'repair' },
-  );
   return result;
 }
 
