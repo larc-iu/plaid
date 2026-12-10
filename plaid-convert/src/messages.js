@@ -18,11 +18,26 @@
 
 import { IntlMessageFormat } from 'intl-messageformat';
 
+// Under vitest, a message used as text (a join, a template, String(), a +,
+// a React key) throws, where it would read "[object Object]". The property
+// is not enumerable and its key is a symbol, so a message still has only
+// its two own keys, and a copy or a JSON of it does not carry it. Outside
+// the tests nothing is added: a screen that missed tm() shows the wrong
+// text rather than breaking.
+const STRICT = typeof process !== 'undefined' && Boolean(process.env?.VITEST);
+const usedAsText = (text) => () => {
+  throw new TypeError(`A message was used as text, not shown: ${text}`);
+};
+
 /**
  * A message: the English text in ICU MessageFormat, and its values. It
  * always has both, so an error-like `{message}` from elsewhere is not one.
  */
-export const message = (text, values) => ({ message: text, values: values ?? {} });
+export const message = (text, values) => {
+  const m = { message: text, values: values ?? {} };
+  if (STRICT) Object.defineProperty(m, Symbol.toPrimitive, { value: usedAsText(text) });
+  return m;
+};
 
 /**
  * Messages or text shown one after another, `separator` between them, as one
