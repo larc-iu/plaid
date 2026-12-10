@@ -18,6 +18,8 @@
 // person's answers take is compared against core too. Then the scenarios of
 // test/planScenarios.js, each plan sent to core as the app sends one and
 // read back, check that core still gives the outcome the reader gives.
+// Last, the validator's cases (test/validateScenarios.js): each plan sent
+// to core as one body, and core's answer held to what validate says.
 //
 // Run from plaid-igt, as `bb convert-parity` and the nightly's `bb fidelity` do:
 //   node --import ./e2e/live/aliases.mjs ../plaid-convert/e2e/parity.mjs [--only <case>] [--keep]
@@ -40,10 +42,19 @@ import { EXPORTS, exportReads, importWithoutServer } from '../src/convert.js';
 import { formatMessage } from '../src/messages.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
 import { PLAN_SCENARIOS } from '../test/planScenarios.js';
+import { VALIDATE_SCENARIOS } from '../test/validateScenarios.js';
+import { validate } from '../src/validate.js';
 import { readsOfPlan } from '../src/planReads.js';
 import { readProject } from '../../plaid-igt/src/domain/readProject.js';
 import { ingestLimitsFor } from '../../plaid-igt/src/import/ingest.js';
 import { runPlannedImport } from '../../plaid-igt/src/import/runProjectImport.js';
+
+/** The keys of a plan the server reads, as the sender sends them. */
+const wireOf = ({ project, deletedDocuments, documents }) => ({
+  project,
+  ...(deletedDocuments ? { deletedDocuments } : {}),
+  ...(documents ? { documents } : {}),
+});
 
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -427,6 +438,79 @@ try {
         );
     }
     console.log(`  plan scenarios: ${PLAN_SCENARIOS.length} compared`);
+  }
+  // The validator's cases: each plan sent to core as one body, as an
+  // import, and core's answer held to what validate says of it: taken or
+  // refused alike, at the part the case names (coreAt), which is where
+  // validate's own problem is or starts.
+  if (!only || only === 'validate') {
+    const send = (structure) =>
+      core.client.withOperation(
+        'Validate scenario',
+        () => core.client.imports.ingest(wireOf(structure)),
+        { kind: 'import', ref: 'format:scenario' },
+      );
+    const startsAt = (at, start) =>
+      start === '' || at === start || at.startsWith(`${start}.`) || at.startsWith(`${start}[`);
+    for (const scenario of VALIDATE_SCENARIOS) {
+      const { plan, before } = scenario.make();
+      let snapshot;
+      if (before) {
+        await send(before);
+        snapshot = {
+          project: await core.client.projects.get(before.project.id),
+          documents: await core.client.projects.listDocuments(before.project.id),
+        };
+      }
+      let fromCore;
+      try {
+        await send(plan);
+        fromCore = { taken: true };
+      } catch (e) {
+        if (!e.status) throw e;
+        fromCore = {
+          status: e.status,
+          at: e.responseData?.at ?? null,
+          error: e.responseData?.error,
+        };
+      }
+      const { problems } = await validate(plan, { snapshot, now: new Date().toISOString() });
+      const said = problems[0];
+      const coreAt = scenario.coreAt === undefined ? scenario.at : scenario.coreAt;
+      const shown = said
+        ? `${said.at}: ${formatMessage({ message: said.message, values: said.values })}`
+        : 'taken';
+      if (scenario.at === undefined) {
+        if (!fromCore.taken) {
+          report('validate', 'core', scenario.name, `core refused ${JSON.stringify(fromCore)}`);
+        }
+      } else if (fromCore.taken) {
+        report('validate', 'core', scenario.name, `core took it, validate said ${shown}`);
+      } else if (fromCore.at !== coreAt) {
+        report(
+          'validate',
+          'core',
+          scenario.name,
+          `core refused at ${JSON.stringify(fromCore.at)} (${fromCore.status} ${fromCore.error}), the case says ${JSON.stringify(coreAt)}`,
+        );
+      }
+      if (scenario.at === undefined ? said : !said || said.at !== scenario.at) {
+        report(
+          'validate',
+          'plan',
+          scenario.name,
+          `the case says ${scenario.at}, validate said ${shown}`,
+        );
+      } else if (said && coreAt !== null && !startsAt(said.at, coreAt)) {
+        report(
+          'validate',
+          'plan',
+          scenario.name,
+          `${said.at} does not start with core's ${coreAt}`,
+        );
+      }
+    }
+    console.log(`  validate scenarios: ${VALIDATE_SCENARIOS.length} compared`);
   }
 } finally {
   await core.stop();

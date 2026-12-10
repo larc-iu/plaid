@@ -64,9 +64,14 @@ const OUTSIDE_PACKAGES = new Set(['fflate', 'saxes', 'xmlchars', 'intl-messagefo
 const TEST_PACKAGES = new Set(['vitest']);
 // The fixtures, lists and readers the package's tests share, in test/.
 const TEST_HELPERS = new Set(
-  ['fixtures.js', 'planScenarios.js', 'losses.js', 'detectorCounts.json', 'english.js'].map((f) =>
-    join(TEST, f),
-  ),
+  [
+    'fixtures.js',
+    'planScenarios.js',
+    'validateScenarios.js',
+    'losses.js',
+    'detectorCounts.json',
+    'english.js',
+  ].map((f) => join(TEST, f)),
 );
 // LIFT's writer stays in the app unedited (the brief), and the package
 // reaches it through a re-export at the path it would have had.
