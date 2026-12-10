@@ -26,6 +26,7 @@
 
 import { SaxesParser } from 'saxes';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { byCodePoint, byFolded } from '../../view/order.js';
 import { pickEn } from './fwdataParser.js';
 import { t } from '../../../messages.js';
 
@@ -313,7 +314,7 @@ function readWord(w, census, vernaculars = []) {
   // .fwbackup import names the parser (flexSource in config.js). A
   // guessed word without a morpheme breakdown still has an analysis, which is
   // what an empty list says, as it does for a .fwbackup.
-  const machineAgents = [...guesses].sort();
+  const machineAgents = [...guesses].sort(byCodePoint);
   return {
     piece,
     analysis: {
@@ -560,9 +561,7 @@ export function parseFlextextFiles(files) {
   // Texts read twice, said once the baseline is known, so each is named as
   // its document will be.
   const twice = [];
-  const sorted = [...files].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { numeric: true }),
-  );
+  const sorted = [...files].sort((a, b) => byFolded(a.name, b.name));
   for (const file of sorted) {
     let parsed;
     try {

@@ -12,6 +12,7 @@
 // Segment BeginOffsets are translated into NFC space and remain UTF-16 code
 // units relative to their paragraph; buildDocuments converts to code points.
 
+import { byCodePoint, byFolded } from '../../view/order.js';
 import { SaxesParser } from 'saxes';
 import { t } from '../../../messages.js';
 
@@ -371,7 +372,7 @@ export function parseFwdata(xml) {
           .map((g) => machineApproves.get(g))
           .filter(Boolean),
       ),
-    ].sort();
+    ].sort(byCodePoint);
 
   // Allomorphs: MoStemAllomorph + MoAffixAllomorph, owner is the LexEntry
   const allomorphs = new Map();
@@ -664,7 +665,7 @@ export function parseFwdata(xml) {
   }
   const lexiconFields = [...lexFieldStats.values()]
     .map((st) => ({ ...st, wss: [...st.wss] }))
-    .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || a.name.localeCompare(b.name));
+    .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || byFolded(a.name, b.name));
 
   // The writing systems the categories are named in, the project's own
   // analysis order first. English is the default because a FLEx category's

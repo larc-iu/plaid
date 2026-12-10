@@ -14,6 +14,7 @@
 // allows them.
 
 import { unzipSync } from 'fflate';
+import { byFolded } from '../../view/order.js';
 import { decodeText, NotUtf8FileError } from '../../../ui/lib/textFile.js';
 import { parseDelimited } from '../../../ui/lib/delimited.js';
 import { t } from '../../../messages.js';
@@ -171,7 +172,7 @@ const dirname = (path) => {
 function findDescriptor(entries) {
   const candidates = Object.keys(entries)
     .filter((p) => !p.endsWith('/') && basename(p).endsWith('-metadata.json'))
-    .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));
+    .sort((a, b) => a.split('/').length - b.split('/').length || byFolded(a, b));
   for (const path of candidates) {
     try {
       const json = JSON.parse(decode(entries[path], path));

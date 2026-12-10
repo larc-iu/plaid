@@ -30,6 +30,7 @@
 import { PROV, PROVENANCE_KEYS, provState } from '../../client/provenance.js';
 import { sanitizeFilename } from '../../ui/lib/filename.js';
 import { fieldNameLang } from '../domain/fieldNames.js';
+import { byFolded } from '../view/order.js';
 import {
   hasLanguageIdentity,
   isOrthographyKey,
@@ -352,7 +353,7 @@ export const FEATURES = [
       }
       return count([...byParent.values()], (ls) => {
         const names = ls.sort((a, b) => a.position - b.position).map((l) => l.name);
-        const sorted = [...names].sort((a, b) => a.localeCompare(b));
+        const sorted = [...names].sort(byFolded);
         return names.join('\n') !== sorted.join('\n');
       });
     },

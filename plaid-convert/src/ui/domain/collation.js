@@ -9,8 +9,8 @@
 // put in NFC first, which is what the FLEx importer already forces on the way
 // in.
 //
-// ORDER. The screens' alphabetical order of user text, in the person's
-// language, is plaid-ui's own (plaid-ui/src/domain/collation.js). What the
+// ORDER. The screens' orders of user text and of names, in the person's
+// language, are plaid-ui's own (plaid-ui/src/domain/collation.js). What the
 // package returns or writes is ordered by igt/view/order.js alone.
 
 /** A string in NFC. Null-safe, so a missing form reads as empty. */
@@ -22,30 +22,6 @@ export const nfc = (s) => String(s ?? '').normalize('NFC');
  * another.
  */
 export const collationKey = (s) => nfc(s).toLowerCase();
-
-// One collator for every name sort: made once, since a sort compares
-// thousands of times and `localeCompare` with options builds one per call.
-const numericCollator = new Intl.Collator(undefined, { numeric: true });
-
-/**
- * The order of DOCUMENT and PROJECT names wherever a list of them is sorted by
- * name. Projects number their texts in every shape ("(1) Frog story", "1.
- * Intro", "Text 1", "01_pear"), and a plain compare files "(10)" between "(1)"
- * and "(2)". This compares as `compareText` does, so a run of digits counts as
- * its number, in any script's digits. Names that compare equal ("02" and "2",
- * or two that differ only in case) fall back to the strings themselves, so the
- * order never depends on where a name started. A blank name is the smallest.
- *
- * Not for lexicon forms or vocabulary names: linguistic data keeps its own
- * order.
- */
-export const compareNames = (a, b) => {
-  const x = nfc(a);
-  const y = nfc(b);
-  const primary = numericCollator.compare(x.toLowerCase(), y.toLowerCase());
-  if (primary !== 0) return primary;
-  return x < y ? -1 : x > y ? 1 : 0;
-};
 
 /** Whether `query` occurs in `text`, either spelling of either one. */
 export const textIncludes = (text, query) => collationKey(text).includes(collationKey(query));

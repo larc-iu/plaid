@@ -25,6 +25,7 @@ import {
   ReadingPanel,
 } from './ImportPanels';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { compareNames } from '@ui/domain/collation.js';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
@@ -275,6 +276,12 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
   const irWarningSamples = irWarnings.slice(0, 8);
   // The answers lock while a stopped run's project is still there.
   const locked = stage !== 'review' || !!unfinished;
+  // The texts to choose from in the screens' name order. The plan keeps the
+  // converter's fixed one (its igt/view/order.js).
+  const textsListed = useMemo(
+    () => [...(parsed?.build.documents ?? [])].sort((a, b) => compareNames(a.name, b.name)),
+    [parsed],
+  );
 
   return (
     <div className={FORM_PAGE_WIDTH}>
@@ -567,7 +574,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                 )}
               </div>
               <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-                {parsed.build.documents.map((d) => (
+                {textsListed.map((d) => (
                   <label
                     key={d.guid}
                     className="flex cursor-pointer items-center gap-2 rounded-sm px-1 py-0.5 text-sm hover:bg-muted/50"

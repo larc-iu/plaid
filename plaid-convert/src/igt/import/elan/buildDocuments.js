@@ -51,6 +51,7 @@ import {
   orthographyKey,
 } from '../../domain/igtConfig.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
+import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
 import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
@@ -646,9 +647,9 @@ export function buildElanBatch(comparison, roles, options = {}) {
       words: sum('words'),
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
-      speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(),
+      speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(byCodePoint),
       skipped: [...skipped.values()]
-        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort() }))
+        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
         .sort((a, b) => b.values - a.values),
     },
     warnings: batchWarnings(comparison.files, options.mediaByFile || null),
@@ -662,7 +663,7 @@ function batchWarnings(files, mediaByFile) {
   // is not imported. Saying so beats dropping a curation record in silence.
   const annotators = [
     ...new Set(files.flatMap((f) => f.tiers.map((t) => t.annotator).filter(Boolean))),
-  ].sort();
+  ].sort(byCodePoint);
   if (annotators.length) {
     warnings.push(
       t(
@@ -1453,9 +1454,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     },
     stats: {
       ...stats,
-      speakers: [...stats.speakers].sort(),
+      speakers: [...stats.speakers].sort(byCodePoint),
       skipped: [...skipped.values()]
-        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort() }))
+        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
         .sort((a, b) => b.values - a.values),
     },
   };

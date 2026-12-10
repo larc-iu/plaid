@@ -12,7 +12,7 @@
 // partitioning): each paragraph's last sentence absorbs the trailing newline.
 
 import { pickEn } from './fwdataParser.js';
-import { compareNames } from '../../../ui/domain/collation.js';
+import { byFolded } from '../../view/order.js';
 import { DEFAULT_IGNORED_TOKENS, isTokenIgnored } from '../../domain/igtConfig.js';
 import { t } from '../../../messages.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
@@ -323,8 +323,9 @@ export function buildDocuments(ir, opts = {}) {
     });
   }
 
-  // The order of every document list (compareNames): "Text 2" before "Text 10".
-  documents.sort((a, b) => compareNames(a.name, b.name));
+  // The fixed order of a list a person reads (view/order.js, rule 2): "Text 2"
+  // before "Text 10".
+  documents.sort((a, b) => byFolded(a.name ?? '', b.name ?? ''));
 
   const totalAnalyses = ir.texts
     .flatMap((t) => t.paragraphs.flatMap((p) => p.segments.flatMap((s) => s.analyses)))

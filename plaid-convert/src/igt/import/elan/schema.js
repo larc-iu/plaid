@@ -35,6 +35,7 @@
 
 import { stereotypeOf, isAlignableStereotype } from './readEaf.js';
 import { parseElanFlexTierName } from './tierNaming.js';
+import { byCodePoint } from '../../view/order.js';
 import { msg, t } from '../../../messages.js';
 
 /** Roles a schema node can be mapped onto in an IGT project. */
@@ -218,7 +219,7 @@ function nearMisses(nodes) {
   const groups = [...byFolded.values()]
     .filter((group) => new Set(group.map((n) => n.baseName)).size > 1)
     .map((group) => {
-      const names = [...new Set(group.map(nodeLabel))].sort();
+      const names = [...new Set(group.map(nodeLabel))].sort(byCodePoint);
       // Renaming only merges tiers that agree on everything else identity is
       // made of. Two tiers of different LINGUISTIC_TYPEs, or at different
       // places in the tree, stay separate however they are spelled, and

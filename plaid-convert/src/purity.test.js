@@ -159,24 +159,6 @@ const KNOWN = {
   'plaid-convert/src/ui/lib/errors.js': [
     "storage | return globalThis.localStorage?.getItem('userId') || null;",
   ],
-  // Orders the readers, the loss report and the shared name collation sort
-  // in, by the machine's language and ICU. An order is part of what they
-  // give, and this move changes no order. A fixed collation ends them.
-  'plaid-convert/src/ui/domain/collation.js': [
-    "the person's language | const numericCollator = new Intl.Collator(undefined, { numeric: true });",
-  ],
-  'plaid-convert/src/igt/import/flex/flextextParser.js': [
-    "the person's language | a.name.localeCompare(b.name, undefined, { numeric: true }),",
-  ],
-  'plaid-convert/src/igt/import/flex/fwdataParser.js': [
-    "the person's language | .sort((a, b) => b.entries + b.senses - (a.entries + a.senses) || a.name.localeCompare(b.name));",
-  ],
-  'plaid-convert/src/igt/import/cldf/readDataset.js': [
-    "the person's language | .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b));",
-  ],
-  'plaid-convert/src/igt/fidelity/catalog.js': [
-    "the person's language | const sorted = [...names].sort((a, b) => a.localeCompare(b));",
-  ],
   // Bulk Add's operation label, which History shows, writes its count in the
   // machine's way.
   'plaid-convert/src/igt/import/vocabBulkPlan.js': [
