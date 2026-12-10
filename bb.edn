@@ -19,7 +19,7 @@
    :task (pl/build-artifacts! (pl/parse-build-args *command-line-args*))}
 
   ci
-  {:doc "Run every test suite (`bb test`), then build all artifacts, locally and without publishing. Usage: bb ci [version] [--no-smoke] [--skip-clients]."
+  {:doc "Run every test suite (`bb test`), then build all artifacts, locally and without publishing. Usage: bb ci [version] [--no-smoke] [--skip-clients] [--skip-convert]."
    :requires ([pipeline :as pl])
    :task (do (pl/run-tests!)
              (pl/build-artifacts! (pl/parse-build-args *command-line-args*)))}
