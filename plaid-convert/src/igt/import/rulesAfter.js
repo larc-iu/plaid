@@ -8,7 +8,7 @@
 import { declareIgtRulesWith } from '../domain/igtLayerRules.js';
 import { notInForceText } from '../domain/refusedValues.js';
 import { humanizeError } from '../../ui/lib/errors.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 import { otherRulesInForce } from './native/otherLayers.js';
 
 /**
@@ -23,7 +23,7 @@ export const isRecorded = (structure, parts) =>
 
 /** The warning for IGT's rules the server refused to put in force with `err`. */
 const rulesNotSetNote = (err) =>
-  t('The annotation rules were not set: {reason}', { reason: humanizeError(err) });
+  message('The annotation rules were not set: {reason}', { reason: humanizeError(err) });
 
 /**
  * Put in force the rules `rulesAfter` names: other apps' rules on the layers

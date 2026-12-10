@@ -55,7 +55,7 @@ import {
 } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { nameAllocator } from './elan.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 /** Default names for the structural tiers. */
 const TIER_NAMES = Object.freeze({
@@ -200,7 +200,7 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   }
   if (untimed && onWarning) {
     onWarning(
-      t(
+      message(
         '{n, plural, one {# sentence with no time-aligned segment inside it was left out.} other {# sentences with no time-aligned segment inside them were left out.}} A TextGrid holds only what has a time.',
         { n: untimed },
       ),
@@ -208,7 +208,7 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   }
   if (overlapped && onWarning) {
     onWarning(
-      t(
+      message(
         '{n, plural, one {# sentence overlapping another on the same tier was left out.} other {# sentences overlapping another on the same tier were left out.}} Turn on "One tier set per speaker" to keep overlapping speech.',
         { n: overlapped },
       ),
@@ -320,7 +320,7 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
 
   if (overlappedSegments && onWarning) {
     onWarning(
-      t(
+      message(
         '{n, plural, one {# segment overlapping another inside one sentence was left out of the Segment tier.} other {# segments overlapping another inside one sentence were left out of the Segment tier.}}',
         { n: overlappedSegments },
       ),

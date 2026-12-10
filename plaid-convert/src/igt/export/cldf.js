@@ -46,7 +46,7 @@ import {
   fieldsWithRole,
 } from '../domain/vocabFields.js';
 import { phraseSpeakerFor } from '../domain/sentenceSegments.js';
-import { msg, t } from '../../messages.js';
+import { message, msg } from '../../messages.js';
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 const term = (name) => `${TERMS}${name}`;
@@ -347,13 +347,13 @@ export function cldfLossSummary(layers, options) {
   const label = (name, kind) => {
     switch (kind) {
       case 'sentence':
-        return t('{name} (sentence)', { name });
+        return message('{name} (sentence)', { name });
       case 'word':
-        return t('{name} (word)', { name });
+        return message('{name} (word)', { name });
       case 'morpheme':
-        return t('{name} (morpheme)', { name });
+        return message('{name} (morpheme)', { name });
       default:
-        return t('{name} (orthography)', { name });
+        return message('{name} (orthography)', { name });
     }
   };
 
@@ -468,7 +468,7 @@ export function buildCldfDataset({
   if (hasMeta && metaId !== objId) pushLanguage(metaId, languages?.meta, 'Meta language');
   if (!languages?.object?.glottocode && !languages?.object?.iso639P3) {
     warnings.push(
-      t(
+      message(
         'The object language has no Glottocode or ISO 639-3 code, so this dataset cannot be linked to other CLDF datasets. Set it under Settings → General → Languages.',
       ),
     );
@@ -476,7 +476,7 @@ export function buildCldfDataset({
   // A translation with no stated meta language is a dangling claim, so say so.
   if (o.translationField && !hasMeta) {
     warnings.push(
-      t(
+      message(
         'The meta language has no name, Glottocode or ISO 639-3 code, so translations carry no Meta_Language_ID. Set it under Settings → General → Languages.',
       ),
     );
@@ -638,7 +638,7 @@ export function buildCldfDataset({
 
   if (fellBack) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# sentence has no text in the {orthography} orthography, and its Primary_Text is the baseline text.} other {# sentences have no text in the {orthography} orthography, and their Primary_Text is the baseline text.}}',
         { n: fellBack, orthography: o.primaryText },
       ),
@@ -646,7 +646,7 @@ export function buildCldfDataset({
   }
   if (leftOut) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# sentence has no text in the Primary_Text line and was left out.} other {# sentences have no text in the Primary_Text line and were left out.}}',
         { n: leftOut },
       ),
@@ -790,7 +790,7 @@ export function buildCldfDataset({
     }
     if (entriesWithoutSense > 0) {
       warnings.push(
-        t(
+        message(
           '{n, plural, one {# lexicon entry has no gloss or definition, so it has no sense row.} other {# lexicon entries have no gloss or definition, so they have no sense row.}}',
           { n: entriesWithoutSense },
         ),

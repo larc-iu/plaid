@@ -6,7 +6,7 @@
 
 import { humanizeError, statusOf } from '../../ui/lib/errors.js';
 import { formatBytes } from '../utils/formatBytes.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 export async function mediaUploadFailure(client, err) {
   if (statusOf(err) !== 413) return humanizeError(err);
@@ -17,13 +17,16 @@ export async function mediaUploadFailure(client, err) {
     // The limit is only for the wording.
   }
   return max
-    ? t('The recording is over the {size} limit.', { size: formatBytes(max) })
-    : t('The recording is over the size limit.');
+    ? message('The recording is over the {size} limit.', { size: formatBytes(max) })
+    : message('The recording is over the size limit.');
 }
 
 /** The warning for a document whose recording did not go up, for `reason`. */
 export const mediaFailedNote = (name, reason) =>
-  t('"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.', {
-    name,
-    reason,
-  });
+  message(
+    '"{name}": media upload failed. {reason} Upload the recording on the document\'s Media tab.',
+    {
+      name,
+      reason,
+    },
+  );

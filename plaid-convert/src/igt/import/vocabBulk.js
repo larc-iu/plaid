@@ -30,7 +30,7 @@ import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
 import { entryTagsetFor, isValueAllowed, tagsetEnforces } from '../domain/tagsets.js';
 import { buildItemNumbers, buildSenseTree, morphTypeOf } from '../domain/vocabDictionary.js';
 import { parseDelimited } from '../../ui/lib/delimited.js';
-import { t } from '../../messages.js';
+import { formatMessage, message } from '../../messages.js';
 import { tsvCell } from '../export/vocabTsv.js';
 
 /** Mapping sentinels: a column becomes the item's form, or is left out. */
@@ -817,7 +817,7 @@ export const planVocabImport = ({
 
     if (!norm(entry.form)) {
       counts.blank += 1;
-      record(entry, { form: '', kind: 'blank', action: 'skip', detail: t('no form') });
+      record(entry, { form: '', kind: 'blank', action: 'skip', detail: message('no form') });
       continue;
     }
 
@@ -825,7 +825,7 @@ export const planVocabImport = ({
 
     if (!candidates.length) {
       counts.new += 1;
-      createFrom(entry, fields, 'new', t('new entry'));
+      createFrom(entry, fields, 'new', message('new entry'));
       continue;
     }
 
@@ -841,7 +841,7 @@ export const planVocabImport = ({
         targetForm: same.form,
         candidates: candidates.length,
         matches: candidates.map((c) => snapshot(c, c === same)),
-        detail: t('already present'),
+        detail: message('already present'),
       });
       continue;
     }
@@ -888,7 +888,7 @@ export const planVocabImport = ({
         record(entry, {
           ...base,
           action: 'skip',
-          detail: t('the entry chosen disagrees with this row'),
+          detail: message('the entry chosen disagrees with this row'),
         });
         continue;
       }
@@ -896,7 +896,7 @@ export const planVocabImport = ({
         record(entry, {
           ...base,
           action: 'skip',
-          detail: t('could add {fields}', { fields: added }),
+          detail: message('could add {fields}', { fields: added }),
         });
         continue;
       }
@@ -911,7 +911,11 @@ export const planVocabImport = ({
         addUpdate(target.id, patch);
       }
       wrote.push([
-        record(entry, { ...base, action: 'update', detail: t('adds {fields}', { fields: added }) }),
+        record(entry, {
+          ...base,
+          action: 'update',
+          detail: message('adds {fields}', { fields: added }),
+        }),
         target,
       ]);
       continue;
@@ -949,7 +953,7 @@ export const planVocabImport = ({
         record(entry, {
           ...base,
           action: 'skip',
-          detail: t('the entry chosen disagrees with this row'),
+          detail: message('the entry chosen disagrees with this row'),
         });
         continue;
       }
@@ -957,7 +961,7 @@ export const planVocabImport = ({
         record(entry, {
           ...base,
           action: 'skip',
-          detail: t('could add {fields}', { fields: added }),
+          detail: message('could add {fields}', { fields: added }),
         });
         continue;
       }
@@ -965,7 +969,11 @@ export const planVocabImport = ({
       if (target.id == null) Object.assign(target.pending.metadata, patch);
       else addUpdate(target.id, patch);
       wrote.push([
-        record(entry, { ...base, action: 'update', detail: t('adds {fields}', { fields: added }) }),
+        record(entry, {
+          ...base,
+          action: 'update',
+          detail: message('adds {fields}', { fields: added }),
+        }),
         target,
       ]);
       continue;
@@ -993,7 +1001,7 @@ export const planVocabImport = ({
           candidates: candidates.length,
           matches: candidates.map((c) => snapshot(c, c === chosen, compatible.includes(c))),
           changes,
-          detail: t('adds {fields}', { fields: changes.map((c) => c.field).join(', ') }),
+          detail: message('adds {fields}', { fields: changes.map((c) => c.field).join(', ') }),
         });
         wrote.push([decision, chosen]);
         continue;
@@ -1007,7 +1015,7 @@ export const planVocabImport = ({
           entry,
           fields,
           'ambiguous',
-          t('{n} entries share this form, so added separately', sharing),
+          message('{n} entries share this form, so added separately', sharing),
           extra,
         );
       } else {
@@ -1016,7 +1024,7 @@ export const planVocabImport = ({
           kind: 'ambiguous',
           action: 'skip',
           changes: additions(entry, fields),
-          detail: t('{n} entries share this form', sharing),
+          detail: message('{n} entries share this form', sharing),
         });
       }
       continue;
@@ -1058,7 +1066,7 @@ export const planVocabImport = ({
         entry,
         fields,
         'conflict',
-        t('differs on {fields}, so added separately', { fields: clashed }),
+        message('differs on {fields}, so added separately', { fields: clashed }),
         {
           targetId: first.id,
           targetForm: first.form,
@@ -1084,7 +1092,7 @@ export const planVocabImport = ({
         record(entry, {
           ...base,
           action: 'update',
-          detail: t('replaces {fields}', { fields: replaced }),
+          detail: message('replaces {fields}', { fields: replaced }),
         }),
         first,
       ]);
@@ -1097,10 +1105,10 @@ export const planVocabImport = ({
       action: 'skip',
       detail:
         mode === CONFLICT_OVERWRITE
-          ? t('{n} entries share this form, so there is nothing single to replace', {
+          ? message('{n} entries share this form, so there is nothing single to replace', {
               n: candidates.length,
             })
-          : t('differs on {fields}', { fields: clashed }),
+          : message('differs on {fields}', { fields: clashed }),
     });
   }
 
@@ -1128,11 +1136,11 @@ export const planVocabImport = ({
       const left = d.changes.map((c) => c.field).join(', ');
       if (!left) {
         d.action = 'skip';
-        d.detail = t('{fields} not accepted', { fields: bad.map((c) => c.field).join(', ') });
+        d.detail = message('{fields} not accepted', { fields: bad.map((c) => c.field).join(', ') });
         // An update that replaces is a conflict overwritten, and one that adds
         // is any other.
-      } else if (d.kind === 'conflict') d.detail = t('replaces {fields}', { fields: left });
-      else d.detail = t('adds {fields}', { fields: left });
+      } else if (d.kind === 'conflict') d.detail = message('replaces {fields}', { fields: left });
+      else d.detail = message('adds {fields}', { fields: left });
     }
   }
 
@@ -1169,9 +1177,10 @@ export const describeChange = (c) =>
 /**
  * The whole plan as a TSV the user can open in a spreadsheet, still the way to
  * check a few thousand rows away from the dialog or to keep a record of what a
- * run did.
+ * run did. Each decision's reason is a message, written as `show` shows it:
+ * in English unless the caller passes its language's (the app's tm()).
  */
-export const serializeImportReport = (decisions) => {
+export const serializeImportReport = (decisions, show = formatMessage) => {
   const outcome = (d) => {
     if (d.action === 'create') return 'Added';
     if (d.action === 'update') return d.kind === 'conflict' ? 'Replaced' : 'Expanded';
@@ -1180,7 +1189,13 @@ export const serializeImportReport = (decisions) => {
   const lines = ['Line\tForm\tOutcome\tWhy\tValues']; // i18n-ignore: column headers of a file
   for (const d of decisions) {
     lines.push(
-      [d.line, d.form, outcome(d), d.detail, (d.changes || []).map(describeChange).join(' · ')]
+      [
+        d.line,
+        d.form,
+        outcome(d),
+        show(d.detail),
+        (d.changes || []).map(describeChange).join(' · '),
+      ]
         .map(tsvCell)
         .join('\t'),
     );

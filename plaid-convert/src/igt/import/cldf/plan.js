@@ -21,7 +21,7 @@
 
 import { uuidv7 } from '../../../client/ids.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { IGT_NAMESPACE, readVocabFields } from '../../domain/igtConfig.js';
 import { ENTRY_ROLES, isReservedFieldName } from '../../domain/vocabFields.js';
@@ -319,7 +319,9 @@ export function planCldfProject(build, projectName, { mint = uuidv7, sentenceLin
   const warn = (text, document = null) => warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
   const missing = (name) =>
-    t('No project vocabulary named "{name}" was created, so its entries were skipped.', { name });
+    message('No project vocabulary named "{name}" was created, so its entries were skipped.', {
+      name,
+    });
   for (const { vocab, items, fields } of planLexicon(build, vocabs, warn, mint, missing)) {
     vocab.items = [...(vocab.items || []), ...items];
     vocab.config[IGT_NAMESPACE].fields = fields;
@@ -374,7 +376,9 @@ export function planCldfAddition(build, snapshot, { mint = uuidv7 } = {}) {
   const warn = (text, document = null) => warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
   const missing = (name) =>
-    t('This project has no vocabulary named "{name}", so its entries were left out.', { name });
+    message('This project has no vocabulary named "{name}", so its entries were left out.', {
+      name,
+    });
   // The time each vocabulary taking entries was read at, as `vocabLayers.get`
   // answers it (the project's read does not say).
   const timeOf = new Map((snapshot.vocabularies || []).map((v) => [v.id, v.timeModified ?? null]));

@@ -14,7 +14,7 @@
 import { cpSlice } from '../../client/codepoint.js';
 import { getIgtLayerInfo } from './layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from './igtConfig.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 export const unitsIn = (answer) => answer?.violationCount ?? answer?.violations?.length ?? 0;
 
@@ -51,7 +51,7 @@ const rowOf = (v, raw, layerId) => {
   if (!unit.length) {
     return {
       docId: v.document,
-      docName: raw?.name || t('(untitled)'),
+      docName: raw?.name || message('(untitled)'),
       sentenceId: null,
       begin: null,
     };
@@ -67,7 +67,7 @@ const rowOf = (v, raw, layerId) => {
     token.metadata && Object.hasOwn(token.metadata, 'form') ? (token.metadata.form ?? '') : null;
   return {
     docId: v.document,
-    docName: raw?.name || t('(untitled)'),
+    docName: raw?.name || message('(untitled)'),
     sentenceId: sentence?.id ?? null,
     begin: token.begin,
     form: own !== null && own !== extent ? `${extent} · ${own}` : extent,

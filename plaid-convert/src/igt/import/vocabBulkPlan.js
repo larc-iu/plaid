@@ -17,7 +17,7 @@ import {
   normalizeVocabFields,
   vocabTagsetByField,
 } from '../domain/vocabFields.js';
-import { t } from '../../messages.js';
+import { FormatError, message } from '../../messages.js';
 import { sameConfig } from '../../ui/domain/configCells.js';
 import { splitForIngest } from './ingestParts.js';
 import {
@@ -166,9 +166,11 @@ export function planVocabAddition(table, choices, snapshot, { mint = uuidv7 } = 
 }
 
 /** A Bulk Add whose plan does not fit one request, refused before anything is sent. */
-export class TableTooLarge extends Error {
+export class TableTooLarge extends FormatError {
   constructor() {
-    super(t('This table is too large to add at once. Split it into smaller tables and add each.'));
+    super(
+      message('This table is too large to add at once. Split it into smaller tables and add each.'),
+    );
     this.name = 'TableTooLarge';
   }
 }

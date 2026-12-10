@@ -5,7 +5,7 @@
 // that send a plan are in project.js.
 
 import { uuidv7 } from '../../client/ids.js';
-import { t } from '../../messages.js';
+import { FormatError, message } from '../../messages.js';
 import {
   defaultIgnoredTokensSetup,
   findAlignmentTokenLayer,
@@ -97,7 +97,8 @@ export function setupDataFor({
  */
 export function resolveIgtTargets(project, fields = [], { substrateOnly = false } = {}) {
   const textLayer = findBaselineTextLayer(project.textLayers || []);
-  if (!textLayer) throw new Error(t('No baseline text layer. Project setup incomplete'));
+  if (!textLayer)
+    throw new FormatError(message('No baseline text layer. Project setup incomplete'));
   const tokenLayers = textLayer.tokenLayers || [];
   const sentenceLayer = findSentenceTokenLayer(tokenLayers);
   const wordLayer = findWordTokenLayer(tokenLayers);
@@ -105,7 +106,7 @@ export function resolveIgtTargets(project, fields = [], { substrateOnly = false 
   // A project igt never set up (a native archive's, `substrateOnly`) has only
   // the shared layers it had, and nothing is written to one it lacks.
   if (!substrateOnly && (!sentenceLayer || !wordLayer || !morphemeLayer)) {
-    throw new Error(t('Substrate token layers missing. Project setup incomplete'));
+    throw new FormatError(message('Substrate token layers missing. Project setup incomplete'));
   }
   const spanLayerByScopeName = new Map();
   for (const tl of tokenLayers) {
@@ -115,8 +116,8 @@ export function resolveIgtTargets(project, fields = [], { substrateOnly = false 
   }
   for (const f of fields) {
     if (!spanLayerByScopeName.has(`${f.scope}:${f.name}`)) {
-      throw new Error(
-        t('Annotation field "{name}" ({scope}) missing. Project setup incomplete', {
+      throw new FormatError(
+        message('Annotation field "{name}" ({scope}) missing. Project setup incomplete', {
           name: f.name,
           scope: f.scope,
         }),
@@ -160,8 +161,8 @@ export function planNewFields(project, fields, { mint = uuidv7 } = {}) {
   return proposed.map((field) => {
     const parentLayerId = parentFor[field.scope];
     if (!parentLayerId) {
-      throw new Error(
-        t('This project has no {scope} layer to add a field to.', {
+      throw new FormatError(
+        message('This project has no {scope} layer to add a field to.', {
           scope: field.scope.toLowerCase(),
         }),
       );
@@ -193,7 +194,8 @@ export function planOrthographies(project, names) {
   if (!missing.length) return null;
   const textLayer = findBaselineTextLayer(project?.textLayers || []);
   const wordLayer = findWordTokenLayer(textLayer?.tokenLayers || []);
-  if (!wordLayer) throw new Error(t('This project has no word layer to add an orthography to.'));
+  if (!wordLayer)
+    throw new FormatError(message('This project has no word layer to add an orthography to.'));
   const current = readOrthographies(wordLayer.config);
   return {
     layerId: wordLayer.id,

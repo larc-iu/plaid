@@ -16,7 +16,7 @@
 // speaker on its own tier, where cross-talk is legal, and must drop a time
 // for same-tier overlap.
 
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 /**
  * Does this alignment token carry a real stretch of time? Both exporters ask
@@ -83,7 +83,7 @@ export function keepTimeRule(alignments, utterances, warnings) {
     if (problem) {
       dropped.add(i);
       warnings.push(
-        t(
+        message(
           '{problem, select, reversed {Utterance {n} has a time that ends before it starts. That time is not imported.} empty {Utterance {n} has a time that ends where it starts. That time is not imported.} other {Utterance {n} has a time that starts before 0. That time is not imported.}}',
           { problem, n: utterances[i] },
         ),
@@ -106,11 +106,11 @@ export function keepTimeRule(alignments, utterances, warnings) {
     const [n, m] = [utterances[i], utterances[clash]];
     warnings.push(
       n === m
-        ? t(
+        ? message(
             "{speaker, select, same {Utterance {n}: two of its time segments overlap with the same speaker. The later one's time is not imported.} other {Utterance {n}: two of its time segments overlap with no speaker to tell them apart. The later one's time is not imported.}}",
             { speaker, n },
           )
-        : t(
+        : message(
             '{speaker, select, same {Utterance {n} overlaps utterance {m} in time with the same speaker. Its time is not imported.} other {Utterance {n} overlaps utterance {m} in time with no speaker to tell them apart. Its time is not imported.}}',
             { speaker, n, m },
           ),
@@ -192,19 +192,19 @@ export function rangeProblem(
   timeEnd,
   { duration, minWidth = MIN_SEGMENT, format = String } = {},
 ) {
-  if (timeEnd - timeBegin < minWidth) return t('A segment must end after it starts.');
+  if (timeEnd - timeBegin < minWidth) return message('A segment must end after it starts.');
   if (Number.isFinite(duration) && duration > 0 && timeEnd > duration + 0.001) {
-    return t('The recording ends at {time}.', { time: format(duration) });
+    return message('The recording ends at {time}.', { time: format(duration) });
   }
   const { floor, ceiling } = timeBounds(tokens, id);
   if (timeBegin < floor) {
-    return t(
+    return message(
       'The previous segment ends at {time}. Only segments with different speakers may overlap.',
       { time: format(floor) },
     );
   }
   if (timeEnd > ceiling) {
-    return t(
+    return message(
       'The next segment starts at {time}. Only segments with different speakers may overlap.',
       { time: format(ceiling) },
     );
@@ -230,7 +230,7 @@ export function overlapProblem(tokens, candidate, { was = null, format = String 
     .sort(byTime);
   const other = others.find((o) => !mayOverlap(candidate, o) && (!was || mayOverlap(was, o)));
   if (!other) return null;
-  return t(
+  return message(
     'Overlaps the segment from {begin} to {end}. Only segments with different speakers may overlap.',
     { begin: format(timeBeginOf(other)), end: format(timeEndOf(other)) },
   );

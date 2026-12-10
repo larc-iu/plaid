@@ -38,7 +38,7 @@
 
 import { EafError, baseTierName } from './readEaf.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
-import { msg, t } from '../../../messages.js';
+import { message, msg } from '../../../messages.js';
 
 const TYPE_TOP = 'TextGrid';
 const TYPE_SAME = 'TextGrid (same times)';
@@ -64,7 +64,9 @@ function values(text, fileName) {
       i += 1;
       for (;;) {
         if (i >= n)
-          throw new EafError(t('{file} has a string with no closing quote.', { file: fileName }));
+          throw new EafError(
+            message('{file} has a string with no closing quote.', { file: fileName }),
+          );
         if (text[i] === '"') {
           if (text[i + 1] === '"') {
             s += '"';
@@ -103,7 +105,7 @@ function values(text, fileName) {
 
 const binaryError = (fileName) =>
   new EafError(
-    t('{file} is a binary TextGrid. Save it from Praat as a text file.', { file: fileName }),
+    message('{file} is a binary TextGrid. Save it from Praat as a text file.', { file: fileName }),
   );
 
 /**
@@ -130,7 +132,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
   // `missing` is the whole sentence that says what is missing.
   const next = (kind, missing) => {
     const v = vals[at];
-    if (!v || !(kind in v)) throw new EafError(t(missing, { file: fileName }));
+    if (!v || !(kind in v)) throw new EafError(message(missing, { file: fileName }));
     at += 1;
     return v[kind];
   };
@@ -145,7 +147,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     next('s', msg('{file} is not a TextGrid Plaid can read: the object class is missing.')) !==
       'TextGrid'
   ) {
-    throw new EafError(t('{file} is not a Praat TextGrid.', { file: fileName }));
+    throw new EafError(message('{file} is not a Praat TextGrid.', { file: fileName }));
   }
   next('n', msg('{file} is not a TextGrid Plaid can read: the start time is missing.'));
   next('n', msg('{file} is not a TextGrid Plaid can read: the end time is missing.'));

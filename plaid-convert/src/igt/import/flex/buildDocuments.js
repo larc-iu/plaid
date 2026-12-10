@@ -14,7 +14,7 @@
 import { pickEn } from './fwdataParser.js';
 import { byFolded } from '../../view/order.js';
 import { DEFAULT_IGNORED_TOKENS, isTokenIgnored } from '../../domain/igtConfig.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
 import { matchesAt, makeCpIndexer, composeOnEdges, cutsAWord } from '../align.js';
 
@@ -36,7 +36,7 @@ function alignSegment(body, begin, end, analyses, baselineWs, spell = (s) => s) 
       a.kind === 'punct' ? a.form : (a.surface ?? a.forms?.[baselineWs] ?? pickEn(a.forms)),
     );
     if (!form) {
-      warnings.push(t('word with no form at offset {offset}', { offset: cursor }));
+      warnings.push(message('word with no form at offset {offset}', { offset: cursor }));
       if (a.kind === 'word') dropped.push(a);
       continue;
     }
@@ -52,7 +52,7 @@ function alignSegment(body, begin, end, analyses, baselineWs, spell = (s) => s) 
       }
       if (matchEnd === false) {
         warnings.push(
-          t('could not align {kind} "{form}" after offset {offset}', {
+          message('could not align {kind} "{form}" after offset {offset}', {
             kind: a.kind,
             form,
             offset: cursor,
@@ -63,7 +63,9 @@ function alignSegment(body, begin, end, analyses, baselineWs, spell = (s) => s) 
       }
       const skipped = body.slice(cursor, at);
       if (/\S/.test(skipped)) {
-        warnings.push(t('skipped "{skipped}" before "{form}"', { skipped: skipped.trim(), form }));
+        warnings.push(
+          message('skipped "{skipped}" before "{form}"', { skipped: skipped.trim(), form }),
+        );
       }
     }
     // Punctuation analyses are matched for the cursor's sake only, never
@@ -232,7 +234,7 @@ export function buildDocuments(ir, opts = {}) {
     }
     if (leftAsText) {
       warnings.push(
-        t(
+        message(
           '{n, plural, one {# analyzed word of punctuation only stays plain text, without its analysis.} other {# analyzed words of punctuation only stay plain text, without their analysis.}}',
           { n: leftAsText },
         ),

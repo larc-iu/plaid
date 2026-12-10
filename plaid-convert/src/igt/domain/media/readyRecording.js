@@ -4,7 +4,7 @@
 // (a browser's player, a paint before a conversion), and the converter
 // passes its own.
 
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { adpcmWavToPcm, readWavInfo, wavCodingName, wavVerdict } from './wavAdpcm.js';
 
 const fileReader = (file) => async (from, to) =>
@@ -25,7 +25,7 @@ export async function prepareRecordingWith(file, { canPlay, onConvert }) {
   if (info) {
     // A WAV of no frames stores and then only fails to play (H2-3-3).
     if (!(info.dataSize >= Math.max(1, info.blockAlign)))
-      return { refused: t('{name} has no audio.', { name }) };
+      return { refused: message('{name} has no audio.', { name }) };
     const verdict = wavVerdict(info);
     if (verdict === 'play') return { file, convertedFrom: null };
     if (verdict === 'convert') {
@@ -42,28 +42,28 @@ export async function prepareRecordingWith(file, { canPlay, onConvert }) {
         };
       } catch (error) {
         console.error('Converting a recording failed:', error);
-        return { refused: t('{name} could not be converted to PCM WAV.', { name }) };
+        return { refused: message('{name} could not be converted to PCM WAV.', { name }) };
       }
     }
     return {
-      refused: t('{name} cannot be played in a browser ({coding} WAV).', {
+      refused: message('{name} cannot be played in a browser ({coding} WAV).', {
         name,
         coding: wavCodingName(info.tag, info.bitsPerSample),
       }),
     };
   }
   if (await canPlay(file)) return { file, convertedFrom: null };
-  return { refused: t('{name} cannot be played in this browser.', { name }) };
+  return { refused: message('{name} cannot be played in this browser.', { name }) };
 }
 
 /** The one line that says what was converted, or null when nothing was. */
 export function convertedNote(converted) {
   if (!converted.length) return null;
   if (converted.length === 1) {
-    return t('Converted {name} from {from} to PCM WAV.', {
+    return message('Converted {name} from {from} to PCM WAV.', {
       name: converted[0].name,
       from: converted[0].from,
     });
   }
-  return t('Converted {n} recordings to PCM WAV.', { n: converted.length });
+  return message('Converted {n} recordings to PCM WAV.', { n: converted.length });
 }

@@ -37,6 +37,7 @@ import { readPlan } from './planReads.js';
 import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
+import { joined } from './messages.js';
 import { uuidv7 } from './client/ids.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
@@ -354,7 +355,7 @@ export async function importWithoutServer(
   onProgress?.({ stage: 'import', phase: 'read' });
   const source = await readSource(from, inputs);
   const review = reviewSource(source, { choices, limits: { ...LIMITS }, mint });
-  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  if (review.problems.length) throw new ChoiceError(joined(review.problems, '\n'));
   const refused = to && refusalOf(review, to);
   if (refused) throw new ChoiceError(refused);
   const structure = review.plan();

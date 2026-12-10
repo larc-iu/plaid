@@ -17,13 +17,13 @@ import { unzipSync } from 'fflate';
 import { byFolded } from '../../view/order.js';
 import { decodeText, NotUtf8FileError } from '../../../ui/lib/textFile.js';
 import { parseDelimited } from '../../../ui/lib/delimited.js';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 
-export class CldfError extends Error {
-  constructor(message) {
-    super(message);
+export class CldfError extends FormatError {
+  constructor(m) {
+    super(m);
     this.name = 'CldfError';
   }
 }
@@ -226,7 +226,7 @@ export function readCldfDataset(bytes) {
   try {
     entries = unzipSync(bytes);
   } catch {
-    throw new CldfError(t('Not a zip archive'));
+    throw new CldfError(message('Not a zip archive'));
   }
 
   const warnings = [];
@@ -240,13 +240,13 @@ export function readCldfDataset(bytes) {
       const conformsTo = termOf(table['dc:conformsTo']);
       const path = `${baseDir}${table.url}`;
       if (!entries[path]) {
-        warnings.push(t('Table file missing from the archive: {file}', { file: table.url }));
+        warnings.push(message('Table file missing from the archive: {file}', { file: table.url }));
         continue;
       }
       if (!conformsTo) continue; // A table bound to no component carries nothing we can read.
       if (components[conformsTo]) {
         warnings.push(
-          t('More than one {table}; using {file}', {
+          message('More than one {table}; using {file}', {
             table: conformsTo,
             file: components[conformsTo].url,
           }),
@@ -263,7 +263,7 @@ export function readCldfDataset(bytes) {
     }
     if (!Object.keys(components).length) {
       throw new CldfError(
-        t('The dataset descriptor ({file}) declares no readable tables.', {
+        message('The dataset descriptor ({file}) declares no readable tables.', {
           file: basename(found.path),
         }),
       );
@@ -297,13 +297,13 @@ export function readCldfDataset(bytes) {
   }
   if (!components.ExampleTable && !components.EntryTable) {
     throw new CldfError(
-      t(
+      message(
         'No CLDF dataset found in this archive. Expected a cldf-metadata.json descriptor, or an examples.csv / entries.csv using the standard CLDF column names.',
       ),
     );
   }
   warnings.push(
-    t(
+    message(
       'This archive has no cldf-metadata.json, so it was read as a metadata-free dataset using the standard CLDF column names. Custom columns cannot be recognized this way.',
     ),
   );

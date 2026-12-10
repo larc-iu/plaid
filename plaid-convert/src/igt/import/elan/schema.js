@@ -36,7 +36,7 @@
 import { stereotypeOf, isAlignableStereotype } from './readEaf.js';
 import { parseElanFlexTierName } from './tierNaming.js';
 import { byCodePoint } from '../../view/order.js';
-import { msg, t } from '../../../messages.js';
+import { message, msg } from '../../../messages.js';
 
 /** Roles a schema node can be mapped onto in an IGT project. */
 export const ROLES = Object.freeze({
@@ -533,7 +533,9 @@ export const groupValues = (group, values) =>
  * some files holds only segment numbers.
  */
 export function validateBatch(comparison, roles) {
-  const problems = new Set();
+  // Each message by what it says, since each is made anew.
+  const problems = new Map();
+  const add = (p) => problems.set(JSON.stringify(p), p);
   // The names of the sentence tiers each mapping row joins. A row joins the
   // tiers of every file that take its place, so one row holding two names is
   // a sentence tier named differently in different files. Two rows are two
@@ -542,7 +544,7 @@ export function validateBatch(comparison, roles) {
   let fromWords = true;
   for (const group of comparison.groups) {
     const own = groupRoles(group, roles);
-    for (const p of validateRoles(group.nodes, own)) problems.add(p);
+    for (const p of validateRoles(group.nodes, own)) add(p);
     for (const n of group.nodes) {
       if (own[n.key] !== ROLES.UTTERANCE) continue;
       const row = group.rowOf.get(n.key);
@@ -552,13 +554,13 @@ export function validateBatch(comparison, roles) {
     fromWords = fromWords && writtenFromWords(group, own);
   }
   if ([...namesByRow.values()].some((names) => names.size > 1) && !fromWords) {
-    problems.add(
-      t(
+    add(
+      message(
         'The sentence tier has a different name in some files, so the sentences are written from the words. Choose a tier for Words.',
       ),
     );
   }
-  return [...problems];
+  return [...problems.values()];
 }
 
 // ---- role suggestion -------------------------------------------------------
@@ -736,10 +738,10 @@ export function validateRoles(nodes, roles) {
   const problems = [];
   const of = (role) => nodes.filter((n) => roles[n.key] === role);
   if (of(ROLES.UTTERANCE).length === 0) {
-    problems.push(t('Choose which tier holds the sentences. Every import needs one.'));
+    problems.push(message('Choose which tier holds the sentences. Every import needs one.'));
   }
   if (of(ROLES.MORPHEME).length && !of(ROLES.WORD).length) {
-    problems.push(t('A morpheme tier needs a word tier above it.'));
+    problems.push(message('A morpheme tier needs a word tier above it.'));
   }
   // Each word/morpheme tier has to sit under something that was mapped, or its
   // annotations have no parent to attach to.
@@ -749,21 +751,25 @@ export function validateRoles(nodes, roles) {
   for (const node of of(ROLES.WORD)) {
     if (roleOfParent(node) !== ROLES.UTTERANCE) {
       problems.push(
-        t('"{tier}" is words, so its parent tier must be sentences.', { tier: nodeLabel(node) }),
+        message('"{tier}" is words, so its parent tier must be sentences.', {
+          tier: nodeLabel(node),
+        }),
       );
     }
   }
   for (const node of of(ROLES.MORPHEME)) {
     if (roleOfParent(node) !== ROLES.WORD) {
       problems.push(
-        t('"{tier}" is morphemes, so its parent tier must be words.', { tier: nodeLabel(node) }),
+        message('"{tier}" is morphemes, so its parent tier must be words.', {
+          tier: nodeLabel(node),
+        }),
       );
     }
   }
   for (const node of of(ROLES.MORPH_TYPE)) {
     if (roleOfParent(node) !== ROLES.MORPHEME) {
       problems.push(
-        t('"{tier}" is morpheme types, so its parent tier must be morphemes.', {
+        message('"{tier}" is morpheme types, so its parent tier must be morphemes.', {
           tier: nodeLabel(node),
         }),
       );
@@ -772,7 +778,7 @@ export function validateRoles(nodes, roles) {
   for (const node of of(ROLES.UTTERANCE)) {
     if (node.annotationCount > 0 && node.filledCount === 0) {
       problems.push(
-        t('"{tier}" holds no text. Choose the tier that holds the sentences.', {
+        message('"{tier}" holds no text. Choose the tier that holds the sentences.', {
           tier: nodeLabel(node),
         }),
       );
@@ -805,7 +811,7 @@ export function validateRoles(nodes, roles) {
   for (const [role, anchorRole, problem] of needs) {
     for (const node of of(role)) {
       if (roles[anchorOf(nodes, node)?.key] !== anchorRole) {
-        problems.push(t(problem, { tier: nodeLabel(node) }));
+        problems.push(message(problem, { tier: nodeLabel(node) }));
       }
     }
   }

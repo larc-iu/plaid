@@ -11,7 +11,7 @@
 //
 // The server enforces all of this regardless; these helpers drive the UI so a
 // user is never shown an action they can't perform.
-import { msg, t } from '../../messages.js';
+import { message, msg } from '../../messages.js';
 
 // What the two app-agnostic levels grant, said where the choice is made.
 //
@@ -19,7 +19,7 @@ import { msg, t } from '../../messages.js';
 // texts and a lexicon in one and a treebank in the other. These two do not:
 // no access is no access, and a maintainer's powers are the server's, so the
 // line must not drift between the four screens that show it. Messages: the
-// place that shows one calls t().
+// place that shows one makes it one.
 export const NO_ACCESS_HINT = msg('Cannot open the project.');
 export const MAINTAINER_HINT = msg(
   'Also changes settings and members, and deletes the project and its vocabularies.',
@@ -63,10 +63,10 @@ export const canReadProject = (project, user) =>
 // deleted while open, a reader, or someone who holds no role any more
 // (removed while the page was open).
 export const readOnlyReason = (project, user) => {
-  if (deleted(project)) return t('This document was deleted.');
+  if (deleted(project)) return message('This document was deleted.');
   return canReadProject(project, user)
-    ? t('You have reader access to this project.')
-    : t('You no longer have access to this project.');
+    ? message('You have reader access to this project.')
+    : message('You no longer have access to this project.');
 };
 
 // Explicit membership, for a member table or an "add me to this project" offer,

@@ -6,7 +6,7 @@
 // Relative imports only: the fidelity drivers and the converter run this
 // from plain node.
 
-import { t } from '../../messages.js';
+import { FormatError, message } from '../../messages.js';
 
 /** What a request may hold when the server does not say: core's own cap for the route, less room. */
 export const DEFAULT_INGEST_BYTES = Math.floor(16 * 1024 * 1024 * 0.9);
@@ -22,10 +22,10 @@ export const ingestLimitsFor = (limits) => {
 };
 
 /** A document too large for one request, refused before anything is sent. */
-export class DocumentTooLarge extends Error {
+export class DocumentTooLarge extends FormatError {
   constructor(names) {
     super(
-      t(
+      message(
         '{n, plural, one {“{names}” is too long to import. Split it into smaller documents.} other {These documents are too long to import: {names}. Split each into smaller documents.}}',
         { n: names.length, names: names.join(', ') },
       ),

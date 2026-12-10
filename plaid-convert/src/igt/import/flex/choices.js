@@ -11,7 +11,7 @@ import { parseFlextextFiles } from './flextextParser.js';
 import { buildDocuments } from './buildDocuments.js';
 import { setupDataFor } from '../projectSetup.js';
 import { readTextFile } from '../../../ui/lib/textFile.js';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
 /** The import record's kind and the audit label of each FieldWorks format. Stored, not shown. */
 export const FLEX_FORMATS = {
@@ -47,8 +47,8 @@ export async function readFlexFiles(
 ) {
   if (format !== 'flextext') {
     const backups = files.filter((f) => /\.(fwbackup|zip)$/i.test(f.name));
-    if (!backups.length) throw new Error(t('No .fwbackup file among those chosen'));
-    if (backups.length > 1) throw new Error(t('Choose one .fwbackup file'));
+    if (!backups.length) throw new FormatError(message('No .fwbackup file among those chosen'));
+    if (backups.length > 1) throw new FormatError(message('Choose one .fwbackup file'));
     const [backup] = backups;
     const bytes = new Uint8Array(await backup.arrayBuffer());
     await beforeParse();
@@ -62,7 +62,7 @@ export async function readFlexFiles(
     };
   }
   const picked = files.filter((f) => /\.flextext$/i.test(f.name));
-  if (!picked.length) throw new Error(t('No .flextext files among those chosen'));
+  if (!picked.length) throw new FormatError(message('No .flextext files among those chosen'));
   const texts = await Promise.all(
     picked.map(async (f) => ({ name: f.name, xml: await readTextFile(f, f.name) })),
   );
@@ -70,7 +70,7 @@ export async function readFlexFiles(
   const ir = parseFlextextFiles(texts);
   for (const f of files) {
     if (!picked.includes(f)) {
-      ir.warnings.unshift(t('{file} is not a .flextext file. Not read.', { file: f.name }));
+      ir.warnings.unshift(message('{file} is not a .flextext file. Not read.', { file: f.name }));
     }
   }
   const one = picked.length === 1;
@@ -88,10 +88,10 @@ export async function readFlexFiles(
 export function buildFlexDocuments(format, ir) {
   const build = buildDocuments(ir);
   if (build.documents.length === 0) {
-    throw new Error(
+    throw new FormatError(
       format === 'flextext'
-        ? t('No texts found in these files')
-        : t('No interlinear texts found in this backup'),
+        ? message('No texts found in these files')
+        : message('No interlinear texts found in this backup'),
     );
   }
   return build;

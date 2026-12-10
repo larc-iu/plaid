@@ -49,7 +49,7 @@ import { checkPlan } from './igt/import/planShape.js';
 import { isRecorded } from './igt/import/rulesAfter.js';
 import { mediaFailedNote, mediaUploadFailure } from './igt/import/mediaUpload.js';
 import { convertedNote, prepareRecordingWith } from './igt/domain/media/readyRecording.js';
-import { t } from './messages.js';
+import { message } from './messages.js';
 
 const gap = (what) => {
   throw new PlanGap(what);
@@ -157,7 +157,7 @@ async function uploaded(structure) {
         }
         if (ready.refused) {
           warnings.push(
-            t('"{name}": {reason} Not uploaded.', { name: m.name, reason: ready.refused }),
+            message('"{name}": {reason} Not uploaded.', { name: m.name, reason: ready.refused }),
           );
         }
         file = ready.refused ? null : ready.file;

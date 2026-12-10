@@ -32,9 +32,10 @@
 // the order of the items, never in the order of an object's keys.
 
 import { nameProblem } from './served/limits.js';
+import { FormatError } from './messages.js';
 
 /** A choice refused, with a message fit to show the person. */
-export class ChoiceError extends Error {
+export class ChoiceError extends FormatError {
   // Named, so that a page can tell it from a failure once it has crossed
   // from a worker (inWorker.js makes its own ChoiceError of the same name).
   name = 'ChoiceError';

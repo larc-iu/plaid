@@ -18,7 +18,7 @@
 // the mark and every name composed, and a file name from macOS is not.
 
 import { nameKey } from '../../ui/lib/nameKey.js';
-import { t } from '../../messages.js';
+import { FormatError, message } from '../../messages.js';
 
 /** `<document id>:<source id>`, written at creation. */
 const SOURCE_KEY = 'importSource';
@@ -34,9 +34,9 @@ export const withoutStamps = (metadata) =>
     Object.entries(metadata || {}).filter(([k]) => !IMPORT_STAMP_KEYS.includes(k)),
   );
 
-export class ImportCancelled extends Error {
+export class ImportCancelled extends FormatError {
   constructor() {
-    super(t('Import cancelled'));
+    super(message('Import cancelled'));
     this.name = 'ImportCancelled';
   }
 }

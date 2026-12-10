@@ -5,7 +5,7 @@
 
 import { cpSlice } from '../../client/codepoint.js';
 import { translationFieldOf, translationFieldsOf } from '../domain/sentenceRole.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 const morphFormOf = (m) => {
   const meta = m?.metadata;
@@ -16,7 +16,8 @@ const morphFormOf = (m) => {
 // Locate hit entity ids inside one derived document. Returns sentence-grouped
 // rows: { sentenceId, sentenceIndex, marks: [{begin,end}], notes: [parts] }.
 // A note is parts as plaid-ui's labelParts gives them (a string drawn as it
-// is, { isolate } in a <bdi>), so a value reads in its own direction and its
+// is, { isolate } in a <bdi>, and a message, which the screen shows in its
+// language), so a value reads in its own direction and its
 // copied text is the value itself (H2-8-1, REV-G4-R2-1). NoteLine.jsx draws
 // them.
 export function locateHits(doc, domain, hitIds) {
@@ -66,7 +67,7 @@ export function locateHits(doc, domain, hitIds) {
           const r = row(s, idx);
           mark(r, tok, m);
           if (domain.kind === 'morpheme')
-            r.notes.push([`${t('morpheme:')} `, { isolate: [morphFormOf(m)] }]);
+            r.notes.push([message('morpheme:'), ' ', { isolate: [morphFormOf(m)] }]);
         }
         if (domain.kind === 'span' && domain.scope === 'morpheme') {
           const span = m.annotations?.[domain.field];

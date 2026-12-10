@@ -33,7 +33,7 @@ import { entryForm } from '../../../client/entryForms.js';
 import { uuidv7 } from '../../../client/ids.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { metadataPatchTo } from '../../domain/metadataPatch.js';
 import { proposeEntryRole } from '../../domain/entryRole.js';
 import { lexiconFieldChoices } from '../../domain/lexiconField.js';
@@ -303,9 +303,9 @@ export function planNativeProject(
   for (const g of (manifest.guidelines || []).filter((x) => x?.title)) {
     if (!String(g.title).trim()) {
       warn(
-        t('Guideline "{title}" could not be created: {reason}', {
+        message('Guideline "{title}" could not be created: {reason}', {
           title: g.title,
-          reason: t('A guideline needs a title.'),
+          reason: message('A guideline needs a title.'),
         }),
       );
       continue;
@@ -380,7 +380,7 @@ export function planNativeProject(
     );
     if (!target) {
       warn(
-        t('Vocabulary "{name}" is not in the project. Its entries were skipped.', {
+        message('Vocabulary "{name}" is not in the project. Its entries were skipped.', {
           name: vocab.name,
         }),
       );
@@ -472,7 +472,7 @@ export function planNativeProject(
     }
     if (dropped.length) {
       warn(
-        t(
+        message(
           '"{name}": {n, plural, one {# reference pointed at something not in the archive and was dropped} other {# references pointed at something not in the archive and were dropped}} ({examples})',
           {
             name: vocab.data.name,
@@ -627,7 +627,7 @@ function restoreOtherLayers({ textLayer, manifest, layerIds, warn, mint }) {
     const layer = isText ? textLayer : ownByRole.get(role);
     if (!layer) {
       warn(
-        t(
+        message(
           "Another app's settings for {role, select, baseline {the text} sentence {sentences} word {words} syntacticWord {syntactic words} morpheme {morphemes} timeAlignment {time alignment} other {{layer}}} skipped (the project is not set up for {role, select, baseline {the text} sentence {sentences} word {words} syntacticWord {syntactic words} morpheme {morphemes} timeAlignment {time alignment} other {{layer}}})",
           roleValues(role),
         ),
@@ -658,11 +658,11 @@ function restoreOtherLayers({ textLayer, manifest, layerIds, warn, mint }) {
     if (!layer) {
       warn(
         host
-          ? t('Another app\'s annotations "{name}" skipped (no {scope} field of that name)', {
+          ? message('Another app\'s annotations "{name}" skipped (no {scope} field of that name)', {
               name: row.name,
               scope: row.scope,
             })
-          : t(
+          : message(
               'Another app\'s annotations "{name}" skipped (the project is not set up for {role, select, baseline {the text} sentence {sentences} word {words} syntacticWord {syntactic words} morpheme {morphemes} timeAlignment {time alignment} other {{layer}}})',
               { name: row.name, ...roleValues(row.tokenLayer) },
             ),
@@ -682,7 +682,7 @@ function restoreOtherLayers({ textLayer, manifest, layerIds, warn, mint }) {
     else if (row.parent?.id) parentId = out.tokenLayers.get(row.parent.id)?.id ?? null;
     if (row.parent && !parentId) {
       warn(
-        t(
+        message(
           'Another app\'s annotations "{name}" skipped (the archive does not describe where they go)',
           { name: row.name },
         ),
@@ -806,10 +806,13 @@ function planVocabulary({
   const takenSlug = slug && takenSlugs.includes(slug) ? slug : null;
   if (takenSlug) {
     warn(
-      t('"{name}": dictionary address /{address} is already in use. Imported with no address.', {
-        name: vocabData.name,
-        address: takenSlug,
-      }),
+      message(
+        '"{name}": dictionary address /{address} is already in use. Imported with no address.',
+        {
+          name: vocabData.name,
+          address: takenSlug,
+        },
+      ),
     );
   }
   for (const [ns, keys] of Object.entries(vocabData.config || {})) {
@@ -862,7 +865,7 @@ function planComments({ name, comments, anchorFor, warn, mint, sources, document
     const entityId = anchorFor(c.anchor);
     if (!entityId) {
       warn(
-        t('"{name}": a comment was skipped (its {anchor} did not survive the import)', {
+        message('"{name}": a comment was skipped (its {anchor} did not survive the import)', {
           name,
           anchor: anchorNoun(c.anchor?.type),
         }),
@@ -886,7 +889,7 @@ function planComments({ name, comments, anchorFor, warn, mint, sources, document
   }
   if (unattributed > 0) {
     warn(
-      t(
+      message(
         '"{name}": {n} comment(s) were too long to carry their original attribution, so they were imported unchanged.',
         { name, n: unattributed },
       ),
@@ -1031,7 +1034,7 @@ function planDocument({
         );
       } else {
         say(
-          t(
+          message(
             '"{name}": {n, plural, one {# time-aligned segment} other {# time-aligned segments}} skipped. This project is not set up for time alignment.',
             { name, n: alignment.length },
           ),
@@ -1060,7 +1063,7 @@ function planDocument({
   } else if ((docData.otherLayers?.tokens || []).some((entry) => entry.tokens?.length)) {
     // Tokens need a text to sit on, and a document with an empty baseline
     // gets none.
-    say(t('"{name}": tokens from another app skipped (the document has no text)', { name }));
+    say(message('"{name}": tokens from another app skipped (the document has no text)', { name }));
   }
 
   const comments = planComments({
@@ -1217,10 +1220,13 @@ function planSpans({
     const tokenIds = tokens.map((x) => maps.token.get(x)).filter(Boolean);
     if (tokenIds.length !== tokens.length) {
       say(
-        t('"{name}": a "{field}" value was skipped (what it annotates is not in the archive)', {
-          name,
-          field,
-        }),
+        message(
+          '"{name}": a "{field}" value was skipped (what it annotates is not in the archive)',
+          {
+            name,
+            field,
+          },
+        ),
       );
       return;
     }
@@ -1231,7 +1237,7 @@ function planSpans({
       const key = `${scope}:${field}`;
       if (!skippedSpanLayers.has(key)) {
         skippedSpanLayers.add(key);
-        say(t('Field "{field}" skipped (the archive does not describe it)', { field }));
+        say(message('Field "{field}" skipped (the archive does not describe it)', { field }));
       }
       return;
     }
@@ -1294,7 +1300,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     const layer = restored.tokenLayers.get(oldLayerId);
     if (!layer) {
       say(
-        t(
+        message(
           '"{name}": {n, plural, one {# token} other {# tokens}} from another app skipped (the archive does not describe where they go)',
           { name, n: rows.length },
         ),
@@ -1313,7 +1319,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     const spanLayer = restored.spanLayers.get(oldLayerId);
     if (!spanLayer) {
       say(
-        t(
+        message(
           '"{name}": {n, plural, one {# annotation} other {# annotations}} from another app skipped (the archive does not describe where they go)',
           { name, n: rows.length },
         ),
@@ -1332,7 +1338,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     }
     if (kept < rows.length) {
       say(
-        t(
+        message(
           '"{name}": {n, plural, one {# annotation} other {# annotations}} from another app skipped (unresolvable tokens)',
           { name, n: rows.length - kept },
         ),
@@ -1344,7 +1350,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     const relationLayerId = restored.relationLayers.get(oldLayerId);
     if (!relationLayerId) {
       say(
-        t(
+        message(
           '"{name}": {n, plural, one {# relation} other {# relations}} from another app skipped (the archive does not describe where they go)',
           { name, n: rows.length },
         ),
@@ -1367,7 +1373,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     }
     if (kept < rows.length) {
       say(
-        t(
+        message(
           '"{name}": {n, plural, one {# relation} other {# relations}} skipped (unresolvable annotations)',
           { name, n: rows.length - kept },
         ),
@@ -1390,7 +1396,7 @@ function planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, sa
   const name = docData.name;
   if (!linkLayers.ends || !linkLayers.links) {
     say(
-      t(
+      message(
         '"{name}": {n, plural, one {# sentence link} other {# sentence links}} skipped. This project has no sentence links.',
         { name, n: links.length },
       ),
@@ -1402,7 +1408,7 @@ function planSentenceLinks({ docData, maps, linkLayers, targets, spanLayerOf, sa
   const kept = links.filter((l) => held(l.source) && held(l.target));
   if (kept.length < links.length) {
     say(
-      t(
+      message(
         '"{name}": {n, plural, one {# sentence link} other {# sentence links}} skipped (a sentence it joins is not in this document)',
         { name, n: links.length - kept.length },
       ),
@@ -1448,8 +1454,12 @@ function planLinks({ docData, maps, itemIdMap, say, mint, meta }) {
     if (!itemId || tokenIds.length !== oldTokenIds.length) {
       say(
         !itemId
-          ? t('"{name}": a lexicon link was skipped (its entry is not in the archive)', { name })
-          : t('"{name}": a lexicon link was skipped (its words are not in the archive)', { name }),
+          ? message('"{name}": a lexicon link was skipped (its entry is not in the archive)', {
+              name,
+            })
+          : message('"{name}": a lexicon link was skipped (its words are not in the archive)', {
+              name,
+            }),
       );
       return;
     }
@@ -1509,7 +1519,7 @@ export function planVocabRelink(vocabData, itemIdMap, docMaps, docIdMap = null) 
       else {
         delete next.parent;
         delete next.senseOrder;
-        dropped.push(t('{form}: parent', { form: it.form }));
+        dropped.push(message('{form}: parent', { form: it.form }));
       }
       changed = true;
     }
@@ -1533,7 +1543,7 @@ export function planVocabRelink(vocabData, itemIdMap, docMaps, docIdMap = null) 
         const doc = docMaps?.get(ex.document);
         const token = doc?.tokenIdMap.get(ex.token);
         if (doc && token) kept.push({ ...ex, document: doc.docId, token });
-        else dropped.push(t('{form}: example', { form: it.form }));
+        else dropped.push(message('{form}: example', { form: it.form }));
       }
       if (kept.length) next.examples = kept;
       else delete next.examples;

@@ -30,7 +30,7 @@
 // account of each loss stays in the loss lists (./formats/), which the
 // fidelity suite reads.
 
-import { msg, t } from '../../messages.js';
+import { message, msg } from '../../messages.js';
 
 export const LOSS_GROUPS = {
   project: {
@@ -2571,7 +2571,7 @@ export const NOT_READ_COPY = {
 };
 
 /** The sentence for a feature lost, `{id, count}` as the report gives it. */
-export const lostSentence = ({ id, count }) => t(FEATURE_COPY[id].lost, { n: count });
+export const lostSentence = ({ id, count }) => message(FEATURE_COPY[id].lost, { n: count });
 
 /**
  * The sentence for a feature a format keeps only some of: `kept` of `count`
@@ -2580,15 +2580,15 @@ export const lostSentence = ({ id, count }) => t(FEATURE_COPY[id].lost, { n: cou
  */
 export const partlySentence = ({ id, count, kept = null }) => {
   const copy = FEATURE_COPY[id];
-  const message = kept == null ? copy.maybe : copy.partly;
-  return message ? t(message, { n: count, kept }) : null;
+  const said = kept == null ? copy.maybe : copy.partly;
+  return said ? message(said, { n: count, kept }) : null;
 };
 
 /** A group's heading. */
-export const groupLabel = (group) => t(LOSS_GROUPS[group].label);
+export const groupLabel = (group) => message(LOSS_GROUPS[group].label);
 
 /** The sentence for a group, `n` kinds of its data lost. */
-export const groupSentence = (group, n) => t(LOSS_GROUPS[group].lost, { n });
+export const groupSentence = (group, n) => message(LOSS_GROUPS[group].lost, { n });
 
 /**
  * A target's counts as a sentence, of "these files" or of "this project"
@@ -2596,9 +2596,9 @@ export const groupSentence = (group, n) => t(LOSS_GROUPS[group].lost, { n });
  * loss list.
  */
 export const summarySentence = (summary, source = 'files') => {
-  if (!summary.checked) return t(SENTENCES.noList);
+  if (!summary.checked) return message(SENTENCES.noList);
   const { present, kept, changed, dropped, lost } = summary;
-  return t(source === 'project' ? SENTENCES.summaryProject : SENTENCES.summaryFiles, {
+  return message(source === 'project' ? SENTENCES.summaryProject : SENTENCES.summaryFiles, {
     present,
     kept,
     changed,
@@ -2608,11 +2608,12 @@ export const summarySentence = (summary, source = 'files') => {
 };
 
 /** The sentence for the values an export's settings leave out, `{count, fields}`. */
-export const leftOutSentence = ({ count, fields }) => t(SENTENCES.leftOut, { n: count, fields });
+export const leftOutSentence = ({ count, fields }) =>
+  message(SENTENCES.leftOut, { n: count, fields });
 
 /** What a report cannot know: it counts only the `n` kinds of data in the catalog. */
-export const scopeSentence = (n) => t(SENTENCES.scope, { n });
+export const scopeSentence = (n) => message(SENTENCES.scope, { n });
 
 /** The sentence for something the source reader did not read, `{id, count, ...}`. */
 export const notReadSentence = ({ id, count, tiers, fields, columns, tables, label }) =>
-  t(NOT_READ_COPY[id].sentence, { n: count, tiers, fields, columns, tables, label });
+  message(NOT_READ_COPY[id].sentence, { n: count, tiers, fields, columns, tables, label });

@@ -65,7 +65,7 @@ import {
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { mediaTypeForName } from '../domain/media/mediaTypes.js';
 import { ELAN_FIELD_NAMES_PROPERTY, writeElanFieldNames } from '../domain/elanFieldNames.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 
 const EAF_VERSION = '2.8';
@@ -358,7 +358,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   const model = buildModel(igtDoc, options, nextAnn);
   if (model.overlapped && onWarning) {
     onWarning(
-      t(
+      message(
         '{n, plural, one {# sentence overlap in time with another on the same tier, so they were written without times. Turn on "One tier set per speaker" to keep the alignment of overlapping speech.} other {# sentences overlap in time with another on the same tier, so they were written without times. Turn on "One tier set per speaker" to keep the alignment of overlapping speech.}}',
         { n: model.overlapped },
       ),
@@ -368,7 +368,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   if (model.straddling && onWarning) {
     const n = model.straddling;
     onWarning(
-      t(
+      message(
         '{n, plural, one {# segment crosses a sentence break and was left out.} other {# segments cross a sentence break and were left out.}}',
         { n },
       ),
@@ -617,13 +617,13 @@ export function elanLossSummary(layers, options) {
   const label = (name, kind) => {
     switch (kind) {
       case 'orthography':
-        return t('{name} (orthography)', { name });
+        return message('{name} (orthography)', { name });
       case 'word field':
-        return t('{name} (word field)', { name });
+        return message('{name} (word field)', { name });
       case 'morpheme field':
-        return t('{name} (morpheme field)', { name });
+        return message('{name} (morpheme field)', { name });
       default:
-        return t('{name} (sentence field)', { name });
+        return message('{name} (sentence field)', { name });
     }
   };
   const bucket = (available, selected, kind, force) => {

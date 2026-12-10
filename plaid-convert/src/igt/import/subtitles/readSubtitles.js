@@ -38,7 +38,7 @@
 // participant.
 
 import { EafError, baseTierName } from '../elan/readEaf.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 
 const TIER = 'Subtitles'; // i18n-ignore: a tier name, kept as data
 const TYPE = 'Subtitles'; // i18n-ignore: a linguistic type name, kept as data
@@ -191,13 +191,13 @@ export function readSubtitles(text, fileName = 'file.srt') {
   }
 
   if (!cues.length) {
-    throw new EafError(t('{file} holds no subtitle cues.', { file: fileName }));
+    throw new EafError(message('{file} holds no subtitle cues.', { file: fileName }));
   }
 
   const warnings = [];
   if (skippedBlocks) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# NOTE, STYLE or REGION block was not imported.} other {# NOTE, STYLE or REGION blocks were not imported.}}',
         { n: skippedBlocks },
       ),
@@ -205,7 +205,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
   }
   if (unreadable) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# block with no time line was not imported.} other {# blocks with no time line were not imported.}}',
         { n: unreadable },
       ),
@@ -213,7 +213,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
   }
   if (manyVoices) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# cue names more than one voice. Its first is its speaker.} other {# cues name more than one voice. The first in each is its speaker.}}',
         { n: manyVoices },
       ),

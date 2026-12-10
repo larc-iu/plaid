@@ -7,7 +7,7 @@
 // the surface it came from (the text says "За", the analysis stores "за").
 
 import { composeText } from '../../client/codepoint.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 import { isPictograph, isPunctOrSymbol } from '../../ui/domain/punctuationClasses.js';
 import { escapeJsRegex } from '../../ui/lib/jsRegex.js';
 
@@ -231,7 +231,7 @@ export function alignWords(body, begin, end, forms) {
       }
     }
     if (hit < 0 && ri >= runs.length) {
-      warnings.push(t('no text left to align "{form}" to', { form }));
+      warnings.push(message('no text left to align "{form}" to', { form }));
       spans.push(null);
       return;
     }
@@ -273,7 +273,7 @@ export function alignWords(body, begin, end, forms) {
   );
   if (forms.length && runs.length !== forms.length && (guessed || leftOver.length)) {
     warnings.push(
-      t(
+      message(
         '{forms, plural, one {# analyzed word} other {# analyzed words}} for {runs, plural, one {# word of text} other {# words of text}}, aligned by position',
         { forms: forms.length, runs: runs.length },
       ),

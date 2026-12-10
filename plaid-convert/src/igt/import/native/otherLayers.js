@@ -8,7 +8,7 @@
 //                                      allows (rulesAfter.js)
 
 import { humanizeError } from '../../../ui/lib/errors.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { escapeJsRegex } from '../../../ui/lib/jsRegex.js';
 
 const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
@@ -61,14 +61,14 @@ const otherRuleEntries = (r, ids = new Map()) =>
 
 /** The warning for rule `r` left out of force on a layer (`p`, a pending entry). */
 const otherRulesNotInForce = (r, p) =>
-  t(
+  message(
     'Another app\'s rules for "{name}" are not in force ({n, plural, one {# annotation breaks} other {# annotations break}} them)',
     { name: r.name, n: p.violationCount },
   );
 
 /** The warning for rule `r` the server refused to declare with `err`. */
 const otherRulesNotSet = (r, err) =>
-  t('Another app\'s rules for "{name}" were not set: {reason}', {
+  message('Another app\'s rules for "{name}" were not set: {reason}', {
     name: r.name,
     reason: humanizeError(err),
   });

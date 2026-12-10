@@ -46,7 +46,7 @@ import {
   orthographyKey,
 } from '../../domain/igtConfig.js';
 import { isLangTag, withLangSuffix } from '../../domain/fieldNames.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 
 /**
  * Grouping sentinel: one document per example row. Not every corpus is running
@@ -259,7 +259,7 @@ export function groupingChoices(dataset) {
   if (!examples) return [];
   const choices = [];
   if (examples.byTerm?.contributionReference) {
-    choices.push({ value: BY_CONTRIBUTION, label: t('By the dataset\u2019s own text ids') });
+    choices.push({ value: BY_CONTRIBUTION, label: message('By the dataset\u2019s own text ids') });
   }
   // Drop only the columns that provably cannot group: APiCS offers markup_text
   // and sort, which hold a near-unique value per row, so grouping by them is
@@ -277,10 +277,10 @@ export function groupingChoices(dataset) {
     const distinct = new Set(rows.map((r) => r[name] ?? '')).size;
     if (distinct <= 1) continue;
     if (rows.length >= 10 && distinct > rows.length / 2) continue;
-    choices.push({ value: name, label: t('By {name}', { name }) });
+    choices.push({ value: name, label: message('By {name}', { name }) });
   }
-  choices.push({ value: PER_EXAMPLE, label: t('One document per example') });
-  choices.push({ value: SINGLE_TEXT, label: t('One text for everything') });
+  choices.push({ value: PER_EXAMPLE, label: message('One document per example') });
+  choices.push({ value: SINGLE_TEXT, label: message('One text for everything') });
   return choices;
 }
 
@@ -403,7 +403,7 @@ function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
   const name = cell(table, row, 'name') || 'media';
   if (url && /^[a-z][a-z0-9+.-]*:/i.test(url)) {
     warnings.push(
-      t('Media for "{name}" is a remote URL ({url}) and was not downloaded', { name, url }),
+      message('Media for "{name}" is a remote URL ({url}) and was not downloaded', { name, url }),
     );
     return null;
   }
@@ -417,7 +417,7 @@ function resolveMedia(dataset, index, { contributionId, mediaId }, warnings) {
   const decoded = inZip ? path : decodedUrl(path);
   const found = entry(path) ? path : decoded && entry(decoded) ? decoded : null;
   if (!found) {
-    warnings.push(t('Media file "{path}" is not in the archive', { path }));
+    warnings.push(message('Media file "{path}" is not in the archive', { path }));
     return null;
   }
   return { bytes: entry(found), name: found.split('/').at(-1) };
@@ -466,7 +466,7 @@ export function buildCldfDocuments(dataset, options = {}) {
     }
     if (off) {
       warnings.push(
-        t(
+        message(
           '"{column}" does not line up with the analyzed words on {n, plural, one {# example} other {# examples}}. Its values there are read by position and may be shifted or missing.',
           { column: c.column, n: off },
         ),
@@ -671,7 +671,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       const text = synthesized ? analyzed.map(surfaceOf).join(' ') : primary;
       if (text === '') {
         docWarnings.push(
-          t('Example {id} has no text. Skipped.', { id: cell(examples, row, 'id') || '?' }),
+          message('Example {id} has no text. Skipped.', { id: cell(examples, row, 'id') || '?' }),
         );
         continue;
       }
@@ -747,7 +747,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       unalignedWords += spans.filter((span) => span === null).length;
       const exampleId = cell(examples, row, 'id') || si + 1;
       for (const w of alignWarnings) {
-        docWarnings.push(t('Example {id}: {warning}', { id: exampleId, warning: w }));
+        docWarnings.push(message('Example {id}: {warning}', { id: exampleId, warning: w }));
       }
 
       // Each per-word column split once for the row, not once per word: a
@@ -793,11 +793,11 @@ export function buildCldfDocuments(dataset, options = {}) {
           if (o.glossScope === 'Morpheme' && wholeGloss && pieces.length > 1) {
             docWarnings.push(
               taken
-                ? t(
+                ? message(
                     'Example {id}: gloss "{gloss}" does not segment like "{word}", so it is not imported. The word keeps its own gloss "{own}"',
                     { id: exampleId, gloss: wholeGloss, word, own: wordFields[o.glossField] },
                   )
-                : t(
+                : message(
                     'Example {id}: gloss "{gloss}" does not segment like "{word}", so it is kept on the word',
                     { id: exampleId, gloss: wholeGloss, word },
                   ),
@@ -899,7 +899,7 @@ export function buildCldfDocuments(dataset, options = {}) {
   ).length;
   if (perExampleMedia && o.groupBy !== PER_EXAMPLE) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# example has} other {# examples have}} their own media file, which only "one document per example" can keep: a Plaid document holds one media file for the whole text.',
         { n: perExampleMedia },
       ),
@@ -908,7 +908,7 @@ export function buildCldfDocuments(dataset, options = {}) {
 
   if (synthesizedBodies) {
     warnings.push(
-      t(
+      message(
         '{n, plural, one {# example} other {# examples}} had no Primary_Text, so the baseline was rebuilt from the analyzed words. Original spacing and punctuation are not recoverable.',
         { n: synthesizedBodies },
       ),
@@ -1065,7 +1065,7 @@ export function buildCldfDocuments(dataset, options = {}) {
   }
   for (const [wanted, kept] of nameClashes) {
     warnings.push(
-      t(
+      message(
         'Two fields both arrive as "{wanted}": one bound to a CLDF term and one carried as "{kept}". The second keeps the column\'s own name so no values are overwritten.',
         { wanted, kept },
       ),
@@ -1095,7 +1095,7 @@ export function buildCldfDocuments(dataset, options = {}) {
   };
   if (objectLanguageIds.size > 1) {
     warnings.push(
-      t(
+      message(
         'This dataset covers {n} object languages. A Plaid project documents one, so no language identity was set. Set it under Settings → General → Languages.',
         { n: objectLanguageIds.size },
       ),

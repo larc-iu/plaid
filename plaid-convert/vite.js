@@ -8,7 +8,9 @@ export const PLAID_CONVERT_ROOT = fileURLToPath(new URL('.', import.meta.url));
  * Resolve this package's own bare imports (fflate, saxes, xmlchars,
  * intl-messageformat, vitest) from the app that compiles it, as plaid-ui's `plaidUiDeps` does for that package: the code
  * the converter runs is plaid-igt's, installed in plaid-igt. The package's
- * own `node_modules` holds only its lint and format tools.
+ * own `node_modules` holds its lint and format tools, and intl-messageformat
+ * for what reaches messages.js without a bundler: plaid-ui's language layer
+ * under an app's `node --test`, and plaid-dict, whose build has no such hook.
  */
 export const plaidConvertDeps = (appRoot) => ({
   name: 'plaid-convert-deps',

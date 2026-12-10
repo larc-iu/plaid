@@ -8,10 +8,10 @@
 // The client's reader of a layer rule's refusal. By its real path: this file
 // is reached from plain node, and that module imports nothing of the page.
 import { violationsOf } from '../../client/constraints.js';
-import { msg, t } from '../../messages.js';
+import { formatMessage, isMessage, message, messageOf, msg } from '../../messages.js';
 
 // A write refused because the document moved on since it was read. A
-// message: the place that shows it calls t().
+// message: the place that shows it makes it one.
 export const CHANGED_ELSEWHERE = msg(
   'Changed elsewhere. Now showing the latest version. Redo your edit.',
 );
@@ -143,7 +143,7 @@ export const isConstraintViolation = (error) => violationsOf(error) !== null;
 export const isChangedElsewhere = (error) =>
   (statusOf(error) === 409 && !isIdTaken(error)) || isGone(error);
 
-// A message: the place that shows it calls t().
+// A message: the place that shows it makes it one.
 export const UNKNOWN_OUTCOME_TITLE = msg('Not confirmed');
 const GONE = msg('Changed or removed by someone else.');
 const UNKNOWN_OUTCOME = msg(
@@ -151,9 +151,10 @@ const UNKNOWN_OUTCOME = msg(
 );
 
 // The sentence humanizeError words an unknown outcome with, read back: most
-// callers hand notifyError that string, not the error.
-export const saysUnknownOutcome = (message) =>
-  typeof message === 'string' && message.includes(t(UNKNOWN_OUTCOME));
+// callers hand notifyError that string, not the error. `show` is how it was
+// shown, in English unless the caller says.
+export const saysUnknownOutcome = (text, show = formatMessage) =>
+  typeof text === 'string' && text.includes(show(message(UNKNOWN_OUTCOME)));
 
 // A message that names a record by its id was written for a developer. A
 // sentence with the id swapped for a stand-in word reads broken ("Vocab item
@@ -218,24 +219,30 @@ const signedInAs = () => {
   }
 };
 
-// The client's own words for an error are messages. A sentence the server
-// wrote is shown as it came.
-export const humanizeError = (error, fallback = t('Something went wrong.')) => {
-  if (isUnknownOutcome(error)) return t(UNKNOWN_OUTCOME);
-  if (isQueryTimeout(error)) return t(TOO_LONG);
-  if (statusOf(error) === 503 && QUERY.test(urlOf(error))) return t(BUSY);
-  if (isDatabaseBusy(error)) return t(DATABASE_BUSY);
-  if (isUnreachable(error)) return t(UNREACHABLE);
-  if (isGone(error)) return t(GONE);
-  if (isLockLost(error)) return t('The lock on this document lapsed.');
+// The client's own words for an error are messages (`{message, values}`,
+// messages.js), and so is what an error the package threw says. A sentence
+// the server wrote is text, shown as it came. `fallback` is a message or
+// text.
+export const humanizeError = (error, fallback = message('Something went wrong.')) => {
+  // A message already is what a person reads.
+  if (isMessage(error)) return error;
+  if (isUnknownOutcome(error)) return message(UNKNOWN_OUTCOME);
+  if (isQueryTimeout(error)) return message(TOO_LONG);
+  if (statusOf(error) === 503 && QUERY.test(urlOf(error))) return message(BUSY);
+  if (isDatabaseBusy(error)) return message(DATABASE_BUSY);
+  if (isUnreachable(error)) return message(UNREACHABLE);
+  if (isGone(error)) return message(GONE);
+  if (isLockLost(error)) return message('The lock on this document lapsed.');
   if (isIdTaken(error)) {
-    return error.responseData?.deleted ? t('This was deleted.') : t('This was saved already.');
+    return error.responseData?.deleted
+      ? message('This was deleted.')
+      : message('This was saved already.');
   }
-  if (isKeyReused(error)) return t('This change was not sent: try it again.');
+  if (isKeyReused(error)) return message('This change was not sent: try it again.');
   // An upload over a recording someone else added since this page read the
   // document. Not "Redo your edit": redoing it would mean deleting theirs.
   if (statusOf(error) === 409 && error?.responseData?.['media-exists'] === true) {
-    return t('Another recording was added elsewhere. Now showing it.');
+    return message('Another recording was added elsewhere. Now showing it.');
   }
   // A vocabulary or project delete refused while other projects use the
   // vocabulary: core counts them and says so. Nothing changed elsewhere.
@@ -246,21 +253,21 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
   // The server words the first violation by layer name, never by app.
   if (isConstraintViolation(error)) {
     const said = String(error.responseData.error ?? '').trim();
-    return said && !namesAnId(said) ? said : t('Not allowed by the rules of this layer.');
+    return said && !namesAnId(said) ? said : message('Not allowed by the rules of this layer.');
   }
   // An edit that names a row whose create was refused, held back unsent by
   // the document model (DocumentModel.js `dependencyError`).
   if (statusOf(error) === 400 && /\bdepends on was not saved\b/i.test(errorText(error))) {
-    return t('Depends on an edit that was not saved.');
+    return message('Depends on an edit that was not saved.');
   }
   // A link picked on a page opened before the vocabulary was unlinked.
   if (statusOf(error) === 400 && /\bnot linked to the vocab layer\b/.test(errorText(error))) {
-    return t('This vocabulary is no longer linked to the project.');
+    return message('This vocabulary is no longer linked to the project.');
   }
   // A request the server could not read (a malformed id, a missing field): a
   // fault of the page, which nothing on screen can explain.
   if (statusOf(error) === 400 && /\bRequest validation failed\b/i.test(errorText(error))) {
-    return namesAnId(String(fallback)) ? t('Something went wrong.') : fallback;
+    return namesAnId(String(formatMessage(fallback))) ? message('Something went wrong.') : fallback;
   }
   // A save refused because two rows of a layer that forbids overlap would
   // share text. Nothing changed elsewhere, so "Redo your edit" is wrong.
@@ -272,42 +279,44 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
         said,
       )
     ) {
-      return t('Overlaps another row on this layer. Nothing was saved.');
+      return message('Overlaps another row on this layer. Nothing was saved.');
     }
   }
   switch (statusOf(error)) {
     case 401:
-      return t('Your sign-in is no longer valid.');
+      return message('Your sign-in is no longer valid.');
     case 403:
-      return t("You don't have permission to do that.");
+      return message("You don't have permission to do that.");
     case 404:
-      return t('Not found.');
+      return message('Not found.');
     case 409:
       // Both apps resync a document after a conflict, so the user is never
       // told to reload by hand.
-      return t(CHANGED_ELSEWHERE);
+      return message(CHANGED_ELSEWHERE);
     case 413:
       // Over the server's cap on a request's body, or on the rows one import
       // takes. A document that long is to be split (the huge-documents
       // ruling), not sent in pieces.
       return /\/api\/v1\/imports\b/.test(urlOf(error))
-        ? t('Too large to import. Split the longest documents into shorter ones.')
-        : t('This document is too large to save. Split it into shorter documents.');
+        ? message('Too large to import. Split the longest documents into shorter ones.')
+        : message('This document is too large to save. Split it into shorter documents.');
     case 423: {
       const holder = lockHolder(error);
       if (holder && holder === signedInAs()) {
-        return t('This document is being edited in another tab of yours. Try again in a moment.');
+        return message(
+          'This document is being edited in another tab of yours. Try again in a moment.',
+        );
       }
       return holder
-        ? t('This document is being edited right now by {name}. Try again in a moment.', {
+        ? message('This document is being edited right now by {name}. Try again in a moment.', {
             name: holder,
           })
-        : t(
+        : message(
             'This document is being edited right now (by another user or a service). Try again in a moment.',
           );
     }
     case 500:
-      return t('The server hit an unexpected error. Try again in a moment.');
+      return message('The server hit an unexpected error. Try again in a moment.');
     default:
       break;
   }
@@ -315,8 +324,12 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
     .replace(/\s*at\s+https?:\/\/\S+/gi, '') // " at http://…/api/v1/…"
     .replace(/^HTTP \d+\s*/i, '')
     .trim();
-  const fallbackSaid = namesAnId(String(fallback)) ? t('Something went wrong.') : fallback;
-  if (namesAnId(said)) return /\bnot found\b/i.test(said) ? t('Not found.') : fallbackSaid;
+  const fallbackSaid = namesAnId(String(formatMessage(fallback)))
+    ? message('Something went wrong.')
+    : fallback;
+  if (namesAnId(said)) return /\bnot found\b/i.test(said) ? message('Not found.') : fallbackSaid;
+  // An error the package threw for a person to read says its own message.
+  if (said && error?.messageId !== undefined) return messageOf(error);
   return said || fallbackSaid;
 };
 
@@ -326,9 +339,9 @@ export const humanizeError = (error, fallback = t('Something went wrong.')) => {
 // password (a 403 with `deactivated`). Everything else reads as it does
 // everywhere: a server that is down, a 500.
 export const signInError = (error) => {
-  if (statusOf(error) === 401) return t('Email or password is incorrect.');
+  if (statusOf(error) === 401) return message('Email or password is incorrect.');
   if (statusOf(error) === 403 && error?.responseData?.deactivated === true) {
-    return t('This account is deactivated.');
+    return message('This account is deactivated.');
   }
-  return humanizeError(error, t('Failed to sign in.'));
+  return humanizeError(error, message('Failed to sign in.'));
 };

@@ -14,7 +14,7 @@
 
 import { byCodePoint, byFolded } from '../../view/order.js';
 import { SaxesParser } from 'saxes';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
 /** rt classes retained during the streaming pass. */
 const KEEP_CLASSES = new Set([
@@ -204,7 +204,7 @@ function streamCollect(xml) {
   let stack = [];
 
   parser.on('error', (e) => {
-    throw new Error(t('fwdata XML parse error: {reason}', { reason: e.message }));
+    throw new FormatError(message('fwdata XML parse error: {reason}', { reason: e.message }));
   });
   parser.on('opentag', (node) => {
     depth += 1;
@@ -276,7 +276,7 @@ export function parseFwdata(xml) {
   const get = (guid, why) => {
     const n = guid == null ? null : byGuid.get(guid);
     if (guid != null && !n && why)
-      warnings.push(t('missing {kind} object {guid}', { kind: why, guid }));
+      warnings.push(message('missing {kind} object {guid}', { kind: why, guid }));
     return n ?? null;
   };
 
@@ -502,7 +502,7 @@ export function parseFwdata(xml) {
     } else if (kind === 'WfiWordform') {
       wordform = n;
     } else {
-      warnings.push(t('unexpected analysis class {kind} ({guid})', { kind, guid }));
+      warnings.push(message('unexpected analysis class {kind} ({guid})', { kind, guid }));
       return null;
     }
     if (!wordform) return null;

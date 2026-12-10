@@ -16,7 +16,7 @@
 // guess at a merge.
 
 import { uuidv7 } from '../../../client/ids.js';
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 import { IGT_NAMESPACE, SENTENCE_ROLES } from '../../domain/igtConfig.js';
 import { fieldRolesOf } from '../../domain/fieldInventory.js';
 import { importStamp, withoutStamps } from '../stamps.js';
@@ -134,7 +134,7 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint }) {
     out.sources.push(doc.id);
     if (alignmentsSkipped) {
       warn(
-        t(
+        message(
           '"{name}": {n} aligned segments were skipped. This project is not set up for time alignment.',
           { name: doc.name, n: alignmentsSkipped },
         ),

@@ -43,7 +43,7 @@ import {
   orthographyKey,
 } from '../domain/igtConfig.js';
 import { ROLES } from '../../client/roles.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 import { readTagsetName } from '../domain/tagsets.js';
 import {
   UNCARRIED_PLAID_KEYS,
@@ -426,7 +426,7 @@ export function serializeVocabularyNative(vocab, { comments = [], onWarning = nu
   const dropped = (comments || []).length - nodes.length;
   if (dropped > 0) {
     onWarning?.(
-      t(
+      message(
         '{n, plural, one {# comment on deleted entries not exported} other {# comments on deleted entries not exported}}',
         { n: dropped },
       ),
@@ -894,7 +894,7 @@ export function serializeDocumentNative(
   const dropped = (comments || []).length - nodes.length;
   if (dropped > 0) {
     onWarning?.(
-      t(
+      message(
         '{n, plural, one {# comment not exported (what they are about is deleted, or belongs to another app)} other {# comments not exported (what they are about is deleted, or belongs to another app)}}',
         { n: dropped },
       ),

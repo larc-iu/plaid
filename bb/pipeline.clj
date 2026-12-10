@@ -175,13 +175,16 @@
 
 ;; What an app's own job installs before it, which the serial run installs
 ;; anyway: plaid-ui for every app, since each depends on it as
-;; `file:../plaid-ui`, and plaid-igt for plaid-dict, whose `@igt` alias
+;; `file:../plaid-ui`, plaid-convert for every app, since plaid-ui's language
+;; layer reaches its messages.js, whose intl-messageformat a plain `node
+;; --test` resolves from plaid-convert's node_modules, and plaid-igt for
+;; plaid-dict, whose `@igt` alias
 ;; compiles plaid-igt's source and so resolves its bare imports from
 ;; plaid-igt's node_modules.
 ;; plaid-igt's vitest also runs plaid-ui's top-level tests, and
 ;; tailwindPreset.test.js there reads plaid-ud's tailwind config.
 (defn- installs-before [app]
-  (cond-> ["plaid-ui"]
+  (cond-> ["plaid-ui" "plaid-convert"]
     (= app "plaid-igt") (conj "plaid-ud")
     (= app "plaid-dict") (conj "plaid-igt")))
 
@@ -604,6 +607,11 @@
       ;; installs exactly what the tag says, never what is newest that day.
       ;; plaid-ui needs no step of its own: it is source-only, and each app's
       ;; `file:../plaid-ui` dependency links it in and compiles it from source.
+      ;; plaid-convert's messages.js, which every app reaches through
+      ;; plaid-ui, imports intl-messageformat, and plaid-dict's build resolves
+      ;; it from plaid-convert's own node_modules.
+      (step "Install plaid-convert")
+      (p/shell {:dir "plaid-convert"} "npm" "ci")
       (doseq [[app _] spa-apps]
         (step (str "Build " app " SPA"))
         (p/shell {:dir app} "npm" "ci")

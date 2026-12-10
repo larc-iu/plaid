@@ -95,6 +95,7 @@ import { setupDataFor } from './igt/import/projectSetup.js';
 import { decodeText } from './ui/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';
+import { joined } from './messages.js';
 
 /**
  * A file as `{name, bytes}`, from a File (or any Blob with a name) or from
@@ -241,7 +242,7 @@ function reviewFlex(source, answers, { limits, mint }) {
   const read = [
     ...ir.warnings.map((text) => ({ text, document: null })),
     ...build.documents.flatMap((d) =>
-      d.warnings.map((w) => ({ text: `${d.name}: ${w}`, document: d.name })),
+      d.warnings.map((w) => ({ text: joined([d.name, w], ': '), document: d.name })),
     ),
   ];
   const plan = () => {

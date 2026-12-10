@@ -82,12 +82,12 @@ import { sanitizeFilename } from '../../ui/lib/filename.js';
 import { dedupeFilenames, assembleZip } from './files.js';
 import { exportFormat, formatExt } from './presets.js';
 import { plural } from '../../ui/lib/plural.js';
-import { t } from '../../messages.js';
+import { FormatError, joined, message, messageOf } from '../../messages.js';
 import { humanizeError } from '../../ui/lib/errors.js';
 
-export class ExportCancelled extends Error {
+export class ExportCancelled extends FormatError {
   constructor() {
-    super(t('Export cancelled'));
+    super(message('Export cancelled'));
     this.name = 'ExportCancelled';
   }
 }
@@ -160,7 +160,7 @@ const untypedLine = (n) =>
   `${countOf(n, 'morpheme')} in words of two or more morphemes ${n === 1 ? 'has' : 'have'} no type. FLEx reads ${n === 1 ? 'it as a stem unless its entry carries' : 'them as stems unless their entries carry'} a morph type.`;
 
 const untypedWarning = (n) =>
-  t(
+  message(
     '{n, plural, one {# morpheme in words of two or more morphemes has no type. FLEx reads it as a stem unless its entry carries a morph type.} other {# morphemes in words of two or more morphemes have no type. FLEx reads them as stems unless their entries carry a morph type.}}',
     { n },
   );
@@ -394,9 +394,9 @@ export async function writeExport(
     if (loaded.failed.length) {
       const names = loaded.failed.map((id) => {
         const name = (project.vocabs || []).find((v) => v.id === id)?.name;
-        return name ? t('"{name}"', { name }) : t('A vocabulary');
+        return name ? message('"{name}"', { name }) : message('A vocabulary');
       });
-      throw new Error(t('{names} could not be read.', { names: names.join(', ') }));
+      throw new FormatError(message('{names} could not be read.', { names: joined(names, ', ') }));
     }
   }
   const vocabsById = Object.fromEntries(vocabs.map((v) => [v.id, v]));
@@ -408,13 +408,13 @@ export async function writeExport(
     const names = new Set();
     for (const v of vocabs) {
       if (names.has(v.name)) {
-        throw new Error(
+        throw new FormatError(
           format.archive
-            ? t(
+            ? message(
                 'Two vocabularies are named "{name}". Rename one to export as a Plaid IGT archive.',
                 { name: v.name },
               )
-            : t('Two vocabularies are named "{name}". Rename one to export as CLDF.', {
+            : message('Two vocabularies are named "{name}". Rename one to export as CLDF.', {
                 name: v.name,
               }),
         );
@@ -433,8 +433,8 @@ export async function writeExport(
     try {
       guidelines = await source.guidelines();
     } catch (err) {
-      throw new Error(
-        t('The guidelines could not be read: {error}', { error: humanizeError(err) }),
+      throw new FormatError(
+        message('The guidelines could not be read: {error}', { error: humanizeError(err) }),
         {
           cause: err,
         },
@@ -517,10 +517,10 @@ export async function writeExport(
     } catch (err) {
       const label = await docLabel(docIds[i]);
       const error = humanizeError(err);
-      throw new Error(
+      throw new FormatError(
         label
-          ? t('"{name}" could not be read: {error}', { name: label, error })
-          : t('A document could not be read: {error}', { error }),
+          ? message('"{name}" could not be read: {error}', { name: label, error })
+          : message('A document could not be read: {error}', { error }),
         { cause: err },
       );
     }
@@ -575,8 +575,8 @@ export async function writeExport(
           mediaSeconds = await readHeaderDuration(new Blob([bytes])).catch(() => null);
         }
       } catch (err) {
-        throw new Error(
-          t('The recording of "{name}" could not be read: {error}', {
+        throw new FormatError(
+          message('The recording of "{name}" could not be read: {error}', {
             name,
             error: humanizeError(err),
           }),
@@ -588,8 +588,8 @@ export async function writeExport(
     let docComments = [];
     if (read.comments?.error) {
       const err = read.comments.error;
-      throw new Error(
-        t('The comments on "{name}" could not be read: {error}', {
+      throw new FormatError(
+        message('The comments on "{name}" could not be read: {error}', {
           name,
           error: humanizeError(err),
         }),
@@ -598,7 +598,7 @@ export async function writeExport(
       docComments = await shapeComments(source, read.comments.list, authorNames);
     }
 
-    const onWarning = (warning) => warnings.push(t('"{name}": {warning}', { name, warning }));
+    const onWarning = (warning) => warnings.push(message('"{name}": {warning}', { name, warning }));
     if (format.id === 'flextext') untypedMorphs += untypedInLongerWords(view);
     try {
       docFiles.push({
@@ -620,7 +620,7 @@ export async function writeExport(
             mediaSeconds,
           },
           onControlDropped: () =>
-            warnings.push(t('"{name}": invisible control characters left out', { name })),
+            warnings.push(message('"{name}": invisible control characters left out', { name })),
         }),
         // Only CLDF reads the documents again, all at once. Every other
         // format is done with each one here, and 400 of them held to the
@@ -633,8 +633,8 @@ export async function writeExport(
       });
       if (mediaEntry) mediaEntries.push(mediaEntry);
     } catch (err) {
-      throw new Error(
-        t('"{name}" could not be written: {error}', { name, error: String(err?.message ?? err) }),
+      throw new FormatError(
+        message('"{name}" could not be written: {error}', { name, error: messageOf(err) }),
         { cause: err },
       );
     }
@@ -656,8 +656,8 @@ export async function writeExport(
       const error = humanizeError(err);
       warnings.push(
         label
-          ? t('Example document "{name}" failed to load: {error}', { name: label, error })
-          : t('An example document failed to load: {error}', { error }),
+          ? message('Example document "{name}" failed to load: {error}', { name: label, error })
+          : message('An example document failed to load: {error}', { error }),
       );
     }
   }
@@ -670,7 +670,7 @@ export async function writeExport(
   // The native archive of a project with no documents still holds the
   // project: its vocabularies, settings and guidelines. Every other format
   // is its documents.
-  if (!docFiles.length && !format.archive) throw new Error(t('Nothing to export'));
+  if (!docFiles.length && !format.archive) throw new FormatError(message('Nothing to export'));
 
   // What the export is named after: the document when the run covers exactly
   // one, the project otherwise. Which radio the scope came from does not
@@ -697,7 +697,8 @@ export async function writeExport(
               rangesHref: `${stem}.lift-ranges`,
               exampleTexts,
             }),
-          () => warnings.push(t('Invisible control characters were left out of the .lift file.')),
+          () =>
+            warnings.push(message('Invisible control characters were left out of the .lift file.')),
         )
       : null;
     // A project with no lexicon to speak of exports the texts alone rather
@@ -821,8 +822,8 @@ export async function writeExport(
             authorNames,
           );
         } catch (err) {
-          throw new Error(
-            t('The comments on "{name}" could not be read: {error}', {
+          throw new FormatError(
+            message('The comments on "{name}" could not be read: {error}', {
               name: vocabName,
               error: humanizeError(err),
             }),
@@ -836,7 +837,7 @@ export async function writeExport(
           serializeVocabularyNative(vocab, {
             comments: vocabComments,
             onWarning: (warning) =>
-              warnings.push(t('"{name}": {warning}', { name: vocabName, warning })),
+              warnings.push(message('"{name}": {warning}', { name: vocabName, warning })),
           }),
         ),
       });

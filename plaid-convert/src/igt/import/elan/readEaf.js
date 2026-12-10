@@ -22,11 +22,11 @@
 
 import { SaxesParser } from 'saxes';
 import { ELAN_FIELD_NAMES_PROPERTY, readElanFieldNames } from '../../domain/elanFieldNames.js';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
-export class EafError extends Error {
-  constructor(message) {
-    super(message);
+export class EafError extends FormatError {
+  constructor(m) {
+    super(m);
     this.name = 'EafError';
   }
 }
@@ -107,7 +107,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
 
   parser.on('error', (err) => {
     throw new EafError(
-      t('{file} is not well-formed XML: {reason}', { file: fileName, reason: err.message }),
+      message('{file} is not well-formed XML: {reason}', { file: fileName, reason: err.message }),
     );
   });
 
@@ -223,12 +223,15 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   } catch (err) {
     if (err instanceof EafError) throw err;
     throw new EafError(
-      t('{file} could not be parsed: {reason}', { file: fileName, reason: err?.message ?? err }),
+      message('{file} could not be parsed: {reason}', {
+        file: fileName,
+        reason: err?.message ?? err,
+      }),
     );
   }
   if (!sawRoot) {
     throw new EafError(
-      t('{file} is not an ELAN file (no ANNOTATION_DOCUMENT element).', { file: fileName }),
+      message('{file} is not an ELAN file (no ANNOTATION_DOCUMENT element).', { file: fileName }),
     );
   }
 
@@ -240,10 +243,13 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     .toLowerCase();
   if (units && units !== 'milliseconds') {
     throw new EafError(
-      t('{file} gives its times in {units}. Only a file timed in milliseconds can be imported.', {
-        file: fileName,
-        units: timeUnits,
-      }),
+      message(
+        '{file} gives its times in {units}. Only a file timed in milliseconds can be imported.',
+        {
+          file: fileName,
+          units: timeUnits,
+        },
+      ),
     );
   }
 

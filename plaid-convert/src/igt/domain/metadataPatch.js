@@ -13,7 +13,7 @@
 // means to change.
 
 import { metadataOps } from '../../client/metadataOps.js';
-import { t } from '../../messages.js';
+import { formatMessage, message } from '../../messages.js';
 
 /**
  * The metadata ops that turn `before` into `after`, keys and deletions alike.
@@ -75,21 +75,23 @@ export const changedUnderSave = (loaded, next, now) => {
 /**
  * The words for a save refused because `key` was changed elsewhere to
  * `value` (changedUnderSave), the field named by `labelOf(key)` as the form
- * shows it, at a sentence's start.
+ * shows it, at a sentence's start. The name is shown by `show` (English
+ * unless the caller says), to be made a sentence's start.
  */
 export const changedElsewhereText = (
   { key, value },
-  labelOf = (k) => (k === 'form' ? t('Form') : k),
+  labelOf = (k) => (k === 'form' ? message('Form') : k),
+  show = formatMessage,
 ) => {
-  const label = String(labelOf(key) ?? key);
+  const label = String(show(labelOf(key)) ?? key);
   const field = label.charAt(0).toUpperCase() + label.slice(1);
   if (value === undefined || value === null || value === '') {
-    return t('{field} was removed elsewhere. Save again to keep yours.', { field });
+    return message('{field} was removed elsewhere. Save again to keep yours.', { field });
   }
   return typeof value === 'string' || typeof value === 'number'
-    ? t('{field} was changed elsewhere to “{value}”. Save again to keep yours.', {
+    ? message('{field} was changed elsewhere to “{value}”. Save again to keep yours.', {
         field,
         value: String(value),
       })
-    : t('{field} was changed elsewhere. Save again to keep yours.', { field });
+    : message('{field} was changed elsewhere. Save again to keep yours.', { field });
 };

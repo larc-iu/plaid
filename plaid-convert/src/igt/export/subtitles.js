@@ -36,7 +36,7 @@
 // Pure functions: no DOM, no client.
 
 import { hasValidTimes } from '../domain/alignmentTimes.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 
 // Every line break, and the whitespace around it, as one space.
 const oneLine = (s) =>
@@ -127,7 +127,7 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
   if (onWarning) {
     if (untimed) {
       onWarning(
-        t(
+        message(
           '{n, plural, one {# segment with no time was left out.} other {# segments with no time were left out.}}',
           { n: untimed },
         ),
@@ -135,7 +135,7 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
     }
     if (empty) {
       onWarning(
-        t(
+        message(
           '{n, plural, one {# segment shorter than a millisecond was left out.} other {# segments shorter than a millisecond were left out.}}',
           { n: empty },
         ),
@@ -144,11 +144,11 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
     if (textless) {
       onWarning(
         field
-          ? t(
+          ? message(
               '{n, plural, one {# segment with no {field} was left out.} other {# segments with no {field} were left out.}}',
               { n: textless, field },
             )
-          : t(
+          : message(
               '{n, plural, one {# segment with no text was left out.} other {# segments with no text were left out.}}',
               { n: textless },
             ),

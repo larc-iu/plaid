@@ -12,7 +12,8 @@
 //   const report = lossReport(features, { targets: ['elan', 'cldf'] })
 //
 // Everything it returns is plain data (structuredClone-safe), with each
-// sentence already rendered by t() in the language in use (./lossCopy.js).
+// sentence a message (../../messages.js, ./lossCopy.js) for the place that
+// shows it to show in its language.
 // No Node built-ins and no React: the converter runs it in a browser, and
 // the app's Export screen can.
 
@@ -39,6 +40,7 @@ import srt from './formats/srt.js';
 import textgrid from './formats/textgrid.js';
 import vocabTsv from './formats/vocabTsv.js';
 import vtt from './formats/vtt.js';
+import { joined } from '../../messages.js';
 
 /** Every loss list, by its id. */
 export const LOSS_LISTS = {
@@ -260,7 +262,7 @@ export function targetLosses(
     check: list?.check ?? null,
     measured: !!measured,
     summary,
-    sentence: [...lead, summarySentence(summary, source)].join(' '),
+    sentence: joined([...lead, summarySentence(summary, source)], ' '),
     leftOut: leftOut.length
       ? {
           count: leftOutCount,

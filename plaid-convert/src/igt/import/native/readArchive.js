@@ -4,11 +4,11 @@
 import { unzipSync } from 'fflate';
 import { composeText } from '../../../client/codepoint.js';
 import { decodeText, NotUtf8FileError } from '../../../ui/lib/textFile.js';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
-export class ArchiveError extends Error {
-  constructor(message) {
-    super(message);
+export class ArchiveError extends FormatError {
+  constructor(m) {
+    super(m);
     this.name = 'ArchiveError';
   }
 }
@@ -70,7 +70,7 @@ export function readNativeArchive(bytes) {
   try {
     entries = unzipSync(bytes);
   } catch {
-    throw new ArchiveError(t('Not a zip archive'));
+    throw new ArchiveError(message('Not a zip archive'));
   }
   return readNativeFiles(entries);
 }
@@ -82,22 +82,24 @@ export function readNativeArchive(bytes) {
  */
 export function readNativeFiles(entries) {
   if (!entries['project.json']) {
-    throw new ArchiveError(t('Not a Plaid IGT archive. The project.json file is missing'));
+    throw new ArchiveError(message('Not a Plaid IGT archive. The project.json file is missing'));
   }
   const json = (path) => {
-    if (!entries[path]) throw new ArchiveError(t('Archive entry missing: {path}', { path }));
+    if (!entries[path]) throw new ArchiveError(message('Archive entry missing: {path}', { path }));
     let text;
     try {
       text = typeof entries[path] === 'string' ? entries[path] : decodeText(entries[path]);
     } catch (e) {
       if (e instanceof NotUtf8FileError)
-        throw new ArchiveError(t('{path} is not UTF-8.', { path }));
+        throw new ArchiveError(message('{path} is not UTF-8.', { path }));
       throw e;
     }
     try {
       return JSON.parse(text);
     } catch (e) {
-      throw new ArchiveError(t('{path} is not valid JSON: {reason}', { path, reason: e.message }));
+      throw new ArchiveError(
+        message('{path} is not valid JSON: {reason}', { path, reason: e.message }),
+      );
     }
   };
 
@@ -107,7 +109,7 @@ export function readNativeFiles(entries) {
   const manifest = composed(raw);
   if (manifest.format !== 'plaid-igt') {
     throw new ArchiveError(
-      t('Unrecognized format {format}. Expected "plaid-igt"', {
+      message('Unrecognized format {format}. Expected "plaid-igt"', {
         format: JSON.stringify(manifest.format),
       }),
     );
@@ -116,7 +118,7 @@ export function readNativeFiles(entries) {
   // so only a different MAJOR (integer) version is unreadable.
   if (manifest.formatVersion !== 1) {
     throw new ArchiveError(
-      t('Unsupported formatVersion {version}. This build reads version 1', {
+      message('Unsupported formatVersion {version}. This build reads version 1', {
         version: String(manifest.formatVersion),
       }),
     );
@@ -129,9 +131,12 @@ export function readNativeFiles(entries) {
   for (const row of manifest.vocabularies || []) {
     if (vocabNames.has(row.name)) {
       throw new ArchiveError(
-        t('Two vocabularies are named "{name}". Rename one in the project and export again.', {
-          name: row.name,
-        }),
+        message(
+          'Two vocabularies are named "{name}". Rename one in the project and export again.',
+          {
+            name: row.name,
+          },
+        ),
       );
     }
     vocabNames.add(row.name);
@@ -157,11 +162,13 @@ export function readNativeFiles(entries) {
   for (const doc of documents) {
     const id = doc.data?.id;
     if (id == null || id === '') {
-      throw new ArchiveError(t('The document in {file} has no id.', { file: doc.file }));
+      throw new ArchiveError(message('The document in {file} has no id.', { file: doc.file }));
     }
     if (docIds.has(String(id))) {
       throw new ArchiveError(
-        t('Two documents in the archive have the id {id}.', { id: JSON.stringify(String(id)) }),
+        message('Two documents in the archive have the id {id}.', {
+          id: JSON.stringify(String(id)),
+        }),
       );
     }
     docIds.add(String(id));

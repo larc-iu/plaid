@@ -16,7 +16,7 @@
 // node too.
 import { IGT_NAMESPACE, fieldConfigCells, readScope } from './igtConfig.js';
 import { getIgtLayerInfo } from './layerInfo.js';
-import { t } from '../../messages.js';
+import { message } from '../../messages.js';
 import { MODES, readTagsetName, resolveTagset } from './tagsets.js';
 import { violationCountOf, violationsOf } from '../../client/constraints.js';
 import { joinSpansOn, valueSetsAllow } from '../../ui/domain/mergeRules.js';
@@ -396,7 +396,7 @@ export const tagsetRefusal = (error) => {
   const fields = [...new Set(vs.map((v) => v.layerName).filter(Boolean))];
   const values = [...new Set(vs.map((v) => v.value).filter((v) => typeof v === 'string'))];
   const shown = values.slice(0, 5).join(', ') + (values.length > 5 ? ', …' : '');
-  return t(
+  return message(
     '{n, plural, one {{n} value in {fields} is not in the tagset: {values}.} other {{n} values in {fields} are not in the tagset: {values}.}}',
     { n, fields: fields.join(', '), values: shown },
   );

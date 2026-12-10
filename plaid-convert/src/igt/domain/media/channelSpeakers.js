@@ -1,4 +1,4 @@
-import { t } from '../../../messages.js';
+import { message } from '../../../messages.js';
 
 // The speaker on each channel of a multichannel recording, kept on the
 // document as `channelSpeakers`: one entry per channel in channel order,
@@ -41,4 +41,4 @@ export function withChannelSpeaker(speakers, index, speaker, count) {
 
 /** What a channel is called on screen: its speaker, else its number. */
 export const channelLabel = (index, speakers) =>
-  speakers?.[index] || t('Channel {n}', { n: index + 1 });
+  speakers?.[index] || message('Channel {n}', { n: index + 1 });

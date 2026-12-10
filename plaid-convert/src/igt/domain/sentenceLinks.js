@@ -25,7 +25,7 @@
 // plain node too.
 
 import { IGT_NAMESPACE } from './igtConfig.js';
-import { language, msg } from '../../messages.js';
+import { msg } from '../../messages.js';
 
 /** The config key (under `igt`) that marks the two layers. */
 const SENTENCE_LINKS_KEY = 'sentenceLinks';
@@ -67,8 +67,12 @@ const DEFAULT_LINK_LABELS_BY_LANGUAGE = Object.freeze({
 /** The English defaults, which a project gets where no app language is known (a script, the backfill). */
 export const DEFAULT_LINK_LABELS = DEFAULT_LINK_LABELS_BY_LANGUAGE.en;
 
-/** The default labels for the app's language `lng` (`language()`), English when it has none. */
-export const defaultLinkLabels = (lng = language()) => [
+/**
+ * The default labels for the language `lng` (a BCP 47 code), English when
+ * it has none. The app passes its own language (plaid-igt's
+ * domain/sentenceLinks.js).
+ */
+export const defaultLinkLabels = (lng = 'en') => [
   ...(DEFAULT_LINK_LABELS_BY_LANGUAGE[lng] ?? DEFAULT_LINK_LABELS),
 ];
 
@@ -93,12 +97,12 @@ export const isSentenceLinkLayer = (layer) => {
 
 /**
  * The labels a project's links may take: the list stored on its links layer,
- * or the default list in the app's language when the project has no links
+ * or the default list in the language `lng` when the project has no links
  * layer yet (nothing is written until a maintainer's first link or first
  * change to the list).
  */
-export const linkLabelsOf = (linksLayer) => {
-  if (!linksLayer) return defaultLinkLabels();
+export const linkLabelsOf = (linksLayer, lng = 'en') => {
+  if (!linksLayer) return defaultLinkLabels(lng);
   const stored = linksLayer.config?.[IGT_NAMESPACE]?.[LINK_LABELS_KEY];
   return Array.isArray(stored) ? stored.filter((l) => typeof l === 'string') : [];
 };
@@ -207,7 +211,7 @@ export const plannedSentenceLinkLayers = (
  * empty, so no data can refuse the rules, and no failure after the batch
  * leaves them without them. Returns `{endsId, linksId}`.
  */
-export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = defaultLinkLabels(), ids) => {
+export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = DEFAULT_LINK_LABELS, ids) => {
   const ends = plannedSentenceLinkLayers(sentenceLayerId, labels, ids);
   const [links] = ends.relationLayers;
   b.spanLayers.create(sentenceLayerId, ends.name, undefined, { id: ends.id });
@@ -237,7 +241,7 @@ export const queueSentenceLinkLayers = (b, sentenceLayerId, labels = defaultLink
  * The two layers as a document read holds them, empty, under `endsId` and
  * `linksId`, for a write that makes them to show them at once.
  */
-export const sentenceLinkLayersRead = ({ endsId, linksId }, labels = defaultLinkLabels()) => ({
+export const sentenceLinkLayersRead = ({ endsId, linksId }, labels = DEFAULT_LINK_LABELS) => ({
   id: endsId,
   name: LINK_ENDS_LAYER_NAME,
   config: { [IGT_NAMESPACE]: { [SENTENCE_LINKS_KEY]: LINK_ENDS } },

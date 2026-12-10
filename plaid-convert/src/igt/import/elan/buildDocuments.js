@@ -56,7 +56,7 @@ import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
 import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
 import { isolate } from '../../../ui/lib/bidi.js';
-import { t } from '../../../messages.js';
+import { FormatError, message } from '../../../messages.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
@@ -315,21 +315,21 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
     const values = { n: notChosen.length, total: listed.length, names: notChosen.join(', ') };
     warnings.push(
       mixed
-        ? t(
+        ? message(
             '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The others are mixed into its recording.',
             values,
           )
         : chosen.length === 1
-          ? t(
+          ? message(
               '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). Its recording is the one chosen.',
               values,
             )
           : chosen.length
-            ? t(
+            ? message(
                 '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}).',
                 values,
               )
-            : t(
+            : message(
                 '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The document is imported without media.',
                 values,
               ),
@@ -348,7 +348,7 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
     const unused = chosen.filter((t) => t !== own);
     if (own && unused.length) {
       warnings.push(
-        t('Its recording is {name}. Not used: {unused}.', {
+        message('Its recording is {name}. Not used: {unused}.', {
           name: own.name,
           unused: unused.map((u) => u.name).join(', '),
         }),
@@ -666,7 +666,7 @@ function batchWarnings(files, mediaByFile) {
   ].sort(byCodePoint);
   if (annotators.length) {
     warnings.push(
-      t(
+      message(
         'The .eaf files name an annotator on some tiers ({names}). ELAN records that per tier, which has no equivalent here, so it is not imported.',
         { names: annotators.join(', ') },
       ),
@@ -679,10 +679,10 @@ function batchWarnings(files, mediaByFile) {
   if (unsupplied.length) {
     warnings.push(
       files.length === 1
-        ? t(
+        ? message(
             'This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.',
           )
-        : t(
+        : message(
             '{n} of {total} files name a recording that was not chosen. Those documents are imported without media, which can be attached on the Media tab afterwards.',
             { n: unsupplied.length, total: files.length },
           ),
@@ -705,7 +705,7 @@ function buildGroup(files, nodes, roles, options = {}) {
   const mappedTiers = new Set([...byRole.values()].flat().flatMap((n) => n.tierIds));
 
   const utteranceNodes = byRole.get(ROLES.UTTERANCE) || [];
-  if (!utteranceNodes.length) throw new Error(t('No tier is mapped to the sentences.'));
+  if (!utteranceNodes.length) throw new FormatError(message('No tier is mapped to the sentences.'));
   const alignmentNodes = byRole.get(ROLES.ALIGNMENT) || [];
   const wordNodes = byRole.get(ROLES.WORD) || [];
   const morphNodes = byRole.get(ROLES.MORPHEME) || [];
@@ -855,7 +855,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const found = childrenOn(ann, tier, [node]);
       if (found.length > 1) {
         docWarnings.push(
-          t('{tier} has {n} annotations under one parent. The first is kept.', {
+          message('{tier} has {n} annotations under one parent. The first is kept.', {
             tier: nodeLabel(node),
             n: found.length,
           }),
@@ -957,7 +957,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           const n = anns.filter((a) => a.kind === 'alignable' && !placed.has(a)).length;
           if (n) {
             out.push(
-              t(
+              message(
                 '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
                 { tier: labelOf(tier), n, parent: labelOf(parent) },
               ),
@@ -967,7 +967,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         const dangling = anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)).length;
         if (dangling) {
           out.push(
-            t(
+            message(
               '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
               { tier: labelOf(tier), n: dangling },
             ),
@@ -977,7 +977,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           const n = anns.filter((a) => a.kind === 'alignable').length;
           if (n) {
             out.push(
-              t(
+              message(
                 '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
                 { tier: labelOf(tier), n, type: tier.typeRef },
               ),
@@ -1018,7 +1018,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
     if (blankUtterances.length) {
       docWarnings.push(
-        t(
+        message(
           'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on the utterance tier.',
           { n: blankUtterances.length },
         ),
@@ -1026,7 +1026,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
       if (under) {
         docWarnings.push(
-          t(
+          message(
             'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on the utterance tier.',
             { n: under },
           ),
@@ -1036,7 +1036,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     docWarnings.push(...unreadAnnotations());
     if (unplacedWords) {
       docWarnings.push(
-        t(
+        message(
           'Skipped {n, plural, one {# empty word that is} other {# empty words that are}} not punctuation.',
           { n: unplacedWords },
         ),
@@ -1160,16 +1160,19 @@ function buildGroup(files, nodes, roles, options = {}) {
         });
         if (placed + badTimes < segments.length) {
           docWarnings.push(
-            t('Utterance {n}: {missing} of {total} time segments do not appear in its text.', {
-              n: si + 1,
-              missing: segments.length - placed - badTimes,
-              total: segments.length,
-            }),
+            message(
+              'Utterance {n}: {missing} of {total} time segments do not appear in its text.',
+              {
+                n: si + 1,
+                missing: segments.length - placed - badTimes,
+                total: segments.length,
+              },
+            ),
           );
         }
         if (badTimes) {
           docWarnings.push(
-            t(
+            message(
               '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
               { n: si + 1, bad: badTimes },
             ),
@@ -1217,7 +1220,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             : alignWords(body, piece.beginU16, piece.endU16, forms);
         wordSpans = aligned.spans;
         for (const w of aligned.warnings) {
-          docWarnings.push(t('Utterance {n}: {warning}', { n: si + 1, warning: w }));
+          docWarnings.push(message('Utterance {n}: {warning}', { n: si + 1, warning: w }));
         }
         // A Plaid word token is a RANGE over the baseline, not a form of its
         // own, and the matcher case-folds. So when the word tier spells a word
@@ -1241,7 +1244,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           });
           if (respelled.length) {
             docWarnings.push(
-              t(
+              message(
                 'Utterance {n}: the word tier spells {words, plural, one {# word} other {# words}} differently from the text, and the text wins ({examples}).',
                 {
                   n: si + 1,
@@ -1348,7 +1351,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       );
       if (times.length && times.every((ms) => ms % 1000 === 0)) {
         docWarnings.push(
-          t(
+          message(
             'The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.',
           ),
         );
