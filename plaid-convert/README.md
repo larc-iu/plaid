@@ -14,6 +14,17 @@ browser tab or the Node process, and the converter sends nothing anywhere.
 The package holds all its code: it loads no script, font or data from
 elsewhere.
 
+## Install
+
+```
+npm install @larc-iu/plaid-convert
+```
+
+The package is not published yet. Until it is, `npm pack` in this folder
+makes `larc-iu-plaid-convert-<version>.tgz`, which `npm install <file>`
+installs anywhere. The package is the built code in `dist/`, with every
+library it uses inside it, so it installs no dependency of its own.
+
 ## Formats
 
 | Id               | Format                                                         | Reads | Writes |
@@ -146,6 +157,111 @@ A conversion prints its loss report after the files it wrote, and `losses`
 prints it for every target without converting, each as a table, or as JSON
 with `--json`.
 
+## Functions
+
+Each function takes files as `[{name, bytes}]` (`bytes` a Uint8Array), File
+objects or a FileList, and answers a promise unless said otherwise. None of
+them reads the clock or makes an id unless left to: `mint` is the id source
+(a fresh UUIDv7 each call unless given, `sequentialIds(ms)` for ids that
+repeat), and `now` an ISO time written into the files (the clock's unless
+given). The same inputs, choices, `mint` and `now` give the same bytes.
+
+```js
+import * as plaid from '@larc-iu/plaid-convert';
+
+const now = '2026-12-10T12:00:00Z';
+const mint = plaid.sequentialIds(Date.parse(now));
+const files = [{ name: 'story.srt', bytes }];
+```
+
+`describe(files, {from, choices})` reads the files and answers what an
+import would ask, `{from, files, choices, problems, notes, targets}`,
+without converting.
+
+```js
+const { choices, targets } = await plaid.describe(files, { from: 'srt' });
+```
+
+`convert(files, {from, to, choices, options, mint, now, onProgress})`
+answers `{files, warnings, notes, losses}`.
+
+```js
+const { files: out } = await plaid.convert(files, { from: 'srt', to: 'elan', choices, mint, now });
+```
+
+`losses(files, {from, choices, mint})` answers the loss report for every
+target without exporting (The loss report).
+
+`read(files, {from, choices, mint})` answers `{plan, warnings, notes,
+notRead}`, where `plan` is what the import would write to a Plaid server,
+in the format `docs/plan-format.md` describes.
+
+```js
+const { plan } = await plaid.read(files, { from: 'srt', choices, mint });
+```
+
+`validate(plan, {snapshot, limits, now})` answers `{problems: [{at,
+message, values}]}`, what a Plaid server's `POST /api/v1/imports` would
+refuse in the plan, empty when it would take it. The problems stay data,
+and `formatMessage(problem)` gives one as text in the language chosen.
+
+```js
+const { problems } = await plaid.validate(plan, { now, limits: { importBodyBytes: 16777216 } });
+for (const p of problems) console.log(`${p.at}: ${plaid.formatMessage(p)}`);
+```
+
+`asStored(plan)` answers the project as a Plaid server would store the plan
+and read it back: `{project, documents, vocabularies, ...}`, as the client's
+reads give them. `view(stored, documentId)`, synchronous, answers one
+document of it as every exporter reads it: sentences, words, morphemes,
+fields, time alignment and links.
+
+```js
+const stored = await plaid.asStored(plan);
+const doc = plaid.view(stored, stored.documents[0].id);
+```
+
+`write(plan, {to, options, now})` answers `{files, warnings}`, the plan
+exported as format `to`. `exportReads(stored, to, {options, exportedAt})`
+does the same from what `asStored` answers.
+
+```js
+const { files: vtt } = await plaid.write(plan, { to: 'vtt', now });
+```
+
+`planNewProject(setup, {mint})` and `planBuiltDocument(doc, project, {name,
+metadata, mint})` make a plan by hand, synchronously: the project as Plaid
+IGT sets one up, from its fields and orthographies, and a document under it
+from its body, sentences, words and morphemes, offsets in code points.
+
+```js
+const project = plaid.planNewProject(
+  { projectName: 'Stories', fields: [{ name: 'Gloss', scope: 'Word' }] },
+  { mint },
+);
+const { document } = plaid.planBuiltDocument(
+  {
+    body: 'ab cd',
+    sentences: [{ begin: 0, end: 5, fields: {} }],
+    words: [
+      { begin: 0, end: 2, fields: { Gloss: 'one' }, morphemes: [] },
+      { begin: 3, end: 5, fields: { Gloss: 'two' }, morphemes: [] },
+    ],
+    alignments: [],
+  },
+  project,
+  { name: 'One', mint },
+);
+const handmade = { project, documents: [document] };
+```
+
+`listFormats()`, synchronous, lists the formats as `{id, label,
+direction}`. `setMessageLanguage(language)` and `messageLanguage()` choose
+the language of every message (Language). `exportProject` and
+`importFiles` export from and import into a Plaid server through a client
+from `@larc-iu/plaid-client`. A refusal is a `ChoiceError` (a choice or an
+input refused) or a `PlanGap` (something the converter does not read).
+
 ## In a browser
 
 The browser build is in `dist/browser/`: plain ES modules, loaded by relative
@@ -239,6 +355,12 @@ await setMessageLanguage('fr'); // every call after it, in this process or page
 In a worker, `language: 'fr'`. From the command line, `--lang fr`. The
 converter's own messages (a format refused, the choices' labels, the notes)
 are in English only.
+
+## Platforms
+
+Node 20 or later, as an ES module, from `dist/node/`. A browser that runs ES
+modules and Web Workers, from `dist/browser/`. The command line is
+`plaid-convert`, in Node. The same calls give the same bytes on each.
 
 ## Licence
 

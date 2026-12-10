@@ -5,6 +5,9 @@
   "description": "Convert language-data files (FLEx, CLDF, ELAN, Praat TextGrid, SRT, WebVTT, LaTeX, plain text, Plaid IGT archives) with Plaid IGT's own importers and exporters, in a browser or in Node, with nothing sent anywhere.",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "./dist/browser/plaid-convert-worker.js"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/larc-iu/plaid.git",
@@ -32,7 +35,8 @@
   },
   "files": [
     "dist/",
-    "bin/"
+    "bin/",
+    "docs/"
   ],
   "scripts": {
     "build": "node ../plaid-igt/node_modules/vite/bin/vite.js build && node ../plaid-igt/node_modules/vite/bin/vite.js build --mode browser",
