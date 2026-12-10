@@ -2,7 +2,7 @@
 // declaration through a client, which asks a server and writes there, and is
 // the apps'. The package decides (settleLayerConstraints, declareEach), and
 // this asks and writes.
-import { isConstraintViolation, statusOf } from './errors.js';
+import { isConstraintViolation, statusOf } from '../../../plaid-convert/src/ui/lib/errors.js';
 import {
   BUNDLE,
   declareEach,
