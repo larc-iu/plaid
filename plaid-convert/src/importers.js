@@ -296,6 +296,48 @@ function reviewFlex(source, answers, { limits, mint }) {
 }
 
 // ---------------------------------------------------------------------------
+// The words for the options whose values are the code's own, as the app's
+// import screens show them (ImportCldfProject.jsx, ElanTierReview.jsx and
+// BulkAddDialog.jsx). An option whose value is the files' own data (a tier,
+// a column, a writing system) is shown as it is.
+
+const GLOSS_SCOPE_LABELS = {
+  Morpheme: message('Morpheme (segmented)'),
+  Word: message('Word (whole)'),
+};
+
+const COLUMN_SCOPE_LABELS = {
+  Sentence: message('Sentence'),
+  Word: message('Word'),
+  Morpheme: message('Morpheme'),
+  Orthography: message('Orthography'),
+};
+
+const ROLE_LABELS = {
+  [ROLES.OFF]: message('Don’t import'),
+  [ROLES.UTTERANCE]: message('Sentences'),
+  [ROLES.ALIGNMENT]: message('Time alignment'),
+  [ROLES.WORD]: message('Words'),
+  [ROLES.MORPHEME]: message('Morphemes'),
+  [ROLES.MORPH_TYPE]: message('Morpheme type'),
+  [ROLES.SENTENCE_FIELD]: message('Sentence field'),
+  [ROLES.WORD_FIELD]: message('Word field'),
+  [ROLES.MORPH_FIELD]: message('Morpheme field'),
+  [ROLES.ORTHOGRAPHY]: message('Orthography'),
+};
+
+// A lexicon table's three policies share their values ('skip' is each's).
+// "Expand" is the dialog's word for filling an entry's blanks.
+const STRATEGY_LABELS = {
+  [ENRICH_FILL]: message('Expand'),
+  [ENRICH_SKIP]: message('Skip'),
+  [CONFLICT_NEW]: message('Add'),
+  [CONFLICT_OVERWRITE]: message('Replace existing'),
+  [AMBIGUOUS_SKIP]: message('Skip'),
+  [AMBIGUOUS_NEW]: message('Add'),
+};
+
+// ---------------------------------------------------------------------------
 // CLDF (ImportCldfProject.jsx, import/cldf)
 
 async function readCldf(files) {
@@ -311,7 +353,7 @@ function reviewCldf(source, answers, { mint }) {
   options.glossScope = answers.take('glossScope', {
     type: 'one',
     label: message('Gloss scope'),
-    options: GLOSS_SCOPES.map((s) => ({ value: s, label: s })),
+    options: GLOSS_SCOPES.map((s) => ({ value: s, label: GLOSS_SCOPE_LABELS[s] })),
     value: options.glossScope,
   });
   const groups = groupingChoices(dataset);
@@ -332,7 +374,10 @@ function reviewCldf(source, answers, { mint }) {
     items: columns.map((c) => ({
       key: c.name,
       label: c.label,
-      options: [...columnScopes(c), OFF].map((s) => ({ value: s, label: s })),
+      options: [
+        ...columnScopes(c).map((s) => ({ value: s, label: COLUMN_SCOPE_LABELS[s] })),
+        { value: OFF, label: message('Don’t import') },
+      ],
     })),
     value: Object.fromEntries(
       columns.map((c) => {
@@ -516,7 +561,7 @@ function reviewElan(source, answers, { mint }) {
     label: message('What each tier becomes'),
     items: rows.map((r) => ({
       ...r,
-      options: Object.values(ROLES).map((v) => ({ value: v, label: v })),
+      options: Object.values(ROLES).map((v) => ({ value: v, label: ROLE_LABELS[v] })),
     })),
     value: before.roles,
   });
@@ -792,7 +837,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
     answers.take(id, {
       type: 'one',
       label,
-      options: values.map((v) => ({ value: v, label: v })),
+      options: values.map((v) => ({ value: v, label: STRATEGY_LABELS[v] })),
       value: guess.strategies[id],
     });
   at.strategies = {
