@@ -27,6 +27,23 @@ const el = (tag, props = {}, ...children) => {
   return e;
 };
 
+// The two tabs are links: #about shows About, anything else Convert, and
+// what was dropped or converted stays while About is read.
+const showTab = () => {
+  const about = location.hash === '#about';
+  $('pane-about').hidden = !about;
+  $('pane-convert').hidden = about;
+  for (const [id, on] of [
+    ['tab-convert', !about],
+    ['tab-about', about],
+  ]) {
+    if (on) $(id).setAttribute('aria-current', 'page');
+    else $(id).removeAttribute('aria-current');
+  }
+};
+addEventListener('hashchange', showTab);
+showTab();
+
 let lib;
 try {
   lib = await import('./lib/plaid-convert.js');

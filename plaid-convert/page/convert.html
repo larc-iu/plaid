@@ -44,39 +44,122 @@
         ><img src="plaid.svg" alt="" width="32" height="32" />Plaid</a
       >
       <h1>Converter</h1>
+      <nav class="tabs" aria-label="Converter">
+        <a href="#convert" id="tab-convert" aria-current="page">Convert</a>
+        <a href="#about" id="tab-about">About</a>
+      </nav>
     </header>
 
     <main>
-      <div id="unavailable" class="error" hidden>
-        <p>The converter is unavailable.</p>
+      <div id="pane-convert">
+        <div id="unavailable" class="error" hidden>
+          <p>The converter is unavailable.</p>
+        </div>
+
+        <div id="convert" data-busy="false" hidden>
+          <label class="drop" for="files">
+            <span class="drop-text">Drop files here or choose them</span>
+            <input type="file" id="files" multiple />
+          </label>
+          <p class="note">Your data never leaves your computer.</p>
+
+          <section id="setup" hidden>
+            <p class="names" id="names"></p>
+            <p class="format" id="format-text" hidden></p>
+            <div class="field" id="format-pick" hidden>
+              <label for="from">Format</label>
+              <select id="from"></select>
+            </div>
+            <div id="choices"></div>
+            <div id="said"></div>
+            <div class="field" id="target" hidden>
+              <label for="to">Convert to</label>
+              <select id="to"></select>
+            </div>
+            <p id="go" hidden><button type="button" id="run">Convert</button></p>
+          </section>
+
+          <p id="status" class="status" role="status"></p>
+          <div id="error" class="error" role="alert" hidden><p id="error-text"></p></div>
+          <section id="result" class="result" hidden></section>
+        </div>
       </div>
 
-      <div id="convert" data-busy="false" hidden>
-        <label class="drop" for="files">
-          <span class="drop-text">Drop files here or choose them</span>
-          <input type="file" id="files" multiple />
-        </label>
-        <p class="note">Your data never leaves your computer.</p>
-
-        <section id="setup" hidden>
-          <p class="names" id="names"></p>
-          <p class="format" id="format-text" hidden></p>
-          <div class="field" id="format-pick" hidden>
-            <label for="from">Format</label>
-            <select id="from"></select>
-          </div>
-          <div id="choices"></div>
-          <div id="said"></div>
-          <div class="field" id="target" hidden>
-            <label for="to">Convert to</label>
-            <select id="to"></select>
-          </div>
-          <p id="go" hidden><button type="button" id="run">Convert</button></p>
-        </section>
-
-        <p id="status" class="status" role="status"></p>
-        <div id="error" class="error" role="alert" hidden><p id="error-text"></p></div>
-        <section id="result" class="result" hidden></section>
+      <div id="pane-about" hidden>
+        <p>
+          Converts language documentation files from one format to another, with the same code as
+          Plaid IGT and the <code>plaid-convert</code> command line. After a conversion, the page
+          lists what the new format could not keep.
+        </p>
+        <table class="formats">
+          <thead>
+            <tr>
+              <th scope="col">Format</th>
+              <th scope="col">Reads</th>
+              <th scope="col">Writes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">FLEx backup (.fwbackup)</th>
+              <td>Yes</td>
+              <td></td>
+            </tr>
+            <tr>
+              <th scope="row">FLEx interlinear text (.flextext), with a LIFT lexicon</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">ELAN (.eaf)</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">CLDF dataset (.zip)</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Praat TextGrid</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">SubRip subtitles (.srt)</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">WebVTT subtitles (.vtt)</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Plaid IGT archive (.zip)</th>
+              <td>Yes</td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Lexicon table (.tsv, .csv)</th>
+              <td>Yes</td>
+              <td></td>
+            </tr>
+            <tr>
+              <th scope="row">LaTeX book (.zip)</th>
+              <td></td>
+              <td>Yes</td>
+            </tr>
+            <tr>
+              <th scope="row">Plain text</th>
+              <td></td>
+              <td>Yes</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          <a class="button" href="https://github.com/larc-iu/plaid/issues/new">Report an issue</a>
+        </p>
       </div>
     </main>
 
