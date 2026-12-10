@@ -6,8 +6,16 @@
 // one is.
 
 import * as library from '../src/convert.js';
+import { uuidv7 } from '../src/client/ids.js';
 import * as server from './server.js';
 import { shown, shownError } from './language.js';
+
+// The package reads no clock and no chance (src/convert.js). Here, at the
+// tool's edge, a call that names no id source mints with the client's
+// uuidv7, and a conversion that names no time is written now.
+const minting = (inputs, { mint = uuidv7, ...options } = {}) => [inputs, { ...options, mint }];
+const timed = (inputs, { exportedAt = new Date().toISOString(), ...options } = {}) =>
+  minting(inputs, { ...options, exportedAt });
 
 // A call whose answer, and whose refusal, are shown in the language chosen.
 const said =
@@ -22,7 +30,7 @@ const said =
 
 export const convert = async (...args) => {
   try {
-    const out = await library.convert(...args);
+    const out = await library.convert(...timed(...args));
     return {
       ...out,
       warnings: shown(out.warnings),
@@ -33,8 +41,8 @@ export const convert = async (...args) => {
     throw shownError(e);
   }
 };
-export const describe = said(library.describe);
-export const losses = said(library.losses);
+export const describe = said((...args) => library.describe(...minting(...args)));
+export const losses = said((...args) => library.losses(...minting(...args)));
 export const reportLosses = said(library.reportLosses);
 export const exportReads = async (...args) => {
   try {
@@ -49,7 +57,7 @@ export const exportReads = async (...args) => {
 // them) are not shown. Read them with formatMessage (src/messages.js).
 export const importWithoutServer = async (...args) => {
   try {
-    const out = await library.importWithoutServer(...args);
+    const out = await library.importWithoutServer(...minting(...args));
     return {
       ...out,
       warnings: shown(out.warnings),

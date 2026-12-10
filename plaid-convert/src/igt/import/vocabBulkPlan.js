@@ -9,7 +9,7 @@
 // and the converter run `bulkAddTable`, so a table goes into a vocabulary
 // the same way from all three.
 
-import { uuidv7 } from '../../client/ids.js';
+import { requireMint } from './mint.js';
 import { readVocabFields } from '../domain/igtConfig.js';
 import {
   FIELD_TYPES,
@@ -130,7 +130,8 @@ export const tableEntries = (rows, choices, snapshot) => {
  * shows row by row, so what is shown and what is written are one answer.
  * `results` is `{created, updated}`.
  */
-export function planVocabAddition(table, choices, snapshot, { mint = uuidv7 } = {}) {
+export function planVocabAddition(table, choices, snapshot, { mint } = {}) {
+  requireMint(mint, 'planVocabAddition');
   const { vocabulary } = snapshot;
   const { fields, tagsetFor } = snapshotTargets(snapshot);
   const entries = table.entries ?? tableEntries(table.rows, choices, snapshot);

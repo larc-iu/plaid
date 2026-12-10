@@ -110,13 +110,20 @@ describe('planNewProject, the layers that hold links between sentences', () => {
   });
 
   it('takes the labels setup is given, and makes none for false or a substrate-only setup', () => {
-    const labelled = planNewProject(setup({ sentenceLinks: { labels: ['a', 'b'] } }));
-    expect(linkLayersOf(labelled)[0].relationLayers[0].config.igt.labels).toEqual(['a', 'b']);
-    expect(linkLayersOf(planNewProject(setup({ sentenceLinks: false })))).toEqual([]);
-    const bare = planNewProject({
-      basicInfo: { projectName: 'P' },
-      substrateOnly: { roles: ['sentence', 'word'] },
+    const labelled = planNewProject(setup({ sentenceLinks: { labels: ['a', 'b'] } }), {
+      mint: counter(),
     });
+    expect(linkLayersOf(labelled)[0].relationLayers[0].config.igt.labels).toEqual(['a', 'b']);
+    expect(
+      linkLayersOf(planNewProject(setup({ sentenceLinks: false }), { mint: counter() })),
+    ).toEqual([]);
+    const bare = planNewProject(
+      {
+        basicInfo: { projectName: 'P' },
+        substrateOnly: { roles: ['sentence', 'word'] },
+      },
+      { mint: counter() },
+    );
     expect(bare.textLayers[0].tokenLayers.flatMap((l) => l.spanLayers)).toEqual([]);
   });
 });

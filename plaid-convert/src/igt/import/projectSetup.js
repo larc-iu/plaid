@@ -4,7 +4,7 @@
 // that has them not (planNewFields, planOrthographies). Pure: the writers
 // that send a plan are in project.js.
 
-import { uuidv7 } from '../../client/ids.js';
+import { requireMint } from './mint.js';
 import { FormatError, message } from '../../messages.js';
 import {
   defaultIgnoredTokensSetup,
@@ -144,7 +144,8 @@ export function resolveIgtTargets(project, fields = [], { substrateOnly = false 
  * against a project that was set up by a different importer, that would
  * throw away the setup that project already has.
  */
-export function planNewFields(project, fields, { mint = uuidv7 } = {}) {
+export function planNewFields(project, fields, { mint } = {}) {
+  requireMint(mint, 'planNewFields');
   const textLayer = findBaselineTextLayer(project?.textLayers || []);
   const tokenLayers = textLayer?.tokenLayers || [];
   const parentFor = {

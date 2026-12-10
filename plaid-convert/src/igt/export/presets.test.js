@@ -2,13 +2,17 @@ import { describe, it, expect } from 'vitest';
 import {
   applyExportPresets,
   readExportPresets,
-  newPreset,
+  newPreset as presetOf,
   defaultFieldMap,
   formatExt,
   suggestPresetName,
 } from './presets.js';
 import { discoverExportLayers } from './exportLayers.js';
 import { latexVocabulary, storedLatexVocabulary } from './latexBook.js';
+
+// The package mints no id: every preset here is given one.
+const newPreset = (format, layers, name, languages, id = 'preset-1') =>
+  presetOf(format, layers, name, languages, id);
 
 const LAYERS = {
   orthographies: ['IPA', 'Cyrillic Translit!'],
@@ -59,10 +63,14 @@ describe('defaultFieldMap', () => {
 });
 
 describe('newPreset', () => {
+  it('takes its id from the caller and makes none', () => {
+    expect(() => presetOf('plaintext', LAYERS, 'Handout')).toThrow(/id is required/);
+  });
+
   it('builds a plaintext preset with everything selected', () => {
     const p = newPreset('plaintext', LAYERS, 'Handout');
     expect(p.name).toBe('Handout');
-    expect(p.id).toMatch(/[0-9a-f-]{36}/);
+    expect(p.id).toBe('preset-1');
     expect(p.format).toBe('plaintext');
     expect(p.options).toEqual({
       orthographies: LAYERS.orthographies,

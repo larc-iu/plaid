@@ -30,7 +30,7 @@ import { IGNORED_TOKENS_KEY, PLAID_NAMESPACE, ROLES } from '../../../client/role
 import { applyMetadataOps } from '../../../client/metadataOps.js';
 import { cpLength } from '../../../client/codepoint.js';
 import { entryForm } from '../../../client/entryForms.js';
-import { uuidv7 } from '../../../client/ids.js';
+import { requireMint } from '../mint.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { joined, message } from '../../../messages.js';
@@ -259,8 +259,9 @@ const setCell = (config, ns, key, value) => {
  */
 export function planNativeProject(
   archive,
-  { projectName, takenSlugs = [], mint = uuidv7, sentenceLinks } = {},
+  { projectName, takenSlugs = [], mint, sentenceLinks } = {},
 ) {
+  requireMint(mint, 'planNativeProject');
   const { manifest } = archive;
   const warnings = [];
   const warn = (text, document = null) => warnings.push({ text, document });
@@ -430,12 +431,11 @@ export function planNativeProject(
     docIdMap.set(doc.data.id, p.document.id);
     docMaps.set(doc.data.id, { docId: p.document.id, tokenIdMap: p.maps.token });
     if (doc.mediaBytes || doc.loadMedia) {
+      const fileName = doc.mediaFile ? doc.mediaFile.split('/').at(-1) : 'media';
       media.push({
         documentId: p.document.id,
         name: doc.data.name,
-        file: doc.mediaBytes
-          ? new File([doc.mediaBytes], doc.mediaFile ? doc.mediaFile.split('/').at(-1) : 'media')
-          : null,
+        file: doc.mediaBytes ? new File([doc.mediaBytes], fileName, { lastModified: 0 }) : null,
         ...(doc.loadMedia ? { load: doc.loadMedia } : {}),
         prepare: true,
       });

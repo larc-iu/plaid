@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { importStamp, priorImportsIn } from './stamps.js';
 import { planElanAddition } from './elan/plan.js';
+import { sequentialIds } from '../../ids.js';
 
 // H12-IO-3: a file whose name is decomposed (macOS writes `é` as `e` and a
 // combining accent) was never found again. The server stores the stamp and
@@ -48,7 +49,11 @@ describe('a source named in the other Unicode spelling', () => {
         { id: NFD, name: 'Kafe', metadata: {}, body: '', sentences: [], words: [], warnings: [] },
       ],
     };
-    const plan = planElanAddition(build, { project, prior }, { priorMode: 'replace' });
+    const plan = planElanAddition(
+      build,
+      { project, prior },
+      { priorMode: 'replace', mint: sequentialIds(1) },
+    );
     expect(plan.deletedDocuments).toEqual(['d1']);
     expect(plan.results.redone).toBe(1);
   });

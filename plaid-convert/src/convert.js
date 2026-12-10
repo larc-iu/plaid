@@ -38,7 +38,6 @@ import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
 import { joined } from './messages.js';
-import { uuidv7 } from './client/ids.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
 export const EXPORTS = {
@@ -79,9 +78,10 @@ const refusalOf = (review, to) => {
  * here laid over the suggestions), `problems` (what refuses the import as it
  * stands, each a sentence), `notes` (what it decides that a screen would
  * have shown) and `targets` (the output formats that can take it). Refuses a
- * choice that is not on offer, with a ChoiceError.
+ * choice that is not on offer, with a ChoiceError. `mint` is the id source
+ * the review plans with (required, as in `convert`).
  */
-export async function describe(inputs, { from, choices = {}, mint = uuidv7 } = {}) {
+export async function describe(inputs, { from, choices = {}, mint } = {}) {
   const source = await readSource(from, inputs);
   const review = reviewSource(source, {
     choices,
@@ -247,25 +247,19 @@ export async function exportReads(reads, to, { options = {}, onProgress, exporte
  * (`losses` in the result).
  * Where the converter reads the format back (READ_BACK), the report counts
  * what really came back, which `measure: false` leaves out: then the
- * report says what the format's loss list says. `exportedAt` (an ISO time,
- * now unless given) is the time the files say they were written, and
- * `mint` (a fresh UUIDv7 each call unless given, sequentialIds for one that
- * repeats) the source of every id the import makes: the same inputs,
- * choices, time and id source give the same bytes.
+ * report says what the format's loss list says. `exportedAt` (an ISO time)
+ * is the time the files say they were written, and `mint` (a function
+ * answering a fresh id each call: the client's uuidv7, or sequentialIds for
+ * one that repeats) the source of every id the import makes. Both are
+ * required, since the package reads no clock and no chance: the same
+ * inputs, choices, time and id source give the same bytes. The converter's
+ * tool (tool/index.js) passes now and uuidv7 where its caller gives none.
  */
 export async function convert(
   inputs,
-  {
-    from,
-    to,
-    choices = {},
-    options = {},
-    onProgress,
-    measure = true,
-    exportedAt = new Date().toISOString(),
-    mint = uuidv7,
-  } = {},
+  { from, to, choices = {}, options = {}, onProgress, measure = true, exportedAt, mint } = {},
 ) {
+  if (typeof exportedAt !== 'string') throw new TypeError('convert: exportedAt is required');
   if (!EXPORTS[to]) throw new ChoiceError(unknownFormat(to));
   const imported = await importWithoutServer(inputs, { from, choices, to, onProgress, mint });
   // A file of times from a source with none would be empty (CONVSCOPE 8):
@@ -303,7 +297,7 @@ export async function convert(
  * has their shape). Refuses what `convert` refuses before it exports.
  * `onProgress` gets the import's events, then `{stage: 'losses'}`.
  */
-export async function losses(inputs, { from, choices = {}, onProgress, mint = uuidv7 } = {}) {
+export async function losses(inputs, { from, choices = {}, onProgress, mint } = {}) {
   const imported = await importWithoutServer(inputs, { from, choices, onProgress, mint });
   onProgress?.({ stage: 'losses' });
   const report = await reportLosses(imported.reads, {
@@ -350,7 +344,7 @@ const planAligned = (structure) => {
  */
 export async function importWithoutServer(
   inputs,
-  { from, choices = {}, to, onProgress, mint = uuidv7 } = {},
+  { from, choices = {}, to, onProgress, mint } = {},
 ) {
   onProgress?.({ stage: 'import', phase: 'read' });
   const source = await readSource(from, inputs);

@@ -19,7 +19,7 @@
 // is in its metadata from the start, where the engine set it once every item
 // had an id.
 
-import { uuidv7 } from '../../../client/ids.js';
+import { requireMint } from '../mint.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { message } from '../../../messages.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
@@ -129,7 +129,8 @@ export function resolveTargets(project, build) {
  * its sense rows is a sense under it, however few. Two entries of one id are
  * both made, and the senses go under the later one, as they did.
  */
-export function planLexiconItems(lexicon, { mint = uuidv7 } = {}) {
+export function planLexiconItems(lexicon, { mint } = {}) {
+  requireMint(mint, 'planLexiconItems');
   const pending = [];
   const places = [];
   const senseKey = (entry, sense) => `${entry.id}/${sense.id}`;
@@ -282,7 +283,7 @@ function planDocuments(build, targets, warn, mint) {
       media.push({
         documentId: document.id,
         name: doc.name,
-        file: new File([doc.mediaBytes], doc.mediaName || 'media'),
+        file: new File([doc.mediaBytes], doc.mediaName || 'media', { lastModified: 0 }),
         prepare: true,
       });
     }
@@ -302,7 +303,8 @@ function planDocuments(build, targets, warn, mint) {
  * and `rulesAfter`. `mint` makes each id, and `sentenceLinks` is
  * planNewProject's.
  */
-export function planCldfProject(build, projectName, { mint = uuidv7, sentenceLinks } = {}) {
+export function planCldfProject(build, projectName, { mint, sentenceLinks } = {}) {
+  requireMint(mint, 'planCldfProject');
   const setupData = deriveSetupData(build, projectName);
   // The vocabularies are setup's, seeded as it seeds them, and the entries
   // go into them below.
@@ -358,7 +360,8 @@ export function planCldfProject(build, projectName, { mint = uuidv7, sentenceLin
  * matched against those there: the engine stamped no entry it could find
  * again.
  */
-export function planCldfAddition(build, snapshot, { mint = uuidv7 } = {}) {
+export function planCldfAddition(build, snapshot, { mint } = {}) {
+  requireMint(mint, 'planCldfAddition');
   const read = snapshot.project;
   const added = planNewFields(read, missingFields(read, build.schema.fields), { mint });
   const orthographies = planOrthographies(read, build.schema.orthographies);

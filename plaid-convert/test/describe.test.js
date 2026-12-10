@@ -1,12 +1,26 @@
 import { describe as group, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
-import { convert, describe, EXPORTS, importWithoutServer } from '../src/convert.js';
+import {
+  convert as convertWith,
+  describe as describeWith,
+  EXPORTS,
+  importWithoutServer as importWithoutServerWith,
+} from '../src/convert.js';
+import { uuidv7 } from '../src/client/ids.js';
 import { ChoiceError } from '../src/choices.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from './fixtures.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../src/igt/import/vocabBulk.js';
 import { ROLES } from '../src/igt/import/elan/schema.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const convert = (inputs, options) => convertWith(inputs, given(options));
+const describe = (inputs, options) => describeWith(inputs, given(options));
+const importWithoutServer = (inputs, options) => importWithoutServerWith(inputs, given(options));
 
 // `describe` says what each import asks, `convert` and `importFiles` take
 // the same structure back. These pin the contract: what describe hands out

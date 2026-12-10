@@ -27,8 +27,21 @@
 import { FEATURES } from '../src/igt/fidelity/catalog.js';
 import { EXPORT_LOSS_LISTS, LOSS_LISTS, projectFeatures } from '../src/igt/fidelity/lossReport.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
-import { READ_BACK, convert, importWithoutServer, readBackFiles } from '../src/convert.js';
+import {
+  READ_BACK,
+  convert as convertWith,
+  importWithoutServer as importWithoutServerWith,
+  readBackFiles,
+} from '../src/convert.js';
+import { uuidv7 } from '../src/client/ids.js';
 import { ALL, fwbackup } from './fixtures.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const convert = (inputs, options) => convertWith(inputs, given(options));
+const importWithoutServer = (inputs, options) => importWithoutServerWith(inputs, given(options));
 
 /**
  * The import each export format is read back through: the converter's own

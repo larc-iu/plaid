@@ -35,6 +35,7 @@ import {
 } from '../../plaid-igt/src/fidelity/snapshot.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { exportProject, importFiles } from '../tool/server.js';
+import { uuidv7 } from '../src/client/ids.js';
 import { EXPORTS, exportReads, importWithoutServer } from '../src/convert.js';
 import { formatMessage } from '../src/messages.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
@@ -217,7 +218,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   }
   // The side core is compared with: the plan as the converter reads it.
   try {
-    onPlan = await importWithoutServer(files, { from, choices: named });
+    onPlan = await importWithoutServer(files, { from, choices: named, mint: uuidv7 });
   } catch (e) {
     report(caseName, 'import', 'plan', `the plan was not read: ${e.message}`);
     return;

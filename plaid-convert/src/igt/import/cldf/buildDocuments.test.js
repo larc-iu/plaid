@@ -805,6 +805,7 @@ describe('round trip through the exporter', () => {
 
   it("keeps a lone sense's own facts on the entry, and homograph off the schema", async () => {
     const { planLexiconItems } = await import('./plan.js');
+    const { sequentialIds } = await import('../../../ids.js');
     const vocab = {
       id: 'v1',
       name: 'Lexicon',
@@ -832,7 +833,7 @@ describe('round trip through the exporter', () => {
     });
     const zipped = zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(f.data)])));
     const { lexicon } = buildCldfDocuments(readCldfDataset(zipped));
-    const { items, fieldKeys } = planLexiconItems(lexicon);
+    const { items, fieldKeys } = planLexiconItems(lexicon, { mint: sequentialIds(1) });
     const created = items;
     const writtenFields = Object.fromEntries([...fieldKeys].map((k) => [k, {}]));
     // One sense IS the entry's meaning, so its part of speech rides along.

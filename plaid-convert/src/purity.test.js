@@ -45,6 +45,10 @@ const FORBIDDEN_IMPORTS = [
   // under it, are the apps'.
   [/^(i18next|react-i18next)(\/|$)/, 'a translator'],
   [/(^|\/)i18n(Markup)?(\.js)?$/, 'a translator'],
+  // The client's id source (client/ids.js) mints from the clock and chance.
+  // It lives here because the client ships it, but no module of the
+  // package's may use it: ids are the caller's (a `mint`, ids.js).
+  [/(^|\/)client\/ids(\.js)?$/, 'the id source'],
 ];
 // The outside packages the package may use (the owner's decision 2). Any
 // other bare import is a finding.
@@ -74,6 +78,8 @@ const FORBIDDEN_USES = [
   // `const { now } = Date`, `const D = Date`: the clock under another name.
   [/=\s*Date\b(?!\s*[.(])/, 'the clock'],
   [/\bperformance\./, 'the clock'],
+  // A File's date is now unless it is given one, on the same line.
+  [/\bnew\s+File\s*\((?!.*\blastModified\b)/, 'the clock'],
   [/\bprocess\.hrtime\b/, 'the clock'],
   [/\bMath\.random\s*\(/, 'chance'],
   [/\b(randomUUID|getRandomValues)\b/, 'chance'],
@@ -143,9 +149,11 @@ const usesIn = (code) => {
 // is there. A new use, even in a file listed here, fails, and so does a
 // listed one that is gone.
 const KNOWN = {
-  // The id source a planner (mint) and newPreset take when their caller
-  // passes none, as the app's screens do. The converter passes its own (its
-  // mint, and the preset id 'converter'). Every caller passing one ends these.
+  // The client's id source, the one module here that reads the clock and
+  // chance on purpose. It is the client's (plaid-client-js ships it from
+  // here, stage.mjs), and the apps and the converter's tool mint with it.
+  // No module of the package's imports it (FORBIDDEN_IMPORTS), so it is
+  // walked only as itself.
   'plaid-convert/src/client/ids.js': [
     'a new id | export function uuidv4() {',
     'a new id | export function uuidv7() {',
@@ -153,10 +161,6 @@ const KNOWN = {
     'chance | crypto.getRandomValues(b);',
     'the clock | const now = Date.now();',
   ],
-  'plaid-convert/src/igt/export/presets.js': ['a new id | id = uuidv4(),'],
-  // The time a conversion's files say they were written, now unless the
-  // caller gives one (the tests and the identity runs do).
-  'plaid-convert/src/convert.js': ['the clock | exportedAt = new Date().toISOString(),'],
   // LIFT's writer stays in the app unedited (the brief), so the package
   // reaches it outside itself, through a re-export at the path it would have.
   // Moving lift.js in, its t() calls made message() and shown by its
@@ -285,6 +289,8 @@ it('finds every planted use', () => {
     "new Intl['Collator']()": "the person's language",
     'process.hrtime.bigint()': 'the clock',
     'performance.timeOrigin': 'the clock',
+    // The ids and the clock's pass (PKGPURE).
+    "new File([bytes], 'a.wav')": 'the clock',
     // The fixed order's pass (PKGSORT).
     'const { Collator } = Intl;': "the person's language",
     'const I = Intl;': "the person's language",
@@ -305,6 +311,7 @@ it('finds every planted use', () => {
     'myDate()',
     'const d = new Date(x);',
     'const t = Date.parse(s);',
+    "new File([bytes], 'a.wav', { lastModified: 0 })",
     'xs.sort(byCodePoint)',
     'const isIntl = x;',
     'const lng = options.language();',
@@ -325,5 +332,17 @@ it('finds every planted use', () => {
     expect(translator(spec), spec).toBe(true);
   }
   expect(translator('./messages.js')).toBe(false);
+  const idSource = (spec) =>
+    FORBIDDEN_IMPORTS.some(([re, what]) => what === 'the id source' && re.test(spec));
+  for (const spec of [
+    '../../client/ids.js',
+    './client/ids.js',
+    '/r/plaid-convert/src/client/ids.js',
+  ]) {
+    expect(idSource(spec), spec).toBe(true);
+  }
+  for (const spec of ['../../ids.js', '../../plaid-client-js/src/ids.js', './client/idsOf.js']) {
+    expect(idSource(spec), spec).toBe(false);
+  }
   expect(PACKAGES.has(packageOf('uuid'))).toBe(false);
 });

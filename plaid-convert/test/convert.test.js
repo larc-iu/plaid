@@ -6,7 +6,14 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from '../src/convert.js';
+import {
+  convert as convertWith,
+  EXPORTS,
+  exportReads,
+  importWithoutServer as importWithoutServerWith,
+  listFormats,
+} from '../src/convert.js';
+import { uuidv7 } from '../src/client/ids.js';
 import { english } from './english.js';
 import { ALL, eaf, srt, wav } from './fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
@@ -15,6 +22,13 @@ import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { expectRoundTrip } from '../../plaid-igt/src/test/fidelity/expect/index.js';
 import nativeList from '../src/igt/fidelity/formats/native.js';
 import { IMPORT_STAMP_KEYS } from '../src/igt/import/stamps.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const convert = (inputs, options) => convertWith(inputs, given(options));
+const importWithoutServer = (inputs, options) => importWithoutServerWith(inputs, given(options));
 
 const entries = (file) =>
   file.bytes[0] === 0x50 && file.bytes[1] === 0x4b

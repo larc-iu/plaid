@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildProjectFile } from '../../export/nativeJson.js';
 import { planNativeProject } from './plan.js';
+import { uuidv7 } from '../../../client/ids.js';
 
 // The native archive must bring a project back as it was. It carried no
 // `plaid` settings at all, since that namespace holds whose work is reviewed,
@@ -56,7 +57,10 @@ describe("the native archive and the project's plaid settings", () => {
 
   // The plan of an archive holding only these settings, as a new project.
   const planned = (manifest) =>
-    planNativeProject({ manifest, vocabularies: [], documents: [] }, { projectName: 'p2' }).project;
+    planNativeProject(
+      { manifest, vocabularies: [], documents: [] },
+      { projectName: 'p2', mint: uuidv7 },
+    ).project;
   const wordOf = (project) =>
     project.textLayers[0].tokenLayers.find((tl) => tl.config?.plaid?.role === 'word');
 

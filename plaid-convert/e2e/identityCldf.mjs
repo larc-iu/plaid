@@ -594,7 +594,10 @@ async function runSide(tree, outDir, caseNames, real) {
       // Each vocabulary as read, for the time the plan carries.
       const vocabularies = [];
       for (const v of project.vocabs || []) vocabularies.push(await as.vocabLayers.get(v.id));
-      const plan = planned.planCldfAddition(build, { project, vocabularies });
+      // Fresh ids, as the app mints them. A base whose planner minted its
+      // own takes the same.
+      const { uuidv7 } = await import(`${tree}/plaid-client-js/src/index.js`);
+      const plan = planned.planCldfAddition(build, { project, vocabularies }, { mint: uuidv7 });
       const done = await ingestMod.ingestStructure(as, plan, {
         operation: planned.CLDF_OPERATION,
       });

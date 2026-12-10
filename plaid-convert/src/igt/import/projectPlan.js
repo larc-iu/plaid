@@ -12,7 +12,7 @@
 // Relative imports only: the fidelity drivers and the converter run this
 // from plain node.
 
-import { uuidv7 } from '../../client/ids.js';
+import { requireMint } from './mint.js';
 import { PLAID_NAMESPACE, IGNORED_TOKENS_KEY, ROLE_KEY, ROLES } from '../../client/roles.js';
 import { sameName } from '../../ui/lib/nameKey.js';
 import { seedDefaultFields } from '../domain/vocabFields.js';
@@ -46,12 +46,13 @@ const SCOPE_PARENT = { Sentence: ROLES.SENTENCE, Word: ROLES.WORD, Morpheme: ROL
  * substrate-only setup (an archive of a project IGT never set up) is the
  * shared layers it names and the vocabularies, unseeded.
  *
- * `mint` makes each id (uuidv7 unless given). `sentenceLinks` (`{labels}`)
+ * `mint` makes each id (required, the caller's id source). `sentenceLinks` (`{labels}`)
  * gives the sentence-link labels when `setupData` names none: an import
  * screen passes the defaults in the app's language. With neither, the fixed
  * English defaults, so a plan never depends on the app's language.
  */
-export function planNewProject(setupData, { mint = uuidv7, sentenceLinks } = {}) {
+export function planNewProject(setupData, { mint, sentenceLinks } = {}) {
+  requireMint(mint, 'planNewProject');
   if (sentenceLinks !== undefined && setupData.sentenceLinks === undefined) {
     setupData = { ...setupData, sentenceLinks };
   }
@@ -233,7 +234,8 @@ const withMetadata = (row, metadata) =>
  * Answers `{document, alignmentsSkipped}`: the planned document, and how
  * many aligned segments had no layer to go on.
  */
-export function planBuiltDocument(doc, targets, { name, metadata, mint = uuidv7 }) {
+export function planBuiltDocument(doc, targets, { name, metadata, mint }) {
+  requireMint(mint, 'planBuiltDocument');
   const documentId = mint();
   const document = {
     id: documentId,

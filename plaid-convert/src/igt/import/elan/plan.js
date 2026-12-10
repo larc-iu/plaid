@@ -15,7 +15,7 @@
 // between the read and the write refuses the import rather than taking a
 // guess at a merge.
 
-import { uuidv7 } from '../../../client/ids.js';
+import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
 import { IGT_NAMESPACE, SENTENCE_ROLES } from '../../domain/igtConfig.js';
 import { fieldRolesOf } from '../../domain/fieldInventory.js';
@@ -162,7 +162,8 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint }) {
  * and `results`, the tally the screens show. `sentenceLinks` is
  * planNewProject's.
  */
-export function planElanProject(build, projectName, { mint = uuidv7, sentenceLinks } = {}) {
+export function planElanProject(build, projectName, { mint, sentenceLinks } = {}) {
+  requireMint(mint, 'planElanProject');
   const project = planNewProject(deriveSetupData(build, projectName), { mint, sentenceLinks });
   const languages = languagesOf(build, project);
   if (languages) project.config[IGT_NAMESPACE].languages = languages;
@@ -187,11 +188,8 @@ export function planElanProject(build, projectName, { mint = uuidv7, sentenceLin
  * earlier import of the same file left (`snapshot.prior`) kept, replaced or
  * copied as `priorMode` says. `done` as in `planDocuments`.
  */
-export function planElanAddition(
-  build,
-  snapshot,
-  { priorMode = 'skip', done = [], mint = uuidv7 } = {},
-) {
+export function planElanAddition(build, snapshot, { priorMode = 'skip', done = [], mint } = {}) {
+  requireMint(mint, 'planElanAddition');
   const read = snapshot.project;
   const added = planNewFields(read, missingFields(read, build.schema.fields), { mint });
   const orthographies = planOrthographies(read, build.schema.orthographies);

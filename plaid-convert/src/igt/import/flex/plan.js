@@ -13,7 +13,7 @@
 // with the same id source give the same plan.
 
 import { confirmedInferred, stampInferred } from '../../../client/provenance.js';
-import { uuidv7 } from '../../../client/ids.js';
+import { requireMint } from '../mint.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { IGT_NAMESPACE, orthographyKey } from '../../domain/igtConfig.js';
 import { languagesToRecord } from '../projectLanguages.js';
@@ -85,7 +85,8 @@ export function flexRunConfig(source, answers) {
  * `results` (`{imported, entriesAdded}`) and `rulesAfter`. `sentenceLinks`
  * is planNewProject's.
  */
-export function planFlexProject(source, choices = {}, { mint = uuidv7, sentenceLinks } = {}) {
+export function planFlexProject(source, choices = {}, { mint, sentenceLinks } = {}) {
+  requireMint(mint, 'planFlexProject');
   const answers = flexAnswers(source, choices);
   const { build, config } = flexRunConfig(source, answers);
   const { ir } = source;

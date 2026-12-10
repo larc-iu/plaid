@@ -16,6 +16,7 @@ import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
 import { resolveIgtTargets } from '../projectSetup.js';
 import { checkPlan } from '../planShape.js';
+import { uuidv7 } from '../../../client/ids.js';
 import { english } from '../../../../test/english.js';
 
 // What these give is read in English (test/english.js).
@@ -260,16 +261,16 @@ describe('planCldfProject', () => {
   });
 
   it('is a well formed plan, with a lexicon and without', () => {
-    expect(checkPlan(planCldfProject(buildOf(), 'Fieldwork'))).toEqual([]);
+    expect(checkPlan(planCldfProject(buildOf(), 'Fieldwork', { mint: uuidv7 }))).toEqual([]);
     const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
-    const plan = planCldfProject(build, 'Fieldwork');
+    const plan = planCldfProject(build, 'Fieldwork', { mint: uuidv7 });
     expect(checkPlan(plan)).toEqual([]);
     const { project } = plan;
     const read = {
       ...project,
       vocabs: project.vocabs.map(({ id, name, config }) => ({ id, name, config })),
     };
-    expect(checkPlan(planCldfAddition(build, { project: read }))).toEqual([]);
+    expect(checkPlan(planCldfAddition(build, { project: read }, { mint: uuidv7 }))).toEqual([]);
   });
 
   it('gives the same plan byte for byte from the same build and ids, and leaves the build as it was', () => {
@@ -322,12 +323,15 @@ describe('planCldfAddition', () => {
 
   it('leaves languages the project names alone, and records them over a record that names none', () => {
     const read = existing();
-    expect(planCldfAddition(buildOf(), { project: read }).project.setConfig).toEqual([]);
+    expect(
+      planCldfAddition(buildOf(), { project: read }, { mint: uuidv7 }).project.setConfig,
+    ).toEqual([]);
     const blank = {
       ...read,
       config: { ...read.config, igt: { ...read.config.igt, languages: null } },
     };
-    const [cell] = planCldfAddition(buildOf(), { project: blank }).project.setConfig;
+    const [cell] = planCldfAddition(buildOf(), { project: blank }, { mint: uuidv7 }).project
+      .setConfig;
     expect(cell).toMatchObject({ namespace: 'igt', key: 'languages', expected: null });
     expect(cell.value.object.glottocode).toBe('stan1288');
   });
@@ -358,17 +362,21 @@ describe('planCldfAddition', () => {
 
   it('writes no field list when the vocabulary already declares every field', () => {
     const read = existing();
-    const plan = planCldfAddition(buildOf({ vocabularies: [makeMultilingualVocab()] }), {
-      project: read,
-    });
+    const plan = planCldfAddition(
+      buildOf({ vocabularies: [makeMultilingualVocab()] }),
+      { project: read },
+      { mint: uuidv7 },
+    );
     expect(plan.project.vocabs[0].setConfig).toBeUndefined();
   });
 
   it('says so and leaves the entries out when no vocabulary takes them', () => {
     const read = { ...existing(), vocabs: [] };
-    const plan = planCldfAddition(buildOf({ vocabularies: [makeMultilingualVocab()] }), {
-      project: read,
-    });
+    const plan = planCldfAddition(
+      buildOf({ vocabularies: [makeMultilingualVocab()] }),
+      { project: read },
+      { mint: uuidv7 },
+    );
     expect(plan.project.vocabs).toBeUndefined();
     expect(plan.warnings.map((w) => w.text)).toContain(
       'This project has no vocabulary named "Lexicon", so its entries were left out.',
@@ -381,14 +389,15 @@ describe('planCldfAddition', () => {
     const borrowed = { ...read, vocabs: read.vocabs.map((v) => ({ ...v, project: home })) };
     const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
     const vocabularies = [{ id: read.vocabs[0].id, timeModified: '2026-12-08T10:00:00Z' }];
-    const plan = planCldfAddition(build, { project: borrowed, vocabularies });
+    const plan = planCldfAddition(build, { project: borrowed, vocabularies }, { mint: uuidv7 });
     const [vocab] = plan.project.vocabs;
     expect(vocab).toMatchObject({ link: true, expected: { timeModified: '2026-12-08T10:00:00Z' } });
     expect(vocab.items.length).toBeGreaterThan(0);
     expect(checkPlan(plan)).toEqual([]);
     // Its own vocabulary is named by id alone.
     const own = { ...read, vocabs: read.vocabs.map((v) => ({ ...v, project: read.id })) };
-    const [mine] = planCldfAddition(build, { project: own, vocabularies }).project.vocabs;
+    const [mine] = planCldfAddition(build, { project: own, vocabularies }, { mint: uuidv7 }).project
+      .vocabs;
     expect(mine.link).toBeUndefined();
     expect(mine.expected).toEqual({ timeModified: '2026-12-08T10:00:00Z' });
   });

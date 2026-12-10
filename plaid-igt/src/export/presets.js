@@ -1,13 +1,20 @@
 // Moved to plaid-convert/src/igt/export/presets.js, but for the write of a
-// project's presets to a server, which is the app's.
+// project's presets to a server and a new preset's random id, which are the
+// app's.
+import { uuidv4 } from '../../../plaid-client-js/src/ids.js';
 import { statusOf } from '../../../plaid-ui/src/lib/errors.js';
 import { IGT_NAMESPACE } from '../domain/igtConfig.js';
 import {
   applyExportPresets,
+  newPreset as presetOf,
   readExportPresets,
 } from '../../../plaid-convert/src/igt/export/presets.js';
 
 export * from '../../../plaid-convert/src/igt/export/presets.js';
+
+/** The package's newPreset, with a new random id unless `id` is given. */
+export const newPreset = (format, layers, name, languages, id = uuidv4()) =>
+  presetOf(format, layers, name, languages, id);
 
 /**
  * Change a project's preset list by `change(list)`, which returns the list to

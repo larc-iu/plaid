@@ -1,9 +1,17 @@
 import { describe as group, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { convert, describe } from './convert.js';
+import { convert as convertWith, describe as describeWith } from './convert.js';
+import { uuidv7 } from './client/ids.js';
 import { ChoiceError } from './choices.js';
 import { ALL, eaf } from '../test/fixtures.js';
 import { ROLES } from './igt/import/elan/schema.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const convert = (inputs, options) => convertWith(inputs, given(options));
+const describe = (inputs, options) => describeWith(inputs, given(options));
 
 // How answers are read back: in the items' order whatever the keys' order,
 // each one kept or refused, nested near misses merged parents first, and the

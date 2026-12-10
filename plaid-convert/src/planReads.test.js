@@ -7,9 +7,16 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan, readsOfPlan } from './planReads.js';
-import { convert } from './convert.js';
+import { convert as convertWith } from './convert.js';
+import { uuidv7 } from './client/ids.js';
 import { eaf, wav } from '../test/fixtures.js';
 import { formatMessage } from './messages.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const convert = (inputs, options) => convertWith(inputs, given(options));
 
 // Ids are names here. Core takes only UUIDv7 ids (and so does the reader,
 // with checkPlan), so each name is made into one that sorts as the name does

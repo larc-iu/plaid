@@ -7,9 +7,16 @@
 import { describe, expect, it } from 'vitest';
 import { fixtureCases } from '../test/losses.js';
 import pinned from '../test/detectorCounts.json';
-import { importWithoutServer } from './convert.js';
+import { importWithoutServer as importWithoutServerWith } from './convert.js';
+import { uuidv7 } from './client/ids.js';
 import { snapshotOfReads } from './igt/fidelity/snapshotReads.js';
 import { projectFeatures } from './igt/fidelity/lossReport.js';
+
+// The package takes the ids and the time from its caller: these give
+// fresh ids and one fixed time, as the converter's tool gives fresh ids
+// and now.
+const given = (options) => ({ mint: uuidv7, exportedAt: '2026-12-10T12:00:00.000Z', ...options });
+const importWithoutServer = (inputs, options) => importWithoutServerWith(inputs, given(options));
 
 describe('the catalog counts the fixtures as counted by hand', () => {
   for (const c of fixtureCases()) {

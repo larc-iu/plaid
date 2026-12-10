@@ -109,8 +109,11 @@ const asBytes = async (file) =>
     ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
     : { name: file.name, bytes: file.bytes };
 
-/** A File (Node has the global) for `{name, bytes}`. */
-const asFile = ({ name, bytes }) => new File([bytes], name);
+/**
+ * A File (Node has the global) for `{name, bytes}`, dated 0: a File's date
+ * is now unless given, and nothing reads it.
+ */
+const asFile = ({ name, bytes }) => new File([bytes], name, { lastModified: 0 });
 
 const nameChoice = (value) => ({
   type: 'text',

@@ -115,11 +115,15 @@ describe('planNewFields', () => {
   });
 
   it('gives a sentence field the role its name proposes, or the one it states', () => {
-    const [translation, free, note] = planNewFields(PROJECT, [
-      { name: 'Translation (nl)', scope: 'Sentence' },
-      { name: 'Libre', scope: 'Sentence', sentenceRole: 'translation' },
-      { name: 'Note', scope: 'Sentence', sentenceRole: null },
-    ]);
+    const [translation, free, note] = planNewFields(
+      PROJECT,
+      [
+        { name: 'Translation (nl)', scope: 'Sentence' },
+        { name: 'Libre', scope: 'Sentence', sentenceRole: 'translation' },
+        { name: 'Note', scope: 'Sentence', sentenceRole: null },
+      ],
+      { mint: ids() },
+    );
     expect(translation.layer.config.igt.sentenceRole).toBe('translation');
     expect(free.layer.config.igt.sentenceRole).toBe('translation');
     expect(note.layer.config.igt.sentenceRole).toBeUndefined();
@@ -127,7 +131,9 @@ describe('planNewFields', () => {
 
   it('refuses rather than guessing when the scope has no layer', () => {
     expect(() =>
-      planNewFields({ textLayers: [] }, [{ name: 'Speaker', scope: 'Sentence' }]),
+      planNewFields({ textLayers: [] }, [{ name: 'Speaker', scope: 'Sentence' }], {
+        mint: ids(),
+      }),
     ).toThrow(/no sentence layer/i);
   });
 });

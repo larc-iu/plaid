@@ -4,7 +4,6 @@
 // NOT part of a preset.
 
 import { withStoredConfig } from '../../ui/domain/configCells.js';
-import { uuidv4 } from '../../client/ids.js';
 import { IGT_NAMESPACE, SENTENCE_ROLES } from '../domain/igtConfig.js';
 import { ENTRY_ROLES } from '../domain/vocabFields.js';
 import { defaultCldfOptions } from './cldf.js';
@@ -301,15 +300,17 @@ export function proposeMetadataMap(names) {
  * A fresh preset with everything selected and heuristic defaults. `languages`
  * is the project's configured {object, meta} identity (see readLanguages); it
  * seeds the .flextext writing-system tags so the same fact is not typed twice.
- * `id` is the preset's id, a new random one unless given (no export writes it).
+ * `id` is the preset's id (no export writes it), required: the package
+ * mints none. plaid-igt's newPreset makes a random one unless given.
  */
 export function newPreset(
   format,
   layers,
   name = 'New preset', // i18n-ignore: a stored preset name
   languages = null,
-  id = uuidv4(),
+  id,
 ) {
+  if (typeof id !== 'string') throw new TypeError('newPreset: id is required');
   return {
     id,
     name,

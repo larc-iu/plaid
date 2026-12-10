@@ -11,7 +11,7 @@
 //   planFlexLexicon(lexicon, opts) -> {items, fields, fieldsBefore, senseToItem, created}
 
 import { entryForm } from '../../../client/entryForms.js';
-import { uuidv7 } from '../../../client/ids.js';
+import { requireMint } from '../mint.js';
 import {
   ENTRY_ROLES,
   FIELD_SCOPES,
@@ -89,9 +89,10 @@ export function planFlexLexicon(
     lexiconFields = [],
     customFieldWs = {},
     variants = false,
-    mint = uuidv7,
+    mint,
   },
 ) {
+  requireMint(mint, 'planFlexLexicon');
   const senseToItem = itemsBySourceKey(existing?.items, 'flexSense');
 
   const wsOk = analysisWss ? new Set(analysisWss) : null;
