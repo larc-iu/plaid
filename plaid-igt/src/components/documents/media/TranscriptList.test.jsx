@@ -5,6 +5,13 @@ import { TranscriptList } from './TranscriptList.jsx';
 import { pendingId, recordSettled } from '@ui/domain/pendingIds.js';
 import { applyTextOps, gapsToOps } from '@larc-iu/plaid-client';
 import { settle } from '@/domain/test-helpers.js';
+import { createPlaybackClock } from './playbackClock.js';
+
+const clockAt = (time) => {
+  const clock = createPlaybackClock();
+  clock.set(time);
+  return clock;
+};
 
 // The transcript rows against a fake document: what a row shows, what a
 // keystroke writes, and where focus goes next. The real mutations are covered
@@ -49,7 +56,6 @@ function makeDoc({ body, tokens }) {
 
 const makeOps = (over = {}) => ({
   mediaReady: true,
-  currentTime: 0,
   duration: 10,
   getCurrentTime: () => null,
   segmentFocusRequest: null,
@@ -69,6 +75,8 @@ const makeOps = (over = {}) => ({
   playbackRate: 1,
   handlePlaybackRateChange: vi.fn(),
   ...over,
+  // Where playback is: the transcript reads it from the clock.
+  clock: clockAt(over.currentTime ?? 0),
 });
 
 // Out of time order on purpose: the list must sort.
@@ -106,6 +114,22 @@ const timeBox = (root, n, which, unit) =>
   root.querySelector(`input[aria-label="Segment ${n} ${which} ${unit}"]`);
 
 describe('TranscriptList', () => {
+  it('marks the row playback is in, following the clock', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = makeOps({ currentTime: 0.5 });
+    const r = await renderComponent(element(doc, ops));
+    const marked = () =>
+      all(r.container, '[data-segment-id]')
+        .filter((row) => row.className.includes('border-primary/60'))
+        .map((row) => row.dataset.segmentId);
+    expect(marked()).toEqual(['a']);
+    await r.step(() => ops.clock.set(2));
+    expect(marked()).toEqual(['b']);
+    await r.step(() => ops.clock.set(5));
+    expect(marked()).toEqual([]);
+    await r.unmount();
+  });
+
   it('lists segments in time order with millisecond times and the stored text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));

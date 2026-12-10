@@ -21,7 +21,6 @@ const mediaOps = (over = {}) => ({
   isLoadingMedia: false,
   mediaLoadError: null,
   mediaBlob: {},
-  currentTime: 0,
   duration: 10,
   isPlaying: false,
   volume: 0.8,

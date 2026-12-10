@@ -36,7 +36,6 @@ import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
 import { keys } from '@/lib/keymap.js';
 import { createPlaybackClock } from './playbackClock.js';
-import { RUNNING_TIME_MS } from './useThrottledValue.js';
 import { readTimelineView } from './timelineView.js';
 import { clampZoom } from './useTimelineOperations.js';
 import { useWaveform } from './useWaveform.js';
@@ -170,19 +169,13 @@ export const useMediaOperations = () => {
   // some unrelated change happened to re-render it.
   const [mediaElement, setMediaElementState] = useState(null);
 
-  // Local media UI state. The position is two things: `clock`, exact and
-  // updated every frame while playing, for the needle and the seek bar, and
-  // `currentTime`, React state that follows it a few times a second while
-  // playing and exactly otherwise, for everything else (playbackClock.js).
+  // Local media UI state. The position is `clock`, exact and updated every
+  // frame while playing, outside React (playbackClock.js). What draws it reads
+  // it there: the needle and the seek bar every frame or nearly, the readouts
+  // and the transcript's playing row a few times a second while playing
+  // (useRunningTime), so the tab as a whole does not re-render as it plays.
   const [clock] = useState(createPlaybackClock);
-  const [currentTime, setCurrentTimeState] = useState(0);
-  const setCurrentTime = useCallback(
-    (time) => {
-      clock.set(time);
-      setCurrentTimeState(time);
-    },
-    [clock],
-  );
+  const setCurrentTime = useCallback((time) => clock.set(time), [clock]);
   const [duration, setDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(0.8);
@@ -654,9 +647,8 @@ export const useMediaOperations = () => {
   const loopSegmentRef = useRef(loopSegment);
   loopSegmentRef.current = loopSegment;
 
-  // While playing, one loop reads the element's clock every frame into `clock`
-  // and into React state no more often than RUNNING_TIME_MS, and ends a
-  // stretch being played at its end. A seek made any
+  // While playing, one loop reads the element's clock every frame into `clock`,
+  // and ends a stretch being played at its end. A seek made any
   // other way (a loop back to a segment's start, a keyboard seek) shows the
   // moment it lands, playing or not.
   useEffect(() => {
@@ -669,8 +661,7 @@ export const useMediaOperations = () => {
       return () => el.removeEventListener('seeked', sync);
     }
     let frame = null;
-    let shownAt = 0;
-    const tick = (now) => {
+    const tick = () => {
       // A stretch being played ends at its end: back to its start when
       // looping, else snapped to the end and paused.
       const range = playingSelectionRef.current;
@@ -686,10 +677,6 @@ export const useMediaOperations = () => {
         }
       }
       clock.set(el.currentTime);
-      if (now - shownAt >= RUNNING_TIME_MS) {
-        shownAt = now;
-        setCurrentTimeState(el.currentTime);
-      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -1311,9 +1298,9 @@ export const useMediaOperations = () => {
     [doc, proposals],
   );
   const underPlayback = useCallback(() => {
-    const at = getCurrentTime() ?? currentTime;
+    const at = getCurrentTime() ?? clock.get();
     return rowsNow().filter((row) => row.timeBegin <= at && at < row.timeEnd);
-  }, [rowsNow, getCurrentTime, currentTime]);
+  }, [rowsNow, getCurrentTime, clock]);
   const segmentAtHand = useCallback(
     (which) => {
       const isSelected = (row) =>
@@ -1367,7 +1354,7 @@ export const useMediaOperations = () => {
       }
       // To the millisecond, as a kept proposal is, so a segment and the
       // proposal beside it meet at one number.
-      const time = toMs(getCurrentTime() ?? currentTime);
+      const time = toMs(getCurrentTime() ?? clock.get());
       const proposal = proposalOf(target);
       if (proposal) {
         const problem = proposalSplitProblem(proposal, time);
@@ -1427,7 +1414,7 @@ export const useMediaOperations = () => {
       proposalOf,
       stopPlayingAt,
       getCurrentTime,
-      currentTime,
+      clock,
       channelSpeakers,
     ],
   );
@@ -1632,7 +1619,7 @@ export const useMediaOperations = () => {
     }
   }, [project.id, discoverServices]);
 
-  return {
+  return useSameWhileEqual({
     // Shared model
     doc,
 
@@ -1663,7 +1650,6 @@ export const useMediaOperations = () => {
     // Media state
     mediaElement,
     mediaReady,
-    currentTime,
     setCurrentTime,
     clock,
     duration,
@@ -1746,5 +1732,20 @@ export const useMediaOperations = () => {
 
     // Refs
     mediaElementRef,
-  };
+  });
 };
+
+// `next`, or the object returned last time when every value in it is the same
+// one. The tab hands this object to the player, the timeline and the
+// transcript, so a render that changed none of it re-renders none of them.
+function useSameWhileEqual(next) {
+  const held = useRef(next);
+  const prev = held.current;
+  if (prev !== next) {
+    const keys = Object.keys(next);
+    const same =
+      keys.length === Object.keys(prev).length && keys.every((k) => Object.is(prev[k], next[k]));
+    if (!same) held.current = next;
+  }
+  return held.current;
+}

@@ -10,6 +10,13 @@ import { hasUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { settle } from '@/domain/test-helpers.js';
+import { createPlaybackClock } from './playbackClock.js';
+
+const clockAt = (time) => {
+  const clock = createPlaybackClock();
+  clock.set(time);
+  return clock;
+};
 
 function makeDoc() {
   return {
@@ -42,7 +49,6 @@ function makeDoc() {
 
 const makeOps = (over = {}) => ({
   mediaReady: true,
-  currentTime: 5,
   duration: 10,
   getCurrentTime: () => null,
   segmentFocusRequest: null,
@@ -63,6 +69,8 @@ const makeOps = (over = {}) => ({
   handlePlaybackRateChange: vi.fn(),
   vad: { proposals: [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }], dismiss: vi.fn() },
   ...over,
+  // Where playback is: the transcript reads it from the clock.
+  clock: clockAt(over.currentTime ?? 5),
 });
 
 const element = (doc, ops, readOnly = false) => (

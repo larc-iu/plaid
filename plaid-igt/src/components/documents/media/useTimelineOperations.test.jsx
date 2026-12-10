@@ -299,7 +299,7 @@ describe('the timeline and the player', () => {
     await h.unmount();
   });
 
-  it('a frame of playback re-renders neither hook; the tab takes the time a few times a second', async () => {
+  it('playback re-renders neither hook, frame by frame or a few times a second; the clock has the time', async () => {
     const h = await mountBoth(true);
     await h.step(() => h.api.mediaOps.handleDurationChange(60));
     await h.step(() => h.api.mediaOps.handlePlayingChange(true));
@@ -312,11 +312,12 @@ describe('the timeline and the player', () => {
     await h.step(() => raf.pump(1016));
     expect(needle(h)).toBe(at(1.016, 25));
     expect(renderCount).toBe(renders);
-    expect(h.api.mediaOps.currentTime).toBe(1);
-    // A fifth of a second on, the tab's time catches up.
+    // A fifth of a second on, still nothing re-renders: what shows the time
+    // as text reads the clock itself (useRunningTime).
     el.currentTime = 1.2;
     await h.step(() => raf.pump(1200));
-    expect(h.api.mediaOps.currentTime).toBe(1.2);
+    expect(renderCount).toBe(renders);
+    expect(h.api.mediaOps.clock.get()).toBe(1.2);
     await h.unmount();
   });
 
@@ -364,12 +365,12 @@ describe('the timeline before the recording has loaded', () => {
     const el = h.container.querySelector('[data-testid="player"]');
     await h.step(() => h.api.timelineOps.handleTimelineClick(3));
     expect(el.currentTime).toBe(0);
-    expect(h.api.mediaOps.currentTime).toBe(0);
+    expect(h.api.mediaOps.clock.get()).toBe(0);
 
     await h.step(() => h.api.mediaOps.handleMediaLoaded('link:rec'));
     await h.step(() => h.api.timelineOps.handleTimelineClick(3));
     expect(el.currentTime).toBe(3);
-    expect(h.api.mediaOps.currentTime).toBe(3);
+    expect(h.api.mediaOps.clock.get()).toBe(3);
     await h.unmount();
   });
 });

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { memo, useState, useRef, useCallback, useEffect } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { Slider } from '@ui/components/ui/slider';
 import {
@@ -20,12 +20,11 @@ import {
   Repeat,
 } from 'lucide-react';
 import { formatTime } from './formatTime.js';
-import { RUNNING_TIME_MS, useThrottledValue } from './useThrottledValue.js';
 import { MediaHelp, MediaHelpButton } from './MediaHelp.jsx';
 import { VadDetection } from './VadDetection.jsx';
 import { ChannelList } from './ChannelList.jsx';
 import { PLAYBACK_RATE_MIN, PLAYBACK_RATE_MAX, PLAYBACK_RATE_STEP } from './useMediaOperations.js';
-import { useClockTime } from './playbackClock.js';
+import { useClockTime, useRunningTime } from './playbackClock.js';
 import { t } from '@ui/lib/i18n.js';
 
 // MediaError codes, named here since jsdom has no MediaError.
@@ -50,15 +49,27 @@ const SeekBar = ({ clock, max, onSeek, disabled }) => {
   );
 };
 
+// Where playback is, as text. Its digits redraw a few times a second while the
+// recording plays, and only they do: the player around them does not.
+const RunningTime = ({ clock, playing }) => {
+  const time = useRunningTime(clock, playing);
+  return <span className="text-sm text-muted-foreground">{formatTime(time || 0)}</span>;
+};
+
 // `past`: the document is shown as of an earlier time. History keeps no
 // recording, so the one drawn and played here is the one the document has now.
-export const MediaPlayer = ({ mediaOps, readOnly = false, canWrite = false, past = false }) => {
+export const MediaPlayer = memo(function MediaPlayer({
+  mediaOps,
+  readOnly = false,
+  canWrite = false,
+  past = false,
+}) {
   // Destructure what we need from mediaOps
   const {
     authenticatedMediaUrl: mediaUrl,
     isLoadingMedia,
     mediaLoadError,
-    currentTime,
+    clock,
     duration,
     isPlaying,
     volume,
@@ -115,9 +126,6 @@ export const MediaPlayer = ({ mediaOps, readOnly = false, canWrite = false, past
     element.currentTime = 0;
     onMediaLoaded?.(mediaUrl);
   };
-  // The clock's digits redraw a few times a second while playing; the slider
-  // keeps every frame.
-  const shownTime = useThrottledValue(currentTime, RUNNING_TIME_MS, { bypass: !isPlaying });
 
   // Hand the element to the tab as a ref callback rather than from an effect.
   // An effect runs after the render that mounted the element, and whatever it
@@ -425,7 +433,7 @@ export const MediaPlayer = ({ mediaOps, readOnly = false, canWrite = false, past
           {/* Time Display and Seek Bar */}
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-sm text-muted-foreground">{formatTime(shownTime || 0)}</span>
+              <RunningTime clock={clock} playing={isPlaying} />
               <span className="text-sm text-muted-foreground">{formatTime(duration || 0)}</span>
             </div>
 
@@ -501,4 +509,4 @@ export const MediaPlayer = ({ mediaOps, readOnly = false, canWrite = false, past
       </div>
     </TooltipProvider>
   );
-};
+});

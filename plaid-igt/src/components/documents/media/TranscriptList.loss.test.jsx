@@ -12,6 +12,13 @@ import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from '@/domain/test-helpers.js';
 import { segmentServer } from '@/test/segmentServer.js';
+import { createPlaybackClock } from './playbackClock.js';
+
+const clockAt = (time) => {
+  const clock = createPlaybackClock();
+  clock.set(time);
+  return clock;
+};
 
 vi.mock('@/utils/feedback', () => ({
   notifyWarning: () => {},
@@ -69,7 +76,7 @@ const button = (label) =>
 
 const makeOps = () => ({
   mediaReady: true,
-  currentTime: 0,
+  clock: clockAt(0),
   duration: 10,
   getCurrentTime: () => null,
   segmentFocusRequest: null,

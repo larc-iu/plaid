@@ -368,7 +368,7 @@ describe('useMediaOperations: the recording', () => {
     // The old link is still being read, and fails.
     expect(h.api.relinkMedia(MEDIA_ERR_NETWORK)).toBe(false);
     expect(el.pause).toHaveBeenCalled();
-    expect(h.api.currentTime).toBe(0);
+    expect(h.api.clock.get()).toBe(0);
     await h.unmount();
   });
 
@@ -946,7 +946,7 @@ describe('useMediaOperations: playing before the recording has loaded', () => {
     ready: h.api.mediaReady,
     at: el.currentTime,
     plays: el.play.mock.calls.length,
-    shown: h.api.currentTime,
+    shown: h.api.clock.get(),
     range: h.api.playingSelection,
   });
   const UNTOUCHED = { ready: false, at: 0, plays: 0, shown: 0, range: null };

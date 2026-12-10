@@ -281,7 +281,172 @@ const SelectionReadout = ({
   );
 };
 
-export const Timeline = ({ mediaOps, readOnly = false }) => {
+// One segment on the track, drawn again only when something it shows
+// changes: a zoom, its own times, text or speaker, its lane, or a drag of one
+// of its edges. A playback tick, a drag of another segment's edge or a write to
+// another segment draws none of the others.
+const SegmentBlock = React.memo(function SegmentBlock({
+  token,
+  text,
+  pixelsPerSecond,
+  lane,
+  laneCount,
+  speakers,
+  readOnly,
+  resizeBounds,
+  onResizeStart,
+  onSelect,
+}) {
+  const tokenStart = token.metadata?.timeBegin || 0;
+  const tokenEnd = token.metadata?.timeEnd || token.metadata?.timeBegin || 1;
+  const tokenWidth = (tokenEnd - tokenStart) * pixelsPerSecond;
+  const isBeingResized = !!resizeBounds;
+
+  // Use temp bounds if actively resizing, otherwise use current token metadata (updated optimistically)
+  const displayStart = isBeingResized ? resizeBounds.start : tokenStart;
+  const displayEnd = isBeingResized ? resizeBounds.end : tokenEnd;
+  const displayWidth = (displayEnd - displayStart) * pixelsPerSecond;
+  const speaker = token.metadata?.speaker || '';
+  const colors = segmentColors(speaker, speakers, isBeingResized);
+  // The edges are drawn only under the pointer or mid-drag: drawn
+  // on every segment they were a heavy bar between every pair,
+  // and the pointer's resize cursor finds them anyway. Never on a
+  // sliver, where they would cover it.
+  // Inside the segment, which clips what overhangs it: a handle
+  // half outside was a 2px target.
+  const grip = tokenWidth > 20 ? 6 : 3;
+  const handleClass =
+    tokenWidth <= 20
+      ? 'opacity-0'
+      : isBeingResized
+        ? ''
+        : 'opacity-0 transition-opacity group-hover:opacity-100';
+
+  return (
+    <div
+      className="group"
+      style={{
+        position: 'absolute',
+        left: `${displayStart * pixelsPerSecond}px`,
+        width: `${displayWidth}px`,
+        top: `${(lane * 100) / laneCount}%`,
+        height: `${100 / laneCount}%`,
+        backgroundColor: colors.fill,
+        border: `1px solid ${colors.stroke}`,
+        borderRadius: '0px',
+        padding: '4px 4px',
+        lineHeight: '14px',
+        fontSize: '12px',
+        overflow: 'hidden',
+        cursor: 'pointer',
+        color: 'hsl(var(--foreground))',
+        fontWeight: 500,
+        zIndex: 3,
+      }}
+      onClick={(e) => onSelect(e, token.id)}
+      title={
+        speaker
+          ? t('{speaker}: {text} ({from} - {to})', {
+              speaker,
+              text: text,
+              from: formatTime(displayStart),
+              to: formatTime(displayEnd),
+            })
+          : t('{text} ({from} - {to})', {
+              text: text,
+              from: formatTime(displayStart),
+              to: formatTime(displayEnd),
+            })
+      }
+    >
+      {/* Speaker label (diarization) — sits in the corner over the
+        transcription; hidden on very narrow segments where there's
+        no room (the title tooltip still carries it). */}
+      {speaker && tokenWidth > 24 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            maxWidth: '100%',
+            padding: '0 4px',
+            fontSize: '9px',
+            lineHeight: '13px',
+            fontWeight: 700,
+            color: '#fff',
+            backgroundColor: colors.stroke,
+            borderBottomRightRadius: '3px',
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+            textOverflow: 'ellipsis',
+            pointerEvents: 'none',
+            zIndex: 4,
+          }}
+          title={speaker}
+        >
+          {speaker}
+        </div>
+      )}
+
+      {/* Left resize handle */}
+      {!readOnly && (
+        <div
+          onMouseDown={(e) => onResizeStart(e, token, 'left')}
+          className={handleClass}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: `${grip}px`,
+            boxShadow: `inset 3px 0 0 ${colors.stroke}`,
+            cursor: 'ew-resize',
+            zIndex: 5,
+          }}
+        />
+      )}
+
+      {/* Token content */}
+      <div
+        dir="auto"
+        className="font-text"
+        style={{
+          height: '100%',
+          display: 'flex',
+          alignItems: 'center',
+          paddingLeft: tokenWidth > 20 ? '6px' : '2px',
+          paddingRight: tokenWidth > 20 ? '6px' : '2px',
+          // A halo in the card's colour, so the words read over
+          // the waveform drawn behind them.
+          textShadow:
+            '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
+        }}
+      >
+        {text}
+      </div>
+
+      {/* Right resize handle */}
+      {!readOnly && (
+        <div
+          onMouseDown={(e) => onResizeStart(e, token, 'right')}
+          className={handleClass}
+          style={{
+            position: 'absolute',
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: `${grip}px`,
+            boxShadow: `inset -3px 0 0 ${colors.stroke}`,
+            cursor: 'ew-resize',
+            zIndex: 5,
+          }}
+        />
+      )}
+    </div>
+  );
+});
+
+export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = false }) {
   const { doc } = useDocumentCtx();
 
   // Drag-to-select (and the create/align popover it opens) is manual time
@@ -305,7 +470,12 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
     playingSelection?.start === selection.start &&
     playingSelection?.end === selection.end;
 
-  const speakers = doc.knownSpeakers;
+  // The same array while the names are the same: knownSpeakers is made anew on
+  // every read, and a segment's colour is its speaker's place in it.
+  const speakerNames = doc.knownSpeakers;
+  const speakersKey = JSON.stringify(speakerNames);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const speakers = React.useMemo(() => speakerNames, [speakersKey]);
   // The body spread into code points once per text, and each segment's text
   // cut from that, not spread again twice per segment on every render.
   const body = doc.body || '';
@@ -409,6 +579,20 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
     autoScrollToTime,
     TIMELINE_HEIGHT,
   } = timelineOps;
+
+  // A click on a segment, not ending a drag of an edge: the transcript row is
+  // where a segment is edited, so focus it (which selects and, on entry,
+  // plays the segment). One callback for every segment.
+  const resizingRef = React.useRef(isResizing);
+  resizingRef.current = isResizing;
+  const selectSegment = React.useCallback(
+    (e, id) => {
+      if (resizingRef.current) return;
+      e.stopPropagation();
+      requestSegmentFocus(id);
+    },
+    [requestSegmentFocus],
+  );
 
   const onPixelsPerSecondChange = timelineOps.zoomTo;
   const { fitToWidth } = timelineOps;
@@ -673,167 +857,27 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
               <ScaleLayer width={timelineWidth}>{proposalBlocks}</ScaleLayer>
 
               {/* Alignment tokens */}
-              {getVisibleTokens().map((token) => {
-                const tokenStart = token.metadata?.timeBegin || 0;
-                const tokenEnd = token.metadata?.timeEnd || token.metadata?.timeBegin || 1;
-                const tokenWidth = (tokenEnd - tokenStart) * pixelsPerSecond;
-                const isBeingResized = isResizing && resizingToken?.id === token.id;
-
-                // Use temp bounds if actively resizing, otherwise use current token metadata (updated optimistically)
-                const displayStart = isBeingResized ? tempTokenBounds.start : tokenStart;
-                const displayEnd = isBeingResized ? tempTokenBounds.end : tokenEnd;
-                const displayWidth = (displayEnd - displayStart) * pixelsPerSecond;
-                const speaker = token.metadata?.speaker || '';
-                const colors = segmentColors(speaker, speakers, isBeingResized);
-                const lane = lanes.get(token.id) ?? 0;
-                // The edges are drawn only under the pointer or mid-drag: drawn
-                // on every segment they were a heavy bar between every pair,
-                // and the pointer's resize cursor finds them anyway. Never on a
-                // sliver, where they would cover it.
-                // Inside the segment, which clips what overhangs it: a handle
-                // half outside was a 2px target.
-                const grip = tokenWidth > 20 ? 6 : 3;
-                const handleClass =
-                  tokenWidth <= 20
-                    ? 'opacity-0'
-                    : isBeingResized
-                      ? ''
-                      : 'opacity-0 transition-opacity group-hover:opacity-100';
-
-                return (
-                  <div
-                    key={stableKey(token.id)}
-                    className="group"
-                    style={{
-                      position: 'absolute',
-                      left: `${displayStart * pixelsPerSecond}px`,
-                      width: `${displayWidth}px`,
-                      top: `${(lane * 100) / laneCount}%`,
-                      height: `${100 / laneCount}%`,
-                      backgroundColor: colors.fill,
-                      border: `1px solid ${colors.stroke}`,
-                      borderRadius: '0px',
-                      padding: '4px 4px',
-                      lineHeight: '14px',
-                      fontSize: '12px',
-                      overflow: 'hidden',
-                      cursor: 'pointer',
-                      color: 'hsl(var(--foreground))',
-                      fontWeight: 500,
-                      zIndex: 3,
-                    }}
-                    onClick={(e) => {
-                      if (isResizing) return;
-                      e.stopPropagation();
-                      // The transcript row is where a segment is edited: focus
-                      // it (which selects and, on entry, plays the segment).
-                      mediaOps.requestSegmentFocus(token.id);
-                    }}
-                    title={
-                      speaker
-                        ? t('{speaker}: {text} ({from} - {to})', {
-                            speaker,
-                            text: sliceBody(token.begin, token.end) || '',
-                            from: formatTime(displayStart),
-                            to: formatTime(displayEnd),
-                          })
-                        : t('{text} ({from} - {to})', {
-                            text: sliceBody(token.begin, token.end) || '',
-                            from: formatTime(displayStart),
-                            to: formatTime(displayEnd),
-                          })
-                    }
-                  >
-                    {/* Speaker label (diarization) — sits in the corner over the
-                      transcription; hidden on very narrow segments where there's
-                      no room (the title tooltip still carries it). */}
-                    {speaker && tokenWidth > 24 && (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          maxWidth: '100%',
-                          padding: '0 4px',
-                          fontSize: '9px',
-                          lineHeight: '13px',
-                          fontWeight: 700,
-                          color: '#fff',
-                          backgroundColor: colors.stroke,
-                          borderBottomRightRadius: '3px',
-                          overflow: 'hidden',
-                          whiteSpace: 'nowrap',
-                          textOverflow: 'ellipsis',
-                          pointerEvents: 'none',
-                          zIndex: 4,
-                        }}
-                        title={speaker}
-                      >
-                        {speaker}
-                      </div>
-                    )}
-
-                    {/* Left resize handle */}
-                    {!readOnly && (
-                      <div
-                        onMouseDown={(e) => handleResizeStart(e, token, 'left')}
-                        className={handleClass}
-                        style={{
-                          position: 'absolute',
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: `${grip}px`,
-                          boxShadow: `inset 3px 0 0 ${colors.stroke}`,
-                          cursor: 'ew-resize',
-                          zIndex: 5,
-                        }}
-                      />
-                    )}
-
-                    {/* Token content */}
-                    <div
-                      dir="auto"
-                      className="font-text"
-                      style={{
-                        height: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        paddingLeft: tokenWidth > 20 ? '6px' : '2px',
-                        paddingRight: tokenWidth > 20 ? '6px' : '2px',
-                        // A halo in the card's colour, so the words read over
-                        // the waveform drawn behind them.
-                        textShadow:
-                          '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
-                      }}
-                    >
-                      {sliceBody(token.begin, token.end) || ''}
-                    </div>
-
-                    {/* Right resize handle */}
-                    {!readOnly && (
-                      <div
-                        onMouseDown={(e) => handleResizeStart(e, token, 'right')}
-                        className={handleClass}
-                        style={{
-                          position: 'absolute',
-                          right: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: `${grip}px`,
-                          boxShadow: `inset -3px 0 0 ${colors.stroke}`,
-                          cursor: 'ew-resize',
-                          zIndex: 5,
-                        }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
+              {getVisibleTokens().map((token) => (
+                <SegmentBlock
+                  key={stableKey(token.id)}
+                  token={token}
+                  text={sliceBody(token.begin, token.end) || ''}
+                  pixelsPerSecond={pixelsPerSecond}
+                  lane={lanes.get(token.id) ?? 0}
+                  laneCount={laneCount}
+                  speakers={speakers}
+                  readOnly={readOnly}
+                  resizeBounds={
+                    isResizing && resizingToken?.id === token.id ? tempTokenBounds : null
+                  }
+                  onResizeStart={handleResizeStart}
+                  onSelect={selectSegment}
+                />
+              ))}
             </div>
           </div>
         </div>
       </div>
     </TooltipProvider>
   );
-};
+});

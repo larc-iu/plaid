@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Pause, Play, Trash2, X } from 'lucide-react';
 import { cpSlice, cpSlicer, provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -22,7 +31,7 @@ import { formatTime } from './formatTime.js';
 import { MIN_SEGMENT, rangeProblem } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
-import { RUNNING_TIME_MS, useThrottledValue } from './useThrottledValue.js';
+import { useRunningTime } from './playbackClock.js';
 import { setStickySpeaker, useStickySpeaker } from './stickySpeaker.js';
 import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
@@ -836,7 +845,8 @@ const ProposalRow = memo(function ProposalRow({
 
 const NewSegmentRow = memo(function NewSegmentRow({
   prevEnd,
-  currentTime,
+  clock,
+  playing,
   readCurrentTime,
   onCreate,
   onToggle,
@@ -845,6 +855,9 @@ const NewSegmentRow = memo(function NewSegmentRow({
   documentId,
 }) {
   const [draft, setDraft] = useState('');
+  // Where playback is, a few times a second while the recording plays, and
+  // exact the moment it pauses. Read here, so only this row redraws with it.
+  const currentTime = useRunningTime(clock, playing);
   // The speaker of the segment saved last in this document, here or anywhere
   // else on the tab (a proposal, the timeline). A speaker typed into the box
   // stays, whatever is saved elsewhere, until this row makes its segment.
@@ -994,7 +1007,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   );
 });
 
-export function TranscriptList({
+export const TranscriptList = memo(function TranscriptList({
   mediaOps,
   readOnly = false,
   // False on a document with timed rows and no recording: no play controls.
@@ -1021,7 +1034,7 @@ export function TranscriptList({
   // that: `cpSlice` per row spread the whole body once per row.
   const sliceBody = useMemo(() => cpSlicer(body), [body]);
   const {
-    currentTime = 0,
+    clock,
     isPlaying,
     playingSelection,
     selection,
@@ -1031,9 +1044,6 @@ export function TranscriptList({
     // it, as the player's transport does.
     mediaReady: canPlay = false,
   } = mediaOps;
-  // The new-segment row's running clock redraws a few times a second while the
-  // recording plays, and is exact the moment it pauses.
-  const shownTime = useThrottledValue(currentTime, RUNNING_TIME_MS, { bypass: !isPlaying });
   const readCurrentTime = useCallback(() => opsRef.current.getCurrentTime?.() ?? null, []);
 
   // Speech detection's proposals sit in this list among the real segments, in
@@ -1067,14 +1077,18 @@ export function TranscriptList({
     return items.sort((a, b) => a.time - b.time);
   }, [segments, proposals]);
 
-  const activeId = useMemo(() => {
-    const hit = segments.find(
-      (tok) => timeBeginOf(tok) <= currentTime && currentTime < timeEndOf(tok),
-    );
-    if (hit) return hit.id;
-    const proposal = proposals.find((p) => p.timeBegin <= currentTime && currentTime < p.timeEnd);
-    return proposal?.id ?? null;
-  }, [segments, proposals, currentTime]);
+  // The row playback is in. Read from the clock, and drawn again only when
+  // playback moves into another row, not on every tick while it plays.
+  const activeAt = useCallback(
+    (time) => {
+      const hit = segments.find((tok) => timeBeginOf(tok) <= time && time < timeEndOf(tok));
+      if (hit) return hit.id;
+      const proposal = proposals.find((p) => p.timeBegin <= time && time < p.timeEnd);
+      return proposal?.id ?? null;
+    },
+    [segments, proposals],
+  );
+  const activeId = useSyncExternalStore(clock.subscribe, () => activeAt(clock.get()));
 
   const playingId = useMemo(() => {
     if (!isPlaying || !playingSelection) return null;
@@ -1682,7 +1696,8 @@ export function TranscriptList({
         <div className="mt-1.5">
           <NewSegmentRow
             prevEnd={prevEnd}
-            currentTime={shownTime}
+            clock={clock}
+            playing={isPlaying}
             readCurrentTime={readCurrentTime}
             onCreate={handleCreate}
             onToggle={handleToggleFree}
@@ -1695,4 +1710,4 @@ export function TranscriptList({
       {footer}
     </div>
   );
-}
+});

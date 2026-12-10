@@ -12,6 +12,13 @@ import { anyDocumentSaving, useSavingGuard } from '@ui/hooks/useSavingGuard.js';
 import { hasUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from '@/domain/test-helpers.js';
 import { digestOf, segmentServer } from '@/test/segmentServer.js';
+import { createPlaybackClock } from './playbackClock.js';
+
+const clockAt = (time) => {
+  const clock = createPlaybackClock();
+  clock.set(time);
+  return clock;
+};
 
 const toasts = vi.hoisted(() => ({ warn: [], error: [] }));
 vi.mock('@/utils/feedback', () => ({
@@ -52,7 +59,7 @@ const open = (server) => {
 
 const makeOps = (doc) => ({
   mediaReady: true,
-  currentTime: 0,
+  clock: clockAt(0),
   duration: 10,
   getCurrentTime: () => null,
   segmentFocusRequest: null,

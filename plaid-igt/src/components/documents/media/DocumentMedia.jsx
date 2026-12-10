@@ -35,6 +35,47 @@ export function DocumentMedia() {
   })();
   const limits = useServerLimits();
 
+  // The transcript's header and footer, made again only when what they show
+  // changes, so the transcript (memoized) is not drawn again for nothing.
+  const isProcessing = mediaOps.isProcessing;
+  const isUploading = mediaOps.isUploading;
+  const segmentCount = mediaOps.alignmentTokens.length;
+  const headerActions = React.useMemo(
+    () =>
+      !canWrite ? null : (
+        <>
+          <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />
+          <Button
+            variant="outline"
+            className={DELETE_BUTTON_CLASS}
+            onClick={() => setDeleteOpen(true)}
+            disabled={isProcessing || isUploading || !!writeLock || !segmentCount}
+          >
+            {t('Delete segments')}
+          </Button>
+        </>
+      ),
+    [canWrite, mediaOps, readOnly, isProcessing, isUploading, writeLock, segmentCount],
+  );
+  const footer = React.useMemo(
+    () =>
+      segmentCount > 0 && canWrite ? (
+        <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+          {tx(
+            '<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.',
+            {
+              link: (c) => (
+                <Link to={tokenizeTo} className="underline underline-offset-4">
+                  {c}
+                </Link>
+              ),
+            },
+          )}
+        </p>
+      ) : null,
+    [segmentCount, canWrite, tokenizeTo],
+  );
+
   // If no media, show upload interface
   if (!doc.document.mediaUrl) {
     return (
@@ -81,48 +122,8 @@ export function DocumentMedia() {
         <TranscriptList
           mediaOps={mediaOps}
           readOnly={readOnly}
-          headerActions={
-            // canWrite, not readOnly: Transcribe carries its own run's progress.
-            !canWrite ? null : (
-              <>
-                <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />
-                <Button
-                  variant="outline"
-                  className={DELETE_BUTTON_CLASS}
-                  onClick={() => setDeleteOpen(true)}
-                  disabled={
-                    mediaOps.isProcessing ||
-                    mediaOps.isUploading ||
-                    !!writeLock ||
-                    !mediaOps.alignmentTokens.length
-                  }
-                >
-                  {t('Delete segments')}
-                </Button>
-              </>
-            )
-          }
-          footer={
-            // Where sentences come from, said where the segments are. A
-            // transcript writes every segment onto one line, so the Baseline
-            // tab's "Each line becomes a sentence" is not the rule here, and a
-            // transcriber who does not scan the Tokenize toolbar carries one
-            // sentence of the whole recording into Analyze.
-            mediaOps.alignmentTokens.length > 0 && canWrite ? (
-              <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-                {tx(
-                  '<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.',
-                  {
-                    link: (c) => (
-                      <Link to={tokenizeTo} className="underline underline-offset-4">
-                        {c}
-                      </Link>
-                    ),
-                  },
-                )}
-              </p>
-            ) : null
-          }
+          headerActions={headerActions}
+          footer={footer}
         />
         <DeleteSegmentsDialog
           open={deleteOpen}
