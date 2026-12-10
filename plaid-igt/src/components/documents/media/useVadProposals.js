@@ -7,6 +7,7 @@ import { mediaFingerprint } from '../../../domain/media/mediaFingerprint.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
 import { mayOverlap } from '../../../domain/alignmentTimes.js';
 import { proposalId } from './proposalReshape.js';
+import { segmentTimeIndex } from './segmentTimeIndex.js';
 
 // Speech detection as PROPOSALS, not as data.
 //
@@ -38,8 +39,6 @@ import { proposalId } from './proposalReshape.js';
 // of its proposals carries that channel's speaker. Two speakers' proposals may
 // overlap in time, as their segments may (alignmentTimes.js).
 
-const timeBeginOf = (t) => t.metadata?.timeBegin ?? 0;
-const timeEndOf = (t) => t.metadata?.timeEnd ?? timeBeginOf(t);
 // A proposal as the cross-talk rule reads a segment.
 const asToken = (p) => ({ metadata: { speaker: p.speaker ?? '' } });
 
@@ -395,10 +394,14 @@ export function useVadProposals({
   if (!madeBy || madeBy.key === (methodKey ?? null)) ownParamsRef.current = params;
   const derivedFrom = useDeferredValue(ownParamsRef.current);
 
-  const { proposals, foundCount, discardedCount, regions } = useMemo(() => {
-    const found =
-      serviceRegions ??
-      (analysis
+  // What detection found, as proposal objects made once per run or parameter
+  // change: a write to the document makes none of them anew, so no proposal
+  // row is drawn again for it.
+  // The run's own boundaries, worked out again when the parameters change;
+  // what a service gave or the document kept takes their place.
+  const detected = useMemo(
+    () =>
+      analysis
         ? analysis
             .flatMap((a) =>
               toSeconds(
@@ -410,26 +413,32 @@ export function useVadProposals({
               })),
             )
             .sort((a, b) => a.timeBegin - b.timeBegin)
-        : null);
+        : null,
+    [analysis, derivedFrom],
+  );
+  const found = useMemo(() => {
+    const regions = serviceRegions ?? detected;
+    return regions ? { regions, all: regions.map((r) => ({ id: proposalId(r), ...r })) } : null;
+  }, [serviceRegions, detected]);
+  const { proposals, foundCount, discardedCount, regions } = useMemo(() => {
     if (!found) return { proposals: [], foundCount: 0, discardedCount: 0, regions: null };
-    const tokens = alignmentTokens || [];
     // A proposal meets a segment: dropped unless the two could stand together
     // as segments (both labelled, different speakers), so one speaker's
-    // proposals survive over the other's segments.
-    const meets = (p) => (t) =>
-      timeBeginOf(t) < p.timeEnd && timeEndOf(t) > p.timeBegin && !mayOverlap(asToken(p), t);
-    const open = found
-      .map((r) => ({ id: proposalId(r), ...r }))
-      .filter((p) => !tokens.some(meets(p)));
+    // proposals survive over the other's segments. The segments are indexed by
+    // time, so each proposal looks only at the ones near it.
+    const segments = segmentTimeIndex(alignmentTokens);
+    const open = found.all.filter(
+      (p) => !segments.some(p.timeBegin, p.timeEnd, (t) => !mayOverlap(asToken(p), t)),
+    );
     const proposals = open.filter((p) => !dismissed.has(p.id));
     return {
-      regions: found,
-      foundCount: found.length,
+      regions: found.regions,
+      foundCount: found.regions.length,
       // The discarded ones a new run, which starts fresh, would bring back.
       discardedCount: open.length - proposals.length,
       proposals,
     };
-  }, [analysis, serviceRegions, derivedFrom, dismissed, alignmentTokens]);
+  }, [found, dismissed, alignmentTokens]);
 
   regionsRef.current = regions;
 

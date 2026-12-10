@@ -363,6 +363,30 @@ describe('useVadProposals over segments', () => {
     expect(shown(r)).toBe('vad-3.800-7.550');
     await r.unmount();
   });
+  it('keeps each proposal the same object across a write to the segments', async () => {
+    // A proposal row is memoized on its proposal: a write that leaves a
+    // proposal where it was must not hand the row a new one.
+    let vad = null;
+    const saved = kept(REGIONS);
+    const r = await renderComponent(
+      <Probe saved={saved} tokens={[seg('a', 9, 10)]} onReady={(v) => (vad = v)} />,
+    );
+    const [first, second] = vad.proposals;
+    await r.rerender(
+      <Probe
+        saved={saved}
+        tokens={[seg('a', 9, 10), seg('b', 11, 12)]}
+        onReady={(v) => (vad = v)}
+      />,
+    );
+    expect(vad.proposals[0]).toBe(first);
+    expect(vad.proposals[1]).toBe(second);
+    // A segment over the second one leaves it out, and the first as it was.
+    await r.rerender(<Probe saved={saved} tokens={[seg('c', 4, 5)]} onReady={(v) => (vad = v)} />);
+    expect(vad.proposals).toEqual([first]);
+    expect(vad.proposals[0]).toBe(first);
+    await r.unmount();
+  });
 });
 
 // The owner's ruling of 2026-11-18 (H2-3-1): kept proposals show whatever

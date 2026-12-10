@@ -38,6 +38,7 @@ import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
 import { sameSegmentRowProps } from './segmentRowProps.js';
+import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
@@ -1443,8 +1444,9 @@ export const TranscriptList = memo(function TranscriptList({
   const handleStep = useCallback(
     (fromTime, direction) => {
       const tokens = doc.alignmentTokens || [];
+      const segments = segmentTimeIndex(tokens);
       const live = (opsRef.current.vad?.proposals || []).filter(
-        (p) => !tokens.some((tok) => timeBeginOf(tok) < p.timeEnd && timeEndOf(tok) > p.timeBegin),
+        (p) => !segments.some(p.timeBegin, p.timeEnd),
       );
       const rows = [
         ...tokens.map((tok) => ({ id: tok.id, time: timeBeginOf(tok) })),
