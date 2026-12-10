@@ -182,18 +182,23 @@ export function readBackFiles(to, files) {
 /**
  * What reading `files`, an export to `to`, back counts of each catalog
  * feature, as a Map of id to count, or null when the converter does not read
- * that format back or its reader refuses the file.
+ * that format back or its reader refuses the file. `mint` is the id source
+ * the read-back plans with, `convert`'s own. A TypeError or a ReferenceError
+ * is a fault of the code (a required argument missing, say), not a refusal,
+ * and is thrown rather than read as one.
  */
-async function measureBack(to, files, fromPlaid) {
+async function measureBack(to, files, fromPlaid, mint) {
   if (!READ_BACK[to]) return null;
   try {
     const again = await importWithoutServer(readBackFiles(to, files), {
       from: READ_BACK[to],
       choices: { name: { value: 'Read back' } },
+      mint,
     });
     const snapshot = await snapshotOfReads(again.reads, { media: false });
     return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
-  } catch {
+  } catch (e) {
+    if (e instanceof TypeError || e instanceof ReferenceError) throw e;
     return null;
   }
 }
@@ -273,7 +278,7 @@ export async function convert(
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   onProgress?.({ stage: 'losses' });
-  const measured = measure ? await measureBack(to, exported.files, from === 'native') : null;
+  const measured = measure ? await measureBack(to, exported.files, from === 'native', mint) : null;
   const report = await reportLosses(imported.reads, {
     from,
     targets: [to],

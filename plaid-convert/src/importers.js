@@ -958,7 +958,7 @@ export function reviewSource(source, { choices = {}, limits = null, mint } = {})
   // The ids the plan makes come from `mint`, which the caller passes: the
   // converter's own edge (convert.js) or the import into a server (importFiles
   // in tool/server.js).
-  if (typeof mint !== 'function') throw new Error('reviewSource needs mint, an id source');
+  if (typeof mint !== 'function') throw new TypeError('reviewSource needs mint, an id source');
   const answers = new Answers(source.from, choices);
   const review = IMPORTS[source.from].review(source.value, answers, { limits, mint });
   const described = answers.finish();

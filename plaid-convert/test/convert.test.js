@@ -227,6 +227,29 @@ describe('what a conversion carries', () => {
   });
 });
 
+// REV-PKGPURE S1: the read-back that measures a conversion's losses took no
+// id source once ids were passed in, the missing one was taken for a
+// refusal, and every report said what the loss list says instead.
+describe('a conversion measures what its output reads back as', () => {
+  it('eaf to elan', async () => {
+    const [report] = (await convert(ALL().eaf, { from: 'eaf', to: 'elan' })).losses.targets;
+    expect(report.measured).toBe(true);
+    expect(report.summary).toMatchObject({ changed: 12, dropped: 0 });
+  });
+
+  it('srt to vtt', async () => {
+    const [report] = (await convert(ALL().srt, { from: 'srt', to: 'vtt' })).losses.targets;
+    expect(report.measured).toBe(true);
+    expect(report.summary).toMatchObject({ changed: 3, dropped: 0 });
+  });
+
+  it('throws a missing id source rather than reading it as a refusal', async () => {
+    await expect(
+      convertWith(ALL().srt, { from: 'srt', to: 'vtt', exportedAt: '2026-12-10T12:00:00.000Z' }),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
 describe('an archive written with no server reads back as it was', () => {
   for (const [from, files] of Object.entries(ALL())) {
     it(`${from} through the Plaid IGT archive`, async () => {
