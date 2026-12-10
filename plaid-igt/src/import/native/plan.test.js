@@ -19,7 +19,8 @@ import { REFERENCE_KINDS } from './references.js';
 import { checkPlan } from '../planShape.js';
 import { deriveSetupData, planNativeProject, planVocabRelink } from './plan.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
-import { tm } from '@ui/lib/i18n.js';
+import { __test as i18nTest, tm } from '@ui/lib/i18n.js';
+import fr from '../../locales/fr.js';
 
 const VOCAB = {
   id: 'vocab1',
@@ -463,6 +464,31 @@ describe('planNativeProject', () => {
       ['np', 'item3'],
     ]);
     expect(lex.config.igt.fields).toEqual({ gloss: { inline: true } });
+  });
+
+  // REV-PKGMSG S1: the references a relink dropped are listed by what they
+  // say, in the interface's language, never as [object Object].
+  it('lists the references it dropped, in English and in French', async () => {
+    const archive = buildArchive();
+    archive.vocabularies[0].data.items.push(
+      { id: 'item8', form: 'gato', metadata: { parent: 'gone' } },
+      { id: 'item9', form: 'loro', metadata: { parent: 'gone' } },
+    );
+    const said = () =>
+      plan(archive)
+        .warnings.map((w) => tm(w.text))
+        .filter((w) => w.includes('gato'));
+    try {
+      expect(said()).toEqual([
+        '"Lex": 2 references pointed at something not in the archive and were dropped (gato: parent; loro: parent)',
+      ]);
+      await i18nTest.switchLanguage('fr', fr);
+      expect(said()).toEqual([
+        '«\u00a0Lex\u00a0»\u00a0: 2 références pointaient vers des éléments absents de l’archive et ont été retirées (gato\u00a0: parent; loro\u00a0: parent)',
+      ]);
+    } finally {
+      await i18nTest.switchLanguage('en');
+    }
   });
 
   it('links name the entries the plan makes, and come after every annotation in id order', () => {

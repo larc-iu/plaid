@@ -33,7 +33,7 @@ import { entryForm } from '../../../client/entryForms.js';
 import { uuidv7 } from '../../../client/ids.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
-import { message } from '../../../messages.js';
+import { joined, message } from '../../../messages.js';
 import { metadataPatchTo } from '../../domain/metadataPatch.js';
 import { proposeEntryRole } from '../../domain/entryRole.js';
 import { lexiconFieldChoices } from '../../domain/lexiconField.js';
@@ -477,7 +477,7 @@ export function planNativeProject(
           {
             name: vocab.data.name,
             n: dropped.length,
-            examples: `${dropped.slice(0, 5).join('; ')}${dropped.length > 5 ? '; …' : ''}`,
+            examples: joined(dropped.length > 5 ? [...dropped.slice(0, 5), '…'] : dropped, '; '),
           },
         ),
       );
