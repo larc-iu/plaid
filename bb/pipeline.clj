@@ -770,27 +770,38 @@
    ["dev.html"       "plaid-core/docs/dev.adoc"]
    ["ud-guide.html"  "plaid-ud/docs/ud-guide.adoc"]
    ["igt-guide.html" "plaid-igt/docs/igt-guide.adoc"]
-   ["umr-guide.html" "plaid-umr/docs/umr-guide.adoc"]
-   ["convert.html"   "plaid-convert/page/convert.adoc"]])
+   ["umr-guide.html" "plaid-umr/docs/umr-guide.adoc"]])
 
-;; The converter's page (convert.html) runs the package's browser build, made
-;; here and copied into _site/convert/, with the page's script beside it.
-;; Best-effort, as the API references are: when node or plaid-igt's install
+;; The converter's page, hand-written HTML (plaid-convert/page/), not an
+;; Asciidoctor page: convert.html at the site's root, and in _site/convert/
+;; its stylesheet, its script, the UI's face (Source Sans 3, OFL, from
+;; plaid-ui) and in lib/ the package's browser build, made here. The build is
+;; best-effort, as the API references are: when node or plaid-igt's install
 ;; is missing, or the build fails, the rest of the site is built all the
 ;; same, and the page says the converter is unavailable.
+(def ^:private convert-fonts
+  ["SourceSans3-latin-normal.woff2" "SourceSans3-latin-ext-normal.woff2" "OFL.txt"])
+
 (defn- build-convert-page! [site]
-  (step "Build the converter for convert.html (best-effort, needs plaid-igt installed)")
-  (fs/copy "plaid-convert/page/convert.js" (fs/path site "convert.js") {:replace-existing true})
-  (rm-rf (str (fs/path site "convert")))
-  (if-not (and (fs/which "node") (fs/exists? "plaid-igt/node_modules"))
-    (println "  ⚠ skipped the converter: node or plaid-igt/node_modules is missing, so the page says it is unavailable")
-    (let [r (p/sh {:dir "plaid-convert"}
-                  "node" "../plaid-igt/node_modules/vite/bin/vite.js" "build" "--mode" "browser")]
-      (if (zero? (:exit r))
-        (do (fs/copy-tree "plaid-convert/dist/browser" (fs/path site "convert"))
-            (println "  • convert.js and convert/"))
-        (println "  ⚠ skipped the converter: its build failed, so the page says it is unavailable:\n"
-                 (:err r) (:out r))))))
+  (step "Build the converter's page, convert.html (the converter best-effort, needs plaid-igt installed)")
+  (let [dir (fs/path site "convert")]
+    (rm-rf (str dir))
+    (fs/create-dirs (fs/path dir "fonts"))
+    (fs/copy "plaid-convert/page/convert.html" (fs/path site "convert.html") {:replace-existing true})
+    (doseq [f ["convert.css" "convert.js"]]
+      (fs/copy (str "plaid-convert/page/" f) (fs/path dir f)))
+    (doseq [f convert-fonts]
+      (fs/copy (str "plaid-ui/src/fonts/source-sans-3/" f) (fs/path dir "fonts" f)))
+    (println "  • convert.html and convert/")
+    (if-not (and (fs/which "node") (fs/exists? "plaid-igt/node_modules"))
+      (println "  ⚠ skipped the converter: node or plaid-igt/node_modules is missing, so the page says it is unavailable")
+      (let [r (p/sh {:dir "plaid-convert"}
+                    "node" "../plaid-igt/node_modules/vite/bin/vite.js" "build" "--mode" "browser")]
+        (if (zero? (:exit r))
+          (do (fs/copy-tree "plaid-convert/dist/browser" (fs/path dir "lib"))
+              (println "  • convert/lib/, the converter"))
+          (println "  ⚠ skipped the converter: its build failed, so the page says it is unavailable:\n"
+                   (:err r) (:out r)))))))
 
 ;; Build the documentation site into _site/, as docs.yml does before it
 ;; publishes. _site/ is gitignored.

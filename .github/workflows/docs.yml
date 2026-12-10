@@ -3,7 +3,7 @@ name: Build and Deploy Docs
 on:
   push:
     branches: [ master ]
-    paths: [ 'bb/pipeline.clj', 'plaid-core/docs/**', 'plaid-convert/**', 'plaid-ud/docs/**', 'plaid-igt/docs/**', 'plaid-umr/docs/**', 'plaid-client-js/src/**', 'plaid-client-py/src/**', 'plaid-ui/public/**' ]
+    paths: [ 'bb/pipeline.clj', 'plaid-core/docs/**', 'plaid-convert/**', 'plaid-ud/docs/**', 'plaid-igt/docs/**', 'plaid-umr/docs/**', 'plaid-client-js/src/**', 'plaid-client-py/src/**', 'plaid-ui/public/**', 'plaid-ui/src/fonts/source-sans-3/**' ]
   workflow_dispatch:
 
 permissions:

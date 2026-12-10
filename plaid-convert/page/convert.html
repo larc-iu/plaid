@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      The converter's page on the docs site, built by `bb docs` into
+      _site/convert.html, with its stylesheet, script, fonts and the
+      package's browser build in _site/convert/. The policy lets the page
+      load only its own files and send nothing: connect-src 'none' refuses
+      every request a script could make, and blob: workers are the ones
+      fflate starts to zip a large file.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Plaid Converter</title>
+    <link rel="icon" type="image/svg+xml" href="plaid.svg" />
+    <link rel="stylesheet" href="convert/convert.css" />
+    <script type="module" src="convert/convert.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="mark" href="index.html"
+        ><img src="plaid.svg" alt="" width="32" height="32" />Plaid</a
+      >
+      <h1>Converter</h1>
+      <p class="lead">
+        Converts FLEx, ELAN, CLDF, Praat TextGrid, subtitle and Plaid IGT files in the browser: the
+        files never leave this computer.
+      </p>
+    </header>
+
+    <main>
+      <div id="unavailable" class="error" hidden>
+        <p>The converter is unavailable.</p>
+      </div>
+
+      <div id="convert" aria-busy="false" hidden>
+        <label class="drop" for="files">
+          <span class="drop-text">Drop files here or choose them</span>
+          <input type="file" id="files" multiple />
+        </label>
+        <ul class="facts">
+          <li>Files are converted in this browser tab.</li>
+          <li>
+            Nothing is uploaded or sent anywhere, and nothing is kept after the tab is closed.
+          </li>
+          <li>Once the page has loaded, it works offline.</li>
+        </ul>
+
+        <section id="setup" hidden>
+          <p class="names" id="names"></p>
+          <p class="format" id="format-text" hidden></p>
+          <div class="field" id="format-pick" hidden>
+            <label for="from">Format</label>
+            <select id="from"></select>
+          </div>
+          <div id="choices"></div>
+          <div id="said"></div>
+          <div class="field" id="target" hidden>
+            <label for="to">Convert to</label>
+            <select id="to"></select>
+          </div>
+          <p id="go" hidden><button type="button" id="run">Convert</button></p>
+        </section>
+
+        <p id="status" class="status" role="status"></p>
+        <div id="error" class="error" role="alert" hidden><p id="error-text"></p></div>
+        <section id="result" class="result" hidden></section>
+      </div>
+    </main>
+
+    <footer class="foot">
+      <div>
+        <h2>Plaid</h2>
+        <p>
+          <a href="index.html">Documentation</a> ·
+          <a href="https://github.com/larc-iu/plaid">GitHub</a>
+        </p>
+      </div>
+      <div>
+        <h2>Command line</h2>
+        <p>
+          <a href="https://www.npmjs.com/package/@larc-iu/plaid-convert">@larc-iu/plaid-convert</a>
+          ·
+          <a
+            href="https://github.com/larc-iu/plaid/blob/master/plaid-convert/README.md#the-command-line"
+            >README</a
+          >
+          · <a href="https://github.com/larc-iu/plaid/blob/master/LICENSE">MIT licence</a>
+        </p>
+        <p><code>npm install @larc-iu/plaid-convert@alpha</code></p>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,9 +1,11 @@
-// The converter's page on the docs site (convert.adoc): files dropped or
+// The converter's page on the docs site (convert.html): files dropped or
 // chosen, read as the format their names say, the import's choices as
 // `describe` gives them, then one conversion and its download. The browser
-// build of the package sits beside this file in convert/, copied there by
+// build of the package sits in lib/ beside this file, copied there by
 // `bb docs`, and is all loaded with the page: after that the page fetches
-// and sends nothing, and works with the network cut.
+// and sends nothing, and works with the network cut. It keeps nothing
+// either: no storage, no cookie, and each download's object URL is revoked
+// when the result is cleared.
 //
 // The work runs on the page's thread, which a large file holds up while it
 // is read. The package's worker (plaid-convert-in-worker.js) would not, but
@@ -25,7 +27,7 @@ const el = (tag, props = {}, ...children) => {
 
 let lib;
 try {
-  lib = await import('./convert/plaid-convert.js');
+  lib = await import('./lib/plaid-convert.js');
 } catch {
   $('unavailable').hidden = false;
 }
@@ -75,6 +77,7 @@ const clearResult = () => {
   for (const u of urls) URL.revokeObjectURL(u);
   urls = [];
   $('result').replaceChildren();
+  $('result').hidden = true;
 };
 
 /** The import formats that read at least one of the files, by their extensions. */
@@ -100,7 +103,7 @@ function reset() {
 function takeFiles(list) {
   files = [...list];
   reset();
-  $('names').hidden = !files.length;
+  $('setup').hidden = !files.length;
   $('names').textContent = files.map((f) => f.name).join(', ');
   const fits = formatsFor(files);
   $('format-text').hidden = fits.length !== 1;
@@ -176,7 +179,7 @@ const control = (id, c) => {
     case 'bool': {
       const input = el('input', { type: 'checkbox', id: key, checked: c.value });
       input.addEventListener('change', () => answer(id, input.checked));
-      return el('div', { className: 'field check' }, input, label);
+      return el('div', { className: 'field' }, el('div', { className: 'check' }, input, label));
     }
     case 'one': {
       const select = el('select', { id: key }, ...options(c.options, c.value));
@@ -223,18 +226,13 @@ const control = (id, c) => {
           input = el('input', { type: 'text', id: at, value: c.value[item.key] ?? '' });
           input.addEventListener('change', () => given(input.value));
         }
-        return el(
-          'div',
-          { className: 'item' },
-          el('label', { htmlFor: at, textContent: item.label }),
-          input,
-        );
+        return [el('label', { htmlFor: at, textContent: item.label }), input];
       });
       return el(
         'fieldset',
         { className: 'field' },
         el('legend', { textContent: c.label }),
-        ...rows,
+        el('div', { className: 'rows' }, ...rows.flat()),
       );
     }
     default:
@@ -296,30 +294,34 @@ function showResult({ files: made, warnings, notes, losses }) {
   const links = made.map((f) => {
     const url = URL.createObjectURL(new Blob([f.bytes]));
     urls.push(url);
-    return el('p', {}, el('a', { href: url, download: f.name, textContent: f.name }));
+    return el(
+      'p',
+      {},
+      el('a', { className: 'download', href: url, download: f.name, textContent: f.name }),
+    );
   });
-  const parts = [el('h3', { textContent: 'Download' }), ...links];
+  const parts = [...links];
   if (warnings.length || notes.length) {
-    parts.push(el('h3', { textContent: 'Warnings' }), list([...warnings, ...notes]));
+    parts.push(el('h2', { textContent: 'Warnings' }), list([...warnings, ...notes]));
   }
+  // The report's parts, each said once: what the files held that was not
+  // read, the counts, then each loss.
   const target = losses.targets[0];
   const unread = losses.notRead.filter((r) => r.kind === 'unread').map((r) => r.sentence);
-  parts.push(el('h3', { textContent: 'Losses' }));
-  if (unread.length) parts.push(el('p', { textContent: 'Not read from the files:' }), list(unread));
+  parts.push(el('h2', { textContent: 'Losses' }));
+  if (unread.length) parts.push(list(unread));
   if (target) {
-    parts.push(
-      el('p', { textContent: target.sentence }),
-      list(
-        [
-          target.leftOut?.sentence,
-          ...target.lost.map((f) => f.sentence),
-          ...target.dropped.map((f) => f.sentence),
-        ].filter(Boolean),
-      ),
-    );
+    const each = [
+      target.leftOut?.sentence,
+      ...target.lost.map((f) => f.sentence),
+      ...target.dropped.map((f) => f.sentence),
+    ].filter(Boolean);
+    parts.push(el('p', { textContent: target.counts }));
+    if (each.length) parts.push(list(each));
   }
-  parts.push(el('p', { textContent: losses.scope }));
+  parts.push(el('p', { className: 'scope', textContent: losses.scope }));
   $('result').replaceChildren(...parts);
+  $('result').hidden = false;
 }
 
 // ---- the files ------------------------------------------------------------------
