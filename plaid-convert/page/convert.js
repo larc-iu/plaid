@@ -15,8 +15,10 @@
 // For the page's test only (plaid-convert/e2e/page.mjs): `?now=<ISO time>`
 // gives each call that time and the ids `sequentialIds` makes from it, a
 // fresh source for each call, so the page's download can be compared byte
-// for byte with what Node gives. Without it, ids and time are the package's
-// defaults, as on the command line.
+// for byte with what Node gives. It is read only when the page is served
+// from this machine (localhost or 127.0.0.1), so on the docs site it does
+// nothing. Without it, ids and time are the package's defaults, as on the
+// command line.
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -32,13 +34,15 @@ try {
   $('unavailable').hidden = false;
 }
 
-const fixed = new URLSearchParams(location.search).get('now');
+const fixed = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? new URLSearchParams(location.search).get('now')
+  : null;
 
 /** The status shown, painted before the work holds the thread. */
 const status = (text) =>
   new Promise((resolve) => {
     $('status').textContent = text;
-    $('convert').ariaBusy = 'true';
+    $('convert').dataset.busy = 'true';
     requestAnimationFrame(() => setTimeout(resolve));
   });
 
@@ -46,7 +50,7 @@ const status = (text) =>
 const settled = (mine) => {
   if (mine !== run) return;
   $('status').textContent = '';
-  $('convert').ariaBusy = 'false';
+  $('convert').dataset.busy = 'false';
 };
 
 /** describe() or convert(), with the test's ids and time when it gives them. */
@@ -187,6 +191,7 @@ const control = (id, c) => {
       return el('div', { className: 'field' }, label, select);
     }
     case 'some': {
+      if (!c.options.length) return null;
       const boxes = c.options.map((o, i) => {
         const box = el('input', {
           type: 'checkbox',
@@ -297,7 +302,12 @@ function showResult({ files: made, warnings, notes, losses }) {
     return el(
       'p',
       {},
-      el('a', { className: 'download', href: url, download: f.name, textContent: f.name }),
+      el('a', {
+        className: 'download',
+        href: url,
+        download: f.name,
+        textContent: `Download ${f.name}`,
+      }),
     );
   });
   const parts = [...links];
@@ -334,12 +344,23 @@ if (lib) {
     reset();
     if (from) describeFiles();
   });
+  // Another output format: the result shown was for the last one.
+  $('to').addEventListener('change', clearResult);
   $('run').addEventListener('click', convert);
   // A drop anywhere on the page, so a file dropped beside the area is not
-  // opened by the browser in place of the page.
-  document.addEventListener('dragover', (e) => e.preventDefault());
+  // opened by the browser in place of the page. A drop with no files (text,
+  // a link) changes nothing.
+  const drop = document.querySelector('.drop');
+  document.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    drop.classList.add('over');
+  });
+  document.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) drop.classList.remove('over');
+  });
   document.addEventListener('drop', (e) => {
     e.preventDefault();
-    takeFiles(e.dataTransfer.files);
+    drop.classList.remove('over');
+    if (e.dataTransfer.files.length) takeFiles(e.dataTransfer.files);
   });
 }

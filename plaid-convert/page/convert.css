@@ -145,7 +145,8 @@ main {
 }
 
 .drop:hover,
-.drop:focus-within {
+.drop:focus-within,
+.drop.over {
   border-color: var(--ring);
 }
 

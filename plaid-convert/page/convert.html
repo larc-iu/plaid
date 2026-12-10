@@ -18,6 +18,24 @@
     <title>Plaid Converter</title>
     <link rel="icon" type="image/svg+xml" href="plaid.svg" />
     <link rel="stylesheet" href="convert/convert.css" />
+    <!--
+      Both faces load with the page, so a letter outside Latin-1 drawn later
+      (a file or tier name) fetches nothing.
+    -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="convert/fonts/SourceSans3-latin-normal.woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="convert/fonts/SourceSans3-latin-ext-normal.woff2"
+      crossorigin
+    />
     <script type="module" src="convert/convert.js"></script>
   </head>
   <body>
@@ -37,7 +55,7 @@
         <p>The converter is unavailable.</p>
       </div>
 
-      <div id="convert" aria-busy="false" hidden>
+      <div id="convert" data-busy="false" hidden>
         <label class="drop" for="files">
           <span class="drop-text">Drop files here or choose them</span>
           <input type="file" id="files" multiple />

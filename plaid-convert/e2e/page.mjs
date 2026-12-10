@@ -7,22 +7,26 @@
 // as the format picked where several read them), each conversion's download
 // byte for byte against what the Node build gives for the same files,
 // choices, ids and time, the loss report on the page with each sentence once,
-// the tiers' roles in words, a changed choice reaching the conversion, a file
+// the tiers' roles in words, a changed choice reaching the conversion, another
+// output format clearing the last result, a drop with no files changing
+// nothing, a file
 // the package refuses showing the package's own message, and a file large
 // enough that the zip is made in a blob: worker, under the page's own
 // Content Security Policy with no violation.
 //
 // And what the page says of itself: no request to another host ever, during
 // the load too, no request with a body, none at all once it has loaded (the
-// network is cut after the load and every conversion runs without it), and
+// network is cut after the load and every conversion runs without it, both
+// faces load with the page so a name outside Latin-1 fetches none), and
 // nothing kept: after the conversions localStorage, sessionStorage, the
 // cookies, IndexedDB and the Cache API are empty and no service worker is
 // registered. Also: with no converter beside it, the page says the converter
 // is unavailable.
 //
-// The page takes the ids and time from `?now=<ISO time>` (page/convert.js).
+// The page takes the ids and time from `?now=<ISO time>`, which it reads only
+// when served from 127.0.0.1 or localhost (page/convert.js).
 //
-// Run from plaid-igt after `bb docs`, as `bb convert-page` does:
+// Run from plaid-igt after the page is built, as `bb convert-page` does:
 //   node --import ./e2e/live/aliases.mjs ../plaid-convert/e2e/page.mjs [--site <dir>] [--keep]
 
 import { execFile } from 'node:child_process';
@@ -59,6 +63,9 @@ const CASES = [
   // An archive holding a file of 160 KB or more, which fflate deflates in a
   // blob: worker of its own.
   { input: 'long', from: 'srt', to: ['plaid-igt-json'] },
+  // Letters outside Latin-1 in the file's name and text, drawn on the page
+  // in the second face, which loaded with the page.
+  { input: 'latin', from: 'srt', to: ['plaid-igt-json', 'plaintext'] },
 ];
 
 const serve = async (handle) => {
@@ -80,7 +87,9 @@ process.exit(failed ? 1 : 0);
 async function main() {
   for (const f of ['convert.html', 'convert/convert.js', 'convert/lib/plaid-convert.js']) {
     await access(join(SITE, f)).catch(() => {
-      throw new Error(`${join(SITE, f)} is missing: build the site with \`bb docs\` first`);
+      throw new Error(
+        `${join(SITE, f)} is missing: build it with \`bb convert-page\` or \`bb docs\` first`,
+      );
     });
   }
 
@@ -108,6 +117,12 @@ async function main() {
             `${i + 1}\n${clock(i * 2)} --> ${clock(i * 2 + 1.5)}\nsawé tamika nela ilo ${i}\n`,
         ).join('\n'),
       ),
+    },
+  ];
+  fixtures.latin = [
+    {
+      name: 'łódź ŋa.srt',
+      bytes: strToU8('1\n00:00:00,000 --> 00:00:01,500\nŋa łódź ẽ ǂʼ\n'),
     },
   ];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
@@ -183,17 +198,22 @@ async function main() {
     await tab.goto(`${base}convert.html?now=${NOW}`);
     await tab.waitForSelector('#convert:not([hidden])');
     await tab.waitForLoadState('load');
-    const loaded = requests.length;
-    // The page's own stylesheet and face are in force.
+    // The page's own stylesheet and faces are in force, both faces loaded
+    // with the page, before any letter needs the second.
     const look = await tab.evaluate(async () => {
       await document.fonts.ready;
       return {
         font: getComputedStyle(document.body).fontFamily,
-        loaded: [...document.fonts].some((f) => f.status === 'loaded'),
+        faces: [...document.fonts].map((f) => f.status),
       };
     });
-    if (!look.font.startsWith('"Source Sans Plaid"') || !look.loaded) {
-      fail('look', `the page's stylesheet or face is not in force: ${JSON.stringify(look)}`);
+    const loaded = requests.length;
+    if (
+      !look.font.startsWith('"Source Sans Plaid"') ||
+      look.faces.length !== 2 ||
+      look.faces.some((f) => f !== 'loaded')
+    ) {
+      fail('look', `the page's stylesheet or faces are not in force: ${JSON.stringify(look)}`);
     }
     for (const u of requests) {
       if (!u.startsWith(base)) fail('load', `a request outside the site: ${u}`);
@@ -201,7 +221,7 @@ async function main() {
     // The network cut: every conversion below runs without it.
     await context.setOffline(true);
 
-    const idle = () => tab.waitForSelector('#convert[aria-busy="false"]');
+    const idle = () => tab.waitForSelector('#convert[data-busy="false"]');
     const choose = async (key, pick) => {
       await tab.setInputFiles('#files', paths[key]);
       if (pick) await tab.selectOption('#from', pick);
@@ -225,6 +245,8 @@ async function main() {
       ]);
       const bytes = new Uint8Array(await readFile(await download.path()));
       const [want] = expected.files;
+      const link = (await tab.textContent('#result a[download]')).trim();
+      if (link !== `Download ${want.name}`) fail(label, `the download reads ${link}`);
       if (download.suggestedFilename() !== want.name) {
         fail(label, `file name ${download.suggestedFilename()}, Node's ${want.name}`);
       }
@@ -272,6 +294,40 @@ async function main() {
       }
     }
     if (!lift) fail('LIFT', 'no FLEx conversion held a LIFT lexicon');
+
+    // Another output format after a conversion clears its result, so the
+    // download shown is never the last format's.
+    {
+      const label = 'another output format';
+      await choose('eaf');
+      await tab.selectOption('#to', 'srt');
+      await tab.click('#run');
+      await idle();
+      const before = await tab.isVisible('#result a[download]');
+      await tab.selectOption('#to', 'textgrid');
+      const left = await tab.$$eval('#result a[download]', (as) => as.length);
+      if (!before || left || (await tab.isVisible('#result'))) {
+        fail(label, `a result was ${before ? '' : 'not '}shown, ${left} downloads left after`);
+      }
+      console.log(`${label}: ${left ? 'the old download stays' : 'the result is cleared'}`);
+    }
+
+    // A drop with no files (text, a link) changes nothing.
+    {
+      const label = 'a drop with no files';
+      await tab.dispatchEvent('.drop', 'drop', {
+        dataTransfer: await tab.evaluateHandle(() => {
+          const d = new DataTransfer();
+          d.setData('text/plain', 'some words');
+          return d;
+        }),
+      });
+      const names = await tab.textContent('#names');
+      if (!(await tab.isVisible('#setup')) || !names.includes('lake.eaf')) {
+        fail(label, `the files read ${JSON.stringify(names)}`);
+      }
+      console.log(`${label}: ${names.includes('lake.eaf') ? 'the files stay' : 'CLEARED'}`);
+    }
 
     // Two choices changed on the page: the project's name, and the free
     // translation tier left out.
