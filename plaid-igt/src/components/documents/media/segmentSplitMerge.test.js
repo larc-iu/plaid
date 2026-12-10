@@ -200,6 +200,27 @@ describe('splitting a segment', () => {
     expect(segments(doc)).toEqual([{ text: 'saw', timeBegin: 0.4, timeEnd: 1, speaker: 'Tom' }]);
   });
 
+  // The ruling taken literally: the text is cut at the caret, so a caret at
+  // the very end or start of a segment of many words leaves one half no
+  // words, and that half is proposed.
+  it('splits a segment of many words in time when the caret is at an end of its text', async () => {
+    const doc = makeIgtDoc({ raw: annotated() });
+    const end = doc.alignmentTokens[0].end;
+    expect(doc.segmentSplitPlan('seg-1', { time: 4.5, at: end })).toMatchObject({
+      times: { timeBegin: 3, timeEnd: 4.5 },
+      proposal: { timeBegin: 4.5, timeEnd: 6 },
+    });
+    expect(doc.segmentSplitPlan('seg-1', { time: 4.5, at: 0 })).toMatchObject({
+      times: { timeBegin: 4.5, timeEnd: 6 },
+      proposal: { timeBegin: 3, timeEnd: 4.5 },
+    });
+    // Without a caret, the cut between words nearest the time's share.
+    expect(doc.segmentSplitPlan('seg-1', { time: 4.5 }).times).toBeUndefined();
+    expect(await doc.splitSegment('seg-1', { time: 4.5, at: end })).toBe(true);
+    expect(segments(doc)).toHaveLength(1);
+    expect(kinds(doc)).toEqual(['tokens.patchMetadata']);
+  });
+
   it('refuses a split in time at the edge, as any split', () => {
     expect(oneWord().segmentSplitPlan('seg-1', { time: 0.995 })).toEqual({
       error: 'Playback is too close to the edge of the segment.',

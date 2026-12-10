@@ -120,14 +120,16 @@ test('split and merge with proposals, kept on the document', async ({ page }) =>
     [8, 10],
   ]);
 
-  // The segment merged with the proposal after it takes its time, and the
-  // proposal goes.
+  // The segment merged with the proposal after it takes its time, in one
+  // write: the proposal stays kept, hidden under the segment, as a proposal
+  // typed into is.
   await first.focus();
   await first.press('Alt+M');
   await expect.poll(segments).toEqual([['uno', 1, 3]]);
   await expect(proposal('0:02.000')).toHaveCount(0);
-  await expect.poll(keptRegions).toEqual([
+  expect(await keptRegions()).toEqual([
     [1, 3],
+    [2, 3],
     [4, 6],
     [8, 10],
   ]);
@@ -138,4 +140,57 @@ test('split and merge with proposals, kept on the document', async ({ page }) =>
   await expect(proposal('0:04.000')).toBeVisible({ timeout: 20000 });
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('uno');
   expect(await proposalTimes()).toHaveLength(2);
+});
+
+// Two speakers' turns, one proposal each: neither a merge of the proposals
+// nor a merge of Ana's segment with Ben's proposal takes Ben's turn.
+test("refuses to merge across speakers, and keeps the other speaker's turn", async ({ page }) => {
+  test.setTimeout(120_000);
+  const { projectId: project, documentId: doc } = await createScratchProject({
+    name: `media merge speakers ${Date.now()}`,
+    docName: 'speakers',
+    body: '',
+  });
+  await client.documents.uploadMedia(
+    doc,
+    new File([wavBytes(8)], 'two.wav', { type: 'audio/wav' }),
+  );
+  const media = await fetch(`${CORE}/api/v1/documents/${doc}/media`, {
+    headers: { Authorization: `Bearer ${readToken().token}` },
+  });
+  const before = (await client.documents.get(doc)).metadata || {};
+  await client.documents.setMetadata(doc, {
+    ...before,
+    speechDetection: {
+      media: await mediaFingerprint(await media.blob()),
+      method: 'builtin:silero',
+      regions: [1, 3, 4, 6],
+      speakers: ['Ana', 'Ben'],
+      dismissed: [],
+    },
+  });
+  const regions = async () =>
+    (await client.documents.get(doc)).metadata?.speechDetection?.regions ?? null;
+
+  await seedAuth(page);
+  await page.goto(`/#/projects/${project}/documents/${doc}?tab=media`);
+  const ana = page.getByLabel('Proposed segment at 0:01.000, text');
+  await expect(ana).toBeVisible({ timeout: 20000 });
+  await ana.focus();
+  await ana.press('Alt+M');
+  await expect(page.getByText('The two segments have different speakers.')).toBeVisible();
+  expect(await regions()).toEqual([1, 3, 4, 6]);
+
+  // Ana's proposal typed into is her segment, and it does not take Ben's
+  // proposal either.
+  await ana.fill('hola');
+  await ana.press('Enter');
+  const row = page.getByLabel('Segment 1 text');
+  await expect(row).toHaveValue('hola', { timeout: 10000 });
+  await row.focus();
+  await row.press('Alt+M');
+  await expect(page.getByText('The two segments have different speakers.').first()).toBeVisible();
+  await expect(page.getByLabel('Proposed segment at 0:04.000, text')).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/merge-speakers-refused.png` });
+  await expect(page.getByLabel('Segment 1 end seconds')).toHaveValue('03');
 });

@@ -4,8 +4,10 @@ import { createScratchProject, roleOf } from './fixtureProject.js';
 import { wavBytes } from './bugbash/harness.mjs';
 import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
-// Transcribing before diarization: segments with no speaker made to overlap,
-// by a typed time and by a drag on the timeline, are saved, and each one
+// Transcribing before diarization. An edge or a drag from a gap that slips a
+// pixel or a few into a neighbour lands on its edge, and nobody is given a
+// speaker. Segments with no speaker made to overlap on purpose, by a typed
+// time and by a drag from inside another segment, are saved, and each one
 // without a speaker in the overlap is given a placeholder, Speaker 1, Speaker
 // 2, read back from the server. A throwaway project.
 
@@ -36,7 +38,7 @@ test.beforeAll(async () => {
     speechDetection: {
       media: await mediaFingerprint(await media.blob()),
       method: 'builtin:silero',
-      regions: [1, 3, 4, 6],
+      regions: [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5],
       dismissed: [],
     },
   });
@@ -56,36 +58,8 @@ const segments = async () => {
     .sort((a, b) => a[1] - b[1] || a[2] - b[2]);
 };
 
-test('segments with no speaker overlap and are given placeholder speakers', async ({ page }) => {
-  test.setTimeout(120_000);
-  await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
-  const proposal = (time) => page.getByLabel(`Proposed segment at ${time}, text`);
-  await expect(proposal('0:01.000')).toBeVisible({ timeout: 20000 });
-  await proposal('0:01.000').fill('uno');
-  await proposal('0:01.000').press('Enter');
-  await expect(page.getByLabel('Segment 1 text')).toHaveValue('uno', { timeout: 10000 });
-  await proposal('0:04.000').fill('dos');
-  await proposal('0:04.000').press('Enter');
-  await expect(page.getByLabel('Segment 2 text')).toHaveValue('dos', { timeout: 10000 });
-  await expect.poll(segments).toEqual([
-    ['uno', 1, 3, null],
-    ['dos', 4, 6, null],
-  ]);
-
-  // The second's start typed back into the first.
-  const start = page.getByLabel('Segment 2 start seconds');
-  await start.click();
-  await start.fill('02');
-  await start.press('Enter');
-  await expect.poll(segments).toEqual([
-    ['uno', 1, 3, 'Speaker 1'],
-    ['dos', 2, 6, 'Speaker 2'],
-  ]);
-  await expect(page.getByLabel('Segment 1 speaker')).toHaveValue('Speaker 1');
-  await expect(page.getByLabel('Segment 2 speaker')).toHaveValue('Speaker 2');
-
-  // A new segment dragged out over the second: Speaker 2 is taken there.
+// The timeline's scale, and the x of a time on screen.
+const timelineAt = async (page) => {
   const pps = Number(
     (
       await page
@@ -94,27 +68,119 @@ test('segments with no speaker overlap and are given placeholder speakers', asyn
         .textContent()
     ).match(/\d+/)[0],
   );
-  const track = page.locator('[data-timeline="track"]');
-  const box = await track.boundingBox();
+  const box = await page.locator('[data-timeline="track"]').boundingBox();
   const scroll = await page.evaluate(
     () => document.querySelector('[data-timeline="track"]').parentElement.scrollLeft,
   );
-  const xAt = (s) => box.x + s * pps - scroll;
-  const y = box.y + box.height - 6;
-  await page.mouse.move(xAt(8), y);
+  return { pps, y: box.y + box.height - 6, xAt: (s) => box.x + s * pps - scroll };
+};
+
+const typeInto = async (page, time, text, n) => {
+  const box = page.getByLabel(`Proposed segment at ${time}, text`);
+  await box.fill(text);
+  await box.press('Enter');
+  await expect(page.getByLabel(`Segment ${n} text`)).toHaveValue(text, { timeout: 10000 });
+};
+
+test.describe.configure({ mode: 'serial' });
+
+// Seven segments of half a second, "s1" at 1 s to "s7" at 7 s, half a
+// second apart, none with a speaker.
+const NAMES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'];
+
+test('a slipped edge or gap drag stops at the neighbour, and nobody is labelled', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.getByLabel('Proposed segment at 0:01.000, text')).toBeVisible({
+    timeout: 20000,
+  });
+  for (const [i, name] of NAMES.entries()) {
+    await typeInto(page, `0:0${i + 1}.000`, name, i + 1);
+  }
+  const { xAt, y } = await timelineAt(page);
+  const drag = async (from, to) => {
+    await page.mouse.move(from, y);
+    await page.mouse.down();
+    await page.mouse.move((from + to) / 2, y, { steps: 4 });
+    await page.mouse.move(to, y, { steps: 4 });
+    await page.mouse.up();
+  };
+
+  // A right edge dragged 1, 2 and 4 px past the next segment's start lands
+  // on it. The grip is pressed 2 px inside the edge.
+  for (const [name, end, px] of [
+    ['s1', 1.5, 1],
+    ['s3', 3.5, 2],
+    ['s5', 5.5, 4],
+  ]) {
+    await drag(xAt(end) - 2, xAt(end + 0.5) - 2 + px);
+    await expect.poll(segments).toContainEqual([name, end - 0.5, end + 0.5, null]);
+  }
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/slip-edge.png` });
+
+  // A new segment dragged from the middle of a gap, ending 1, 2 and 4 px
+  // inside the next segment.
+  for (const [from, to, text, px] of [
+    [2.7, 3, 'g1', 1],
+    [4.7, 5, 'g2', 2],
+    [6.7, 7, 'g3', 4],
+  ]) {
+    await drag(xAt(from), xAt(to) + px);
+    const popText = page.getByPlaceholder('Text of this segment');
+    await expect(popText).toBeVisible({ timeout: 5000 });
+    await popText.fill(text);
+    await popText.press('Control+Enter');
+    await expect
+      .poll(async () => (await segments()).find((seg) => seg[0] === text)?.slice(2))
+      .toEqual([to, null]);
+  }
+  expect((await segments()).every((seg) => seg[3] === null)).toBe(true);
+});
+
+test('segments with no speaker overlap on purpose and are given placeholders', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.getByLabel('Segment 1 text')).toHaveValue('s1', { timeout: 20000 });
+
+  // "s2"'s end, 2.500, typed to 3.500, over "g1" (about 2.7 to 3 s) and "s3"
+  // (3 to 4 s). "s2" starts first and is Speaker 1, the other two Speaker 2.
+  const end = page.getByLabel('Segment 2 end seconds');
+  await end.click();
+  await end.fill('03');
+  await end.press('Enter');
+  await expect.poll(segments).toContainEqual(['s2', 2, 3.5, 'Speaker 1']);
+  await expect
+    .poll(async () => (await segments()).find((seg) => seg[0] === 'g1')[3])
+    .toBe('Speaker 2');
+  await expect.poll(segments).toContainEqual(['s3', 3, 4, 'Speaker 2']);
+  await expect(page.getByLabel('Segment 2 speaker')).toHaveValue('Speaker 1');
+
+  // A drag that starts inside "s6" (6 to 6.5 s) and runs on over "g3" and
+  // into "s7": an overlap meant.
+  const { xAt, y } = await timelineAt(page);
+  await page.mouse.move(xAt(6.2), y);
   await page.mouse.down();
-  await page.mouse.move(xAt(6.5), y, { steps: 5 });
-  await page.mouse.move(xAt(5), y, { steps: 5 });
+  await page.mouse.move(xAt(6.8), y, { steps: 5 });
+  await page.mouse.move(xAt(7.3), y, { steps: 5 });
   await page.mouse.up();
   const text = page.getByPlaceholder('Text of this segment');
   await expect(text).toBeVisible({ timeout: 5000 });
-  await text.fill('tres');
+  await text.fill('meant');
   await text.press('Control+Enter');
   await expect
-    .poll(async () => (await segments()).find((s) => s[0] === 'tres')?.[3])
-    .toBe('Speaker 1');
-  const made = (await segments()).find((s) => s[0] === 'tres');
-  expect(made[1]).toBeCloseTo(5, 1);
-  expect(made[2]).toBeCloseTo(8, 1);
+    .poll(async () => (await segments()).find((seg) => seg[0] === 'meant')?.[3])
+    .toBe('Speaker 2');
+  const all = await segments();
+  const speakerOf = (name) => all.find((seg) => seg[0] === name)[3];
+  expect(speakerOf('s6')).toBe('Speaker 1');
+  expect(speakerOf('g3')).toBe('Speaker 1');
+  expect(speakerOf('s7')).toBe('Speaker 1');
+  // Untouched: no overlap of theirs was made.
+  expect(speakerOf('s4')).toBeNull();
+  expect(speakerOf('s5')).toBeNull();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/overlap-speakers.png` });
 });

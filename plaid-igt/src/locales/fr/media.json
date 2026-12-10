@@ -313,10 +313,12 @@
   "Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here.": "{skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents.",
   "No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
   "Skipped {short, plural, one {# proposed segment} other {# proposed segments}} shorter than a second.": "{short, plural, one {# segment proposé ignoré, plus court} other {# segments proposés ignorés, plus courts}} qu’une seconde.",
-  "The recording is still loading.": "L’enregistrement est encore en cours de chargement.",
   "the selected segment's or proposal's card splits it at playback and merges it with the next, also outside a text box by the same keys": "la carte du segment ou de la proposition sélectionnés le coupe à la lecture et le fusionne avec le suivant, aussi hors d’une zone de texte avec les mêmes touches",
-  "a segment of one word splits in time, and the half without it becomes a proposal": "un segment d’un seul mot se coupe dans le temps, et la moitié sans le mot devient une proposition",
   "split and merge a proposal by the same keys and card as a segment": "couper et fusionner une proposition avec les mêmes touches et la même carte qu’un segment",
   "a segment cannot run into one with the same speaker": "un segment ne peut pas empiéter sur un segment du même locuteur",
-  "a segment without a speaker made to overlap another is given one, Speaker 1, Speaker 2 and so on, to rename like any other": "un segment sans locuteur qu’on fait chevaucher un autre en reçoit un, Locuteur 1, Locuteur 2 et ainsi de suite, à renommer comme les autres"
+  "a segment without a speaker made to overlap another is given one: Speaker 1, Speaker 2…": "un segment sans locuteur qu’on fait chevaucher un autre en reçoit un : Speaker 1, Speaker 2…",
+  "Playback is in more than one segment or proposed segment. Select one.": "La lecture est dans plus d’un segment ou segment proposé. Sélectionnez-en un.",
+  "The two segments have different speakers.": "Les deux segments ont des locuteurs différents.",
+  "The two segments are from different channels.": "Les deux segments viennent de canaux différents.",
+  "a segment of one word, or with the caret at an end of its text, splits in time, and the half with no words becomes a proposal": "un segment d’un seul mot, ou avec le curseur à un bout de son texte, se coupe dans le temps, et la moitié sans mots devient une proposition"
 }

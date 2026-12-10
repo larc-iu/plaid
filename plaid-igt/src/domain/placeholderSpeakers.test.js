@@ -12,7 +12,7 @@ const seg = (id, timeBegin, timeEnd, speaker) => ({
 
 describe('placeholderSpeakers', () => {
   it('labels two unlabelled segments that overlap, the earlier first', () => {
-    expect(placeholderSpeakers([seg('b', 2, 4), seg('a', 1, 3)])).toEqual(
+    expect(placeholderSpeakers([seg('b', 2, 4), seg('a', 1, 3)], ['b'])).toEqual(
       new Map([
         ['a', 'Speaker 1'],
         ['b', 'Speaker 2'],
@@ -22,11 +22,10 @@ describe('placeholderSpeakers', () => {
 
   it('takes the lowest number no segment it overlaps carries', () => {
     const tokens = [seg('a', 0, 5, 'Speaker 1'), seg('b', 1, 2, 'Speaker 3'), seg('c', 1, 4)];
-    expect(placeholderSpeakers(tokens)).toEqual(new Map([['c', 'Speaker 2']]));
+    expect(placeholderSpeakers(tokens, ['c'])).toEqual(new Map([['c', 'Speaker 2']]));
     // A number carried by a segment it does not overlap is free.
-    expect(
-      placeholderSpeakers([seg('a', 0, 1, 'Speaker 1'), seg('b', 2, 4), seg('c', 3, 5)]),
-    ).toEqual(
+    const apart = [seg('a', 0, 1, 'Speaker 1'), seg('b', 2, 4), seg('c', 3, 5)];
+    expect(placeholderSpeakers(apart, ['c'])).toEqual(
       new Map([
         ['b', 'Speaker 1'],
         ['c', 'Speaker 2'],
@@ -35,10 +34,29 @@ describe('placeholderSpeakers', () => {
   });
 
   it('labels nothing that overlaps nothing, and nothing labelled', () => {
-    expect(placeholderSpeakers([seg('a', 0, 1), seg('b', 1, 2), seg('c', 3, 4, 'Ana')])).toEqual(
-      new Map(),
+    const touching = [seg('a', 0, 1), seg('b', 1, 2), seg('c', 3, 4, 'Ana')];
+    expect(placeholderSpeakers(touching, ['b'])).toEqual(new Map());
+    const crossTalk = [seg('a', 0, 2, 'Ana'), seg('b', 1, 3, 'Ben')];
+    expect(placeholderSpeakers(crossTalk, ['a'])).toEqual(new Map());
+  });
+
+  it('is in English whatever the language, as stored data', () => {
+    expect(placeholderSpeakers([seg('a', 0, 2), seg('b', 1, 3)], ['b']).get('a')).toBe('Speaker 1');
+  });
+
+  it('leaves an overlap the action does not make or touch', () => {
+    // a and b overlap already (data from elsewhere). c is moved over d.
+    const tokens = [seg('a', 0, 2), seg('b', 1, 3), seg('c', 5, 7), seg('d', 6, 8)];
+    expect(placeholderSpeakers(tokens, ['c'])).toEqual(
+      new Map([
+        ['c', 'Speaker 1'],
+        ['d', 'Speaker 2'],
+      ]),
     );
-    expect(placeholderSpeakers([seg('a', 0, 2, 'Ana'), seg('b', 1, 3, 'Ben')])).toEqual(new Map());
+    // A neighbour is labelled for its overlap with the changed one, and x,
+    // which overlaps only y, is left alone.
+    const chain = [seg('x', 0, 2), seg('y', 1, 4), seg('z', 3, 5)];
+    expect([...placeholderSpeakers(chain, ['z']).keys()].sort()).toEqual(['y', 'z']);
   });
 });
 

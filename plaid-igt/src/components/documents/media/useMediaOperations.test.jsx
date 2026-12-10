@@ -1425,15 +1425,42 @@ describe('useMediaOperations: split and merge of proposals', () => {
     await h.unmount();
   });
 
-  it('stretches the next segment back over a proposal, and the proposal goes', async () => {
+  // One write, the segment's times: the segment hides the proposal it
+  // covers, and the kept proposals are not written.
+  it('stretches the next segment back over a proposal, in one write', async () => {
     const h = await mountWith();
     await h.step(async () => {
       await h.api.handleMergeSegment('vad-3.000-5.000');
     });
     expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 3, timeEnd: 7 });
-    expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-8.000-9.000']);
     expect(h.api.selection).toEqual({ start: 3, end: 7 });
-    expect(await keptTimes(h)).toEqual([1, 3, 8, 9]);
+    expect(await keptTimes(h)).toBeNull();
+    await h.unmount();
+  });
+
+  it("refuses to stretch a segment over another speaker's proposal", async () => {
+    notifyError.mockClear();
+    const h = await mountWith({
+      storedMetadata: {
+        speechDetection: {
+          media: 'print:a',
+          method: null,
+          regions: [8, 9],
+          speakers: ['Ben'],
+          dismissed: [],
+        },
+      },
+    });
+    let ok;
+    await h.step(async () => {
+      ok = await h.api.handleMergeSegment('s1');
+    });
+    expect(ok).toBe(false);
+    expect(notifyError).toHaveBeenCalledWith(
+      'The two segments have different speakers.',
+      'Not merged',
+    );
+    expect(h.doc.updateAlignmentBounds).not.toHaveBeenCalled();
     await h.unmount();
   });
 
@@ -1445,7 +1472,6 @@ describe('useMediaOperations: split and merge of proposals', () => {
       await settle();
     });
     expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 5.5, timeEnd: 9 });
-    expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-3.000-5.000']);
     await h.unmount();
   });
 
@@ -1505,6 +1531,61 @@ describe('useMediaOperations: split and merge of proposals', () => {
     });
     expect(h.api.selection).toEqual({ start: 5.5, end: 6 });
     await h.unmount();
+  });
+
+  // A recording whose print is unknown keeps no proposals: the split goes,
+  // and its other half is left a gap.
+  it('splits a one-word segment without proposing the other half when proposals cannot be kept', async () => {
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      alignmentTokens: [S1],
+      segmentSplitPlan: vi.fn(() => ({
+        segment: S1,
+        time: 6,
+        at: null,
+        times: { timeBegin: 5.5, timeEnd: 6 },
+        proposal: { timeBegin: 6, timeEnd: 7 },
+        loss: { annotations: 0, links: 0 },
+      })),
+      splitSegment: vi.fn(async () => true),
+    });
+    const h = await mountMedia({ doc });
+    await loadRecording(h, fakeMediaElement([], { currentTime: 6 }));
+    let ok;
+    await h.step(async () => {
+      ok = await h.api.handleSplitSegment('s1');
+    });
+    expect(ok).toBe(true);
+    expect(doc.splitSegment).toHaveBeenCalled();
+    expect(h.api.vad.proposals).toEqual([]);
+    await h.unmount();
+  });
+
+  it('names a proposal when playback is in a segment and a proposal', async () => {
+    notifyError.mockClear();
+    // Ben's proposal over Ana's segment, shown as cross-talk.
+    const h2 = await mountWith(
+      {
+        storedMetadata: {
+          speechDetection: {
+            media: 'print:a',
+            method: null,
+            regions: [5, 6.5],
+            speakers: ['Ben'],
+            dismissed: [],
+          },
+        },
+      },
+      6,
+    );
+    expect(h2.api.vad.proposals).toHaveLength(1);
+    await h2.step(async () => {
+      await h2.api.handleSplitSegment();
+    });
+    expect(notifyError).toHaveBeenCalledWith(
+      'Playback is in more than one segment or proposed segment. Select one.',
+      'Not split',
+    );
+    await h2.unmount();
   });
 
   it('a caret at the start of the text reaches the plan', async () => {

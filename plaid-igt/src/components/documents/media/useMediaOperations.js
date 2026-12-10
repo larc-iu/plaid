@@ -21,6 +21,7 @@ import { hasLoss } from '@ui/domain/annotationLoss.js';
 import { t } from '@ui/lib/i18n.js';
 import { shownOrRefused } from './shownOrRefused.js';
 import {
+  halfProposal,
   mergePlan,
   mergeRegions,
   proposalSplitProblem,
@@ -28,7 +29,6 @@ import {
   toMs,
   transcriptOrder,
   withRegion,
-  withoutRegion,
 } from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
@@ -1344,19 +1344,23 @@ export const useMediaOperations = () => {
   // Split a segment or a proposal at playback, from the timeline's card, the
   // keyboard or a row. `offset` is the caret in the segment's text (code
   // points), where the text is cut, between words; without one the text is
-  // cut in proportion to the time. A segment with no cut between words is
-  // split in time only: it keeps its text, with the first half unless the
-  // caret is at its start, and the other half becomes a proposal. A proposal
-  // has no text, so it becomes two. Asks first only when the split would
-  // delete annotations. The left half stays selected.
+  // cut in proportion to the time. A segment with no cut between words, or
+  // with the caret at the very start or end of its text, is split in time
+  // only: it keeps its text, with the first half unless the caret is at its
+  // start, and the other half becomes a proposal, on the channel of the
+  // segment's speaker in a per-speaker recording. A proposal has no text, so
+  // it becomes two. Asks first only when the split would delete
+  // annotations. The left half stays selected.
   const handleSplitSegment = useCallback(
     async (id = null, { offset = null } = {}) => {
       const target = id ?? segmentAtHand('split');
       if (!target) {
         notifyError(
-          underPlayback().length > 1
-            ? t('Playback is in two segments. Select one.')
-            : t('Playback must be inside a segment.'),
+          underPlayback().length < 2
+            ? t('Playback must be inside a segment.')
+            : underPlayback().every((row) => row.kind === 'segment')
+              ? t('Playback is in two segments. Select one.')
+              : t('Playback is in more than one segment or proposed segment. Select one.'),
           t('Not split'),
         );
         return false;
@@ -1387,12 +1391,6 @@ export const useMediaOperations = () => {
         notifyError(plan.error, t('Not split'));
         return false;
       }
-      // The other half of a split in time is a proposal, which only a known
-      // recording can keep.
-      if (plan.proposal && !vad.canKeep) {
-        notifyError(t('The recording is still loading.'), t('Not split'));
-        return false;
-      }
       if (
         hasLoss(plan.loss) &&
         !(await confirm({
@@ -1410,12 +1408,12 @@ export const useMediaOperations = () => {
       if (!ok) return false;
       // Proposed once the segment's new times show: a refusal before then
       // leaves no proposal. One refused by the server later is under the
-      // segment again, which hides it.
-      if (plan.proposal) {
-        const speaker = (plan.segment.metadata?.speaker || '').trim();
-        vad.reshape((regions) =>
-          withRegion(regions, { ...plan.proposal, ...(speaker ? { speaker } : {}) }),
-        );
+      // segment again, which hides it. A recording whose print is not known
+      // (still loading, or unreadable) keeps no proposals, so the other half
+      // is left as a gap.
+      if (plan.proposal && vad.canKeep) {
+        const half = halfProposal(plan.proposal, plan.segment.metadata?.speaker, channelSpeakers);
+        vad.reshape((regions) => withRegion(regions, half));
       }
       setSelection({ start: begin, end: time });
       return ok;
@@ -1430,6 +1428,7 @@ export const useMediaOperations = () => {
       stopPlayingAt,
       getCurrentTime,
       currentTime,
+      channelSpeakers,
     ],
   );
 
@@ -1458,20 +1457,18 @@ export const useMediaOperations = () => {
         return true;
       }
       if (reshaped.kind === 'stretch') {
-        const { segment, proposal, times } = reshaped;
+        // One write: the segment's times. The proposal is not taken away, the
+        // segment over it hides it (useVadProposals), as a proposal typed
+        // into is hidden, and a refusal leaves both as they were.
+        const { segment, times } = reshaped;
         const problem = doc.segmentTimesProblem(segment.id, times);
         if (problem) {
           notifyError(problem, t('Not merged'));
           return false;
         }
         const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
-        if (!ok) return false;
-        // Taken away once the segment's new times show. Should the server
-        // refuse them later, the segment goes back and the proposal stays
-        // gone: Detect proposes it again.
-        vad.reshape((regions) => withoutRegion(regions, proposal.id));
-        setSelection({ start: times.timeBegin, end: times.timeEnd });
-        return true;
+        if (ok) setSelection({ start: times.timeBegin, end: times.timeEnd });
+        return ok;
       }
       const plan = doc.segmentMergePlan(target);
       if (plan.error) {

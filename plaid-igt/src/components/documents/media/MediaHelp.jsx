@@ -128,7 +128,9 @@ export function MediaHelp() {
             keys: chord('media.split'),
           }),
           tx('{keys} to merge it with the next', { keys: chord('media.merge') }),
-          t('a segment of one word splits in time, and the half without it becomes a proposal'),
+          t(
+            'a segment of one word, or with the caret at an end of its text, splits in time, and the half with no words becomes a proposal',
+          ),
           t('the bin deletes a segment and its text, asking first when the text has annotations'),
         ]}
       />
@@ -198,7 +200,7 @@ export function MediaHelp() {
           t('a new segment keeps the last speaker'),
           t('two segments may overlap in time only when their speakers differ (cross-talk)'),
           t(
-            'a segment without a speaker made to overlap another is given one, Speaker 1, Speaker 2 and so on, to rename like any other',
+            'a segment without a speaker made to overlap another is given one: Speaker 1, Speaker 2…',
           ),
         ]}
       />

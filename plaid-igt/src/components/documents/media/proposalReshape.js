@@ -44,8 +44,17 @@ export const splitRegion = (regions, id, time) =>
       : [r],
   );
 
-/** `regions` without the one `id` names. */
-export const withoutRegion = (regions, id) => regions.filter((r) => proposalId(r) !== id);
+/**
+ * The proposal a split in time leaves over `times`, for a segment of
+ * `speaker`: that speaker, and in a per-speaker recording that speaker's
+ * channel (`channelSpeakers`, the speaker on each channel), as detection's
+ * proposals carry them.
+ */
+export const halfProposal = (times, speaker, channelSpeakers) => {
+  const who = (speaker || '').trim();
+  const channel = who && channelSpeakers ? channelSpeakers.indexOf(who) : -1;
+  return { ...times, ...(who ? { speaker: who } : {}), ...(channel >= 0 ? { channel } : {}) };
+};
 
 /** `regions` with `region` added, in time order. */
 export const withRegion = (regions, region) =>
@@ -86,41 +95,67 @@ export const transcriptOrder = (tokens, proposals) =>
     })),
   ].sort((a, b) => a.timeBegin - b.timeBegin);
 
+const speakerOf = (row) =>
+  ((row.kind === 'segment' ? row.item.metadata?.speaker : row.item.speaker) || '').trim();
+const overlaps = (a, b) => a.timeBegin < b.timeEnd && a.timeEnd > b.timeBegin;
+
+/**
+ * The row a merge of `rows[i]` takes with it. A proposal's is the next row.
+ * A segment's is the next segment, unless a proposal that does not overlap
+ * it comes before that segment, so a proposal of another speaker talking
+ * over it is passed by.
+ */
+const nextRow = (rows, i) => {
+  const row = rows[i];
+  if (row.kind === 'proposal') return rows[i + 1] ?? null;
+  for (const later of rows.slice(i + 1)) {
+    if (later.kind === 'segment' || !overlaps(later, row)) return later;
+  }
+  return null;
+};
+
 /**
  * How merging row `id` (a segment or a proposal) with the next row would go:
  * - `{ kind: 'segments' }`, two segments, the document's own merge;
  * - `{ kind: 'proposals', first, next, merged }`, one proposal over both
- *   spans, with the first one's speaker and channel, or the next one's
- *   speaker when the first has none;
+ *   spans, with the first one's speaker, else the next one's, and the first
+ *   one's channel;
  * - `{ kind: 'stretch', segment, proposal, times }`, the segment's time
- *   stretched over the proposal, which goes;
+ *   stretched over the proposal's, which the segment then hides;
  * - `{ error }`.
- * The next row is the next in the transcript's order. Two rows that overlap
- * in time are not merged, as two segments are not, and a merged proposal
- * keeps the overlap rule with the segments.
+ * The next row is as `nextRow` has it. Two rows that overlap in time are not
+ * merged, as two segments are not. Nor are two with different speakers, or
+ * two proposals from different channels, since one would take the other's
+ * speech. A merged proposal keeps the overlap rule with the segments.
  */
 export const mergePlan = (tokens, proposals, id) => {
   const rows = transcriptOrder(tokens, proposals);
   const i = rows.findIndex((r) => r.id === id);
   if (i < 0) return { error: t('Segment not found') };
   const row = rows[i];
-  const next = rows[i + 1];
+  const next = nextRow(rows, i);
   if (!next) return { error: t('This is the last segment.') };
   if (row.kind === 'segment' && next.kind === 'segment') return { kind: 'segments' };
-  if (next.timeBegin < row.timeEnd && next.timeEnd > row.timeBegin) {
-    return { error: t('The next segment overlaps this one.') };
-  }
+  if (overlaps(next, row)) return { error: t('The next segment overlaps this one.') };
+  const [mine, theirs] = [speakerOf(row), speakerOf(next)];
+  const proposal = row.kind === 'proposal' ? row : next;
+  const segment = row.kind === 'segment' ? row : next.kind === 'segment' ? next : null;
+  // A segment hides only a proposal of its own speaker or of none.
+  const differ = segment
+    ? speakerOf(proposal) !== '' && speakerOf(proposal) !== speakerOf(segment)
+    : mine !== '' && theirs !== '' && mine !== theirs;
+  if (differ) return { error: t('The two segments have different speakers.') };
   const times = {
     timeBegin: Math.min(row.timeBegin, next.timeBegin),
     timeEnd: Math.max(row.timeEnd, next.timeEnd),
   };
-  if (row.kind === 'proposal' && next.kind === 'proposal') {
+  if (!segment) {
     const first = row.item;
-    const merged = {
-      ...first,
-      ...times,
-      ...(first.speaker || !next.item.speaker ? {} : { speaker: next.item.speaker }),
-    };
+    const [a, b] = [first.channel, next.item.channel];
+    if (Number.isInteger(a) && Number.isInteger(b) && a !== b) {
+      return { error: t('The two segments are from different channels.') };
+    }
+    const merged = { ...first, ...times, ...(mine || !theirs ? {} : { speaker: theirs }) };
     delete merged.id;
     const problem = overlapProblem(
       tokens,
@@ -130,7 +165,5 @@ export const mergePlan = (tokens, proposals, id) => {
     if (problem) return { error: problem };
     return { kind: 'proposals', first, next: next.item, merged };
   }
-  const segment = row.kind === 'segment' ? row.item : next.item;
-  const proposal = row.kind === 'proposal' ? row.item : next.item;
-  return { kind: 'stretch', segment, proposal, times };
+  return { kind: 'stretch', segment: segment.item, proposal: proposal.item, times };
 };

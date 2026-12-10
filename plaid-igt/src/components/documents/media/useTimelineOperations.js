@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { clampResize, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
-import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
+import { clampResize, freeStretch, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
 import { readTimelineView, writeTimelineView } from './timelineView.js';
 
 // Constants
@@ -358,18 +357,10 @@ export const useTimelineOperations = (mediaOps) => {
       const currentTime = getTimeFromPosition(event.clientX) + offset;
 
       // An edge stops at the recording's ends, 0.1 s short of the segment's
-      // other edge, and at a segment with the same speaker (alignmentTimes).
-      // An unlabelled segment it comes to overlap, or this one, is given a
-      // placeholder speaker by the write (placeholderSpeakers.js).
-      const clamped = clampResize(
-        allAsLabelled(doc.alignmentTokens),
-        token.id,
-        handle,
-        currentTime,
-        {
-          duration: mediaOps.duration,
-        },
-      );
+      // other edge, and at any segment it may not overlap (alignmentTimes).
+      const clamped = clampResize(doc.alignmentTokens || [], token.id, handle, currentTime, {
+        duration: mediaOps.duration,
+      });
       const next =
         handle === 'left'
           ? { start: clamped, end: bounds.end }
@@ -413,13 +404,19 @@ export const useTimelineOperations = (mediaOps) => {
     }
   }, [doc, handleAlignmentCreated]);
 
-  // Where the drag from `dragStart` has reached at `time`. It goes over
-  // other segments: a new segment has no speaker until the save, which gives
-  // placeholder speakers where it overlaps (placeholderSpeakers.js) and
-  // refuses only the same speaker.
+  // Where the drag from `dragStart` has reached at `time`: from a gap,
+  // stopped at the edges of the segments either side, as a dragged edge is
+  // (freeStretch), so a slip of a pixel into a neighbour never makes an
+  // overlap. From inside a segment it is drawn as it is, an overlap meant,
+  // which the save keeps with placeholder speakers where needed
+  // (placeholderSpeakers.js).
   const dragRange = useCallback(
-    (time) => ({ start: Math.min(dragStart, time), end: Math.max(dragStart, time) }),
-    [dragStart],
+    (time) => {
+      const free = freeStretch(doc.alignmentTokens || [], dragStart);
+      const reached = free ? Math.min(free.ceiling, Math.max(free.floor, time)) : time;
+      return { start: Math.min(dragStart, reached), end: Math.max(dragStart, reached) };
+    },
+    [doc, dragStart],
   );
 
   const handleMouseMove = useCallback(

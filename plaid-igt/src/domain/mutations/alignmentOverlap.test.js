@@ -253,6 +253,26 @@ describe('placeholder speakers on overlap', () => {
     expect(speakerOf(doc, 'a-1')).toBe('Speaker 1');
   });
 
+  it('labels only the overlap the action makes, not one elsewhere in the layer', async () => {
+    // a-1 and a-2 overlap already (data from elsewhere), a-3 is moved over a-4.
+    const doc = makeDoc(
+      buildRawDoc({
+        body: 'kai pele dunu kata',
+        alignmentTokens: [
+          { id: 'a-1', text: 'text-1', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 2 } },
+          { id: 'a-2', text: 'text-1', begin: 4, end: 8, metadata: { timeBegin: 1, timeEnd: 3 } },
+          { id: 'a-3', text: 'text-1', begin: 9, end: 13, metadata: { timeBegin: 5, timeEnd: 6 } },
+          { id: 'a-4', text: 'text-1', begin: 14, end: 18, metadata: { timeBegin: 7, timeEnd: 8 } },
+        ],
+      }),
+    );
+    expect(await doc.updateAlignmentBounds('a-3', { timeBegin: 5, timeEnd: 7.5 })).toBe(true);
+    expect(speakerOf(doc, 'a-3')).toBe('Speaker 1');
+    expect(speakerOf(doc, 'a-4')).toBe('Speaker 2');
+    expect(speakerOf(doc, 'a-1')).toBeUndefined();
+    expect(speakerOf(doc, 'a-2')).toBeUndefined();
+  });
+
   it('refuses clearing the speaker of a segment that overlaps another, as before', async () => {
     const doc = makeDoc(crossTalk());
     expect(await doc.updateAlignmentSpeaker('a-1', '')).toBe(false);

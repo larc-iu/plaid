@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  halfProposal,
   mergePlan,
   mergeRegions,
   proposalId,
@@ -8,7 +9,6 @@ import {
   toMs,
   transcriptOrder,
   withRegion,
-  withoutRegion,
 } from './proposalReshape.js';
 
 // The fixed rules of a proposal's split and merge, on the lists the
@@ -45,6 +45,19 @@ describe('splitting a proposal', () => {
     ]);
   });
 
+  // A one-word segment's other half, in a per-speaker recording.
+  it("proposes a split's other half with the segment's speaker and channel", () => {
+    const times = { timeBegin: 2, timeEnd: 3 };
+    expect(halfProposal(times, 'Ben', ['Ana', 'Ben'])).toEqual({
+      ...times,
+      speaker: 'Ben',
+      channel: 1,
+    });
+    expect(halfProposal(times, 'Cy', ['Ana', 'Ben'])).toEqual({ ...times, speaker: 'Cy' });
+    expect(halfProposal(times, '', ['Ana', 'Ben'])).toEqual(times);
+    expect(halfProposal(times, 'Ana', null)).toEqual({ ...times, speaker: 'Ana' });
+  });
+
   it('takes times to the millisecond, as a kept proposal is stored', () => {
     expect(toMs(2.0004999)).toBe(2);
     expect(toMs(2.0005)).toBe(2.001);
@@ -74,8 +87,45 @@ describe('merging with the next row', () => {
       { timeBegin: 2.5, timeEnd: 3, speaker: 'Ben', channel: 1 },
     ];
     expect(mergeRegions(regions, a.id, b.id, plan.merged)).toEqual([plan.merged]);
-    const labelled = prop(1, 2, { speaker: 'Ana' });
-    expect(mergePlan(tokens, [labelled, b], labelled.id).merged.speaker).toBe('Ana');
+    const labelled = prop(1, 2, { speaker: 'Ben' });
+    expect(mergePlan(tokens, [labelled, prop(2.5, 3)], labelled.id).merged.speaker).toBe('Ben');
+  });
+
+  // One would take the other's speech.
+  it('refuses two proposals of different speakers or from different channels', () => {
+    const ana = prop(1, 2, { speaker: 'Ana' });
+    expect(mergePlan([], [ana, prop(2.5, 3, { speaker: 'Ben' })], ana.id)).toEqual({
+      error: 'The two segments have different speakers.',
+    });
+    const left = prop(1, 2, { channel: 0 });
+    expect(mergePlan([], [left, prop(2.5, 3, { channel: 1 })], left.id)).toEqual({
+      error: 'The two segments are from different channels.',
+    });
+  });
+
+  it("refuses to stretch a segment over another speaker's proposal", () => {
+    const ben = prop(8, 9, { speaker: 'Ben' });
+    expect(mergePlan(tokens, [ben], 's1')).toEqual({
+      error: 'The two segments have different speakers.',
+    });
+    // A segment with no speaker does not take Ben's either.
+    expect(mergePlan([seg('s0', 5.5, 7)], [ben], 's0')).toEqual({
+      error: 'The two segments have different speakers.',
+    });
+    // Its own speaker's, or one of no speaker, it does.
+    expect(mergePlan(tokens, [prop(8, 9, { speaker: 'Ana' })], 's1').kind).toBe('stretch');
+  });
+
+  // A segment's next row is the next segment, unless a proposal that does
+  // not overlap it comes first: another speaker's proposal talking over it
+  // is passed by.
+  it('passes by a proposal that overlaps a segment, to the next segment', () => {
+    const ana = [seg('a1', 0, 5, 'Ana'), seg('a2', 5.5, 8, 'Ana')];
+    const ben = prop(3, 6, { speaker: 'Ben' });
+    expect(mergePlan(ana, [ben], 'a1')).toEqual({ kind: 'segments' });
+    // One that does not overlap it, before the next segment, is next.
+    const gap = prop(5.1, 5.4, { speaker: 'Ana' });
+    expect(mergePlan(ana, [ben, gap], 'a1')).toMatchObject({ kind: 'stretch', proposal: gap });
   });
 
   it('a proposal and a segment, either way round, stretch the segment', () => {
@@ -93,7 +143,6 @@ describe('merging with the next row', () => {
       proposal: after,
       times: { timeBegin: 5.5, timeEnd: 9 },
     });
-    expect(withoutRegion([{ timeBegin: 3, timeEnd: 5 }], before.id)).toEqual([]);
   });
 
   it('leaves two segments to the document', () => {

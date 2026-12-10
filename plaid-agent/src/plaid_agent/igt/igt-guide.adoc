@@ -293,9 +293,9 @@ Every segment is a row you can edit:
 
 Splitting and merging segments leaves the words, their annotations and the sentences unchanged, so two segments in different sentences do not merge.
 
-A segment whose text has no place to cut between words, such as a single word, is split in time only.
+A segment whose text has no place to cut between words, such as a single word, is split in time only, and so is one with the caret at the very start or end of its text.
 Its text stays with the first half, or goes with the second when the caret is at the start of the text, and the other half becomes a proposal (see <<_speech_detection>>).
-Merging a segment with a proposal next to it stretches the segment over the proposal's time, and the proposal is gone.
+Merging a segment with a proposal next to it stretches the segment over the proposal's time, unless the proposal has another speaker.
 
 A change to a row's text is saved as it is on the Baseline tab (see <<_later_edits>>).
 The words in it keep their analysis unless all of a word's letters are replaced, and a segment whose exact text you replace keeps its times.
@@ -364,11 +364,12 @@ This is how you align a text that was typed before the recording was attached.
 
 The timeline colors each speaker's segments alike.
 Two segments may overlap in time only when both have a speaker and the speakers differ, which is how cross-talk is recorded.
-A segment without a speaker may still be dragged, typed or merged over another, before the speakers are known.
-Each segment without a speaker in the overlap is then given one, **Speaker 1**, **Speaker 2** and so on, the lowest number none of the segments it overlaps has.
-These are ordinary speakers, to rename or clear like any other.
-A segment that overlaps another keeps a speaker, so clearing it is refused.
-A dragged edge stops at a segment with the same speaker, and a time typed into one is refused.
+A dragged edge, and a drag that starts between segments, stops at any segment it may not overlap.
+
+Before the speakers are known, a segment without one may still overlap another: drag from inside that other segment, type a time, merge, or make a segment from text or a proposal.
+Each segment without a speaker in that overlap is given one, **Speaker 1**, **Speaker 2** and so on, the lowest number none of the segments it overlaps has.
+These are ordinary speakers, to rename like any other, but clearing the speaker of a segment that overlaps another is refused.
+Two segments with the same speaker never overlap.
 
 == Speech detection
 
@@ -379,7 +380,7 @@ A proposal is a stretch of time with no text, dashed on the timeline and in the 
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row discards it, and **Discard** in the detection dialog discards them all.
 A proposal splits at playback and merges with the next row by the same keys and card buttons as a segment.
-Two proposals merge into one over both.
+Two proposals merge into one over both, unless their speakers or their channels differ.
 
 Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Transcribe** (see <<_machine_transcription>>).
 **Detect** replaces them.

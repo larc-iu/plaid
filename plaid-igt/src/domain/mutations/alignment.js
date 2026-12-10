@@ -140,13 +140,14 @@ const crossTalkProblem = (
 
 // The placeholder speakers a write gives (placeholderSpeakers.js), on the
 // segments as it leaves them: `tokens` with `changed` put in, each by id (a
-// new one under an id of its own). `Map<id, label>`.
+// new one under an id of its own), for the overlaps the changed ones are in.
+// `Map<id, label>`.
 const NEW_SEGMENT = Symbol('new segment');
 const placeholdersAfter = (tokens, changed) => {
   const byId = new Map(changed.map((tok) => [tok.id, tok]));
   const after = (tokens || []).map((tok) => byId.get(tok.id) ?? tok);
   for (const tok of changed) if (!(tokens || []).some((o) => o.id === tok.id)) after.push(tok);
-  return placeholderSpeakers(after);
+  return placeholderSpeakers(after, [...byId.keys()]);
 };
 
 // The placeholders for segments other than the one a write is about, shown
@@ -1221,11 +1222,15 @@ export const alignmentMutations = {
         !isTokenIgnored(cpSlice(this.body, w.begin, w.end), ignored),
     );
     const cuts = segmentCuts(this.body, segment, words);
-    if (!cuts.length) {
-      // Nowhere to cut the text (one word, or text with no gap): the split is
-      // in time only. The segment keeps all its text and one half of its
-      // time, the first half unless the caret is at the start of its text,
-      // and the other half is the screen's to propose (`proposal`).
+    // The caret at the very start or end of the text cuts it there, which
+    // leaves one half no words.
+    const atEdge = Number.isFinite(at) && (at <= segment.begin || at >= segment.end);
+    if (!cuts.length || atEdge) {
+      // Nowhere to cut the text (one word, text with no gap, or the caret at
+      // an end): the split is in time only. The segment keeps all its text
+      // and one half of its time, the first half unless the caret is at the
+      // start of its text, and the other half is the screen's to propose
+      // (`proposal`).
       const right = Number.isFinite(at) && at <= segment.begin;
       const times = right ? { timeBegin: time, timeEnd } : { timeBegin, timeEnd: time };
       const problem = this.segmentTimesProblem(segment.id, times);
@@ -1239,12 +1244,10 @@ export const alignmentMutations = {
         loss: { annotations: 0, links: 0 },
       };
     }
-    // A caret at either end of the text names no cut between words.
-    const wanted =
-      Number.isFinite(at) && at > segment.begin && at < segment.end
-        ? at
-        : segment.begin +
-          ((segment.end - segment.begin) * (time - timeBegin)) / (timeEnd - timeBegin);
+    const wanted = Number.isFinite(at)
+      ? at
+      : segment.begin +
+        ((segment.end - segment.begin) * (time - timeBegin)) / (timeEnd - timeBegin);
     // How far `wanted` is from a cut's gap, from the end of the word before
     // it to the start of the next: none inside it (H10-1, a caret right after
     // a one-letter word is in the gap after it).
