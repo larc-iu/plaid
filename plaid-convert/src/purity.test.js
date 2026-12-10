@@ -11,8 +11,11 @@
 // found must be exactly KNOWN: a new use fails, and so does a known one that
 // is gone, so the list only ever shrinks. Each known one says why it is there
 // and what would take it out. In the style of the converter's closure guard
-// (closure.test.js), which builds the bundle instead. The converter's own
-// export from a server and import into one are in tool/, which is not walked.
+// (closure.test.js), which builds the bundle instead. The walk also starts
+// from the main entry's own modules in tool/ (index.js, shown.js and the
+// worker's two), where the tool's defaults are taken. The server entry,
+// tool/server.js, which exports from a server and imports into one through
+// a client, is not walked.
 
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -27,11 +30,15 @@ const ALIASES = {
 };
 
 // Every module under src/, at any depth, but the tests and the fixtures the
-// export tests share.
-const ROOTS = readdirSync(CONVERT, { recursive: true })
-  .map((f) => join(CONVERT, f))
-  .filter((f) => /\.js$/.test(f) && !/\.test\.js$/.test(f))
-  .filter((f) => !/\/testFixtures\.js$/.test(f));
+// export tests share, and the main entry's modules in tool/.
+const TOOL = resolve(CONVERT, '../tool');
+const ROOTS = [
+  ...readdirSync(CONVERT, { recursive: true })
+    .map((f) => join(CONVERT, f))
+    .filter((f) => /\.js$/.test(f) && !/\.test\.js$/.test(f))
+    .filter((f) => !/\/testFixtures\.js$/.test(f)),
+  ...['index.js', 'shown.js', 'worker.js', 'inWorker.js'].map((f) => join(TOOL, f)),
+];
 
 // Imports that are not allowed whatever the depth.
 const FORBIDDEN_IMPORTS = [
@@ -161,6 +168,13 @@ const KNOWN = {
     'chance | crypto.getRandomValues(b);',
     'the clock | const now = Date.now();',
   ],
+  // The main entry's defaults, at the tool's edge on purpose: a call that
+  // names no id source mints with the client's uuidv7, and one that names
+  // no time takes the clock's. The package's own code requires both.
+  'plaid-convert/tool/index.js': ['the id source | ../src/client/ids.js'],
+  'plaid-convert/tool/shown.js': [
+    'the clock | export const clock = () => new Date().toISOString();',
+  ],
   // The plain text export pads columns by grapheme, which Intl.Segmenter
   // counts. Its rules are not the person's language but they are ICU's, of
   // the version the browser or Node carries. A grapheme splitter of its own
@@ -228,7 +242,7 @@ function walk() {
       }
       // What is outside the package is not the package's (boundary.test.js
       // refuses it), so the walk stops there.
-      if (!next.startsWith(`${CONVERT}/`)) {
+      if (!next.startsWith(`${CONVERT}/`) && !next.startsWith(`${TOOL}/`)) {
         note(file, `outside the package | ${spec}`);
         continue;
       }

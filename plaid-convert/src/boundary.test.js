@@ -152,7 +152,7 @@ describe('the package', () => {
     expect(leaves(test, '../test/fixtures.js')).toBe(false);
     expect(leaves(test, 'vitest')).toBe(false);
     // The converter's tool and test/'s other files are outside src/.
-    expect(leaves(test, '../tool/language.js')).toBe(true);
+    expect(leaves(test, '../tool/shown.js')).toBe(true);
     expect(leaves(test, '../test/other.js')).toBe(true);
     expect(leaves(join(SRC, 'x.js'), '../test/fixtures.js')).toBe(true);
     expect(leaves(join(TEST, 'losses.js'), '../../plaid-igt/src/fidelity/catalog.js')).toBe(true);
@@ -201,5 +201,104 @@ describe("the apps' shared code", () => {
       (f) => !SHARED_DIRS.some((d) => f.startsWith(`${d}/`)) && !SHARED_TOP.has(f),
     );
     expect(converter.map((f) => relative(SRC, f))).toEqual([]);
+  });
+});
+
+// The package's main entry (tool/index.js, what `import
+// '@larc-iu/plaid-convert'` gives) and the browser's worker entries stand
+// alone: every module they reach, at any depth, is a file of plaid-convert/
+// (src/ or tool/), and every package they import is one of the four above.
+// No alias, no path out of the folder, no other package, nothing of Node's.
+//
+// The server entry, tool/server.js, is exempt by name: it runs Plaid IGT's
+// own export and import runs through a client, so it reaches plaid-igt,
+// plaid-ui and the client on purpose (its header says so). No module the
+// main entry reaches may import it.
+const CONVERT = join(REPO, 'plaid-convert');
+const TOOL = join(CONVERT, 'tool');
+const MAIN_ENTRIES = ['index.js', 'worker.js', 'inWorker.js'].map((f) => join(TOOL, f));
+const SERVER_ENTRY = join(TOOL, 'server.js');
+// inWorker.js finds the worker script beside it by `import.meta.url`: a file
+// it starts, not one it imports, and walked here as an entry of its own.
+const FINDS_WORKER = join(TOOL, 'inWorker.js');
+
+/**
+ * What the main entries reach that they may not, `file | spec | why`, with
+ * `read` reading a file's code. Every module reached is walked.
+ */
+function entryFindings(roots, read) {
+  const found = [];
+  const seen = new Set();
+  const queue = [...roots];
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const code = read(file);
+    const name = relative(CONVERT, file);
+    for (const what of unreadable(code)) {
+      if (!(file === FINDS_WORKER && what === 'import.meta.url')) {
+        found.push(`${name} | ${what} | cannot be read`);
+      }
+    }
+    for (const spec of namedModules(code)) {
+      const at = `${name} | ${spec}`;
+      if (spec.startsWith('.')) {
+        const target = resolve(dirname(file), spec.split('?')[0]);
+        if (target === SERVER_ENTRY) found.push(`${at} | the server entry`);
+        else if (/\.test\.js$/.test(target) || target.startsWith(`${TEST}/`)) {
+          found.push(`${at} | a test`);
+        } else if (!target.startsWith(`${SRC}/`) && !target.startsWith(`${TOOL}/`)) {
+          found.push(`${at} | outside plaid-convert`);
+        } else queue.push(target);
+      } else if (!OUTSIDE_PACKAGES.has(packageName(spec))) {
+        found.push(`${at} | a package`);
+      }
+    }
+  }
+  return { found, seen };
+}
+
+describe('the main entry', () => {
+  it('reaches nothing outside plaid-convert/ but fflate, saxes, xmlchars and intl-messageformat', () => {
+    const { found, seen } = entryFindings(MAIN_ENTRIES, (f) => readFileSync(f, 'utf8'));
+    expect(found).toEqual([]);
+    // The walk reaches the package's code, not the entries alone.
+    expect(seen.size).toBeGreaterThan(100);
+    expect(seen.has(join(SRC, 'igt/export/lift.js'))).toBe(true);
+  });
+
+  it('finds each kind of import that leaves it', () => {
+    const at = (p) => join(CONVERT, p);
+    const files = {
+      [at('tool/index.js')]: [
+        "import './shown.js';",
+        "import { x } from '../src/a.js';",
+        "export { y } from './server.js';",
+      ].join('\n'),
+      [at('tool/shown.js')]: "import i18next from 'i18next';",
+      [at('src/a.js')]: [
+        "import { b } from '../../plaid-igt/src/b.js';",
+        "import { c } from '@ui/lib/c.js';",
+        "import { d } from '@larc-iu/plaid-client';",
+        "import { e } from 'node:fs';",
+        "import { f } from 'fflate';",
+        "import { g } from '../test/fixtures.js';",
+        'const h = await import(`./${n}.js`);',
+      ].join('\n'),
+    };
+    const { found } = entryFindings([at('tool/index.js')], (f) => files[f] ?? '');
+    expect(found.sort()).toEqual(
+      [
+        'tool/index.js | ./server.js | the server entry',
+        'tool/shown.js | i18next | a package',
+        'src/a.js | ../../plaid-igt/src/b.js | outside plaid-convert',
+        'src/a.js | @ui/lib/c.js | a package',
+        'src/a.js | @larc-iu/plaid-client | a package',
+        'src/a.js | node:fs | a package',
+        'src/a.js | ../test/fixtures.js | a test',
+        'src/a.js | import(`./${n}.js` | cannot be read',
+      ].sort(),
+    );
   });
 });
