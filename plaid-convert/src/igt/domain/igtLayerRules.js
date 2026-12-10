@@ -9,8 +9,9 @@
 // on open, and the second batch its own merge used to send, are gone.
 
 // The decisions only: what each layer wants and what a server's answers
-// leave in force. The calls to a server (declareIgtRules, clientRules) and
-// queueNewField, which mints a field's id, are in igtConstraints.js.
+// leave in force. The calls to a server (declareIgtRules, clientRules,
+// refusedBySave) and queueNewField, which mints a field's id, are in
+// plaid-igt's domain/igtConstraints.js.
 //
 // Relative imports only: project setup (executeSetup.js) runs this from plain
 // node too.
@@ -182,22 +183,14 @@ export const queueFieldDeclarations = (b, spanLayers, projectConfig, previousCon
 };
 
 /**
- * What a settings save would have the server refuse: for every field the
- * save declares a closed list on (as `queueFieldDeclarations` takes them),
- * the server's answer to which stored values that list refuses
- * (`refusedValues`, with its exemptions), kept when it refuses any. Asked
- * before the save, so the screen can say what is in the way instead of only
- * reading the refusal. A field the save leaves alone, or one out of force
- * before it, is not asked about.
- * Returns `[{layerId, field, count, valueCount, values: [{value, parts, count}]}]`.
+ * What a settings save would ask the server before it saves: for every field
+ * the save declares a closed list on (as `queueFieldDeclarations` takes
+ * them), the field and that list's rule, `[{field, rule}]`, in order. A field
+ * the save leaves alone, or one out of force before it, is not asked about.
+ * plaid-igt's `refusedBySave` asks the server which stored values each list
+ * refuses.
  */
-export const refusedBySave = async (
-  client,
-  spanLayers,
-  projectConfig,
-  previousConfig,
-  limit = 5,
-) => {
+export const savedListsToAsk = (spanLayers, projectConfig, previousConfig) => {
   const asks = [];
   for (const sl of spanLayers || []) {
     if (!sl?.id) continue;
@@ -205,13 +198,9 @@ export const refusedBySave = async (
     if (!wanted || sameConstraints(wanted, storedConstraints(sl, IGT_NAMESPACE))) continue;
     const rule = wanted.find((c) => c.type === 'value-set');
     if (!rule) continue;
-    asks.push(
-      client.spanLayers
-        .refusedValues(sl.id, rule, { limit })
-        .then((r) => ({ layerId: sl.id, field: sl.name, ...r })),
-    );
+    asks.push({ field: sl, rule });
   }
-  return (await Promise.all(asks)).filter((r) => r.count > 0);
+  return asks;
 };
 
 /** Every IGT field of a layer info, as `queueFieldDeclarations` takes them. */
@@ -229,8 +218,8 @@ const reachableCount = async (doubles, p, fixable) => {
     // None found now (a double written after the declaration was refused,
     // and gone since): what core counted.
     return count || hidden ? count : core;
-  } catch (err) {
-    console.warn('Could not count the doubled annotations:', err);
+  } catch {
+    // The app's `doubles` logs what failed (clientRules).
     return core;
   }
 };

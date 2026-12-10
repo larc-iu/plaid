@@ -14,7 +14,7 @@ import { uuidv7 } from '@larc-iu/plaid-client';
 import { IGT_NAMESPACE, fieldConfigCells } from './igtConfig.js';
 import { findDoubles } from './doubles.js';
 import { ensureLayerConstraints } from '../../../plaid-ui/src/lib/layerConstraints.js';
-import { declareIgtRulesWith, newFieldLayer } from './igtLayerRules.js';
+import { declareIgtRulesWith, newFieldLayer, savedListsToAsk } from './igtLayerRules.js';
 
 export * from './igtLayerRules.js';
 
@@ -76,5 +76,32 @@ export const clientRules = (client) => ({
     ensureLayerConstraints(client, entries, { canManage: true, repair }),
   refusedValues: (layerId, rule, options) =>
     client.spanLayers.refusedValues(layerId, rule, options),
-  doubles: (layerId) => findDoubles(client, layerId, { limit: 0 }),
+  doubles: (layerId) =>
+    findDoubles(client, layerId, { limit: 0 }).catch((err) => {
+      console.warn('Could not count the doubled annotations:', err);
+      throw err;
+    }),
 });
+
+/**
+ * What a settings save would have the server refuse: for every field the
+ * save declares a closed list on (`savedListsToAsk`), the server's answer to
+ * which stored values that list refuses (`refusedValues`, with its
+ * exemptions), kept when it refuses any. Asked before the save, so the
+ * screen can say what is in the way instead of only reading the refusal.
+ * Returns `[{layerId, field, count, valueCount, values: [{value, parts, count}]}]`.
+ */
+export const refusedBySave = async (
+  client,
+  spanLayers,
+  projectConfig,
+  previousConfig,
+  limit = 5,
+) => {
+  const asks = savedListsToAsk(spanLayers, projectConfig, previousConfig).map(({ field, rule }) =>
+    client.spanLayers
+      .refusedValues(field.id, rule, { limit })
+      .then((r) => ({ layerId: field.id, field: field.name, ...r })),
+  );
+  return (await Promise.all(asks)).filter((r) => r.count > 0);
+};
