@@ -63,11 +63,8 @@ export default {
       how: 'A description of a value the texts use in small caps is its meaning in the abbreviations chapter. A value no text uses is not listed.',
     },
     'project.tagsetOrdered': PROJECT_CONFIG,
-    'project.languageObject': {
-      carried: 'changed',
-      drops: true,
-      how: "Not written. The language's tag (else its ISO 639-3 code) sets the order of the entries in the vocabulary chapter, and a tag the collator cannot read gives the root order.",
-    },
+    // Not written, and the book's order no longer reads it (view/order.js).
+    'project.languageObject': PROJECT_CONFIG,
     'project.languageMeta': PROJECT_CONFIG,
     'project.languageCoordinates': PROJECT_CONFIG,
     'project.speakers': PROJECT_CONFIG,

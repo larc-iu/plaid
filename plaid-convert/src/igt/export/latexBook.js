@@ -1129,7 +1129,8 @@ const fieldText = (value) =>
       : '';
 
 /**
- * One vocabulary's entries: each headword in the collation of `lang`, with
+ * One vocabulary's entries: each headword in the fixed order of a list a
+ * person reads (view/order.js, rule 2), the same for every language, with
  * its number, its gloss and fields, the examples of the book that show it,
  * and then each of its senses by its number. Returns null when
  * no entry is listed.
