@@ -8,16 +8,16 @@ import { humanizeError, statusOf } from '../../ui/lib/errors.js';
 import { formatBytes } from '../utils/formatBytes.js';
 import { message } from '../../messages.js';
 
-export async function mediaUploadFailure(client, err) {
+/**
+ * Why a recording did not go up, from the upload's error. `maxBytes` is the
+ * server's media limit (null when it is not known), named on a 413. The
+ * app's mediaUploadFailure (plaid-igt's import/mediaUpload.js) reads it from
+ * the server.
+ */
+export function mediaUploadReason(err, maxBytes) {
   if (statusOf(err) !== 413) return humanizeError(err);
-  let max = null;
-  try {
-    max = (await client.server.limits())?.mediaFileBytes ?? null;
-  } catch {
-    // The limit is only for the wording.
-  }
-  return max
-    ? message('The recording is over the {size} limit.', { size: formatBytes(max) })
+  return maxBytes
+    ? message('The recording is over the {size} limit.', { size: formatBytes(maxBytes) })
     : message('The recording is over the size limit.');
 }
 

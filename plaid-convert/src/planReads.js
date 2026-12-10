@@ -47,7 +47,7 @@ import { rulesAfterOfPlan } from './planRules.js';
 import { ingestLimitsFor, splitForIngest } from './igt/import/ingestParts.js';
 import { checkPlan } from './igt/import/planShape.js';
 import { isRecorded } from './igt/import/rulesAfter.js';
-import { mediaFailedNote, mediaUploadFailure } from './igt/import/mediaUpload.js';
+import { mediaFailedNote, mediaUploadReason } from './igt/import/mediaUpload.js';
 import { convertedNote, prepareRecordingWith } from './igt/domain/media/readyRecording.js';
 import { message } from './messages.js';
 
@@ -103,10 +103,6 @@ const tokenOrder = (a, b) =>
   (a.precedence ?? 0) - (b.precedence ?? 0) ||
   a.end - b.end ||
   byString(a.id, b.id);
-
-// What a recording's refusal is worded with: the server is asked its
-// limit, for the wording only.
-const limitsOnly = { server: { limits: async () => ({ ...LIMITS }) } };
 
 /** Refuses a plan for a project that exists, and the parts that only make sense on one. */
 function refuseUnread(structure) {
@@ -173,7 +169,7 @@ async function uploaded(structure) {
       recordings.set(m.documentId, { bytes, type });
     } catch (err) {
       if (err instanceof PlanGap) throw err;
-      warnings.push(mediaFailedNote(m.name, await mediaUploadFailure(limitsOnly, err)));
+      warnings.push(mediaFailedNote(m.name, mediaUploadReason(err, LIMITS.mediaFileBytes ?? null)));
     }
   }
   return { recordings, warnings };
