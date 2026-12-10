@@ -369,8 +369,9 @@ so an application can show it in another language with catalogs of its own.
 
 ## Supported platforms
 
-Node 20, 22 and 24 are tested, each with the packed package installed in
-an empty folder. Browsers that run ES modules and Web Workers take
+Node 20, 22 and 24 on Linux, and Node 24 on Windows and macOS, are tested,
+each with the packed package installed in an empty folder and the command
+line run. Browsers that run ES modules and Web Workers take
 `dist/browser/`, and Chromium is tested. Importing the package defines its
 functions and does nothing else. The same calls give the same bytes on
 each.

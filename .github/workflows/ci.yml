@@ -3,10 +3,11 @@ name: CI
 # The per-push check, on every push to master and every pull request:
 # Clojure formatting, the Clojure suite in four shards, every JavaScript
 # package's lint, tests and Vite build (a job each), the converter's npm
-# package checked from outside on Node 24, 22 and 20, and the Python suites
-# (with every Python tree compiled on 3.12 and on the 3.11 floor). Every job
-# calls a bb task (bb/pipeline.clj), so a developer runs the same thing
-# locally.
+# package checked from outside on Node 24, 22 and 20 on Linux and on Node 24
+# on Windows and macOS, and the Python suites
+# (with every Python tree compiled on 3.12 and on the 3.11 floor). Every
+# Linux job calls a bb task (bb/pipeline.clj), so a developer runs the same
+# thing locally.
 #
 # What runs elsewhere:
 # - nightly.yml: `bb test` (the same suites in one job), the fidelity round
@@ -123,6 +124,47 @@ jobs:
           node-version: '20'
       - name: Check the same tarball on Node 20
         run: node plaid-convert/test/outside.mjs check dist-artifacts/larc-iu-plaid-convert-0.0.0.tgz "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/node20" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
+      # What the other platforms check: the tarball, the inputs and Node 24's
+      # digest, so they build nothing and read no fixture from a checkout.
+      - name: Gather the tarball, inputs and digest for the other platforms
+        run: cp dist-artifacts/larc-iu-plaid-convert-0.0.0.tgz "$RUNNER_TEMP/convert-check/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: convert-check
+          path: |
+            ${{ runner.temp }}/convert-check/larc-iu-plaid-convert-0.0.0.tgz
+            ${{ runner.temp }}/convert-check/inputs/
+            ${{ runner.temp }}/convert-check/node/digest.json
+          if-no-files-found: error
+
+  # The same tarball installed and checked on Windows and macOS with Node 24,
+  # the command line through npx included, with the same bytes out as on
+  # Linux. The checkout is for test/outside.mjs and test/outsideRun.mjs
+  # alone: the inputs come from the Linux job as they were written, so a
+  # checkout's line endings cannot change them.
+  convert-platforms:
+    name: convert-package (${{ matrix.os }})
+    needs: convert-package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: plaid-convert/test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v8
+        with:
+          name: convert-check
+          path: ${{ runner.temp }}/convert-check
+      - name: Check the Linux tarball here
+        shell: bash
+        run: node plaid-convert/test/outside.mjs check "$RUNNER_TEMP/convert-check/larc-iu-plaid-convert-0.0.0.tgz" "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/here" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
 
   # cljfmt, then the Python suites. The assistant's suite boots a private
   # plaid-core from source (hence Java and Clojure) and runs the apps' domain

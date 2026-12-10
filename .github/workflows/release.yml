@@ -12,11 +12,11 @@ name: Release
 #      (skip-if-version-already-exists) so re-running a failed tag is safe,
 #   4. beside those, in jobs of their own, packs the converter
 #      (@larc-iu/plaid-convert), checks the tarball from outside the
-#      repository on Node 24, 22 and 20, and after the client's publish
-#      publishes that same tarball at the same version and dist-tag. A
-#      converter that fails to build, pass its check or publish fails only
-#      its own two jobs: the jar, the clients and the GitHub Release are
-#      not waiting on it (see `convert` below).
+#      repository on Node 24, 22 and 20 and on Windows and macOS, and after
+#      the client's publish publishes that same tarball at the same version
+#      and dist-tag. A converter that fails to build, pass its checks or
+#      publish fails only its own jobs: the jar, the clients and the GitHub
+#      Release are not waiting on them (see `convert` below).
 #
 # The gate and build logic is SHARED with local dev via babashka:
 # `bb release-gate` and `bb build` (see bb/pipeline.clj) are the single source
@@ -306,7 +306,7 @@ jobs:
 
   # --------------------------------------------------------------------------
   # The converter, @larc-iu/plaid-convert, kept apart from everything above:
-  # nothing above needs these two jobs, so a converter that fails to build,
+  # nothing above needs these jobs, so a converter that fails to build,
   # fails its check or fails to publish leaves the jar, the clients and the
   # GitHub Release as they are, and marks only this run red. A failed number
   # stays burned for the server and the client, so the converter must never
@@ -316,10 +316,11 @@ jobs:
   # tarball at the tag's version on Node 24 (`bb convert-pack`), checks it
   # from outside the repository there (plaid-convert/test/outside.mjs), then
   # checks the same file on Node 22 and 20 against the bytes Node 24 gave,
-  # and uploads it. `publish-convert` runs after `publish`, so only at a
+  # and uploads it. `convert-platforms` checks that file on Windows and
+  # macOS. `publish-convert` runs after `publish` and both, so only at a
   # version the client was published at, and publishes that file.
   #
-  # When either fails, the converter is missing at that version. A flake:
+  # When any of them fails, the converter is missing at that version. A flake:
   # `gh run rerun <run id> --failed` re-runs the failed jobs of this run at
   # the same tag, and the publish skips what is already on npm. A real bug:
   # the version has no converter, and the next release, with the fix,
@@ -359,9 +360,49 @@ jobs:
           name: convert-artifact
           path: dist-artifacts/larc-iu-plaid-convert-*.tgz
           if-no-files-found: error
+      - name: Gather the tarball, inputs and digest for the other platforms
+        run: cp "dist-artifacts/larc-iu-plaid-convert-${GITHUB_REF_NAME#v}.tgz" "$RUNNER_TEMP/convert-check/convert.tgz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: convert-check
+          path: |
+            ${{ runner.temp }}/convert-check/convert.tgz
+            ${{ runner.temp }}/convert-check/inputs/
+            ${{ runner.temp }}/convert-check/node/digest.json
+          if-no-files-found: error
+
+  # The same tarball checked on Windows and macOS with Node 24, against the
+  # bytes Linux gave, as ci.yml's convert-platforms job does. Only
+  # publish-convert needs it, so it can hold back the converter and nothing
+  # else.
+  convert-platforms:
+    name: convert (${{ matrix.os }})
+    needs: convert
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: plaid-convert/test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v8
+        with:
+          name: convert-check
+          path: ${{ runner.temp }}/convert-check
+      - name: Check the Linux tarball here
+        shell: bash
+        run: node plaid-convert/test/outside.mjs check "$RUNNER_TEMP/convert-check/convert.tgz" "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/here" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
 
   publish-convert:
-    needs: [publish, convert]
+    needs: [publish, convert, convert-platforms]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

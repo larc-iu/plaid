@@ -82,18 +82,22 @@ it checked, never the folder.
 A release tag publishes the converter at the client's version and on the
 client's dist-tag (`.github/workflows/release.yml`). The `convert` job runs
 beside the jar's build: `bb convert-pack <version>` on Node 24, then the
-same tarball checked on Node 22 and 20 against the bytes Node 24 gave. The
-`publish-convert` job runs after the client's publish and publishes that
-tarball by npm trusted publishing, skipping a version npm already has.
+same tarball checked on Node 22 and 20 against the bytes Node 24 gave, and
+then on Windows and macOS with Node 24 (`convert-platforms`). The
+`publish-convert` job runs after the client's publish and those checks, and
+publishes that tarball by npm trusted publishing, skipping a version npm
+already has.
 
-Nothing else in the release waits on these two jobs. When one fails, the
+Nothing else in the release waits on these jobs. When one fails, the
 jar, the clients and the GitHub Release are published as usual and the
 converter is missing at that version. A flake is re-run with `gh run rerun
 <run id> --failed`. A real bug leaves that version without a converter, and
 the next release publishes it.
 
-CI (`ci.yml`, the `convert-package` job) runs the same pack and checks on
-every push, on Node 24, 22 and 20.
+CI (`ci.yml`, the `convert-package` and `convert-platforms` jobs) runs the
+same pack and checks on every push: Node 24, 22 and 20 on Linux, and Node 24
+on Windows and macOS with the Linux job's tarball, inputs and digest. The
+other platforms run only `check`, so they need Node and nothing else.
 
 ## Tests
 
