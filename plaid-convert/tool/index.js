@@ -231,6 +231,5 @@ export { MESSAGE_LANGUAGES, messageLanguage, setMessageLanguage } from './langua
 // test) to read a project as the report does: from a server, or as it reads
 // (an import's `reads`).
 export { snapshotOfReads, snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
-export { readPlan, readsOfPlan } from '../src/planReads.js';
 export { PlanGap } from '../src/planGap.js';
 export { sequentialIds } from '../src/ids.js';

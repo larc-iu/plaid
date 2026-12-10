@@ -2,12 +2,33 @@
 // the build makes the package from (tool/index.js) is imported, and each
 // function it exports is called once on made-up data. A name added to or
 // taken from the entry fails the first test until this file says so.
+//
+// The same tests run on the Node build (dist/node/plaid-convert.mjs) when
+// there is one built after the last change to src/ and tool/: a build
+// older than the code would test old code, and a test run does not build.
 
-import { describe, expect, it } from 'vitest';
-import * as plaid from '../tool/index.js';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+const HERE = join(dirname(fileURLToPath(import.meta.url)), '..');
+const BUILT = join(HERE, 'dist/node/plaid-convert.mjs');
+const newest = (dir) =>
+  Math.max(
+    ...readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => statSync(join(e.parentPath, e.name)).mtimeMs),
+  );
+const builtIsCurrent =
+  existsSync(BUILT) &&
+  statSync(BUILT).mtimeMs > Math.max(newest(join(HERE, 'src')), newest(join(HERE, 'tool')));
+const ENTRIES = [
+  ['tool/index.js', () => import('../tool/index.js')],
+  ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', () => import(BUILT)]] : []),
+];
 
 const NOW = '2026-12-10T12:00:00.000Z';
-const mint = () => plaid.sequentialIds(Date.parse(NOW));
 const utf8 = (s) => new TextEncoder().encode(s);
 const SRT = [
   '1',
@@ -21,7 +42,31 @@ const SRT = [
 ].join('\n');
 const files = () => [{ name: 'story.srt', bytes: utf8(SRT) }];
 
-describe('the public entry', () => {
+// Built anywhere, the same code is the same bytes: no file of the build
+// names a path of the checkout it was built in (vite.config.js).
+describe.runIf(builtIsCurrent)('the build', () => {
+  it('names no path of where it was built', () => {
+    const dist = join(HERE, 'dist');
+    const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter((e) =>
+      e.isFile(),
+    );
+    const found = files.flatMap((e) => {
+      const code = readFileSync(join(e.parentPath, e.name), 'utf8');
+      return ['//#region', 'node_modules/', HERE, '/home/']
+        .filter((s) => code.includes(s))
+        .map((s) => `${e.name}: ${s}`);
+    });
+    expect(files.length).toBeGreaterThan(5);
+    expect(found).toEqual([]);
+  });
+});
+
+describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
+  let plaid;
+  beforeAll(async () => {
+    plaid = await load();
+  });
+  const mint = () => plaid.sequentialIds(Date.parse(NOW));
   it('exports these names and no others', () => {
     expect(Object.keys(plaid).sort()).toEqual(
       [
@@ -44,8 +89,6 @@ describe('the public entry', () => {
         'planBuiltDocument',
         'planNewProject',
         'read',
-        'readPlan',
-        'readsOfPlan',
         'reportLosses',
         'sequentialIds',
         'setMessageLanguage',
@@ -98,10 +141,8 @@ describe('the public entry', () => {
       mint: mint(),
     });
     expect([warnings, notes, notRead].every(Array.isArray)).toBe(true);
-    expect((await plaid.validate(plan, { now: NOW })).problems).toEqual([]);
+    expect(await plaid.validate(plan, { now: NOW })).toEqual({ problems: [], unchecked: [] });
     const stored = await plaid.asStored(plan);
-    expect(await plaid.readsOfPlan(plan)).toEqual(stored);
-    expect((await plaid.readPlan(plan)).reads).toEqual(stored);
     const doc = plaid.view(stored, stored.documents[0].id);
     expect(doc.sortedSentences).toHaveLength(2);
     const vtt = await plaid.write(plan, { to: 'vtt', now: NOW });
@@ -136,7 +177,7 @@ describe('the public entry', () => {
       { name: 'One', mint: ids },
     );
     const plan = { project, documents: [document] };
-    expect((await plaid.validate(plan)).problems).toEqual([]);
+    expect(await plaid.validate(plan)).toEqual({ problems: [], unchecked: [] });
     const text = await plaid.write(plan, { to: 'plaintext', now: NOW });
     expect(new TextDecoder().decode(text.files[0].bytes)).toMatch(/^PK[^]*documents\/One\.txt/);
 
@@ -149,6 +190,9 @@ describe('the public entry', () => {
 
     const addition = { project: { id: project.id }, documents: [] };
     await expect(plaid.asStored(addition)).rejects.toBeInstanceOf(plaid.PlanGap);
+    await expect(plaid.write(addition, { to: 'vtt' })).rejects.toThrow(
+      /^Only a Plaid server reads this plan: only a new project is read\.$/,
+    );
   });
 
   it('chooses the message language', async () => {

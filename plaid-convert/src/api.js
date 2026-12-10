@@ -24,8 +24,24 @@ import {
 } from './igt/import/projectPlan.js';
 import { resolveIgtTargets, setupDataFor } from './igt/import/projectSetup.js';
 import { uuidv7 } from './client/ids.js';
+import { PlanGap } from './planGap.js';
 
 export { validate } from './validate.js';
+
+/**
+ * `call`, with a PlanGap said plainly: the part of the plan only a server
+ * reads, with no name of the code that found it.
+ */
+async function serverOnly(call) {
+  try {
+    return await call();
+  } catch (e) {
+    if (!(e instanceof PlanGap)) throw e;
+    const plain = new PlanGap('');
+    plain.message = `Only a Plaid server reads this plan: ${e.message.replace(/^readsOfPlan: /, '')}.`;
+    throw plain;
+  }
+}
 
 /**
  * Read `files` (`[{name, bytes}]`, `bytes` a Uint8Array) as format `from`
@@ -62,7 +78,7 @@ export async function read(files, { from, choices = {}, mint = uuidv7 } = {}) {
  * (an Error with `status` and `responseData`), and with a PlanGap a plan
  * that adds to a project that exists. Pure: the same plan reads the same.
  */
-export const asStored = (plan) => readsOfPlan(plan);
+export const asStored = (plan) => serverOnly(() => readsOfPlan(plan));
 
 /**
  * Document `documentId` of `stored` (what `asStored` answers) as every
@@ -86,7 +102,7 @@ export function view(stored, documentId) {
  * makes several, and what storing the plan and exporting it said.
  */
 export async function write(plan, { to, options = {}, now, onProgress } = {}) {
-  const { reads, warnings } = await readPlan(plan);
+  const { reads, warnings } = await serverOnly(() => readPlan(plan));
   const out = await exportReads(reads, to, { options, exportedAt: now, onProgress });
   return { files: out.files, warnings: [...warnings, ...out.warnings] };
 }

@@ -77,10 +77,21 @@ const treeshake = {
   moduleSideEffects: [{ test: /\/plaid-ui\/src\/lib\/i18nMarkup\.js$/, sideEffects: false }],
 };
 
+// The unminified Node build marks each module with a comment naming its
+// path from the build's folder, which differs from one checkout to another
+// (a node_modules linked elsewhere). The comments go, so the same code
+// builds to the same bytes wherever it is built (test/public.test.js).
+const noBuildPaths = () => ({
+  name: 'plaid-convert-no-build-paths',
+  // Before the chunks are named by their hash, so the names do not differ
+  // either.
+  renderChunk: (code) => ({ code: code.replace(/^\/\/#(?:end)?region\b.*\n/gm, ''), map: null }),
+});
+
 const shared = {
   root: r('.'),
   logLevel: 'warn',
-  plugins: [plaidUiDeps(IGT), plaidConvertDeps(IGT), licenses()],
+  plugins: [plaidUiDeps(IGT), plaidConvertDeps(IGT), licenses(), noBuildPaths()],
   resolve: {
     alias: {
       '@ui': r('../plaid-ui/src'),
