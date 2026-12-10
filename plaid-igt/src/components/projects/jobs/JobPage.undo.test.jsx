@@ -121,7 +121,7 @@ describe('a job that stands undone', () => {
     const line = v.container.querySelector('[data-testid="job-undone"]');
     expect(line.textContent).toMatch(/^Undone by .+, .+\. Show in History$/);
     expect(line.querySelector('a').getAttribute('href')).toBe(
-      '/projects/p1/documents/d2?history=b1',
+      '/projects/p1/documents/d2?history=b1&historyView=changes',
     );
     expect(button(v.container, 'Undo job')).toBeNull();
     // RP4-4 finding 6: the state chip says what the chat card says.
@@ -228,7 +228,7 @@ describe('Undo job', () => {
     expect(line.textContent).toMatch(/^Undone by .+, .+\. Show in History$/);
     expect(client.documents.auditPage).toHaveBeenCalledWith('d1', { entryId: 'o1', opsLimit: 1 });
     expect(line.querySelector('a').getAttribute('href')).toBe(
-      '/projects/p1/documents/d2?history=b1',
+      '/projects/p1/documents/d2?history=b1&historyView=changes',
     );
     expect(button(v.container, 'Undo job')).toBeNull();
     await v.unmount();

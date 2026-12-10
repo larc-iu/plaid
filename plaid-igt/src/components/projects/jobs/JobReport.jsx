@@ -5,7 +5,7 @@ import { Button } from '@ui/components/ui/button';
 import { AssistantMarkdown } from '@ui/components/assistant/AssistantMarkdown.jsx';
 import { copyText } from '@ui/lib/download.js';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { historyHref } from '@ui/hooks/useHistoryParam.js';
+import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { msg, t, tx, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes.js';
 import {
@@ -106,7 +106,7 @@ const DocumentName = ({ projectId, d }) =>
   d.name && changesGroup(d) ? (
     <Link
       className="font-medium underline"
-      to={historyHref(APP_ROUTES.document(projectId, d.documentId), d.glossGroup)}
+      to={historyChangesHref(APP_ROUTES.document(projectId, d.documentId), d.glossGroup)}
     >
       {d.name}
     </Link>

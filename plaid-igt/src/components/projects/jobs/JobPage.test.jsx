@@ -420,15 +420,15 @@ describe('the job page', () => {
     const rows = documentRows(v.container, ended);
     expect(all(rows[0], 'a').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Story A', '/projects/p1/documents/d1'],
-      ['Changes', '/projects/p1/documents/d1?history=g-d1'],
-      ['Analyses made consistent', '/projects/p1/documents/d1?history=h-d1'],
+      ['Changes', '/projects/p1/documents/d1?history=g-d1&historyView=changes'],
+      ['Analyses made consistent', '/projects/p1/documents/d1?history=h-d1&historyView=changes'],
     ]);
     // A deleted document has no History to open.
     expect(all(rows[1], 'a')).toHaveLength(0);
     const report = v.container.querySelector('section[aria-label="Report"]');
     // The skipped sentences and the blanks, each under its document's name.
     expect(all(report, 'p > a').map((a) => [a.textContent, a.getAttribute('href')])).toContainEqual(
-      ['Story A', '/projects/p1/documents/d1?history=g-d1'],
+      ['Story A', '/projects/p1/documents/d1?history=g-d1&historyView=changes'],
     );
     expect(byText(report, 'a', 'ka ‘go’').getAttribute('href')).toBe('/vocabularies/v1?item=e1');
     await v.unmount();

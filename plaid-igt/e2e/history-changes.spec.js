@@ -4,8 +4,9 @@ import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { createScratchProject, roleOf } from './fixtureProject.js';
 import { fakeJobWorker, stoppedReport } from './jobWorker.js';
 
-// History shows what an entry changed: a document's entry opens on the
-// sentences it changed, before and after, with whose each replaced value was,
+// History shows what an entry changed, one click from the document as of it,
+// and a link to what an operation did opens on it: the sentences it changed,
+// before and after, with whose each replaced value was,
 // and the lexicon entries it changed. Each kind of entry is made here and read
 // as a person would: a person's edit in the grid, an assistant plan, a Bulk
 // Edit merge (and the vocabulary's History of it), a document restore, a job
@@ -38,6 +39,9 @@ let seededAt;
 const docPath = (extra = '') => `/#/projects/${projectId}/documents/${documentId}${extra}`;
 const changes = (page) => page.getByTestId('history-changes');
 const count = (page) => page.getByTestId('change-count');
+// An entry picked in the rail opens on the document as of it.
+const showChanges = (page) =>
+  page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
 
 const glossSpans = async () => {
   const raw = await client.documents.get(documentId, true);
@@ -106,6 +110,9 @@ test('a person’s edit in the grid reads as the gloss it replaced', async ({ pa
     .getByText(/^Gloss of morpheme "kai"/)
     .first()
     .click();
+  await expect(page.getByText(/This is the document as of/)).toBeVisible({ timeout: 15_000 });
+  await expect(changes(page)).toHaveCount(0);
+  await showChanges(page);
   await expect(changes(page)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(/Changes made in this entry/)).toBeVisible();
   await expect(count(page)).toHaveText('1 value changed, 1 replaced a person’s value');
@@ -113,8 +120,9 @@ test('a person’s edit in the grid reads as the gloss it replaced', async ({ pa
   await expect(replaced).toHaveCount(1);
   await expect(replaced.locator('del')).toHaveText('go');
   await expect(replaced.locator('span').first()).toHaveText('walk');
-  // The entry is in the address, so a reload reopens it.
+  // The entry and its view are in the address, so a reload reopens them.
   expect(page.url()).toContain('history=');
+  expect(page.url()).toContain('historyView=changes');
   await shot(page, '1-person-edit');
   await page.reload();
   await expect(count(page)).toHaveText('1 value changed, 1 replaced a person’s value', {
@@ -136,7 +144,7 @@ test('an assistant plan reads as what it filled and what it replaced', async ({ 
     { kind: 'assistant-plan', groupId },
   );
   await seedAuth(page);
-  await page.goto(docPath(`?tab=analyze&history=${groupId}`));
+  await page.goto(docPath(`?tab=analyze&history=${groupId}&historyView=changes`));
   await expect(count(page)).toHaveText('3 values changed, 1 replaced a person’s value', {
     timeout: 20_000,
   });
@@ -176,7 +184,7 @@ test('a Bulk Edit merge reads as the links it moved, in the document and the voc
   );
 
   await seedAuth(page);
-  await page.goto(docPath(`?tab=analyze&history=${groupId}`));
+  await page.goto(docPath(`?tab=analyze&history=${groupId}&historyView=changes`));
   await expect(changes(page)).toBeVisible({ timeout: 20_000 });
   const entryRow = changes(page).locator('tr[data-row="entry"] [data-change]');
   await expect(entryRow.locator('del')).toHaveText('kay');
@@ -210,6 +218,7 @@ test('a document restore reads as what it put back', async ({ page }) => {
     .getByText(/Restore to the seeded glosses/)
     .first()
     .click();
+  await showChanges(page);
   await expect(changes(page)).toBeVisible({ timeout: 15_000 });
   // The machine glosses it took away are no person's, the link is.
   const deleted = changes(page).locator('[data-change="deleted"] del');
@@ -279,7 +288,7 @@ test('a job made by hand reads as its work, reached from the job page', async ({
 
   // The job's group from the vocabulary's History: its entry, and its link
   // among the group's rows in the document.
-  await page.goto(`/#/vocabularies/${vocabId}?history=${groupId}`);
+  await page.goto(`/#/vocabularies/${vocabId}?history=${groupId}&historyView=changes`);
   await expect(count(page)).toHaveText('1 entry, 1 link in 1 document', { timeout: 20_000 });
   await expect(changes(page).locator(`[data-entry="${made.id}"]`)).toContainText('Added');
   await expect(page.getByTestId('link-counts').locator('tbody tr')).toHaveText(/Story one\s*1/);
@@ -335,7 +344,7 @@ test('a machine gloss beside a person’s in one word is the machine’s alone, 
     await held;
     return route.fulfill({ json: { entries: [], 'next-cursor': null } });
   });
-  await page.goto(docPath(`?tab=analyze&history=${groupId}`));
+  await page.goto(docPath(`?tab=analyze&history=${groupId}&historyView=changes`));
   await expect(page.getByText('Reading changes, 2 so far')).toBeVisible({ timeout: 20_000 });
   await expect(changes(page).locator('[data-sentence]')).toHaveCount(0);
   await shot(page, '9-reading');
@@ -357,7 +366,7 @@ test('a machine gloss beside a person’s in one word is the machine’s alone, 
 
   // One action of the plan, by its address: what it alone changed, again
   // after a reload, and Back and Forward between it and the whole entry.
-  await page.goto(docPath(`?tab=analyze&history=${second.id}`));
+  await page.goto(docPath(`?tab=analyze&history=${second.id}&historyView=changes`));
   await expect(count(page)).toHaveText('1 value changed, 0 replaced a person’s value', {
     timeout: 20_000,
   });
@@ -376,7 +385,7 @@ test('a machine gloss beside a person’s in one word is the machine’s alone, 
     timeout: 20_000,
   });
   // The other action: the gloss on ma alone.
-  await page.goto(docPath(`?tab=analyze&history=${first.id}`));
+  await page.goto(docPath(`?tab=analyze&history=${first.id}&historyView=changes`));
   await expect(count(page)).toHaveText('1 value changed, 0 replaced a person’s value', {
     timeout: 20_000,
   });

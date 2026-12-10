@@ -6,8 +6,9 @@ import { renderComponent } from '../../test/renderComponent.jsx';
 // each document, so `?history=<entry>` has to open the rail and that entry,
 // Back has to leave it, and an entry left on its own (a restore, the rail
 // closed) must not leave the address naming it, or the next render opens it
-// again. Where the app has a view of what an entry changed, a whole entry
-// opens on it, and the line over it switches to the document as of the entry.
+// again. An entry opens on the document as of it. Where the app has a view of
+// what an entry changed, the line over it switches to that
+// (`?historyView=changes`), and a link to what an operation did asks for it.
 
 vi.mock('../../lib/integrityToast.js', () => ({
   reportIntegrityFindings: vi.fn(),
@@ -187,8 +188,20 @@ beforeEach(() => {
 });
 
 describe('a History entry in the address', () => {
-  it('opens the rail and the entry a link names, on what it changed', async () => {
+  it('opens the rail and the entry a link names, on the document as of it', async () => {
     await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    expect(auditPage).toHaveBeenCalledWith('d1', { entryId: 'g1', opsLimit: 1 });
+    expect(view.container.querySelector('[data-testid="drawer"]').dataset.open).toBe('true');
+    expect(changes()).toBeNull();
+    expect(body().textContent).toBe('analyze');
+    expect(body().dataset.name).toBe('Doc then');
+    expect(view.container.textContent).toContain('This is the document as of');
+    expect(q().get('historyView')).toBeNull();
+    await view.unmount();
+  });
+
+  it('opens the entry a link names on what it changed, where the link asks for that', async () => {
+    await mount('/p/p1/d/d1?tab=analyze&history=g1&historyView=changes');
     expect(auditPage).toHaveBeenCalledWith('d1', { entryId: 'g1', opsLimit: 1 });
     expect(view.container.querySelector('[data-testid="drawer"]').dataset.open).toBe('true');
     expect(changes().dataset.entry).toBe('g1');
@@ -206,16 +219,18 @@ describe('a History entry in the address', () => {
     await view.unmount();
   });
 
-  it('switches to the document as of the entry and back, in the address', async () => {
+  it('switches to what the entry changed and back, in the address', async () => {
     await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    await view.step(() => switchTo('Changes').click());
+    expect(q().get('historyView')).toBe('changes');
+    expect(q().get('history')).toBe('g1');
+    expect(changes().dataset.entry).toBe('g1');
+    expect(body()).toBeNull();
     await view.step(() => switchTo('Document').click());
-    expect(q().get('historyView')).toBe('document');
+    expect(q().get('historyView')).toBeNull();
     expect(changes()).toBeNull();
     expect(body().dataset.name).toBe('Doc then');
     expect(view.container.textContent).toContain('This is the document as of');
-    await view.step(() => switchTo('Changes').click());
-    expect(q().get('historyView')).toBeNull();
-    expect(changes()).not.toBeNull();
     await view.unmount();
   });
 
@@ -225,7 +240,9 @@ describe('a History entry in the address', () => {
       seen.panel.history.selectEntry({ id: 'u2', time: '2026-11-02T00:00:00Z' }),
     );
     expect(q().get('history')).toBe('u2');
-    expect(changes().dataset.entry).toBe('u2');
+    expect(q().get('historyView')).toBeNull();
+    expect(changes()).toBeNull();
+    expect(body().dataset.name).toBe('Doc then');
     // Picked in the rail, so read from nothing: the rail had its time.
     expect(auditPage).not.toHaveBeenCalled();
     await view.step(() => seen.navigate(-1));
@@ -236,12 +253,28 @@ describe('a History entry in the address', () => {
     await view.unmount();
   });
 
-  it('opens an action inside an entry on what it changed, and its address again on reload', async () => {
+  it('opens a pick on the document as of it even from what the entry before changed', async () => {
+    await mount('/p/p1/d/d1?tab=analyze&history=g1&historyView=changes');
+    expect(changes().dataset.entry).toBe('g1');
+    await view.step(() =>
+      seen.panel.history.selectEntry({ id: 'u2', time: '2026-11-02T00:00:00Z' }),
+    );
+    expect(q().get('history')).toBe('u2');
+    expect(q().get('historyView')).toBeNull();
+    expect(changes()).toBeNull();
+    expect(body().dataset.name).toBe('Doc then');
+    await view.unmount();
+  });
+
+  it('shows what an action inside an entry changed, and its address again on reload', async () => {
     await mount('/p/p1/d/d1?tab=analyze');
     await view.step(() =>
       seen.panel.history.selectEntry({ id: 'op-1', time: '2026-11-02T00:00:00Z', action: true }),
     );
     expect(q().get('history')).toBe('op-1');
+    expect(changes()).toBeNull();
+    await view.step(() => switchTo('Changes').click());
+    expect(q().get('historyView')).toBe('changes');
     expect(changes().dataset.entry).toBe('op-1');
     expect(view.container.textContent).toContain('Changes made in this action');
     expect(switchTo('Document')).not.toBeUndefined();
@@ -263,7 +296,7 @@ describe('a History entry in the address', () => {
           : [],
       nextCursor: null,
     }));
-    await mount('/p/p1/d/d1?tab=analyze&history=op-1');
+    await mount('/p/p1/d/d1?tab=analyze&history=op-1&historyView=changes');
     expect(auditPage).toHaveBeenCalledWith('d1', { entryId: 'op-1', opsLimit: 1 });
     expect(notify.notifyError).not.toHaveBeenCalled();
     expect(q().get('history')).toBe('op-1');
@@ -273,10 +306,14 @@ describe('a History entry in the address', () => {
   });
 
   it('leaves what an entry changed for the document as of it when a tab is picked', async () => {
-    await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    await mount('/p/p1/d/d1?tab=analyze&history=g1&historyView=changes');
     expect(changes()).not.toBeNull();
+    // The tab showing too: what an entry changed is no tab's.
+    expect(seen.strip.tabs.find((t) => t.value === 'analyze').to).toBe(
+      '/p/p1/d/d1?tab=analyze&history=g1',
+    );
     const baseline = seen.strip.tabs.find((t) => t.value === 'baseline');
-    expect(new URLSearchParams(baseline.to.split('?')[1]).get('historyView')).toBe('document');
+    expect(new URLSearchParams(baseline.to.split('?')[1]).get('historyView')).toBeNull();
     await view.step(() => seen.navigate(baseline.to));
     await settle();
     expect(changes()).toBeNull();
@@ -285,7 +322,7 @@ describe('a History entry in the address', () => {
     expect(q().get('history')).toBe('g1');
     // On the document, a tab is a tab again.
     expect(seen.strip.tabs.find((t) => t.value === 'analyze').to).toBe(
-      '/p/p1/d/d1?tab=analyze&history=g1&historyView=document',
+      '/p/p1/d/d1?tab=analyze&history=g1',
     );
     await view.unmount();
   });
@@ -302,7 +339,7 @@ describe('a History entry in the address', () => {
 
   it('hands the view the way back to the document now, after it wrote', async () => {
     seen.restored = 0;
-    await mount('/p/p1/d/d1?tab=analyze&history=g1');
+    await mount('/p/p1/d/d1?tab=analyze&history=g1&historyView=changes');
     expect(changes()).not.toBeNull();
     await view.step(() => seen.context.backToNow());
     await settle();
@@ -325,11 +362,18 @@ describe('a History entry in the address', () => {
   });
 
   it('shows the document as of the entry where the app has no view of changes', async () => {
-    await mount('/p/p1/d/d1?tab=analyze&history=g1', app({ historyChanges: undefined }));
-    expect(changes()).toBeNull();
-    expect(switchTo('Changes')).toBeUndefined();
-    expect(body().dataset.name).toBe('Doc then');
-    expect(view.container.textContent).toContain('This is the document as of');
-    await view.unmount();
+    // Asked for what the entry changed or not.
+    for (const url of [
+      '/p/p1/d/d1?tab=analyze&history=g1',
+      '/p/p1/d/d1?tab=analyze&history=g1&historyView=changes',
+    ]) {
+      await mount(url, app({ historyChanges: undefined }));
+      expect(changes()).toBeNull();
+      expect(switchTo('Changes')).toBeUndefined();
+      expect(switchTo('Document')).toBeUndefined();
+      expect(body().dataset.name).toBe('Doc then');
+      expect(view.container.textContent).toContain('This is the document as of');
+      await view.unmount();
+    }
   });
 });

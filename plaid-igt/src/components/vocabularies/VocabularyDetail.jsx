@@ -1423,8 +1423,8 @@ export const VocabularyDetail = () => {
     history.select(entry);
   };
   const viewingPast = !!history.selected;
-  // An entry, or an action inside one, opens on what it changed, the
-  // vocabulary as of it one click away.
+  // An entry, or an action inside one, opens on the vocabulary as of it, what
+  // it changed one click away.
   const changesShown = !!history.selected;
   const showChanges = changesShown && historyParam.view === 'changes';
 

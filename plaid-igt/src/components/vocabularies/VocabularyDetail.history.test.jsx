@@ -132,10 +132,8 @@ describe('the vocabulary History', () => {
     await view.step(() => row.click());
     // Read-only from the click, before the read lands.
     await settle(view);
-    // A whole entry opens on what it changed, the vocabulary as of it beside.
-    expect(document.body.querySelector('[data-testid="history-changes"]')).not.toBeNull();
-    await view.step(() => button('Vocabulary').click());
-    await settle(view);
+    // An entry opens on the vocabulary as of it, what it changed beside.
+    expect(document.body.querySelector('[data-testid="history-changes"]')).toBeNull();
     expect(reads).toContainEqual(['A', true, THEN]);
     expect(shown.props.past.time).toBe(THEN);
     expect(shown.props.past.vocabulary.items).toEqual([{ id: 'a', form: 'kai' }]);
@@ -150,6 +148,16 @@ describe('the vocabulary History', () => {
       t.textContent.includes('Settings'),
     );
     expect(settings.hasAttribute('data-disabled')).toBe(true);
+
+    await view.step(() => button('Changes').click());
+    await settle(view);
+    expect(document.body.querySelector('[data-testid="history-changes"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('Changes made in this entry');
+    expect(all(document.body, '[role="tab"]')).toHaveLength(0);
+    await view.step(() => button('Vocabulary').click());
+    await settle(view);
+    expect(document.body.querySelector('[data-testid="history-changes"]')).toBeNull();
+    expect(shown.props.past.time).toBe(THEN);
 
     await view.step(() => button('Return to current').click());
     await settle(view);
@@ -177,8 +185,6 @@ describe('the vocabulary History', () => {
     await settle(view);
     const row = all(document.body, 'span').find((s) => s.textContent === 'Edit entry "kai"');
     await view.step(() => row.click());
-    await settle(view);
-    await view.step(() => button('Vocabulary').click());
     await settle(view);
     expect(shown.props.past).not.toBeNull();
 
@@ -218,8 +224,6 @@ describe('the vocabulary History', () => {
     const row = all(document.body, 'span').find((s) => s.textContent === 'Edit entry "kai"');
     await view.step(() => row.click());
     await settle(view);
-    await view.step(() => button('Vocabulary').click());
-    await settle(view);
     expect(shown.props.past.vocabulary.project).toBeNull();
     expect(shown.props.canRestore).toBe(true);
     expect(shown.props.canManage).toBe(true);
@@ -251,10 +255,27 @@ describe('the vocabulary History', () => {
     await view.unmount();
   });
 
-  it('opens an entry a link names on what it changed: entries, a merge, and its links per document', async () => {
+  it('opens an entry a link names on the vocabulary as of it', async () => {
     auth.client = client;
     const view = await renderComponent(
       <MemoryRouter initialEntries={['/vocabularies/A?history=op1']}>
+        <Routes>
+          <Route path="/vocabularies/:vocabularyId" element={<VocabularyDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await settle(view);
+    await settle(view);
+    expect(document.body.querySelector('[data-testid="history-changes"]')).toBeNull();
+    expect(shown.props.past.time).toBe(THEN);
+    expect(document.body.textContent).toContain('Read-only. This is the vocabulary as of');
+    await view.unmount();
+  });
+
+  it('opens an entry a link names on what it changed where the link asks: entries, a merge, and its links per document', async () => {
+    auth.client = client;
+    const view = await renderComponent(
+      <MemoryRouter initialEntries={['/vocabularies/A?history=op1&historyView=changes']}>
         <Routes>
           <Route path="/vocabularies/:vocabularyId" element={<VocabularyDetail />} />
         </Routes>
@@ -272,7 +293,9 @@ describe('the vocabulary History', () => {
     expect(entries[0].querySelector('dd del').textContent).toBe('walk');
     expect(entries[1].textContent).toContain('Merged into kai');
     // A gone entry links to this History entry, a living one to itself.
-    expect(entries[1].querySelector('a').getAttribute('href')).toBe('/vocabularies/A?history=op1');
+    expect(entries[1].querySelector('a').getAttribute('href')).toBe(
+      '/vocabularies/A?history=op1&historyView=changes',
+    );
     expect(entries[1].querySelectorAll('a')[1].getAttribute('href')).toBe('/vocabularies/A?item=a');
     const docs = all(body, '[data-testid="link-counts"] tbody tr').map((tr) =>
       [...tr.children].map((td) => td.textContent),
@@ -283,14 +306,14 @@ describe('the vocabulary History', () => {
     ]);
     // Each document is a link to its own History at this entry.
     expect(body.querySelector('[data-testid="link-counts"] tbody a').getAttribute('href')).toBe(
-      '/projects/P/documents/d1?history=op1',
+      '/projects/P/documents/d1?history=op1&historyView=changes',
     );
     // The Entries tab is not drawn under the changes.
     expect(all(body, '[role="tab"]')).toHaveLength(0);
     await view.unmount();
   });
 
-  it('opens an action picked inside an entry on what it changed', async () => {
+  it('shows what an action picked inside an entry changed', async () => {
     auth.client = client;
     const asked = [];
     const twoActions = {
@@ -327,6 +350,9 @@ describe('the vocabulary History', () => {
       );
       await view.step(() => action.click());
       await settle(view);
+      expect(document.body.querySelector('[data-testid="history-changes"]')).toBeNull();
+      await view.step(() => button('Changes').click());
+      await settle(view);
       expect(document.body.querySelector('[data-testid="history-changes"]')).not.toBeNull();
       expect(asked).toContain('a2');
       expect(document.body.textContent).toContain('Changes made in this action');
@@ -342,7 +368,7 @@ describe('the vocabulary History', () => {
   const opened = async (changesPage) => {
     auth.client = { ...client, audit: { changesPage } };
     const view = await renderComponent(
-      <MemoryRouter initialEntries={['/vocabularies/A?history=op1']}>
+      <MemoryRouter initialEntries={['/vocabularies/A?history=op1&historyView=changes']}>
         <Routes>
           <Route path="/vocabularies/:vocabularyId" element={<VocabularyDetail />} />
         </Routes>
@@ -434,7 +460,7 @@ describe('the vocabulary History', () => {
     );
     expect(all(document.body, '[data-entry]')).toHaveLength(0);
     const link = all(document.body, 'a').find((a) => a.textContent === 'Show vocabulary');
-    expect(link.getAttribute('href')).toBe('/vocabularies/A?history=op1&historyView=document');
+    expect(link.getAttribute('href')).toBe('/vocabularies/A?history=op1');
     await view.unmount();
   });
 });

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { historyHref } from '@ui/hooks/useHistoryParam.js';
+import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 import { ChangeValue } from './ChangeValue.jsx';
 
@@ -31,7 +31,7 @@ export const EntryChangeList = ({ entries, entryId }) => (
     {entries.map((e) => {
       const gone = e.state === 'deleted' || e.state === 'merged';
       const to = gone
-        ? historyHref(`/vocabularies/${e.vocabId}`, entryId)
+        ? historyChangesHref(`/vocabularies/${e.vocabId}`, entryId)
         : `/vocabularies/${e.vocabId}?item=${encodeURIComponent(e.id)}`;
       return (
         <li key={e.id} data-entry={e.id} className="rounded-lg border bg-card px-3 py-2 text-sm">

@@ -392,7 +392,7 @@ describe('DocumentHistoryChanges', () => {
       '/vocabularies/v1?item=i1',
       '/vocabularies/v1?item=i2',
       // Gone, so its vocabulary's History at this entry.
-      '/vocabularies/v1?history=g1',
+      '/vocabularies/v1?history=g1&historyView=changes',
     ]);
     const heads = entries.map((e) =>
       [...e.querySelector('div').children].map((c) => c.textContent).join(' '),
@@ -673,7 +673,11 @@ describe('DocumentHistoryChanges', () => {
 
   const mountAt = async (client) => {
     view = await renderComponent(
-      <MemoryRouter initialEntries={['/projects/proj-1/documents/doc-1?tab=analyze&history=g1']}>
+      <MemoryRouter
+        initialEntries={[
+          '/projects/proj-1/documents/doc-1?tab=analyze&history=g1&historyView=changes',
+        ]}
+      >
         <DocumentHistoryChanges
           context={{
             client,
@@ -702,7 +706,7 @@ describe('DocumentHistoryChanges', () => {
     expect(sentences()).toHaveLength(0);
     const link = all(view.container, 'a').find((a) => a.textContent === 'Show document');
     expect(link.getAttribute('href')).toBe(
-      '/projects/proj-1/documents/doc-1?tab=analyze&history=g1&historyView=document',
+      '/projects/proj-1/documents/doc-1?tab=analyze&history=g1',
     );
   });
 

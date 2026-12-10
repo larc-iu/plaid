@@ -245,7 +245,9 @@ describe('UndoDialog', () => {
     expect(note.textContent).toBe(
       'Lexicon entries are undone from the vocabulary’s History, with every link to them: Story lexicon',
     );
-    expect(note.querySelector('a').getAttribute('href')).toBe('/vocabularies/v1?history=e1');
+    expect(note.querySelector('a').getAttribute('href')).toBe(
+      '/vocabularies/v1?history=e1&historyView=changes',
+    );
     await view.unmount();
     // Nothing of a vocabulary's, nothing said.
     await mount(vi.fn().mockResolvedValue(answer({ spans: counts(1) })));

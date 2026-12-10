@@ -616,12 +616,14 @@ describe('the job page’s list of its work', () => {
   it('says a document’s Changes are so far while the job runs', async () => {
     const v = await mount(clientOf([jobOf()], [page([])]), '?view=documents');
     const link = byText(v.container, 'a', 'Changes so far');
-    expect(link.getAttribute('href')).toBe('/projects/p1/documents/d1?history=g-d1');
+    expect(link.getAttribute('href')).toBe(
+      '/projects/p1/documents/d1?history=g-d1&historyView=changes',
+    );
     await v.unmount();
     const ended = jobOf({ state: 'done', finishedAt: '2026-11-12T11:00:00Z' });
     const w = await mount(clientOf([ended], [page([])]), '?view=documents');
     expect(byText(w.container, 'a', 'Changes').getAttribute('href')).toBe(
-      '/projects/p1/documents/d1?history=g-d1',
+      '/projects/p1/documents/d1?history=g-d1&historyView=changes',
     );
     await w.unmount();
   });

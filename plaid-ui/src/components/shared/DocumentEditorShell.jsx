@@ -92,10 +92,10 @@ import { t, tc } from '../../lib/i18n.js';
 //   own (igt's Analyze grid). Every other tab shows SaveStatus in the tab row.
 // - `roleWords`, `layerWords`: History's words for the app's rows.
 // - `historyChanges(context)`, optional: the app's view of what a History
-//   entry changed. Given, picking an entry shows it in place of the tab, and
-//   the line over it switches to the document as of the entry and back
-//   (`?historyView=document`). Not given, an entry shows the document as of
-//   it, as before. The context carries `historySnapshot`, the document after
+//   entry changed. Given, the line over a picked entry switches between the
+//   document as of the entry, where it opens, and what it changed, shown in
+//   place of the tab (`?historyView=changes`). Not given, an entry shows the
+//   document as of it, with no switch. The context carries `historySnapshot`, the document after
 //   the entry once it has been read (null until then), and `backToNow()`, for
 //   a write the view makes from History (an undo): it leaves the entry for the
 //   document now, read again, with the rail read again, as a restore does.
@@ -414,8 +414,8 @@ const DocumentEditor = ({ app, documentClient }) => {
     historyParam.select(entry?.id ?? null);
     await history.selectEntry(entry);
   };
-  // What an entry changed, where the app shows it: for an entry or an action, unless
-  // the reader asked for the document as of it.
+  // What an entry changed, where the app shows it: for an entry or an action, when
+  // the reader asked for it rather than the document as of it.
   const changesShown = !!app.historyChanges && !!pastEntry;
   const showChanges = changesShown && historyParam.view === 'changes';
   // The snapshot that belongs to the entry open, not one a later pick is

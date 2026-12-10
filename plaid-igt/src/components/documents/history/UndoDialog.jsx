@@ -8,8 +8,8 @@
 // Not optimistic, as a restore is not: it is a server facility that rewrites
 // rows the page may not hold, so the page waits for it and then reads the
 // document or the vocabulary again (`onUndone`). While it runs the dialog
-// cannot be dismissed. The undo is itself an entry of History, which opens
-// on what it changed and can be undone in turn.
+// cannot be dismissed. The undo is itself an entry of History, which shows
+// what it changed and can be undone in turn.
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -22,7 +22,7 @@ import {
   DialogFooter,
 } from '@ui/components/ui/dialog';
 import { Loading } from '@ui/components/shared/Loading.jsx';
-import { historyHref } from '@ui/hooks/useHistoryParam.js';
+import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback';
 import { isUnknownOutcome } from '@ui/lib/errors.js';
 import { IsolatedLabel } from '@ui/components/shared/IsolatedLabel.jsx';
@@ -247,7 +247,7 @@ export const UndoDialog = ({
                         <span key={v.id}>
                           {i > 0 && ', '}
                           <Link
-                            to={historyHref(`/vocabularies/${v.id}`, entryId)}
+                            to={historyChangesHref(`/vocabularies/${v.id}`, entryId)}
                             className="font-text text-primary hover:underline"
                             dir="auto"
                           >

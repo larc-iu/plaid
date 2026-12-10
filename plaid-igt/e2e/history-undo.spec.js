@@ -35,6 +35,10 @@ let morphemes;
 
 const docPath = (extra = '') => `/#/projects/${projectId}/documents/${documentId}${extra}`;
 const changes = (page) => page.getByTestId('history-changes');
+// An entry picked in the rail opens on the document as of it, Undo is over
+// what it changed.
+const showChanges = (page) =>
+  page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Changes' }).click();
 const glossCell = (page, i) =>
   page.locator(`.igt-field[data-cell-key="ma:${morphemes[i].id}:Gloss"]`);
 
@@ -123,6 +127,7 @@ test('a person’s edit is undone from History, a second tab follows, and the un
       .getByText(/^Gloss of morpheme "kai"/)
       .first()
       .click();
+    await showChanges(page);
     await expect(changes(page)).toBeVisible({ timeout: 15_000 });
     const dialog = await openUndo(page);
     await expect(dialog.getByRole('heading', { name: 'Undo this entry?' })).toBeVisible();
@@ -154,9 +159,10 @@ test('a person’s edit is undone from History, a second tab follows, and the un
     await expect(glossCell(page2, 0)).toHaveValue('go', { timeout: 20_000 });
     await expect(page2.locator('.igt-island__error')).toHaveCount(0);
 
-    // The undo is an entry like any other: it opens on what it changed, and
+    // The undo is an entry like any other: it shows what it changed, and
     // undoing it puts the person's edit back.
     await railRows(page).first().click();
+    await showChanges(page);
     await expect(changes(page)).toBeVisible({ timeout: 15_000 });
     await expect(changes(page).locator('[data-change] del')).toHaveText('walk');
     const again = await openUndo(page);
@@ -174,6 +180,7 @@ test('a person’s edit is undone from History, a second tab follows, and the un
       .getByText(/^Gloss of morpheme "kai"/)
       .first()
       .click();
+    await showChanges(page);
     await expect(changes(page)).toBeVisible({ timeout: 15_000 });
     const nothing = await openUndo(page);
     await expect(nothing.getByText('Nothing to undo.')).toBeVisible();
@@ -204,7 +211,7 @@ test('an assistant plan is undone whole', async ({ page }) => {
     { kind: 'assistant-plan', groupId },
   );
   await seedAuth(page);
-  await page.goto(docPath(`?tab=analyze&history=${groupId}`));
+  await page.goto(docPath(`?tab=analyze&history=${groupId}&historyView=changes`));
   await expect(changes(page)).toBeVisible({ timeout: 20_000 });
   const dialog = await openUndo(page);
   await expect(dialog.getByTestId('undo-line')).toHaveText(
@@ -359,7 +366,7 @@ test('a Bulk Edit merge is undone from the vocabulary’s History, and the undo 
   // From the document's History, the link cannot move back without its
   // entry: the dialog says where the entry is undone, and links there.
   await seedAuth(page);
-  await page.goto(docPath(`?tab=analyze&history=${groupId}`));
+  await page.goto(docPath(`?tab=analyze&history=${groupId}&historyView=changes`));
   await expect(changes(page)).toBeVisible({ timeout: 20_000 });
   const fromDoc = await openUndo(page);
   await expect(fromDoc.getByText('Nothing to undo.')).toBeVisible();
@@ -390,6 +397,7 @@ test('a Bulk Edit merge is undone from the vocabulary’s History, and the undo 
   await expect(rows.first()).toContainText('Undo entry: Merge', { timeout: 15_000 });
   await shot(page, '5-vocabulary-history-after');
   await rows.first().click();
+  await showChanges(page);
   await expect(changes(page)).toBeVisible({ timeout: 20_000 });
   const redo = await openUndo(page);
   await expect(redo.getByTestId('undo-line')).toHaveText(

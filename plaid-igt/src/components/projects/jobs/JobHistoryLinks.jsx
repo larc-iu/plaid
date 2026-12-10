@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { historyHref } from '@ui/hooks/useHistoryParam.js';
+import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { t } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes.js';
 import { changesGroup } from './jobText.js';
@@ -21,7 +21,7 @@ export const JobHistoryLinks = ({ projectId, document: d, running = false }) => 
   return (
     <span className="flex flex-wrap gap-x-3">
       {links.map(([group, label]) => (
-        <Link key={group} className="underline" to={historyHref(path, group)}>
+        <Link key={group} className="underline" to={historyChangesHref(path, group)}>
           {label}
         </Link>
       ))}

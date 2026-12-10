@@ -5,7 +5,7 @@ import { Loading } from '@ui/components/shared/Loading.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
 import { t } from '@ui/lib/i18n.js';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { documentViewSearch, historyHref } from '@ui/hooks/useHistoryParam.js';
+import { documentViewSearch, historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { entryChanges, linkCounts } from '@/domain/historyChanges.js';
 import { vocabularyPlacer } from '@/domain/undoPlaces.js';
 import { isJobUndo } from '@/domain/undoSummary.js';
@@ -217,7 +217,10 @@ export const VocabHistoryChanges = ({
                         <Link
                           className="font-text hover:underline"
                           dir="auto"
-                          to={historyHref(APP_ROUTES.document(doc.project, c.documentId), entry.id)}
+                          to={historyChangesHref(
+                            APP_ROUTES.document(doc.project, c.documentId),
+                            entry.id,
+                          )}
                         >
                           {doc.name}
                         </Link>

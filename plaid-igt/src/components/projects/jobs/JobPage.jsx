@@ -16,7 +16,7 @@ import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { fullTimestamp, timeAgo } from '@ui/lib/formatTime.js';
 import { projectNotFound } from '@ui/lib/errors.js';
 import { canEditProject, canManageProject, canStopJob } from '@ui/domain/permissions.js';
-import { historyHref } from '@ui/hooks/useHistoryParam.js';
+import { historyChangesHref } from '@ui/hooks/useHistoryParam.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList.js';
 import { compareNames, textIncludes } from '@ui/domain/collation.js';
@@ -182,7 +182,7 @@ export const JobPage = ({ project, projectId, jobId, client }) => {
           if (!entry) continue;
           if (live) {
             setUndoneHref(
-              historyHref(
+              historyChangesHref(
                 `/projects/${projectId}/documents/${documentId}`,
                 entry.partOf ?? entry.id,
               ),
