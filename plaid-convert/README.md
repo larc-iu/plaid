@@ -11,15 +11,20 @@ loads no script, font or data from elsewhere.
 
 ## Installation
 
+The converter needs [Node.js](https://nodejs.org/) 20 or later, on
+Windows, macOS or Linux. `npx` runs the command line without installing it,
+and `npm install -g` installs it as the command `plaid-convert`:
+
 ```
-npm install @larc-iu/plaid-convert@alpha
+npx @larc-iu/plaid-convert@alpha --help
+npm install -g @larc-iu/plaid-convert@alpha
 ```
 
-Releases are alphas for now, published on the `alpha` dist-tag at the same
-version as Plaid and its client, `@larc-iu/plaid-client`. The package is
-built code with every library it uses inside it, so it installs no
-dependency of its own. It needs Node 20 or later, or a browser that runs ES
-modules and Web Workers.
+A program that calls the converter installs it in its own folder with
+`npm install @larc-iu/plaid-convert@alpha`. Releases are alphas for now,
+published on the `alpha` dist-tag at the same version as Plaid and its
+client, `@larc-iu/plaid-client`. The package brings no dependency of its
+own. In a browser it needs ES modules and Web Workers.
 
 ## Formats
 
@@ -66,13 +71,14 @@ says what the conversion lost. Inputs may be `{name, bytes}` objects with
 
 ## The command line
 
-The package installs a `plaid-convert` command. In a folder where the
-package is installed, `npx` runs it:
+Installed with `npm install -g`, the command is `plaid-convert`. Installed
+in a folder, `npx plaid-convert` runs it there, and with no install,
+`npx @larc-iu/plaid-convert@alpha` does the same.
 
 ```
-npx plaid-convert describe eaf story.eaf story.wav > choices.json
-npx plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/
-npx plaid-convert losses eaf story.eaf story.wav
+plaid-convert describe eaf story.eaf story.wav > choices.json
+plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/
+plaid-convert losses eaf story.eaf story.wav
 ```
 
 `describe` prints the choices the import offers, each with the value it
@@ -256,7 +262,7 @@ Ids and time.
   Plaid server would refuse in the plan and what validate did not check.
 - `asStored(plan)`: the project a new project's plan makes, as a Plaid
   server would store it and read it back, `{project, documents,
-  vocabularies, ...}`.
+vocabularies, ...}`.
 - `view(stored, documentId)`, synchronous: one document of a stored project
   as every exporter reads it, with its sentences, words, morphemes, fields,
   time alignment and links.
@@ -266,7 +272,7 @@ Ids and time.
 - `reportLosses(stored, {from, targets})`: the loss report of a stored
   project for the formats `targets`.
 - `planNewProject(setup, {mint})` and `planBuiltDocument(doc, project,
-  {name, metadata, mint})`, synchronous: a plan made by hand, a project as
+{name, metadata, mint})`, synchronous: a plan made by hand, a project as
   Plaid IGT sets one up and a document under it, offsets in code points.
 - `snapshotOfReads(stored, {media})`: the snapshot the loss report is made
   from.
