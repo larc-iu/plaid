@@ -1,16 +1,20 @@
-// The converter's two builds, each self-contained, with Plaid IGT's code,
-// plaid-ui's and the client's inside, so they run with no install and no
-// access to this repository:
+// The converter's two builds, each self-contained, so they run with no
+// install and no access to this repository:
 //
-//   vite build                 dist/node/plaid-convert.mjs, for plain Node and
-//                              bin/plaid-convert.mjs, with the French catalogs
-//                              beside it (plaid-convert-fr-*.mjs)
+//   vite build                 dist/node/, for plain Node and
+//                              bin/plaid-convert.mjs:
+//     plaid-convert.mjs           the main entry (tool/index.js), the
+//                                 package's own code alone
+//     plaid-convert-server.mjs    the server entry (tool/server.js), with
+//                                 Plaid IGT's, plaid-ui's and the client's
+//                                 code inside
+//     plaid-convert-shared-*.mjs  what the two share
 //   vite build --mode browser  dist/browser/, ES modules a static page loads:
-//     plaid-convert.js            the library, convert() on the page's thread
+//     plaid-convert.js            the main entry, convert() on the page's thread
+//     plaid-convert-server.js     the server entry
 //     plaid-convert-worker.js     the Web Worker convertInWorker() starts
 //     plaid-convert-in-worker.js  convertInWorker(), importing nothing
-//     plaid-convert-*.js          what those share, and the French catalogs,
-//                                 loaded only when French is chosen
+//     plaid-convert-shared-*.js   what those share
 //
 // `npm run build` makes both (vite from plaid-igt's node_modules).
 //
@@ -105,7 +109,7 @@ const node = {
   ...shared,
   ssr: { noExternal: true, target: 'node' },
   build: {
-    ssr: r('tool/index.js'),
+    ssr: true,
     outDir: r('dist/node'),
     emptyOutDir: true,
     minify: false,
@@ -113,10 +117,13 @@ const node = {
     target: 'node20',
     rollupOptions: {
       treeshake,
-      // One file, but for the French catalogs, which load only when chosen.
+      input: {
+        'plaid-convert': r('tool/index.js'),
+        'plaid-convert-server': r('tool/server.js'),
+      },
       output: {
-        entryFileNames: 'plaid-convert.mjs',
-        chunkFileNames: 'plaid-convert-[name]-[hash].mjs',
+        entryFileNames: '[name].mjs',
+        chunkFileNames: 'plaid-convert-shared-[hash].mjs',
         format: 'es',
       },
     },
@@ -136,6 +143,7 @@ const browser = {
     lib: {
       entry: {
         'plaid-convert': r('tool/index.js'),
+        'plaid-convert-server': r('tool/server.js'),
         'plaid-convert-worker': r('tool/worker.js'),
         'plaid-convert-in-worker': r('tool/inWorker.js'),
       },
@@ -144,7 +152,7 @@ const browser = {
     rollupOptions: {
       treeshake,
       // Whitespace too: Vite's library mode keeps it for ES output.
-      output: { chunkFileNames: 'plaid-convert-[name]-[hash].js', minify: true },
+      output: { chunkFileNames: 'plaid-convert-shared-[hash].js', minify: true },
     },
   },
 };

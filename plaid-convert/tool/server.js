@@ -1,9 +1,19 @@
-// The converter's calls to a server: an export of a project a server holds,
-// and an import of files into a new project on one, each the way the app's
-// screens do it, through a client (plaid-client-js). Everything they decide
-// is in src/: a review (importers.js) says what to send, and the preset and
-// the formats are convert.js's. Not part of the package's pure code, which
-// reaches no server (src/purity.test.js).
+// The package's server entry (`@larc-iu/plaid-convert/server`): an export of
+// a project a Plaid server holds, an import of files into a new project on
+// one, and a snapshot of a project read from one, each the way the app's
+// screens do it, through a client (plaid-client-js) the caller passes.
+// Everything they decide is in src/: a review (importers.js) says what to
+// send, and the preset and the formats are convert.js's.
+//
+// It runs Plaid IGT's own export and import runs, so, unlike the main entry
+// (index.js), it reaches the rest of the repository: plaid-igt, plaid-ui
+// and the client, which the build bundles in. Importing it runs what those
+// modules run when imported: plaid-ui's language layer starts i18next in
+// English, the only language the tool speaks, and the client's write queue
+// listens for a page being hidden. The boundary test exempts this file and
+// what it reaches by name, and the main entry does not import it.
+//
+// Its answers are in English, as the main entry's are (shown.js).
 
 import { uuidv7 } from '../../plaid-client-js/src/ids.js';
 import { runExport } from '../../plaid-igt/src/export/runExport.js';
@@ -24,19 +34,17 @@ import { EXPORTS, presetFor, unknownFormat } from '../src/convert.js';
 import { lexiconSetup, messagesOf, readSource, reviewSource } from '../src/importers.js';
 import { ChoiceError } from '../src/choices.js';
 import { joined } from '../src/messages.js';
+import { clock, noExportedAt, shown } from './shown.js';
 
 /**
  * Export project `projectId` on `client` as format `to`, with the preset the
  * Export screen makes for it, `options` laid over the preset's own, stamped
- * with `exportedAt` (an ISO time, now unless given).
- * Returns `{files: [{name, bytes}], warnings}`.
+ * with `now` (an ISO time, the clock's unless given).
+ * Returns `{files: [{name, bytes}], warnings}`, the warnings in English.
  */
-export async function exportProject(
-  client,
-  projectId,
-  to,
-  { options = {}, onProgress, exportedAt = new Date().toISOString() } = {},
-) {
+export async function exportProject(client, projectId, to, args = {}) {
+  noExportedAt(args, 'exportProject');
+  const { options = {}, onProgress, now = clock() } = args;
   if (!EXPORTS[to]) throw new Error(unknownFormat(to));
   const project = await client.projects.get(projectId);
   const out = await runExport({
@@ -45,11 +53,11 @@ export async function exportProject(
     preset: presetFor(project, to, options),
     scope: { type: 'project' },
     onProgress,
-    exportedAt,
+    exportedAt: now,
   });
   return {
     files: [{ name: out.filename, bytes: new Uint8Array(await out.blob.arrayBuffer()) }],
-    warnings: out.warnings ?? [],
+    warnings: shown(out.warnings ?? []),
   };
 }
 
@@ -156,7 +164,8 @@ const sendReview = (review, client, { onProgress } = {}) =>
 /**
  * Import `files` as format `from` into a new project on `client`, with
  * `choices` (as `describe` gives them) over the screen's suggestions.
- * Refuses what the screen would not import.
+ * Refuses what the screen would not import. Answers `{projectId, warnings,
+ * notes, notRead}`, each message in English.
  */
 export async function importFiles(client, { from, files, choices = {} }) {
   const source = await readSource(from, files);
@@ -167,10 +176,15 @@ export async function importFiles(client, { from, files, choices = {} }) {
   });
   if (review.problems.length) throw new ChoiceError(joined(review.problems, '\n'));
   const imported = await sendReview(review, client);
-  return {
+  return shown({
     projectId: imported.projectId,
     warnings: imported.warnings,
     notes: [...review.notes, ...(imported.notes ?? [])],
     notRead: [...review.notRead, ...imported.notRead],
-  };
+  });
 }
+
+// Project `projectId` on `client` read whole and snapshotted as the loss
+// report reads a project (the main entry's snapshotOfReads):
+// `snapshotProject(client, projectId, {media})`.
+export { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';

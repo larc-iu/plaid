@@ -1,48 +1,40 @@
-// The converter's public surface. See README.md.
+// The converter's public surface, the package's main entry. See README.md.
 //
 // The package's code says what it says as data (src/messages.js). Here, at
 // the tool's edge, every warning, note, problem, loss report sentence and
-// refusal comes out in the language chosen (language.js), English unless
-// one is. Two results stay data on purpose: validate's problems and
-// importWithoutServer's review, each shown with formatMessage.
+// refusal comes out in English (shown.js). Two results stay data on
+// purpose: validate's problems and importWithoutServer's review, each shown
+// with formatMessage.
 //
 // This is also the one place a default id source and time are taken: a
 // call given no `mint` mints with the client's uuidv7, and a call that
 // writes a time into a file and is given no `now` takes the clock's. The
 // time is called `now` in every function here, and the package's own
 // `exportedAt` inside.
+//
+// Everything this entry reaches is inside plaid-convert/, and importing it
+// does nothing but define its functions (src/boundary.test.js). What talks
+// to a Plaid server through a client is the server entry, server.js, which
+// this entry does not import.
 
 import * as library from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
 import * as api from '../src/api.js';
-import * as server from './server.js';
-import { shown, shownError } from './language.js';
+import { formatMessage as english } from '../src/messages.js';
+import { clock, noExportedAt, shown } from './shown.js';
 
 // The package reads no clock and no chance (src/convert.js). Here, at the
 // tool's edge, a call that names no id source mints with the client's
 // uuidv7, and a conversion that names no time is written now.
 const minting = (inputs, { mint = uuidv7, ...options } = {}) => [inputs, { ...options, mint }];
-const clock = () => new Date().toISOString();
-// The time is `now` here. A call naming it by the package's own name is
-// refused rather than given the clock's time in its place.
-const noExportedAt = (options, who) => {
-  if (options && 'exportedAt' in options) {
-    throw new TypeError(`${who}: the time is now, not exportedAt`);
-  }
-};
 const timed = (inputs, { now = clock(), ...options } = {}) =>
   minting(inputs, { ...options, exportedAt: now });
 
-// A call whose answer, and whose refusal, are shown in the language chosen.
+// A call whose answer is shown in English.
 const said =
   (call) =>
-  async (...args) => {
-    try {
-      return shown(await call(...args));
-    } catch (e) {
-      throw shownError(e);
-    }
-  };
+  async (...args) =>
+    shown(await call(...args));
 
 /**
  * Convert `inputs` (`[{name, bytes}]`, File objects or a FileList) from
@@ -53,22 +45,18 @@ const said =
  * unless given) is the time the files say they
  * were written: the same inputs, choices, `mint` and `now` give the same
  * bytes. Answers `{files: [{name, bytes}], warnings, notes, losses}`, each
- * message in the language chosen. Refuses with a ChoiceError what a screen
+ * message in English. Refuses with a ChoiceError what a screen
  * would refuse, and with a PlanGap what the converter does not read.
  */
 export const convert = async (...args) => {
   noExportedAt(args[1], 'convert');
-  try {
-    const out = await library.convert(...timed(...args));
-    return {
-      ...out,
-      warnings: shown(out.warnings),
-      notes: shown(out.notes),
-      losses: shown(out.losses),
-    };
-  } catch (e) {
-    throw shownError(e);
-  }
+  const out = await library.convert(...timed(...args));
+  return {
+    ...out,
+    warnings: shown(out.warnings),
+    notes: shown(out.notes),
+    losses: shown(out.losses),
+  };
 };
 
 /**
@@ -100,12 +88,8 @@ export const reportLosses = said(library.reportLosses);
  */
 export const exportReads = async (stored, to, { now = clock(), ...options } = {}) => {
   noExportedAt(options, 'exportReads');
-  try {
-    const out = await library.exportReads(stored, to, { ...options, exportedAt: now });
-    return { ...out, warnings: shown(out.warnings) };
-  } catch (e) {
-    throw shownError(e);
-  }
+  const out = await library.exportReads(stored, to, { ...options, exportedAt: now });
+  return { ...out, warnings: shown(out.warnings) };
 };
 
 /**
@@ -117,17 +101,13 @@ export const exportReads = async (stored, to, { now = clock(), ...options } = {}
  * call unless given. Pure but for `mint`.
  */
 export const read = async (...args) => {
-  try {
-    const out = await api.read(...minting(...args));
-    return {
-      ...out,
-      warnings: shown(out.warnings),
-      notes: shown(out.notes),
-      notRead: shown(out.notRead),
-    };
-  } catch (e) {
-    throw shownError(e);
-  }
+  const out = await api.read(...minting(...args));
+  return {
+    ...out,
+    warnings: shown(out.warnings),
+    notes: shown(out.notes),
+    notRead: shown(out.notRead),
+  };
 };
 
 /**
@@ -137,12 +117,8 @@ export const read = async (...args) => {
  * plan, options and `now` give the same bytes.
  */
 export const write = async (plan, { now = clock(), ...options } = {}) => {
-  try {
-    const out = await api.write(plan, { ...options, now });
-    return { ...out, warnings: shown(out.warnings) };
-  } catch (e) {
-    throw shownError(e);
-  }
+  const out = await api.write(plan, { ...options, now });
+  return { ...out, warnings: shown(out.warnings) };
 };
 
 /**
@@ -162,26 +138,14 @@ export const write = async (plan, { now = clock(), ...options } = {}) => {
  * to a project is read against, each only when given. Both lists stay
  * data: `formatMessage` shows each. Pure.
  */
-export const validate = async (plan, options) => {
-  try {
-    return await api.validate(plan, options);
-  } catch (e) {
-    throw shownError(e);
-  }
-};
+export const validate = async (plan, options) => api.validate(plan, options);
 
 /**
  * A new project's `plan` as a Plaid server would store it and read it back
  * (composed, in the server's orders, names made free): `{project,
  * documents, vocabularies, ...}` as the client's reads give them. Pure.
  */
-export const asStored = async (plan) => {
-  try {
-    return await api.asStored(plan);
-  } catch (e) {
-    throw shownError(e);
-  }
-};
+export const asStored = async (plan) => api.asStored(plan);
 
 /**
  * Document `documentId` of `stored` (what `asStored` answers) as every
@@ -211,52 +175,32 @@ export const planBuiltDocument = (doc, project, { mint = uuidv7, ...options } = 
 
 /**
  * A message the package gives (`{message, values}`, or a problem that
- * carries one) as text in the language chosen, English unless one is.
- * Text is returned as it is.
+ * carries one) as English text. Text is returned as it is.
  */
 export const formatMessage = (m) =>
   m !== null && typeof m === 'object' && typeof m.message === 'string' && m.values
-    ? shown({ message: m.message, values: m.values })
+    ? english({ message: m.message, values: m.values })
     : m;
 
 // Its `review` is the importer's own review, for the tests and the parity
 // run, and stays data: the messages in it (the labels of its choices among
 // them) are not shown. Read them with formatMessage (src/messages.js).
 export const importWithoutServer = async (...args) => {
-  try {
-    const out = await library.importWithoutServer(...minting(...args));
-    return {
-      ...out,
-      warnings: shown(out.warnings),
-      notes: shown(out.notes),
-      notRead: shown(out.notRead),
-    };
-  } catch (e) {
-    throw shownError(e);
-  }
+  const out = await library.importWithoutServer(...minting(...args));
+  return {
+    ...out,
+    warnings: shown(out.warnings),
+    notes: shown(out.notes),
+    notRead: shown(out.notRead),
+  };
 };
-/**
- * Export a project from a Plaid server, through a client, as format `to`,
- * stamped with `now` (the clock's unless given).
- */
-export const exportProject = async (client, projectId, to, { now = clock(), ...options } = {}) => {
-  noExportedAt(options, 'exportProject');
-  try {
-    const out = await server.exportProject(client, projectId, to, { ...options, exportedAt: now });
-    return { ...out, warnings: shown(out.warnings) };
-  } catch (e) {
-    throw shownError(e);
-  }
-};
-/** Import files into a Plaid server, through a client, as the app imports them. */
-export const importFiles = said(server.importFiles);
 export const { listFormats, EXPORTS } = library;
 export { IMPORTS } from '../src/importers.js';
 export { ChoiceError } from '../src/choices.js';
-export { MESSAGE_LANGUAGES, messageLanguage, setMessageLanguage } from './language.js';
 // The fidelity snapshot the loss report is made from, for a script (or a
-// test) to read a project as the report does: from a server, or as it reads
-// (an import's `reads`).
-export { snapshotOfReads, snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';
+// test) to read a project as the report does, as it reads (an import's
+// `reads`, or what asStored answers). Reading one from a server is the
+// server entry's snapshotProject.
+export { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 export { PlanGap } from '../src/planGap.js';
 export { sequentialIds } from '../src/ids.js';

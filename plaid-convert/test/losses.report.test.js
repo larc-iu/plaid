@@ -3,11 +3,10 @@
 // source's reader left out. The report's own module is tested in
 // src/igt/fidelity/lossReport.test.js, and its truth in src/losses.test.js.
 // It is here, outside src/, and reads the converter's tool, because the
-// tool says what the package's messages say, in the language it is set to
-// (tool/language.js, with the app's catalogs).
+// tool says what the package's messages say, in English (tool/shown.js).
 
 import { describe as group, expect, it } from 'vitest';
-import { convert, describe, losses, setMessageLanguage } from '../tool/index.js';
+import { convert, describe, losses } from '../tool/index.js';
 import { ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
 
 const values = (described, changes) =>
@@ -89,22 +88,15 @@ group('losses(), without converting', () => {
     expect(report.targets.map((t) => t.to)).not.toContain('srt');
   });
 
-  it('comes in French when French is chosen', async () => {
-    await setMessageLanguage('fr');
-    try {
-      const report = await losses(ALL().eaf, { from: 'eaf' });
-      const cldfTarget = report.targets.find((t) => t.to === 'cldf');
-      expect(byId(cldfTarget.lost)['alignment.times'].sentence).toBe(
-        'Ce format n’a pas de place pour 4 segments alignés sur le temps.',
-      );
-      expect(report.scope).toMatch(/^Seuls les \d+ types de données/);
-      // describe's choices are labelled in French too.
-      const { choices } = await describe(ALL().eaf, { from: 'eaf' });
-      expect(choices.name.label).toBe('Nom du projet');
-      expect(Object.values(choices).every((c) => typeof c.label === 'string')).toBe(true);
-    } finally {
-      await setMessageLanguage('en');
-    }
+  it('comes in English, describe’s labels too', async () => {
+    const report = await losses(ALL().eaf, { from: 'eaf' });
+    const cldfTarget = report.targets.find((t) => t.to === 'cldf');
+    expect(byId(cldfTarget.lost)['alignment.times'].sentence).toBe(
+      'This format has no place for 4 time-aligned segments.',
+    );
+    const { choices } = await describe(ALL().eaf, { from: 'eaf' });
+    expect(choices.name.label).toBe('Project name');
+    expect(Object.values(choices).every((c) => typeof c.label === 'string')).toBe(true);
   }, 30_000);
 });
 

@@ -10,7 +10,6 @@ import {
   describe,
   importWithoutServer,
   losses,
-  setMessageLanguage,
   snapshotOfReads,
 } from './lib/plaid-convert.js';
 import {
@@ -50,30 +49,12 @@ const failed = (e, progress) => ({
   progress,
 });
 
-/** On the page's thread, in the language asked for, then back to English. */
-const inLanguage = async (language, work) => {
-  await setMessageLanguage(language);
-  try {
-    return await work();
-  } finally {
-    await setMessageLanguage('en');
-  }
-};
-
 /**
  * Convert what #files holds. `mode` is 'worker' or 'page'. Answers what the
  * conversion said, or `{error, errorName, choiceError}`, and downloads the
  * output.
  */
-window.convertChosen = async ({
-  from,
-  to,
-  mode,
-  choices = {},
-  language = 'en',
-  abort = false,
-  workerUrl,
-}) => {
+window.convertChosen = async ({ from, to, mode, choices = {}, abort = false, workerUrl }) => {
   const progress = [];
   try {
     let result;
@@ -83,7 +64,6 @@ window.convertChosen = async ({
         from,
         to,
         choices,
-        language,
         workerUrl,
         signal: controller.signal,
         onProgress: (p) => progress.push(p),
@@ -91,9 +71,12 @@ window.convertChosen = async ({
       if (abort) controller.abort();
       result = await running;
     } else {
-      result = await inLanguage(language, () =>
-        convert(chosen(), { from, to, choices, onProgress: (p) => progress.push(p) }),
-      );
+      result = await convert(chosen(), {
+        from,
+        to,
+        choices,
+        onProgress: (p) => progress.push(p),
+      });
     }
     for (const f of result.files) download(f);
     return {
@@ -109,22 +92,22 @@ window.convertChosen = async ({
 };
 
 /** Describe what #files holds, in a worker or on the page's thread. */
-window.describeChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
+window.describeChosen = async ({ from, mode, choices = {} }) => {
   try {
     return mode === 'worker'
-      ? await describeInWorker(chosen(), { from, choices, language })
-      : await inLanguage(language, () => describe(chosen(), { from, choices }));
+      ? await describeInWorker(chosen(), { from, choices })
+      : await describe(chosen(), { from, choices });
   } catch (e) {
     return failed(e, []);
   }
 };
 
 /** The loss report for what #files holds, for every target, in a worker or on the page's thread. */
-window.lossesChosen = async ({ from, mode, choices = {}, language = 'en' }) => {
+window.lossesChosen = async ({ from, mode, choices = {} }) => {
   try {
     return mode === 'worker'
-      ? await lossesInWorker(chosen(), { from, choices, language })
-      : await inLanguage(language, () => losses(chosen(), { from, choices }));
+      ? await lossesInWorker(chosen(), { from, choices })
+      : await losses(chosen(), { from, choices });
   } catch (e) {
     return failed(e, []);
   }

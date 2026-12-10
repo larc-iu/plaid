@@ -1,12 +1,14 @@
-// The package's public face, as someone outside meets it: only the entry
-// the build makes the package from (tool/index.js) is imported, and each
-// function it exports is called once on made-up data. A name added to or
-// taken from the entry fails the first test until this file says so.
+// The package's public face, as someone outside meets it: only the entries
+// the build makes the package from (tool/index.js, the main entry, and
+// tool/server.js, the server entry) are imported, and each function the main
+// entry exports is called once on made-up data. A name added to or taken
+// from an entry fails its first test until this file says so.
 //
 // The same tests run on the Node build (dist/node/plaid-convert.mjs) when
 // there is one built after the last change to src/ and tool/: a build
 // older than the code would test old code, and a test run does not build.
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILT = join(HERE, 'dist/node/plaid-convert.mjs');
+const BUILT_SERVER = join(HERE, 'dist/node/plaid-convert-server.mjs');
 const newest = (dir) =>
   Math.max(
     ...readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -26,6 +29,10 @@ const builtIsCurrent =
 const ENTRIES = [
   ['tool/index.js', () => import('../tool/index.js')],
   ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', () => import(BUILT)]] : []),
+];
+const SERVER_ENTRIES = [
+  ['tool/server.js', () => import('../tool/server.js')],
+  ...(builtIsCurrent ? [['dist/node/plaid-convert-server.mjs', () => import(BUILT_SERVER)]] : []),
 ];
 
 const NOW = '2026-12-10T12:00:00.000Z';
@@ -73,27 +80,21 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
         'ChoiceError',
         'EXPORTS',
         'IMPORTS',
-        'MESSAGE_LANGUAGES',
         'PlanGap',
         'asStored',
         'convert',
         'describe',
-        'exportProject',
         'exportReads',
         'formatMessage',
-        'importFiles',
         'importWithoutServer',
         'listFormats',
         'losses',
-        'messageLanguage',
         'planBuiltDocument',
         'planNewProject',
         'read',
         'reportLosses',
         'sequentialIds',
-        'setMessageLanguage',
         'snapshotOfReads',
-        'snapshotProject',
         'validate',
         'view',
         'write',
@@ -105,8 +106,6 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
     expect(plaid.listFormats().some((f) => f.id === 'srt' && f.direction === 'both')).toBe(true);
     expect(plaid.EXPORTS.elan).toBeTruthy();
     expect(plaid.IMPORTS.srt).toBeTruthy();
-    expect(plaid.MESSAGE_LANGUAGES).toContain('en');
-    expect(plaid.messageLanguage()).toBe('en');
   });
 
   it('describes, converts the same bytes twice, and reports losses', async () => {
@@ -202,15 +201,61 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
       /^Only a Plaid server reads this plan: only a new project is read\.$/,
     );
   });
+});
 
-  it('chooses the message language', async () => {
-    await plaid.setMessageLanguage('en');
-    expect(plaid.messageLanguage()).toBe('en');
-  });
-
-  it('reaches a server only through a client it is given', () => {
-    expect(typeof plaid.exportProject).toBe('function');
-    expect(typeof plaid.importFiles).toBe('function');
-    expect(typeof plaid.snapshotProject).toBe('function');
+describe.each(SERVER_ENTRIES)('the server entry, %s', (entry, load) => {
+  it('exports these names and no others, each a function of a client it is given', async () => {
+    const server = await load();
+    expect(Object.keys(server).sort()).toEqual(['exportProject', 'importFiles', 'snapshotProject']);
+    for (const f of Object.values(server)) expect(typeof f).toBe('function');
   });
 });
+
+// Importing the main entry defines its functions and does nothing else: no
+// listener on the page or the process, no global, no open handle, and no
+// module loaded from outside plaid-convert/ but the packages it may use.
+// Each import runs in a Node process of its own (test/imported.mjs). The
+// server entry adds the client's two page listeners, which shows the check
+// sees them.
+const imported = (file, aliased) =>
+  JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        ...(aliased ? ['--import', join(HERE, '../plaid-igt/e2e/live/aliases.mjs')] : []),
+        join(HERE, 'test/imported.mjs'),
+        file,
+      ],
+      { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
+    ),
+  );
+const PACKAGES =
+  /\/node_modules\/(fflate|saxes|xmlchars|intl-messageformat|@formatjs\/[^/]+|tslib)\//;
+
+describe('importing', () => {
+  const MAIN = [
+    ['tool/index.js', join(HERE, 'tool/index.js'), true],
+    ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', BUILT, false]] : []),
+  ];
+  it.each(MAIN)('the main entry, %s, does nothing but define it', (name, file, aliased) => {
+    const { listeners, globals, handles, processListeners, loaded } = imported(file, aliased);
+    expect({ listeners, globals, handles, processListeners }).toEqual({
+      listeners: [],
+      globals: [],
+      handles: 0,
+      processListeners: 0,
+    });
+    const outside = loaded.filter(
+      (u) =>
+        !(u.startsWith(`file://${HERE}/`) && !u.includes('/node_modules/')) && !PACKAGES.test(u),
+    );
+    expect(outside).toEqual([]);
+    expect(loaded.some((u) => u.includes('i18next'))).toBe(false);
+  });
+
+  it('the server entry adds the page listeners the main entry does not', () => {
+    const { listeners, loaded } = imported(join(HERE, 'tool/server.js'), true);
+    expect(listeners.sort()).toEqual(['pagehide', 'pageshow']);
+    expect(loaded.some((u) => u.includes('/i18next/'))).toBe(true);
+  });
+}, 60_000);

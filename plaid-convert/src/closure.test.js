@@ -43,21 +43,58 @@ describe.each(['node', 'browser'])('the %s build', (mode) => {
     expect(Object.keys(builds[mode].modules).filter(forbidden)).toEqual([]);
   });
 
-  it('holds what the converter needs', () => {
+  it('holds what the converter needs, the app’s runs in the server entry alone', () => {
     const { modules } = builds[mode];
+    for (const id of [
+      'plaid-convert/src/ui/lib/filename.js',
+      'plaid-convert/src/planReads.js',
+      'plaid-convert/src/igt/export/lift.js',
+    ]) {
+      expect(modules, id).toHaveProperty([id]);
+    }
+    const server = loaded(mode, 'plaid-convert-server');
     for (const id of [
       'plaid-igt/src/export/runExport.js',
       'plaid-igt/src/import/runProjectImport.js',
       'plaid-ui/src/lib/i18n.js',
-      'plaid-convert/src/ui/lib/filename.js',
-      'plaid-convert/src/planReads.js',
     ]) {
-      expect(modules, id).toHaveProperty([id]);
+      expect(server, id).toContain(id);
     }
     // React's half of the language layer stays out.
     expect(modules).not.toHaveProperty(['plaid-ui/src/lib/i18nMarkup.js']);
   });
+
+  // The main entry and every chunk it loads hold the package's own code and
+  // the outside packages it may use, nothing else of the repository
+  // (src/boundary.test.js reads the same of the source).
+  it('loads, from the main entry, nothing outside plaid-convert/ but its packages', () => {
+    const outside = loaded(mode, 'plaid-convert').filter(
+      (id) =>
+        !id.startsWith('plaid-convert/') &&
+        !/\/node_modules\/(fflate|saxes|xmlchars|intl-messageformat|@formatjs\/[^/]+|tslib)\//.test(
+          `/${id}`,
+        ) &&
+        !id.startsWith('\0'),
+    );
+    expect(outside).toEqual([]);
+  });
 });
+
+/** Every module the chunks an entry loads hold, statically or not. */
+function loaded(mode, entry) {
+  const { chunks } = builds[mode];
+  const seen = new Set();
+  const queue = Object.keys(chunks).filter((f) => chunks[f].entry === entry);
+  expect(queue, entry).toHaveLength(1);
+  while (queue.length) {
+    const f = queue.pop();
+    if (seen.has(f)) continue;
+    seen.add(f);
+    // Node's own modules (`module`) are not chunks.
+    queue.push(...chunks[f].imports.filter((i) => chunks[i]));
+  }
+  return [...seen].flatMap((f) => chunks[f].modules);
+}
 
 it('takes the browser build of fflate in the browser and the Node build in Node', () => {
   const fflate = (mode) =>

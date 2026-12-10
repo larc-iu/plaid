@@ -4,8 +4,8 @@
 // has stored it (`asStored`), one document of it as the exporters walk it
 // (`view`), a plan written out as a format (`write`), and a plan made by
 // hand from the friendly shapes (`planNewProject`, `planBuiltDocument`).
-// The tool's entry (tool/index.js) shows their messages in the language
-// chosen and is what the package exports.
+// The tool's entry (tool/index.js) shows their messages in English and is
+// what the package exports.
 //
 // Pure, as the rest of src/: no clock and no id source of their own. Where
 // one is needed it is required (`mint`, `now`), and a call without it is

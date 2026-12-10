@@ -10,8 +10,8 @@
 // same warnings and notes. describe() is compared the same way.
 //
 // Also checked: a changed choice for each family of formats, which must change
-// the output; French warnings when asked for and English otherwise (the
-// browser's own language is French); a refusal reaching the page as a
+// the output; English warnings although the browser's own language is
+// French; a refusal reaching the page as a
 // ChoiceError and a stop as an AbortError; progress; a missing worker script
 // named in the error; a fetch from inside the worker refused by the page's
 // policy; no policy violation and no error on the page; no request outside
@@ -122,8 +122,8 @@ const CASES = [
   { from: 'fwbackup', to: 'flextext', mode: 'page', choose: 'flexEnglishOnly' },
   { input: 'cldfSpeaker', from: 'cldf', to: 'cldf', mode: 'worker', choose: 'cldfSpeakerKept' },
   { from: 'lexicon', to: 'plaid-igt-json', mode: 'page', choose: 'lexiconNoPos' },
-  { from: 'cldf', to: 'cldf', mode: 'worker', language: 'fr' },
-  { from: 'eaf', to: 'flextext', mode: 'page', language: 'fr' },
+  { from: 'cldf', to: 'cldf', mode: 'worker' },
+  { from: 'eaf', to: 'flextext', mode: 'page' },
   { from: 'flextext', to: 'srt', mode: 'worker', refused: true },
   { from: 'cldf', to: 'vtt', mode: 'page', refused: true },
   { from: 'flextext', to: 'cldf', mode: 'worker', refused: true, choose: 'flexNoSuchLanguage' },
@@ -138,7 +138,7 @@ const DESCRIBE = [
   ),
   { input: 'cldfSpeaker', from: 'cldf', mode: 'worker', choose: 'cldfSpeakerKept' },
   { from: 'lexicon', mode: 'page', choose: 'lexiconNoPos' },
-  { from: 'eaf', mode: 'page', language: 'fr' },
+  { from: 'eaf', mode: 'page' },
   { from: 'flextext', mode: 'worker', refused: true, choose: 'flexNoSuchLanguage' },
 ];
 
@@ -147,7 +147,7 @@ const DESCRIBE = [
 const LOSSES = [
   { from: 'eaf', mode: 'worker' },
   { from: 'fwbackup', mode: 'page' },
-  { from: 'cldf', mode: 'worker', language: 'fr' },
+  { from: 'cldf', mode: 'worker' },
   { from: 'native', mode: 'page' },
 ];
 
@@ -353,13 +353,12 @@ async function main() {
 
   try {
     for (const c of CASES) {
-      const label = `convert ${c.input ?? c.from} to ${c.to} (${[c.mode, c.language, c.choose, c.refused && 'refused', c.abort && 'stopped'].filter(Boolean).join(', ')})`;
+      const label = `convert ${c.input ?? c.from} to ${c.to} (${[c.mode, c.choose, c.refused && 'refused', c.abort && 'stopped'].filter(Boolean).join(', ')})`;
       await freshPage();
       const t0 = Date.now();
       await tab.setInputFiles('#files', paths[c.input ?? c.from]);
       const choices = c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {};
       const inNode = async (cs) => {
-        await node.setMessageLanguage(c.language ?? 'en');
         try {
           return await node.convert(fixtures[c.input ?? c.from], {
             from: c.from,
@@ -368,8 +367,6 @@ async function main() {
           });
         } catch (e) {
           return { error: e.message, choiceError: e instanceof node.ChoiceError };
-        } finally {
-          await node.setMessageLanguage('en');
         }
       };
       const expected = await inNode(choices);
@@ -465,11 +462,8 @@ async function main() {
       if (c.from !== 'lexicon' && !exported.some((p) => p.total > 0 && p.done === p.total)) {
         problems.push('no progress up to the last document');
       }
-      if (c.language === 'fr' && !got.warnings.some((w) => /\b(n’a|n’ont|la|les)\b/.test(w))) {
-        problems.push(`no French warning: ${JSON.stringify(got.warnings)}`);
-      }
-      if (!c.language && got.warnings.some((w) => /\b(n’a|n’ont)\b/.test(w))) {
-        problems.push('a French warning where none was asked for');
+      if (got.warnings.some((w) => /\b(n’a|n’ont)\b/.test(w))) {
+        problems.push('a French warning');
       }
       for (const p of problems) fail(label, p);
       if (keep) await download.saveAs(join(tmp, 'downloads', download.suggestedFilename()));
@@ -483,17 +477,14 @@ async function main() {
     }
 
     for (const c of DESCRIBE) {
-      const label = `describe ${c.input ?? c.from} (${[c.mode, c.language, c.choose, c.refused && 'refused'].filter(Boolean).join(', ')})`;
+      const label = `describe ${c.input ?? c.from} (${[c.mode, c.choose, c.refused && 'refused'].filter(Boolean).join(', ')})`;
       await tab.setInputFiles('#files', paths[c.input ?? c.from]);
       const choices = c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {};
-      await node.setMessageLanguage(c.language ?? 'en');
       let expected;
       try {
         expected = await node.describe(fixtures[c.input ?? c.from], { from: c.from, choices });
       } catch (e) {
         expected = { error: e.message };
-      } finally {
-        await node.setMessageLanguage('en');
       }
       const got = await settledWithin(
         tab.evaluate((args) => window.describeChosen(args), { ...c, choices }),
@@ -523,15 +514,9 @@ async function main() {
 
     // The loss report for every target, without converting.
     for (const c of LOSSES) {
-      const label = `losses ${c.from} (${[c.mode, c.language].filter(Boolean).join(', ')})`;
+      const label = `losses ${c.from} (${[c.mode].filter(Boolean).join(', ')})`;
       await tab.setInputFiles('#files', paths[c.from]);
-      await node.setMessageLanguage(c.language ?? 'en');
-      let expected;
-      try {
-        expected = await node.losses(fixtures[c.from], { from: c.from });
-      } finally {
-        await node.setMessageLanguage('en');
-      }
+      const expected = await node.losses(fixtures[c.from], { from: c.from });
       const got = await settledWithin(
         tab.evaluate((args) => window.lossesChosen(args), c),
         HUNG,
@@ -542,9 +527,6 @@ async function main() {
           label,
           `${JSON.stringify(got).slice(0, 300)} / ${JSON.stringify(expected).slice(0, 300)}`,
         );
-      }
-      if (c.language === 'fr' && !/Ce format/.test(JSON.stringify(got))) {
-        fail(label, 'no French sentence');
       }
       done([label, same ? `same (${expected.targets.length} targets)` : 'DIFFERS']);
     }

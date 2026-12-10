@@ -67,7 +67,7 @@ group('describe hands out what convert takes back', () => {
       expect(JSON.parse(JSON.stringify(described))).toEqual(described);
       for (const [id, c] of Object.entries(described.choices)) {
         expect(TYPES.has(c.type), id).toBe(true);
-        // A label is a message, shown in the language chosen (formatMessage).
+        // A label is a message, shown in English (formatMessage).
         expect(typeof formatMessage(c.label), id).toBe('string');
         expect(formatMessage(c.label).trim(), id).not.toBe('');
         expect('value' in c, id).toBe(true);

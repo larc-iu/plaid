@@ -96,7 +96,6 @@ function inWorker(message, { onProgress, signal, workerUrl } = {}) {
  * `from` to format `to` in a new Web Worker. Takes convert()'s `choices` and
  * `options`, and also:
  *
- *   language    'en' (the default) or 'fr', the language of the warnings
  *   onProgress  convert()'s events: `{stage: 'import', phase, ...}` while the
  *               files are read and imported, then `{stage: 'export', done,
  *               total, name}` as each document is written out
@@ -109,10 +108,10 @@ function inWorker(message, { onProgress, signal, workerUrl } = {}) {
  */
 export function convertInWorker(
   files,
-  { from, to, choices = {}, options = {}, language = 'en', onProgress, signal, workerUrl } = {},
+  { from, to, choices = {}, options = {}, onProgress, signal, workerUrl } = {},
 ) {
   return inWorker(
-    { op: 'convert', files: [...files], from, to, choices, options, language },
+    { op: 'convert', files: [...files], from, to, choices, options },
     { onProgress, signal, workerUrl },
   );
 }
@@ -120,32 +119,23 @@ export function convertInWorker(
 /**
  * describe() in a new Web Worker: `files` read as format `from`, and what
  * the import would ask, `{from, files, choices, problems, notes, targets}`,
- * without converting. Takes `choices`, `language`, `signal` and `workerUrl`
+ * without converting. Takes `choices`, `signal` and `workerUrl`
  * as convertInWorker does, and rejects the same ways.
  */
-export function describeInWorker(
-  files,
-  { from, choices = {}, language = 'en', signal, workerUrl } = {},
-) {
-  return inWorker(
-    { op: 'describe', files: [...files], from, choices, language },
-    { signal, workerUrl },
-  );
+export function describeInWorker(files, { from, choices = {}, signal, workerUrl } = {}) {
+  return inWorker({ op: 'describe', files: [...files], from, choices }, { signal, workerUrl });
 }
 
 /**
  * losses() in a new Web Worker: `files` read as format `from` and imported,
  * not exported, and the loss report for every output format on offer,
  * `{from, catalog, scope, fromPlaid, features, notRead, targets, warnings,
- * notes}`. Takes `choices`, `language`, `onProgress`, `signal` and
+ * notes}`. Takes `choices`, `onProgress`, `signal` and
  * `workerUrl` as convertInWorker does, and rejects the same ways.
  */
-export function lossesInWorker(
-  files,
-  { from, choices = {}, language = 'en', onProgress, signal, workerUrl } = {},
-) {
+export function lossesInWorker(files, { from, choices = {}, onProgress, signal, workerUrl } = {}) {
   return inWorker(
-    { op: 'losses', files: [...files], from, choices, language },
+    { op: 'losses', files: [...files], from, choices },
     { onProgress, signal, workerUrl },
   );
 }

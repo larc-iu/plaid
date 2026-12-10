@@ -1,7 +1,9 @@
 // What each of the converter's builds holds: every file it writes with its
-// size raw and gzipped, and every module whose code reaches the output (a
+// size raw and gzipped, every module whose code reaches the output (a
 // module the bundler loaded and then shook out entirely is left out), with
-// the modules that import it. Nothing is written to disk.
+// the modules that import it, and each chunk's modules and the chunks it
+// imports, so what an entry loads can be followed. Nothing is written to
+// disk.
 //
 //   node test/closure.mjs [node|browser]...   prints JSON, both builds by default
 //
@@ -35,10 +37,22 @@ async function closure(mode) {
   });
   const outputs = (Array.isArray(result) ? result : [result]).flatMap((r) => r.output);
   const rendered = new Set();
+  const chunks = {};
   const files = outputs.map((o) => {
     const code = o.type === 'chunk' ? o.code : o.source;
     if (o.type === 'chunk') {
-      for (const [id, m] of Object.entries(o.modules)) if (m.renderedLength > 0) rendered.add(id);
+      const own = [];
+      for (const [id, m] of Object.entries(o.modules)) {
+        if (m.renderedLength > 0) {
+          rendered.add(id);
+          own.push(id);
+        }
+      }
+      chunks[o.fileName] = {
+        entry: o.isEntry ? o.name : null,
+        imports: [...o.imports, ...o.dynamicImports],
+        modules: own,
+      };
     }
     return {
       name: o.fileName,
@@ -52,7 +66,8 @@ async function closure(mode) {
       .sort()
       .map((id) => [rel(id), (graph[id] ?? []).filter((i) => rendered.has(i)).map(rel)]),
   );
-  return { files, modules };
+  for (const c of Object.values(chunks)) c.modules = c.modules.map(rel).sort();
+  return { files, modules, chunks };
 }
 
 const modes = process.argv.slice(2);
