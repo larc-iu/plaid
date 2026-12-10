@@ -8,6 +8,11 @@
 // private core as one body and checks core refuses or takes it alike, at a
 // part that is `coreAt` and the start of `validate`'s `at`.
 //
+// `unchecked: true` says validate takes the plan and names what it did not
+// check, and `coreRefuses: true` that core refuses it for that part.
+// `snapshotEdit(snapshot)` changes the snapshot validate is given, as a
+// caller's partial one.
+//
 // Most cases are core's own refusal list (plaid-core's imports_test.clj,
 // the-small-routes-refusals and the tests after it), on the project and
 // document it builds there, shaped as Plaid IGT sets a project up.
@@ -992,5 +997,97 @@ export const VALIDATE_SCENARIOS = [
       ),
     at: DOC,
     coreAt: null,
+  },
+  // The second review's cases.
+  {
+    name: 'a new project naming a bare token layer it does not make, which core writes nothing for',
+    make: () =>
+      projectOnly((p) => {
+        p.textLayers[0].tokenLayers.push({ id: id() });
+      }),
+  },
+  {
+    name: 'an addition declaring rules on a layer that exists',
+    make: () =>
+      addition((ids) => ({
+        project: {
+          id: ids.project,
+          textLayers: [
+            {
+              id: ids.textLayer,
+              tokenLayers: [{ id: ids.words, constraints: { igt: [{ type: 'single-link' }] } }],
+            },
+          ],
+        },
+        documents: [igtDocument(ids, 'Two')],
+      })),
+    unchecked: true,
+    coreRefuses: true,
+  },
+  {
+    name: 'an addition deleting one document twice',
+    make: () =>
+      addition((ids, before) => ({
+        project: { id: ids.project },
+        deletedDocuments: [before.documents[0].id, before.documents[0].id],
+      })),
+    at: 'deleted-documents[1]',
+  },
+  {
+    name: 'an addition deleting one document in upper case and in lower case',
+    make: () =>
+      addition((ids, before) => ({
+        project: { id: ids.project },
+        deletedDocuments: [before.documents[0].id.toUpperCase(), before.documents[0].id],
+      })),
+    at: 'deleted-documents[1]',
+  },
+  {
+    name: 'an addition making a text layer and naming it again with a token layer under it',
+    make: () =>
+      addition((ids) => {
+        const x = id();
+        return {
+          project: {
+            id: ids.project,
+            textLayers: [
+              { id: x, name: 'Second' },
+              { id: x, tokenLayers: [{ id: id(), name: 'T2' }] },
+            ],
+          },
+        };
+      }),
+  },
+  {
+    name: 'an addition making a token layer and naming it again with a span layer under it',
+    make: () =>
+      addition((ids) => {
+        const t = id();
+        return {
+          project: {
+            id: ids.project,
+            textLayers: [
+              { id: ids.textLayer, tokenLayers: [{ id: t, name: 'T2' }] },
+              {
+                id: ids.textLayer,
+                tokenLayers: [{ id: t, spanLayers: [{ id: id(), name: 'S2' }] }],
+              },
+            ],
+          },
+        };
+      }),
+  },
+  {
+    name: 'an addition read against a snapshot with no documents, naming one the project holds',
+    make: () =>
+      addition((ids, before) => ({
+        project: { id: ids.project },
+        documents: [igtDocument(ids, before.documents[0].name)],
+      })),
+    snapshotEdit: (snapshot) => {
+      delete snapshot.documents;
+    },
+    unchecked: true,
+    coreRefuses: true,
   },
 ];

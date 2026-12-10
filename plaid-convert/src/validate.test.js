@@ -19,6 +19,7 @@ describe('validate, case by case as core decides', () => {
     it(scenario.name, async () => {
       const { plan, before } = scenario.make();
       const snapshot = before ? await snapshotOf(before) : undefined;
+      if (snapshot && scenario.snapshotEdit) scenario.snapshotEdit(snapshot);
       const { problems, unchecked } = await validate(plan, {
         snapshot,
         now: new Date().toISOString(),

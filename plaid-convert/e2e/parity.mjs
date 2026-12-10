@@ -459,6 +459,7 @@ try {
         await send(before);
         // As the client reads a project, token layers and all.
         snapshot = await readProject(core.client, before.project.id, { tokenLayers: true });
+        if (scenario.snapshotEdit) scenario.snapshotEdit(snapshot);
       }
       let fromCore;
       try {
@@ -472,15 +473,21 @@ try {
           error: e.responseData?.error,
         };
       }
-      const { problems } = await validate(plan, { snapshot, now: new Date().toISOString() });
+      const { problems, unchecked } = await validate(plan, {
+        snapshot,
+        now: new Date().toISOString(),
+      });
       const said = problems[0];
       const coreAt = scenario.coreAt === undefined ? scenario.at : scenario.coreAt;
       const shown = said
         ? `${said.at}: ${formatMessage({ message: said.message, values: said.values })}`
         : 'taken';
       if (scenario.at === undefined) {
-        if (!fromCore.taken) {
-          report('validate', 'core', scenario.name, `core refused ${JSON.stringify(fromCore)}`);
+        if (!fromCore.taken !== !!scenario.coreRefuses) {
+          report('validate', 'core', scenario.name, `core answered ${JSON.stringify(fromCore)}`);
+        }
+        if (unchecked.length > 0 !== !!scenario.unchecked) {
+          report('validate', 'plan', scenario.name, `unchecked: ${unchecked.length}`);
         }
       } else if (fromCore.taken) {
         report('validate', 'core', scenario.name, `core took it, validate said ${shown}`);

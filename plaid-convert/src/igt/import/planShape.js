@@ -265,8 +265,9 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
   const tokenLayerParent = new Map();
   const named = []; // [at, id, kind] of each layer named and not made
   // A project the plan makes holds only what the plan makes in it.
-  const notMade = (at) => {
-    if (project.name !== undefined) {
+  // Core writes nothing for a bare {id}, so takes it.
+  const notMade = (at, layer) => {
+    if (project.name !== undefined && Object.keys(layer).some((k) => k !== 'id')) {
       say(at, msg('A project the plan makes holds only the layers the plan makes (with a name).'));
     }
   };
@@ -277,7 +278,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     else {
       refId(at, tl.id);
       named.push([at, tl.id, 'text']);
-      notMade(at);
+      notMade(at, tl);
     }
     configOnMade(at, tl);
     layers.set(tl.id, { kind: 'text' });
@@ -289,7 +290,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
       else {
         refId(kat, kl.id);
         named.push([kat, kl.id, 'token']);
-        notMade(kat);
+        notMade(kat, kl);
       }
       configOnMade(kat, kl);
       constraintsOf(kat, kl);
@@ -318,7 +319,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
         else {
           refId(sat, sl.id);
           named.push([sat, sl.id, 'span']);
-          notMade(sat);
+          notMade(sat, sl);
         }
         configOnMade(sat, sl);
         constraintsOf(sat, sl);
@@ -330,7 +331,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
           else {
             refId(rat, rl.id);
             named.push([rat, rl.id, 'relation']);
-            notMade(rat);
+            notMade(rat, rl);
           }
           configOnMade(rat, rl);
           constraintsOf(rat, rl);
@@ -445,8 +446,15 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     boolean(at, g, 'pinned');
   });
 
+  const toDelete = new Set();
   list('deleted-documents', plan.deletedDocuments).forEach((id, i) => {
     refId(`deleted-documents[${i}]`, id);
+    // Core deletes the first and finds no document for the second.
+    const folded = typeof id === 'string' ? id.toLowerCase() : id;
+    if (toDelete.has(folded)) {
+      say(`deleted-documents[${i}]`, msg('This document is listed to delete already.'));
+    }
+    toDelete.add(folded);
     if (project.name !== undefined) {
       say(`deleted-documents[${i}]`, msg('A project the plan makes has no document to delete.'));
     }
@@ -570,10 +578,14 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
               metadataOf(relat, r);
               for (const end of ['source', 'target']) {
                 if (!spansHere.has(r[end])) {
-                  say(relat, msg('{end} {id} is not a span of this span layer in this document.'), {
-                    end,
-                    id: shownValue(r[end]),
-                  });
+                  say(
+                    relat,
+                    msg('The {end} {id} is not a span of this span layer in this document.'),
+                    {
+                      end,
+                      id: shownValue(r[end]),
+                    },
+                  );
                 }
               }
             });
@@ -604,7 +616,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
           msg('A document’s comments are about one of document, text, token, span, relation.'),
         );
       } else if (!own[c.entityType].has(c.entityId)) {
-        say(cat, msg('{type} {id} is not this document or one of its rows.'), {
+        say(cat, msg('The {type} {id} is not this document or one of its rows.'), {
           type: c.entityType,
           id: shownValue(c.entityId),
         });
@@ -675,6 +687,12 @@ export const unchecked = {
         n,
       },
     ),
+  rulesOnExisting: () =>
+    message(
+      msg(
+        'Whether the project’s layers take the rules the plan declares on them: the server holds them to what the layers hold already.',
+      ),
+    ),
   rest: (at) =>
     message(
       msg('The rest of the plan from {at}, which the reading without a server does not read.'),
@@ -720,14 +738,16 @@ function againstSnapshot(plan, snapshot, named, say) {
     });
     return;
   }
+  // The snapshot is the caller's: only its rows that are maps are read.
+  const rows = (v) => (Array.isArray(v) ? v.filter(isMap) : []);
   const held = new Map(); // id -> {kind, config}
-  for (const xl of read.textLayers || []) {
+  for (const xl of rows(read.textLayers)) {
     held.set(xl.id, { kind: 'text', config: xl.config });
-    for (const tl of xl.tokenLayers || []) {
+    for (const tl of rows(xl.tokenLayers)) {
       held.set(tl.id, { kind: 'token', config: tl.config });
-      for (const sl of tl.spanLayers || []) {
+      for (const sl of rows(tl.spanLayers)) {
         held.set(sl.id, { kind: 'span', config: sl.config });
-        for (const rl of sl.relationLayers || []) {
+        for (const rl of rows(sl.relationLayers)) {
           held.set(rl.id, { kind: 'relation', config: rl.config });
         }
       }
@@ -777,8 +797,8 @@ function againstSnapshot(plan, snapshot, named, say) {
       });
     });
   });
-  const vocabsRead = new Map((snapshot.vocabularies || []).map((v) => [v.id, v]));
-  const ownVocabs = new Set((read.vocabs || []).map((v) => v.id));
+  const vocabsRead = new Map(rows(snapshot.vocabularies).map((v) => [v.id, v]));
+  const ownVocabs = new Set(rows(read.vocabs).map((v) => v.id));
   (project.vocabs || []).forEach((v, vi) => {
     const at = `project.vocabs[${vi}]`;
     if (v.name !== undefined) return;
@@ -794,7 +814,7 @@ function againstSnapshot(plan, snapshot, named, say) {
     cellsAgainst(at, v.setConfig, vocab.config);
   });
   if (Array.isArray(snapshot.documents)) {
-    const docs = new Set(snapshot.documents.map((d) => d.id));
+    const docs = new Set(rows(snapshot.documents).map((d) => d.id));
     const deleted = Array.isArray(plan.deletedDocuments) ? plan.deletedDocuments : [];
     deleted.forEach((id, i) => {
       if (!docs.has(id)) {

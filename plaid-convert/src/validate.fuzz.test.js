@@ -2,6 +2,8 @@
 // every kind (a lexicon with links and comments, relations under rules, a
 // borrowed vocabulary, an addition with its snapshot) replaced in turn by a
 // value of each JSON type, and the answer is always {problems, unchecked}.
+// The same for the snapshot of three additions, each value replaced or
+// left out, and for `limits`, `now` and the options themselves.
 
 import { describe, expect, it } from 'vitest';
 import { validate } from './validate.js';
@@ -31,14 +33,39 @@ function* paths(v, at = []) {
   }
 }
 
-/** A copy of `plan` with the value at `path` replaced by `value`. */
+const GONE = Symbol('left out');
+
+/** A copy of `plan` with the value at `path` replaced by `value`, or left out. */
 const replaced = (plan, path, value) => {
   const copy = structuredClone(plan);
   let node = copy;
   for (const k of path.slice(0, -1)) node = node[k];
-  node[path.at(-1)] = structuredClone(value);
+  if (value === GONE) delete node[path.at(-1)];
+  else node[path.at(-1)] = structuredClone(value);
   return copy;
 };
+
+const ADDITIONS = [
+  'an addition of a layer and a document writing to it',
+  'an addition declaring rules on a layer that exists',
+  'an addition deleting one document twice',
+];
+
+/** What `validate` threw or answered amiss, for each call `calls` makes. */
+async function failures(calls) {
+  const out = [];
+  for (const [said, call] of calls) {
+    try {
+      const answer = await call();
+      if (!Array.isArray(answer?.problems) || !Array.isArray(answer?.unchecked)) {
+        out.push(`${said}: answered ${JSON.stringify(answer)}`);
+      }
+    } catch (e) {
+      out.push(`${said}: ${e.message}`);
+    }
+  }
+  return out;
+}
 
 describe('validate on a value of every type in every place', () => {
   for (const name of CASES) {
@@ -80,5 +107,40 @@ describe('validate on a value of every type in every place', () => {
       const out = await validate(plan);
       expect(out.problems.length).toBeGreaterThan(0);
     }
+  });
+
+  for (const name of ADDITIONS) {
+    it(`the snapshot of ${name}`, async () => {
+      const { plan, before } = VALIDATE_SCENARIOS.find((c) => c.name === name).make();
+      const snapshot = await readsOfPlan(before);
+      const calls = [...paths(snapshot)].flatMap((path) =>
+        [...WRONG, GONE].map((value) => [
+          `${path.join('.')} = ${value === GONE ? 'left out' : JSON.stringify(value)}`,
+          () => validate(plan, { snapshot: replaced(snapshot, path, value) }),
+        ]),
+      );
+      expect(calls.length).toBeGreaterThan(100);
+      expect(await failures(calls)).toEqual([]);
+    }, 240000);
+  }
+
+  it('limits, now and the options of every type, or none', async () => {
+    const { plan } = VALIDATE_SCENARIOS[0].make();
+    const values = [...WRONG, undefined, 'not a time', -1, 1e100];
+    const calls = [
+      ['no options', () => validate(plan)],
+      ...values.map((v) => [`options ${JSON.stringify(v)}`, () => validate(plan, v)]),
+      ...values.map((v) => [`limits ${JSON.stringify(v)}`, () => validate(plan, { limits: v })]),
+      ...values.map((v) => [
+        `importBodyBytes ${JSON.stringify(v)}`,
+        () => validate(plan, { limits: { importBodyBytes: v } }),
+      ]),
+      ...values.map((v) => [`now ${JSON.stringify(v)}`, () => validate(plan, { now: v })]),
+      ...values.map((v) => [
+        `snapshot ${JSON.stringify(v)}`,
+        () => validate(plan, { snapshot: v }),
+      ]),
+    ];
+    expect(await failures(calls)).toEqual([]);
   });
 });

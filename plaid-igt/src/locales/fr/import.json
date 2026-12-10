@@ -242,12 +242,10 @@
   "begin and end are whole numbers (code points).": "begin et end sont des nombres entiers (points de code).",
   "precedence is a whole number or null.": "precedence est un nombre entier ou null.",
   "A span is on at least one token.": "Une annotation porte sur au moins un token.",
-  "Token {id} is not one this document lists before it.": "Le token {id} n’est pas un de ceux que ce document liste avant elle.",
-  "{end} {id} is not a span of this span layer in this document.": "{end, select, source {La source} target {La cible} other {{end}}} {id} n’est pas une annotation de cette couche d’annotations dans ce document.",
+  "Token {id} is not one this document lists before it.": "Le token {id} n’est pas un de ceux que ce document liste avant lui.",
   "A link is on at least one token.": "Un lien porte sur au moins un token.",
   "Token {id} is not one of this document’s.": "Le token {id} n’est pas un de ceux de ce document.",
   "A document’s comments are about one of document, text, token, span, relation.": "Les commentaires d’un document portent sur un document, un texte, un token, une annotation ou une relation.",
-  "{type} {id} is not this document or one of its rows.": "{type, select, document {Le document} text {Le texte} token {Le token} span {L’annotation} relation {La relation} other {{type}}} {id} n’est pas ce document ni une de ses lignes.",
   "The import is {size} bytes, past the {cap} one import may hold.": "L’import fait {size} octets, au-delà des {cap} qu’un import peut contenir.",
   "The plan adds to project {id}, and the snapshot is of {other}.": "Le plan ajoute au projet {id}, et l’instantané est celui de {other}.",
   "This cell no longer holds what the plan expects: the project changed since it was read.": "Cette cellule ne contient plus ce que le plan attend : le projet a changé depuis sa lecture.",
@@ -265,5 +263,9 @@
   "Whether the vocabulary {id}, which the plan does not make, exists and takes what the plan adds to it.": "Si le vocabulaire {id}, que le plan ne crée pas, existe et accepte ce que le plan lui ajoute.",
   "The values set on the entries of a vocabulary the plan does not make.": "Les valeurs données aux entrées d’un vocabulaire que le plan ne crée pas.",
   "{n, plural, one {Whether the entry that links name and the plan does not make exists.} other {Whether the # entries that links name and the plan does not make exist.}}": "{n, plural, one {Si l’entrée que nomment des liens et que le plan ne crée pas existe.} other {Si les # entrées que nomment des liens et que le plan ne crée pas existent.}}",
-  "The rest of the plan from {at}, which the reading without a server does not read.": "Le reste du plan à partir de {at}, que la lecture sans serveur ne lit pas."
+  "The rest of the plan from {at}, which the reading without a server does not read.": "Le reste du plan à partir de {at}, que la lecture sans serveur ne lit pas.",
+  "The {end} {id} is not a span of this span layer in this document.": "{end, select, source {La source} target {La cible} other {{end}}} {id} n’est pas une annotation de cette couche d’annotations dans ce document.",
+  "The {type} {id} is not this document or one of its rows.": "{type, select, document {Le document} text {Le texte} token {Le token} span {L’annotation} relation {La relation} other {{type}}} {id} n’est pas ce document ni une de ses lignes.",
+  "This document is listed to delete already.": "Ce document figure déjà dans la liste des documents à supprimer.",
+  "Whether the project’s layers take the rules the plan declares on them: the server holds them to what the layers hold already.": "Si les couches du projet acceptent les règles que le plan y déclare : le serveur les confronte à ce que les couches contiennent déjà."
 }

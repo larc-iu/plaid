@@ -236,7 +236,7 @@ describe('a plan core would refuse', () => {
     };
     await refusedWith(
       { project, documents: [one, two] },
-      /documents\[1\]\.comments\[0\]: token .* is not this document or one of its rows/,
+      /documents\[1\]\.comments\[0\]: The token .* is not this document or one of its rows/,
     );
     const three = {
       ...doc('d3', 'three'),
