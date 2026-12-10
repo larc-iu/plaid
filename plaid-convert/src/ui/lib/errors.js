@@ -209,21 +209,17 @@ const lockHolder = (error) => {
   return m ? m[1] : null;
 };
 
-// The account this page is signed in as (auth.js keeps it), or null. Read
-// here rather than through the auth service, which this module must not pull in.
-const signedInAs = () => {
-  try {
-    return globalThis.localStorage?.getItem('userId') || null;
-  } catch {
-    return null;
-  }
-};
-
 // The client's own words for an error are messages (`{message, values}`,
 // messages.js), and so is what an error the package threw says. A sentence
 // the server wrote is text, shown as it came. `fallback` is a message or
-// text.
-export const humanizeError = (error, fallback = message('Something went wrong.')) => {
+// text. `me` is the id of the person who reads it, so a lock they hold is
+// worded as their own other tab (plaid-ui's humanizeError passes the
+// signed-in account), and null words every lock as someone else's.
+export const humanizeError = (
+  error,
+  fallback = message('Something went wrong.'),
+  { me = null } = {},
+) => {
   // A message already is what a person reads.
   if (isMessage(error)) return error;
   if (isUnknownOutcome(error)) return message(UNKNOWN_OUTCOME);
@@ -302,7 +298,7 @@ export const humanizeError = (error, fallback = message('Something went wrong.')
         : message('This document is too large to save. Split it into shorter documents.');
     case 423: {
       const holder = lockHolder(error);
-      if (holder && holder === signedInAs()) {
+      if (holder && holder === me) {
         return message(
           'This document is being edited in another tab of yours. Try again in a moment.',
         );

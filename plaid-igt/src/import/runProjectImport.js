@@ -27,6 +27,7 @@ import {
 import { finishImport } from '../domain/importFinish.js';
 import { clientRules } from '../domain/igtConstraints.js';
 import { isRecorded, rulesAfterInForce } from './rulesAfter.js';
+import { signedInAs } from '../../../plaid-ui/src/lib/signedIn.js';
 import { ingestStructure, splitForIngest } from './ingest.js';
 
 /**
@@ -169,8 +170,11 @@ export async function runPlannedImport({
       }
     },
     onWritten: async () => {
-      for (const w of await rulesAfterInForce(clientRules(client), structure.rulesAfter, () =>
-        client.projects.get(structure.project.id),
+      for (const w of await rulesAfterInForce(
+        clientRules(client),
+        structure.rulesAfter,
+        () => client.projects.get(structure.project.id),
+        { me: signedInAs() },
       )) {
         ruleWarnings.push(w);
         onWarning(w, { document: null });

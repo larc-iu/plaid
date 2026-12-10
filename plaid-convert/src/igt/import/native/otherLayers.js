@@ -66,11 +66,11 @@ const otherRulesNotInForce = (r, p) =>
     { name: r.name, n: p.violationCount },
   );
 
-/** The warning for rule `r` the server refused to declare with `err`. */
-const otherRulesNotSet = (r, err) =>
+/** The warning for rule `r` the server refused to declare with `err`, for `me` (humanizeError). */
+const otherRulesNotSet = (r, err, me) =>
   message('Another app\'s rules for "{name}" were not set: {reason}', {
     name: r.name,
-    reason: humanizeError(err),
+    reason: humanizeError(err, undefined, { me }),
   });
 
 /**
@@ -81,8 +81,16 @@ const otherRulesNotSet = (r, err) =>
  * by its archive id (`ids`) names the layer made for it. Rules the stored
  * data still breaks are left out and named in `warnings`, as are rules the
  * server refuses. An error `passThrough` names is thrown rather than told.
+ * `me` is the person a refusal is worded for (humanizeError).
  */
-export async function otherRulesInForce(ensure, rules, ids, warnings, passThrough = () => false) {
+export async function otherRulesInForce(
+  ensure,
+  rules,
+  ids,
+  warnings,
+  passThrough = () => false,
+  me = null,
+) {
   for (const r of rules) {
     const wanted = otherRuleEntries(r, ids);
     try {
@@ -90,7 +98,7 @@ export async function otherRulesInForce(ensure, rules, ids, warnings, passThroug
       for (const p of pending) warnings.push(otherRulesNotInForce(r, p));
     } catch (err) {
       if (passThrough(err)) throw err;
-      warnings.push(otherRulesNotSet(r, err));
+      warnings.push(otherRulesNotSet(r, err, me));
     }
   }
 }

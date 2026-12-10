@@ -1,6 +1,7 @@
 // Moved to plaid-convert/src/ui/lib/errors.js, whose words for an error are
 // messages as data: here they are shown in the interface's language.
 import { tm } from './i18n.js';
+import { signedInAs } from './signedIn.js';
 import {
   humanizeError as humanized,
   saysUnknownOutcome as says,
@@ -9,8 +10,12 @@ import {
 
 export * from '../../../plaid-convert/src/ui/lib/errors.js';
 
-/** What a person should read of `error`, `fallback` (a message or text) where nothing better. */
-export const humanizeError = (error, fallback) => tm(humanized(error, fallback));
+/**
+ * What a person should read of `error`, `fallback` (a message or text) where
+ * nothing better, a lock they hold worded as their own other tab.
+ */
+export const humanizeError = (error, fallback) =>
+  tm(humanized(error, fallback, { me: signedInAs() }));
 
 /** humanizeError for the sign-in screen. */
 export const signInError = (error) => tm(signInSaid(error));

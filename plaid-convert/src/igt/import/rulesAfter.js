@@ -21,9 +21,11 @@ export const isRecorded = (structure, parts) =>
   !!(structure.rulesAfter?.igt || structure.rulesAfter?.other?.length) ||
   !!structure.media?.length;
 
-/** The warning for IGT's rules the server refused to put in force with `err`. */
-const rulesNotSetNote = (err) =>
-  message('The annotation rules were not set: {reason}', { reason: humanizeError(err) });
+/** The warning for IGT's rules the server refused to put in force with `err`, for `me`. */
+const rulesNotSetNote = (err, me) =>
+  message('The annotation rules were not set: {reason}', {
+    reason: humanizeError(err, undefined, { me }),
+  });
 
 /**
  * Put in force the rules `rulesAfter` names: other apps' rules on the layers
@@ -32,13 +34,13 @@ const rulesNotSetNote = (err) =>
  * `server` is `{ensure, refusedValues, doubles}` (declareIgtRulesWith).
  * Answers the warnings: each rule left out, or a failure to declare. Throws
  * only an error `passThrough` names: the documents are written whatever the
- * rules do.
+ * rules do. `me` is the person a refusal is worded for (humanizeError).
  */
 export async function rulesAfterInForce(
   server,
   rulesAfter,
   readProject,
-  { passThrough = () => false } = {},
+  { passThrough = () => false, me = null } = {},
 ) {
   const warnings = [];
   if (rulesAfter?.other?.length) {
@@ -48,6 +50,7 @@ export async function rulesAfterInForce(
       new Map(),
       warnings,
       passThrough,
+      me,
     );
   }
   if (rulesAfter?.igt) {
@@ -58,7 +61,7 @@ export async function rulesAfterInForce(
       warnings.push(...notInForce.map((f) => notInForceText([f])));
     } catch (err) {
       if (passThrough(err)) throw err;
-      warnings.push(rulesNotSetNote(err));
+      warnings.push(rulesNotSetNote(err, me));
     }
   }
   return warnings;

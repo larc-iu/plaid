@@ -12,10 +12,10 @@ import { message } from '../../messages.js';
  * Why a recording did not go up, from the upload's error. `maxBytes` is the
  * server's media limit (null when it is not known), named on a 413. The
  * app's mediaUploadFailure (plaid-igt's import/mediaUpload.js) reads it from
- * the server.
+ * the server. `me` is the person it is worded for (humanizeError).
  */
-export function mediaUploadReason(err, maxBytes) {
-  if (statusOf(err) !== 413) return humanizeError(err);
+export function mediaUploadReason(err, maxBytes, me = null) {
+  if (statusOf(err) !== 413) return humanizeError(err, undefined, { me });
   return maxBytes
     ? message('The recording is over the {size} limit.', { size: formatBytes(maxBytes) })
     : message('The recording is over the size limit.');

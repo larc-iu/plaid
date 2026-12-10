@@ -164,11 +164,6 @@ const KNOWN = {
   'plaid-convert/src/igt/export/lift.js': [
     'outside the package | ../../../../plaid-igt/src/export/lift.js',
   ],
-  // humanizeError words a lock held by the signed-in person as theirs, and
-  // reads who that is from storage. Passing the person in ends it.
-  'plaid-convert/src/ui/lib/errors.js': [
-    "storage | return globalThis.localStorage?.getItem('userId') || null;",
-  ],
   // Bulk Add's operation label, which History shows, writes its count in the
   // machine's way.
   'plaid-convert/src/igt/import/vocabBulkPlan.js': [

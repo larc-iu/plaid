@@ -118,24 +118,22 @@ describe('what a person is told', () => {
   });
 
   it('says a lock the reader holds is their own other tab, never their own id', () => {
-    localStorage.setItem('userId', 'a@b.com');
-    try {
-      const own = Object.assign(httpError(423, 'Document is locked'), {
-        responseData: { error: 'Document is locked', 'user-id': 'a@b.com' },
-      });
-      expect(humanizeError(own)).toBe(
-        'This document is being edited in another tab of yours. Try again in a moment.',
-      );
-      const said = 'Document 01a04095-38c4-74d1-8450-a7d6a0267af7 is locked by a@b.com';
-      const write = Object.assign(httpError(423, said), { responseData: { error: said } });
-      expect(humanizeError(write)).not.toMatch(/a@b\.com/);
-      const theirs = Object.assign(httpError(423, 'Document is locked'), {
-        responseData: { error: 'Document is locked', 'user-id': 'b@x.com' },
-      });
-      expect(humanizeError(theirs)).toMatch(/by b@x\.com/);
-    } finally {
-      localStorage.removeItem('userId');
-    }
+    const me = { me: 'a@b.com' };
+    const own = Object.assign(httpError(423, 'Document is locked'), {
+      responseData: { error: 'Document is locked', 'user-id': 'a@b.com' },
+    });
+    expect(humanizeError(own, undefined, me)).toBe(
+      'This document is being edited in another tab of yours. Try again in a moment.',
+    );
+    const said = 'Document 01a04095-38c4-74d1-8450-a7d6a0267af7 is locked by a@b.com';
+    const write = Object.assign(httpError(423, said), { responseData: { error: said } });
+    expect(humanizeError(write, undefined, me)).not.toMatch(/a@b\.com/);
+    const theirs = Object.assign(httpError(423, 'Document is locked'), {
+      responseData: { error: 'Document is locked', 'user-id': 'b@x.com' },
+    });
+    expect(humanizeError(theirs, undefined, me)).toMatch(/by b@x\.com/);
+    // Nobody named: every lock is someone else's.
+    expect(humanizeError(own)).toMatch(/by a@b\.com/);
   });
 
   it('says the same sentence for a status whether or not the object carries it', () => {
