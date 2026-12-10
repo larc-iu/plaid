@@ -20,7 +20,10 @@ const VIEW_SAVE_DELAY_MS = 400;
 const CLICK_SLOP_PX = 3;
 
 // The drawn stretch is let grow to this many screens before it is cut back.
-const DRAWN_SCREENS_MAX = 5;
+const DRAWN_SCREENS_MAX = 3;
+// What is drawn either side of the screen, in screens: enough that a scroll
+// does not reach the stretch's end before the next frame draws more.
+const DRAWN_MARGIN = 0.5;
 
 export const clampZoom = (px) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, px));
 // Left short of the container's full width so the last segment's right edge is
@@ -44,6 +47,11 @@ export const useTimelineOperations = (mediaOps) => {
   const [isResizing, setIsResizing] = useState(false);
   const [resizingToken, setResizingToken] = useState(null);
   const [tempTokenBounds, setTempTokenBounds] = useState(null);
+  // A drag or a resize draws its new extent once per animation frame, the
+  // last one the pointer reached, not on every pointer move: a mouse reports
+  // several moves a frame, and each one drew the timeline again.
+  const [setTempSelectionInFrame, cancelTempSelection] = usePerFrame(setTempSelection);
+  const [setTempTokenBoundsInFrame, cancelTempTokenBounds] = usePerFrame(setTempTokenBounds);
 
   // The stretch of the recording drawn, in seconds: the screen and a screen
   // either side. Segments, proposals and the waveform outside it are not on
@@ -177,7 +185,8 @@ export const useTimelineOperations = (mediaOps) => {
     setDrawn((d) => {
       const covered = d.from <= from && Math.min(d.to, duration) >= to;
       if (covered && d.to - d.from <= span * DRAWN_SCREENS_MAX) return d;
-      return { from: Math.max(0, from - span), to: Math.min(duration, to + span) };
+      const margin = span * DRAWN_MARGIN;
+      return { from: Math.max(0, from - margin), to: Math.min(duration, to + margin) };
     });
   }, []);
   useLayoutEffect(updateDrawn, [updateDrawn, mediaOps.duration, mediaOps.pixelsPerSecond]);
@@ -369,9 +378,9 @@ export const useTimelineOperations = (mediaOps) => {
             : bounds;
 
       resizeRef.current = { token, handle, bounds: next, offset };
-      setTempTokenBounds(next);
+      setTempTokenBoundsInFrame(next);
     },
-    [getTimeFromPosition, mediaOps.duration, doc],
+    [getTimeFromPosition, mediaOps.duration, doc, setTempTokenBoundsInFrame],
   );
 
   const handleResizeEnd = useCallback(async () => {
@@ -400,9 +409,10 @@ export const useTimelineOperations = (mediaOps) => {
       // Reset resize state
       setIsResizing(false);
       setResizingToken(null);
+      cancelTempTokenBounds();
       setTempTokenBounds(null);
     }
-  }, [doc, handleAlignmentCreated]);
+  }, [doc, handleAlignmentCreated, cancelTempTokenBounds]);
 
   // Where the drag from `dragStart` has reached at `time`: from a gap,
   // stopped at the edges of the segments either side, as a dragged edge is
@@ -429,9 +439,16 @@ export const useTimelineOperations = (mediaOps) => {
       if (!isDragging) return;
 
       // Create temporary selection for visual feedback
-      setTempSelection(dragRange(getTimeFromPosition(event.clientX)));
+      setTempSelectionInFrame(dragRange(getTimeFromPosition(event.clientX)));
     },
-    [isResizing, isDragging, getTimeFromPosition, dragRange, handleResizeMove],
+    [
+      isResizing,
+      isDragging,
+      getTimeFromPosition,
+      dragRange,
+      handleResizeMove,
+      setTempSelectionInFrame,
+    ],
   );
 
   const handleMouseUp = useCallback(
@@ -446,6 +463,7 @@ export const useTimelineOperations = (mediaOps) => {
       const { start, end } = dragRange(getTimeFromPosition(event.clientX));
 
       setIsDragging(false);
+      cancelTempSelection();
       setTempSelection(null);
 
       // A press that hardly moved is a click, which seeks. Measured in
@@ -469,6 +487,7 @@ export const useTimelineOperations = (mediaOps) => {
       handleTimelineClick,
       handleSelectionCreate,
       mediaOps.pixelsPerSecond,
+      cancelTempSelection,
     ],
   );
 
@@ -651,3 +670,28 @@ export const useTimelineOperations = (mediaOps) => {
     TIMELINE_HEIGHT,
   };
 };
+
+// A state setter that sets at the next animation frame, the last value asked
+// for before it, and a cancel for a value that must not land (the drag or
+// resize has ended and cleared it).
+function usePerFrame(set) {
+  const frame = useRef(0);
+  const latest = useRef(null);
+  const cancel = useCallback(() => {
+    if (frame.current) cancelAnimationFrame(frame.current);
+    frame.current = 0;
+  }, []);
+  const schedule = useCallback(
+    (value) => {
+      latest.current = value;
+      if (frame.current) return;
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        set(latest.current);
+      });
+    },
+    [set],
+  );
+  useEffect(() => cancel, [cancel]);
+  return [schedule, cancel];
+}

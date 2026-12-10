@@ -90,12 +90,14 @@ const at = (seconds, pps = 10) => `translateX(${Math.round(seconds * pps)}px)`;
 // One pointer event, committed before the next one is sent. `clientX` is a
 // pixel on the lane, which starts at 0 in this environment, so at 10 px/s a
 // clientX of 50 is five seconds in.
+// A move is drawn at the next frame, so a move is followed by one.
 const mouse = (h, type, clientX) =>
-  h.step(() =>
+  h.step(() => {
     h.container
       .querySelector('[data-testid="lane"]')
-      .dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX })),
-  );
+      .dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX }));
+    if (type === 'mousemove') raf.pump();
+  });
 
 const mount = (ops, extra = {}) =>
   mountDocumentHook(useTimelineOperations, { args: [ops], render: lane, ...extra });
@@ -410,6 +412,25 @@ describe('useTimelineOperations: the wheel', () => {
   });
 });
 
+describe('useTimelineOperations: the stretch drawn', () => {
+  it('is the screen and half a screen either side, and moves when the screen leaves it', async () => {
+    // A screen of 100 px at 10 px/s is ten seconds.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    const h = await mount(makeOps());
+    expect(h.api.drawn).toEqual({ from: 0, to: 15 });
+    const box = h.container.firstElementChild;
+    // Within what is drawn: nothing moves.
+    box.scrollLeft = 40;
+    await h.step(() => h.api.handleTimelineScroll());
+    expect(h.api.drawn).toEqual({ from: 0, to: 15 });
+    // Past it: drawn again around the screen.
+    box.scrollLeft = 300;
+    await h.step(() => h.api.handleTimelineScroll());
+    expect(h.api.drawn).toEqual({ from: 25, to: 45 });
+    await h.unmount();
+  });
+});
+
 describe('useTimelineOperations: resizing a segment', () => {
   const segment = { id: 'a-1', metadata: { timeBegin: 1, timeEnd: 2 } };
   const resizable = () => ({
@@ -419,9 +440,34 @@ describe('useTimelineOperations: resizing a segment', () => {
   // A press at clientX, on the edge itself unless a test says otherwise (at
   // 10 px/s the start is at 10 px and the end at 20 px).
   const grab = (clientX) => ({ clientX, stopPropagation: vi.fn(), preventDefault: vi.fn() });
-  const move = (clientX) =>
+  const move = (clientX) => {
     document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX }));
+    raf.pump();
+  };
   const release = () => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+  it('draws the last of several moves in a frame once, and a release before the frame saves it and draws nothing', async () => {
+    const doc = resizable();
+    const h = await mount(makeOps({ doc }));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => {
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 250 }));
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300 }));
+    });
+    // Not drawn before its frame.
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 2 });
+    await h.step(() => raf.pump());
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 30 });
+    await h.step(() =>
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 350 })),
+    );
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('a-1', { timeBegin: 1, timeEnd: 35 });
+    // The frame the last move asked for comes after the release, and changes nothing.
+    await h.step(() => raf.pump());
+    expect(h.api.tempTokenBounds).toBeNull();
+    await h.unmount();
+  });
 
   it('commits the bounds of its last move, across separate commits', async () => {
     const doc = resizable();
@@ -632,8 +678,10 @@ describe('useTimelineOperations: the view kept per document', () => {
 // different speakers, may still be dragged over.
 describe('useTimelineOperations: an edge beside other segments', () => {
   const grab = (clientX) => ({ clientX, stopPropagation: vi.fn(), preventDefault: vi.fn() });
-  const move = (clientX) =>
+  const move = (clientX) => {
     document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX }));
+    raf.pump();
+  };
   const release = () => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   const seg = (id, timeBegin, timeEnd, speaker) => ({
     id,
