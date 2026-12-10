@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { uuidv7 } from '../../client/ids.js';
+import { formatMessage } from '../../messages.js';
 import { assertPlan, checkPlan } from './planShape.js';
 
 // A small well-formed plan: a project with a sentence and a word layer, a
@@ -69,7 +70,10 @@ function smallPlan() {
   };
 }
 
-const errors = (plan) => checkPlan(plan).map((p) => `${p.at}: ${p.error}`);
+const errors = (plan, options) =>
+  checkPlan(plan, options).map(
+    (p) => `${p.at}: ${formatMessage({ message: p.message, values: p.values })}`,
+  );
 
 describe('checkPlan', () => {
   it('passes a well-formed plan', () => {
@@ -81,7 +85,7 @@ describe('checkPlan', () => {
     const plan = smallPlan();
     plan.documents[0].textLayers[0].tokenLayers[1].tokens[0].colour = 'red';
     expect(errors(plan)).toEqual([
-      'documents[0].textLayers[0].tokenLayers[1].tokens[0]: unknown key "colour" (core refuses a key it does not read)',
+      'documents[0].text-layers[0].token-layers[1].tokens[0]: Unknown key “colour”: an import refuses a key it does not read.',
     ]);
   });
 
@@ -90,11 +94,11 @@ describe('checkPlan', () => {
     plan.project.guidelines[0].id = 'g1';
     plan.documents[0].vocabLinks[0].id = plan.documents[0].id;
     const found = errors(plan);
-    expect(found.some((e) => e.startsWith('project.guidelines[0]: id "g1" is not a UUIDv7'))).toBe(
-      true,
-    );
+    expect(found.some((e) => e.startsWith('project.guidelines[0]: g1 is not a UUIDv7'))).toBe(true);
     expect(
-      found.some((e) => e.startsWith('documents[0].vocabLinks[0]: id') && e.includes('made twice')),
+      found.some(
+        (e) => e.startsWith('documents[0].vocab-links[0]: The id') && e.includes('made twice'),
+      ),
     ).toBe(true);
   });
 
@@ -106,7 +110,7 @@ describe('checkPlan', () => {
     doc.comments[0].entityId = uuidv7();
     const found = errors(plan);
     expect(found.filter((e) => e.includes('spans[0]'))).toHaveLength(1);
-    expect(found.filter((e) => e.includes('vocabLinks[0]'))).toHaveLength(1);
+    expect(found.filter((e) => e.includes('vocab-links[0]'))).toHaveLength(1);
     expect(found.filter((e) => e.includes('comments[0]'))).toHaveLength(1);
   });
 
@@ -115,8 +119,8 @@ describe('checkPlan', () => {
     plan.project.textLayers[0].tokenLayers.reverse();
     plan.documents[0].textLayers[0].tokenLayers.reverse();
     const found = errors(plan);
-    expect(found.some((e) => e.startsWith('project.textLayers[0].tokenLayers[0]'))).toBe(true);
-    expect(found.some((e) => e.includes("listed after its parent layer's"))).toBe(true);
+    expect(found.some((e) => e.startsWith('project.text-layers[0].token-layers[0]'))).toBe(true);
+    expect(found.some((e) => e.includes('listed before those of its parent layer'))).toBe(true);
   });
 
   it('refuses config on what exists, and a borrowed vocabulary with config', () => {
@@ -127,7 +131,7 @@ describe('checkPlan', () => {
     expect(
       found.some((e) => e.startsWith('project: config is written only on what the plan makes')),
     ).toBe(true);
-    expect(found.some((e) => e.startsWith('project.vocabs[1]: a borrowed vocabulary'))).toBe(true);
+    expect(found.some((e) => e.startsWith('project.vocabs[1]: A borrowed vocabulary'))).toBe(true);
   });
 
   it('takes a borrowed vocabulary with entries to add and cells, and an addition read before', () => {
@@ -155,7 +159,7 @@ describe('checkPlan', () => {
     expect(checkPlan(plan)).toEqual([]);
     plan.project.textLayers[0].tokenLayerOrder = [w];
     expect(errors(plan)).toEqual([
-      'project.textLayers[0].tokenLayerOrder: lists each token layer of this text layer once',
+      'project.text-layers[0].token-layer-order: token-layer-order lists each token layer of this text layer once.',
     ]);
   });
 });

@@ -49,7 +49,7 @@ import { checkPlan } from './igt/import/planShape.js';
 import { isRecorded } from './igt/import/rulesAfter.js';
 import { mediaFailedNote, mediaUploadReason } from './igt/import/mediaUpload.js';
 import { convertedNote, prepareRecordingWith } from './igt/domain/media/readyRecording.js';
-import { message } from './messages.js';
+import { formatMessage, message } from './messages.js';
 
 const gap = (what) => {
   throw new PlanGap(what);
@@ -181,18 +181,22 @@ async function uploaded(structure) {
  * rules are read once every layer is known, since a same-ancestor rule names
  * a token layer.
  */
-function layersOf(p) {
+function layersOf(p, where) {
   const layers = new Map();
   const planned = [];
-  const add = (l, kind, extra = {}) => {
+  const add = (l, kind, at, extra = {}) => {
+    where.at = at;
     assertName(composeData(l.name));
     const layer = { id: l.id, kind, name: composeData(l.name), constraints: {}, ...extra };
     layers.set(l.id, layer);
-    planned.push([l, layer]);
+    planned.push([l, layer, at]);
   };
-  for (const xl of p.textLayers || []) {
-    add(xl, 'text');
-    for (const tl of xl.tokenLayers || []) {
+  for (const [ti, xl] of (p.textLayers || []).entries()) {
+    const xat = `project.text-layers[${ti}]`;
+    add(xl, 'text', xat);
+    for (const [ki, tl] of (xl.tokenLayers || []).entries()) {
+      const kat = `${xat}.token-layers[${ki}]`;
+      where.at = kat;
       const parent = tl.parentTokenLayer ?? null;
       const overlapMode = tl.overlapMode ?? 'any';
       if (parent && overlapMode === 'partitioning') {
@@ -210,14 +214,18 @@ function layersOf(p) {
             "Parent token layer must be :non-overlapping or :partitioning (a parent's tokens must be disjoint so child containment is unambiguous).",
         });
       }
-      add(tl, 'token', { parent, overlapMode, textLayer: xl.id });
-      for (const sl of tl.spanLayers || []) {
-        add(sl, 'span');
-        for (const rl of sl.relationLayers || []) add(rl, 'relation', { textLayer: xl.id });
+      add(tl, 'token', kat, { parent, overlapMode, textLayer: xl.id });
+      for (const [si, sl] of (tl.spanLayers || []).entries()) {
+        const sat = `${kat}.span-layers[${si}]`;
+        add(sl, 'span', sat);
+        for (const [ri, rl] of (sl.relationLayers || []).entries()) {
+          add(rl, 'relation', `${sat}.relation-layers[${ri}]`, { textLayer: xl.id });
+        }
       }
     }
   }
-  for (const [l, layer] of planned) {
+  for (const [l, layer, at] of planned) {
+    where.at = at;
     for (const [ns, rules] of Object.entries(l.constraints || {})) {
       if (layer.kind === 'text') gap('rules on a text layer');
       const list = validateList(layer.kind, layer, composeData(rules), layers);
@@ -232,25 +240,32 @@ function layersOf(p) {
  * it (view/reads.js), with the warnings the sender adds after the plan's
  * own: the rules put in force after the last request, then the recordings
  * (`structure.media`, each with a `file`). Answers `{reads, warnings}`.
- * Pure: the same plan reads the same.
+ * Pure: the same plan reads the same. `where.at` is kept on the part of the
+ * plan being read, in the path form core's `/imports` answers with, so a
+ * caller that catches a refusal can say where it is (validate.js).
  */
-export async function readPlan(structure) {
+export async function readPlan(structure, { where = {} } = {}) {
   // A plan core would refuse for its shape or its ids is refused here too,
   // as the request core refuses: one sentence, where it is.
   const problems = checkPlan(structure);
   if (problems.length) {
-    const [{ at, error }] = problems;
-    throw refused(400, { error: `The plan is not well formed: ${at || '(plan)'}: ${error}` });
+    const [first] = problems;
+    where.at = first.at;
+    throw refused(400, {
+      error: `The plan is not well formed: ${first.at || '(plan)'}: ${formatMessage({ message: first.message, values: first.values })}`,
+    });
   }
   refuseUnread(structure);
   const p = structure.project;
   // The requests the sender makes: a document too large for one is refused
   // here as there, and whether the import is recorded is theirs.
+  where.at = '';
   const parts = splitForIngest(structure, ingestLimitsFor(LIMITS));
   const recorded = isRecorded(structure, parts);
+  where.at = 'project';
   assertName(composeData(p.name));
 
-  const layers = layersOf(p);
+  const layers = layersOf(p, where);
   const nameOf = (id) => layers.get(id)?.name;
   // A text layer's token layers in the order they are read back.
   const tokenLayersOf = (xl) => {
@@ -276,7 +291,8 @@ export async function readPlan(structure) {
   // ---- the vocabularies ----------------------------------------------------
   const vocabs = [];
   const items = new Map();
-  for (const v of p.vocabs || []) {
+  for (const [vi, v] of (p.vocabs || []).entries()) {
+    where.at = `project.vocabs[${vi}]`;
     assertName(composeData(v.name));
     const vocab = {
       id: v.id,
@@ -285,6 +301,7 @@ export async function readPlan(structure) {
       config: configAsRead(v.config),
       items: [],
     };
+    where.at = `project.vocabs[${vi}].items`;
     for (const it of v.items || []) {
       const form = composeData(it.form);
       if (typeof form !== 'string') throw refused(400, { error: 'form must be a string' });
@@ -294,6 +311,7 @@ export async function readPlan(structure) {
       vocab.items.push(item);
     }
     const updates = v.setItemMetadata || [];
+    where.at = `project.vocabs[${vi}].set-item-metadata`;
     for (let at = 0; at < updates.length; at += CHUNK) {
       const ids = updates.slice(at, at + CHUNK).map((u) => u.id);
       if (new Set(ids).size !== ids.length) {
@@ -361,9 +379,10 @@ export async function readPlan(structure) {
   // Core lists comments oldest first, then by id.
   const byTime = (a, b) => byString(a.createdAt ?? '', b.createdAt ?? '') || byString(a.id, b.id);
   const vocabComments = {};
-  for (const v of p.vocabs || []) {
+  for (const [vi, v] of (p.vocabs || []).entries()) {
     vocabComments[v.id] = (v.comments || [])
-      .map((c) => {
+      .map((c, ci) => {
+        where.at = `project.vocabs[${vi}].comments[${ci}]`;
         const item = items.get(c.entityId);
         if (c.entityType !== 'vocab-item' || !item || item.vocab !== v.id) {
           throw refused(404, { error: `vocab-item ${c.entityId} does not exist` });
@@ -377,7 +396,8 @@ export async function readPlan(structure) {
   const { recordings, warnings: mediaWarnings } = await uploaded(structure);
   const taken = new Map();
   const docs = [];
-  for (const d of structure.documents || []) {
+  for (const [di, d] of (structure.documents || []).entries()) {
+    const dat = `documents[${di}]`;
     for (const xl of d.textLayers || []) {
       if (layers.get(xl.id)?.kind !== 'text') {
         gap(`a text layer the project does not hold: ${xl.id}`);
@@ -398,6 +418,7 @@ export async function readPlan(structure) {
         }
       }
     }
+    where.at = dat;
     const asked = composeData(d.name);
     assertName(asked);
     let name = asked;
@@ -430,7 +451,9 @@ export async function readPlan(structure) {
     // The layers this document's request writes rows of, whose rules core
     // checks at the end of the request.
     const noted = new Set();
-    for (const xl of d.textLayers || []) {
+    for (const [ti, xl] of (d.textLayers || []).entries()) {
+      const xat = `${dat}.text-layers[${ti}]`;
+      where.at = `${xat}.text`;
       if (xl.text) {
         if (typeof xl.text.body !== 'string') {
           throw refused(400, { error: 'Text body must be a string.' });
@@ -448,7 +471,9 @@ export async function readPlan(structure) {
         rows.version += 1;
       }
       const text = rows.texts.get(xl.id);
-      for (const tl of xl.tokenLayers || []) {
+      for (const [ki, tl] of (xl.tokenLayers || []).entries()) {
+        const kat = `${xat}.token-layers[${ki}]`;
+        where.at = `${kat}.tokens`;
         const layer = layers.get(tl.id);
         const tokens = tl.tokens || [];
         if (tokens.length) {
@@ -473,7 +498,9 @@ export async function readPlan(structure) {
           rows.version += chunks.length;
           noted.add(tl.id);
         }
-        for (const sl of tl.spanLayers || []) {
+        for (const [si, sl] of (tl.spanLayers || []).entries()) {
+          const sat = `${kat}.span-layers[${si}]`;
+          where.at = `${sat}.spans`;
           const spans = (sl.spans || []).map((s) => {
             if (!Array.isArray(s.tokens) || !s.tokens.length) {
               throw refused(400, { error: 'Token list is empty or malformed' });
@@ -504,7 +531,8 @@ export async function readPlan(structure) {
             rows.version += chunksOf(spans.length);
             noted.add(sl.id);
           }
-          for (const rl of sl.relationLayers || []) {
+          for (const [ri, rl] of (sl.relationLayers || []).entries()) {
+            where.at = `${sat}.relation-layers[${ri}].relations`;
             const relations = (rl.relations || []).map((r) => {
               const src = rows.spanById.get(r.source);
               const tgt = rows.spanById.get(r.target);
@@ -538,6 +566,7 @@ export async function readPlan(structure) {
         }
       }
     }
+    where.at = `${dat}.vocab-links`;
     for (const l of d.vocabLinks || []) {
       const item = items.get(l.vocabItem);
       if (!item) throw refused(400, { error: `Vocab item ${l.vocabItem} does not exist` });
@@ -575,10 +604,12 @@ export async function readPlan(structure) {
         for (const c of list) broken.push(...checkRule([rows], { ...c, ns, layer }));
       }
     }
+    where.at = dat;
     if (broken.length) throw constraintRefusal(broken, nameOf);
-    rows.comments = (d.comments || []).map((c) =>
-      commentRow(c, { documentId: d.id, vocabLayerId: null }),
-    );
+    rows.comments = (d.comments || []).map((c, ci) => {
+      where.at = `${dat}.comments[${ci}]`;
+      return commentRow(c, { documentId: d.id, vocabLayerId: null });
+    });
     if (recordings.has(d.id)) rows.version += 1;
     docs.push(rows);
   }
@@ -738,7 +769,8 @@ export async function readPlan(structure) {
     comments: docs.flatMap((d) => d.comments).sort(byTime),
     vocabComments: Object.fromEntries(vocabs.map((v) => [v.id, vocabComments[v.id]])),
     guidelines: (p.guidelines || [])
-      .map((g) => {
+      .map((g, gi) => {
+        where.at = `project.guidelines[${gi}]`;
         const title = composeData(g.title);
         if (typeof title !== 'string' || !title.trim()) {
           throw refused(400, { error: 'Guideline title cannot be blank' });

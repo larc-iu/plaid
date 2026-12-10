@@ -1,18 +1,34 @@
 // The shape of an import plan, checked with no server: what a planner's
-// tests call on what it made, so a plan that core would refuse for its shape
-// is caught where it is made, with a sentence saying where. The shape itself
-// is PLAN-SHAPE.md (round 2026-12-08), core's route is
+// tests call on what it made, and the first half of the package's
+// `validate` (src/validate.js), so a plan that core would refuse for its
+// shape is caught where it is made, with a sentence saying where. The shape
+// itself is plaid-convert/docs/plan-format.md, core's route is
 // plaid-core/.../rest_api/v1/imports.clj, and core stays the judge of every
 // rule: this checks the shape and the ids, never a layer rule, a permission
 // or what is stored.
 //
-//   checkPlan(plan) -> [{at, error}]     empty when the plan is well formed
+//   checkPlan(plan, {now, limits, snapshot}) -> [{at, message, values}]
+//   writesNothing(plan)                  the refusal of a body that writes nothing, or null
 //   assertPlan(plan)                     throws the first few, for a test
+//
+// Each problem is a message as data (src/messages.js) with `at`, the part
+// of the body in the path form core's `/imports` answers with
+// (`documents[0].text-layers[0].token-layers[1].tokens[3]`): keys as the
+// wire spells them, and the index of each row. Core names a bulk write
+// without the row's index (`...tokens`), so its `at` is the start of this.
 //
 // Relative imports only: the converter and the e2e scripts run this from
 // plain node.
 
+import { formatMessage, message, msg } from '../../messages.js';
+import { transformRequest } from '../../client/transforms.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Core takes a client's id whose time is from 2020 on and at most an hour
+// ahead of its clock (plaid.sql.common/client-id!).
+const EARLIEST_ID_MS = Date.UTC(2020, 0, 1);
+const ID_MS_AHEAD = 3600000;
 
 // The keys core reads at each place, and the client's own at the top.
 const KEYS = {
@@ -73,145 +89,247 @@ const OVERLAP_MODES = ['any', 'non-overlapping', 'partitioning'];
 const DOCUMENT_ENTITIES = ['document', 'text', 'token', 'span', 'relation'];
 
 const isMap = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+/** A key as the wire spells it (`textLayers` is `text-layers`). */
+const wire = (key) => key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+/** A value as a problem names it. */
+const shownValue = (v) => (typeof v === 'string' ? v : (JSON.stringify(v) ?? String(v)));
+/** Two JSON values alike, map keys in any order, as core compares a cell. */
+const same = (a, b) => {
+  if (a === b) return true;
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]));
+  }
+  if (!isMap(a) || !isMap(b)) return false;
+  const ka = Object.keys(a);
+  return (
+    ka.length === Object.keys(b).length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]))
+  );
+};
 
 /**
- * What is wrong with `plan`'s shape: `[{at, error}]`, `at` a path in the
- * plan (`documents[0].textLayers[0].tokenLayers[1].tokens[3]`). Checks every
- * key against the shape, every id the plan makes for a UUIDv7 named once,
- * each layer a document writes to against the plan's project when the plan
+ * What is wrong with `plan`'s shape: `[{at, message, values}]`. Checks every
+ * key against the shape and each value's type, every id the plan makes for
+ * a UUIDv7 named once (and, given `now`, an ISO time, dated from 2020 to an
+ * hour after it, as core takes it), every id it names for a UUID, each
+ * layer a document writes to against the plan's project when the plan
  * makes it, a parent layer before its children, a span, relation, link or
  * comment against what its document holds, config only on what the plan
- * makes, a borrowed vocabulary given nothing but its id, and `expected`
- * only on a vocabulary that exists. In places it is stricter than core's
- * /imports, where no planner makes such a plan, so it is not core's exact
- * rule (REV-STANDIN-2 N2).
+ * makes, a borrowed vocabulary given nothing but its id, entries, cells and
+ * `expected`, and `expected` only on a vocabulary that exists. Given
+ * `limits.importBodyBytes`, the body's size as sent. Given `snapshot`
+ * (`{project, documents, vocabularies}`, as the client's `projects.get`,
+ * `projects.listDocuments` and `vocabLayers.get` answer), each layer and
+ * vocabulary the plan names without making, each document it deletes and
+ * each `expected` against it.
+ *
+ * In places it is stricter than core's /imports, where no planner makes
+ * such a plan, so it is not core's exact rule (REV-STANDIN-2 N2): a link
+ * whose tokens are another document's, and a relation whose spans are.
  */
-export function checkPlan(plan) {
+export function checkPlan(plan, { now, limits, snapshot } = {}) {
   const problems = [];
-  const say = (at, error) => problems.push({ at, error });
+  const say = (at, text, values) => problems.push({ at, ...message(text, values) });
+  const nowMs = now === undefined ? null : Date.parse(now);
   const made = new Map(); // id -> where it was made
   const mint = (at, id) => {
     if (typeof id !== 'string' || !UUIDV7.test(id)) {
-      say(
-        at,
-        `id ${JSON.stringify(id)} is not a UUIDv7 string (made with uuidv7 from @larc-iu/plaid-client)`,
-      );
+      say(at, msg('{id} is not a UUIDv7 (RFC 9562).'), { id: shownValue(id) });
       return;
     }
-    if (made.has(id)) say(at, `id ${id} is made twice (first at ${made.get(id)})`);
-    else made.set(id, at);
+    if (nowMs !== null) {
+      const ms = parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
+      if (ms < EARLIEST_ID_MS || ms > nowMs + ID_MS_AHEAD) {
+        say(at, msg('{id} is a UUIDv7 whose time is not between 2020 and one hour from now.'), {
+          id,
+        });
+      }
+    }
+    if (made.has(id)) {
+      say(at, msg('The id {id} is made twice, first at {first}.'), { id, first: made.get(id) });
+    } else made.set(id, at);
   };
-  const refId = (at, id, what) => {
-    if (typeof id !== 'string' || !UUIDV7.test(id)) {
-      say(at, `${what} ${JSON.stringify(id)} is not a UUIDv7 string`);
+  const refId = (at, id) => {
+    if (typeof id !== 'string' || !UUID.test(id)) {
+      say(at, msg('{id} is not a UUID.'), { id: shownValue(id) });
     }
   };
   const keys = (at, value, allowed) => {
     if (!isMap(value)) {
-      say(at, 'is not an object');
+      say(at, msg('This is not an object.'));
       return false;
     }
     for (const k of Object.keys(value)) {
-      if (!allowed.includes(k)) say(at, `unknown key "${k}" (core refuses a key it does not read)`);
+      if (!allowed.includes(k)) {
+        say(at, msg('Unknown key “{key}”: an import refuses a key it does not read.'), {
+          key: wire(k),
+        });
+      }
     }
     return true;
   };
   const list = (at, value) => {
     if (value === undefined) return [];
     if (!Array.isArray(value)) {
-      say(at, 'is not a list');
+      say(at, msg('This is not a list.'));
       return [];
     }
     return value;
+  };
+  // The types core's schema gives the values a key holds.
+  const string = (at, node, key) => {
+    if (node[key] !== undefined && typeof node[key] !== 'string') {
+      say(at, msg('{key} is not a string.'), { key: wire(key) });
+    }
+  };
+  const boolean = (at, node, key) => {
+    if (node[key] !== undefined && typeof node[key] !== 'boolean') {
+      say(at, msg('{key} is not true or false.'), { key: wire(key) });
+    }
+  };
+  const mapOf = (at, node, key) => {
+    if (node[key] !== undefined && !isMap(node[key])) {
+      say(at, msg('{key} is not an object.'), { key: wire(key) });
+      return false;
+    }
+    return node[key] !== undefined;
   };
   const cells = (at, value) =>
     list(at, value).forEach((c, i) => {
       if (keys(`${at}[${i}]`, c, KEYS.cell)) {
         if (typeof c.namespace !== 'string' || typeof c.key !== 'string') {
-          say(`${at}[${i}]`, 'a cell names its namespace and key as strings');
+          say(`${at}[${i}]`, msg('A cell names its namespace and key as strings.'));
         }
-        if (!('expected' in c)) say(`${at}[${i}]`, 'a cell says what it expects (null for absent)');
       }
     });
+  // `config` is namespaces, each a map of keys to values, and `constraints`
+  // namespaces, each a list of rules.
+  const configOf = (at, node) => {
+    if (!mapOf(at, node, 'config')) return;
+    for (const [ns, values] of Object.entries(node.config)) {
+      if (!isMap(values))
+        say(`${at}.config`, msg('Namespace “{namespace}” is not an object.'), { namespace: ns });
+    }
+  };
+  const constraintsOf = (at, node) => {
+    if (!mapOf(at, node, 'constraints')) return;
+    for (const [ns, rules] of Object.entries(node.constraints)) {
+      if (!Array.isArray(rules)) {
+        say(`${at}.constraints`, msg('Namespace “{namespace}” is not a list of rules.'), {
+          namespace: ns,
+        });
+      }
+    }
+  };
   const configOnMade = (at, node) => {
     if (node.config !== undefined && !node.name) {
       say(
         at,
-        'config is written only on what the plan makes (name). On what exists, use setConfig',
+        msg(
+          'config is written only on what the plan makes (with a name). On what exists, use set-config.',
+        ),
       );
     }
-    if (node.config !== undefined && !isMap(node.config)) say(`${at}.config`, 'is not an object');
-    cells(`${at}.setConfig`, node.setConfig);
+    string(at, node, 'name');
+    configOf(at, node);
+    cells(`${at}.set-config`, node.setConfig);
+  };
+  const metadataOf = (at, node) => mapOf(at, node, 'metadata');
+  const ids = (at, node, key) => {
+    const value = list(at, node[key]);
+    value.forEach((id) => refId(at, id));
+    return value;
   };
 
-  if (!isMap(plan)) return [{ at: '', error: 'a plan is an object' }];
+  if (!isMap(plan)) return [{ at: '', ...message(msg('A plan is an object.')) }];
   for (const k of Object.keys(plan)) {
     if (!KEYS.top.includes(k) && !KEYS.clientOnly.includes(k)) {
-      say(
-        '',
-        `unknown key "${k}" (core reads ${KEYS.top.join(', ')}, the client ${KEYS.clientOnly.join(', ')})`,
-      );
+      say('', msg('Unknown key “{key}”: an import refuses a key it does not read.'), {
+        key: wire(k),
+      });
     }
   }
   const project = plan.project;
   if (!keys('project', project, KEYS.project)) return problems;
   if (project.name !== undefined) mint('project', project.id);
-  else refId('project', project.id, 'project id');
+  else refId('project', project.id);
   configOnMade('project', project);
 
   // The project's layers: kind and parent by id, for the documents.
   const layers = new Map(); // id -> {kind, parent}
   const tokenLayerParent = new Map();
-  list('project.textLayers', project.textLayers).forEach((tl, ti) => {
-    const at = `project.textLayers[${ti}]`;
+  const named = []; // [at, id, kind] of each layer named and not made
+  list('project.text-layers', project.textLayers).forEach((tl, ti) => {
+    const at = `project.text-layers[${ti}]`;
     if (!keys(at, tl, KEYS.textLayer)) return;
     if (tl.name !== undefined) mint(at, tl.id);
-    else refId(at, tl.id, 'layer id');
+    else {
+      refId(at, tl.id);
+      named.push([at, tl.id, 'text']);
+    }
     configOnMade(at, tl);
     layers.set(tl.id, { kind: 'text' });
     const seen = new Set();
-    list(`${at}.tokenLayers`, tl.tokenLayers).forEach((kl, ki) => {
-      const kat = `${at}.tokenLayers[${ki}]`;
+    list(`${at}.token-layers`, tl.tokenLayers).forEach((kl, ki) => {
+      const kat = `${at}.token-layers[${ki}]`;
       if (!keys(kat, kl, KEYS.tokenLayer)) return;
       if (kl.name !== undefined) mint(kat, kl.id);
-      else refId(kat, kl.id, 'layer id');
+      else {
+        refId(kat, kl.id);
+        named.push([kat, kl.id, 'token']);
+      }
       configOnMade(kat, kl);
+      constraintsOf(kat, kl);
       if (kl.overlapMode !== undefined && !OVERLAP_MODES.includes(kl.overlapMode)) {
-        say(kat, `overlapMode is one of ${OVERLAP_MODES.join(', ')}`);
+        say(kat, msg('overlap-mode is one of any, non-overlapping, partitioning.'));
       }
       const parent = kl.parentTokenLayer ?? null;
+      if (parent !== null) refId(kat, parent);
       if (kl.name !== undefined && parent && layers.has(parent) && !seen.has(parent)) {
-        say(kat, 'a token layer is listed after its parent');
+        say(kat, msg('Its parent {parent} is a token layer of another text layer.'), { parent });
       }
       if (kl.name !== undefined && parent && !layers.has(parent) && plan.project.name) {
-        say(kat, `its parent ${parent} is not a token layer of this text layer listed before it`);
+        say(
+          kat,
+          msg('Its parent {parent} is not a token layer of this text layer listed before it.'),
+          { parent: shownValue(parent) },
+        );
       }
       seen.add(kl.id);
       layers.set(kl.id, { kind: 'token', textLayer: tl.id });
       tokenLayerParent.set(kl.id, parent);
-      list(`${kat}.spanLayers`, kl.spanLayers).forEach((sl, si) => {
-        const sat = `${kat}.spanLayers[${si}]`;
+      list(`${kat}.span-layers`, kl.spanLayers).forEach((sl, si) => {
+        const sat = `${kat}.span-layers[${si}]`;
         if (!keys(sat, sl, KEYS.spanLayer)) return;
         if (sl.name !== undefined) mint(sat, sl.id);
-        else refId(sat, sl.id, 'layer id');
+        else {
+          refId(sat, sl.id);
+          named.push([sat, sl.id, 'span']);
+        }
         configOnMade(sat, sl);
+        constraintsOf(sat, sl);
         layers.set(sl.id, { kind: 'span', tokenLayer: kl.id });
-        list(`${sat}.relationLayers`, sl.relationLayers).forEach((rl, ri) => {
-          const rat = `${sat}.relationLayers[${ri}]`;
+        list(`${sat}.relation-layers`, sl.relationLayers).forEach((rl, ri) => {
+          const rat = `${sat}.relation-layers[${ri}]`;
           if (!keys(rat, rl, KEYS.relationLayer)) return;
           if (rl.name !== undefined) mint(rat, rl.id);
-          else refId(rat, rl.id, 'layer id');
+          else {
+            refId(rat, rl.id);
+            named.push([rat, rl.id, 'relation']);
+          }
           configOnMade(rat, rl);
+          constraintsOf(rat, rl);
           layers.set(rl.id, { kind: 'relation', spanLayer: sl.id });
         });
       });
     });
   });
 
-  list('project.textLayers', project.textLayers).forEach((tl, ti) => {
+  list('project.text-layers', project.textLayers).forEach((tl, ti) => {
     if (!isMap(tl) || tl.tokenLayerOrder === undefined) return;
-    const at = `project.textLayers[${ti}].tokenLayerOrder`;
-    if (tl.name === undefined) say(at, 'is for a text layer the plan makes');
+    const at = `project.text-layers[${ti}].token-layer-order`;
+    if (tl.name === undefined) {
+      say(at, msg('token-layer-order is for a text layer this import makes.'));
+    }
     const listed = (tl.tokenLayers || []).map((kl) => kl?.id);
     const order = list(at, tl.tokenLayerOrder);
     if (
@@ -219,7 +337,7 @@ export function checkPlan(plan) {
       new Set(order).size !== order.length ||
       order.some((id) => !listed.includes(id))
     ) {
-      say(at, 'lists each token layer of this text layer once');
+      say(at, msg('token-layer-order lists each token layer of this text layer once.'));
     }
   });
 
@@ -229,59 +347,76 @@ export function checkPlan(plan) {
     const at = `project.vocabs[${vi}]`;
     if (!keys(at, v, KEYS.vocab)) return;
     if (v.link !== undefined) {
-      if (v.link !== true) say(at, 'link is true or absent');
+      if (v.link !== true) say(at, msg('link is true or absent.'));
       const extra = Object.keys(v).filter(
         (k) => !['id', 'link', 'items', 'setConfig', 'expected'].includes(k),
       );
       if (extra.length) {
         say(
           at,
-          `a borrowed vocabulary takes its id, entries to add and setConfig cells (has ${extra.join(', ')})`,
+          msg(
+            'A borrowed vocabulary takes its id, the entries to add to it, set-config cells and expected, nothing else (it has {keys}).',
+          ),
+          { keys: extra.map(wire).join(', ') },
         );
       }
     }
-    if (v.link !== undefined && v.name !== undefined)
-      say(at, 'a vocabulary is made (name) or borrowed (link), not both');
+    if (v.link !== undefined && v.name !== undefined) {
+      say(at, msg('A vocabulary is made here (name) or borrowed (link), not both.'));
+    }
     if (v.name !== undefined && v.link === undefined) {
       mint(at, v.id);
-      if (typeof v.name !== 'string' || !v.name.trim())
-        say(at, 'a vocabulary made here has a name');
-      if (v.expected !== undefined) say(at, 'expected is for a vocabulary that exists');
-    } else refId(at, v.id, 'vocabulary id');
+      if (typeof v.name !== 'string' || !v.name.trim()) {
+        say(at, msg('A vocabulary made here has a name.'));
+      }
+      if (v.expected !== undefined) {
+        say(at, msg('expected compares a vocabulary that exists with what was read of it.'));
+      }
+    } else refId(at, v.id);
     configOnMade(at, v);
-    if (v.expected !== undefined && !(isMap(v.expected) && 'timeModified' in v.expected)) {
-      say(`${at}.expected`, 'is {timeModified}, as a read of the vocabulary gave it');
+    if (
+      v.expected !== undefined &&
+      !(
+        isMap(v.expected) &&
+        Object.keys(v.expected).length === 1 &&
+        (v.expected.timeModified === null || typeof v.expected.timeModified === 'string')
+      )
+    ) {
+      say(
+        `${at}.expected`,
+        msg('expected holds time-modified alone, as a read of the vocabulary gave it.'),
+      );
     }
     list(`${at}.items`, v.items).forEach((it, ii) => {
       const iat = `${at}.items[${ii}]`;
       if (!keys(iat, it, KEYS.item)) return;
       mint(iat, it.id);
       items.set(it.id, v.id);
-      if (typeof it.form !== 'string') say(iat, 'an entry has a form, a string');
-      if (it.metadata !== undefined && !isMap(it.metadata))
-        say(`${iat}.metadata`, 'is not an object');
+      if (typeof it.form !== 'string') say(iat, msg('An entry has a form, a string.'));
+      metadataOf(iat, it);
     });
-    list(`${at}.setItemMetadata`, v.setItemMetadata).forEach((u, ui) => {
-      const uat = `${at}.setItemMetadata[${ui}]`;
+    list(`${at}.set-item-metadata`, v.setItemMetadata).forEach((u, ui) => {
+      const uat = `${at}.set-item-metadata[${ui}]`;
       if (!keys(uat, u, KEYS.setItemMetadata)) return;
-      refId(uat, u.id, 'entry id');
-      if (!isMap(u.metadata)) say(`${uat}.metadata`, 'is an object of the keys to set');
+      refId(uat, u.id);
+      if (!isMap(u.metadata)) say(uat, msg('metadata is an object of the keys to set.'));
     });
     list(`${at}.comments`, v.comments).forEach((c, ci) => {
       const cat = `${at}.comments[${ci}]`;
       if (!comment(cat, c)) return;
-      if (c.entityType !== 'vocab-item')
-        say(cat, "a vocabulary's comments are about its entries (vocab-item)");
-      else if (v.name !== undefined && items.get(c.entityId) !== v.id) {
-        say(cat, `${c.entityId} is not an entry of this vocabulary`);
+      if (c.entityType !== 'vocab-item') {
+        say(cat, msg('A vocabulary’s comments are about its entries (vocab-item).'));
+      } else if (v.name !== undefined && items.get(c.entityId) !== v.id) {
+        say(cat, msg('{id} is not an entry of this vocabulary.'), { id: shownValue(c.entityId) });
       }
     });
   });
   function comment(at, c) {
     if (!keys(at, c, KEYS.comment)) return false;
     mint(at, c.id);
-    refId(at, c.entityId, 'entityId');
-    if (typeof c.body !== 'string') say(at, 'a comment has a body, a string');
+    refId(at, c.entityId);
+    if (typeof c.body !== 'string') say(at, msg('A comment has a body, a string.'));
+    if (c.anchorLabel !== null) string(at, c, 'anchorLabel');
     return true;
   }
 
@@ -289,11 +424,13 @@ export function checkPlan(plan) {
     const at = `project.guidelines[${gi}]`;
     if (!keys(at, g, KEYS.guideline)) return;
     mint(at, g.id);
-    if (typeof g.title !== 'string' || !g.title.trim()) say(at, 'a guideline has a title');
+    if (typeof g.title !== 'string' || !g.title.trim()) say(at, msg('A guideline has a title.'));
+    string(at, g, 'body');
+    boolean(at, g, 'pinned');
   });
 
-  list('deletedDocuments', plan.deletedDocuments).forEach((id, i) =>
-    refId(`deletedDocuments[${i}]`, id, 'document id'),
+  list('deleted-documents', plan.deletedDocuments).forEach((id, i) =>
+    refId(`deleted-documents[${i}]`, id),
   );
 
   // Documents.
@@ -302,7 +439,9 @@ export function checkPlan(plan) {
     const at = `documents[${di}]`;
     if (!keys(at, d, KEYS.document)) return;
     mint(at, d.id);
-    if (typeof d.name !== 'string') say(at, 'a document has a name, a string');
+    if (typeof d.name !== 'string') say(at, msg('A document has a name, a string.'));
+    metadataOf(at, d);
+    boolean(at, d, 'freeName');
     const own = {
       document: new Set([d.id]),
       text: new Set(),
@@ -312,30 +451,49 @@ export function checkPlan(plan) {
     };
     const layerOf = (id, kind, lat) => {
       const l = layers.get(id);
-      if (l && l.kind !== kind) say(lat, `${id} is a ${l.kind} layer, not a ${kind} layer`);
-      else if (!l && newProject) say(lat, `${id} is not a ${kind} layer of the plan's project`);
+      if (l && l.kind !== kind) {
+        say(lat, msg('{id} is a {kind} layer, not a {wanted} layer.'), {
+          id,
+          kind: l.kind,
+          wanted: kind,
+        });
+      } else if (!l && newProject) {
+        say(lat, msg('{id} is not a {kind} layer of the project.'), { id: shownValue(id), kind });
+      } else if (!l) {
+        refId(lat, id);
+        named.push([lat, id, kind]);
+      }
     };
-    list(`${at}.textLayers`, d.textLayers).forEach((tl, ti) => {
-      const tat = `${at}.textLayers[${ti}]`;
+    list(`${at}.text-layers`, d.textLayers).forEach((tl, ti) => {
+      const tat = `${at}.text-layers[${ti}]`;
       if (!keys(tat, tl, KEYS.docTextLayer)) return;
       layerOf(tl.id, 'text', tat);
       if (tl.text !== undefined && keys(`${tat}.text`, tl.text, KEYS.text)) {
         mint(`${tat}.text`, tl.text.id);
         own.text.add(tl.text.id);
-        if (typeof tl.text.body !== 'string') say(`${tat}.text`, 'a text has a body, a string');
+        if (typeof tl.text.body !== 'string') {
+          say(`${tat}.text`, msg('A text has a body, a string.'));
+        }
+        metadataOf(`${tat}.text`, tl.text);
+        if (list(`${tat}.text`, tl.text.tokenEdges).some((e) => !Number.isInteger(e))) {
+          say(`${tat}.text`, msg('token-edges is not a list of whole numbers.'));
+        }
       }
-      const listed = new Set();
-      list(`${tat}.tokenLayers`, tl.tokenLayers).forEach((kl, ki) => {
-        const kat = `${tat}.tokenLayers[${ki}]`;
+      list(`${tat}.token-layers`, tl.tokenLayers).forEach((kl, ki) => {
+        const kat = `${tat}.token-layers[${ki}]`;
         if (!keys(kat, kl, KEYS.docTokenLayer)) return;
         layerOf(kl.id, 'token', kat);
         const parent = tokenLayerParent.get(kl.id);
         if (parent && (tl.tokenLayers || []).some((x, xi) => x?.id === parent && xi > ki)) {
-          say(kat, "a token layer's tokens are listed after its parent layer's");
+          say(
+            kat,
+            msg(
+              'The tokens of this layer are listed before those of its parent layer. List a parent layer’s tokens before its children’s.',
+            ),
+          );
         }
-        listed.add(kl.id);
         if (list(`${kat}.tokens`, kl.tokens).length && tl.text === undefined) {
-          say(kat, 'tokens need the text of their text layer in the same document');
+          say(kat, msg('Tokens need the text of their text layer in the same document.'));
         }
         (kl.tokens || []).forEach((tok, i) => {
           const tokat = `${kat}.tokens[${i}]`;
@@ -343,11 +501,15 @@ export function checkPlan(plan) {
           mint(tokat, tok.id);
           own.token.add(tok.id);
           if (!Number.isInteger(tok.begin) || !Number.isInteger(tok.end)) {
-            say(tokat, 'begin and end are whole numbers (code points)');
+            say(tokat, msg('begin and end are whole numbers (code points).'));
           }
+          if (tok.precedence != null && !Number.isInteger(tok.precedence)) {
+            say(tokat, msg('precedence is a whole number or null.'));
+          }
+          metadataOf(tokat, tok);
         });
-        list(`${kat}.spanLayers`, kl.spanLayers).forEach((sl, si) => {
-          const sat = `${kat}.spanLayers[${si}]`;
+        list(`${kat}.span-layers`, kl.spanLayers).forEach((sl, si) => {
+          const sat = `${kat}.span-layers[${si}]`;
           if (!keys(sat, sl, KEYS.docSpanLayer)) return;
           layerOf(sl.id, 'span', sat);
           const spansHere = new Set();
@@ -357,15 +519,19 @@ export function checkPlan(plan) {
             mint(spat, sp.id);
             own.span.add(sp.id);
             spansHere.add(sp.id);
-            const toks = list(`${spat}.tokens`, sp.tokens);
-            if (!toks.length) say(spat, 'a span is on at least one token');
+            metadataOf(spat, sp);
+            const toks = ids(spat, sp, 'tokens');
+            if (!toks.length) say(spat, msg('A span is on at least one token.'));
             for (const t of toks) {
-              if (!own.token.has(t))
-                say(spat, `token ${t} is not one this document lists before it`);
+              if (!own.token.has(t)) {
+                say(spat, msg('Token {id} is not one this document lists before it.'), {
+                  id: shownValue(t),
+                });
+              }
             }
           });
-          list(`${sat}.relationLayers`, sl.relationLayers).forEach((rl, ri) => {
-            const rat = `${sat}.relationLayers[${ri}]`;
+          list(`${sat}.relation-layers`, sl.relationLayers).forEach((rl, ri) => {
+            const rat = `${sat}.relation-layers[${ri}]`;
             if (!keys(rat, rl, KEYS.docRelationLayer)) return;
             layerOf(rl.id, 'relation', rat);
             list(`${rat}.relations`, rl.relations).forEach((r, i) => {
@@ -373,43 +539,199 @@ export function checkPlan(plan) {
               if (!keys(relat, r, KEYS.relation)) return;
               mint(relat, r.id);
               own.relation.add(r.id);
+              metadataOf(relat, r);
               for (const end of ['source', 'target']) {
-                if (!spansHere.has(r[end]))
-                  say(relat, `${end} ${r[end]} is not a span of this span layer in this document`);
+                if (!spansHere.has(r[end])) {
+                  say(relat, msg('{end} {id} is not a span of this span layer in this document.'), {
+                    end,
+                    id: shownValue(r[end]),
+                  });
+                }
               }
             });
           });
         });
       });
     });
-    list(`${at}.vocabLinks`, d.vocabLinks).forEach((l, i) => {
-      const lat = `${at}.vocabLinks[${i}]`;
+    list(`${at}.vocab-links`, d.vocabLinks).forEach((l, i) => {
+      const lat = `${at}.vocab-links[${i}]`;
       if (!keys(lat, l, KEYS.link)) return;
       mint(lat, l.id);
-      refId(lat, l.vocabItem, 'vocabItem');
-      const toks = list(`${lat}.tokens`, l.tokens);
-      if (!toks.length) say(lat, 'a link is on at least one token');
-      for (const t of toks)
-        if (!own.token.has(t)) say(lat, `token ${t} is not one of this document's`);
+      refId(lat, l.vocabItem);
+      metadataOf(lat, l);
+      const toks = ids(lat, l, 'tokens');
+      if (!toks.length) say(lat, msg('A link is on at least one token.'));
+      for (const t of toks) {
+        if (!own.token.has(t)) {
+          say(lat, msg('Token {id} is not one of this document’s.'), { id: shownValue(t) });
+        }
+      }
     });
     list(`${at}.comments`, d.comments).forEach((c, i) => {
       const cat = `${at}.comments[${i}]`;
       if (!comment(cat, c)) return;
       if (!DOCUMENT_ENTITIES.includes(c.entityType)) {
-        say(cat, `a document's comments are about one of ${DOCUMENT_ENTITIES.join(', ')}`);
+        say(
+          cat,
+          msg('A document’s comments are about one of document, text, token, span, relation.'),
+        );
       } else if (!own[c.entityType].has(c.entityId)) {
-        say(cat, `${c.entityType} ${c.entityId} is not this document or one of its rows`);
+        say(cat, msg('{type} {id} is not this document or one of its rows.'), {
+          type: c.entityType,
+          id: shownValue(c.entityId),
+        });
       }
     });
   });
+
+  // The body's size as sent: keys as the wire spells them, in UTF-8.
+  if (limits?.importBodyBytes) {
+    const body = { project };
+    if (plan.deletedDocuments !== undefined) body.deletedDocuments = plan.deletedDocuments;
+    if (plan.documents !== undefined) body.documents = plan.documents;
+    const size = new TextEncoder().encode(JSON.stringify(transformRequest(body))).length;
+    if (size > limits.importBodyBytes) {
+      say('', msg('The import is {size} bytes, past the {cap} one import may hold.'), {
+        size,
+        cap: limits.importBodyBytes,
+      });
+    }
+  }
+
+  if (snapshot) againstSnapshot(plan, snapshot, named, say);
   return problems;
+}
+
+/**
+ * The refusal of a plan that, sent as one body, writes nothing, as core
+ * refuses one, or null. Not part of checkPlan: a plan that keeps every file
+ * as it was is not sent at all.
+ */
+export function writesNothing(plan) {
+  const p = plan?.project;
+  if (!isMap(p)) return null;
+  const writes =
+    p.name !== undefined ||
+    plan.documents?.length ||
+    plan.deletedDocuments?.length ||
+    p.textLayers?.length ||
+    (isMap(p.config) && Object.keys(p.config).length) ||
+    p.setConfig?.length ||
+    p.vocabs?.length ||
+    p.guidelines?.length;
+  return writes ? null : { at: '', ...message(msg('This import writes nothing.')) };
+}
+
+/**
+ * The checks of a plan against what was read of the project it adds to
+ * (`snapshot`): the project, each layer and vocabulary it names without
+ * making, each document it deletes, and each `expected`.
+ */
+function againstSnapshot(plan, snapshot, named, say) {
+  const { project } = plan;
+  const read = snapshot.project;
+  if (!isMap(read) || project.name !== undefined) return;
+  if (read.id !== project.id) {
+    say('project', msg('The plan adds to project {id}, and the snapshot is of {other}.'), {
+      id: shownValue(project.id),
+      other: shownValue(read.id),
+    });
+    return;
+  }
+  const held = new Map(); // id -> {kind, config}
+  for (const xl of read.textLayers || []) {
+    held.set(xl.id, { kind: 'text', config: xl.config });
+    for (const tl of xl.tokenLayers || []) {
+      held.set(tl.id, { kind: 'token', config: tl.config });
+      for (const sl of tl.spanLayers || []) {
+        held.set(sl.id, { kind: 'span', config: sl.config });
+        for (const rl of sl.relationLayers || []) {
+          held.set(rl.id, { kind: 'relation', config: rl.config });
+        }
+      }
+    }
+  }
+  // A layer the plan makes may be named by a document of it too.
+  const makes = new Set();
+  for (const xl of project.textLayers || []) {
+    if (xl.name !== undefined) makes.add(xl.id);
+    for (const tl of xl.tokenLayers || []) {
+      if (tl.name !== undefined) makes.add(tl.id);
+      for (const sl of tl.spanLayers || []) {
+        if (sl.name !== undefined) makes.add(sl.id);
+        for (const rl of sl.relationLayers || []) if (rl.name !== undefined) makes.add(rl.id);
+      }
+    }
+  }
+  for (const [at, id, kind] of named) {
+    if (!makes.has(id) && held.get(id)?.kind !== kind) {
+      say(at, msg('{id} is not a {kind} layer of the project.'), { id: shownValue(id), kind });
+    }
+  }
+  const cellsAgainst = (at, cellList, config) =>
+    (cellList || []).forEach((c, i) => {
+      if (!same(config?.[c.namespace]?.[c.key] ?? null, c.expected ?? null)) {
+        say(
+          `${at}.set-config[${i}]`,
+          msg(
+            'This cell no longer holds what the plan expects: the project changed since it was read.',
+          ),
+        );
+      }
+    });
+  cellsAgainst('project', project.setConfig, read.config);
+  (project.textLayers || []).forEach((xl, ti) => {
+    const at = `project.text-layers[${ti}]`;
+    cellsAgainst(at, xl.setConfig, held.get(xl.id)?.config);
+    (xl.tokenLayers || []).forEach((tl, ki) => {
+      const kat = `${at}.token-layers[${ki}]`;
+      cellsAgainst(kat, tl.setConfig, held.get(tl.id)?.config);
+      (tl.spanLayers || []).forEach((sl, si) => {
+        const sat = `${kat}.span-layers[${si}]`;
+        cellsAgainst(sat, sl.setConfig, held.get(sl.id)?.config);
+        (sl.relationLayers || []).forEach((rl, ri) => {
+          cellsAgainst(`${sat}.relation-layers[${ri}]`, rl.setConfig, held.get(rl.id)?.config);
+        });
+      });
+    });
+  });
+  const vocabsRead = new Map((snapshot.vocabularies || []).map((v) => [v.id, v]));
+  const ownVocabs = new Set((read.vocabs || []).map((v) => v.id));
+  (project.vocabs || []).forEach((v, vi) => {
+    const at = `project.vocabs[${vi}]`;
+    if (v.name !== undefined) return;
+    if (!v.link && !ownVocabs.has(v.id)) {
+      say(at, msg('{id} is not a vocabulary of this project.'), { id: shownValue(v.id) });
+      return;
+    }
+    const vocab = vocabsRead.get(v.id);
+    if (!vocab) return;
+    if (v.expected && (vocab.timeModified ?? null) !== v.expected.timeModified) {
+      say(at, msg('This vocabulary was changed by someone else since it was read.'));
+    }
+    cellsAgainst(at, v.setConfig, vocab.config);
+  });
+  if (Array.isArray(snapshot.documents)) {
+    const docs = new Set(snapshot.documents.map((d) => d.id));
+    (plan.deletedDocuments || []).forEach((id, i) => {
+      if (!docs.has(id)) {
+        say(`deleted-documents[${i}]`, msg('The project holds no document {id} to delete.'), {
+          id: shownValue(id),
+        });
+      }
+    });
+  }
 }
 
 /** Throw when `plan` is not well formed, naming the first problems. For tests. */
 export function assertPlan(plan) {
   const problems = checkPlan(plan);
   if (problems.length) {
-    const shown = problems.slice(0, 10).map((p) => `${p.at || '(plan)'}: ${p.error}`);
+    const shown = problems
+      .slice(0, 10)
+      .map(
+        (p) => `${p.at || '(plan)'}: ${formatMessage({ message: p.message, values: p.values })}`,
+      );
     throw new Error(
       `The plan is not well formed (${problems.length}):\n${shown.join('\n')}${problems.length > 10 ? '\n…' : ''}`,
     );

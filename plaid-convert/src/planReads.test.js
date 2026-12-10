@@ -172,7 +172,7 @@ describe('readsOfPlan', () => {
           doc('d1', 'one', { textLayers: [{ id: 'tl', tokenLayers: [{ id: 'nope' }] }] }),
         ],
       }),
-    ).rejects.toThrow(/is not a token layer of the plan's project/);
+    ).rejects.toThrow(/is not a token layer of the project/);
   });
 
   it('refuses a token past its text as core does', async () => {
@@ -211,20 +211,20 @@ describe('a plan core would refuse', () => {
           ]),
         ],
       },
-      /HTTP 400 The plan is not well formed: .*tokens\[1\]: id .* is made twice/,
+      /HTTP 400 The plan is not well formed: .*tokens\[1\]: The id .* is made twice/,
     );
   });
 
   it('is refused for an id that is not a UUIDv7', async () => {
     await expect(readsOfPlan({ project: { ...project, id: 'p' }, documents: [] })).rejects.toThrow(
-      /HTTP 400 The plan is not well formed: project: id "p" is not a UUIDv7 string/,
+      /HTTP 400 The plan is not well formed: project: p is not a UUIDv7/,
     );
   });
 
   it('is refused for a key core does not read', async () => {
     const d = tokens([{ id: 't1', begin: 0, end: 1 }]);
     d.textLayers[0].text.tokenEdge = [0, 1];
-    await refusedWith({ project, documents: [d] }, /unknown key "tokenEdge"/);
+    await refusedWith({ project, documents: [d] }, /Unknown key “token-edge”/);
   });
 
   it('is refused for a comment about another document’s row, or a row that is not there', async () => {
