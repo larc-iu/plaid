@@ -44,6 +44,9 @@ export const exportReads = async (...args) => {
     throw shownError(e);
   }
 };
+// Its `review` is the importer's own review, for the tests and the parity
+// run, and stays data: the messages in it (the labels of its choices among
+// them) are not shown. Read them with formatMessage (src/messages.js).
 export const importWithoutServer = async (...args) => {
   try {
     const out = await library.importWithoutServer(...args);
