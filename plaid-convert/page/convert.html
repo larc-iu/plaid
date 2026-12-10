@@ -47,6 +47,7 @@
       <nav class="tabs" aria-label="Converter">
         <a href="#convert" id="tab-convert" aria-current="page">Convert</a>
         <a href="#about" id="tab-about">About</a>
+        <a href="#privacy" id="tab-privacy">Privacy</a>
       </nav>
     </header>
 
@@ -60,8 +61,8 @@
           <label class="drop" for="files">
             <span class="drop-text">Drop files here or choose them</span>
             <input type="file" id="files" multiple />
+            <span class="note">Your data never leaves your computer.</span>
           </label>
-          <p class="note">Your data never leaves your computer.</p>
 
           <section id="setup" hidden>
             <p class="names" id="names"></p>
@@ -159,6 +160,44 @@
         </table>
         <p>
           <a class="button" href="https://github.com/larc-iu/plaid/issues/new">Report an issue</a>
+        </p>
+      </div>
+
+      <div id="pane-privacy" class="prose" hidden>
+        <p>Your files stay on your computer. This page never receives them.</p>
+        <h2>How a web page can do that</h2>
+        <p>
+          Most websites that work with files send them to the company's own computers, do the work
+          there and send back the result. This page does not work that way.
+        </p>
+        <p>
+          When you open this page, your browser downloads the converter itself, a small program, in
+          the same way that it downloads the words on the page. From then on the program runs inside
+          your browser, on your computer. When you choose a file, your browser hands it straight to
+          that program. The file is read, converted and offered back to you as a download, all on
+          your machine. It is never sent over the internet.
+        </p>
+        <h2>Nothing is kept</h2>
+        <p>
+          The page saves no copy of your files or of the results. It sets no cookies and does no
+          tracking. When you close the tab, the only thing left is what you chose to download.
+        </p>
+        <h2>How to check</h2>
+        <p>
+          Once the page has loaded, turn off your Wi-Fi or unplug your network cable, then convert a
+          file. It still works, because the page has nothing to send and nowhere to send it.
+        </p>
+        <p>
+          The page is also built so that it cannot send anything. It tells your browser to block
+          every connection the converter could try to make, so even a mistake in the program could
+          not send your data out.
+        </p>
+        <h2>What does go over the internet</h2>
+        <p>
+          Opening this page is like opening any web page: GitHub, which hosts it, can see that the
+          page was opened, but not your files. The links at the bottom of the page and the Report an
+          issue button lead to other websites. Anything you post there is public, so do not attach
+          files you want to keep private.
         </p>
       </div>
     </main>

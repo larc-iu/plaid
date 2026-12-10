@@ -211,7 +211,6 @@ main {
 }
 
 .note {
-  margin: 0.75rem 0 0;
   color: var(--muted-foreground);
   font-size: 0.9375rem;
 }
@@ -395,6 +394,24 @@ button:disabled {
 
 .error p {
   margin: 0;
+}
+
+/* ---- privacy ---- */
+
+.prose > p:first-child {
+  margin-top: 0;
+  font-weight: 600;
+}
+
+.prose h2 {
+  margin: 1.75rem 0 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.prose p {
+  margin: 0.5rem 0;
+  max-width: 40rem;
 }
 
 /* ---- about ---- */

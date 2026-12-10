@@ -27,18 +27,16 @@ const el = (tag, props = {}, ...children) => {
   return e;
 };
 
-// The two tabs are links: #about shows About, anything else Convert, and
-// what was dropped or converted stays while About is read.
+// The tabs are links: #about and #privacy show those panes, anything else
+// Convert, and what was dropped or converted stays while another is read.
+const TABS = ['convert', 'about', 'privacy'];
 const showTab = () => {
-  const about = location.hash === '#about';
-  $('pane-about').hidden = !about;
-  $('pane-convert').hidden = about;
-  for (const [id, on] of [
-    ['tab-convert', !about],
-    ['tab-about', about],
-  ]) {
-    if (on) $(id).setAttribute('aria-current', 'page');
-    else $(id).removeAttribute('aria-current');
+  const named = location.hash.slice(1);
+  const shown = TABS.includes(named) ? named : 'convert';
+  for (const tab of TABS) {
+    $(`pane-${tab}`).hidden = tab !== shown;
+    if (tab === shown) $(`tab-${tab}`).setAttribute('aria-current', 'page');
+    else $(`tab-${tab}`).removeAttribute('aria-current');
   }
 };
 addEventListener('hashchange', showTab);
