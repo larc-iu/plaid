@@ -634,14 +634,6 @@ export class IgtDocument extends DocumentModel {
     this._raw = finish();
   }
 
-  // A read of the document goes on screen with every part of it that reads
-  // as it did being the object the page had (`keepUnchanged`), as after a
-  // patch: so a change made elsewhere works out again only the sentences it
-  // reached (derive.js).
-  _swapRaw(updated) {
-    super._swapRaw(keepUnchanged(updated, this._raw));
-  }
-
   // Every read of the document counted (`_reads`): a transcript row write
   // planned before the last one is counted again before it goes, since the
   // version that read learned lets it past the check that would refuse it

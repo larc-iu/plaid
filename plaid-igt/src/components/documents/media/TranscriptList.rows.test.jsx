@@ -1,0 +1,201 @@
+import { describe, it, expect, vi } from 'vitest';
+import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { settle } from '@/domain/test-helpers.js';
+import { sameSegmentRowProps } from './segmentRowProps.js';
+
+// A transcript row skips a render when only its segment's offsets moved (an
+// edit earlier in the text), and renders when anything it shows changed. Its
+// handlers act on the segment as stored, never on the offsets of the object
+// it kept. Renders are counted through useEditLog, which every row calls once
+// per render with its text.
+
+const renders = [];
+vi.mock('@ui/hooks/useEditLog.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    useEditLog: (text) => {
+      renders.push(text);
+      return real.useEditLog(text);
+    },
+  };
+});
+
+const { DocumentProvider } = await import('../contexts/DocumentContext.jsx');
+const { TranscriptList } = await import('./TranscriptList.jsx');
+const { createPlaybackClock } = await import('./playbackClock.js');
+
+// One document for the whole test, changed in place and announced, as the
+// DocumentModel is: a new object would be another document.
+const makeDoc = ({ body, tokens }) => {
+  const listeners = new Set();
+  let version = 0;
+  const doc = {
+    body,
+    isSaving: false,
+    alignmentTokens: tokens,
+    knownSpeakers: ['Ana'],
+    subscribe: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    getSnapshot: () => version,
+    dataVersion: 0,
+    // What a write does to the document: new data, one version on, announced.
+    show(next) {
+      Object.assign(doc, next);
+      version += 1;
+      doc.dataVersion = version;
+      for (const fn of listeners) fn();
+    },
+    cellWrite: (fn) => Promise.resolve(fn()).then((value) => ({ landed: true, value })),
+    editAlignment: vi.fn(async () => true),
+    segmentEditLoss: vi.fn(() => ({
+      stretches: [],
+      loss: { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } },
+    })),
+    updateAlignmentSpeaker: vi.fn(async () => true),
+    updateAlignmentBounds: vi.fn(async () => true),
+    createAlignment: vi.fn(async () => true),
+    segmentDeleteLoss: vi.fn(() => ({
+      annotations: 0,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    })),
+  };
+  return doc;
+};
+
+const makeOps = (over = {}) => ({
+  clock: createPlaybackClock(),
+  mediaReady: true,
+  duration: 10,
+  getCurrentTime: () => null,
+  segmentFocusRequest: null,
+  isPlaying: false,
+  playingNow: () => false,
+  playingSelection: null,
+  selection: null,
+  setSelection: vi.fn(),
+  setPopoverOpened: vi.fn(),
+  playRange: vi.fn(),
+  playRangeFromHere: vi.fn(),
+  pausePlayback: vi.fn(),
+  togglePlayback: vi.fn(),
+  autoPlayOnFocus: false,
+  setAutoPlayOnFocus: vi.fn(),
+  handleDeleteAlignment: vi.fn(),
+  handleSplitSegment: vi.fn(async () => true),
+  handleMergeSegment: vi.fn(async () => true),
+  playbackRate: 1,
+  handlePlaybackRateChange: vi.fn(),
+  ...over,
+});
+
+const element = (doc, ops, readOnly = false) => (
+  <DocumentProvider value={{ doc, readOnly }}>
+    <TranscriptList mediaOps={ops} readOnly={readOnly} />
+  </DocumentProvider>
+);
+
+const press = (el, key, init = {}) => {
+  const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(ev);
+  return ev;
+};
+const rowTextareas = (root) => all(root, 'textarea[aria-label^="Segment"]');
+const timeOf = (root, n, which) =>
+  root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`).dataset.value;
+
+// "ab cd": segment a over "ab", b over "cd". An edit to a's text moves b's
+// offsets and leaves b's metadata the very object it was.
+const metaA = { timeBegin: 0, timeEnd: 1 };
+const metaB = { timeBegin: 1, timeEnd: 2, speaker: 'Ana' };
+const before = [
+  { id: 'a', begin: 0, end: 2, metadata: metaA },
+  { id: 'b', begin: 3, end: 5, metadata: metaB },
+];
+
+describe('sameSegmentRowProps', () => {
+  const props = { token: before[1], text: 'cd', active: false };
+  it('takes a segment with the same id and metadata as the same, whatever its offsets', () => {
+    expect(
+      sameSegmentRowProps(props, { ...props, token: { ...before[1], begin: 6, end: 8 } }),
+    ).toBe(true);
+  });
+  it('takes any other change as a change', () => {
+    expect(
+      sameSegmentRowProps(props, { ...props, token: { ...before[1], metadata: { ...metaB } } }),
+    ).toBe(false);
+    expect(sameSegmentRowProps(props, { ...props, token: { ...before[1], id: 'c' } })).toBe(false);
+    expect(sameSegmentRowProps(props, { ...props, text: 'ce' })).toBe(false);
+    expect(sameSegmentRowProps(props, { ...props, active: true })).toBe(false);
+    const { active: _gone, ...fewer } = props;
+    expect(sameSegmentRowProps(props, fewer)).toBe(false);
+  });
+});
+
+describe('a transcript row and the segment it holds', () => {
+  it('does not render again when only its offsets moved, and its split acts on the segment as stored', async () => {
+    const ops = makeOps();
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, ops));
+    renders.length = 0;
+    // a's text became "abxyz": b moved three code points on, nothing else.
+    const after = [
+      { id: 'a', begin: 0, end: 5, metadata: metaA },
+      { id: 'b', begin: 6, end: 8, metadata: metaB },
+    ];
+    await r.step(() => doc.show({ body: 'abxyz cd', alignmentTokens: after }));
+    // Row a shows other text and renders, row b does not.
+    expect(renders).toContain('abxyz');
+    expect(renders).not.toContain('cd');
+    // A split in b names b and the caret in its text, which the document
+    // turns into offsets from what it stores now.
+    const b = rowTextareas(r.container)[1];
+    await r.step(() => b.focus());
+    await r.step(() => b.setSelectionRange(1, 1));
+    await r.step(async () => {
+      press(b, 'Enter', { altKey: true });
+      await settle();
+    });
+    expect(ops.handleSplitSegment).toHaveBeenCalledWith('b', { offset: 1 });
+    await r.unmount();
+  });
+
+  it('renders again when its text, times, speaker, provenance, playback mark or read-only state change', async () => {
+    const ops = makeOps();
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, ops));
+    const show = async (tokens, body = 'ab cd', readOnly = false) => {
+      renders.length = 0;
+      await r.step(() => doc.show({ body, alignmentTokens: tokens }));
+      await r.rerender(element(doc, ops, readOnly));
+    };
+    // Text: the same segment over other characters.
+    await show(before, 'ab ce');
+    expect(rowTextareas(r.container)[1].value).toBe('ce');
+    // Times.
+    await show([before[0], { ...before[1], metadata: { ...metaB, timeEnd: 2.5 } }], 'ab ce');
+    expect(timeOf(r.container, 2, 'end')).toBe('0:02.500');
+    // Speaker.
+    await show([before[0], { ...before[1], metadata: { ...metaB, speaker: 'Kim' } }], 'ab ce');
+    expect(r.container.querySelector('input[aria-label="Segment 2 speaker"]').value).toBe('Kim');
+    // Provenance: a service's segment carries the machine mark.
+    await show(
+      [before[0], { ...before[1], metadata: { ...metaB, speaker: 'Kim', prov: 'inferred' } }],
+      'ab ce',
+    );
+    expect(renders).toContain('ce');
+    expect(r.container.textContent).toContain('machine');
+    // The playing row's mark, from the clock.
+    renders.length = 0;
+    await r.step(() => ops.clock.set(1.2));
+    expect(renders).toContain('ce');
+    // Read-only: the text is no longer a box.
+    await show(before, 'ab ce', true);
+    expect(rowTextareas(r.container)).toEqual([]);
+    expect(r.container.textContent).toContain('ce');
+    await r.unmount();
+  });
+});

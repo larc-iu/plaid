@@ -37,6 +37,7 @@ import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
+import { sameSegmentRowProps } from './segmentRowProps.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
@@ -629,7 +630,7 @@ const SegmentRow = memo(function SegmentRow({
       </div>
     </div>
   );
-});
+}, sameSegmentRowProps);
 
 // The row that adds a segment by ear: it runs from the end of the last
 // segment to wherever playback is when Enter is pressed. Adding a segment
@@ -1123,13 +1124,16 @@ export const TranscriptList = memo(function TranscriptList({
   const handleFocusRow = useCallback(
     (token) => {
       const ops = opsRef.current;
-      const range = { start: timeBeginOf(token), end: timeEndOf(token) };
+      // The row's token may be an older object of the same segment
+      // (sameSegmentRowProps): select what is stored now.
+      const live = doc.alignmentTokens.find((tok) => tok.id === token.id) ?? token;
+      const range = { start: timeBeginOf(live), end: timeEndOf(live) };
       ops.setPopoverOpened(false);
       ops.setSelection(range);
       if (ops.autoPlayOnFocus) ops.playRange(range);
       revealRow(token.id);
     },
-    [revealRow],
+    [doc, revealRow],
   );
 
   const handlePlayToggle = useCallback(

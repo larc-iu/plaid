@@ -34,7 +34,7 @@ import {
   withTextDirection,
 } from './textDirection.js';
 import { WriteQueue } from './WriteQueue.js';
-import { draftOf, peek } from './rawCopy.js';
+import { draftOf, keepUnchanged, peek } from './rawCopy.js';
 import {
   isReviewed,
   readConfidenceThreshold,
@@ -1666,8 +1666,13 @@ export class DocumentModel {
     recordSettled(found.map((id) => [id, id]));
   }
 
+  // A read of the document goes on screen with every part of it that reads
+  // as it did being the object the page had (`keepUnchanged`), as after a
+  // patch, so what is worked out from a row (a derived sentence, a memoized
+  // row on screen) is kept for every row a change made elsewhere did not
+  // reach. About 3 ms for a document of 12,000 tokens.
   _swapRaw(updated) {
-    this._raw = updated;
+    this._raw = this._raw ? keepUnchanged(updated, this._raw) : updated;
     this._dataVersion++;
     this._emit();
   }

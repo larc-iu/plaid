@@ -133,7 +133,11 @@ export function ConfirmProvider({ children }) {
 
 // Returns confirm(options) => Promise<boolean>. Outside a provider it falls
 // back to a resolved-false promise (never throws), so a stray call can't crash.
+// Outside a provider every ask is declined. One function, so a callback that
+// depends on it keeps its identity from render to render.
+const declineAll = () => Promise.resolve(false);
+
 export function useConfirm() {
   const ctx = useContext(ConfirmContext);
-  return ctx || (() => Promise.resolve(false));
+  return ctx || declineAll;
 }

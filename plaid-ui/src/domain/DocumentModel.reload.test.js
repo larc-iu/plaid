@@ -385,3 +385,27 @@ describe('a refetch and the edits around it', () => {
     expect(doc.errorCause).toBe(null);
   });
 });
+
+describe('a refetch and the objects on screen', () => {
+  it('keeps every part that reads as it did the object the page had, and gives a changed one anew', async () => {
+    const { doc, server } = load();
+    server.values = { a: { text: 'one' }, b: { text: 'two' } };
+    await doc.reload();
+    const before = doc.raw;
+    server.values = { a: { text: 'one' }, b: { text: 'three' } };
+    await doc.reload();
+    const after = doc.raw;
+    expect(after).not.toBe(before);
+    // The row nobody changed is the very object it was, the changed one is new.
+    expect(after.values.a).toBe(before.values.a);
+    expect(after.values.b).not.toBe(before.values.b);
+    expect(after.values.b).toEqual({ text: 'three' });
+    // Nothing that was on screen was written into.
+    expect(before.values.b).toEqual({ text: 'two' });
+    // A read that changed nothing is the document as it was.
+    const version = doc.dataVersion;
+    await doc.reload();
+    expect(doc.raw).toBe(after);
+    expect(doc.dataVersion).toBe(version + 1);
+  });
+});
