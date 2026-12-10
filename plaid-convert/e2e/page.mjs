@@ -1,0 +1,306 @@
+// The converter's page on the docs site (plaid-convert/page/) in Chromium,
+// as `bb docs` built it into _site/: the site served from a subfolder of a
+// local static server, as GitHub Pages serves it under /plaid/, and made-up
+// files chosen in the page's file input as a person would choose them.
+//
+// Checked: each input format's files read as the format their names say (or
+// as the format picked where several read them), each conversion's download
+// byte for byte against what the Node build gives for the same files,
+// choices, ids and time, the loss report's sentence on the page, a changed
+// choice reaching the conversion, a file the package refuses showing the
+// package's own message, and the page fetching nothing once it has loaded:
+// the network is cut after the load and every conversion runs without it.
+// Also: with no converter beside it, the page says the converter is
+// unavailable.
+//
+// The page takes the ids and time from `?now=<ISO time>` (page/convert.js).
+//
+// Run from plaid-igt after `bb docs`, as `bb convert-page` does:
+//   node --import ./e2e/live/aliases.mjs ../plaid-convert/e2e/page.mjs [--site <dir>] [--keep]
+
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { strToU8, unzipSync } from 'fflate';
+import { chromium } from 'playwright';
+import { ALL } from '../test/fixtures.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const VITE = join(ROOT, '../plaid-igt/node_modules/vite/bin/vite.js');
+const arg = (name) =>
+  process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
+const SITE = normalize(arg('--site') ?? join(ROOT, '../_site'));
+const keep = process.argv.includes('--keep');
+const NOW = '2026-12-10T12:00:00.000Z';
+const BASE_PATH = '/plaid/';
+// The same site with no converter beside the page, as when it failed to build.
+const BARE_PATH = '/bare/';
+// The stylesheet every page of the docs site loads (Asciidoctor's web fonts).
+const FONTS = 'https://fonts.googleapis.com/';
+
+// Each input and the outputs it is converted to. `pick` is the format chosen
+// in the page's select, where several formats read the files' extension.
+const CASES = [
+  { input: 'eaf', from: 'eaf', to: ['flextext', 'plaid-igt-json', 'elan', 'srt'] },
+  { input: 'fwbackup', from: 'fwbackup', to: ['flextext', 'plaid-igt-json', 'cldf'] },
+  { input: 'cldf', from: 'cldf', pick: true, to: ['flextext', 'plaid-igt-json', 'latex'] },
+  { input: 'textgrid', from: 'textgrid', to: ['plaid-igt-json', 'vtt', 'plaintext'] },
+  { input: 'native', from: 'native', pick: true, to: ['flextext', 'plaid-igt-json', 'cldf'] },
+  { input: 'lexicon', from: 'lexicon', to: ['plaid-igt-json'] },
+];
+
+const serve = async (handle) => {
+  const server = createServer(handle);
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  return server;
+};
+
+const tmp = await mkdtemp(join(tmpdir(), 'plaid-convert-page-'));
+let failed;
+try {
+  failed = await main();
+} finally {
+  if (keep) console.log(`kept in ${tmp}`);
+  else await rm(tmp, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);
+
+async function main() {
+  for (const f of ['convert.html', 'convert.js', 'convert/plaid-convert.js']) {
+    await access(join(SITE, f)).catch(() => {
+      throw new Error(`${join(SITE, f)} is missing: build the site with \`bb docs\` first`);
+    });
+  }
+
+  // ---- the Node build and the inputs ---------------------------------------------
+
+  await promisify(execFile)(process.execPath, [VITE, 'build', '--outDir', join(tmp, 'node')], {
+    cwd: ROOT,
+  });
+  const node = await import(join(tmp, 'node/plaid-convert.mjs'));
+  const fixed = () => ({ mint: node.sequentialIds(Date.parse(NOW)), now: NOW });
+
+  const fixtures = ALL();
+  fixtures.native = (
+    await node.convert(fixtures.eaf, { from: 'eaf', to: 'plaid-igt-json', ...fixed() })
+  ).files;
+  fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
+  fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
+  const paths = {};
+  for (const [key, files] of Object.entries(fixtures)) {
+    await mkdir(join(tmp, 'inputs', key), { recursive: true });
+    paths[key] = [];
+    for (const f of files) {
+      const p = join(tmp, 'inputs', key, f.name);
+      await writeFile(p, f.bytes);
+      paths[key].push(p);
+    }
+  }
+
+  // ---- the server ------------------------------------------------------------------
+
+  const TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.svg': 'image/svg+xml',
+  };
+  const server = await serve(async (req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const bare = path.startsWith(BARE_PATH);
+    const under = bare ? BARE_PATH : path.startsWith(BASE_PATH) ? BASE_PATH : null;
+    const file = under && normalize(join(SITE, path.slice(under.length)));
+    if (!file || !file.startsWith(SITE) || (bare && file.startsWith(join(SITE, 'convert/')))) {
+      res.writeHead(404).end();
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const base = `${origin}${BASE_PATH}`;
+
+  // ---- the run -----------------------------------------------------------------------
+
+  const failures = [];
+  const fail = (label, what) => failures.push(`${label}: ${what}`);
+  // No host but the local server is reachable, so the fonts' stylesheet
+  // fails at once rather than reaching the network.
+  const browser = await chromium.launch({
+    args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'],
+  });
+  try {
+    const context = await browser.newContext({ acceptDownloads: true });
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', (e) => errors.push(e.message));
+    const requests = [];
+    context.on('request', (r) => requests.push(r.url()));
+
+    await tab.goto(`${base}convert.html?now=${NOW}`);
+    await tab.waitForSelector('#convert:not([hidden])');
+    await tab.waitForLoadState('load');
+    const loaded = requests.length;
+    for (const u of requests) {
+      if (!u.startsWith(base) && !u.startsWith(FONTS))
+        fail('load', `a request outside the site: ${u}`);
+    }
+    // The network cut: every conversion below runs without it.
+    await context.setOffline(true);
+
+    const idle = () => tab.waitForSelector('#convert[aria-busy="false"]');
+    const choose = async (key, pick) => {
+      await tab.setInputFiles('#files', paths[key]);
+      if (pick) await tab.selectOption('#from', pick);
+      await idle();
+    };
+    const errorShown = async () =>
+      (await tab.isVisible('#error')) ? tab.textContent('#error-text') : null;
+
+    const convertOnPage = async (label, to, expected) => {
+      await tab.selectOption('#to', to);
+      await tab.click('#run');
+      await idle();
+      const error = await errorShown();
+      if (error) {
+        fail(label, `the page says: ${error}`);
+        return null;
+      }
+      const [download] = await Promise.all([
+        tab.waitForEvent('download'),
+        tab.click('#result a[download]'),
+      ]);
+      const bytes = new Uint8Array(await readFile(await download.path()));
+      const [want] = expected.files;
+      if (download.suggestedFilename() !== want.name) {
+        fail(label, `file name ${download.suggestedFilename()}, Node's ${want.name}`);
+      }
+      if (Buffer.compare(Buffer.from(bytes), Buffer.from(want.bytes)) !== 0) {
+        fail(label, `${bytes.length} bytes differ from Node's ${want.bytes.length}`);
+      }
+      const shown = await tab.textContent('#result');
+      const sentence = expected.losses.targets[0]?.sentence;
+      if (!sentence || !shown.includes(sentence)) {
+        fail(label, `the loss report's sentence is not on the page: ${sentence}`);
+      }
+      for (const w of expected.warnings) {
+        if (!shown.includes(w)) fail(label, `warning not shown: ${w}`);
+      }
+      if (keep) await download.saveAs(join(tmp, 'downloads', download.suggestedFilename()));
+      return want;
+    };
+
+    let lift = false;
+    for (const c of CASES) {
+      await choose(c.input, c.pick ? c.from : null);
+      const format = c.pick
+        ? await tab.inputValue('#from')
+        : (await tab.textContent('#format-text')).trim();
+      if (c.pick ? format !== c.from : format !== `Format: ${node.IMPORTS[c.from].label}`) {
+        fail(`read ${c.input}`, `read as ${format}`);
+      }
+      for (const to of c.to) {
+        const label = `${c.input} to ${to}`;
+        const expected = await node.convert(fixtures[c.input], { from: c.from, to, ...fixed() });
+        const want = await convertOnPage(label, to, expected);
+        if (want && to === 'flextext') {
+          lift ||= Object.keys(unzipSync(want.bytes)).some((n) => n.endsWith('.lift'));
+        }
+        console.log(
+          `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'same bytes'}`,
+        );
+      }
+    }
+    if (!lift) fail('LIFT', 'no FLEx conversion held a LIFT lexicon');
+
+    // Two choices changed on the page: the project's name, and the free
+    // translation tier left out.
+    {
+      const label = 'eaf to flextext, two choices changed';
+      await choose('eaf');
+      const { choices } = await node.describe(fixtures.eaf, { from: 'eaf' });
+      const ft = choices.roles.items.findIndex((i) => i.key.endsWith('/ft:ft'));
+      await tab.fill('#choice-name', 'Lake stories');
+      await tab.press('#choice-name', 'Tab');
+      await idle();
+      await tab.selectOption(`#choice-roles-${ft}`, 'off');
+      await idle();
+      const given = {
+        name: { value: 'Lake stories' },
+        roles: { value: { [choices.roles.items[ft].key]: 'off' } },
+      };
+      const expected = await node.convert(fixtures.eaf, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: given,
+        ...fixed(),
+      });
+      const plain = await node.convert(fixtures.eaf, { from: 'eaf', to: 'flextext', ...fixed() });
+      if (
+        Buffer.compare(Buffer.from(expected.files[0].bytes), Buffer.from(plain.files[0].bytes)) ===
+        0
+      ) {
+        fail(label, 'the choices changed nothing in Node');
+      }
+      await convertOnPage(label, 'flextext', expected);
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'same bytes'}`,
+      );
+    }
+
+    // What the package refuses, in its own words.
+    const refusal = async (label, key, from, pick) => {
+      await choose(key, pick);
+      const shown = await errorShown();
+      const want = await node
+        .describe(fixtures[key], { from })
+        .then(() => null)
+        .catch((e) => e.message);
+      if (!want) fail(label, 'Node read it');
+      else if (shown !== want)
+        fail(label, `the page says ${JSON.stringify(shown)}, Node ${JSON.stringify(want)}`);
+      if (await tab.isVisible('#run')) fail(label, 'Convert is offered');
+      console.log(`${label}: ${shown === want ? 'the package’s message' : 'DIFFERS'}`);
+    };
+    await refusal('a broken ELAN file', 'broken', 'eaf', null);
+    const offered = await (async () => {
+      await tab.setInputFiles('#files', paths.unknown);
+      return tab.$$eval('#from option', (os) => os.map((o) => o.value).filter(Boolean));
+    })();
+    if (offered.join() !== Object.keys(node.IMPORTS).join()) {
+      fail('a file no format reads', `the formats offered are ${offered.join(', ')}`);
+    }
+    await refusal('a file no format reads, read as ELAN', 'unknown', 'eaf', 'eaf');
+
+    const after = requests.slice(loaded).filter((u) => !/^(blob|data):/.test(u));
+    for (const u of after) fail('after the load', `a request: ${u}`);
+    console.log(`requests after the load: ${after.length}`);
+    for (const e of errors) fail('page', e);
+
+    // The page with no converter beside it.
+    await context.setOffline(false);
+    const bare = await context.newPage();
+    await bare.goto(`${origin}${BARE_PATH}convert.html`);
+    await bare.waitForSelector('#unavailable:not([hidden])');
+    if (await bare.isVisible('#convert')) fail('no converter', 'the form is shown');
+    console.log(`no converter: ${(await bare.textContent('#unavailable')).trim()}`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  if (failures.length) {
+    console.error(`\n${failures.length} failures:\n${failures.join('\n')}`);
+    return true;
+  }
+  console.log('\nthe page gave the Node build’s bytes for every conversion');
+  return false;
+}

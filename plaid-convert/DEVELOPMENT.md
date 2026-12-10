@@ -103,13 +103,19 @@ other platforms run only `check`, so they need Node and nothing else.
 
 The tests run under plaid-igt's vitest (`npm test` there), as plaid-ui's
 do. Lint and Prettier are this package's own (`npm ci && npm run lint`).
-Three runs are nightly, from the repository root:
+Four runs are nightly, from the repository root:
 
 ```
 bb convert-parity    # the plan reader against a private plaid-core, about a minute
 bb convert-losses    # the loss report against what conversions really lose
 bb convert-browser   # the browser build in Chromium against the Node build
+bb convert-page      # the docs site's converter page in Chromium against the Node build
 ```
+
+`page/` holds the converter's page on the docs site, `convert.html`, which
+`bb docs` builds with the browser build beside it in `_site/convert/`.
+`e2e/page.mjs` runs that page with the network cut after it loads and
+compares each download with the Node build's bytes.
 
 `e2e/losses.mjs` converts every fixture and the kitchen sink's archives to
 every format the converter reads back, reads each output back, and checks
