@@ -396,12 +396,32 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/browser.mjs"))
 
+(defn- check-convert!
+  "The converter's tarball checked from outside the repository on the running
+  Node (plaid-convert/test/outside.mjs): the made-up inputs written to `dir`,
+  the tarball installed offline in `dir`/node/proj, every input converted to
+  every output it can take, the command line run, and what came out written
+  to `dir`/node/digest.json, which ci.yml and release.yml hold the same
+  tarball to on Node 22 and 20."
+  [tgz dir]
+  (step "Check the converter's tarball from outside the repository")
+  (p/shell {:dir "plaid-igt"}
+           "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/test/outside.mjs"
+           "inputs" (str (fs/path dir "inputs")))
+  (p/shell {} "node" "plaid-convert/test/outside.mjs" "check"
+           (str tgz) (str (fs/path dir "inputs")) (str (fs/path dir "node"))))
+
 (defn pack-convert!
   "The converter's npm tarball in dist-artifacts/, its version stamped when
   one is given and package.json and the lockfile restored after, as `bb build`
-  does for the client. Apart from `bb build` on purpose: the package is not
-  published, and its build must never fail a server release. `prepack`
-  builds both bundles from plaid-igt's source, so plaid-igt must be installed."
+  does for the client, then checked from outside the repository
+  (check-convert!). The check works in PLAID_CONVERT_CHECK when it is set
+  (CI, which checks the same tarball on other Node versions after), else in
+  a temporary folder removed when the check passes. `prepack` builds both
+  bundles from plaid-igt's installed tools, so plaid-igt must be installed.
+  release.yml runs it in a job of its own, so a converter that fails to
+  build, pack or pass the check never stops the server's or the client's
+  release. Answers the tarball's path."
   [version]
   (ensure-repo-root!)
   (ensure-node!)
@@ -410,16 +430,23 @@
   (let [art  (fs/absolutize "dist-artifacts")
         pkg  "plaid-convert/package.json"
         lock "plaid-convert/package-lock.json"
-        bak  [(slurp pkg) (slurp lock)]]
+        bak  [(slurp pkg) (slurp lock)]
+        tgz  (fs/path art (str "larc-iu-plaid-convert-" (or version "0.0.0") ".tgz"))]
     (fs/create-dirs art)
     (try
       (when version
         (p/shell {:dir "plaid-convert"} "npm" "version" version "--no-git-tag-version" "--allow-same-version"))
-      (step "Pack the converter (not published)")
+      (step "Pack the converter")
       (p/shell {:dir "plaid-convert"} "npm" "pack" "--pack-destination" (str art))
       (finally
         (spit pkg (first bak))
-        (spit lock (second bak))))))
+        (spit lock (second bak))))
+    (if-let [dir (System/getenv "PLAID_CONVERT_CHECK")]
+      (check-convert! tgz (fs/absolutize dir))
+      (let [dir (fs/create-temp-dir {:prefix "plaid-convert-check-"})]
+        (check-convert! tgz dir)
+        (rm-rf dir)))
+    tgz))
 
 (defn run-fidelity! []
   (ensure-repo-root!)
@@ -586,7 +613,7 @@
         (p/shell {:dir dir} py "-m" "build" "--outdir" (str art))))))
 
 ;; The whole release.yml `build` job, locally. No publishing.
-(defn build-artifacts! [{:keys [version smoke? clients?]}]
+(defn build-artifacts! [{:keys [version smoke? clients? convert?]}]
   (ensure-repo-root!)
   (ensure-node!)
   (let [art      (fs/absolutize "dist-artifacts")
@@ -692,6 +719,15 @@
           (build-python! pep art))
         (println "\n(skipping npm + Python client builds — --skip-clients)"))
 
+      ;; --- The converter's npm tarball, checked (NOT published) ----------
+      ;; Last, so the jar and the clients are staged whatever happens here.
+      ;; release.yml passes --skip-convert and packs it in a job of its own,
+      ;; so it never fails the server's or the client's release. Here it fails
+      ;; the build, as any other check does.
+      (if (and clients? convert?)
+        (pack-convert! version)
+        (println "\n(skipping the converter's tarball — --skip-convert or --skip-clients)"))
+
       (step (str "Done — artifacts in " (str art)))
       (doseq [f (sort (map (comp str fs/file-name) (fs/list-dir art)))]
         (println "  •" f))
@@ -706,7 +742,8 @@
         positional (remove (fn [a] (str/starts-with? a "--")) cli-args)]
     {:version  (derive-version (first positional))
      :smoke?   (not (contains? flags "--no-smoke"))
-     :clients? (not (contains? flags "--skip-clients"))}))
+     :clients? (not (contains? flags "--skip-clients"))
+     :convert? (not (contains? flags "--skip-convert"))}))
 
 ;; Hand-written doc pages and their Asciidoctor sources, which docs.yml builds
 ;; through `bb docs`. [output-file source-adoc].
