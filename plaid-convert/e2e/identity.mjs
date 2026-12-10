@@ -37,7 +37,6 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatMessage } from '../src/messages.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
@@ -45,10 +44,16 @@ const arg = (name) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? null : process.argv[i + 1];
 };
+// A warning from this tree's code is a message (src/messages.js), read in
+// English. An earlier tree's is text already. Loaded only on this tree's
+// side, which runs under the aliases (plaid-igt/e2e/live/aliases.mjs), so
+// the run, like the base side, needs no install of plaid-convert.
+const { formatMessage } =
+  arg('--side') && resolve(arg('--side')) === REPO
+    ? await import('../src/messages.js')
+    : { formatMessage: (x) => x };
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})/g;
-// A warning from this tree's code is a message (src/messages.js), read in
-// English. An earlier tree's is text already.
 const mask = (s) => String(formatMessage(s)).replace(UUID, '#id').replace(TIME, '#time');
 
 /**
