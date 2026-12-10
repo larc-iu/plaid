@@ -93,6 +93,8 @@ if (!known(from, 'out')) fail(`unknown input format "${from}" (see plaid-convert
 if (!describing && !known(to, 'in')) {
   fail(`unknown output format "${to}" (see plaid-convert --help)`);
 }
+const unknownOption = paths.find((p) => p.startsWith('--'));
+if (unknownOption) fail(`unknown option ${unknownOption} (see plaid-convert --help)`);
 for (const p of [...paths, ...(choicesFile ? [choicesFile] : [])]) {
   if (!existsSync(p)) fail(`no such file: ${p}`);
 }
