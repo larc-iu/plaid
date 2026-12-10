@@ -31,8 +31,12 @@ describe('countOf', () => {
 
 describe('groupedNumber', () => {
   it("writes what an English machine's toLocaleString wrote for a count", () => {
-    for (const n of [0, 7, 999, 1000, 1204, 99999, 100000, 1234567, -1234]) {
-      expect(groupedNumber(n)).toBe(n.toLocaleString('en-US'));
-    }
+    // Every integer from -20,000 to 20,000, then every 997th to 2,000,000,
+    // and the largest safe one. The first difference found fails.
+    const counts = [Number.MAX_SAFE_INTEGER];
+    for (let n = -20000; n <= 20000; n += 1) counts.push(n);
+    for (let n = 20000; n <= 2000000; n += 997) counts.push(n);
+    const off = counts.find((n) => groupedNumber(n) !== n.toLocaleString('en-US'));
+    expect(off).toBeUndefined();
   });
 });
