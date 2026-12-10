@@ -272,8 +272,8 @@ A guideline has a title of at most 100 characters and a body of at most
 
 ## Client keys
 
-These keys are the client's and are never sent. The sender (`importFiles`,
-and the app's import screens) acts on them:
+These keys are the client's and are never sent. Plaid IGT's import screens
+act on them:
 
 | key              | meaning                                                                                                   |
 | ---------------- | --------------------------------------------------------------------------------------------------------- |
