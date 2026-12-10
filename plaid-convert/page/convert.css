@@ -519,14 +519,8 @@ button.working::before {
   font-weight: 600;
 }
 
-.prose h2 {
-  margin: 1.75rem 0 0.25rem;
-  font-size: 1.0625rem;
-  font-weight: 600;
-}
-
 .prose p {
-  margin: 0.5rem 0;
+  margin: 0.75rem 0;
   max-width: 40rem;
 }
 
