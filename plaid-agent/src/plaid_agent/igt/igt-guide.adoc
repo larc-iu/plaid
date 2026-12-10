@@ -2992,6 +2992,7 @@ Which members' work is reviewed is not carried, since it names people.
 * An annotation on a time-aligned tier below another (Time Subdivision or Included In) belongs to the parent annotation its middle falls in, so one whose edge runs a little past its parent's is still read. One with no time of its own, as ELAN leaves the words of a subdivided tier nobody aligned, belongs to the parent whose time slots enclose its own.
 * The warnings count what cannot be read: annotations under an empty sentence, annotations in no annotation of their parent tier, annotations that refer to one the file does not have, and time-aligned annotations on a tier whose type the file does not declare.
 * A file whose times are in video frames rather than milliseconds is not imported.
+* A file Plaid exported with placeholder times (see <<_ref_exporting>>) comes in with no times, and the import says so.
 
 **ELAN into an existing project.**
 The documents a failed run finished stay.
@@ -3016,7 +3017,7 @@ The documents a failed run finished stay.
 | **Word line** prints the words as written, segmented into morphemes, or both, which is the four-line hand-in a field methods course asks for. **Number sentences** numbers them. **Document header** prints the document's name and metadata above its text.
 
 | **ELAN**
-| **Segment words into morphemes** decides whether the tiers reach below the word. **One tier set per speaker** gives each speaker their own tiers. A segment that crosses a sentence break is left out, and the export says how many.
+| **Segment words into morphemes** decides whether the tiers reach below the word. **One tier set per speaker** gives each speaker their own tiers. A segment that crosses a sentence break is left out, and the export says how many. A document in which no sentence has a time is given placeholder times of 2 seconds per sentence and a mark, `plaid-igt:placeholderTimes`, by which Plaid reads them back as no times. A file aligned in ELAN afterwards keeps the mark, so delete its line in a text editor before importing the file.
 
 | **Praat**
 | **Word tiers** writes the words as written, segmented into morphemes, or both. **One tier set per speaker** gives each speaker their own tiers, and without it a sentence that overlaps the one before is left out. With **Include media files** on, the TextGrid lasts as long as a WAV or MP4 recording. Otherwise it ends at the last segment. The export says how many sentences it left out.
