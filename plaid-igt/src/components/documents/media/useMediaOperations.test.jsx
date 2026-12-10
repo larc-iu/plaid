@@ -429,6 +429,29 @@ const press = (init) =>
     new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
   );
 
+// Entering a transcript row plays its segment only when the reader turned
+// that on (the owner, 2026-12-10: people did not like it). A stored choice
+// stands either way.
+describe('useMediaOperations: play segment on entry', () => {
+  it('is off for a reader who never chose', async () => {
+    const h = await mountMedia();
+    expect(h.api.autoPlayOnFocus).toBe(false);
+    await h.unmount();
+  });
+
+  it('keeps a choice stored either way', async () => {
+    localStorage.setItem('plaid_igt_play_on_focus', 'true');
+    const on = await mountMedia();
+    expect(on.api.autoPlayOnFocus).toBe(true);
+    await on.step(() => on.api.setAutoPlayOnFocus(false));
+    await on.unmount();
+    expect(localStorage.getItem('plaid_igt_play_on_focus')).toBe('false');
+    const off = await mountMedia();
+    expect(off.api.autoPlayOnFocus).toBe(false);
+    await off.unmount();
+  });
+});
+
 describe('useMediaOperations: the playback keys', () => {
   it('a refused play is swallowed, whichever key started it', async () => {
     const h = await mountMedia();

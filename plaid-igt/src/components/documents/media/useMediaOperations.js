@@ -221,7 +221,7 @@ export const useMediaOperations = () => {
   const playbackRateRef = useRef(playbackRate);
   const [loopSegment, setLoopSegmentState] = useState(() => readStored(LOOP_KEY, false, parseBool));
   const [autoPlayOnFocus, setAutoPlayOnFocusState] = useState(() =>
-    readStored(AUTOPLAY_KEY, true, parseBool),
+    readStored(AUTOPLAY_KEY, false, parseBool),
   );
 
   // ASR service hook

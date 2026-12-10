@@ -282,7 +282,7 @@ It takes the speaker of the last segment made in this document since the page wa
 
 Every segment is a row you can edit:
 
-* Moving into a row plays its segment. Turn off **Play segment on entry** to play by hand instead.
+* Turn on **Play segment on entry** to play a row's segment as you move into it. It is off at first.
 * **Enter** saves the row and moves to the next. **Tab** moves to the next field within a row.
 * **↑** and **↓** move to the row above or below, from the start or end of the text.
 * **Esc** puts a row back the way it was.
