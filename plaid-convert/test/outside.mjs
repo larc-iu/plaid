@@ -1,6 +1,7 @@
 // The packed package, checked from outside the repository, as someone who
-// installs it meets it. CI runs it on Node 24, 22 and 20 (ci.yml), and the
-// release runs it on the tarball it then publishes (release.yml).
+// installs it meets it. CI runs it on Node 24, 22 and 20 on Linux and on
+// Node 24 on Windows and macOS (ci.yml), and the release runs it on the
+// tarball it then publishes (release.yml).
 //
 //   node --import ../plaid-igt/e2e/live/aliases.mjs test/outside.mjs inputs <dir>
 //       writes the made-up inputs of test/fixtures.js, one folder per format
@@ -14,7 +15,13 @@
 // (outsideRun.mjs), and runs the command line. It writes what came out to
 // <work dir>/digest.json, and with --expect fails unless that is the same as
 // the digest given, which is how one Node version's bytes are held to
-// another's.
+// another's, and one platform's to another's: CI runs `check` on Linux,
+// Windows and macOS with the same tarball, inputs and digest, which the
+// Linux job makes and passes on, so no other platform runs `inputs` or reads
+// a fixture from its checkout. Every path is made with node:path and
+// compared with / between its parts, npm is run as `node npm-cli.js` (no
+// npm.cmd, no shell), and the command line is run through `npm exec`, which
+// on Windows goes through the .cmd shim npm makes in place of the shebang.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -25,7 +32,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -73,14 +80,23 @@ function check(tarball, inputsDir, work, flag, expected) {
   }
   mkdirSync(proj, { recursive: true });
   // The running Node's own npm, so `/path/to/node20/bin/node outside.mjs`
-  // installs with Node 20's npm whatever PATH says.
-  const npmCli = join(dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js');
+  // installs with Node 20's npm whatever PATH says. It is in lib/ beside
+  // bin/ on Linux and macOS, and beside node.exe on Windows.
+  const nodeDir = dirname(process.execPath);
+  const npmCli = [
+    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ].find((f) => existsSync(f));
+  if (!npmCli) {
+    console.error(`no npm beside ${process.execPath}`);
+    process.exit(2);
+  }
+  // The running Node first on PATH, for what npm starts. Windows spells the
+  // variable Path, and an environment with both would be ambiguous.
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const env = { ...process.env, [pathKey]: `${nodeDir}${delimiter}${process.env[pathKey] ?? ''}` };
   const npm = (cwd, ...a) =>
-    execFileSync(process.execPath, [npmCli, ...a], {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` },
-    });
+    execFileSync(process.execPath, [npmCli, ...a], { cwd, encoding: 'utf8', env });
 
   writeFileSync(
     join(proj, 'package.json'),
@@ -92,15 +108,15 @@ function check(tarball, inputsDir, work, flag, expected) {
   const modules = readdirSync(join(proj, 'node_modules')).filter((n) => !n.startsWith('.'));
   expect(
     JSON.stringify(modules) === '["@larc-iu"]' &&
-      readdirSync(join(proj, 'node_modules/@larc-iu')).join() === 'plaid-convert',
+      readdirSync(join(proj, 'node_modules', '@larc-iu')).join() === 'plaid-convert',
     `the install brought more than the package: ${modules.join(', ')}`,
   );
 
-  // What the tarball holds.
-  const pkgDir = join(proj, 'node_modules/@larc-iu/plaid-convert');
+  // What the tarball holds, each path with / between its parts.
+  const pkgDir = join(proj, 'node_modules', '@larc-iu', 'plaid-convert');
   const files = readdirSync(pkgDir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
-    .map((e) => join(e.parentPath, e.name).slice(pkgDir.length + 1))
+    .map((e) => relative(pkgDir, join(e.parentPath, e.name)).split(sep).join('/'))
     .sort();
   for (const f of ['LICENSE', 'README.md', 'package.json', 'bin/plaid-convert.mjs']) {
     expect(files.includes(f), `the tarball has no ${f}`);
@@ -114,9 +130,9 @@ function check(tarball, inputsDir, work, flag, expected) {
     const text = readFileSync(join(pkgDir, f), 'latin1');
     expect(!text.includes('/home/'), `${f} names a /home/ path`);
   }
-  const licenses = readFileSync(join(pkgDir, 'dist/node/LICENSES.txt'), 'utf8');
+  const licenses = readFileSync(join(pkgDir, 'dist', 'node', 'LICENSES.txt'), 'utf8');
   expect(
-    licenses === readFileSync(join(pkgDir, 'dist/browser/LICENSES.txt'), 'utf8'),
+    licenses === readFileSync(join(pkgDir, 'dist', 'browser', 'LICENSES.txt'), 'utf8'),
     'the two builds name different notices',
   );
   const noticed = [...licenses.matchAll(/^(\S+) \d[^ ]* \(([^)]+)\)$/gm)].map((m) => m[1]);
@@ -136,7 +152,10 @@ function check(tarball, inputsDir, work, flag, expected) {
   }
   expect(!('./server' in pkg.exports), 'exports has ./server');
   const bin = join(pkgDir, pkg.bin['plaid-convert']);
-  expect((statSync(bin).mode & 0o111) !== 0, 'the command line is not executable');
+  // Windows has no executable bit: npm makes a .cmd shim there instead.
+  if (process.platform !== 'win32') {
+    expect((statSync(bin).mode & 0o111) !== 0, 'the command line is not executable');
+  }
   expect(
     readFileSync(bin, 'utf8').startsWith('#!/usr/bin/env node\n'),
     'the command line has no shebang',
@@ -161,11 +180,11 @@ function check(tarball, inputsDir, work, flag, expected) {
     expect(r === 'resolves', `@larc-iu/plaid-convert${sub}: ${r}`);
   }
 
-  // The command line, through the link npm made, with the running Node first
-  // on PATH for its shebang.
-  const env = { ...process.env, PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
+  // The command line, as `npx plaid-convert` runs it in this folder: npm
+  // exec finds the link npm made in node_modules/.bin (a .cmd shim on
+  // Windows) and starts it.
   const cli = (...a) =>
-    spawnSync(join(proj, 'node_modules/.bin/plaid-convert'), a, {
+    spawnSync(process.execPath, [npmCli, 'exec', '--offline', '--', 'plaid-convert', ...a], {
       cwd: proj,
       env,
       encoding: 'utf8',
@@ -191,12 +210,15 @@ function check(tarball, inputsDir, work, flag, expected) {
   said.losses = JSON.parse(lost.stdout).targets.map((t) => `${t.to}: ${t.sentence}`);
   const refused = cli('srt', 'vtt', ...input('srt'), '--lang', 'fr');
   expect(refused.status === 1 && /unknown option --lang/.test(refused.stderr), '--lang taken');
-  const viaNpx = spawnSync(
-    process.execPath,
-    [npmCli, 'exec', '--offline', '--', 'plaid-convert', '--help'],
-    { cwd: proj, env, encoding: 'utf8' },
-  );
-  expect(viaNpx.status === 0, `npm exec plaid-convert failed: ${viaNpx.stderr}`);
+  // And the link itself, through its shebang, where there is one.
+  if (process.platform !== 'win32') {
+    const direct = spawnSync(join(proj, 'node_modules', '.bin', 'plaid-convert'), ['--help'], {
+      cwd: proj,
+      env,
+      encoding: 'utf8',
+    });
+    expect(direct.status === 0, `node_modules/.bin/plaid-convert failed: ${direct.stderr}`);
+  }
 
   const digest = { files, noticed, names: run.names, conversions: run.lines, cli: said };
   writeFileSync(join(work, 'digest.json'), `${JSON.stringify(digest, null, 2)}\n`);

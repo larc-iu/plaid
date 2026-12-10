@@ -18,7 +18,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // PLAID_CONVERT_BUILD names another build, as the package's test does.
 const BUILD =
@@ -51,7 +51,8 @@ if (!existsSync(BUILD)) {
   console.error('The converter is not built. Run `npm run build` in plaid-convert first.');
   process.exit(2);
 }
-const { convert, describe, listFormats, losses } = await import(BUILD);
+// Imported by URL: a Windows path (C:\...) is not one import() takes.
+const { convert, describe, listFormats, losses } = await import(pathToFileURL(BUILD).href);
 
 const args = process.argv.slice(2);
 const opt = (flag) => {
