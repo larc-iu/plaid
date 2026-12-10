@@ -199,8 +199,8 @@ export { IMPORTS } from '../src/importers.js';
 export { ChoiceError } from '../src/choices.js';
 // The fidelity snapshot the loss report is made from, for a script (or a
 // test) to read a project as the report does, as it reads (an import's
-// `reads`, or what asStored answers). Reading one from a server is the
-// server entry's snapshotProject.
+// `reads`, or what asStored answers). Reading one from a server is
+// plaid-igt's snapshotProject (src/fidelity/snapshot.js).
 export { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 export { PlanGap } from '../src/planGap.js';
 export { sequentialIds } from '../src/ids.js';

@@ -202,7 +202,7 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
 describe('the server entry, tool/server.js', () => {
   it('exports these names and no others, each a function of a client it is given', async () => {
     const server = await import('../tool/server.js');
-    expect(Object.keys(server).sort()).toEqual(['exportProject', 'importFiles', 'snapshotProject']);
+    expect(Object.keys(server).sort()).toEqual(['exportProject', 'importFiles']);
     for (const f of Object.values(server)) expect(typeof f).toBe('function');
   });
 });

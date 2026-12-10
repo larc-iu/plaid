@@ -41,7 +41,7 @@ itself. It is not built and not in the published package, and the boundary
 test exempts it by name.
 
 ```js
-import { exportProject, importFiles, snapshotProject } from './tool/server.js';
+import { exportProject, importFiles } from './tool/server.js';
 
 const { projectId, warnings } = await importFiles(client, { from: 'srt', files, choices });
 const { files: zip } = await exportProject(client, projectId, 'elan', { now });
@@ -50,10 +50,8 @@ const { files: zip } = await exportProject(client, projectId, 'elan', { now });
 `importFiles(client, {from, files, choices})` imports into a new project as
 Plaid IGT's import screen would and answers `{projectId, warnings, notes,
 notRead}`. `exportProject(client, projectId, to, {options, now})` answers
-`{files, warnings}`. `snapshotProject(client, projectId, {media})` reads a
-project and answers the same snapshot as `snapshotOfReads`. Importing the
-file sets up plaid-ui's language layer in English and adds the client's two
-page listeners.
+`{files, warnings}`. Importing the file sets up plaid-ui's language layer
+in English and adds the client's two page listeners.
 
 ## Building and packing
 

@@ -185,8 +185,3 @@ export async function importFiles(client, { from, files, choices = {} }) {
     notRead: [...review.notRead, ...imported.notRead],
   });
 }
-
-// Project `projectId` on `client` read whole and snapshotted as the loss
-// report reads a project (the main entry's snapshotOfReads):
-// `snapshotProject(client, projectId, {media})`.
-export { snapshotProject } from '../../plaid-igt/src/fidelity/snapshot.js';

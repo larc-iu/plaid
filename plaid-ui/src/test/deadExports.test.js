@@ -296,14 +296,13 @@ const packageEntries = () => {
 
 // The converter's build entries: its package.json publishes the bundles
 // plaid-convert/vite.config.js makes from these, and each is named there as
-// r('tool/<file>'). The server entry, tool/server.js, is not built: it is the
-// entry the repository's parity and identity scripts import
-// (plaid-convert/e2e/), an entry all the same.
+// r('tool/<file>'). The server entry, tool/server.js, is not built, and its
+// names are held to the census one by one (TEST_ONLY_EXEMPT).
 const convertEntries = () => {
   const config = path.join(repo, 'plaid-convert/vite.config.js');
   if (!fs.existsSync(config)) return [];
   const src = fs.readFileSync(config, 'utf8');
-  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g), [null, 'tool/server.js']]
+  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g)]
     .map((m) => resolveFile(path.posix.join('plaid-convert', m[1])))
     .filter(Boolean);
 };
@@ -427,6 +426,8 @@ const SEAM = /^__/;
 
 // `file:name` -> why a name only tests import stays exported.
 const TEST_ONLY_EXEMPT = {
+  'plaid-convert/tool/server.js:importFiles':
+    "the converter's server entry, which the parity and export identity scripts import (plaid-convert/e2e/)",
   'plaid-ui/src/components/guidelines/guidelineMarkdown.js:roundTrip':
     'the open-and-save a guideline undergoes, named for the tests that hold it to the identity',
   'plaid-ui/src/components/assistant/attachments.js:storedBytes':
