@@ -2,9 +2,11 @@ name: CI
 
 # The per-push check, on every push to master and every pull request:
 # Clojure formatting, the Clojure suite in four shards, every JavaScript
-# package's lint, tests and Vite build (a job each), and the Python suites
-# (with every Python tree compiled on 3.12 and on the 3.11 floor). Every job calls
-# `bb ci-fast` (bb/pipeline.clj), so a developer runs the same thing locally.
+# package's lint, tests and Vite build (a job each), the converter's npm
+# package checked from outside on Node 24, 22 and 20, and the Python suites
+# (with every Python tree compiled on 3.12 and on the 3.11 floor). Every job
+# calls a bb task (bb/pipeline.clj), so a developer runs the same thing
+# locally.
 #
 # What runs elsewhere:
 # - nightly.yml: `bb test` (the same suites in one job), the fidelity round
@@ -85,6 +87,42 @@ jobs:
           cache-dependency-path: '*/package-lock.json'
       - name: Lint, test and build ${{ matrix.package }}
         run: bb ci-fast js ${{ matrix.package }}
+
+  # The converter's npm package as someone installs it: built and packed on
+  # Node 24, installed offline in an empty folder and checked there
+  # (plaid-convert/test/outside.mjs), then the same tarball checked on Node
+  # 22 and 20, the oldest the package declares, with the same bytes out as
+  # on 24. One job, so plaid-igt (whose tools build the package) is
+  # installed once. release.yml runs the same checks on the tarball it
+  # publishes.
+  convert-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeLaGuardo/setup-clojure@13.6.1
+        with:
+          bb: latest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: '*/package-lock.json'
+      - name: Install plaid-igt, whose tools build the package
+        working-directory: plaid-igt
+        run: npm ci
+      - name: Pack the converter and check it on Node 24
+        run: PLAID_CONVERT_CHECK="$RUNNER_TEMP/convert-check" bb convert-pack
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check the same tarball on Node 22
+        run: node plaid-convert/test/outside.mjs check dist-artifacts/larc-iu-plaid-convert-0.0.0.tgz "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/node22" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Check the same tarball on Node 20
+        run: node plaid-convert/test/outside.mjs check dist-artifacts/larc-iu-plaid-convert-0.0.0.tgz "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/node20" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
 
   # cljfmt, then the Python suites. The assistant's suite boots a private
   # plaid-core from source (hence Java and Clojure) and runs the apps' domain
