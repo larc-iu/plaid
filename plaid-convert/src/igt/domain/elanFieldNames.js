@@ -14,6 +14,11 @@
 
 export const ELAN_FIELD_NAMES_PROPERTY = 'plaid-igt:fieldNames';
 
+// The other HEADER property of ours: "true" when the exporter gave a document
+// with no time placeholder times (src/igt/export/elan.js), which the import
+// reads as no times at all.
+export const ELAN_PLACEHOLDER_TIMES_PROPERTY = 'plaid-igt:placeholderTimes';
+
 /** The record as written: tier name → field name, or null when there is none. */
 export function writeElanFieldNames(byTierName) {
   const entries = Object.entries(byTierName).filter(

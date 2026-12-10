@@ -514,7 +514,7 @@ export default {
     'alignment.times': {
       carried: 'changed',
       drops: true,
-      how: 'timeBegin and timeEnd come back rounded to whole milliseconds (Math.round(t * 1000) / 1000). A segment is written only when it lies wholly inside one sentence and has a finite timeEnd no earlier than its timeBegin. A segment straddling a sentence boundary is dropped and those sentences come back unaligned (commit 55334458). A sentence whose time span overlaps an earlier sentence filed under the same speaker is written without a time, and its segments are dropped with it.',
+      how: 'timeBegin and timeEnd come back rounded to whole milliseconds (Math.round(t * 1000) / 1000). A segment is written only when it lies wholly inside one sentence and has a finite timeEnd no earlier than its timeBegin. A segment straddling a sentence boundary is dropped and those sentences come back unaligned (commit 55334458). A sentence whose time span overlaps an earlier sentence filed under the same speaker is written without a time, and its segments are dropped with it. A document with no timed sentence is written with placeholder times, 2 seconds per sentence, and a HEADER mark (plaid-igt:placeholderTimes) by which the import reads them as no times, so it comes back unaligned.',
     },
     'alignment.speaker': {
       carried: 'changed',

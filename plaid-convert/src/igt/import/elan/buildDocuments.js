@@ -44,7 +44,10 @@ import {
   parseFlexTierName,
 } from './tierNaming.js';
 import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
-import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
+import {
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+} from '../../domain/elanFieldNames.js';
 import {
   DEFAULT_IGNORED_TOKENS,
   MEDIA_FILE_FIELD,
@@ -71,8 +74,14 @@ const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
 
 // HEADER properties ELAN maintains for itself. They are not annotation and a
 // user would only ever see them as noise in the document metadata panel.
-// So is the exporter's record of which field a tier is.
-const INTERNAL_PROPERTIES = new Set(['lastUsedAnnotationId', 'URN', ELAN_FIELD_NAMES_PROPERTY]);
+// So are the exporter's record of which field a tier is and its mark of
+// placeholder times.
+const INTERNAL_PROPERTIES = new Set([
+  'lastUsedAnnotationId',
+  'URN',
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+]);
 
 /**
  * Strip a leading Leipzig joint from a morph form and read a morph type off it.

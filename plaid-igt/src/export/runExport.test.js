@@ -1576,7 +1576,11 @@ describe('runExport — elan .eaf', () => {
     const dom = parseXml(new TextDecoder().decode(entries['documents/A.eaf']));
     expect(tagged(dom, 'MEDIA_DESCRIPTOR')[0].getAttribute('MEDIA_URL')).toBe('oni-ah.mp3');
     // The field is the recording's name, which the descriptor already says.
-    expect(tagged(dom, 'PROPERTY').map((p) => p.getAttribute('NAME'))).toEqual(['documentName']);
+    // The document has no times, so it carries the placeholder mark.
+    expect(tagged(dom, 'PROPERTY').map((p) => p.getAttribute('NAME'))).toEqual([
+      'documentName',
+      'plaid-igt:placeholderTimes',
+    ]);
   });
 
   it('stays a bare file when media is switched off', async () => {

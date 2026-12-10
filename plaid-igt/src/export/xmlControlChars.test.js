@@ -156,7 +156,10 @@ describe('an export that drops forbidden characters says where', () => {
         preset: newPreset(format, discoverExportLayers(PROJECT), 'x'),
         scope: { type: 'document', id: 'd1' },
       });
-      expect(english(result.warnings)).toEqual(['"Story": invisible control characters left out']);
+      // The document has no times, so ELAN also says it was given placeholder times.
+      expect(english(result.warnings).filter((w) => !/placeholder times/.test(w))).toEqual([
+        '"Story": invisible control characters left out',
+      ]);
     });
   }
 
@@ -179,6 +182,6 @@ describe('an export that drops forbidden characters says where', () => {
       preset: newPreset('elan', discoverExportLayers(PROJECT), 'x'),
       scope: { type: 'document', id: 'd1' },
     });
-    expect(result.warnings).toEqual([]);
+    expect(english(result.warnings).filter((w) => /control characters/.test(w))).toEqual([]);
   });
 });

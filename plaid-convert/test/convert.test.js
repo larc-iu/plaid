@@ -122,6 +122,27 @@ describe('what a conversion carries', () => {
     expect(xml).toContain('<morph type="suffix">');
   });
 
+  it('gives a text with no times placeholder times in ELAN, and reads them back as none', async () => {
+    const out = await convert(ALL().flextext, { from: 'flextext', to: 'elan' });
+    const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));
+    expect(xml).toContain('<PROPERTY NAME="plaid-igt:placeholderTimes">true</PROPERTY>');
+    expect(xml).toContain('<TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/>');
+    expect(xml).toContain('<TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="2000"/>');
+    expect(xml).not.toMatch(/<TIME_SLOT TIME_SLOT_ID="ts\d+"\/>/);
+    expect(english(out.warnings).filter((w) => /placeholder times/.test(w))).toEqual([
+      '1 document has no times. Its sentences were given placeholder times of 2 seconds each.',
+    ]);
+    // Through ELAN and back: still no time anywhere, and the mark is no field.
+    const back = await importWithoutServer(
+      [{ name: 'lake.eaf', bytes: new TextEncoder().encode(xml) }],
+      { from: 'eaf' },
+    );
+    const [doc] = (await snapshotOfReads(back.reads)).documents;
+    expect(doc.tokens.filter((t) => t.layer === 'token:time-alignment')).toEqual([]);
+    expect(doc.tokens.filter((t) => t.layer === 'token:sentence').length).toBeGreaterThan(1);
+    expect(Object.keys(doc.metadata)).not.toContain('plaid-igt:placeholderTimes');
+  });
+
   it('carries decomposed and astral letters through, composed as core stores them', async () => {
     const out = await convert([eaf(), wav()], { from: 'eaf', to: 'elan' });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));

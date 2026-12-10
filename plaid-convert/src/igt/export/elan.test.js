@@ -3,13 +3,17 @@ import {
   buildEafDocument as buildEafDocumentSaid,
   elanLossSummary as elanLossSummarySaid,
   defaultElanOptions,
+  placeholderTimesWarning,
 } from './elan.js';
 import {
   containedAlignments,
   sentenceTiming,
   sentenceSpeaker,
 } from '../domain/sentenceSegments.js';
-import { ELAN_FIELD_NAMES_PROPERTY } from '../domain/elanFieldNames.js';
+import {
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+} from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
 import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
 import { english } from '../../../test/english.js';
@@ -76,6 +80,31 @@ const twoSentenceDoc = (alignmentTokens = []) => {
     ],
     alignmentTokens,
   };
+};
+
+// Three one-word sentences, "uno" [0,3), "dos" [4,7) and "tres" [8,12).
+const threeSentenceDoc = (alignmentTokens = []) => {
+  const doc = twoSentenceDoc(alignmentTokens);
+  const [first, second] = doc.sortedSentences;
+  const [uno, dos] = first.tokens;
+  return {
+    ...doc,
+    sortedSentences: [
+      makeSentence({ begin: 0, end: 3, tokens: [uno] }),
+      makeSentence({ begin: 4, end: 7, tokens: [dos] }),
+      second,
+    ],
+  };
+};
+
+// Each sentence annotation's [begin, end] TIME_VALUEs on a tier, null where
+// a slot has none.
+const sentenceSpans = (dom, tierId = 'Sentence') => {
+  const slot = (id) => withAttr(dom, 'TIME_SLOT', 'TIME_SLOT_ID', id).getAttribute('TIME_VALUE');
+  return all(tierNamed(dom, tierId), 'ALIGNABLE_ANNOTATION').map((a) => [
+    slot(a.getAttribute('TIME_SLOT_REF1')),
+    slot(a.getAttribute('TIME_SLOT_REF2')),
+  ]);
 };
 
 describe('buildEafDocument', () => {
@@ -232,14 +261,30 @@ describe('time alignment', () => {
     expect(valuesOf(tierNamed(dom, 'Segment'))).toEqual([]);
   });
 
-  it('leaves a sentence unaligned rather than inventing a time', () => {
-    // One token straddling both sentences belongs to neither.
+  it("gives a straddling segment's time to neither sentence", () => {
+    // One token straddling both sentences belongs to neither, so no sentence
+    // has a time and both get placeholder times, not 500 to 4000.
     const dom = build(twoSentenceDoc([makeAlignmentToken('a1', 0, 12, 0.5, 4.0)]));
-    for (const slot of all(dom, 'TIME_SLOT')) {
-      expect(slot.getAttribute('TIME_VALUE')).toBeNull();
-    }
+    expect(sentenceSpans(dom)).toEqual([
+      ['0', '2000'],
+      ['2000', '4000'],
+    ]);
     // The document is still complete: every sentence and word is there.
     expect(valuesOf(tierNamed(dom, 'Sentence'))).toEqual(['uno dos', 'tres']);
+  });
+
+  it('leaves an unaligned sentence among aligned ones without a time', () => {
+    const placed = [];
+    const dom = build(twoSentenceDoc([makeAlignmentToken('a1', 0, 7, 0.5, 2.0)]), OPTIONS, {
+      ...CONTEXT,
+      onPlaceholderTimes: () => placed.push(1),
+    });
+    expect(sentenceSpans(dom)).toEqual([
+      ['500', '2000'],
+      [null, null],
+    ]);
+    expect(placed).toEqual([]);
+    expect(withAttr(dom, 'PROPERTY', 'NAME', ELAN_PLACEHOLDER_TIMES_PROPERTY)).toBeNull();
   });
 
   it('says how many segments it left out for crossing a sentence break', () => {
@@ -261,24 +306,111 @@ describe('time alignment', () => {
     expect(none).toEqual([]);
   });
 
-  it('exports an unaligned document with value-less time slots', () => {
+  it('gives a document with no time placeholder times, and marks the file', () => {
     const dom = build(makeFixtureDoc());
     const slots = all(dom, 'TIME_SLOT');
-    expect(slots).toHaveLength(2);
-    expect(slots.every((s) => s.getAttribute('TIME_VALUE') === null)).toBe(true);
+    expect(slots.map((s) => s.getAttribute('TIME_VALUE'))).toEqual(['0', '2000']);
     expect(all(dom, 'ALIGNABLE_ANNOTATION')).toHaveLength(1);
+    expect(withAttr(dom, 'PROPERTY', 'NAME', ELAN_PLACEHOLDER_TIMES_PROPERTY).textContent).toBe(
+      'true',
+    );
   });
 
-  it('ignores alignment tokens with unusable times', () => {
+  it('gives each sentence 2 seconds in text order, and says so once', () => {
+    const placed = [];
+    const dom = build(threeSentenceDoc(), OPTIONS, {
+      ...CONTEXT,
+      onPlaceholderTimes: () => placed.push(1),
+    });
+    expect(sentenceSpans(dom)).toEqual([
+      ['0', '2000'],
+      ['2000', '4000'],
+      ['4000', '6000'],
+    ]);
+    expect(placed).toHaveLength(1);
+    // Nothing to put on the Segment tier: there are no segments.
+    expect(valuesOf(tierNamed(dom, 'Segment'))).toEqual([]);
+    expectBaseConstraints(dom);
+  });
+
+  it('warns of the documents given placeholder times in one sentence with their count', () => {
+    expect(english(placeholderTimesWarning(1))).toBe(
+      '1 document has no times. Its sentences were given placeholder times of 2 seconds each.',
+    );
+    expect(english(placeholderTimesWarning(3))).toBe(
+      '3 documents have no times. Their sentences were given placeholder times of 2 seconds each.',
+    );
+  });
+
+  it('gives a document with no sentences no times and no mark', () => {
+    const placed = [];
+    const doc = { ...twoSentenceDoc(), body: '', sortedSentences: [] };
+    const dom = build(doc, OPTIONS, { ...CONTEXT, onPlaceholderTimes: () => placed.push(1) });
+    expect(all(dom, 'TIME_SLOT')).toEqual([]);
+    expect(withAttr(dom, 'PROPERTY', 'NAME', ELAN_PLACEHOLDER_TIMES_PROPERTY)).toBeNull();
+    expect(placed).toEqual([]);
+  });
+
+  it('keeps both base constraints with placeholder times on per-speaker tiers', () => {
+    // Speakers come from segments whose times are unusable, so no sentence
+    // has a time and the speakers' tiers share the placeholder sequence.
+    const doc = threeSentenceDoc([
+      { id: 's1', begin: 0, end: 3, metadata: { speaker: 'Ana' } },
+      { id: 's2', begin: 4, end: 7, metadata: { speaker: 'Bo' } },
+      { id: 's3', begin: 8, end: 12, metadata: { speaker: 'Ana' } },
+    ]);
+    for (const perSpeaker of [true, false]) {
+      const dom = build(doc, { ...OPTIONS, perSpeaker });
+      expectBaseConstraints(dom);
+      if (perSpeaker) {
+        expect(sentenceSpans(dom, 'Sentence@Ana')).toEqual([
+          ['0', '2000'],
+          ['4000', '6000'],
+        ]);
+        expect(sentenceSpans(dom, 'Sentence@Bo')).toEqual([['2000', '4000']]);
+      } else {
+        expect(sentenceSpans(dom)).toHaveLength(3);
+      }
+    }
+  });
+
+  it('reads placeholder times back as no times, and real times as they are', () => {
+    const placeholder = readEaf(buildEafDocument(threeSentenceDoc(), OPTIONS, CONTEXT), 'a.eaf');
+    const sentences = placeholder.tiers.find((t) => t.id === 'Sentence').annotations;
+    expect(sentences.map((a) => [a.beginMs, a.endMs])).toEqual([
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    // Their order in TIME_ORDER is still there.
+    expect(sentences.map((a) => a.slotIndex)).toEqual([0, 2, 4]);
+    const aligned = readEaf(
+      buildEafDocument(
+        twoSentenceDoc([makeAlignmentToken('a1', 0, 7, 0.5, 2.0)]),
+        OPTIONS,
+        CONTEXT,
+      ),
+      'b.eaf',
+    );
+    expect(
+      aligned.tiers.find((t) => t.id === 'Sentence').annotations.map((a) => [a.beginMs, a.endMs]),
+    ).toEqual([
+      [500, 2000],
+      [null, null],
+    ]);
+  });
+
+  it('gives a document whose only times are unusable placeholder times', () => {
     const dom = build(
       twoSentenceDoc([
         { id: 'bad', begin: 0, end: 7, metadata: { timeBegin: 2, timeEnd: 1 } },
         { id: 'none', begin: 8, end: 12, metadata: {} },
       ]),
     );
-    for (const slot of all(dom, 'TIME_SLOT')) {
-      expect(slot.getAttribute('TIME_VALUE')).toBeNull();
-    }
+    expect(sentenceSpans(dom)).toEqual([
+      ['0', '2000'],
+      ['2000', '4000'],
+    ]);
   });
 
   it('emits TIME_ORDER in non-decreasing order', () => {

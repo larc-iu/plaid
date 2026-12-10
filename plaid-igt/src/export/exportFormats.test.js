@@ -301,7 +301,7 @@ const ROWS = {
       filename: 'Alpha-export.zip',
       type: null,
       files: {
-        'documents/Alpha.eaf': '017b40f7f16f',
+        'documents/Alpha.eaf': 'de4acf41fe5f',
         'media/Alpha.wav': '4bf5122f3445',
       },
       reads: ['media'],
@@ -309,15 +309,15 @@ const ROWS = {
     noMedia: {
       filename: 'Alpha.eaf',
       type: 'text/xml;charset=utf-8',
-      files: '96f3b30d9811',
+      files: 'a4223d648497',
       reads: [],
     },
     project: {
       filename: 'Proj-export.zip',
       type: null,
       files: {
-        'documents/Alpha.eaf': '017b40f7f16f',
-        'documents/Beta.eaf': '3c4e6924f1d0',
+        'documents/Alpha.eaf': 'de4acf41fe5f',
+        'documents/Beta.eaf': '55168bdb3443',
         'media/Alpha.wav': '4bf5122f3445',
         'media/Beta.wav': '4bf5122f3445',
         'vocabularies/Lexicon.tsv': '2e3edee2facd',
@@ -328,8 +328,8 @@ const ROWS = {
       filename: 'Proj-export.zip',
       type: null,
       files: {
-        'documents/Alpha.eaf': '017b40f7f16f',
-        'documents/Beta.eaf': '3c4e6924f1d0',
+        'documents/Alpha.eaf': 'de4acf41fe5f',
+        'documents/Beta.eaf': '55168bdb3443',
         'media/Alpha.wav': '4bf5122f3445',
         'media/Beta.wav': '4bf5122f3445',
       },

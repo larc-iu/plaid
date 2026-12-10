@@ -36,10 +36,24 @@
 // a Tokenize split inside a segment, a selection across a break, or another
 // client can still make one.
 //
-// UNALIGNED DOCUMENTS still export. TIME_VALUE is optional on TIME_SLOT
-// precisely so partially aligned annotations can exist (EAF 2.8 §2.4.1), so a
-// sentence with no contained alignment gets two value-less slots. The file is
-// valid and editable, and ELAN can be used to align it afterwards.
+// PARTLY ALIGNED DOCUMENTS keep their gaps. TIME_VALUE is optional on
+// TIME_SLOT precisely so partially aligned annotations can exist (EAF 2.8
+// §2.4.1), so a sentence with no contained alignment, among sentences that
+// have one, gets two value-less slots. ELAN places it between its neighbours.
+//
+// UNALIGNED DOCUMENTS get placeholder times. ELAN draws every annotation on a
+// timeline, and with no time anywhere in the file it shows nothing at all
+// (the file is valid and complete, but looks empty). So when NO sentence of a
+// document has a time, sentence i (from 0, in text order) is given the fixed
+// span [i * 2000, (i + 1) * 2000] ms (Luke, 2026-12-10). The spans touch and
+// never overlap, so the per-speaker tiers, which take a subset of them, keep
+// the no-overlap rule too. The HEADER says so with PLACEHOLDER_TIMES_PROPERTY,
+// and our own import reads a file carrying it as if its slots had no values,
+// so Plaid to ELAN to Plaid leaves an unaligned document unaligned. A file
+// aligned in ELAN afterwards still carries the mark unless the user removes
+// it, and its times are then dropped on import too: accepted, as a fixed rule
+// is predictable where guessing whether the times were changed is not. The
+// export warns once, with the number of documents (placeholderTimesWarning).
 //
 // The Segment tier is always written, one per speaker, so every document of
 // one export has one tier structure. It holds annotations only when it carries
@@ -64,11 +78,17 @@ import {
 } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { mediaTypeForName } from '../domain/media/mediaTypes.js';
-import { ELAN_FIELD_NAMES_PROPERTY, writeElanFieldNames } from '../domain/elanFieldNames.js';
+import {
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  writeElanFieldNames,
+} from '../domain/elanFieldNames.js';
 import { message } from '../../messages.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 
 const EAF_VERSION = '2.8';
+// Each sentence's span in a document with no time at all, in milliseconds.
+const PLACEHOLDER_MS = 2000;
 const SCHEMA_URL = 'http://www.mpi.nl/tools/elan/EAFv2.8.xsd';
 
 // The four predefined stereotypes. ELAN writes all of them into every document
@@ -235,6 +255,16 @@ function buildModel(igtDoc, options, nextAnn) {
     }
   }
 
+  // A document where no sentence has a time gets placeholder times, one fixed
+  // span per sentence in text order (see the header). It has no contained
+  // segments, so the Segment tier stays empty.
+  const placeholder = prelim.length > 0 && prelim.every((p) => !p.timing);
+  if (placeholder) {
+    prelim.forEach((p, i) => {
+      p.timing = { beginMs: i * PLACEHOLDER_MS, endMs: (i + 1) * PLACEHOLDER_MS };
+    });
+  }
+
   // The Segment tier earns its place only when it says something the Sentence
   // tier does not. Decided BEFORE slots are allocated, so a document that will
   // not have one does not carry time slots nothing references.
@@ -281,7 +311,7 @@ function buildModel(igtDoc, options, nextAnn) {
   // Segments that cross a sentence break: inside no sentence, so not written.
   const placed = new Set(prelim.flatMap((p) => containedAlignments(p.sentence, validAlignment)));
   const straddling = validAlignment.filter((t) => !placed.has(t)).length;
-  return { timeSlots, sentences, speakers, wantSegmentTier, overlapped, straddling };
+  return { timeSlots, sentences, speakers, wantSegmentTier, overlapped, straddling, placeholder };
 }
 
 // ---- tier emission ---------------------------------------------------------
@@ -340,7 +370,11 @@ const associationTier = (id, parentTier, participant, rows) =>
  *   perSpeaker        bool: one tier set per speaker, suffixed "@Speaker"
  *   tierNames         {sentence, segment, word, morph}: structural tier names
  *
- * context: { exportedAt, author, mediaHref, mediaType, onWarning }
+ * context: { exportedAt, author, mediaHref, mediaType, onWarning, onPlaceholderTimes }
+ *
+ * onPlaceholderTimes() is called when the document had no time and was given
+ * placeholder times. The caller counts the documents and warns once for the
+ * whole export, with placeholderTimesWarning(n).
  */
 export function buildEafDocument(igtDoc, options = {}, context = {}) {
   const {
@@ -349,6 +383,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     mediaHref = null,
     mediaType = null,
     onWarning = null,
+    onPlaceholderTimes = null,
   } = context;
   const docData = igtDoc.document || {};
   // ANNOTATION_ID is xsd:ID, so ids must be NCNames, never built from tier or
@@ -356,6 +391,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   let annSeq = 0;
   const nextAnn = () => `a${++annSeq}`;
   const model = buildModel(igtDoc, options, nextAnn);
+  if (model.placeholder && onPlaceholderTimes) onPlaceholderTimes();
   if (model.overlapped && onWarning) {
     onWarning(
       message(
@@ -566,7 +602,7 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   for (const [key, value] of Object.entries(userMetadata(docData.metadata))) {
     if (value === null || value === undefined || value === '') continue;
     if (key === MEDIA_FILE_FIELD && docData.mediaUrl) continue;
-    if (key === ELAN_FIELD_NAMES_PROPERTY) continue;
+    if (key === ELAN_FIELD_NAMES_PROPERTY || key === ELAN_PLACEHOLDER_TIMES_PROPERTY) continue;
     header.push(`    <PROPERTY NAME="${xmlEscape(key)}">${xmlEscape(value)}</PROPERTY>`);
   }
   const renamedFields = writeElanFieldNames(fieldOfTier);
@@ -574,6 +610,9 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     header.push(
       `    <PROPERTY NAME="${ELAN_FIELD_NAMES_PROPERTY}">${xmlEscape(renamedFields)}</PROPERTY>`,
     );
+  }
+  if (model.placeholder) {
+    header.push(`    <PROPERTY NAME="${ELAN_PLACEHOLDER_TIMES_PROPERTY}">true</PROPERTY>`);
   }
   header.push('  </HEADER>');
 
@@ -604,6 +643,16 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
     '',
   ].join('\n');
 }
+
+/**
+ * The one warning of an export in which `n` documents had no time and were
+ * given placeholder times.
+ */
+export const placeholderTimesWarning = (n) =>
+  message(
+    '{n, plural, one {# document has no times. Its sentences were given placeholder times of 2 seconds each.} other {# documents have no times. Their sentences were given placeholder times of 2 seconds each.}}',
+    { n },
+  );
 
 /**
  * What the chosen options will and won't carry, reported BEFORE the export runs

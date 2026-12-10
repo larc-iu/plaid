@@ -58,7 +58,7 @@ import { interlinearTextXml, flextextEnvelope, untypedInLongerWords } from './fl
 import { countXmlDropped } from './xml.js';
 import { buildLiftLexicon, collectExampleRefs } from './lift.js';
 import { buildItemNumbers, exampleKey } from '../domain/vocabDictionary.js';
-import { buildEafDocument } from './elan.js';
+import { buildEafDocument, placeholderTimesWarning } from './elan.js';
 import { buildTextGrid } from './textgrid.js';
 import { buildSubtitles } from './subtitles.js';
 import { serializeVocabTsv } from './vocabTsv.js';
@@ -489,6 +489,8 @@ export async function writeExport(
   const docFiles = [];
   // FLEx: the morphemes it will read as stems for want of a type (H5-7).
   let untypedMorphs = 0;
+  // ELAN: the documents with no time, given placeholder times, warned of once.
+  let placeholderDocs = 0;
   // A run left early (a cancel, a throw) starts no further reads: the
   // generator starts one only when asked for the next. A read's failure is
   // kept for its turn in the loop, where it fails the export.
@@ -606,6 +608,9 @@ export async function writeExport(
           context: {
             exportedAt,
             onWarning,
+            onPlaceholderTimes: () => {
+              placeholderDocs += 1;
+            },
             // A bundled .eaf lands in documents/ and its media in
             // media/, so the href that resolves climbs one level.
             mediaHref: mediaFile ? `../${mediaFile}` : null,
@@ -654,6 +659,7 @@ export async function writeExport(
       );
     }
   }
+  if (placeholderDocs) warnings.push(placeholderTimesWarning(placeholderDocs));
   // Every document is read: what is left is writing the file (and zipping it),
   // which on a large project takes seconds with nothing else to show (SCL5-3).
   onProgress({ done: progressTotal, total: progressTotal, name: null, writing: true });

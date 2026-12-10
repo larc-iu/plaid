@@ -21,7 +21,11 @@
 // LINGUISTIC_TYPE is, in the spec's own words, "a definition of a type of tier".
 
 import { SaxesParser } from 'saxes';
-import { ELAN_FIELD_NAMES_PROPERTY, readElanFieldNames } from '../../domain/elanFieldNames.js';
+import {
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  readElanFieldNames,
+} from '../../domain/elanFieldNames.js';
 import { FormatError, message } from '../../../messages.js';
 
 export class EafError extends FormatError {
@@ -262,6 +266,14 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   for (const tier of tiers) {
     const field = fieldNames.get(tier.participant ? tier.baseName : tier.id);
     if (field !== undefined) tier.baseName = field;
+  }
+
+  // Our own exporter gives a document with no time placeholder times, so that
+  // ELAN shows it, and marks the file. Those times are not alignment: the
+  // slots are read as if they had no values. The mark is the whole rule, so a
+  // file aligned in ELAN afterwards that still carries it loses its times too.
+  if (properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true') {
+    for (const id of timeSlots.keys()) timeSlots.set(id, null);
   }
 
   // Resolve time slots now that TIME_ORDER has certainly been seen. A slot with
