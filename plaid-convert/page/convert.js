@@ -1,0 +1,343 @@
+// The converter's page on the docs site (convert.adoc): files dropped or
+// chosen, read as the format their names say, the import's choices as
+// `describe` gives them, then one conversion and its download. The browser
+// build of the package sits beside this file in convert/, copied there by
+// `bb docs`, and is all loaded with the page: after that the page fetches
+// and sends nothing, and works with the network cut.
+//
+// The work runs on the page's thread, which a large file holds up while it
+// is read. The package's worker (plaid-convert-in-worker.js) would not, but
+// it fetches its script when a conversion starts, which fails once the
+// network is cut and the browser's copy of the script has expired.
+//
+// For the page's test only (plaid-convert/e2e/page.mjs): `?now=<ISO time>`
+// gives each call that time and the ids `sequentialIds` makes from it, a
+// fresh source for each call, so the page's download can be compared byte
+// for byte with what Node gives. Without it, ids and time are the package's
+// defaults, as on the command line.
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+
+let lib;
+try {
+  lib = await import('./convert/plaid-convert.js');
+} catch {
+  $('unavailable').hidden = false;
+}
+
+const fixed = new URLSearchParams(location.search).get('now');
+
+/** The status shown, painted before the work holds the thread. */
+const status = (text) =>
+  new Promise((resolve) => {
+    $('status').textContent = text;
+    $('convert').ariaBusy = 'true';
+    requestAnimationFrame(() => setTimeout(resolve));
+  });
+
+/** The status cleared once the latest call is done. */
+const settled = (mine) => {
+  if (mine !== run) return;
+  $('status').textContent = '';
+  $('convert').ariaBusy = 'false';
+};
+
+/** describe() or convert(), with the test's ids and time when it gives them. */
+const call = (op, files, options) => {
+  const fixedIds = fixed ? { mint: lib.sequentialIds(Date.parse(fixed)) } : {};
+  return op === 'describe'
+    ? lib.describe(files, { ...options, ...fixedIds })
+    : lib.convert(files, { ...options, ...fixedIds, ...(fixed ? { now: fixed } : {}) });
+};
+
+// What the page holds: the files, the format they are read as, the answers
+// the person changed (the rest are the package's suggestions), and the last
+// description. `run` numbers each call, so an answer that comes after the
+// files changed is dropped.
+let files = [];
+let from = null;
+let answers = {};
+let described = null;
+let run = 0;
+let urls = [];
+
+const showError = (e) => {
+  $('error-text').textContent = e ? (e.message ?? String(e)) : '';
+  $('error').hidden = !e;
+};
+
+const clearResult = () => {
+  for (const u of urls) URL.revokeObjectURL(u);
+  urls = [];
+  $('result').replaceChildren();
+};
+
+/** The import formats that read at least one of the files, by their extensions. */
+const formatsFor = (chosen) =>
+  Object.entries(lib.IMPORTS).filter(([, f]) =>
+    chosen.some((file) => f.extensions.some((x) => file.name.toLowerCase().endsWith(x))),
+  );
+
+/** Everything after the format cleared, and any call still running dropped. */
+function reset() {
+  answers = {};
+  described = null;
+  run += 1;
+  settled(run);
+  showError(null);
+  clearResult();
+  $('choices').replaceChildren();
+  $('said').replaceChildren();
+  $('target').hidden = true;
+  $('go').hidden = true;
+}
+
+function takeFiles(list) {
+  files = [...list];
+  reset();
+  $('names').hidden = !files.length;
+  $('names').textContent = files.map((f) => f.name).join(', ');
+  const fits = formatsFor(files);
+  $('format-text').hidden = fits.length !== 1;
+  $('format-pick').hidden = !files.length || fits.length === 1;
+  if (fits.length === 1) {
+    from = fits[0][0];
+    $('format-text').textContent = `Format: ${fits[0][1].label}`;
+    describeFiles();
+  } else {
+    from = null;
+    const offered = fits.length ? fits : Object.entries(lib.IMPORTS);
+    $('from').replaceChildren(
+      el('option', { value: '', textContent: '' }),
+      ...offered.map(([id, f]) => el('option', { value: id, textContent: f.label })),
+    );
+  }
+}
+
+async function describeFiles() {
+  const mine = ++run;
+  await status('Reading…');
+  if (mine !== run) return;
+  try {
+    const d = await call('describe', files, { from, choices: answers });
+    if (mine !== run) return;
+    described = d;
+    showError(null);
+    render();
+  } catch (e) {
+    if (mine !== run) return;
+    showError(e);
+  } finally {
+    settled(mine);
+  }
+}
+
+// ---- the choices, as describe gives them --------------------------------------
+
+/** Record a changed answer and describe again, since one answer can change the suggestions after it. */
+const answer = (id, value) => {
+  answers = { ...answers, [id]: { value } };
+  clearResult();
+  describeFiles();
+};
+
+const control = (id, c) => {
+  const key = `choice-${id}`;
+  const label = el('label', { htmlFor: key, textContent: c.label });
+  switch (c.type) {
+    case 'text': {
+      const input = el('input', {
+        type: 'text',
+        id: key,
+        value: c.value ?? '',
+        placeholder: c.placeholder ?? '',
+      });
+      input.addEventListener('change', () =>
+        answer(id, c.nullable && !input.value ? null : input.value),
+      );
+      return el('div', { className: 'field' }, label, input);
+    }
+    case 'number': {
+      const input = el('input', {
+        type: 'number',
+        id: key,
+        min: c.min,
+        max: c.max,
+        value: c.value,
+      });
+      input.addEventListener('change', () => answer(id, Number(input.value)));
+      return el('div', { className: 'field' }, label, input);
+    }
+    case 'bool': {
+      const input = el('input', { type: 'checkbox', id: key, checked: c.value });
+      input.addEventListener('change', () => answer(id, input.checked));
+      return el('div', { className: 'field check' }, input, label);
+    }
+    case 'one': {
+      const select = el('select', { id: key }, ...options(c.options, c.value));
+      select.addEventListener('change', () => answer(id, c.options[select.selectedIndex].value));
+      return el('div', { className: 'field' }, label, select);
+    }
+    case 'some': {
+      const boxes = c.options.map((o, i) => {
+        const box = el('input', {
+          type: 'checkbox',
+          id: `${key}-${i}`,
+          checked: c.value.includes(o.value),
+        });
+        box.addEventListener('change', () =>
+          answer(
+            id,
+            c.options.filter((_, k) => $(`${key}-${k}`).checked).map((p) => p.value),
+          ),
+        );
+        return el(
+          'div',
+          { className: 'check' },
+          box,
+          el('label', { htmlFor: `${key}-${i}`, textContent: o.label }),
+        );
+      });
+      return el(
+        'fieldset',
+        { className: 'field' },
+        el('legend', { textContent: c.label }),
+        ...boxes,
+      );
+    }
+    case 'each': {
+      if (!c.items.length) return null;
+      const rows = c.items.map((item, i) => {
+        const at = `${key}-${i}`;
+        const given = (v) => answer(id, { ...answers[id]?.value, [item.key]: v });
+        let input;
+        if (item.options) {
+          input = el('select', { id: at }, ...options(item.options, c.value[item.key]));
+          input.addEventListener('change', () => given(item.options[input.selectedIndex].value));
+        } else {
+          input = el('input', { type: 'text', id: at, value: c.value[item.key] ?? '' });
+          input.addEventListener('change', () => given(input.value));
+        }
+        return el(
+          'div',
+          { className: 'item' },
+          el('label', { htmlFor: at, textContent: item.label }),
+          input,
+        );
+      });
+      return el(
+        'fieldset',
+        { className: 'field' },
+        el('legend', { textContent: c.label }),
+        ...rows,
+      );
+    }
+    default:
+      return null;
+  }
+};
+
+const options = (list, value) =>
+  list.map((o) => el('option', { textContent: o.label, selected: o.value === value }));
+
+const list = (items) => el('ul', {}, ...items.map((t) => el('li', { textContent: t })));
+
+function render() {
+  // The control that had the focus has it again once the form is rebuilt.
+  const focused = document.activeElement?.id;
+  $('choices').replaceChildren(
+    ...Object.entries(described.choices)
+      .map(([id, c]) => control(id, c))
+      .filter(Boolean),
+  );
+  $('said').replaceChildren(
+    ...(described.problems.length ? [list(described.problems)] : []),
+    ...(described.notes.length ? [list(described.notes)] : []),
+  );
+  const was = $('to').value;
+  $('to').replaceChildren(
+    ...described.targets.map((to) =>
+      el('option', { value: to, textContent: lib.EXPORTS[to], selected: to === was }),
+    ),
+  );
+  $('target').hidden = !described.targets.length;
+  $('go').hidden = !described.targets.length;
+  if (focused && $(focused)) $(focused).focus();
+}
+
+// ---- converting -----------------------------------------------------------------
+
+async function convert() {
+  const mine = ++run;
+  const to = $('to').value;
+  showError(null);
+  clearResult();
+  $('run').disabled = true;
+  await status('Converting…');
+  try {
+    const out = await call('convert', files, { from, to, choices: answers });
+    if (mine !== run) return;
+    showResult(out);
+  } catch (e) {
+    if (mine !== run) return;
+    showError(e);
+  } finally {
+    $('run').disabled = false;
+    settled(mine);
+  }
+}
+
+function showResult({ files: made, warnings, notes, losses }) {
+  const links = made.map((f) => {
+    const url = URL.createObjectURL(new Blob([f.bytes]));
+    urls.push(url);
+    return el('p', {}, el('a', { href: url, download: f.name, textContent: f.name }));
+  });
+  const parts = [el('h3', { textContent: 'Download' }), ...links];
+  if (warnings.length || notes.length) {
+    parts.push(el('h3', { textContent: 'Warnings' }), list([...warnings, ...notes]));
+  }
+  const target = losses.targets[0];
+  const unread = losses.notRead.filter((r) => r.kind === 'unread').map((r) => r.sentence);
+  parts.push(el('h3', { textContent: 'Losses' }));
+  if (unread.length) parts.push(el('p', { textContent: 'Not read from the files:' }), list(unread));
+  if (target) {
+    parts.push(
+      el('p', { textContent: target.sentence }),
+      list(
+        [
+          target.leftOut?.sentence,
+          ...target.lost.map((f) => f.sentence),
+          ...target.dropped.map((f) => f.sentence),
+        ].filter(Boolean),
+      ),
+    );
+  }
+  parts.push(el('p', { textContent: losses.scope }));
+  $('result').replaceChildren(...parts);
+}
+
+// ---- the files ------------------------------------------------------------------
+
+if (lib) {
+  $('convert').hidden = false;
+  $('files').addEventListener('change', (e) => takeFiles(e.target.files));
+  $('from').addEventListener('change', () => {
+    from = $('from').value || null;
+    reset();
+    if (from) describeFiles();
+  });
+  $('run').addEventListener('click', convert);
+  // A drop anywhere on the page, so a file dropped beside the area is not
+  // opened by the browser in place of the page.
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => {
+    e.preventDefault();
+    takeFiles(e.dataTransfer.files);
+  });
+}

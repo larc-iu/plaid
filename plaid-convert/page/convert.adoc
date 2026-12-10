@@ -1,0 +1,57 @@
+= Plaid Converter
+:lang: en
+:encoding: UTF-8
+
+// The converter's page on the docs site, built by `bb docs` into
+// _site/convert.html with convert.js beside it and the browser build of the
+// package in _site/convert/. Everything happens in convert.js. When the
+// browser build is missing (it could not be built), the page says the
+// converter is unavailable and shows nothing else.
+
+Converts FLEx, ELAN, CLDF, Praat TextGrid, subtitle and Plaid IGT files in this browser: the files never leave this computer.
+
+Command line: https://www.npmjs.com/package/@larc-iu/plaid-convert[`@larc-iu/plaid-convert`] (https://github.com/larc-iu/plaid/blob/master/plaid-convert/README.md#the-command-line[README]).
+
+++++
+<style>
+#convert label, #convert legend { font-weight: 600; }
+#convert fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#convert input, #convert select, #convert button { font: inherit; max-width: 100%; }
+#convert select { width: auto; }
+#convert .field { margin: 0 0 1.25em; }
+#convert .field > label, #convert .field > legend { display: block; margin-bottom: 0.25em; }
+#convert .item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25em 0.75em; margin: 0.25em 0; }
+#convert .item label { font-weight: 400; min-width: 8em; overflow-wrap: anywhere; }
+#convert .check label { display: inline; font-weight: 400; margin-left: 0.4em; }
+#convert .drop { display: block; border: 1px dashed #bcc2ca; border-radius: 4px; padding: 1.5em 1em; margin: 0 0 1.25em; background: #f6f8fa; text-align: center; font-weight: 400; cursor: pointer; }
+#convert .drop span { display: block; margin-bottom: 0.75em; }
+#convert .files { overflow-wrap: anywhere; }
+#convert button { padding: 0.4em 1.4em; cursor: pointer; }
+#convert .error { color: #b42318; }
+</style>
+<div id="unavailable" class="admonitionblock caution" hidden>
+  <table><tr><td class="icon"><div class="title">Error</div></td><td class="content">The converter is unavailable.</td></tr></table>
+</div>
+<div id="convert" aria-busy="false" hidden>
+  <label class="drop" for="files"><span>Drop files here or choose them</span><input type="file" id="files" multiple></label>
+  <p class="files" id="names" hidden></p>
+  <div class="field" id="format-text" hidden></div>
+  <div class="field" id="format-pick" hidden>
+    <label for="from">Format</label>
+    <select id="from"></select>
+  </div>
+  <div id="choices"></div>
+  <div id="said"></div>
+  <div class="field" id="target" hidden>
+    <label for="to">Convert to</label>
+    <select id="to"></select>
+  </div>
+  <p id="go" hidden><button type="button" id="run">Convert</button></p>
+  <p id="status" role="status"></p>
+  <div id="error" class="admonitionblock caution" role="alert" hidden>
+    <table><tr><td class="icon"><div class="title">Error</div></td><td class="content error" id="error-text"></td></tr></table>
+  </div>
+  <div id="result"></div>
+</div>
+<script type="module" src="convert.js"></script>
+++++
