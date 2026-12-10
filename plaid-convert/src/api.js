@@ -8,8 +8,8 @@
 // chosen and is what the package exports.
 //
 // Pure, as the rest of src/: no clock and no id source of their own. Where
-// one is needed it is passed in (`mint`, `now`), and left out it is the
-// called code's own default.
+// one is needed it is required (`mint`, `now`), and a call without it is
+// refused with a TypeError. The tool's entry gives the defaults.
 
 import { LIMITS } from './served/server.js';
 import { ChoiceError } from './choices.js';
@@ -23,7 +23,7 @@ import {
   planNewProject as planProject,
 } from './igt/import/projectPlan.js';
 import { resolveIgtTargets, setupDataFor } from './igt/import/projectSetup.js';
-import { uuidv7 } from './client/ids.js';
+import { requireMint } from './igt/import/mint.js';
 import { PlanGap } from './planGap.js';
 
 export { validate } from './validate.js';
@@ -46,8 +46,8 @@ async function serverOnly(call) {
 /**
  * Read `files` (`[{name, bytes}]`, `bytes` a Uint8Array) as format `from`
  * and plan what the import would make, without storing or exporting it.
- * `choices` as `describe` gives them, any `value` changed. `mint` makes
- * every id the plan holds (a fresh UUIDv7 each call unless given).
+ * `choices` as `describe` gives them, any `value` changed. `mint`, required,
+ * makes every id the plan holds.
  * Answers `{plan, warnings, notes, notRead}`: `plan` the `/imports` body
  * with the client's own keys beside it (docs/plan-format.md), `warnings`
  * what reading the files and planning said, `notes` what the import decided
@@ -55,7 +55,8 @@ async function serverOnly(call) {
  * Refuses, with a ChoiceError, a choice not on offer and an import
  * `describe` calls a problem. Changes none of its arguments.
  */
-export async function read(files, { from, choices = {}, mint = uuidv7 } = {}) {
+export async function read(files, { from, choices = {}, mint } = {}) {
+  requireMint(mint, 'read');
   const source = await readSource(from, files);
   const review = reviewSource(source, { choices, limits: { ...LIMITS }, mint });
   if (review.problems.length) throw new ChoiceError(joined(review.problems, '\n'));
@@ -97,11 +98,12 @@ export function view(stored, documentId) {
 /**
  * Write `plan` (a new project's) as format `to` (`EXPORTS` names them), with
  * `options` over the export preset's own, the files stamped with `now` (an
- * ISO time). The same plan, options and time give the same bytes. Answers
+ * ISO time, required). The same plan, options and time give the same bytes. Answers
  * `{files: [{name, bytes}], warnings}`: one file, a zip where the format
  * makes several, and what storing the plan and exporting it said.
  */
 export async function write(plan, { to, options = {}, now, onProgress } = {}) {
+  if (typeof now !== 'string') throw new TypeError('write: now, an ISO time, is required');
   const { reads, warnings } = await serverOnly(() => readPlan(plan));
   const out = await exportReads(reads, to, { options, exportedAt: now, onProgress });
   return { files: out.files, warnings: [...warnings, ...out.warnings] };
@@ -111,11 +113,10 @@ export async function write(plan, { to, options = {}, now, onProgress } = {}) {
  * The project part of a plan for a new project shaped as Plaid IGT sets
  * one up, from `setup`: `{projectName, orthographies, fields,
  * ignoredTokens, vocabularies, documentMetadata}` (import/projectSetup.js's
- * setupDataFor says each). `mint` makes each id (a fresh UUIDv7 each call
- * unless given). A plan is `{project: planNewProject(...), documents}`.
+ * setupDataFor says each). `mint`, required, makes each id. A plan is `{project: planNewProject(...), documents}`.
  */
 export const planNewProject = (setup, { mint, sentenceLinks } = {}) =>
-  planProject(setupDataFor(setup), { mint, sentenceLinks });
+  planProject(setupDataFor(setup), { mint: requireMint(mint, 'planNewProject'), sentenceLinks });
 
 /**
  * One document under `project` (what `planNewProject` made, or a project as
@@ -123,8 +124,10 @@ export const planNewProject = (setup, { mint, sentenceLinks } = {}) =>
  * alignments}` with offsets in code points, each sentence `{begin, end,
  * fields}`, each word `{begin, end, fields, morphemes}`, each morpheme
  * `{form, morphType, fields}` (import/projectPlan.js says each). `name` is
- * the document's, `metadata` its metadata, `mint` the id source. Answers
+ * the document's, `metadata` its metadata, `mint` the id source (required). Answers
  * `{document, alignmentsSkipped}`.
  */
-export const planBuiltDocument = (doc, project, { name, metadata, mint } = {}) =>
-  planDocumentUnder(doc, resolveIgtTargets(project), { name, metadata, mint });
+export function planBuiltDocument(doc, project, { name, metadata, mint } = {}) {
+  requireMint(mint, 'planBuiltDocument');
+  return planDocumentUnder(doc, resolveIgtTargets(project), { name, metadata, mint });
+}

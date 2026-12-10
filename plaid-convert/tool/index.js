@@ -6,9 +6,11 @@
 // one is. Two results stay data on purpose: validate's problems and
 // importWithoutServer's review, each shown with formatMessage.
 //
-// This is also the one place a default time is read: a call that writes a
-// time into a file and is given none (`now`) takes the clock's. Every id
-// source and time is otherwise the caller's.
+// This is also the one place a default id source and time are taken: a
+// call given no `mint` mints with the client's uuidv7, and a call that
+// writes a time into a file and is given no `now` takes the clock's. The
+// time is called `now` in every function here, and the package's own
+// `exportedAt` inside.
 
 import * as library from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
@@ -20,8 +22,9 @@ import { shown, shownError } from './language.js';
 // tool's edge, a call that names no id source mints with the client's
 // uuidv7, and a conversion that names no time is written now.
 const minting = (inputs, { mint = uuidv7, ...options } = {}) => [inputs, { ...options, mint }];
-const timed = (inputs, { exportedAt = new Date().toISOString(), ...options } = {}) =>
-  minting(inputs, { ...options, exportedAt });
+const clock = () => new Date().toISOString();
+const timed = (inputs, { now = clock(), ...options } = {}) =>
+  minting(inputs, { ...options, exportedAt: now });
 
 // A call whose answer, and whose refusal, are shown in the language chosen.
 const said =
@@ -40,15 +43,15 @@ const said =
  * `value` changed, `options` over the export preset's own. `mint` makes
  * every id the import makes (a fresh UUIDv7 each call unless given,
  * `sequentialIds` for one that repeats) and `now` (an ISO time, the clock's
- * unless given, also taken as `exportedAt`) is the time the files say they
+ * unless given) is the time the files say they
  * were written: the same inputs, choices, `mint` and `now` give the same
  * bytes. Answers `{files: [{name, bytes}], warnings, notes, losses}`, each
  * message in the language chosen. Refuses with a ChoiceError what a screen
  * would refuse, and with a PlanGap what the converter does not read.
  */
-export const convert = async (inputs, { now, ...options } = {}) => {
+export const convert = async (...args) => {
   try {
-    const out = await library.convert(...timed(inputs, { ...options, exportedAt: now }));
+    const out = await library.convert(...timed(...args));
     return {
       ...out,
       warnings: shown(out.warnings),
@@ -84,12 +87,12 @@ export const reportLosses = said(library.reportLosses);
 
 /**
  * Export a project as it reads (`asStored`'s answer, or a server's read of
- * one) as format `to`, stamped with `exportedAt`. Answers `{files,
- * warnings}`.
+ * one) as format `to`, `options` over the export preset's own, stamped with
+ * `now` (the clock's unless given). Answers `{files, warnings}`.
  */
-export const exportReads = async (...args) => {
+export const exportReads = async (stored, to, { now = clock(), ...options } = {}) => {
   try {
-    const out = await library.exportReads(...args);
+    const out = await library.exportReads(stored, to, { ...options, exportedAt: now });
     return { ...out, warnings: shown(out.warnings) };
   } catch (e) {
     throw shownError(e);
@@ -101,11 +104,12 @@ export const exportReads = async (...args) => {
  * `choices` over the screen's suggestions and `mint` as the id source,
  * without storing or exporting it. Answers `{plan, warnings, notes,
  * notRead}`: `plan` the body of `POST /api/v1/imports` with the client's
- * own keys beside it (docs/plan-format.md). Pure but for `mint`.
+ * own keys beside it (docs/plan-format.md). `mint` is a fresh UUIDv7 each
+ * call unless given. Pure but for `mint`.
  */
-export const read = async (files, options) => {
+export const read = async (...args) => {
   try {
-    const out = await api.read(files, options);
+    const out = await api.read(...minting(...args));
     return {
       ...out,
       warnings: shown(out.warnings),
@@ -123,7 +127,7 @@ export const read = async (files, options) => {
  * unless given). Answers `{files: [{name, bytes}], warnings}`. The same
  * plan, options and `now` give the same bytes.
  */
-export const write = async (plan, { now = new Date().toISOString(), ...options } = {}) => {
+export const write = async (plan, { now = clock(), ...options } = {}) => {
   try {
     const out = await api.write(plan, { ...options, now });
     return { ...out, warnings: shown(out.warnings) };
@@ -173,18 +177,21 @@ export const { view } = api;
 /**
  * The project part of a plan for a new project set up as Plaid IGT sets one
  * up, from `{projectName, orthographies, fields, vocabularies,
- * documentMetadata, ignoredTokens}`, with `mint` as the id source. Pure but
+ * documentMetadata, ignoredTokens}`, with `mint` as the id source (a fresh
+ * UUIDv7 each call unless given). Pure but
  * for `mint`.
  */
-export const { planNewProject } = api;
+export const planNewProject = (setup, options) => api.planNewProject(...minting(setup, options));
 
 /**
  * One document of a plan under `project` (what `planNewProject` made) from
  * a built document (`{body, sentences, words, alignments}`, offsets in code
  * points), named `name`, with `mint` as the id source. Answers `{document,
- * alignmentsSkipped}`. Pure but for `mint`.
+ * alignmentsSkipped}`. `mint` is a fresh UUIDv7 each call unless given. Pure
+ * but for `mint`.
  */
-export const { planBuiltDocument } = api;
+export const planBuiltDocument = (doc, project, { mint = uuidv7, ...options } = {}) =>
+  api.planBuiltDocument(doc, project, { ...options, mint });
 
 /**
  * A message the package gives (`{message, values}`, or a problem that
@@ -212,10 +219,13 @@ export const importWithoutServer = async (...args) => {
     throw shownError(e);
   }
 };
-/** Export a project from a Plaid server, through a client, as format `to`. */
-export const exportProject = async (...args) => {
+/**
+ * Export a project from a Plaid server, through a client, as format `to`,
+ * stamped with `now` (the clock's unless given).
+ */
+export const exportProject = async (client, projectId, to, { now = clock(), ...options } = {}) => {
   try {
-    const out = await server.exportProject(...args);
+    const out = await server.exportProject(client, projectId, to, { ...options, exportedAt: now });
     return { ...out, warnings: shown(out.warnings) };
   } catch (e) {
     throw shownError(e);

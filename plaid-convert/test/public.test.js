@@ -130,6 +130,10 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
     expect(once.files[0].bytes).toEqual(twice.files[0].bytes);
     const report = await plaid.losses(files(), { from: 'srt', mint: mint() });
     expect(report.targets.map((t) => t.to)).toContain('elan');
+    // Given no id source and no time, the entry gives a fresh one and the clock's.
+    const fresh = await plaid.convert(files(), { from: 'srt', to: 'vtt', choices });
+    expect(fresh.files).toHaveLength(1);
+    expect((await plaid.read(files(), { from: 'srt', choices })).plan.documents).toHaveLength(1);
     await expect(plaid.convert(files(), { from: 'srt', to: 'nothing' })).rejects.toBeInstanceOf(
       plaid.ChoiceError,
     );
@@ -148,7 +152,7 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
     const vtt = await plaid.write(plan, { to: 'vtt', now: NOW });
     // A project's export is a zip of its documents' files.
     expect(new TextDecoder().decode(vtt.files[0].bytes)).toMatch(/^PK[^]*documents\/story\.vtt/);
-    const grid = await plaid.exportReads(stored, 'textgrid', { exportedAt: NOW });
+    const grid = await plaid.exportReads(stored, 'textgrid', { now: NOW });
     expect(new TextDecoder().decode(grid.files[0].bytes)).toMatch(/^PK[^]*\.TextGrid/);
     const report = await plaid.reportLosses(stored, { from: 'srt', targets: ['vtt'] });
     expect(report.targets).toHaveLength(1);

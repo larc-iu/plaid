@@ -59,13 +59,12 @@ has a `label`, its `options` where it has some, and a `value`: the screen's
 own suggestion. `problems` are what refuses the import as it stands,
 `targets` the output formats that can take it.
 
-`convert(files, {from, to, choices, now, mint})` takes the choices back, any `value`
-changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
-`now` is the ISO time the files say they were written, the clock's unless
-given (`exportedAt` is an older name for it). `mint` makes every id the
-import makes, a fresh UUIDv7 each call unless given. `sequentialIds(ms)`
-gives one that repeats, so a conversion run twice with it and the same
-`now` gives the same bytes.
+`convert(files, {from, to, choices, now, mint})` takes the choices back, any
+`value` changed, as `{id: {value}}` or as the whole `choices` that
+`describe` gave. `now` is the ISO time the files say they were written, the
+clock's unless given. `mint` makes every id the import makes, a fresh UUIDv7
+each call unless given. `sequentialIds(ms)` gives one that repeats, so a
+conversion run twice with it and the same `now` gives the same bytes.
 A choice left out keeps its suggestion. A choice that is not on offer, a
 problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a
@@ -165,7 +164,8 @@ objects or a FileList, and answers a promise unless said otherwise. None of
 them reads the clock or makes an id unless left to: `mint` is the id source
 (a fresh UUIDv7 each call unless given, `sequentialIds(ms)` for ids that
 repeat), and `now` an ISO time written into the files (the clock's unless
-given). The same inputs, choices, `mint` and `now` give the same bytes.
+given). Every function that writes a time calls it `now`. The same inputs,
+choices, `mint` and `now` give the same bytes.
 
 ```js
 import * as plaid from '@larc-iu/plaid-convert';
@@ -224,10 +224,10 @@ for (const u of unchecked) console.log(`not checked: ${plaid.formatMessage(u)}`)
 ```
 
 `asStored(plan)` answers the project a new project's plan makes as a Plaid
-server would store it and read it back: `{project, documents, vocabularies, ...}`, as the client's
-reads give them. `view(stored, documentId)`, synchronous, answers one
-document of it as every exporter reads it: sentences, words, morphemes,
-fields, time alignment and links.
+server would store it and read it back: `{project, documents, vocabularies,
+...}`, as the client's reads give them. `view(stored, documentId)`,
+synchronous, answers one document of it as every exporter reads it:
+sentences, words, morphemes, fields, time alignment and links.
 
 ```js
 const stored = await plaid.asStored(plan);
@@ -236,10 +236,9 @@ const doc = plaid.view(stored, stored.documents[0].id);
 
 `write(plan, {to, options, now})` answers `{files, warnings}`, a new
 project's plan exported as format `to`. `exportReads(stored, to, {options,
-exportedAt})` does the same from what `asStored` answers, `exportedAt`
-being its `now`. `asStored` and `write` refuse, with a `PlanGap`, a plan
-that only a server reads: one that adds to a project, borrows a
-vocabulary, sets cells or deletes documents.
+now})` does the same from what `asStored` answers. `asStored` and `write`
+refuse, with a `PlanGap`, a plan that only a server reads: one that adds to
+a project, borrows a vocabulary, sets cells or deletes documents.
 
 ```js
 const { files: vtt } = await plaid.write(plan, { to: 'vtt', now });
@@ -271,12 +270,13 @@ const { document } = plaid.planBuiltDocument(
 const handmade = { project, documents: [document] };
 ```
 
-`listFormats()`, synchronous, lists the formats as `{id, label,
-direction}`. `setMessageLanguage(language)` and `messageLanguage()` choose
-the language of every message (Language). `exportProject` and
-`importFiles` export from and import into a Plaid server through a client
-from `@larc-iu/plaid-client`. A refusal is a `ChoiceError` (a choice or an
-input refused) or a `PlanGap` (something the converter does not read).
+`listFormats()`, synchronous, lists the formats as `{id, label, direction}`.
+`setMessageLanguage(language)` and `messageLanguage()` choose the language
+of every message (Language). `exportProject(client, projectId, to, {options,
+now})` and `importFiles` export from and import into a Plaid server through
+a client from `@larc-iu/plaid-client`. A refusal is a `ChoiceError` (a
+choice or an input refused) or a `PlanGap` (something the converter does not
+read).
 
 ## Sending a plan to a server
 
