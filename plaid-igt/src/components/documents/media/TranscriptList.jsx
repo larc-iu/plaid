@@ -207,6 +207,76 @@ const lossSentence = (loss) => {
   return [goneSentence(loss), cutSentence(loss.shortened)].filter(Boolean).join(' ');
 };
 
+// The segments' text cells, as the cell engine reads them: what a cell holds
+// is read from the document, by the segment that names it. Made here, out of
+// the component, so these functions hold the document and nothing else: the
+// engine is the document's and outlives the tab, and functions made in the
+// component held its whole render, and through it every row's element, for
+// as long as the document stayed open after the tab was left.
+const segmentCellOptions = (doc) => {
+  const segmentAt = (key) => doc.alignmentTokens.find((tok) => segmentKey(tok) === key);
+  const textOf = (token) => cpSlice(doc.body || '', token.begin, token.end);
+  // The ids of the segments on either side of `token` in the text.
+  const neighboursOf = (token) => {
+    const order = [...doc.alignmentTokens].sort((a, b) => a.begin - b.begin || a.end - b.end);
+    const at = order.findIndex((tok) => tok.id === token.id);
+    return { before: order[at - 1]?.id ?? null, after: order[at + 1]?.id ?? null };
+  };
+  return {
+    read: (key) => {
+      const token = segmentAt(key);
+      return token ? textOf(token) : undefined;
+    },
+    // A segment split or merged meanwhile has one of its ends moved, and on
+    // that side a new neighbour (the half cut off) or none where the one
+    // merged into it was. Its toast says the segment changed ("c changed
+    // this segment to …"), and the text typed for it is only shown, never
+    // written. A text edit, a boundary dragged (the neighbour stays) or a
+    // neighbour's own split or delete (this segment's times stay) is the
+    // plain conflict, whose typed text Enter keeps.
+    shape: (key) => {
+      const token = segmentAt(key);
+      return token
+        ? {
+            text: textOf(token),
+            timeBegin: timeBeginOf(token),
+            timeEnd: timeEndOf(token),
+            ...neighboursOf(token),
+          }
+        : null;
+    },
+    recut: (shape, key) => {
+      const token = segmentAt(key);
+      if (!shape || !token) return null;
+      const text = textOf(token);
+      const { before, after } = neighboursOf(token);
+      const recut =
+        (timeBeginOf(token) !== shape.timeBegin && before !== shape.before) ||
+        (timeEndOf(token) !== shape.timeEnd && after !== shape.after);
+      return recut && text !== shape.text
+        ? { unit: 'segment', text, ids: [token.id], reshaped: true }
+        : null;
+    },
+    entityIds: (key) => {
+      const token = segmentAt(key);
+      return token ? [token.id] : [];
+    },
+    announce: announceCells({
+      get client() {
+        return doc.client;
+      },
+      get documentId() {
+        return doc.id;
+      },
+      get me() {
+        return doc.user?.id;
+      },
+      warn: (message) => notifyWarning(message),
+      error: (message, title) => notifyError(message, title),
+    }),
+  };
+};
+
 const SegmentRow = memo(function SegmentRow({
   token,
   index,
@@ -1156,69 +1226,8 @@ export const TranscriptList = memo(function TranscriptList({
     [doc],
   );
 
-  // The segments' text cells. What a cell holds is read from the document,
-  // by the segment that names it.
-  const segmentAt = (key) => doc.alignmentTokens.find((tok) => segmentKey(tok) === key);
-  const textOf = (token) => cpSlice(doc.body || '', token.begin, token.end);
-  // The ids of the segments on either side of `token` in the text.
-  const neighboursOf = (token) => {
-    const order = [...doc.alignmentTokens].sort((a, b) => a.begin - b.begin || a.end - b.end);
-    const at = order.findIndex((tok) => tok.id === token.id);
-    return { before: order[at - 1]?.id ?? null, after: order[at + 1]?.id ?? null };
-  };
-  const cells = useCellEngine(doc, {
-    read: (key) => {
-      const token = segmentAt(key);
-      return token ? textOf(token) : undefined;
-    },
-    // A segment split or merged meanwhile has one of its ends moved, and on
-    // that side a new neighbour (the half cut off) or none where the one
-    // merged into it was. Its toast says the segment changed ("c changed
-    // this segment to …"), and the text typed for it is only shown, never
-    // written. A text edit, a boundary dragged (the neighbour stays) or a
-    // neighbour's own split or delete (this segment's times stay) is the
-    // plain conflict, whose typed text Enter keeps.
-    shape: (key) => {
-      const token = segmentAt(key);
-      return token
-        ? {
-            text: textOf(token),
-            timeBegin: timeBeginOf(token),
-            timeEnd: timeEndOf(token),
-            ...neighboursOf(token),
-          }
-        : null;
-    },
-    recut: (shape, key) => {
-      const token = segmentAt(key);
-      if (!shape || !token) return null;
-      const text = textOf(token);
-      const { before, after } = neighboursOf(token);
-      const recut =
-        (timeBeginOf(token) !== shape.timeBegin && before !== shape.before) ||
-        (timeEndOf(token) !== shape.timeEnd && after !== shape.after);
-      return recut && text !== shape.text
-        ? { unit: 'segment', text, ids: [token.id], reshaped: true }
-        : null;
-    },
-    entityIds: (key) => {
-      const token = segmentAt(key);
-      return token ? [token.id] : [];
-    },
-    announce: announceCells({
-      get client() {
-        return doc.client;
-      },
-      get documentId() {
-        return doc.id;
-      },
-      get me() {
-        return doc.user?.id;
-      },
-      warn: (message) => notifyWarning(message),
-      error: (message, title) => notifyError(message, title),
-    }),
-  });
+  const cellOptions = useMemo(() => segmentCellOptions(doc), [doc]);
+  const cells = useCellEngine(doc, cellOptions);
 
   // Row edits refused after their segment was deleted elsewhere, with no
   // row to hold them, kept on the document so a switch of view keeps them

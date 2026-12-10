@@ -24,6 +24,7 @@ vi.mock('@ui/hooks/useEditLog.js', async (importOriginal) => {
 const { DocumentProvider } = await import('../contexts/DocumentContext.jsx');
 const { TranscriptList } = await import('./TranscriptList.jsx');
 const { createPlaybackClock } = await import('./playbackClock.js');
+const { heldCellEngine } = await import('@ui/domain/cells/heldCells.js');
 
 // One document for the whole test, changed in place and announced, as the
 // DocumentModel is: a new object would be another document.
@@ -197,5 +198,18 @@ describe('a transcript row and the segment it holds', () => {
     expect(rowTextareas(r.container)).toEqual([]);
     expect(r.container.textContent).toContain('ce');
     await r.unmount();
+  });
+
+  it("leaves the document's cell engine reading the document once the tab is gone", async () => {
+    // The engine is the document's and outlives the tab. What it reads with
+    // is made from the document alone, so it holds nothing of the tab.
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.unmount();
+    const engine = heldCellEngine(doc, 'grid', () => null);
+    expect(engine._readNow('segment:b')).toBe('cd');
+    expect(engine._shapeNow('segment:b')).toMatchObject({ text: 'cd', before: 'a', after: null });
+    await r.step(() => doc.show({ body: 'ab ce' }));
+    expect(engine._readNow('segment:b')).toBe('ce');
   });
 });
