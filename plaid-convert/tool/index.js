@@ -23,6 +23,13 @@ import { shown, shownError } from './language.js';
 // uuidv7, and a conversion that names no time is written now.
 const minting = (inputs, { mint = uuidv7, ...options } = {}) => [inputs, { ...options, mint }];
 const clock = () => new Date().toISOString();
+// The time is `now` here. A call naming it by the package's own name is
+// refused rather than given the clock's time in its place.
+const noExportedAt = (options, who) => {
+  if (options && 'exportedAt' in options) {
+    throw new TypeError(`${who}: the time is now, not exportedAt`);
+  }
+};
 const timed = (inputs, { now = clock(), ...options } = {}) =>
   minting(inputs, { ...options, exportedAt: now });
 
@@ -50,6 +57,7 @@ const said =
  * would refuse, and with a PlanGap what the converter does not read.
  */
 export const convert = async (...args) => {
+  noExportedAt(args[1], 'convert');
   try {
     const out = await library.convert(...timed(...args));
     return {
@@ -91,6 +99,7 @@ export const reportLosses = said(library.reportLosses);
  * `now` (the clock's unless given). Answers `{files, warnings}`.
  */
 export const exportReads = async (stored, to, { now = clock(), ...options } = {}) => {
+  noExportedAt(options, 'exportReads');
   try {
     const out = await library.exportReads(stored, to, { ...options, exportedAt: now });
     return { ...out, warnings: shown(out.warnings) };
@@ -137,14 +146,21 @@ export const write = async (plan, { now = clock(), ...options } = {}) => {
 };
 
 /**
- * What `POST /api/v1/imports` would refuse in `plan`, sent as one body, as
- * far as a plan can show: `{problems: [{at, message, values}]}`, empty
- * when it would be taken. `at` is the part of the body in the path form the
- * route answers with. `now` (an ISO time) dates the ids, `limits`
+ * What `POST /api/v1/imports` would refuse in `plan`, sent as one body as
+ * an import, and what was not checked: `{problems: [{at, message,
+ * values}], unchecked: [{message, values}]}`. `at` is the part of the body
+ * in the path form the route answers with. `unchecked` names what this
+ * plan holds that validate cannot check (a vocabulary the plan does not
+ * make, rules on a layer that exists, an addition with no whole snapshot),
+ * and is empty when `problems` is not. Both empty means validate found
+ * nothing to refuse and nothing it left unchecked, not that a server will
+ * take the plan: who may write and what changed since the snapshot only
+ * the server knows. `now` (an ISO time) dates the ids, `limits`
  * (`{importBodyBytes}`) measures the body, and `snapshot` (`{project,
- * documents, vocabularies}` as the client reads them) checks a plan that
- * adds to a project that exists, each only when given. The problems stay
- * data: `formatMessage` shows one. Pure.
+ * documents, vocabularies, tokenLayers}`, as `asStored` answers or the
+ * client reads a project with its token layers) is what a plan that adds
+ * to a project is read against, each only when given. Both lists stay
+ * data: `formatMessage` shows each. Pure.
  */
 export const validate = async (plan, options) => {
   try {
@@ -224,6 +240,7 @@ export const importWithoutServer = async (...args) => {
  * stamped with `now` (the clock's unless given).
  */
 export const exportProject = async (client, projectId, to, { now = clock(), ...options } = {}) => {
+  noExportedAt(options, 'exportProject');
   try {
     const out = await server.exportProject(client, projectId, to, { ...options, exportedAt: now });
     return { ...out, warnings: shown(out.warnings) };

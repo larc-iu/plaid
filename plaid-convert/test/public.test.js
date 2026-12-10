@@ -130,6 +130,10 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
     expect(once.files[0].bytes).toEqual(twice.files[0].bytes);
     const report = await plaid.losses(files(), { from: 'srt', mint: mint() });
     expect(report.targets.map((t) => t.to)).toContain('elan');
+    // The time is now: the package's own name for it is refused, not replaced.
+    await expect(
+      plaid.convert(files(), { from: 'srt', to: 'vtt', choices, exportedAt: NOW }),
+    ).rejects.toThrow(/now, not exportedAt/);
     // Given no id source and no time, the entry gives a fresh one and the clock's.
     const fresh = await plaid.convert(files(), { from: 'srt', to: 'vtt', choices });
     expect(fresh.files).toHaveLength(1);

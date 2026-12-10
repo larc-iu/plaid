@@ -155,15 +155,18 @@ documentation (`plaid-igt/docs/native-format.md`, `schema`) lists them.
 
 ## Constraints
 
-`constraints` is `{namespace: [rule]}` on a layer the plan makes, each rule
-`{type, ...}` of one of seven types: `max-in-degree`, `acyclic`,
-`same-ancestor`, `single-span`, `value-set`, `coextensive` and
-`single-link`. A server checks them once, after the last row of the
-request, and refuses the request with 422 when its rows break one. Three
-rules are waived for rows an import writes (a body sent in an operation
-group of kind `import`, see Sending a plan): a value off a closed list
-(`value-set`), a span with more heads than `max-in-degree` allows, and a
-cycle (`acyclic`). Sent otherwise, the same rows are refused.
+`constraints` is `{namespace: [rule]}` on a layer, each rule `{type, ...}`
+of one of seven types: `max-in-degree`, `acyclic`, `same-ancestor`,
+`single-span`, `value-set`, `coextensive` and `single-link`. On a layer the
+plan makes, a server checks them once, after the last row of the request,
+and refuses the request with 422 when its rows break one. On a layer that
+exists, a server puts each namespace on it only if the layer holds none of
+that namespace already (409 otherwise), and refuses the rules when the rows
+it holds break them. Three rules are waived for rows an import writes (a
+body sent in an operation group of kind `import`, see Sending a plan): a
+value off a closed list (`value-set`), a span with more heads than
+`max-in-degree` allows, and a cycle (`acyclic`). Sent otherwise, the same
+rows are refused.
 
 A rule the imported data may break is not put on a layer in the plan. It is
 named in `rulesAfter` and put in force after the last request where the data
@@ -312,9 +315,10 @@ guidelines are in their sections above.
 `validate(plan, {snapshot, limits, now})` answers `{problems: [{at,
 message, values}], unchecked: [{message, values}]}`. `problems` is what a
 server would refuse in the plan sent as one body, as an import, and
-`unchecked` what validate did not check for this plan. A plan is as good as
-validate can say only when both are empty, and `unchecked` is empty
-whenever `problems` is not.
+`unchecked` what validate did not check for this plan, empty whenever
+`problems` is not. Both empty means validate found nothing to refuse and
+left nothing unchecked, not that a server will take the plan: what only
+the server holds is below.
 
 `at` is in the server's path form. A server names a bulk write without the
 row (`...tokens`), so its `at`, when it gives one, is the same as or the
@@ -335,8 +339,10 @@ It then reads the plan as a server would store it and gives the first
 refusal: names, metadata and text limits, offsets, overlap and nesting, the
 seven rules (three of them waived, as for an import), document names,
 comments and guidelines. A plan that adds to a project is read on the
-project as `snapshot` holds it, and with no snapshot that holds its token
-layers, only its shape is checked and `unchecked` says so. A vocabulary
+project as `snapshot` holds it, and with no snapshot that holds its
+documents and token layers, only its shape is checked and `unchecked` says
+so. Rules it declares on a layer that exists are not read against what the
+layer holds, and `unchecked` says so. A vocabulary
 the plan does not make is read as one holding the entries the plan adds to
 it and the entries its links name, and `unchecked` says that whether they
 exist was not checked.

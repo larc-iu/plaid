@@ -201,18 +201,20 @@ in the format `docs/plan-format.md` describes.
 const { plan } = await plaid.read(files, { from: 'srt', choices, mint });
 ```
 
-`validate(plan, {snapshot, limits, now})` answers `{problems: [{at,
-message, values}], unchecked: [{message, values}]}`: what a Plaid server's
-`POST /api/v1/imports` would refuse in the plan, sent as one body as an
-import (see Sending a plan to a server), and what validate did not check
-for this plan. The plan is as good as validate can say only when both are
-empty. `unchecked` names, for instance, a vocabulary the plan borrows,
-whose entries only the server holds, and every check of a plan that adds
-to a project when no `snapshot` of the project (what `asStored` answers,
-or the client's read of it with its token layers) is given. Both stay
-data, and `formatMessage(problem)` gives one as text in the language
-chosen. A refusal found by reading the plan as a server stores it is the
-server's own sentence, in English whatever the language.
+`validate(plan, {snapshot, limits, now})` answers `{problems: [{at, message,
+values}], unchecked: [{message, values}]}`: what a Plaid server's `POST
+/api/v1/imports` would refuse in the plan, sent as one body as an import
+(see Sending a plan to a server), and what validate did not check for this
+plan. Both empty means validate found nothing to refuse and left nothing
+unchecked, not that a server will take the plan (who may write, and what
+changed since the snapshot, only the server knows). `unchecked` names, for
+instance, a vocabulary the plan borrows, whose entries only the server
+holds, and every check of a plan that adds to a project when no `snapshot`
+of the project (what `asStored` answers, or the client's read of it with its
+documents and token layers) is given. Both stay data, and
+`formatMessage(problem)` gives one as text in the language chosen. A refusal
+found by reading the plan as a server stores it is the server's own
+sentence, in English whatever the language.
 
 ```js
 const { problems, unchecked } = await plaid.validate(plan, {
