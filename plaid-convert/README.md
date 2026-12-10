@@ -9,6 +9,10 @@ The files never leave the machine. Everything is read and written in the
 Node process or the browser tab, and the package sends nothing anywhere and
 loads no script, font or data from elsewhere.
 
+Without Node, the same conversions run in a web page at
+https://larc-iu.github.io/plaid/convert.html, where the files stay in the
+browser.
+
 ## Installation
 
 The converter needs [Node.js](https://nodejs.org/) 20 or later, on
@@ -136,9 +140,13 @@ document.getElementById('files').addEventListener('change', async (e) => {
 ```
 
 The code is in a file of its own because the policy above refuses inline
-scripts. `convertInWorker`, `describeInWorker` and `lossesInWorker` take what
-`convert`, `describe` and `losses` take, and also `signal`, an AbortSignal
-that ends the worker and rejects with an AbortError. Each starts a worker
+scripts. `convertInWorker` takes `from`, `to`, `choices`, `options` and
+`onProgress` as `convert` does, `describeInWorker` takes `from` and
+`choices`, and `lossesInWorker` takes `from`, `choices` and `onProgress`.
+None takes `mint` or `now`, so the worker's ids and time are the defaults,
+and `convertInWorker` always measures. Each also takes `workerUrl` and
+`signal`, an AbortSignal that ends the worker and rejects with an
+AbortError. Each starts a worker
 and ends it when it answers. A refusal rejects with the `ChoiceError` that
 `plaid-convert-in-worker.js` exports, also told by `error.name ===
 'ChoiceError'`.
@@ -225,13 +233,13 @@ for (const t of report.targets) console.log(t.to, t.sentence);
   reads, a lexicon table's columns and rows left out, and the like) and
   `message` for the import's own warnings, which `warnings` also holds.
 - `targets`: per output format
-  `{to, list, check, measured, summary, sentence, lost, dropped, changed, unknown, groups, leftOut}`.
+  `{to, list, check, measured, summary, sentence, counts, lost, dropped, changed, unknown, groups, leftOut}`.
   `summary` counts the kinds of data the format keeps unchanged, changes,
   keeps only part of (`dropped`), loses, and has no verdict on (`unknown`).
   `sentence` leads with the largest losses' own sentences and ends with
-  those counts. `lost` and `dropped` come largest first, each with its
-  `sentence`, a dropped one with `kept`, the number that came back, or null
-  when it is not known.
+  those counts, the sentence `counts` holds alone. `lost` and `dropped`
+  come largest first, each with its `sentence`, a dropped one with `kept`,
+  the number that came back, or null when it is not known.
 - `measured`: a conversion to a format the converter reads back (CLDF,
   ELAN, TextGrid, SRT, VTT, the archive) reads its output back and reports
   what really came back. `losses()` and `convert(..., {measure: false})`

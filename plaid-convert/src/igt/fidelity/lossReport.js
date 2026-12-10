@@ -191,7 +191,7 @@ const LEAD = 3;
  * `measured`) and `dropped` (each with `kept`, null when unknown, and its
  * `sentence`) come largest first. `sentence` leads with the largest losses'
  * own sentences and ends with the counts, of "these files" or "this
- * project" (`source`). `changed` holds ids and counts only, and `groups` the
+ * project" (`source`), which `counts` also holds alone. `changed` holds ids and counts only, and `groups` the
  * groups something was lost from, each with its heading and sentence.
  * `leftOut` (fieldsLeftOut's) is said once, or null when the export takes
  * every field.
@@ -263,6 +263,7 @@ export function targetLosses(
     measured: !!measured,
     summary,
     sentence: joined([...lead, summarySentence(summary, source)], ' '),
+    counts: summarySentence(summary, source),
     leftOut: leftOut.length
       ? {
           count: leftOutCount,
