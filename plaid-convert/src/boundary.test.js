@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
 // a person's work and keep none of it. So no module an app ships imports the
 // converter: only tests, e2e scripts and the apps' test configs do. What the
 // apps share with it, the pure code moved here from them (src/client, src/ui,
-// src/igt) and the translator it writes its messages through
-// (src/messages.js), they import like any module of their own.
+// src/igt) and the messages it writes as data (src/messages.js), they
+// import like any module of their own.
 const SHARED = /^plaid-convert\/src\/(client\/|ui\/|igt\/|messages\.js)/;
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -62,9 +62,11 @@ const SRC = join(REPO, 'plaid-convert/src');
 const TEST = join(REPO, 'plaid-convert/test');
 const OUTSIDE_PACKAGES = new Set(['fflate', 'saxes', 'xmlchars', 'intl-messageformat']);
 const TEST_PACKAGES = new Set(['vitest']);
-// The fixtures and lists the package's tests share, in test/.
+// The fixtures, lists and readers the package's tests share, in test/.
 const TEST_HELPERS = new Set(
-  ['fixtures.js', 'planScenarios.js', 'losses.js', 'detectorCounts.json'].map((f) => join(TEST, f)),
+  ['fixtures.js', 'planScenarios.js', 'losses.js', 'detectorCounts.json', 'english.js'].map((f) =>
+    join(TEST, f),
+  ),
 );
 // LIFT's writer stays in the app unedited (the brief), and the package
 // reaches it through a re-export at the path it would have had.
@@ -164,7 +166,7 @@ describe('the package', () => {
 });
 
 // What the apps import from the package, its client, ui and igt folders,
-// reaches none of the converter's own modules but the translator
+// reaches none of the converter's own modules but its messages
 // (messages.js): an app that ships them ships no part of the converter.
 const SHARED_DIRS = ['client', 'ui', 'igt'].map((d) => join(SRC, d));
 const SHARED_TOP = new Set([join(SRC, 'messages.js')]);

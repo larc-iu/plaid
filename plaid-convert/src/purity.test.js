@@ -40,6 +40,11 @@ const FORBIDDEN_IMPORTS = [
   [/\.jsx$/, 'a component'],
   [/\/(components|hooks)\//, 'a screen or a hook'],
   [/plaid-client-js\/src\/(index|client|http|apiProject|batch)\.js$/, 'the client'],
+  // The package's messages are data (messages.js): it keeps no translator
+  // and reads no interface language. The apps' language layer, and i18next
+  // under it, are the apps'.
+  [/^(i18next|react-i18next)(\/|$)/, 'a translator'],
+  [/(^|\/)i18n(Markup)?(\.js)?$/, 'a translator'],
 ];
 // The outside packages the package may use (the owner's decision 2). Any
 // other bare import is a finding.
@@ -82,6 +87,10 @@ const FORBIDDEN_USES = [
   [/\blocaleCompare\b/, "the person's language"],
   // `const { Collator } = Intl`, `const I = Intl`: Intl under another name.
   [/=\s*Intl\b(?!\s*[.[])/, "the person's language"],
+  // A translator set from outside, or the interface's language read: what
+  // messages.js once held for the apps (setTranslator, language()).
+  [/\b(setTranslator|i18next)\b/, 'a translator'],
+  [/(?<![\w.$])language\s*\(\s*\)/, 'the interface language'],
 ];
 
 /**
@@ -150,7 +159,8 @@ const KNOWN = {
   'plaid-convert/src/convert.js': ['the clock | exportedAt = new Date().toISOString(),'],
   // LIFT's writer stays in the app unedited (the brief), so the package
   // reaches it outside itself, through a re-export at the path it would have.
-  // Moving lift.js in, its t() taken from messages.js, ends it.
+  // Moving lift.js in, its t() calls made message() and shown by its
+  // callers, ends it.
   'plaid-convert/src/igt/export/lift.js': [
     'outside the package | ../../../../plaid-igt/src/export/lift.js',
   ],
@@ -334,6 +344,10 @@ it('finds every planted use', () => {
     'const I = Intl;': "the person's language",
     'xs.sort((a, b) => a.localeCompare(b))': "the person's language",
     's.toLocaleLowerCase()': "the person's language",
+    // The messages' pass (PKGMSG).
+    'setTranslator(t)': 'a translator',
+    "i18next.t('x')": 'a translator',
+    'const lng = language();': 'the interface language',
   };
   for (const [code, what] of Object.entries(plants)) {
     expect(usesIn(code), code).toEqual([`${what} | ${code}`]);
@@ -347,6 +361,8 @@ it('finds every planted use', () => {
     'const t = Date.parse(s);',
     'xs.sort(byCodePoint)',
     'const isIntl = x;',
+    'const lng = options.language();',
+    'messageLanguage(x)',
   ]) {
     expect(usesIn(fine), fine).toEqual([]);
   }
@@ -357,5 +373,11 @@ it('finds every planted use', () => {
     "fetch | const s = '// not a comment'; fetch(x)",
   ]);
   expect(packageOf('@scope/pkg/sub')).toBe('@scope/pkg');
+  const translator = (spec) =>
+    FORBIDDEN_IMPORTS.some(([re, what]) => what === 'a translator' && re.test(spec));
+  for (const spec of ['i18next', 'react-i18next', '@ui/lib/i18n.js', '../ui/lib/i18nMarkup.js']) {
+    expect(translator(spec), spec).toBe(true);
+  }
+  expect(translator('./messages.js')).toBe(false);
   expect(PACKAGES.has(packageOf('uuid'))).toBe(false);
 });

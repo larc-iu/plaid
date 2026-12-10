@@ -1,5 +1,5 @@
 // What a source file says to a person, read off its syntax tree: the messages
-// it passes to t(), tx() and msg(), and the text it shows without them.
+// it passes to t(), tx(), msg() and message(), and the text it shows without them.
 //
 // Two readers: i18n.sources.test.js, which holds the finished directories to
 // "nothing left unwrapped" and checks every catalog against the messages, and
@@ -29,7 +29,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as espree from 'espree';
 
-const MESSAGE_FUNCTIONS = new Set(['t', 'tx', 'msg']);
+// message() is plaid-convert's: it makes a message as data
+// (plaid-convert/src/messages.js), shown later where a screen calls tm().
+const MESSAGE_FUNCTIONS = new Set(['t', 'tx', 'msg', 'message']);
 const ENGLISH_ONLY = new Set(['countOf', 'plural']);
 
 // Attributes whose string is always for a person.
@@ -178,7 +180,11 @@ function scanSource(code, fileName = 'file.jsx') {
         if (node.callee.type === 'Identifier' && MESSAGE_FUNCTIONS.has(name)) {
           const key = staticString(node.arguments[0]);
           if (key !== null) keys.push({ key, line: node.loc.start.line, fn: name });
-          if (name !== 'msg' && !ctx.inFunction) flag('moduleT', node, `${name}() at module level`);
+          // msg() and message() make data, which nothing translates until it is
+          // shown, so either may stand at module level.
+          if (name !== 'msg' && name !== 'message' && !ctx.inFunction) {
+            flag('moduleT', node, `${name}() at module level`);
+          }
           // The message is accounted for. Its values are read on: a tag
           // function's JSX, a nested message.
           node.arguments.slice(1).forEach((a) => walk(a, ctx));

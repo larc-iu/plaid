@@ -100,6 +100,46 @@ describe('the messages in the code', () => {
   });
 });
 
+// The package's messages are data (plaid-convert/src/messages.js), each
+// shown in the interface's language where an app shows it (tm() in
+// lib/i18n.js), from the apps' catalogs. So each must have a translation
+// there that renders. Every one had one when the messages became data.
+// The French is filled with a sample value for each name, which every
+// argument type reads.
+const CONVERT_SRC = path.join(root, 'plaid-convert/src');
+const packageMessages = scanPath(CONVERT_SRC)
+  .filter((f) => !/\.test\.js$/.test(f.file))
+  .flatMap((f) => f.keys.map((k) => ({ ...k, at: `${rel(f.file)}:${k.line}` })));
+const sampleValues = (message, lng) =>
+  Object.fromEntries(valueNames(message, lng).map((n) => [n, 1]));
+
+describe.each(TRANSLATED)('the package’s messages in %s', (lng) => {
+  it('each has a translation in the catalogs that renders', () => {
+    const catalog = new Map([
+      ...readCatalog('plaid-ui', lng).entries,
+      ...readCatalog('plaid-igt', lng).entries,
+    ]);
+    const bad = [];
+    for (const { key, at } of packageMessages) {
+      const entry = catalog.get(key);
+      if (!entry) {
+        bad.push(`no translation: ${at}: ${key}`);
+        continue;
+      }
+      try {
+        const shown = new IntlMessageFormat(entry.value, lng, undefined, {
+          ignoreTag: true,
+        }).format(sampleValues(key, 'en'));
+        if (typeof shown !== 'string' || !shown.trim()) bad.push(`renders empty: ${at}: ${key}`);
+      } catch (e) {
+        bad.push(`does not render: ${at}: ${key} (${e.message})`);
+      }
+    }
+    expect(packageMessages.length).toBeGreaterThan(500);
+    expect(bad).toEqual([]);
+  });
+});
+
 describe.each(TRANSLATED)('the %s catalogs', (lng) => {
   const shared = readCatalog('plaid-ui', lng);
 
