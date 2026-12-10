@@ -20,6 +20,7 @@ import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
 import { caretInRow } from './segmentCaret.js';
+import { sameSegmentRowProps } from './segmentRowProps.js';
 import { t } from '@ui/lib/i18n.js';
 
 // A segment's colours: its speaker's hue (speakerHue.js), or the theme's
@@ -284,7 +285,8 @@ const SelectionReadout = ({
 // One segment on the track, drawn again only when something it shows
 // changes: a zoom, its own times, text or speaker, its lane, or a drag of one
 // of its edges. A playback tick, a drag of another segment's edge or a write to
-// another segment draws none of the others.
+// another segment draws none of the others, and neither does a text edit
+// before it, which moves only its offsets (sameSegmentRowProps).
 const SegmentBlock = React.memo(function SegmentBlock({
   token,
   text,
@@ -444,7 +446,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
       )}
     </div>
   );
-});
+}, sameSegmentRowProps);
 
 export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = false }) {
   const { doc } = useDocumentCtx();

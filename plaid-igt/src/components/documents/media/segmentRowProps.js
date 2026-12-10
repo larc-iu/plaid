@@ -1,5 +1,6 @@
-// When a transcript row may skip a render: every prop is the same, except that
-// its segment may be another object with the same id and the same metadata.
+// When a transcript row, or a segment's block on the timeline, may skip a
+// render: every prop is the same, except that its segment may be another
+// object with the same id and the same metadata.
 //
 // A text edit moves the code-point offsets of every segment after it, so each
 // of those is a new object although nothing the row shows changed: not its
@@ -8,7 +9,8 @@
 // text, which is a prop of its own. The row reads its segment's id and metadata
 // only. Its handlers take the id, or read the segment as stored now
 // (TranscriptList's handleFocusRow and handlePlayToggle), so the offsets of
-// the object it holds never reach a write.
+// the object it holds never reach a write. The same holds for a block, whose
+// resize writes by id and clamps against the segments as stored.
 export const sameSegmentRowProps = (prev, next) => {
   for (const key in next) {
     if (key === 'token') {
