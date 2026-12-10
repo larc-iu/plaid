@@ -6,12 +6,19 @@
 // Checked: each input format's files read as the format their names say (or
 // as the format picked where several read them), each conversion's download
 // byte for byte against what the Node build gives for the same files,
-// choices, ids and time, the loss report's sentence on the page, a changed
-// choice reaching the conversion, a file the package refuses showing the
-// package's own message, and the page fetching nothing once it has loaded:
-// the network is cut after the load and every conversion runs without it.
-// Also: with no converter beside it, the page says the converter is
-// unavailable.
+// choices, ids and time, the loss report on the page with each sentence once,
+// the tiers' roles in words, a changed choice reaching the conversion, a file
+// the package refuses showing the package's own message, and a file large
+// enough that the zip is made in a blob: worker, under the page's own
+// Content Security Policy with no violation.
+//
+// And what the page says of itself: no request to another host ever, during
+// the load too, no request with a body, none at all once it has loaded (the
+// network is cut after the load and every conversion runs without it), and
+// nothing kept: after the conversions localStorage, sessionStorage, the
+// cookies, IndexedDB and the Cache API are empty and no service worker is
+// registered. Also: with no converter beside it, the page says the converter
+// is unavailable.
 //
 // The page takes the ids and time from `?now=<ISO time>` (page/convert.js).
 //
@@ -39,8 +46,6 @@ const NOW = '2026-12-10T12:00:00.000Z';
 const BASE_PATH = '/plaid/';
 // The same site with no converter beside the page, as when it failed to build.
 const BARE_PATH = '/bare/';
-// The stylesheet every page of the docs site loads (Asciidoctor's web fonts).
-const FONTS = 'https://fonts.googleapis.com/';
 
 // Each input and the outputs it is converted to. `pick` is the format chosen
 // in the page's select, where several formats read the files' extension.
@@ -51,6 +56,9 @@ const CASES = [
   { input: 'textgrid', from: 'textgrid', to: ['plaid-igt-json', 'vtt', 'plaintext'] },
   { input: 'native', from: 'native', pick: true, to: ['flextext', 'plaid-igt-json', 'cldf'] },
   { input: 'lexicon', from: 'lexicon', to: ['plaid-igt-json'] },
+  // An archive holding a file of 160 KB or more, which fflate deflates in a
+  // blob: worker of its own.
+  { input: 'long', from: 'srt', to: ['plaid-igt-json'] },
 ];
 
 const serve = async (handle) => {
@@ -70,7 +78,7 @@ try {
 process.exit(failed ? 1 : 0);
 
 async function main() {
-  for (const f of ['convert.html', 'convert.js', 'convert/plaid-convert.js']) {
+  for (const f of ['convert.html', 'convert/convert.js', 'convert/lib/plaid-convert.js']) {
     await access(join(SITE, f)).catch(() => {
       throw new Error(`${join(SITE, f)} is missing: build the site with \`bb docs\` first`);
     });
@@ -88,6 +96,20 @@ async function main() {
   fixtures.native = (
     await node.convert(fixtures.eaf, { from: 'eaf', to: 'plaid-igt-json', ...fixed() })
   ).files;
+  const clock = (t) =>
+    `${new Date(t * 1000).toISOString().slice(11, 19)},${String(Math.round((t % 1) * 1000)).padStart(3, '0')}`;
+  fixtures.long = [
+    {
+      name: 'long.srt',
+      bytes: strToU8(
+        Array.from(
+          { length: 3000 },
+          (_, i) =>
+            `${i + 1}\n${clock(i * 2)} --> ${clock(i * 2 + 1.5)}\nsawé tamika nela ilo ${i}\n`,
+        ).join('\n'),
+      ),
+    },
+  ];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
   fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
   const paths = {};
@@ -107,13 +129,15 @@ async function main() {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
     '.svg': 'image/svg+xml',
+    '.css': 'text/css; charset=utf-8',
+    '.woff2': 'font/woff2',
   };
   const server = await serve(async (req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const bare = path.startsWith(BARE_PATH);
     const under = bare ? BARE_PATH : path.startsWith(BASE_PATH) ? BASE_PATH : null;
     const file = under && normalize(join(SITE, path.slice(under.length)));
-    if (!file || !file.startsWith(SITE) || (bare && file.startsWith(join(SITE, 'convert/')))) {
+    if (!file || !file.startsWith(SITE) || (bare && file.startsWith(join(SITE, 'convert/lib/')))) {
       res.writeHead(404).end();
       return;
     }
@@ -143,15 +167,36 @@ async function main() {
     const errors = [];
     tab.on('pageerror', (e) => errors.push(e.message));
     const requests = [];
-    context.on('request', (r) => requests.push(r.url()));
+    const bodies = [];
+    context.on('request', (r) => {
+      requests.push(r.url());
+      if (r.postDataBuffer()) bodies.push(r.url());
+    });
+    // What the page's policy refused, kept by a listener the test adds.
+    await context.addInitScript(() => {
+      window.violations = [];
+      document.addEventListener('securitypolicyviolation', (e) =>
+        window.violations.push(`${e.violatedDirective} ${e.blockedURI}`),
+      );
+    });
 
     await tab.goto(`${base}convert.html?now=${NOW}`);
     await tab.waitForSelector('#convert:not([hidden])');
     await tab.waitForLoadState('load');
     const loaded = requests.length;
+    // The page's own stylesheet and face are in force.
+    const look = await tab.evaluate(async () => {
+      await document.fonts.ready;
+      return {
+        font: getComputedStyle(document.body).fontFamily,
+        loaded: [...document.fonts].some((f) => f.status === 'loaded'),
+      };
+    });
+    if (!look.font.startsWith('"Source Sans Plaid"') || !look.loaded) {
+      fail('look', `the page's stylesheet or face is not in force: ${JSON.stringify(look)}`);
+    }
     for (const u of requests) {
-      if (!u.startsWith(base) && !u.startsWith(FONTS))
-        fail('load', `a request outside the site: ${u}`);
+      if (!u.startsWith(base)) fail('load', `a request outside the site: ${u}`);
     }
     // The network cut: every conversion below runs without it.
     await context.setOffline(true);
@@ -187,9 +232,16 @@ async function main() {
         fail(label, `${bytes.length} bytes differ from Node's ${want.bytes.length}`);
       }
       const shown = await tab.textContent('#result');
-      const sentence = expected.losses.targets[0]?.sentence;
-      if (!sentence || !shown.includes(sentence)) {
-        fail(label, `the loss report's sentence is not on the page: ${sentence}`);
+      // Each of the report's sentences is on the page once.
+      const target = expected.losses.targets[0];
+      for (const said of [
+        target.counts,
+        target.leftOut?.sentence,
+        ...target.lost.map((f) => f.sentence),
+        ...target.dropped.map((f) => f.sentence),
+      ].filter(Boolean)) {
+        const times = shown.split(said).length - 1;
+        if (times !== 1) fail(label, `the page says ${times} times: ${said}`);
       }
       for (const w of expected.warnings) {
         if (!shown.includes(w)) fail(label, `warning not shown: ${w}`);
@@ -231,7 +283,15 @@ async function main() {
       await tab.fill('#choice-name', 'Lake stories');
       await tab.press('#choice-name', 'Tab');
       await idle();
-      await tab.selectOption(`#choice-roles-${ft}`, 'off');
+      // The roles in words, as describe labels them.
+      const shownRoles = await tab.$$eval(`#choice-roles-${ft} option`, (os) =>
+        os.map((o) => o.textContent),
+      );
+      const labels = choices.roles.items[ft].options.map((o) => o.label);
+      if (shownRoles.join() !== labels.join() || labels.includes('sentenceField')) {
+        fail(label, `the roles read ${shownRoles.join(', ')}`);
+      }
+      await tab.selectOption(`#choice-roles-${ft}`, { label: 'Don’t import' });
       await idle();
       const given = {
         name: { value: 'Lake stories' },
@@ -280,9 +340,30 @@ async function main() {
     }
     await refusal('a file no format reads, read as ELAN', 'unknown', 'eaf', 'eaf');
 
-    const after = requests.slice(loaded).filter((u) => !/^(blob|data):/.test(u));
+    // The downloads are blob: URLs the page made, which leave nothing.
+    const after = requests.slice(loaded).filter((u) => !u.startsWith('blob:'));
     for (const u of after) fail('after the load', `a request: ${u}`);
-    console.log(`requests after the load: ${after.length}`);
+    for (const u of bodies) fail('a request with a body', u);
+    const outside = requests.filter((u) => !u.startsWith(origin) && !u.startsWith('blob:'));
+    for (const u of outside) fail('another host', u);
+    console.log(
+      `requests: ${loaded} in the load, all to the site, ${after.length} after it, ${bodies.length} with a body`,
+    );
+    const kept = await tab.evaluate(async () => ({
+      localStorage: localStorage.length,
+      sessionStorage: sessionStorage.length,
+      cookie: document.cookie,
+      indexedDB: (await indexedDB.databases()).length,
+      caches: (await caches.keys()).length,
+      serviceWorkers: (await navigator.serviceWorker?.getRegistrations())?.length ?? 0,
+    }));
+    if (Object.values(kept).some(Boolean)) fail('kept', JSON.stringify(kept));
+    console.log(`kept after the conversions: ${JSON.stringify(kept)}`);
+    const violations = await tab.evaluate(() => window.violations);
+    for (const v of violations) fail('the page’s policy', v);
+    const policy = await tab.$eval('meta[http-equiv="Content-Security-Policy"]', (m) => m.content);
+    if (!/connect-src 'none'/.test(policy)) fail('the page’s policy', policy);
+    console.log(`policy violations: ${violations.length}`);
     for (const e of errors) fail('page', e);
 
     // The page with no converter beside it.

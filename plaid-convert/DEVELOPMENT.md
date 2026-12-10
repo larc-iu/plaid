@@ -112,10 +112,13 @@ bb convert-browser   # the browser build in Chromium against the Node build
 bb convert-page      # the docs site's converter page in Chromium against the Node build
 ```
 
-`page/` holds the converter's page on the docs site, `convert.html`, which
-`bb docs` builds with the browser build beside it in `_site/convert/`.
-`e2e/page.mjs` runs that page with the network cut after it loads and
-compares each download with the Node build's bytes.
+`page/` holds the converter's page on the docs site, hand-written HTML,
+which `bb docs` copies to `_site/convert.html` with its stylesheet, script
+and plaid-ui's Source Sans 3 in `_site/convert/` and the browser build in
+`_site/convert/lib/`.
+`e2e/page.mjs` runs that page with the network cut after it loads,
+compares each download with the Node build's bytes, and checks that the
+page reaches no other host, sends nothing and keeps nothing.
 
 `e2e/losses.mjs` converts every fixture and the kitchen sink's archives to
 every format the converter reads back, reads each output back, and checks
