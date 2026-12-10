@@ -1,8 +1,9 @@
-// The package's public face, as someone outside meets it: only the entries
-// the build makes the package from (tool/index.js, the main entry, and
-// tool/server.js, the server entry) are imported, and each function the main
-// entry exports is called once on made-up data. A name added to or taken
-// from an entry fails its first test until this file says so.
+// The package's public face, as someone outside meets it: only its entries
+// are imported (tool/index.js, the main entry the build makes the package
+// from, and tool/server.js, the server entry, which stays in the repository
+// and is not built), and each function the main entry exports is called once
+// on made-up data. A name added to or taken from an entry fails its first
+// test until this file says so. test/outside.mjs checks the packed package.
 //
 // The same tests run on the Node build (dist/node/plaid-convert.mjs) when
 // there is one built after the last change to src/ and tool/: a build
@@ -16,7 +17,6 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BUILT = join(HERE, 'dist/node/plaid-convert.mjs');
-const BUILT_SERVER = join(HERE, 'dist/node/plaid-convert-server.mjs');
 const newest = (dir) =>
   Math.max(
     ...readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -29,10 +29,6 @@ const builtIsCurrent =
 const ENTRIES = [
   ['tool/index.js', () => import('../tool/index.js')],
   ...(builtIsCurrent ? [['dist/node/plaid-convert.mjs', () => import(BUILT)]] : []),
-];
-const SERVER_ENTRIES = [
-  ['tool/server.js', () => import('../tool/server.js')],
-  ...(builtIsCurrent ? [['dist/node/plaid-convert-server.mjs', () => import(BUILT_SERVER)]] : []),
 ];
 
 const NOW = '2026-12-10T12:00:00.000Z';
@@ -203,9 +199,9 @@ describe.each(ENTRIES)('the public entry, %s', (entry, load) => {
   });
 });
 
-describe.each(SERVER_ENTRIES)('the server entry, %s', (entry, load) => {
+describe('the server entry, tool/server.js', () => {
   it('exports these names and no others, each a function of a client it is given', async () => {
-    const server = await load();
+    const server = await import('../tool/server.js');
     expect(Object.keys(server).sort()).toEqual(['exportProject', 'importFiles', 'snapshotProject']);
     for (const f of Object.values(server)) expect(typeof f).toBe('function');
   });

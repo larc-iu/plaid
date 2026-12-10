@@ -4,29 +4,19 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-// The converter's builds carry Plaid IGT's importers and exporters and what
-// they import, and nothing of the app's screens. React, react-dom and sonner
-// are for screens, and a component file is a screen. Each would add weight
-// and, in a page, code that touches the document (sonner inserts its styles
-// when it loads).
+// The converter's builds carry the package's own readers and writers and
+// what they import, and nothing of the app's screens. React, react-dom and
+// sonner are for screens, and a component file is a screen. Each would add
+// weight and, in a page, code that touches the document (sonner inserts its
+// styles when it loads). The server entry, which runs the app's own code, is
+// not built (vite.config.js).
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-// Plain modules that live under components/ beside the screens that use
-// them, and that the importers and exporters run: the project setup, the
-// search the LIFT examples come from. None of
-// them imports React.
-const PLAIN_UNDER_COMPONENTS = new Set([
-  'plaid-igt/src/components/projects/setup/executeSetup.js',
-  'plaid-igt/src/components/projects/search/searchRunner.js',
-  'plaid-igt/src/components/projects/search/searchQueries.js',
-  'plaid-igt/src/components/projects/search/hitsCsv.js',
-]);
 
 const forbidden = (id) =>
   /\/node_modules\/(react|react-dom|sonner|scheduler)\//.test(`/${id}`) ||
   /\.jsx$/.test(id) ||
-  (/\/components\//.test(id) && !PLAIN_UNDER_COMPONENTS.has(id));
+  /\/components\//.test(id);
 
 let builds;
 beforeAll(async () => {
@@ -43,7 +33,7 @@ describe.each(['node', 'browser'])('the %s build', (mode) => {
     expect(Object.keys(builds[mode].modules).filter(forbidden)).toEqual([]);
   });
 
-  it('holds what the converter needs, the app’s runs in the server entry alone', () => {
+  it('holds what the converter needs, and none of the app’s runs', () => {
     const { modules } = builds[mode];
     for (const id of [
       'plaid-convert/src/ui/lib/filename.js',
@@ -52,16 +42,23 @@ describe.each(['node', 'browser'])('the %s build', (mode) => {
     ]) {
       expect(modules, id).toHaveProperty([id]);
     }
-    const server = loaded(mode, 'plaid-convert-server');
     for (const id of [
       'plaid-igt/src/export/runExport.js',
       'plaid-igt/src/import/runProjectImport.js',
       'plaid-ui/src/lib/i18n.js',
     ]) {
-      expect(server, id).toContain(id);
+      expect(modules, id).not.toHaveProperty([id]);
     }
-    // React's half of the language layer stays out.
-    expect(modules).not.toHaveProperty(['plaid-ui/src/lib/i18nMarkup.js']);
+    expect(
+      Object.values(builds[mode].chunks)
+        .map((c) => c.entry)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(
+      mode === 'node'
+        ? ['plaid-convert']
+        : ['plaid-convert', 'plaid-convert-in-worker', 'plaid-convert-worker'],
+    );
   });
 
   // The main entry and every chunk it loads hold the package's own code and

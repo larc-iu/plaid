@@ -6,9 +6,7 @@
   "license": "MIT",
   "type": "module",
   "sideEffects": [
-    "./dist/browser/plaid-convert-worker.js",
-    "./dist/browser/plaid-convert-server.js",
-    "./dist/node/plaid-convert-server.mjs"
+    "./dist/browser/plaid-convert-worker.js"
   ],
   "repository": {
     "type": "git",
@@ -27,11 +25,6 @@
       "browser": "./dist/browser/plaid-convert.js",
       "node": "./dist/node/plaid-convert.mjs",
       "default": "./dist/browser/plaid-convert.js"
-    },
-    "./server": {
-      "browser": "./dist/browser/plaid-convert-server.js",
-      "node": "./dist/node/plaid-convert-server.mjs",
-      "default": "./dist/browser/plaid-convert-server.js"
     },
     "./in-worker": "./dist/browser/plaid-convert-in-worker.js",
     "./worker": "./dist/browser/plaid-convert-worker.js",

@@ -1,20 +1,18 @@
-// The converter's two builds, each self-contained, so they run with no
-// install and no access to this repository:
+// The converter's two builds of its main entry (tool/index.js), each
+// self-contained, so they run with no install and no access to this
+// repository:
 //
 //   vite build                 dist/node/, for plain Node and
 //                              bin/plaid-convert.mjs:
-//     plaid-convert.mjs           the main entry (tool/index.js), the
-//                                 package's own code alone
-//     plaid-convert-server.mjs    the server entry (tool/server.js), with
-//                                 Plaid IGT's, plaid-ui's and the client's
-//                                 code inside
-//     plaid-convert-shared-*.mjs  what the two share
+//     plaid-convert.mjs           the main entry, the package's own code alone
 //   vite build --mode browser  dist/browser/, ES modules a static page loads:
 //     plaid-convert.js            the main entry, convert() on the page's thread
-//     plaid-convert-server.js     the server entry
 //     plaid-convert-worker.js     the Web Worker convertInWorker() starts
 //     plaid-convert-in-worker.js  convertInWorker(), importing nothing
 //     plaid-convert-shared-*.js   what those share
+//
+// The server entry (tool/server.js) is not built: it is not in the published
+// package, and the repository's scripts and tests import its source.
 //
 // `npm run build` makes both (vite from plaid-igt's node_modules).
 //
@@ -26,7 +24,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plaidUiDeps } from '../plaid-ui/vite.js';
 import { plaidConvertDeps } from './vite.js';
 
 const r = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -50,7 +47,7 @@ const licenses = () => ({
       }
     }
     const rule = `\n\n${'-'.repeat(72)}\n\n`;
-    const own = `Plaid: plaid-convert, and the Plaid IGT, plaid-ui and plaid-client code in it\n\n${readFileSync(r('../LICENSE'), 'utf8').trim()}`;
+    const own = `Plaid: plaid-convert\n\n${readFileSync(r('../LICENSE'), 'utf8').trim()}`;
     const theirs = [...dirs].sort().map((dir) => {
       const { name, version, license } = JSON.parse(
         readFileSync(join(dir, 'package.json'), 'utf8'),
@@ -72,15 +69,6 @@ const licenses = () => ({
   },
 });
 
-// tx(), the one part of plaid-ui's language layer that needs React, is in
-// i18nMarkup.js, which i18n.js re-exports. Nothing the converter runs calls
-// it, but a bundler keeps a module that might do something when imported,
-// and React's CommonJS with it. The module only defines tx(), so saying so
-// leaves both out (closure.test.js checks that React stays out).
-const treeshake = {
-  moduleSideEffects: [{ test: /\/plaid-ui\/src\/lib\/i18nMarkup\.js$/, sideEffects: false }],
-};
-
 // The unminified Node build marks each module with a comment naming its
 // path from the build's folder, which differs from one checkout to another
 // (a node_modules linked elsewhere). The comments go, so the same code
@@ -95,14 +83,7 @@ const noBuildPaths = () => ({
 const shared = {
   root: r('.'),
   logLevel: 'warn',
-  plugins: [plaidUiDeps(IGT), plaidConvertDeps(IGT), licenses(), noBuildPaths()],
-  resolve: {
-    alias: {
-      '@ui': r('../plaid-ui/src'),
-      '@/': `${r('../plaid-igt/src')}/`,
-      '@larc-iu/plaid-client': r('../plaid-client-js/src/index.js'),
-    },
-  },
+  plugins: [plaidConvertDeps(IGT), licenses(), noBuildPaths()],
 };
 
 const node = {
@@ -116,11 +97,7 @@ const node = {
     sourcemap: false,
     target: 'node20',
     rollupOptions: {
-      treeshake,
-      input: {
-        'plaid-convert': r('tool/index.js'),
-        'plaid-convert-server': r('tool/server.js'),
-      },
+      input: { 'plaid-convert': r('tool/index.js') },
       output: {
         entryFileNames: '[name].mjs',
         chunkFileNames: 'plaid-convert-shared-[hash].mjs',
@@ -143,14 +120,12 @@ const browser = {
     lib: {
       entry: {
         'plaid-convert': r('tool/index.js'),
-        'plaid-convert-server': r('tool/server.js'),
         'plaid-convert-worker': r('tool/worker.js'),
         'plaid-convert-in-worker': r('tool/inWorker.js'),
       },
       formats: ['es'],
     },
     rollupOptions: {
-      treeshake,
       // Whitespace too: Vite's library mode keeps it for ES output.
       output: { chunkFileNames: 'plaid-convert-shared-[hash].js', minify: true },
     },

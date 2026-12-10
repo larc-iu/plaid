@@ -1,17 +1,19 @@
-// The package's server entry (`@larc-iu/plaid-convert/server`): an export of
-// a project a Plaid server holds, an import of files into a new project on
-// one, and a snapshot of a project read from one, each the way the app's
-// screens do it, through a client (plaid-client-js) the caller passes.
-// Everything they decide is in src/: a review (importers.js) says what to
-// send, and the preset and the formats are convert.js's.
+// The converter's server entry: an export of a project a Plaid server holds,
+// an import of files into a new project on one, and a snapshot of a project
+// read from one, each the way the app's screens do it, through a client
+// (plaid-client-js) the caller passes. It stays in the repository for its
+// scripts and tests, which import this file: it is not built and not in the
+// published package. Everything they decide is in src/: a review
+// (importers.js) says what to send, and the preset and the formats are
+// convert.js's.
 //
 // It runs Plaid IGT's own export and import runs, so, unlike the main entry
 // (index.js), it reaches the rest of the repository: plaid-igt, plaid-ui
-// and the client, which the build bundles in. Importing it runs what those
-// modules run when imported: plaid-ui's language layer starts i18next in
-// English, the only language the tool speaks, and the client's write queue
-// listens for a page being hidden. The boundary test exempts this file and
-// what it reaches by name, and the main entry does not import it.
+// and the client. Importing it runs what those modules run when imported:
+// plaid-ui's language layer starts i18next in English, the only language
+// the tool speaks, and the client's write queue listens for a page being
+// hidden. The boundary test exempts this file and what it reaches by name,
+// and the main entry does not import it.
 //
 // Its answers are in English, as the main entry's are (shown.js).
 
