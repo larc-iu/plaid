@@ -76,11 +76,12 @@ const nextPaint = () =>
  * prepareRecordingWith (readyRecording.js) gives it: `canPlay` decides a file
  * that is not a WAV (browserCanPlay unless given), and `onConvert(name)` is
  * told before a conversion, which holds the tab for about 30 ms a MB, and the
- * screen paints once before it starts.
+ * screen paints once before it starts. A conversion that fails is logged.
  */
 export function prepareRecording(file, { canPlay = browserCanPlay, onConvert } = {}) {
   return prepareRecordingWith(file, {
     canPlay,
+    onConvertFailed: (error) => console.error('Converting a recording failed:', error),
     onConvert:
       onConvert &&
       (async (name) => {

@@ -17,9 +17,10 @@ const fileReader = (file) => async (from, to) =>
  *   `{ refused: '<message naming the file>' }`
  *
  * `canPlay(file)` decides a file that is not a WAV. `onConvert(name)` is
- * told, and awaited, before a conversion.
+ * told, and awaited, before a conversion, and `onConvertFailed(error)` is
+ * told why one failed (the app logs it).
  */
-export async function prepareRecordingWith(file, { canPlay, onConvert }) {
+export async function prepareRecordingWith(file, { canPlay, onConvert, onConvertFailed }) {
   const name = file.name || 'recording';
   const info = await readWavInfo(fileReader(file), file.size).catch(() => null);
   if (info) {
@@ -41,7 +42,7 @@ export async function prepareRecordingWith(file, { canPlay, onConvert }) {
           convertedFrom: wavCodingName(info.tag, info.bitsPerSample),
         };
       } catch (error) {
-        console.error('Converting a recording failed:', error);
+        onConvertFailed?.(error);
         return { refused: message('{name} could not be converted to PCM WAV.', { name }) };
       }
     }
