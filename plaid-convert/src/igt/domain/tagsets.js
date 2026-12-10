@@ -36,6 +36,7 @@
 
 import { canNameWord, isBoundType } from './affixMarkers.js';
 import { IGT_NAMESPACE } from './igtConfig.js';
+import { byFolded } from '../view/order.js';
 
 const str = (v) => (typeof v === 'string' ? v : '');
 export const stripSpace = (s) => s.replace(/\s+/gu, '');
@@ -410,9 +411,10 @@ export const tagsetHas = (tagset, part) => {
  * The order a person expects to read a list of abbreviations in: alphabetical
  * without regard to case, and with numbers in numeric order (1SG, 2SG, 3PL,
  * ABL, dog, NOM). Two values that differ only in case still get a fixed order.
+ * The fixed order of a list a person reads (view/order.js, rule 2), the one
+ * the LaTeX book lists abbreviations in, the same on every machine.
  */
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-export const compareValues = (a, b) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+export const compareValues = byFolded;
 
 /**
  * A tagset's values in reading order, for DISPLAY: the settings table and the
@@ -543,7 +545,7 @@ const readOffTagsetParts = (attested, tagset) => {
   }
   return [...counts.entries()]
     .map(([part, count]) => ({ part, count, lexical: lexical.get(part) }))
-    .sort((a, b) => b.count - a.count || a.part.localeCompare(b.part));
+    .sort((a, b) => b.count - a.count || compareValues(a.part, b.part));
 };
 
 /**
@@ -604,7 +606,7 @@ export const offTagsetValues = (attested, tagset) => {
       ...violations.filter((v) => !seen.has(`${v.begin}:${v.end}:${v.reason}`)),
     ].sort((a, b) => a.begin - b.begin);
   }
-  return [...byValue.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  return [...byValue.values()].sort((a, b) => b.count - a.count || compareValues(a.value, b.value));
 };
 
 /**

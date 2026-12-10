@@ -9,15 +9,9 @@
 // put in NFC first, which is what the FLEx importer already forces on the way
 // in.
 //
-// ORDER. Comparing with `<` is code-point order, which files every letter
-// outside ASCII after `z`: a Yoruba lexicon listed `ẹja` and the seven `ọ`
-// words below the end of the alphabet. `localeCompare` puts them back among
-// the letters they belong with.
-//
-// This is the LOCALE's order, not a dictionary's own. A stated alphabet
-// (n-graphs, a custom order) lives in `config.dict` and only plaid-dict honours
-// it. Locale order is right for the overwhelming majority of scripts and is a
-// great deal righter than code points.
+// ORDER. The screens' alphabetical order of user text, in the person's
+// language, is plaid-ui's own (plaid-ui/src/domain/collation.js). What the
+// package returns or writes is ordered by igt/view/order.js alone.
 
 /** A string in NFC. Null-safe, so a missing form reads as empty. */
 export const nfc = (s) => String(s ?? '').normalize('NFC');
@@ -28,13 +22,6 @@ export const nfc = (s) => String(s ?? '').normalize('NFC');
  * another.
  */
 export const collationKey = (s) => nfc(s).toLowerCase();
-
-/**
- * Alphabetical order for two pieces of user text. Numeric, so "a 10" follows
- * "a 9" rather than "a 1".
- */
-export const compareText = (a, b) =>
-  collationKey(a).localeCompare(collationKey(b), undefined, { numeric: true });
 
 // One collator for every name sort: made once, since a sort compares
 // thousands of times and `localeCompare` with options builds one per call.

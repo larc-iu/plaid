@@ -48,6 +48,7 @@ import s41 from '../../../plaid-ui/src/domain/pendingIds.js?raw';
 import s42 from '../../../plaid-ui/src/domain/setupGuard.js?raw';
 import s43 from '../../../plaid-ui/src/lib/i18n.js?raw';
 import s44 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
+import s45 from '../../../plaid-convert/src/igt/view/order.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -66,6 +67,7 @@ export const SOURCE_TEXTS = {
   'plaid-convert/src/igt/domain/vocabFields.js': s13,
   'plaid-convert/src/igt/domain/vocabLookup.js': s14,
   'plaid-convert/src/igt/domain/zeroMorph.js': s15,
+  'plaid-convert/src/igt/view/order.js': s45,
   'plaid-convert/src/messages.js': s16,
   'plaid-convert/src/ui/domain/collation.js': s17,
   'plaid-convert/src/ui/domain/glossCase.js': s18,

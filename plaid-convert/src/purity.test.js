@@ -155,19 +155,10 @@ const KNOWN = {
   'plaid-convert/src/ui/lib/errors.js': [
     "storage | return globalThis.localStorage?.getItem('userId') || null;",
   ],
-  // The tagset editor's order of values and its summaries, in the person's
-  // language, beside the tagset readers the LaTeX book uses. Moving them to
-  // the editor's code ends these.
-  'plaid-convert/src/igt/domain/tagsets.js': [
-    "the person's language | .sort((a, b) => b.count - a.count || a.part.localeCompare(b.part));",
-    "the person's language | const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });",
-    "the person's language | return [...byValue.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));",
-  ],
   // Orders the readers, the loss report and the shared name collation sort
   // in, by the machine's language and ICU. An order is part of what they
   // give, and this move changes no order. A fixed collation ends them.
   'plaid-convert/src/ui/domain/collation.js': [
-    "the person's language | collationKey(a).localeCompare(collationKey(b), undefined, { numeric: true });",
     "the person's language | const numericCollator = new Intl.Collator(undefined, { numeric: true });",
   ],
   'plaid-convert/src/igt/import/flex/flextextParser.js': [
