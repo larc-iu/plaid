@@ -296,12 +296,14 @@ const packageEntries = () => {
 
 // The converter's build entries: its package.json publishes the bundles
 // plaid-convert/vite.config.js makes from these, and each is named there as
-// r('tool/<file>').
+// r('tool/<file>'). The server entry, tool/server.js, is not built: it is the
+// entry the repository's parity and identity scripts import
+// (plaid-convert/e2e/), an entry all the same.
 const convertEntries = () => {
   const config = path.join(repo, 'plaid-convert/vite.config.js');
   if (!fs.existsSync(config)) return [];
   const src = fs.readFileSync(config, 'utf8');
-  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g)]
+  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g), [null, 'tool/server.js']]
     .map((m) => resolveFile(path.posix.join('plaid-convert', m[1])))
     .filter(Boolean);
 };
