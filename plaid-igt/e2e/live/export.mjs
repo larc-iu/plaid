@@ -21,6 +21,7 @@ import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { newPreset } from '../../src/export/presets.js';
 import { runExport } from '../../src/export/runExport.js';
 import { fixture } from '../../src/test/fixturesDir.js';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 const BACKUP = fixture('lezgi.fwbackup');
 const KEEP = process.argv.includes('--keep');
@@ -96,7 +97,11 @@ try {
     onProgress: ({ done, total, name }) =>
       name && console.log(`  plain ${done + 1}/${total} ${name}`),
   });
-  check(plain.warnings.length === 0, 'plain export has no warnings', plain.warnings.join('; '));
+  check(
+    plain.warnings.length === 0,
+    'plain export has no warnings',
+    plain.warnings.map(formatMessage).join('; '),
+  );
   check(plain.filename.endsWith('-export.zip'), 'plain export is a zip', plain.filename);
   const plainEntries = unzipSync(new Uint8Array(await plain.blob.arrayBuffer()));
   const plainDocs = Object.keys(plainEntries).filter((p) => p.startsWith('documents/'));
@@ -137,13 +142,15 @@ try {
   // (1761cbfdc): the slice holds one, "вушата" before the suffix "-ни" in
   // text 14, whose FLEx bundle has a form and no morph, so FLEx itself gives it
   // no type. Anything else is a fault.
+  // A warning is a message (plaid-convert/src/messages.js), read in English.
+  const flexSaid = flex.warnings.map(formatMessage);
   check(
-    JSON.stringify(flex.warnings) ===
+    JSON.stringify(flexSaid) ===
       JSON.stringify([
         '1 morpheme in words of two or more morphemes has no type. FLEx reads it as a stem unless its entry carries a morph type.',
       ]),
     'flextext export warns only of the one untyped morpheme',
-    flex.warnings.join('; '),
+    flexSaid.join('; '),
   );
   const flexEntries = unzipSync(new Uint8Array(await flex.blob.arrayBuffer()));
   const flexPaths = Object.keys(flexEntries);
@@ -252,7 +259,11 @@ try {
     onProgress: ({ done, total, name }) =>
       name && console.log(`  native ${done + 1}/${total} ${name}`),
   });
-  check(native.warnings.length === 0, 'native export has no warnings', native.warnings.join('; '));
+  check(
+    native.warnings.length === 0,
+    'native export has no warnings',
+    native.warnings.map(formatMessage).join('; '),
+  );
   const nativeEntries = unzipSync(new Uint8Array(await native.blob.arrayBuffer()));
   const nativeJson = {};
   let parseFailed = null;

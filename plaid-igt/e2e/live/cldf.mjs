@@ -29,6 +29,7 @@ import { newPreset } from '../../src/export/presets.js';
 import { discoverExportLayers } from '../../src/export/exportLayers.js';
 import { IgtDocument, loadProjectVocabularies } from '../../src/domain/IgtDocument.js';
 import { readLanguages } from '../../src/domain/igtConfig.js';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 const CORE_URL = process.env.PLAID_CORE_URL || 'http://localhost:8085';
 const KEEP = process.argv.includes('--keep');
@@ -218,7 +219,7 @@ try {
   console.log(
     `  ${exported.filename}, ${bytes.length} bytes, ${exported.warnings.length} warnings`,
   );
-  for (const w of exported.warnings) console.log('    warning:', w);
+  for (const w of exported.warnings) console.log('    warning:', formatMessage(w));
 
   const dir = mkdtempSync(join(tmpdir(), 'cldf-live-'));
   for (const [path, data] of Object.entries(unzipSync(bytes))) {

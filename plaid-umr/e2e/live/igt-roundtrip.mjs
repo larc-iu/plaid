@@ -40,6 +40,7 @@ import { UmrDocument } from '../../src/domain/UmrDocument.js';
 import { adoptSubstrate } from '../../src/domain/umrProjectSetup.js';
 import { parseUmrFile } from '../../src/domain/format/umrFile.js';
 import { fixture } from './fixturesDir.mjs';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 const KEEP = process.argv.includes('--keep');
 const FILE = process.env.LEZGI || fixture('lezgi.flextext');
@@ -410,7 +411,7 @@ try {
   check(
     exported.warnings.length === 0,
     'the archive exports cleanly',
-    exported.warnings.join('; '),
+    exported.warnings.map(formatMessage).join('; '),
   );
   const archive = readNativeArchive(new Uint8Array(await exported.blob.arrayBuffer()));
   const ran = await runArchiveImport({
@@ -421,7 +422,11 @@ try {
   });
   const setupB = { projectId: ran.projectId };
   const imported = ran.result;
-  check(imported.warnings.length === 0, 'and imports cleanly', imported.warnings.join('; '));
+  check(
+    imported.warnings.length === 0,
+    'and imports cleanly',
+    imported.warnings.map((w) => formatMessage(w.text ?? w)).join('; '),
+  );
   const projectB = await client.projects.get(setupB.projectId);
   const [{ id: documentB }] = await client.projects.listDocuments(setupB.projectId);
   const loadB = () =>

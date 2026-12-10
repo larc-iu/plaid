@@ -54,6 +54,7 @@ import { readNativeArchive } from '../../src/import/native/readArchive.js';
 import { stripAttribution } from '../../src/import/native/commentAttribution.js';
 import { runArchiveImport } from '../../src/import/native/run.js';
 import { fixture } from '../../src/test/fixturesDir.js';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 const BACKUP = fixture('lezgi.fwbackup');
 const KEEP = process.argv.includes('--keep');
@@ -112,12 +113,14 @@ async function exportNative(projectId, expectedWarnings = []) {
   const project = await client.projects.get(projectId);
   const preset = newPreset('plaid-igt-json', discoverExportLayers(project), 'rt');
   const result = await runExport({ client, project, preset, scope: { type: 'project' } });
+  // A warning is a message (plaid-convert/src/messages.js), read in English.
+  const said = result.warnings.map(formatMessage);
   check(
-    stableStringify(result.warnings) === stableStringify(expectedWarnings),
+    stableStringify(said) === stableStringify(expectedWarnings),
     expectedWarnings.length
       ? `export of ${project.name} warns exactly as expected`
       : `export of ${project.name} has no warnings`,
-    result.warnings.join('; '),
+    said.join('; '),
   );
   return readNativeArchive(new Uint8Array(await result.blob.arrayBuffer()));
 }
@@ -747,7 +750,7 @@ try {
   check(
     importRes.warnings.length === 0,
     'native import has no warnings',
-    importRes.warnings.join('; '),
+    importRes.warnings.map((w) => formatMessage(w.text ?? w)).join('; '),
   );
   check(importRes.imported === archiveA.documents.length, 'all documents imported');
 
