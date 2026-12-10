@@ -176,45 +176,6 @@ const KNOWN = {
   ],
   // countOf writes a number in the machine's own way, for the English-only
   // screens. The export writes its README's numbers itself (writeExport.js).
-  // Writes to a server through the client its caller passes in, each moved
-  // as it was. Moving each to the app, as updateExportPresets went back,
-  // ends it. ensureLayerConstraints' declaration in one audited operation:
-  'plaid-convert/src/ui/lib/layerConstraints.js': [
-    'a server, through a client passed in | await client.batched((b) => toDeclare.forEach((p) => declare(b, p.entry, p.target)));',
-    'a server, through a client passed in | await client.withOperation(',
-    'a server, through a client passed in | const answers = await client.batched((b) =>',
-  ],
-  // recordProjectLanguages, the project's languages written after an import:
-  'plaid-convert/src/igt/import/projectLanguages.js': [
-    "a server, through a client passed in | await client.projects.setConfig(project.id, IGT_NAMESPACE, 'languages', next);",
-  ],
-  // Reads from a server through a client passed in, and logs what failed.
-  // priorImports reads every document of a project for its import stamps:
-  'plaid-convert/src/igt/import/stamps.js': [
-    'a server, through a client passed in | const docs = await Promise.all(listed.map((d) => client.documents.get(d.id)));',
-    'a server, through a client passed in | const listed = await client.projects.listDocuments(projectId);',
-    "the console | .catch((err) => console.error('Could not read what is already imported:', err));",
-  ],
-  // mediaUploadFailure reads the server's upload limit for its wording:
-  'plaid-convert/src/igt/import/mediaUpload.js': [
-    'a server, through a client passed in | max = (await client.server.limits())?.mediaFileBytes ?? null;',
-  ],
-  // valueRefusals asks the server which values a rule would refuse, and
-  // reachableCount logs a count it could not read:
-  'plaid-convert/src/igt/domain/igtLayerRules.js': [
-    'a server, through a client passed in | client.spanLayers',
-    "the console | console.warn('Could not count the doubled annotations:', err);",
-  ],
-  // Logs a recording the browser could not convert, beside the message it
-  // returns. Returning the error alone ends it.
-  'plaid-convert/src/igt/domain/media/readyRecording.js': [
-    "the console | console.error('Converting a recording failed:', error);",
-  ],
-  // isRtlBox asks the page's layout which way a field runs, false where
-  // there is none. Its callers are the screens: moving it there ends it.
-  'plaid-convert/src/ui/lib/bidi.js': [
-    "the page | return globalThis.getComputedStyle?.(el)?.direction === 'rtl';",
-  ],
   'plaid-convert/src/ui/lib/plural.js': [
     "the person's language | `${n.toLocaleString()} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;",
   ],
