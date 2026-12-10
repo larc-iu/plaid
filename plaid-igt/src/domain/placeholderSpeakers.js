@@ -16,7 +16,7 @@ const speakerOf = (tok) => (tok.metadata?.speaker || '').trim();
 const overlap = (a, b) => timeBeginOf(a) < timeEndOf(b) && timeEndOf(a) > timeBeginOf(b);
 
 /** The placeholder speaker `n`. */
-export const placeholderSpeaker = (n) => t('Speaker {n}', { n });
+const placeholderSpeaker = (n) => t('Speaker {n}', { n });
 
 /**
  * The speakers to give, `Map<id, label>`: one for each unlabelled segment of
