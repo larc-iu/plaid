@@ -3,7 +3,7 @@ name: Build and Deploy Docs
 on:
   push:
     branches: [ master ]
-    paths: [ 'bb/pipeline.clj', 'plaid-core/docs/**', 'plaid-ud/docs/**', 'plaid-igt/docs/**', 'plaid-umr/docs/**', 'plaid-client-js/src/**', 'plaid-client-py/src/**', 'plaid-ui/public/**' ]
+    paths: [ 'bb/pipeline.clj', 'plaid-core/docs/**', 'plaid-convert/**', 'plaid-ud/docs/**', 'plaid-igt/docs/**', 'plaid-umr/docs/**', 'plaid-client-js/src/**', 'plaid-client-py/src/**', 'plaid-ui/public/**' ]
   workflow_dispatch:
 
 permissions:
@@ -30,7 +30,18 @@ jobs:
       uses: actions/setup-node@v6
       with:
         node-version: '24'
-        
+        cache: npm
+        cache-dependency-path: plaid-igt/package-lock.json
+
+    # plaid-igt's tools build the converter that convert.html runs. Best-effort,
+    # as the API references are in bb docs: should this fail, the converter's
+    # build is skipped, the page says the converter is unavailable, and the
+    # rest of the site still deploys.
+    - name: Install plaid-igt, whose tools build the converter
+      continue-on-error: true
+      working-directory: plaid-igt
+      run: npm ci
+
     - name: Install Asciidoctor and CodeRay
       run: gem install asciidoctor coderay
 

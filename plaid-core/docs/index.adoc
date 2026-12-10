@@ -92,6 +92,10 @@ If you are interested in learning more about Plaid's core concepts or using one 
     <span class="ico"><svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
     <div class="txt"><b>Development Guide</b><span>Build Plaid from source and work on the server or the bundled apps.</span></div>
   </a>
+  <a href="convert.html">
+    <span class="ico"><svg viewBox="0 0 24 24"><polyline points="17 3 21 7 17 11"/><line x1="3" y1="7" x2="21" y2="7"/><polyline points="7 13 3 17 7 21"/><line x1="21" y1="17" x2="3" y2="17"/></svg></span>
+    <div class="txt"><b>Plaid Converter</b><span>Convert FLEx, ELAN, CLDF and other files in the browser.</span></div>
+  </a>
 </div>
 ++++
 
