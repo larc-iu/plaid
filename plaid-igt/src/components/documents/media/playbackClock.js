@@ -26,5 +26,12 @@ export function createPlaybackClock() {
   };
 }
 
-/** The clock's time, re-rendering the caller on every change. */
-export const useClockTime = (clock) => useSyncExternalStore(clock.subscribe, clock.get);
+/**
+ * The clock's time, re-rendering the caller on every change, or with `step`
+ * only when the time rounded to a multiple of `step` changes. The snapshot is
+ * that rounded time, so a frame that leaves it as it was renders nothing.
+ */
+export const useClockTime = (clock, step = 0) =>
+  useSyncExternalStore(clock.subscribe, () =>
+    step > 0 ? Math.round(clock.get() / step) * step : clock.get(),
+  );

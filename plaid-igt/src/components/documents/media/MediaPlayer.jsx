@@ -32,10 +32,13 @@ import { t } from '@ui/lib/i18n.js';
 const MEDIA_ERR_NETWORK = 2;
 const MEDIA_ERR_DECODE = 3;
 
-// The seek bar moves every frame while the recording plays, so it reads the
-// clock itself and is the only thing that re-renders with it.
+// The seek bar reads the clock itself, so it is the only thing that re-renders
+// as the recording plays. It is drawn again only when the thumb would move by
+// a 2000th of the bar, under a pixel on any screen, not on every frame: a
+// Radix slider drawn sixty times a second was a third of the main thread.
+const SEEK_BAR_STEPS = 2000;
 const SeekBar = ({ clock, max, onSeek, disabled }) => {
-  const time = useClockTime(clock);
+  const time = useClockTime(clock, max > 0 ? max / SEEK_BAR_STEPS : 0);
   return (
     <Slider
       value={[time || 0]}
