@@ -81,7 +81,7 @@ import {
 import { sanitizeFilename } from '../../ui/lib/filename.js';
 import { dedupeFilenames, assembleZip } from './files.js';
 import { exportFormat, formatExt } from './presets.js';
-import { plural } from '../../ui/lib/plural.js';
+import { countOf } from '../../ui/lib/plural.js';
 import { FormatError, joined, message, messageOf } from '../../messages.js';
 import { humanizeError } from '../../ui/lib/errors.js';
 
@@ -146,13 +146,6 @@ const DOCUMENT_WRITERS = {
   plaintext: (view, { preset, layers }) =>
     serializeDocumentPlain(view, intersectSelection(preset.options || {}, layers)),
 };
-
-// A count and its noun in the README, which stays English: the number is
-// written as English writes it ("1,204 entries") on every machine, where
-// plaid-ui's countOf writes it in the machine's own way.
-const countOf = (n, one, many) =>
-  // i18n-ignore: README text in the .zip, which stays English
-  `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;
 
 // The same note, in the README (which stays English) and among the warnings.
 const untypedLine = (n) =>

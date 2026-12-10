@@ -164,16 +164,6 @@ const KNOWN = {
   'plaid-convert/src/igt/export/lift.js': [
     'outside the package | ../../../../plaid-igt/src/export/lift.js',
   ],
-  // Bulk Add's operation label, which History shows, writes its count in the
-  // machine's way.
-  'plaid-convert/src/igt/import/vocabBulkPlan.js': [
-    "the person's language | `Bulk add: ${created.toLocaleString()} ${created === 1 ? 'entry' : 'entries'} added, ${updated} updated`;",
-  ],
-  // countOf writes a number in the machine's own way, for the English-only
-  // screens. The export writes its README's numbers itself (writeExport.js).
-  'plaid-convert/src/ui/lib/plural.js': [
-    "the person's language | `${n.toLocaleString()} ${many === undefined ? plural(n, one) : n === 1 ? one : many}`;",
-  ],
   // The plain text export pads columns by grapheme, which Intl.Segmenter
   // counts. Its rules are not the person's language but they are ICU's, of
   // the version the browser or Node carries. A grapheme splitter of its own

@@ -19,6 +19,7 @@ import {
 } from '../domain/vocabFields.js';
 import { FormatError, message } from '../../messages.js';
 import { sameConfig } from '../../ui/domain/configCells.js';
+import { groupedNumber } from '../../ui/lib/plural.js';
 import { splitForIngest } from './ingestParts.js';
 import {
   DEFAULT_STRATEGIES,
@@ -39,7 +40,7 @@ export const bulkAddLabel = (vocabularyName) => `Bulk add to ${vocabularyName ||
 /** The operation's message in the History once the writes have landed. Stored as written. */
 export const bulkAddMessage = (created, updated) =>
   // i18n-ignore: the operation's message in the History, stored as written
-  `Bulk add: ${created.toLocaleString()} ${created === 1 ? 'entry' : 'entries'} added, ${updated} updated`;
+  `Bulk add: ${groupedNumber(created)} ${created === 1 ? 'entry' : 'entries'} added, ${updated} updated`;
 
 /**
  * The fields a column may fill: every field but an Entry field, which holds a
