@@ -19,7 +19,7 @@
 
 import { PROV, PROV_STATES, readValueProbs } from '@larc-iu/plaid-client';
 import { precedentCounts, pickMajority } from './precedent.js';
-import { isValueAllowed, scanValue, tagsetEnforces } from './tagsets.js';
+import { compareValues, isValueAllowed, scanValue, tagsetEnforces } from './tagsets.js';
 
 const PROV_DETAIL_KEY = PROV.detailKey;
 const PROV_SOURCE_KEY = PROV.sourceKey;
@@ -256,7 +256,7 @@ export function listAlternatives({
       b.count - a.count ||
       (b.prob ?? -1) - (a.prob ?? -1) ||
       Number(b.entry) - Number(a.entry) ||
-      a.value.localeCompare(b.value),
+      compareValues(a.value, b.value),
   );
   return list;
 }

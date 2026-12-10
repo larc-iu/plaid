@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { pairRows as pairRowsOf, pickerFieldOf, pickerLexicon, senseFills } from './pairRows.js';
 import { addPrecedent, createTally, SLOT_LINK } from './precedent.js';
 import { PRECEDENT_SOURCE, TAGSET_SOURCE, VOCAB_ENTRY_SOURCE } from './glossGuess.js';
+import { sortedValues } from './tagsets.js';
 
 // A lexicon of "sell": a headword with no gloss and two senses, and another
 // entry spelled the same.
@@ -241,6 +242,18 @@ describe('pairRows', () => {
     const pairs = rowsOf({ morph: morph(), tagset: { mode: 'closed', values: [{ value: 'PL' }] } });
     expect(pairs[0]).toEqual([null, 'PL']);
     expect(pairs.slice(1).every(([id, v]) => id && v === '')).toBe(true);
+  });
+
+  it('lists a tagset’s values in the tagset editor’s order (sortedValues)', () => {
+    const tagset = {
+      mode: 'closed',
+      values: ['ŋa', 'NOM', 'zo', 'łe', 'ABL', '3SG', '10PL'].map((value) => ({ value })),
+    };
+    const listed = rowsOf({ morph: morph(), tagset })
+      .filter(([id]) => id === null)
+      .map(([, v]) => v);
+    expect(listed).toEqual(sortedValues(tagset).map((v) => v.value));
+    expect(listed).toEqual(['3SG', '10PL', 'ABL', 'NOM', 'zo', 'łe', 'ŋa']);
   });
 
   it('keeps two senses with one gloss apart, and one sense with two glosses', () => {

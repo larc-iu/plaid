@@ -20,7 +20,7 @@
 // takes a link off. Unlinking is the chip's.
 
 import { PROV, PROV_STATES, provState, readValueProbs } from '@larc-iu/plaid-client';
-import { collationKey, compareText } from '@ui/domain/collation.js';
+import { collationKey } from '@ui/domain/collation.js';
 import {
   isTrustedLink,
   PRECEDENT_SOURCE,
@@ -28,7 +28,7 @@ import {
   VOCAB_ENTRY_SOURCE,
 } from './glossGuess.js';
 import { KINDS, precedentCounts, SLOT_LINK } from './precedent.js';
-import { isValueAllowed, tagsetEnforces } from './tagsets.js';
+import { compareValues, isValueAllowed, tagsetEnforces } from './tagsets.js';
 import { groupRankedByHeadword, lexiconView } from './vocabDictionary.js';
 import { rankVocabItems } from './vocabRank.js';
 
@@ -402,15 +402,17 @@ export function pairRows({
   // its own values.
   const tierOf = (r) =>
     enforcing && r.tier === T.LEXICON && r.value === '' ? T.TAGSET + 1 : r.tier;
+  // Values in the tagset editor's order (compareValues, the fixed order of a
+  // list a person reads), so one tagset lists alike here and there.
   list.sort((a, b) => {
     if (tierOf(a) !== tierOf(b)) return tierOf(a) - tierOf(b);
     if (a.tier === T.MODEL) {
       const d = (b.prob ?? -1) - (a.prob ?? -1);
       if (d) return d;
-      return compareText(a.value, b.value) || a.order - b.order;
+      return compareValues(a.value, b.value) || a.order - b.order;
     }
-    if (a.tier === T.PRECEDENT) return b.count - a.count || compareText(a.value, b.value);
-    if (a.tier === T.TAGSET) return compareText(a.value, b.value);
+    if (a.tier === T.PRECEDENT) return b.count - a.count || compareValues(a.value, b.value);
+    if (a.tier === T.TAGSET) return compareValues(a.value, b.value);
     return a.order - b.order;
   });
   for (const r of list) {
