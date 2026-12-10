@@ -1,6 +1,5 @@
 import {
   EMPTY_LANGUAGE,
-  IGT_NAMESPACE,
   hasLanguageIdentity,
   normalizeLanguage,
   readLanguages,
@@ -21,8 +20,8 @@ import {
 // project that already names a language keeps it: this is a first record,
 // never a correction.
 //
-// ONE WRITER. Every importer that READS a language off its source records it
-// through here (FLEx, CLDF, ELAN), so the shape on the project and the rule
+// ONE WRITER. Every importer that READS a language off its source plans its
+// record through here (FLEx, CLDF, ELAN), so the shape on the project and the rule
 // about not correcting one have a single home. The archive import is the one
 // exception and not a writer of this rule: it puts back the record a project
 // already had, verbatim, the way it puts back every other config key.
@@ -41,23 +40,9 @@ const language = (given) => {
 };
 
 /**
- * Record what the source said the project's languages are, unless it already
- * says so itself. `object` and `meta` are each a tag or a record.
- *
- * @returns {Promise<boolean>} whether anything was written.
- */
-export async function recordProjectLanguages(client, project, { object, meta }) {
-  const next = languagesToRecord(project.config, { object, meta });
-  if (!next) return false;
-  await client.projects.setConfig(project.id, IGT_NAMESPACE, 'languages', next);
-  return true;
-}
-
-/**
  * The `igt` `languages` record to write on a project whose config is
  * `config`, or null when it already names a language or the source names
- * none. What `recordProjectLanguages` writes, for an import that plans its
- * writes rather than making them.
+ * none. `object` and `meta` are each a tag or a record.
  */
 export function languagesToRecord(config, { object, meta }) {
   const current = readLanguages(config);
