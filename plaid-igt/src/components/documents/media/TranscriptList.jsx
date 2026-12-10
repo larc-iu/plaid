@@ -20,6 +20,7 @@ import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { formatTime } from './formatTime.js';
 import { MIN_SEGMENT, rangeProblem } from '../../../domain/alignmentTimes.js';
+import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
 import { RUNNING_TIME_MS, useThrottledValue } from './useThrottledValue.js';
 import { setStickySpeaker, useStickySpeaker } from './stickySpeaker.js';
@@ -1316,8 +1317,10 @@ export function TranscriptList({
   );
 
   // A typed or nudged boundary. Legal when the segment keeps a positive length,
-  // stays inside the recording, and does not run into its neighbours in time;
-  // anything else is refused with the reason, and the field goes back.
+  // stays inside the recording, and does not run into a segment with the same
+  // speaker. Anything else is refused with the reason, and the field goes
+  // back. An unlabelled segment it comes to overlap, or this one, is given a
+  // placeholder speaker by the write (placeholderSpeakers.js).
   const handleCommitTime = useCallback(
     async (id, which, seconds) => {
       const sorted = [...doc.alignmentTokens].sort(byTime);
@@ -1326,7 +1329,7 @@ export function TranscriptList({
       const token = sorted[i];
       const timeBegin = which === 'begin' ? seconds : timeBeginOf(token);
       const timeEnd = which === 'end' ? seconds : timeEndOf(token);
-      const problem = rangeProblem(doc.alignmentTokens, id, timeBegin, timeEnd, {
+      const problem = rangeProblem(allAsLabelled(doc.alignmentTokens), id, timeBegin, timeEnd, {
         duration: opsRef.current.duration,
         minWidth: MIN_SEGMENT,
         format: formatTime,

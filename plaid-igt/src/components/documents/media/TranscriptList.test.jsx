@@ -703,8 +703,12 @@ describe('TranscriptList', () => {
       await r.unmount();
     });
 
-    it('refuses a boundary that runs into a neighbour, past the recording, or past its own other end', async () => {
-      const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    it('refuses a boundary that runs into the same speaker, past the recording, or past its own other end', async () => {
+      const ana = TOKENS.map((tok) => ({
+        ...tok,
+        metadata: { ...tok.metadata, speaker: 'Ana' },
+      }));
+      const doc = makeDoc({ body: 'the cat', tokens: ana });
       const r = await renderComponent(element(doc, makeOps({ duration: 4 })));
       const tryValue = async (box, digits) => {
         await r.step(() => box.focus());
@@ -722,6 +726,23 @@ describe('TranscriptList', () => {
       expect(timeGroup(r.container, 2, 'start').dataset.value).toBe('0:01.500');
       expect(timeGroup(r.container, 1, 'end').dataset.value).toBe('0:01.500');
       expect(timeGroup(r.container, 2, 'end').dataset.value).toBe('0:03.000');
+      await r.unmount();
+    });
+
+    // An unlabelled segment may come to overlap: the write gives the
+    // placeholder speakers (placeholderSpeakers.js).
+    it('lets a boundary run into a neighbour when one of the two has no speaker', async () => {
+      const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+      const r = await renderComponent(element(doc, makeOps({ duration: 4 })));
+      // Ana's end, 1.500, typed to 2.500, into the unlabelled 1.5 to 3 s.
+      const box = timeBox(r.container, 1, 'end', 'seconds');
+      await r.step(() => box.focus());
+      await r.step(() => setValue(box, '02'));
+      await r.step(async () => {
+        press(box, 'Enter');
+        await settle();
+      });
+      expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('a', { timeBegin: 0, timeEnd: 2.5 });
       await r.unmount();
     });
   });

@@ -517,33 +517,55 @@ describe('useTimelineOperations: resizing a segment', () => {
   });
 });
 
-// A drag that ends a hair inside a neighbouring segment made a selection the
-// save then refused, after the text was typed. The selection stops at the
-// neighbours' edges as it is drawn, as a dragged edge does.
+// A drag goes over other segments: a new segment has no speaker until the
+// save, which gives placeholder speakers where it overlaps and refuses only
+// the same speaker (placeholderSpeakers.js).
 describe('useTimelineOperations: a drag beside other segments', () => {
   const seg = (id, timeBegin, timeEnd) => ({ id, metadata: { timeBegin, timeEnd } });
 
-  it('stops at the edge of the segment before it and of the one after it', async () => {
+  it('runs over the segment before it and the one after it as drawn', async () => {
     const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2), seg('b', 9, 12)] });
     const h = await mount(ops);
     await mouse(h, 'mousedown', 80);
-    await mouse(h, 'mousemove', 61);
-    expect(h.api.tempSelection).toEqual({ start: 6.2, end: 8 });
-    await mouse(h, 'mouseup', 61);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 6.2, end: 8 });
+    await mouse(h, 'mousemove', 50);
+    expect(h.api.tempSelection).toEqual({ start: 5, end: 8 });
+    await mouse(h, 'mouseup', 50);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8 });
 
     await mouse(h, 'mousedown', 70);
     await mouse(h, 'mouseup', 95);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9.5 });
     await h.unmount();
   });
+});
 
-  it('leaves a drag that starts inside a segment as drawn', async () => {
-    const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2)] });
-    const h = await mount(ops);
-    await mouse(h, 'mousedown', 50);
-    await mouse(h, 'mouseup', 80);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8 });
+// A dragged edge stops only at a segment with the same speaker. Over an
+// unlabelled one, or as an unlabelled one, it goes on, and the write gives
+// the placeholders.
+describe('useTimelineOperations: an edge beside other segments', () => {
+  const grab = (clientX) => ({ clientX, stopPropagation: vi.fn(), preventDefault: vi.fn() });
+  const move = (clientX) =>
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX }));
+  const release = () => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  const seg = (id, timeBegin, timeEnd, speaker) => ({
+    id,
+    metadata: { timeBegin, timeEnd, ...(speaker ? { speaker } : {}) },
+  });
+
+  it('goes over an unlabelled neighbour and stops at the same speaker', async () => {
+    const own = seg('a', 1, 2, 'Ana');
+    const doc = {
+      alignmentTokens: [own, seg('b', 3, 4), seg('c', 5, 6, 'Ana')],
+      updateAlignmentBounds: vi.fn(async () => true),
+    };
+    const h = await mount(makeOps({ doc }));
+    await h.step(() => h.api.handleResizeStart(grab(20), own, 'right'));
+    await h.step(() => move(35));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 3.5 });
+    await h.step(() => move(80));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 5 });
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('a', { timeBegin: 1, timeEnd: 5 });
     await h.unmount();
   });
 });

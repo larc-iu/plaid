@@ -228,7 +228,6 @@
   "a new segment keeps the last speaker": "un nouveau segment reprend le dernier locuteur",
   "a proposal is dashed on the timeline and dashed in the transcript, and holds no text yet": "une proposition est en pointillés sur la frise et dans la transcription, et n’a pas encore de texte",
   "a row marked <machine>machine</machine> was made by a service": "une ligne marquée <machine>machine</machine> a été produite par un service",
-  "a segment cannot run into its neighbours": "un segment ne peut pas empiéter sur ses voisins",
   "a segment's start and end are boxes of digits": "le début et la fin d’un segment sont des cases de chiffres",
   "click a segment to hear it and edit its row": "cliquez sur un segment pour l’écouter et modifier sa ligne",
   "click the ruler to move playback": "cliquez sur la règle pour déplacer la lecture",
@@ -317,5 +316,7 @@
   "The recording is still loading.": "L’enregistrement est encore en cours de chargement.",
   "the selected segment's or proposal's card splits it at playback and merges it with the next, also outside a text box by the same keys": "la carte du segment ou de la proposition sélectionnés le coupe à la lecture et le fusionne avec le suivant, aussi hors d’une zone de texte avec les mêmes touches",
   "a segment of one word splits in time, and the half without it becomes a proposal": "un segment d’un seul mot se coupe dans le temps, et la moitié sans le mot devient une proposition",
-  "split and merge a proposal by the same keys and card as a segment": "couper et fusionner une proposition avec les mêmes touches et la même carte qu’un segment"
+  "split and merge a proposal by the same keys and card as a segment": "couper et fusionner une proposition avec les mêmes touches et la même carte qu’un segment",
+  "a segment cannot run into one with the same speaker": "un segment ne peut pas empiéter sur un segment du même locuteur",
+  "a segment without a speaker made to overlap another is given one, Speaker 1, Speaker 2 and so on, to rename like any other": "un segment sans locuteur qu’on fait chevaucher un autre en reçoit un, Locuteur 1, Locuteur 2 et ainsi de suite, à renommer comme les autres"
 }

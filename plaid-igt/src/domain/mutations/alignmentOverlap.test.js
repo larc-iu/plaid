@@ -125,7 +125,7 @@ describe('a new segment keeps the cross-talk rule', () => {
     expect(ok).toBe(true);
   });
 
-  it('alignBaseline refuses an unlabelled segment over another', async () => {
+  it('alignBaseline gives an unlabelled segment over another a placeholder speaker', async () => {
     const doc = makeDoc(
       buildRawDoc({
         body: 'kai pele dunu kata',
@@ -141,9 +141,122 @@ describe('a new segment keeps the cross-talk rule', () => {
       }),
     );
     const ok = await doc.alignBaseline({ begin: 9, end: 18, timeBegin: 6, timeEnd: 9 });
-    expect(ok).toBe(false);
-    expect(doc.error).toMatch(/^Overlaps the segment from 4\.000 s to 6\.500 s\./);
-    expect(kinds(doc)).toEqual([]);
+    expect(ok).toBe(true);
+    const made = doc.alignmentTokens.find((t) => t.id !== 'a-1');
+    expect(made.metadata.speaker).toBe('Speaker 1');
+    expect(speakerOf(doc, 'a-1')).toBe('Ben');
+  });
+});
+
+// Before diarization: a Media action that would leave an unlabelled segment
+// overlapping another gives every such segment a placeholder speaker,
+// "Speaker N" with the lowest N none it overlaps carries, the earlier first,
+// in the one write. Only the same speaker still refuses.
+describe('placeholder speakers on overlap', () => {
+  // Unlabelled 1 to 3 s over "kai pele", and 6 to 8 s over "kata".
+  const two = (second = {}) =>
+    buildRawDoc({
+      body: 'kai pele dunu kata',
+      alignmentTokens: [
+        { id: 'a-1', text: 'text-1', begin: 0, end: 8, metadata: { timeBegin: 1, timeEnd: 3 } },
+        {
+          id: 'a-2',
+          text: 'text-1',
+          begin: 14,
+          end: 18,
+          metadata: { timeBegin: 6, timeEnd: 8, ...second },
+        },
+      ],
+    });
+  const writes = (doc) =>
+    doc.client.calls.filter((c) => /^(tokens|texts)\./.test(c.kind)).map((c) => c.kind);
+  const batches = (doc) => doc.client.calls.filter((c) => c.kind === 'batch.submit').length;
+  // A document whose text writes the fake server takes (its digest).
+  const withText = (raw) => {
+    raw.textLayers[0].text.digest = `d:${raw.textLayers[0].text.body}`;
+    return makeIgtDoc({ raw, client: makeFakeClient({ reloadDoc: raw }) });
+  };
+
+  it('a time edit that runs into an unlabelled segment labels both, in one batch', async () => {
+    const doc = makeDoc(two());
+    expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 2, timeEnd: 8 })).toBe(true);
+    expect(speakerOf(doc, 'a-1')).toBe('Speaker 1');
+    expect(speakerOf(doc, 'a-2')).toBe('Speaker 2');
+    expect(writes(doc)).toEqual(['tokens.patchMetadata', 'tokens.patchMetadata']);
+    expect(batches(doc)).toBe(1);
+  });
+
+  it('labels only the unlabelled one, with a number the other does not carry', async () => {
+    const doc = makeDoc(two({ speaker: 'Speaker 1' }));
+    expect(await doc.updateAlignmentBounds('a-1', { timeBegin: 1, timeEnd: 7 })).toBe(true);
+    expect(speakerOf(doc, 'a-1')).toBe('Speaker 2');
+    expect(speakerOf(doc, 'a-2')).toBe('Speaker 1');
+    expect(writes(doc)).toEqual(['tokens.patchMetadata']);
+  });
+
+  it('still refuses a time edit into a segment with the same speaker', async () => {
+    const raw = two({ speaker: 'Ana' });
+    raw.textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens[0].metadata.speaker = 'Ana';
+    const doc = makeDoc(raw);
+    expect(await doc.updateAlignmentBounds('a-2', { timeBegin: 2, timeEnd: 8 })).toBe(false);
+    expect(doc.error).toBe(
+      'The previous segment ends at 3.000 s. Only segments with different speakers may overlap.',
+    );
+    expect(writes(doc)).toEqual([]);
+  });
+
+  it('a new segment over an unlabelled one labels the earlier first', async () => {
+    const doc = withText(two());
+    expect(
+      await doc.createAlignment({ text: 'zzz', timeBegin: 0.5, timeEnd: 2, speaker: '' }),
+    ).toBe(true);
+    const made = doc.alignmentTokens.find((t) => !['a-1', 'a-2'].includes(t.id));
+    expect(made.metadata.speaker).toBe('Speaker 1');
+    expect(speakerOf(doc, 'a-1')).toBe('Speaker 2');
+    expect(speakerOf(doc, 'a-2')).toBeUndefined();
+    expect(writes(doc).filter((k) => k === 'tokens.patchMetadata')).toHaveLength(1);
+    expect(batches(doc)).toBe(1);
+  });
+
+  it('a new segment that overlaps nothing gets no speaker', async () => {
+    const doc = withText(two());
+    expect(await doc.createAlignment({ text: 'zzz', timeBegin: 9, timeEnd: 10 })).toBe(true);
+    const made = doc.alignmentTokens.find((t) => !['a-1', 'a-2'].includes(t.id));
+    expect(made.metadata.speaker).toBeUndefined();
+    expect(writes(doc)).not.toContain('tokens.patchMetadata');
+  });
+
+  it('a merge whose span runs over another segment labels the unlabelled ones', async () => {
+    // Text order follows start order, so two neighbours merged cover no
+    // segment neither overlapped before. Only one already overlapping (a-2
+    // over Ben, data from elsewhere) can be, and the merge holds it to the
+    // same rule: the merged segment is labelled.
+    const doc = makeDoc(
+      buildRawDoc({
+        body: 'kai pele dunu kata',
+        alignmentTokens: [
+          { id: 'a-1', text: 'text-1', begin: 0, end: 3, metadata: { timeBegin: 1, timeEnd: 2 } },
+          { id: 'a-2', text: 'text-1', begin: 4, end: 8, metadata: { timeBegin: 3, timeEnd: 4 } },
+          {
+            id: 'a-3',
+            text: 'text-1',
+            begin: 9,
+            end: 13,
+            metadata: { timeBegin: 3.5, timeEnd: 6, speaker: 'Ben' },
+          },
+        ],
+      }),
+    );
+    const plan = doc.segmentMergePlan('a-1');
+    expect(plan.placeholders).toEqual(new Map([['a-1', 'Speaker 1']]));
+    expect(await doc.mergeSegment('a-1')).toBe(true);
+    expect(speakerOf(doc, 'a-1')).toBe('Speaker 1');
+  });
+
+  it('refuses clearing the speaker of a segment that overlaps another, as before', async () => {
+    const doc = makeDoc(crossTalk());
+    expect(await doc.updateAlignmentSpeaker('a-1', '')).toBe(false);
+    expect(doc.error).toMatch(/^Overlaps the segment from 6\.200 s/);
   });
 });
 

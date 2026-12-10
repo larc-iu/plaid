@@ -147,7 +147,7 @@ export function MediaHelp() {
           tx('{keys} to play the segment', { keys: chord('media.playSegment') }),
           tx('{enter} or leave the time to save', { enter: ENTER }),
           tx('{esc} to put it back', { esc: ESC }),
-          t('a segment cannot run into its neighbours'),
+          t('a segment cannot run into one with the same speaker'),
         ]}
       />
       <Row
@@ -197,6 +197,9 @@ export function MediaHelp() {
           t('the timeline colors each speaker alike'),
           t('a new segment keeps the last speaker'),
           t('two segments may overlap in time only when their speakers differ (cross-talk)'),
+          t(
+            'a segment without a speaker made to overlap another is given one, Speaker 1, Speaker 2 and so on, to rename like any other',
+          ),
         ]}
       />
       <Row

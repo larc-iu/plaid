@@ -63,6 +63,7 @@ import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
 import { MIN_SEGMENT, overlapProblem, rangeProblem } from '../alignmentTimes.js';
+import { allAsLabelled, asLabelled, placeholderSpeakers } from '../placeholderSpeakers.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
 import {
@@ -118,15 +119,53 @@ const seconds = (s) => `${s.toFixed(3)} s`;
 // Why a segment with these times and this speaker may not be stored, by the
 // cross-talk rule (alignmentTimes.js), or null. `existing` is the segment as
 // stored when the write changes one: an overlap it already had is not counted.
-const crossTalkProblem = (info, { timeBegin, timeEnd, speaker }, existing = null) =>
-  overlapProblem(
-    info.alignmentTokenLayer?.tokens || [],
-    {
-      id: existing?.id ?? null,
-      metadata: alignmentMeta(timeBegin, timeEnd, speaker),
-    },
-    { was: existing, format: seconds },
-  );
+// `labelling`, for a new segment: an unlabelled one is given a placeholder
+// speaker where it overlaps (placeholderSpeakers.js), so only the same
+// speaker refuses.
+const crossTalkProblem = (
+  info,
+  { timeBegin, timeEnd, speaker },
+  existing = null,
+  { labelling = false } = {},
+) => {
+  const tokens = info.alignmentTokenLayer?.tokens || [];
+  const candidate = {
+    id: existing?.id ?? null,
+    metadata: alignmentMeta(timeBegin, timeEnd, speaker),
+  };
+  return labelling
+    ? overlapProblem(allAsLabelled(tokens), asLabelled(candidate), { format: seconds })
+    : overlapProblem(tokens, candidate, { was: existing, format: seconds });
+};
+
+// The placeholder speakers a write gives (placeholderSpeakers.js), on the
+// segments as it leaves them: `tokens` with `changed` put in, each by id (a
+// new one under an id of its own). `Map<id, label>`.
+const NEW_SEGMENT = Symbol('new segment');
+const placeholdersAfter = (tokens, changed) => {
+  const byId = new Map(changed.map((tok) => [tok.id, tok]));
+  const after = (tokens || []).map((tok) => byId.get(tok.id) ?? tok);
+  for (const tok of changed) if (!(tokens || []).some((o) => o.id === tok.id)) after.push(tok);
+  return placeholderSpeakers(after);
+};
+
+// The placeholders for segments other than the one a write is about, shown
+// and sent with it. Only the speaker is written: the label is a stand-in, and
+// the segment is left as its maker made it.
+const showPlaceholders = (infoNext, labels) => {
+  for (const tok of infoNext.alignmentTokenLayer?.tokens || []) {
+    const label = labels.get(tok.id);
+    if (label) tok.metadata = mergeMetadata(tok.metadata, { speaker: label });
+  }
+};
+const sendPlaceholders = (b, labels) => {
+  for (const [id, label] of labels) {
+    b.tokens.patchMetadata(settledId(id), metadataOps({ speaker: label }));
+  }
+};
+const without = (labels, id) => new Map([...labels].filter(([k]) => k !== id));
+const sameLabels = (a, b) =>
+  a.size === b.size && [...a].every(([id, label]) => b.get(id) === label);
 
 // The time-order rule, the one copy: text order follows the order segments
 // start in. A segment starting at `timeBegin` lies after the text of every
@@ -573,7 +612,9 @@ export const alignmentMutations = {
     // (`_ensureText`), under an id minted here.
     const newText = primaryTextLayer.text?.id ? null : pendingId();
     const textId = primaryTextLayer.text?.id ?? newText;
-    const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker });
+    const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker }, null, {
+      labelling: true,
+    });
     if (overlap) {
       this.refuse(overlap);
       return false;
@@ -584,7 +625,11 @@ export const alignmentMutations = {
       this.refuse(plan.error);
       return false;
     }
-    const meta = { ...alignmentMeta(timeBegin, timeEnd, speaker), ...(this.createStamp || {}) };
+    const { own, others } = this._placeholdersFor(info, timeBegin, timeEnd, speaker);
+    const meta = {
+      ...alignmentMeta(timeBegin, timeEnd, own ?? speaker),
+      ...(this.createStamp || {}),
+    };
     const seen = recordingOf(this._raw);
 
     // A refused insert is made again where the segment goes in the body as
@@ -596,7 +641,13 @@ export const alignmentMutations = {
     const replan = (fresh, updated) => {
       const refusal = this._recordingRefusal(seen, updated, 'Segment');
       if (refusal) return { refusal };
-      if (crossTalkProblem(fresh, { timeBegin, timeEnd, speaker })) return { conflict: null };
+      if (crossTalkProblem(fresh, { timeBegin, timeEnd, speaker }, null, { labelling: true })) {
+        return { conflict: null };
+      }
+      // The placeholders given on the page, or none: given otherwise on the
+      // document as stored, the write is refused and the row asks again.
+      const labels = this._placeholdersFor(fresh, timeBegin, timeEnd, speaker);
+      if (labels.own !== own || !sameLabels(labels.others, others)) return { conflict: null };
       const again = planCreate(fresh, trimmed, timeBegin);
       return again.error ? { conflict: null } : { plan: again };
     };
@@ -606,6 +657,7 @@ export const alignmentMutations = {
       ...plan,
       metadata: meta,
       speaker,
+      placeholders: others,
       replan,
       recheck: this._sameRecording(seen, 'Segment'),
     });
@@ -789,13 +841,19 @@ export const alignmentMutations = {
       this.refuse(t('The selected text overlaps an existing segment.'));
       return false;
     }
-    const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker });
+    const overlap = crossTalkProblem(info, { timeBegin, timeEnd, speaker }, null, {
+      labelling: true,
+    });
     if (overlap) {
       this.refuse(overlap);
       return false;
     }
 
-    const meta = { ...alignmentMeta(timeBegin, timeEnd, speaker), ...(this.createStamp || {}) };
+    const { own, others } = this._placeholdersFor(info, timeBegin, timeEnd, speaker);
+    const meta = {
+      ...alignmentMeta(timeBegin, timeEnd, own ?? speaker),
+      ...(this.createStamp || {}),
+    };
     return this._showSegmentWrite(msg('Failed to align baseline text'), {
       textId,
       textOps: [],
@@ -803,6 +861,7 @@ export const alignmentMutations = {
       metadata: meta,
       seedLength: null,
       speaker,
+      placeholders: others,
       recheck: this._sameRecording(recordingOf(this._raw), 'Segment'),
     });
   },
@@ -984,6 +1043,16 @@ export const alignmentMutations = {
     return this._queueWrite(label, () => this._client.tokens.bulkDelete(wanted.map(settledId)));
   },
 
+  // The placeholder speakers a new segment with these times and this speaker
+  // gives (placeholderSpeakers.js) on the layers `info`: `own`, its own, or
+  // null, and `others`, the segments it overlaps.
+  _placeholdersFor(info, timeBegin, timeEnd, speaker) {
+    const labels = placeholdersAfter(info.alignmentTokenLayer?.tokens || [], [
+      { id: NEW_SEGMENT, metadata: alignmentMeta(timeBegin, timeEnd, speaker) },
+    ]);
+    return { own: labels.get(NEW_SEGMENT) ?? null, others: without(labels, NEW_SEGMENT) };
+  },
+
   /**
    * Why segment `alignmentId` may not take these times (seconds), or null: an
    * end before the start, the time-order rule, or the overlap rule
@@ -1003,8 +1072,12 @@ export const alignmentMutations = {
         { side: inversion },
       );
     }
-    // In time the only rule is the overlap rule (alignmentTimes.js).
-    return rangeProblem(tokens, alignmentId, timeBegin, timeEnd, { minWidth: 0, format: seconds });
+    // In time the only rule is the overlap rule (alignmentTimes.js), with
+    // the placeholder speakers the write would give (placeholderSpeakers.js).
+    return rangeProblem(allAsLabelled(tokens), alignmentId, timeBegin, timeEnd, {
+      minWidth: 0,
+      format: seconds,
+    });
   },
 
   // Resize: just metadata. No text edit, no cascade. Patches the alignment's
@@ -1036,15 +1109,31 @@ export const alignmentMutations = {
     // stamp (write-contract rule 3: a verifier's confirms a machine-made or
     // contributed segment, a contributor's marks it contributed). setMetadata
     // would wipe prov, recording a machine-made segment as origin-less.
-    const patch = { timeBegin, timeEnd, ...(this.editStamp(token.metadata) || {}) };
+    const labels = placeholdersAfter(alignmentTokenLayer.tokens, [
+      { ...token, metadata: { ...token.metadata, timeBegin, timeEnd } },
+    ]);
+    const others = without(labels, alignmentId);
+    const patch = {
+      timeBegin,
+      timeEnd,
+      ...(labels.has(alignmentId) ? { speaker: labels.get(alignmentId) } : {}),
+      ...(this.editStamp(token.metadata) || {}),
+    };
     const recheck = this._sameRecording(recordingOf(this._raw), 'Segment times');
     this._applyRawPatch((next, infoNext) => {
       const tok = (infoNext.alignmentTokenLayer?.tokens || []).find((x) => x.id === alignmentId);
       if (tok) tok.metadata = mergeMetadata(tok.metadata, patch);
+      showPlaceholders(infoNext, others);
     });
     return this._queueWrite(
       label,
-      () => this._client.tokens.patchMetadata(settledId(alignmentId), metadataOps(patch)),
+      () =>
+        others.size
+          ? this._client.batched(async (b) => {
+              b.tokens.patchMetadata(settledId(alignmentId), metadataOps(patch));
+              sendPlaceholders(b, others);
+            })
+          : this._client.tokens.patchMetadata(settledId(alignmentId), metadataOps(patch)),
       undefined,
       { recheck },
     );
@@ -1280,11 +1369,12 @@ export const alignmentMutations = {
     const theirs = (b.speaker || '').trim();
     const speaker = own || theirs;
     const times = { timeBegin: Math.min(aBegin, bBegin), timeEnd: Math.max(aEnd, bEnd) };
-    const problem = overlapProblem(
-      tokens.filter((tok) => tok.id !== next.id),
-      { id: segment.id, metadata: alignmentMeta(times.timeBegin, times.timeEnd, speaker) },
-      { format: seconds },
-    );
+    const rest = tokens.filter((tok) => tok.id !== next.id);
+    const merged = {
+      ...segment,
+      metadata: { ...a, ...alignmentMeta(times.timeBegin, times.timeEnd, speaker) },
+    };
+    const problem = overlapProblem(allAsLabelled(rest), asLabelled(merged), { format: seconds });
     if (problem) return { error: problem };
     const keys = Object.keys(b).filter(
       (k) => !MERGE_SETTLED.has(k) && JSON.stringify(b[k]) !== JSON.stringify(a[k]),
@@ -1294,6 +1384,8 @@ export const alignmentMutations = {
       next,
       times,
       speaker,
+      // The placeholder speakers the merge gives (placeholderSpeakers.js).
+      placeholders: placeholdersAfter(rest, [merged]),
       loss: { speaker: own && theirs && own !== theirs ? theirs : null, keys },
     };
   },
@@ -1310,7 +1402,9 @@ export const alignmentMutations = {
     }
     const label = msg('Failed to merge segments');
     if (!this._canWrite(label)) return false;
-    const { segment, next, times, speaker } = plan;
+    const { segment, next, times, placeholders } = plan;
+    const speaker = placeholders.get(segment.id) ?? plan.speaker;
+    const others = without(placeholders, segment.id);
     const was = segment.metadata || {};
     const inherited = survivingProvenance([was, next.metadata]);
     const patch = {
@@ -1329,6 +1423,7 @@ export const alignmentMutations = {
         survivor.metadata = mergeMetadata(survivor.metadata || {}, patch);
       }
       layer.tokens = layer.tokens.filter((tok) => !gone.has(tok.id));
+      showPlaceholders(infoNext, others);
       // The server moves the later segment's spans and links onto the
       // survivor (token.clj merge-tokens): mirrored here.
       reparentSpans(layer.spanLayers, gone, segment.id);
@@ -1343,6 +1438,7 @@ export const alignmentMutations = {
           if (Object.keys(patch).length) {
             b.tokens.patchMetadata(settledId(segment.id), metadataOps(patch));
           }
+          sendPlaceholders(b, others);
         }),
       undefined,
       { recheck },
@@ -1384,6 +1480,7 @@ export const alignmentMutations = {
       metadata,
       seedLength,
       speaker,
+      placeholders = new Map(),
       replan,
       recheck = null,
     },
@@ -1417,6 +1514,7 @@ export const alignmentMutations = {
       if (m.textOps.length) applyTextEditsLocally(next, textId, m.textOps, vocabs);
       pushAlignmentToken(infoNext, { ...m.segment });
       if (m.seeded) infoNext.sentenceTokenLayer.tokens = [{ ...m.seeded }];
+      showPlaceholders(infoNext, placeholders);
     };
     const tokenizeLayer = tokenizeLayerOf(info);
     const send = (m, base) =>
@@ -1454,6 +1552,8 @@ export const alignmentMutations = {
             },
           ]);
         }
+        // Last, so the results above keep their places.
+        sendPlaceholders(b, placeholders);
       });
     let sent = made({ textOps, token, seedLength });
     this._applyRawPatch(show(sent));
