@@ -1,8 +1,10 @@
 // What the package's code reaches of the world. Nothing it imports, at any
 // depth, may reach a client, React, a screen or a hook, or touch the
 // network, the page, storage, the console, the clock, a timer or chance, or
-// call a server through a client passed in (a parameter named `client`), but
-// what KNOWN lists, so the package is pure but for KNOWN's entries. The
+// call a server through a client passed in (a parameter named `client`), or
+// follow the person's language (an Intl object, a toLocale call or
+// localeCompare, out for the reasons igt/view/order.js gives), but what
+// KNOWN lists, so the package is pure but for KNOWN's entries. The
 // import graph is walked from every module under src/ but the tests (the
 // readers and planners, the writers, the view, the reading of a plan, the
 // shared helpers), and each module reached is read for those uses. What is
@@ -78,6 +80,8 @@ const FORBIDDEN_USES = [
   [/\bIntl\s*(\.\w+|\[)/, "the person's language"],
   [/\.toLocale\w*\s*\(/, "the person's language"],
   [/\blocaleCompare\b/, "the person's language"],
+  // `const { Collator } = Intl`, `const I = Intl`: Intl under another name.
+  [/=\s*Intl\b(?!\s*[.[])/, "the person's language"],
 ];
 
 /**
@@ -300,7 +304,7 @@ function walk() {
   return { found, seen };
 }
 
-it('the package reaches no client, screen, network, page, console, clock, timer or chance but what KNOWN lists', () => {
+it("the package reaches no client, screen, network, page, console, clock, timer, chance or person's language but what KNOWN lists", () => {
   const { found, seen } = walk();
   if (process.env.PURITY_DUMP) {
     writeFileSync(process.env.PURITY_DUMP, JSON.stringify(found, null, 1));
@@ -343,6 +347,11 @@ it('finds every planted use', () => {
     "new Intl['Collator']()": "the person's language",
     'process.hrtime.bigint()': 'the clock',
     'performance.timeOrigin': 'the clock',
+    // The fixed order's pass (PKGSORT).
+    'const { Collator } = Intl;': "the person's language",
+    'const I = Intl;': "the person's language",
+    'xs.sort((a, b) => a.localeCompare(b))': "the person's language",
+    's.toLocaleLowerCase()': "the person's language",
   };
   for (const [code, what] of Object.entries(plants)) {
     expect(usesIn(code), code).toEqual([`${what} | ${code}`]);
@@ -354,6 +363,8 @@ it('finds every planted use', () => {
     'myDate()',
     'const d = new Date(x);',
     'const t = Date.parse(s);',
+    'xs.sort(byCodePoint)',
+    'const isIntl = x;',
   ]) {
     expect(usesIn(fine), fine).toEqual([]);
   }
