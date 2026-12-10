@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IntlMessageFormat } from 'intl-messageformat';
 import { APPS, repoRoot } from '../test/apps.js';
-import { scanPath } from '../test/i18nCensus.js';
+import { scanPath, scanSource } from '../test/i18nCensus.js';
 import { I18N_DONE } from '../test/i18nDone.js';
 import { LANGUAGES } from './i18n.js';
 
@@ -97,6 +97,16 @@ describe('the messages in the code', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe('the census', () => {
+  it('reads a message made of another, inside a spread too', () => {
+    const { keys } = scanSource(
+      "const p = { at: '', ...message(msg('A plan is an object.')) };\n" +
+        "const q = message(msg('{n} left.'), { n: 1 });\n",
+    );
+    expect(keys.map((k) => k.key)).toEqual(['A plan is an object.', '{n} left.']);
   });
 });
 

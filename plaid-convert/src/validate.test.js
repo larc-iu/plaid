@@ -9,14 +9,8 @@ import { formatMessage } from './messages.js';
 import { uuidv7 } from './client/ids.js';
 import { VALIDATE_SCENARIOS } from '../test/validateScenarios.js';
 
-/** What a client would have read of the project `before` makes. */
-async function snapshotOf(before) {
-  const reads = await readsOfPlan(before);
-  return {
-    project: reads.project,
-    documents: reads.documents.map((d) => ({ id: d.id, name: d.name })),
-  };
-}
+/** What a client would have read of the project `before` makes, as asStored answers it. */
+const snapshotOf = (before) => readsOfPlan(before);
 
 const shown = (p) => `${p.at}: ${formatMessage({ message: p.message, values: p.values })}`;
 
@@ -25,9 +19,15 @@ describe('validate, case by case as core decides', () => {
     it(scenario.name, async () => {
       const { plan, before } = scenario.make();
       const snapshot = before ? await snapshotOf(before) : undefined;
-      const { problems } = await validate(plan, { snapshot, now: new Date().toISOString() });
-      if (scenario.at === undefined) expect(problems.map(shown)).toEqual([]);
-      else {
+      const { problems, unchecked } = await validate(plan, {
+        snapshot,
+        now: new Date().toISOString(),
+      });
+      if (scenario.at === undefined) {
+        expect(problems.map(shown)).toEqual([]);
+        // Taken, and said to be checked in full unless the case says not.
+        expect(unchecked.length > 0, 'unchecked').toBe(!!scenario.unchecked);
+      } else {
         expect(problems.length, 'refused').toBeGreaterThan(0);
         expect(problems[0].at).toBe(scenario.at);
       }

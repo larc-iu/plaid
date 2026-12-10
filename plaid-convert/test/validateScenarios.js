@@ -242,6 +242,47 @@ const addition = (addition) => {
   return { before, plan: addition(ids, before) };
 };
 
+/**
+ * A new project whose gloss layer has a relation layer under it with
+ * `rule`, and a document whose glosses `rels(a, b, c)` relate.
+ */
+const withRelations = (rule, rels) => {
+  const ids = idsOf();
+  const project = igtProject(ids);
+  const relationLayer = id();
+  project.textLayers[0].tokenLayers[1].spanLayers[0].relationLayers = [
+    { id: relationLayer, name: 'Deps', ...(rule ? { constraints: { igt: [rule(ids)] } } : {}) },
+  ];
+  const d = igtDocument(ids);
+  const glosses = tokenLayer(d, 1).spanLayers[0];
+  const [a, b, c] = glosses.spans.map((sp) => sp.id);
+  glosses.relationLayers = [
+    {
+      id: relationLayer,
+      relations: rels(a, b, c).map(([source, target]) => ({
+        id: id(),
+        source,
+        target,
+        value: 'r',
+      })),
+    },
+  ];
+  return { plan: { project, documents: [d] } };
+};
+
+/**
+ * A project with a lexicon made first (`before`), then a new project that
+ * borrows it, `change(plan, lexicon)` applied.
+ */
+const borrowing = (change = () => {}) => {
+  const before = withLexicon().plan;
+  const [lex] = before.project.vocabs;
+  const { plan } = withDoc();
+  plan.project.vocabs = [{ id: lex.id, link: true }];
+  change(plan, lex);
+  return { before, plan };
+};
+
 const DOC = 'documents[0]';
 const WORDS = `${DOC}.text-layers[0].token-layers[1]`;
 
@@ -670,5 +711,286 @@ export const VALIDATE_SCENARIOS = [
         documents: [igtDocument(ids, 'Fresh')],
       })),
     at: 'deleted-documents[0]',
+  },
+  // Found by the review of 2026-12-10 (REV-PKGAPI), each a plan validate
+  // took or threw on where core refuses, or refused where core takes.
+  {
+    name: 'tokens given as a string',
+    make: () =>
+      withDoc((d) => {
+        tokenLayer(d, 1).tokens = 'abc';
+      }),
+    at: `${WORDS}.tokens`,
+    coreAt: null,
+  },
+  {
+    name: 'tokens given as a number',
+    make: () =>
+      withDoc((d) => {
+        tokenLayer(d, 3).tokens = 5;
+      }),
+    at: `${DOC}.text-layers[0].token-layers[3].tokens`,
+    coreAt: null,
+  },
+  {
+    name: 'a text layer listed twice in a document, each with a text',
+    make: () =>
+      withDoc((d) => {
+        d.textLayers.push({ id: d.textLayers[0].id, text: { id: id(), body: 'zz' } });
+      }),
+    at: `${DOC}.text-layers[1].text`,
+  },
+  {
+    name: 'a token layer listed twice in a document',
+    make: () =>
+      withDoc((d) => {
+        const words = tokenLayer(d, 1);
+        const last = words.tokens.pop();
+        d.textLayers[0].tokenLayers.splice(2, 0, { id: words.id, tokens: [last] });
+        words.spanLayers.forEach((sl) => {
+          sl.spans = sl.spans.filter((sp) => sp.tokens[0] !== last.id);
+        });
+      }),
+  },
+  {
+    name: 'a span layer listed twice under a token layer',
+    make: () =>
+      withDoc((d) => {
+        const words = tokenLayer(d, 1);
+        const glosses = words.spanLayers[0];
+        words.spanLayers.push({ id: glosses.id, spans: [glosses.spans.pop()] });
+      }),
+  },
+  {
+    name: 'a relation layer listed twice under a span layer',
+    make: () => {
+      const made = withRelations(null, (a, b) => [[a, b]]);
+      const glosses = tokenLayer(made.plan.documents[0], 1).spanLayers[0];
+      const [deps] = glosses.relationLayers;
+      glosses.relationLayers.push({
+        id: deps.id,
+        relations: [
+          { id: id(), source: deps.relations[0].target, target: deps.relations[0].source },
+        ],
+      });
+      return made;
+    },
+  },
+  {
+    name: 'an empty config on a project that exists',
+    make: () =>
+      addition((ids) => ({
+        project: { id: ids.project, config: {} },
+        documents: [igtDocument(ids, 'Two')],
+      })),
+  },
+  {
+    name: 'documents to delete in a new project',
+    make: () => {
+      const { plan } = withDoc();
+      plan.deletedDocuments = [id()];
+      return { plan };
+    },
+    at: 'deleted-documents[0]',
+  },
+  {
+    name: 'a new project naming a token layer it does not make',
+    make: () =>
+      projectOnly((p) => {
+        delete p.textLayers[0].tokenLayers[3].name;
+      }),
+    at: 'project.text-layers[0].token-layers[3]',
+  },
+  {
+    name: 'a new project naming a vocabulary it neither makes nor borrows',
+    make: () =>
+      projectOnly((p) => {
+        p.vocabs = [{ id: id() }];
+      }),
+    unchecked: true,
+  },
+  {
+    name: 'a new project that borrows a vocabulary',
+    make: () => borrowing(),
+    unchecked: true,
+  },
+  {
+    name: 'a new project that borrows a vocabulary, with two words overlapping',
+    make: () =>
+      borrowing((plan) => {
+        tokenLayer(plan.documents[0], 1).tokens[1].begin = 1;
+      }),
+    at: `${WORDS}.tokens`,
+  },
+  {
+    name: 'a new project that borrows a vocabulary, with a document name of spaces',
+    make: () =>
+      borrowing((plan) => {
+        plan.documents[0].name = '   ';
+      }),
+    at: DOC,
+  },
+  {
+    name: 'a new project linking words to a borrowed vocabulary’s entries',
+    make: () =>
+      borrowing((plan, lex) => {
+        const d = plan.documents[0];
+        const [w1, w2] = tokenLayer(d, 1).tokens.map((t) => t.id);
+        d.vocabLinks = [
+          { id: id(), vocabItem: lex.items[1].id, tokens: [w1] },
+          { id: id(), vocabItem: lex.items[2].id, tokens: [w2] },
+        ];
+      }),
+    unchecked: true,
+  },
+  {
+    name: 'a new project putting two links to borrowed entries on one word',
+    make: () =>
+      borrowing((plan, lex) => {
+        const d = plan.documents[0];
+        const [w1] = tokenLayer(d, 1).tokens.map((t) => t.id);
+        d.vocabLinks = [
+          { id: id(), vocabItem: lex.items[1].id, tokens: [w1] },
+          { id: id(), vocabItem: lex.items[2].id, tokens: [w1] },
+        ];
+      }),
+    at: DOC,
+    coreAt: null,
+  },
+  {
+    name: 'a new project with a set-config cell and a token past the end',
+    make: () => {
+      const made = withDoc((d) => {
+        tokenLayer(d, 1).tokens[2].end = 99;
+      });
+      made.plan.project.setConfig = [{ namespace: 'igt', key: 'x', value: 1 }];
+      return made;
+    },
+    at: `${WORDS}.tokens`,
+  },
+  {
+    name: 'a new project with a set-config cell',
+    make: () => {
+      const { plan } = withDoc();
+      plan.project.setConfig = [{ namespace: 'igt', key: 'x', value: 1 }];
+      return { plan };
+    },
+    unchecked: true,
+  },
+  {
+    name: 'an addition of a document',
+    make: () =>
+      addition((ids) => ({ project: { id: ids.project }, documents: [igtDocument(ids, 'Two')] })),
+  },
+  {
+    name: 'an addition of a document named with spaces',
+    make: () =>
+      addition((ids) => ({ project: { id: ids.project }, documents: [igtDocument(ids, '   ')] })),
+    at: DOC,
+  },
+  {
+    name: 'an addition of a document with two words overlapping',
+    make: () =>
+      addition((ids) => {
+        const d = igtDocument(ids, 'Two');
+        tokenLayer(d, 1).tokens[1].begin = 1;
+        return { project: { id: ids.project }, documents: [d] };
+      }),
+    at: `${WORDS}.tokens`,
+  },
+  {
+    name: 'an addition of a document named as one the project holds',
+    make: () =>
+      addition((ids) => ({ project: { id: ids.project }, documents: [igtDocument(ids, 'STORY')] })),
+    at: DOC,
+  },
+  {
+    name: 'an addition of a document with two glosses on one word',
+    make: () =>
+      addition((ids) => {
+        const d = igtDocument(ids, 'Two');
+        const words = tokenLayer(d, 1);
+        words.spanLayers[0].spans.push({ id: id(), tokens: [words.tokens[0].id], value: 'w' });
+        return { project: { id: ids.project }, documents: [d] };
+      }),
+    at: DOC,
+    coreAt: null,
+  },
+  {
+    name: 'an addition of a layer and a document writing to it',
+    make: () =>
+      addition((ids) => {
+        const notes = id();
+        const d = igtDocument(ids, 'Two');
+        tokenLayer(d, 0).spanLayers.push({
+          id: notes,
+          spans: [{ id: id(), tokens: [tokenLayer(d, 0).tokens[0].id], value: 'n' }],
+        });
+        return {
+          project: {
+            id: ids.project,
+            textLayers: [
+              {
+                id: ids.textLayer,
+                tokenLayers: [{ id: ids.sentences, spanLayers: [{ id: notes, name: 'Notes' }] }],
+              },
+            ],
+          },
+          documents: [d],
+        };
+      }),
+  },
+  {
+    name: 'a document between nine tenths of the size cap and the cap',
+    make: () => {
+      const ids = idsOf();
+      const body = 'a'.repeat(Math.floor(15.5 * 1024 * 1024));
+      const d = {
+        id: id(),
+        name: 'Big',
+        textLayers: [{ id: ids.textLayer, text: { id: id(), body } }],
+      };
+      return { plan: { project: igtProject(ids), documents: [d] } };
+    },
+  },
+  {
+    name: 'an id made in upper case and named in lower case',
+    make: () =>
+      withDoc((d) => {
+        const word = tokenLayer(d, 1).tokens[0];
+        word.id = word.id.toUpperCase();
+      }),
+  },
+  {
+    name: 'a cycle written by an import, which core exempts',
+    make: () =>
+      withRelations(
+        () => ({ type: 'acyclic' }),
+        (a, b) => [
+          [a, b],
+          [b, a],
+        ],
+      ),
+  },
+  {
+    name: 'two heads written by an import, which core exempts',
+    make: () =>
+      withRelations(
+        () => ({ type: 'max-in-degree', max: 1 }),
+        (a, b, c) => [
+          [a, c],
+          [b, c],
+        ],
+      ),
+  },
+  {
+    name: 'a relation across sentences where they must share one',
+    make: () =>
+      withRelations(
+        (ids) => ({ type: 'same-ancestor', 'token-layer': ids.sentences }),
+        (a, b, c) => [[a, c]],
+      ),
+    at: DOC,
+    coreAt: null,
   },
 ];

@@ -457,10 +457,8 @@ try {
       let snapshot;
       if (before) {
         await send(before);
-        snapshot = {
-          project: await core.client.projects.get(before.project.id),
-          documents: await core.client.projects.listDocuments(before.project.id),
-        };
+        // As the client reads a project, token layers and all.
+        snapshot = await readProject(core.client, before.project.id, { tokenLayers: true });
       }
       let fromCore;
       try {

@@ -22,6 +22,8 @@
 
 import { formatMessage, message, msg } from '../../messages.js';
 import { transformRequest } from '../../client/transforms.js';
+import { foldName } from '../../served/server.js';
+import { composeData } from '../../served/compose.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -221,7 +223,13 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     }
   };
   const configOnMade = (at, node) => {
-    if (node.config !== undefined && !node.name) {
+    // Core refuses a config with something in it on what exists, and takes
+    // an empty one.
+    if (
+      node.config !== undefined &&
+      !node.name &&
+      !(isMap(node.config) && !Object.keys(node.config).length)
+    ) {
       say(
         at,
         msg(
@@ -258,6 +266,12 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
   const layers = new Map(); // id -> {kind, parent}
   const tokenLayerParent = new Map();
   const named = []; // [at, id, kind] of each layer named and not made
+  // A project the plan makes holds only what the plan makes in it.
+  const notMade = (at) => {
+    if (project.name !== undefined) {
+      say(at, msg('A project the plan makes holds only the layers the plan makes (with a name).'));
+    }
+  };
   list('project.text-layers', project.textLayers).forEach((tl, ti) => {
     const at = `project.text-layers[${ti}]`;
     if (!keys(at, tl, KEYS.textLayer)) return;
@@ -265,6 +279,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     else {
       refId(at, tl.id);
       named.push([at, tl.id, 'text']);
+      notMade(at);
     }
     configOnMade(at, tl);
     layers.set(tl.id, { kind: 'text' });
@@ -276,6 +291,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
       else {
         refId(kat, kl.id);
         named.push([kat, kl.id, 'token']);
+        notMade(kat);
       }
       configOnMade(kat, kl);
       constraintsOf(kat, kl);
@@ -304,6 +320,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
         else {
           refId(sat, sl.id);
           named.push([sat, sl.id, 'span']);
+          notMade(sat);
         }
         configOnMade(sat, sl);
         constraintsOf(sat, sl);
@@ -315,6 +332,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
           else {
             refId(rat, rl.id);
             named.push([rat, rl.id, 'relation']);
+            notMade(rat);
           }
           configOnMade(rat, rl);
           constraintsOf(rat, rl);
@@ -330,7 +348,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     if (tl.name === undefined) {
       say(at, msg('token-layer-order is for a text layer this import makes.'));
     }
-    const listed = (tl.tokenLayers || []).map((kl) => kl?.id);
+    const listed = (Array.isArray(tl.tokenLayers) ? tl.tokenLayers : []).map((kl) => kl?.id);
     const order = list(at, tl.tokenLayerOrder);
     if (
       order.length !== listed.length ||
@@ -429,9 +447,12 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     boolean(at, g, 'pinned');
   });
 
-  list('deleted-documents', plan.deletedDocuments).forEach((id, i) =>
-    refId(`deleted-documents[${i}]`, id),
-  );
+  list('deleted-documents', plan.deletedDocuments).forEach((id, i) => {
+    refId(`deleted-documents[${i}]`, id);
+    if (project.name !== undefined) {
+      say(`deleted-documents[${i}]`, msg('A project the plan makes has no document to delete.'));
+    }
+  });
 
   // Documents.
   const newProject = project.name !== undefined;
@@ -464,10 +485,18 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
         named.push([lat, id, kind]);
       }
     };
+    // A text layer may be listed twice, but core makes its text once.
+    const texts = new Set();
     list(`${at}.text-layers`, d.textLayers).forEach((tl, ti) => {
       const tat = `${at}.text-layers[${ti}]`;
       if (!keys(tat, tl, KEYS.docTextLayer)) return;
       layerOf(tl.id, 'text', tat);
+      if (tl.text !== undefined && texts.has(tl.id)) {
+        say(`${tat}.text`, msg('This document has a text on text layer {id} already.'), {
+          id: shownValue(tl.id),
+        });
+      }
+      if (tl.text !== undefined) texts.add(tl.id);
       if (tl.text !== undefined && keys(`${tat}.text`, tl.text, KEYS.text)) {
         mint(`${tat}.text`, tl.text.id);
         own.text.add(tl.text.id);
@@ -484,7 +513,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
         if (!keys(kat, kl, KEYS.docTokenLayer)) return;
         layerOf(kl.id, 'token', kat);
         const parent = tokenLayerParent.get(kl.id);
-        if (parent && (tl.tokenLayers || []).some((x, xi) => x?.id === parent && xi > ki)) {
+        if (parent && tl.tokenLayers.some((x, xi) => x?.id === parent && xi > ki)) {
           say(
             kat,
             msg(
@@ -492,10 +521,11 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
             ),
           );
         }
-        if (list(`${kat}.tokens`, kl.tokens).length && tl.text === undefined) {
+        const tokens = list(`${kat}.tokens`, kl.tokens);
+        if (tokens.length && tl.text === undefined) {
           say(kat, msg('Tokens need the text of their text layer in the same document.'));
         }
-        (kl.tokens || []).forEach((tok, i) => {
+        tokens.forEach((tok, i) => {
           const tokat = `${kat}.tokens[${i}]`;
           if (!keys(tokat, tok, KEYS.token)) return;
           mint(tokat, tok.id);
@@ -598,9 +628,55 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
     }
   }
 
-  if (snapshot) againstSnapshot(plan, snapshot, named, say);
+  // Against the snapshot only a plan of the right shape, which it reads
+  // as one.
+  if (snapshot && !problems.length) againstSnapshot(plan, snapshot, named, say);
   return problems;
 }
+
+/**
+ * What validate (src/validate.js) says it did not check of a plan, each a
+ * message as data: here, with the package's other sentences about plans.
+ */
+export const unchecked = {
+  addition: () =>
+    message(
+      msg(
+        'Names, metadata, texts, tokens, spans, links, rules and comments: a plan that adds to a project is checked for them only against a snapshot of the project that holds its token layers (snapshot.tokenLayers).',
+      ),
+    ),
+  cells: () =>
+    message(
+      msg('Whether each set-config cell on what the plan makes holds what its expected says.'),
+    ),
+  vocabulary: (id) =>
+    message(
+      msg(
+        'Whether the vocabulary {id}, which the plan does not make, exists and takes what the plan adds to it.',
+      ),
+      {
+        id,
+      },
+    ),
+  itemValues: () =>
+    message(msg('The values set on the entries of a vocabulary the plan does not make.')),
+  entries: (n) =>
+    message(
+      msg(
+        '{n, plural, one {Whether the entry that links name and the plan does not make exists.} other {Whether the # entries that links name and the plan does not make exist.}}',
+      ),
+      {
+        n,
+      },
+    ),
+  rest: (at) =>
+    message(
+      msg('The rest of the plan from {at}, which the reading without a server does not read.'),
+      {
+        at,
+      },
+    ),
+};
 
 /**
  * The refusal of a plan that, sent as one body, writes nothing, as core
@@ -713,10 +789,28 @@ function againstSnapshot(plan, snapshot, named, say) {
   });
   if (Array.isArray(snapshot.documents)) {
     const docs = new Set(snapshot.documents.map((d) => d.id));
-    (plan.deletedDocuments || []).forEach((id, i) => {
+    const deleted = Array.isArray(plan.deletedDocuments) ? plan.deletedDocuments : [];
+    deleted.forEach((id, i) => {
       if (!docs.has(id)) {
         say(`deleted-documents[${i}]`, msg('The project holds no document {id} to delete.'), {
           id: shownValue(id),
+        });
+      }
+    });
+    // A name the project holds, compared as core compares names: composed
+    // and case-folded. A document with free-name is given another.
+    const names = new Map();
+    for (const d of snapshot.documents) {
+      if (!deleted.includes(d.id) && typeof d.name === 'string') {
+        names.set(foldName(composeData(d.name)), d.name);
+      }
+    }
+    (Array.isArray(plan.documents) ? plan.documents : []).forEach((d, di) => {
+      if (!isMap(d) || typeof d.name !== 'string' || d.freeName) return;
+      const stored = names.get(foldName(composeData(d.name)));
+      if (stored !== undefined) {
+        say(`documents[${di}]`, msg('The project holds a document named “{name}” already.'), {
+          name: stored,
         });
       }
     });

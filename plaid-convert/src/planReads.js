@@ -243,11 +243,14 @@ function layersOf(p, where) {
  * Pure: the same plan reads the same. `where.at` is kept on the part of the
  * plan being read, in the path form core's `/imports` answers with, so a
  * caller that catches a refusal can say where it is (validate.js).
+ * `checked` says the caller has checked the plan's shape already, and
+ * `split: false` reads it as one request rather than as the sender cuts it,
+ * as validate.js reads a plan.
  */
-export async function readPlan(structure, { where = {} } = {}) {
+export async function readPlan(structure, { where = {}, checked = false, split = true } = {}) {
   // A plan core would refuse for its shape or its ids is refused here too,
   // as the request core refuses: one sentence, where it is.
-  const problems = checkPlan(structure);
+  const problems = checked ? [] : checkPlan(structure);
   if (problems.length) {
     const [first] = problems;
     where.at = first.at;
@@ -260,7 +263,7 @@ export async function readPlan(structure, { where = {} } = {}) {
   // The requests the sender makes: a document too large for one is refused
   // here as there, and whether the import is recorded is theirs.
   where.at = '';
-  const parts = splitForIngest(structure, ingestLimitsFor(LIMITS));
+  const parts = split ? splitForIngest(structure, ingestLimitsFor(LIMITS)) : [structure];
   const recorded = isRecorded(structure, parts);
   where.at = 'project';
   assertName(composeData(p.name));
@@ -489,11 +492,13 @@ export async function readPlan(structure, { where = {} } = {}) {
           const size = layer.overlapMode === 'partitioning' ? records.length : CHUNK;
           const chunks = [];
           for (let i = 0; i < records.length; i += size) chunks.push(records.slice(i, i + size));
+          // A layer a document lists twice takes the rows of each.
+          const earlier = rows.tokens.get(tl.id) || [];
           chunks.forEach((chunk, i) =>
-            checkBulkTokens(layer, chunk, chunks.slice(0, i).flat(), text.length),
+            checkBulkTokens(layer, chunk, [...earlier, ...chunks.slice(0, i).flat()], text.length),
           );
           if (layer.parent) checkNesting(records, rows.tokens.get(layer.parent) || []);
-          rows.tokens.set(tl.id, records);
+          rows.tokens.set(tl.id, [...earlier, ...records]);
           for (const r of records) rows.tokenById.set(r.id, { ...r, layer: tl.id });
           rows.version += chunks.length;
           noted.add(tl.id);
@@ -526,7 +531,7 @@ export async function readPlan(structure, { where = {} } = {}) {
             return { id: s.id, tokens: [...s.tokens], value, metadata: storedMetadata(s.metadata) };
           });
           if (spans.length) {
-            rows.spans.set(sl.id, spans);
+            rows.spans.set(sl.id, [...(rows.spans.get(sl.id) || []), ...spans]);
             for (const s of spans) rows.spanById.set(s.id, { ...s, layer: sl.id });
             rows.version += chunksOf(spans.length);
             noted.add(sl.id);
@@ -558,7 +563,7 @@ export async function readPlan(structure, { where = {} } = {}) {
               };
             });
             if (relations.length) {
-              rows.relations.set(rl.id, relations);
+              rows.relations.set(rl.id, [...(rows.relations.get(rl.id) || []), ...relations]);
               rows.version += chunksOf(relations.length);
               noted.add(rl.id);
             }

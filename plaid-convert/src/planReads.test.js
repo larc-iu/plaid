@@ -161,8 +161,9 @@ describe('readsOfPlan', () => {
     await expect(
       reading({ project: { ...project, vocabs: [{ id: 'v', link: true }] }, documents: [] }),
     ).rejects.toThrow(/a vocabulary the plan does not make/);
+    // A new project has no document to delete, as core finds.
     await expect(reading({ project, deletedDocuments: ['d9'], documents: [] })).rejects.toThrow(
-      /documents to delete/,
+      /has no document to delete/,
     );
     // A layer the project does not hold, as core would refuse it.
     await expect(

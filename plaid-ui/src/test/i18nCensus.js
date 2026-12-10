@@ -122,7 +122,7 @@ function litStrings(quasi) {
  *   unwrapped: {kind: string, line: number, text: string}[],
  * }}
  */
-function scanSource(code, fileName = 'file.jsx') {
+export function scanSource(code, fileName = 'file.jsx') {
   let ast;
   try {
     ast = espree.parse(code, {
@@ -180,6 +180,8 @@ function scanSource(code, fileName = 'file.jsx') {
         if (node.callee.type === 'Identifier' && MESSAGE_FUNCTIONS.has(name)) {
           const key = staticString(node.arguments[0]);
           if (key !== null) keys.push({ key, line: node.loc.start.line, fn: name });
+          // message(msg('...')): the message is the inner call's.
+          else walk(node.arguments[0], ctx);
           // msg() and message() make data, which nothing translates until it is
           // shown, so either may stand at module level.
           if (name !== 'msg' && name !== 'message' && !ctx.inFunction) {
