@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { readFwbackup } from './fwbackup.js';
 import { parseFwdata, pickEn } from './fwdataParser.js';
 import { fixture, haveFixture } from '../../test/fixturesDir.js';
+import { tm } from '@ui/lib/i18n.js';
 
 const LEZGI = fixture('lezgi.fwbackup');
 const SENA = fixture('fwsamples', 'Sena 3 2026-06-09 1645.fwbackup');
@@ -384,7 +385,7 @@ describe('buildDocuments — overlapping sentence times', () => {
     const [doc] = buildDocuments(parseFwdata(overlapping)).documents;
     expect(doc.alignments.map((a) => a.timeBegin)).toEqual([0, 1.5]);
     expect(doc.timeWarnings).toHaveLength(1);
-    expect(doc.timeWarnings[0]).toContain('Utterance 3');
+    expect(tm(doc.timeWarnings[0])).toContain('Utterance 3');
   });
 });
 

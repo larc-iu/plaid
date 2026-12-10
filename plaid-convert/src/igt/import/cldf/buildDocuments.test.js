@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { readCldfDataset } from './readDataset.js';
 import {
-  buildCldfDocuments,
+  buildCldfDocuments as buildCldfDocumentsSaid,
   deriveImportOptions,
   customColumnChoices,
   groupingChoices,
@@ -12,6 +12,10 @@ import {
 } from './buildDocuments.js';
 import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc } from '../../export/testFixtures.js';
+import { english } from '../../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const buildCldfDocuments = (...args) => english(buildCldfDocumentsSaid(...args));
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 const col = (name, term, extra = {}) => ({

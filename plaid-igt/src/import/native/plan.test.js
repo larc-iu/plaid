@@ -19,6 +19,7 @@ import { REFERENCE_KINDS } from './references.js';
 import { checkPlan } from '../planShape.js';
 import { deriveSetupData, planNativeProject, planVocabRelink } from './plan.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
+import { tm } from '@ui/lib/i18n.js';
 
 const VOCAB = {
   id: 'vocab1',
@@ -514,7 +515,7 @@ describe('planNativeProject', () => {
     const p = plan(archive, { takenSlugs: ['lex'] });
     const lex = p.project.vocabs.find((v) => v.name === 'Lex');
     expect(lex.config.dict).toEqual({ title: 'Lex' });
-    expect(p.warnings.map((w) => w.text)).toEqual([
+    expect(p.warnings.map((w) => tm(w.text))).toEqual([
       '"Lex": dictionary address /lex is already in use. Imported with no address.',
     ]);
     expect(plan(archive).project.vocabs.find((v) => v.name === 'Lex').config.dict.slug).toBe('lex');
@@ -560,7 +561,7 @@ describe('planNativeProject', () => {
       createdAt: '2026-01-02T03:04:05Z',
       updatedAt: '2026-01-02T03:04:05Z',
     });
-    expect(p.warnings.map((w) => w.text)).toContain(
+    expect(p.warnings.map((w) => tm(w.text))).toContain(
       '"Doc One": a comment was skipped (its token did not survive the import)',
     );
   });
@@ -633,7 +634,7 @@ describe('planNativeProject, what the old engine did one write at a time', () =>
     ];
     const p = plan(archive);
     expect(p.project.guidelines.map((g) => g.title)).toEqual(['Glossing']);
-    expect(p.warnings.map((w) => w.text)).toContainEqual(
+    expect(p.warnings.map((w) => tm(w.text))).toContainEqual(
       expect.stringMatching(/^Guideline " {3}" could not be created/),
     );
   });
@@ -672,7 +673,7 @@ describe('planNativeProject, what the old engine did one write at a time', () =>
     };
     const p = plan(archive);
     expect(p.project.textLayers[0].tokenLayers.map((l) => l.name)).not.toContain('Orphans');
-    expect(p.warnings.map((w) => w.text)).toContain(
+    expect(p.warnings.map((w) => tm(w.text))).toContain(
       'Another app\'s annotations "Orphans" skipped (the archive does not describe where they go)',
     );
   });
@@ -780,7 +781,7 @@ describe('planNativeProject, links between sentences', () => {
     const p = plan(archive);
     expect(checkPlan(p)).toEqual([]);
     expect(endsOf(p)).toBeUndefined();
-    expect(p.warnings.map((w) => w.text)).toEqual([
+    expect(p.warnings.map((w) => tm(w.text))).toEqual([
       '"Doc One": 1 sentence link skipped. This project has no sentence links.',
     ]);
   });
@@ -816,7 +817,7 @@ describe('planNativeProject, links between sentences', () => {
     const p = plan(archive);
     expect(checkPlan(p)).toEqual([]);
     expect(docEnds(p.documents[0], endsOf(p).id)).toBeUndefined();
-    expect(p.warnings.map((w) => w.text)).toEqual([
+    expect(p.warnings.map((w) => tm(w.text))).toEqual([
       '"Doc One": 1 sentence link skipped (a sentence it joins is not in this document)',
     ]);
   });

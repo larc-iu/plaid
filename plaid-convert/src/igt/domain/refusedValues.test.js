@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { notInForceText } from './refusedValues.js';
+import { notInForceText as notInForceTextSaid } from './refusedValues.js';
+import { formatMessage } from '../../messages.js';
+
+// What these say is a message (..messages.js): read here in English.
+const notInForceText = (...args) => formatMessage(notInForceTextSaid(...args));
 
 // REV4-WIRE-2 and -3: what a field left out of force is named for, and the
 // one step to take, said without "under Validation" on Validation itself.

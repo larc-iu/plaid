@@ -2,12 +2,12 @@
 // target, and from `losses()` for every target on offer, with what the
 // source's reader left out. The report's own module is tested in
 // src/igt/fidelity/lossReport.test.js, and its truth in src/losses.test.js.
-// It is here, outside src/, because it switches the message language, which
-// the converter's tool/language.js does with the app's catalogs.
+// It is here, outside src/, and reads the converter's tool, because the
+// tool says what the package's messages say, in the language it is set to
+// (tool/language.js, with the app's catalogs).
 
 import { describe as group, expect, it } from 'vitest';
-import { convert, describe, losses } from '../src/convert.js';
-import { setMessageLanguage } from '../tool/language.js';
+import { convert, describe, losses, setMessageLanguage } from '../tool/index.js';
 import { ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
 
 const values = (described, changes) =>

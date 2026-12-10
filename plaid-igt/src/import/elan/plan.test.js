@@ -3,6 +3,7 @@ import { __test as i18nTest } from '@ui/lib/i18n.js';
 import { deriveSetupData, doneForRetry, planElanAddition, planElanProject } from './plan.js';
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
+import { tm } from '@ui/lib/i18n.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -333,7 +334,7 @@ describe('planElanAddition', () => {
       ],
     };
     const plan = planElanAddition(BUILD, { project: noAlign, prior: prior({}) });
-    expect(plan.warnings.map((w) => w.text)).toContain(
+    expect(plan.warnings.map((w) => tm(w.text))).toContain(
       '"Story": 1 aligned segments were skipped. This project is not set up for time alignment.',
     );
     expect(layersOf(plan.documents[0]).map((l) => l.id)).toEqual(['sl', 'wl', 'ml']);

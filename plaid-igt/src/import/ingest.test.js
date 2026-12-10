@@ -4,6 +4,7 @@ import { DEFAULT_INGEST_BYTES } from './ingestParts.js';
 import { DocumentTooLarge, ingestLimitsFor, ingestStructure, splitForIngest } from './ingest.js';
 import { runPlannedImport } from './runProjectImport.js';
 import { ImportCancelled } from './stamps.js';
+import { tm } from '@ui/lib/i18n.js';
 
 const document = (id, size = 10) => ({ id, name: id, textLayers: [], filler: 'x'.repeat(size) });
 
@@ -266,7 +267,7 @@ describe('ingestStructure', () => {
     ]);
     expect(warned).toHaveLength(1);
     expect(warned[0][0]).toBe('B');
-    expect(warned[0][1]).toMatch(/media upload failed/);
+    expect(tm(warned[0][1])).toMatch(/media upload failed/);
     expect(out.warnings).toHaveLength(1);
   });
 

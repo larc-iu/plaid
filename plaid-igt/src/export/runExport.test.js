@@ -6,6 +6,7 @@ import { discoverExportLayers } from './exportLayers.js';
 import { newPreset } from './presets.js';
 import { readTextGrid } from '../import/elan/readTextGrid.js';
 import { matchMediaFiles } from '../import/elan/buildDocuments.js';
+import { tm } from '@ui/lib/i18n.js';
 
 // ---- minimal raw IGT document + project fixtures ---------------------------
 
@@ -1446,7 +1447,7 @@ describe('runExport — CLDF', () => {
       preset: cldfPreset(),
       scope: { type: 'project' },
     });
-    expect(result.warnings.join(' ')).toMatch(/no Glottocode or ISO 639-3/);
+    expect(result.warnings.map(tm).join(' ')).toMatch(/no Glottocode or ISO 639-3/);
   });
 
   it('loads vocabularies for the dictionary even without includeVocabularies', async () => {

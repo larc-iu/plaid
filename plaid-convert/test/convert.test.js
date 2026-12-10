@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { convert, EXPORTS, exportReads, importWithoutServer, listFormats } from '../src/convert.js';
+import { english } from './english.js';
 import { ALL, eaf, srt, wav } from './fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
@@ -121,10 +122,10 @@ describe('what a conversion carries', () => {
       [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), wav('right.wav')],
       { from: 'eaf', to: 'elan' },
     );
-    expect(out.notes).toEqual(
+    expect(english(out.notes)).toEqual(
       expect.arrayContaining([expect.stringMatching(/names 2 recordings, which only a browser/)]),
     );
-    expect(out.warnings).toEqual(
+    expect(english(out.warnings)).toEqual(
       expect.arrayContaining([expect.stringMatching(/imported without media/)]),
     );
     expect(Object.keys(entries(out.files[0])).some((p) => /\.wav$/i.test(p))).toBe(false);
@@ -139,7 +140,7 @@ describe('what a conversion carries', () => {
     const stored = Object.entries(entries(out.files[0])).filter(([p]) => /\.wav$/i.test(p));
     expect(stored).toHaveLength(1);
     expect(stored[0][1]).toEqual(right.bytes);
-    expect(out.warnings).toEqual(
+    expect(english(out.warnings)).toEqual(
       expect.arrayContaining([expect.stringMatching(/Its recording is the one chosen/)]),
     );
   });

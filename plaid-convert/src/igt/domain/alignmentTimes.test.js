@@ -6,9 +6,13 @@ import {
   hasValidTimes,
   MIN_SEGMENT,
   mayOverlap,
-  rangeProblem,
+  rangeProblem as rangeProblemSaid,
   timeBounds,
 } from './alignmentTimes.js';
+import { formatMessage } from '../../messages.js';
+
+// What these say is a message (..messages.js): read here in English.
+const rangeProblem = (...args) => formatMessage(rangeProblemSaid(...args));
 
 const seg = (id, timeBegin, timeEnd, speaker) => ({
   id,

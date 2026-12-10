@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildEafDocument, elanLossSummary, defaultElanOptions } from './elan.js';
+import {
+  buildEafDocument as buildEafDocumentSaid,
+  elanLossSummary as elanLossSummarySaid,
+  defaultElanOptions,
+} from './elan.js';
 import {
   containedAlignments,
   sentenceTiming,
@@ -8,6 +12,11 @@ import {
 import { ELAN_FIELD_NAMES_PROPERTY } from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
 import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
+import { english } from '../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const buildEafDocument = (...args) => english(buildEafDocumentSaid(...args));
+const elanLossSummary = (...args) => english(elanLossSummarySaid(...args));
 
 const CONTEXT = { exportedAt: '2026-08-31T12:00:00.000Z' };
 
@@ -353,7 +362,7 @@ describe("EAF's base constraints", () => {
     expect(valuesOf(tierNamed(dom, 'Sentence'))).toEqual(['uno dos', 'tres']);
     const values = all(dom, 'TIME_SLOT').map((t) => t.getAttribute('TIME_VALUE'));
     expect(values.filter((v) => v !== null)).toEqual(['1000', '5000']);
-    expect(warnings[0]).toMatch(/overlap in time/);
+    expect(english(warnings[0])).toMatch(/overlap in time/);
   });
 
   it('keeps both alignments when the tiers are split by speaker', () => {

@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readPlan, readsOfPlan } from './planReads.js';
 import { convert } from './convert.js';
 import { eaf, wav } from '../test/fixtures.js';
+import { formatMessage } from './messages.js';
 
 // Ids are names here. Core takes only UUIDv7 ids (and so does the reader,
 // with checkPlan), so each name is made into one that sorts as the name does
@@ -595,7 +596,7 @@ describe('a recording core would refuse', () => {
       measure: false,
     });
     expect(out.files).toHaveLength(1);
-    expect(out.warnings.some((w) => /media upload failed/.test(w))).toBe(true);
+    expect(out.warnings.some((w) => /media upload failed/.test(formatMessage(w)))).toBe(true);
   });
 
   it('is left out of the read, with the app’s warning', async () => {
@@ -607,7 +608,7 @@ describe('a recording core would refuse', () => {
     expect(reads.media.size).toBe(0);
     expect(reads.documents[0].mediaUrl).toBeUndefined();
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/"One": media upload failed/);
+    expect(formatMessage(warnings[0])).toMatch(/"One": media upload failed/);
   });
 });
 

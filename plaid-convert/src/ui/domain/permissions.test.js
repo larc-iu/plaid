@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { formatMessage } from '../../messages.js';
 import {
   canEditProject,
   canManageProject,
@@ -275,8 +276,12 @@ describe('vocabulary access, section 1 of the vocabulary home spec', () => {
 describe('why a document is read-only', () => {
   it('says reader access to a reader, and no access to someone with no role', () => {
     const p = { maintainers: ['m'], writers: ['w'], readers: ['r'] };
-    expect(readOnlyReason(p, as('r'))).toBe('You have reader access to this project.');
-    expect(readOnlyReason(p, as('gone'))).toBe('You no longer have access to this project.');
+    expect(formatMessage(readOnlyReason(p, as('r')))).toBe(
+      'You have reader access to this project.',
+    );
+    expect(formatMessage(readOnlyReason(p, as('gone')))).toBe(
+      'You no longer have access to this project.',
+    );
   });
 });
 
@@ -286,7 +291,7 @@ describe('a deleted document', () => {
     for (const user of [as('m'), as('w'), as('r'), as('x', true)]) {
       expect(canEditProject(p, user)).toBe(false);
       expect(canManageProject(p, user)).toBe(false);
-      expect(readOnlyReason(p, user)).toBe('This document was deleted.');
+      expect(formatMessage(readOnlyReason(p, user))).toBe('This document was deleted.');
     }
     expect(canReadProject(p, as('r'))).toBe(true);
   });

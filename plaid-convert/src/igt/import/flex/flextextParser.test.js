@@ -1,9 +1,18 @@
 import { beforeAll, describe, it, expect } from 'vitest';
-import { joinPhrase, parseFlextext, parseFlextextFiles } from './flextextParser.js';
-import { buildDocuments } from './buildDocuments.js';
+import {
+  joinPhrase,
+  parseFlextext,
+  parseFlextextFiles as parseFlextextFilesSaid,
+} from './flextextParser.js';
+import { buildDocuments as buildDocumentsSaid } from './buildDocuments.js';
 import { deriveImportConfig } from './config.js';
 import { buildFlextextDocument } from '../../export/flextext.js';
 import { makeFixtureDoc, FLEXTEXT_OPTIONS } from '../../export/testFixtures.js';
+import { english } from '../../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const parseFlextextFiles = (...args) => english(parseFlextextFilesSaid(...args));
+const buildDocuments = (...args) => english(buildDocumentsSaid(...args));
 
 const w = (text) => ({ kind: 'word', text });
 const p = (text) => ({ kind: 'punct', text });
@@ -268,7 +277,8 @@ describe('parseFlextext', () => {
   });
 
   it('counts what it does not read', () => {
-    expect(Object.fromEntries(census.unread)).toEqual({
+    const unread = [...census.unread.values()].map((u) => [english(u.label), u.count]);
+    expect(Object.fromEntries(unread)).toEqual({
       'Notebook records': 1,
       'Media files': 1,
       'Time alignment': 1,

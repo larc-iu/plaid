@@ -1,13 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import {
-  readCldfDataset,
+  readCldfDataset as readCldfDatasetSaid,
   parseCsv,
   cell,
   list,
   customColumnsOf,
   CldfError,
 } from './readDataset.js';
+import { english } from '../../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const readCldfDataset = (...args) => english(readCldfDatasetSaid(...args));
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
 

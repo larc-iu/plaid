@@ -14,7 +14,7 @@ import {
   guessColumns,
   positionalMapping,
   rowsToEntries,
-  planVocabImport,
+  planVocabImport as planVocabImportSaid,
   serializeImportReport,
   describeChange,
   targetedAnswer,
@@ -29,6 +29,10 @@ import {
   rejectedFields,
   countRejected,
 } from './vocabBulk.js';
+import { english } from '../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const planVocabImport = (...args) => english(planVocabImportSaid(...args));
 
 const matchHeader = (...args) => rankHeader(...args)?.target ?? null;
 

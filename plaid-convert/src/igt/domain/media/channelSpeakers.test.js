@@ -1,11 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import {
   CHANNEL_SPEAKERS_KEY,
-  channelLabel,
+  channelLabel as channelLabelSaid,
   readChannelSpeakers,
   speakersForChannels,
   withChannelSpeaker,
 } from './channelSpeakers.js';
+import { formatMessage } from '../../../messages.js';
+
+// What these say is a message (...messages.js): read here in English.
+const channelLabel = (...args) => formatMessage(channelLabelSaid(...args));
 
 describe('channelSpeakers', () => {
   it('reads the stored list, trimmed, and nothing from a document without one', () => {

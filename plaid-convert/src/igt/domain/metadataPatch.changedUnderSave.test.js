@@ -59,7 +59,10 @@ describe('changedUnderSave', () => {
 // sentence's start.
 describe('changedElsewhereText', () => {
   it('names the field by its label, capitalised, and the form as Form', async () => {
-    const { changedElsewhereText } = await import('./metadataPatch.js');
+    const { changedElsewhereText: said } = await import('./metadataPatch.js');
+    const { formatMessage } = await import('../../messages.js');
+    // What it says is a message (../../messages.js): read here in English.
+    const changedElsewhereText = (...args) => formatMessage(said(...args));
     const labelOf = (k) => ({ gloss: 'gloss (en)', seeAlso: 'See also' })[k] ?? k;
     expect(changedElsewhereText({ key: 'gloss', value: 'hound' }, labelOf)).toBe(
       'Gloss (en) was changed elsewhere to “hound”. Save again to keep yours.',

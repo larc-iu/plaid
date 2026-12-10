@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildTextGrid, defaultTextGridOptions } from './textgrid.js';
 import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
+import { formatMessage } from '../../messages.js';
 
 const OPTIONS = {
   orthographies: ['Translit'],
@@ -166,7 +167,9 @@ describe('buildTextGrid', () => {
       buildTextGrid(doc, { ...options, perSpeaker: false }, { onWarning: (w) => warnings.push(w) }),
     );
     expect(one.byName.Sentence.texts.map((iv) => iv.text)).toEqual(['uno']);
-    expect(warnings[0]).toMatch(/^1 sentence overlapping another on the same tier was left out/);
+    expect(formatMessage(warnings[0])).toMatch(
+      /^1 sentence overlapping another on the same tier was left out/,
+    );
   });
 
   it('orders a tier by time, and leaves out a segment overlapping another', () => {

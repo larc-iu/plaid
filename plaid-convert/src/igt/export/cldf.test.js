@@ -1,14 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildCldfDataset,
+  buildCldfDataset as buildCldfDatasetSaid,
   defaultCldfOptions,
-  cldfLossSummary,
+  cldfLossSummary as cldfLossSummarySaid,
   languageId,
   toCsv,
   BASELINE,
 } from './cldf.js';
 import { makeFixtureDoc, makeAlignmentToken, makeMultilingualVocab } from './testFixtures.js';
 import { splitAnalyzed } from '../import/align.js';
+import { english } from '../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const buildCldfDataset = (...args) => english(buildCldfDatasetSaid(...args));
+const cldfLossSummary = (...args) => english(cldfLossSummarySaid(...args));
 
 const LAYERS = {
   orthographies: ['Translit'],

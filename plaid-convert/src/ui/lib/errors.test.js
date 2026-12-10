@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { formatMessage } from '../../messages.js';
 import {
-  humanizeError,
+  humanizeError as humanized,
   refusalSaid,
   isChangedElsewhere,
   isGone,
@@ -9,9 +10,13 @@ import {
   isQueryTimeout,
   isTextChanged,
   isUnknownOutcome,
-  signInError,
+  signInError as signInSaid,
   statusOf,
 } from './errors.js';
+
+// Their words are messages (../../messages.js): read here in English.
+const humanizeError = (...args) => formatMessage(humanized(...args));
+const signInError = (error) => formatMessage(signInSaid(error));
 
 // The one place a status becomes a sentence. What it has to hold: a client
 // error's raw message carries the request URL and the ids it was given, and

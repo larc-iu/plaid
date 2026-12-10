@@ -10,6 +10,7 @@ import {
   selectedBuild,
   FLEX_FORMATS,
 } from './choices.js';
+import { formatMessage } from '../../../messages.js';
 
 // What the FLEx review screen starts from and what it makes of the answers,
 // shared with the converter. Each test pins one of the screen's rules.
@@ -130,7 +131,7 @@ describe('reading the picked files', () => {
       file('a.flextext', flextext('A', 't1')),
       file('notes.txt', 'x'),
     ]);
-    expect(read.ir.warnings[0]).toMatch(/notes\.txt is not a \.flextext file/);
+    expect(formatMessage(read.ir.warnings[0])).toMatch(/notes\.txt is not a \.flextext file/);
     await expect(readFlexFiles('flextext', [file('notes.txt')])).rejects.toThrow(
       /No \.flextext files/,
     );

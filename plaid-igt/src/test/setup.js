@@ -2,7 +2,8 @@
 // plaid-ui. The package refuses to build a storage key for an app that named no
 // prefix, so a list mounted without this fails loudly rather than remembering
 // its sort somewhere nobody chose.
-import { beforeAll } from 'vitest';
+import { expect } from 'vitest';
+import { formatMessage, isMessage } from '../../../plaid-convert/src/messages.js';
 import { configureUi } from '@ui/lib/uiConfig.js';
 import { APP_ROUTES } from '../appRoutes.js';
 
@@ -33,10 +34,15 @@ if (typeof HTMLMediaElement !== 'undefined') {
   HTMLMediaElement.prototype.canPlayType = () => 'maybe';
 }
 
-// The language layer, as main.jsx loads it: it gives plaid-convert's code its
-// translator (plaid-convert/src/messages.js), whichever module a test imports.
-// Loaded before each file's tests but after its imports, so a file that mocks
-// what the layer imports (intl-messageformat) has its mock in the layer too.
-beforeAll(async () => {
-  await import('@ui/lib/i18n.js');
-});
+// plaid-convert's code writes its messages as data, `{message, values}`
+// (plaid-convert/src/messages.js), and the tests that pin what it says pin
+// the English. A message and a string are equal when the message reads as
+// that string in English. Only toEqual and the matchers built on it compare
+// so: toBe and toContain still want the string itself.
+expect.addEqualityTesters([
+  function messageReads(a, b) {
+    if (isMessage(a) && typeof b === 'string') return formatMessage(a) === b;
+    if (isMessage(b) && typeof a === 'string') return formatMessage(b) === a;
+    return undefined;
+  },
+]);

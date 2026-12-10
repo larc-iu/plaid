@@ -2,10 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { readSubtitles, parseCueTime } from './readSubtitles.js';
 import { EafError } from '../elan/readEaf.js';
 import { compareSchemas, suggestRoles, ROLES } from '../elan/schema.js';
-import { buildElanDocuments } from '../elan/buildDocuments.js';
+import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { buildSubtitles } from '../../export/subtitles.js';
 import { makeAlignmentToken } from '../../export/testFixtures.js';
+import { english } from '../../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const buildElanDocuments = (...args) => english(buildElanDocumentsSaid(...args));
 
 // Made-up cues, written the way subtitle tools write them.
 

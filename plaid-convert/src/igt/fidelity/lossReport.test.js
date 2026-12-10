@@ -8,18 +8,26 @@ import {
   FEATURE_COPY,
   LOSS_GROUPS,
   NOT_READ_COPY,
-  lostSentence,
-  partlySentence,
-  summarySentence,
+  lostSentence as lostSentenceSaid,
+  partlySentence as partlySentenceSaid,
+  summarySentence as summarySentenceSaid,
 } from './lossCopy.js';
 import {
   EXPORT_LOSS_LISTS,
   LOSS_LISTS,
-  lossReport,
+  lossReport as lossReportSaid,
   projectFeatures,
-  targetLosses,
+  targetLosses as targetLossesSaid,
   withPlaces,
 } from './lossReport.js';
+import { english } from '../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const lostSentence = (...args) => english(lostSentenceSaid(...args));
+const partlySentence = (...args) => english(partlySentenceSaid(...args));
+const summarySentence = (...args) => english(summarySentenceSaid(...args));
+const lossReport = (...args) => english(lossReportSaid(...args));
+const targetLosses = (...args) => english(targetLossesSaid(...args));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 

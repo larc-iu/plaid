@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { convertedNote, prepareRecording, prepareRecordings } from './playableRecording.js';
 import { emptyWav } from './mixdown.js';
+import { tm } from '@ui/lib/i18n.js';
 
 const fixture = (name, as = name) =>
   new File(
@@ -93,8 +94,8 @@ describe('prepareRecordings', () => {
     expect(out.files[0]).toBe(pcm);
     expect(out.converted).toEqual([{ name: 'c.wav', from: 'MS ADPCM' }]);
     expect(out.refused).toEqual(['b.wav cannot be played in a browser (G.721 ADPCM WAV).']);
-    expect(convertedNote(out.converted)).toBe('Converted c.wav from MS ADPCM to PCM WAV.');
-    expect(convertedNote([...out.converted, { name: 'd.wav', from: 'IMA ADPCM' }])).toBe(
+    expect(tm(convertedNote(out.converted))).toBe('Converted c.wav from MS ADPCM to PCM WAV.');
+    expect(tm(convertedNote([...out.converted, { name: 'd.wav', from: 'IMA ADPCM' }]))).toBe(
       'Converted 2 recordings to PCM WAV.',
     );
     expect(convertedNote([])).toBeNull();

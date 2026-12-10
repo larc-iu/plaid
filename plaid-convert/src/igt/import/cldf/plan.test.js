@@ -6,11 +6,20 @@ import { describe, expect, it } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
 import { readCldfDataset } from './readDataset.js';
 import { buildCldfDocuments, deriveImportOptions } from './buildDocuments.js';
-import { CLDF_OPERATION, planCldfAddition, planCldfProject, planLexiconItems } from './plan.js';
+import {
+  CLDF_OPERATION,
+  planCldfAddition as planCldfAdditionSaid,
+  planCldfProject,
+  planLexiconItems,
+} from './plan.js';
 import { buildCldfDataset } from '../../export/cldf.js';
 import { makeFixtureDoc, makeMultilingualVocab } from '../../export/testFixtures.js';
 import { resolveIgtTargets } from '../projectSetup.js';
 import { checkPlan } from '../planShape.js';
+import { english } from '../../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const planCldfAddition = (...args) => english(planCldfAdditionSaid(...args));
 
 const OPTIONS = {
   glossField: 'Gloss',

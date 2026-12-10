@@ -5,15 +5,15 @@ import {
   signatureOf,
   compareSchemas,
   suggestRoles,
-  validateRoles,
-  validateBatch,
+  validateRoles as validateRolesSaid,
+  validateBatch as validateBatchSaid,
   nearMissesUnder,
   nodeLabel,
   ROLES,
 } from './schema.js';
 import {
-  buildElanDocuments,
-  buildElanBatch,
+  buildElanDocuments as buildElanDocumentsSaid,
+  buildElanBatch as buildElanBatchSaid,
   matchMediaFiles,
   mediaDescriptors,
   readMorphForm,
@@ -26,6 +26,13 @@ import { makeAlignmentToken, makeSentence } from '../../export/testFixtures.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { DEFAULT_IGNORED_TOKENS } from '../../domain/igtConfig.js';
 import { previewSentence } from './preview.js';
+import { english } from '../../../../plaid-convert/test/english.js';
+
+// What these give is read in English (test/english.js).
+const validateRoles = (...args) => english(validateRolesSaid(...args));
+const validateBatch = (...args) => english(validateBatchSaid(...args));
+const buildElanDocuments = (...args) => english(buildElanDocumentsSaid(...args));
+const buildElanBatch = (...args) => english(buildElanBatchSaid(...args));
 
 // ---- fixtures --------------------------------------------------------------
 

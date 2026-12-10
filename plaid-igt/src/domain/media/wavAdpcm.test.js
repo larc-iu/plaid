@@ -10,6 +10,7 @@ import {
   WAV_IMA_ADPCM,
   WAV_MS_ADPCM,
 } from './wavAdpcm.js';
+import { tm } from '@ui/lib/i18n.js';
 
 // The fixtures and their references are libsndfile's (adpcm-fixtures/
 // make_fixtures.py): the decoder is held to a trusted implementation, sample
@@ -149,7 +150,7 @@ describe('wavVerdict', () => {
     const bytes = wavOf({ tag: 3, bits: 64, data: new Uint8Array(floats.buffer) });
     const info = await readWavInfoFromBytes(bytes);
     expect(wavVerdict(info)).toBe('convert');
-    expect(wavCodingName(info.tag, info.bitsPerSample)).toBe('64-bit float');
+    expect(tm(wavCodingName(info.tag, info.bitsPerSample))).toBe('64-bit float');
     const got = await pcmOf(adpcmWavToPcm(info, bytes));
     expect(Array.from(got.samples)).toEqual([0, 16384, -16383, 32767, -32767, 32767, -32768, 0]);
     expect(got.sampleRate).toBe(8000);
@@ -160,7 +161,7 @@ describe('wavVerdict', () => {
     new DataView(fmtBody.buffer).setUint16(0, 0xfffe, true);
     const info = await readWavInfoFromBytes(wavOf({ fmtBody }));
     expect(wavVerdict(info)).toBe('refuse');
-    expect(wavCodingName(info.tag, info.bitsPerSample)).toBe('format 0xfffe');
+    expect(tm(wavCodingName(info.tag, info.bitsPerSample))).toBe('format 0xfffe');
   });
 
   it('refuses codings it cannot decode, by name', async () => {
@@ -168,9 +169,9 @@ describe('wavVerdict', () => {
     const g721 = await readWavInfoFromBytes(fixture('g721.wav'));
     expect(wavVerdict(gsm)).toBe('refuse');
     expect(wavVerdict(g721)).toBe('refuse');
-    expect(wavCodingName(gsm.tag)).toBe('GSM 6.10');
-    expect(wavCodingName(g721.tag)).toBe('G.721 ADPCM');
-    expect(wavCodingName(0x1234)).toBe('format 0x1234');
+    expect(tm(wavCodingName(gsm.tag))).toBe('GSM 6.10');
+    expect(tm(wavCodingName(g721.tag))).toBe('G.721 ADPCM');
+    expect(tm(wavCodingName(0x1234))).toBe('format 0x1234');
   });
 
   it('is not about files that are not WAV', async () => {

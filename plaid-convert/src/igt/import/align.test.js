@@ -6,8 +6,12 @@ import {
   foldChar,
   splitAnalyzed,
   surfaceOf,
-  alignWords,
+  alignWords as alignWordsSaid,
 } from './align.js';
+import { english } from '../../../test/english.js';
+
+// What these give is read in English (test/english.js).
+const alignWords = (...args) => english(alignWordsSaid(...args));
 
 describe('makeCpIndexer', () => {
   it('is the identity for a string with no astral characters', () => {
