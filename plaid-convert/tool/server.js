@@ -23,6 +23,7 @@ import { ingestLimitsFor } from '../../plaid-igt/src/import/ingestParts.js';
 import { EXPORTS, presetFor, unknownFormat } from '../src/convert.js';
 import { lexiconSetup, messagesOf, readSource, reviewSource } from '../src/importers.js';
 import { ChoiceError } from '../src/choices.js';
+import { joined } from '../src/messages.js';
 
 /**
  * Export project `projectId` on `client` as format `to`, with the preset the
@@ -164,7 +165,7 @@ export async function importFiles(client, { from, files, choices = {} }) {
     limits: await client.server.limits(),
     mint: uuidv7,
   });
-  if (review.problems.length) throw new ChoiceError(review.problems.join('\n'));
+  if (review.problems.length) throw new ChoiceError(joined(review.problems, '\n'));
   const imported = await sendReview(review, client);
   return {
     projectId: imported.projectId,

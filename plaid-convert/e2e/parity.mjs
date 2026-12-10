@@ -36,6 +36,7 @@ import {
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { exportProject, importFiles } from '../tool/server.js';
 import { EXPORTS, exportReads, importWithoutServer } from '../src/convert.js';
+import { formatMessage } from '../src/messages.js';
 import { ALL, eaf, wav } from '../test/fixtures.js';
 import { PLAN_SCENARIOS } from '../test/planScenarios.js';
 import { readsOfPlan } from '../src/planReads.js';
@@ -222,7 +223,8 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
     return;
   }
 
-  const warn = (w) => w.map((x) => maskText(String(x), user));
+  // A warning is a message (src/messages.js), read in English.
+  const warn = (w) => w.map((x) => maskText(String(formatMessage(x)), user));
   if (stableStringify(warn(onCore.warnings)) !== stableStringify(warn(onPlan.warnings))) {
     report(
       caseName,

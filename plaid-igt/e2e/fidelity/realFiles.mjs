@@ -52,6 +52,7 @@ import { exportProject, importProject } from './drivers.mjs';
 import { validateExport } from './validators.mjs';
 import { canonicalExport, diffExports } from './fixedPoint.mjs';
 import { snapshotProject } from '../../src/fidelity/snapshot.js';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 if (process.argv.includes('--losses')) {
   const { lossesOnRealFiles } = await import('../../../plaid-convert/test/losses.js');
@@ -171,7 +172,8 @@ try {
         const done = await importProject(client, 'cldf', new Uint8Array(readFileSync(path)), name);
         projectId = done.projectId;
         console.log(`\n${label} (${secs()})`);
-        for (const w of done.warnings.slice(0, 5)) console.log(`       import warning: ${w}`);
+        for (const w of done.warnings.slice(0, 5))
+          console.log(`       import warning: ${formatMessage(w)}`);
         if (done.warnings.length > 5) {
           console.log(`       ... ${done.warnings.length - 5} more import warnings`);
         }
@@ -180,7 +182,8 @@ try {
         const done = await importProject(client, 'elan', batch.bytes, name);
         projectId = done.projectId;
         console.log(`\n${label}: ${batch.count} .eaf file(s) (${secs()})`);
-        for (const w of done.warnings.slice(0, 5)) console.log(`       import warning: ${w}`);
+        for (const w of done.warnings.slice(0, 5))
+          console.log(`       import warning: ${formatMessage(w)}`);
         for (const n of done.notes) console.log(`       note: ${n}`);
       } else {
         const parsed = parseBackup(path, { docCap });
@@ -191,7 +194,8 @@ try {
             `${docCap ? ` (${docCap} smallest imported)` : ''} (${secs()})`,
         );
         const warnings = parsed.build.documents.flatMap((d) => d.warnings || []);
-        for (const w of warnings.slice(0, 5)) console.log(`       import warning: ${w}`);
+        for (const w of warnings.slice(0, 5))
+          console.log(`       import warning: ${formatMessage(w)}`);
         if (warnings.length > 5) {
           console.log(`       ... ${warnings.length - 5} more import warnings`);
         }

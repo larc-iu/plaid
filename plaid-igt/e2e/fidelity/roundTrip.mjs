@@ -50,6 +50,7 @@ import { canonicalExport, diffExports } from './fixedPoint.mjs';
 import { buildKitchenSink } from './kitchenSink.mjs';
 import { REFUSALS } from './refusals.mjs';
 import { snapshotProject } from '../../src/fidelity/snapshot.js';
+import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 // A copy is the native round trip made in one step, so it keeps what the
 // archive keeps.
@@ -208,7 +209,7 @@ try {
       }
       const exported = await exportProject(client, p.id, format);
       await save(`${format}.${p.role}.export`, exported.bytes);
-      for (const w of exported.warnings) console.log(`       export warning: ${w}`);
+      for (const w of exported.warnings) console.log(`       export warning: ${formatMessage(w)}`);
 
       let imported;
       try {
@@ -220,7 +221,7 @@ try {
         failures += await perDocument(client, list, p, source, bare);
         continue;
       }
-      for (const w of imported.warnings) console.log(`       import warning: ${w}`);
+      for (const w of imported.warnings) console.log(`       import warning: ${formatMessage(w)}`);
       for (const n of imported.notes) console.log(`       note: ${n}`);
       const actual = await snapshotProject(client, imported.projectId);
       const out = report(label, list, source, actual, bare);
@@ -258,7 +259,7 @@ async function copyRoundTrip(client, list, p, source, bare, label) {
     console.log(`  FAIL ${label}: the copy failed: ${err.message}`);
     return 1;
   }
-  for (const w of copied.warnings) console.log(`       copy warning: ${w}`);
+  for (const w of copied.warnings) console.log(`       copy warning: ${formatMessage(w)}`);
   const actual = await snapshotProject(client, copied.projectId);
   const out = report(label, list, source, actual, bare);
   await save(`copy.${p.role}.expected.json`, out.expected);
@@ -285,7 +286,7 @@ async function perDocument(client, list, p, source, bare) {
     if (!keys.includes(key)) throw new Error(`no document ${key} in the source snapshot`);
     const label = `${p.role} project, document ${key}`;
     const exported = await exportDocument(client, p.id, ref.id, list.id);
-    for (const w of exported.warnings) console.log(`       export warning: ${w}`);
+    for (const w of exported.warnings) console.log(`       export warning: ${formatMessage(w)}`);
     let imported;
     try {
       imported = await importProject(client, list.id, exported.bytes, p.name);
@@ -294,7 +295,7 @@ async function perDocument(client, list, p, source, bare) {
       console.log(`  FAIL ${label}: the import refused the export: ${err.message}`);
       continue;
     }
-    for (const w of imported.warnings) console.log(`       import warning: ${w}`);
+    for (const w of imported.warnings) console.log(`       import warning: ${formatMessage(w)}`);
     for (const n of imported.notes) console.log(`       note: ${n}`);
     const narrowed = narrowTo(source, key);
     const actual = await snapshotProject(client, imported.projectId);
