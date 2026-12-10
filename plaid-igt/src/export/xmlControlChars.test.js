@@ -10,7 +10,7 @@ import { countXmlDropped, xmlEscape } from './xml.js';
 import { runExport } from './runExport.js';
 import { discoverExportLayers } from './exportLayers.js';
 import { newPreset } from './presets.js';
-import { buildLiftLexicon } from './lift.js';
+import { buildLiftLexicon } from '../../../plaid-convert/src/igt/export/lift.js';
 import { makeFixtureDoc, FLEXTEXT_OPTIONS } from './testFixtures.js';
 import { english } from '../../../plaid-convert/test/english.js';
 

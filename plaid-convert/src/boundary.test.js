@@ -73,9 +73,6 @@ const TEST_HELPERS = new Set(
     'english.js',
   ].map((f) => join(TEST, f)),
 );
-// LIFT's writer stays in the app unedited (the brief), and the package
-// reaches it through a re-export at the path it would have had.
-const ALLOWED = new Set(['igt/export/lift.js | ../../../../plaid-igt/src/export/lift.js']);
 // Tests that read a file beside them by its path: the file, not a module.
 const READS_BESIDE = new Set([
   'served/casefold.test.js',
@@ -133,7 +130,7 @@ describe('the package', () => {
       const name = relative(SRC, file);
       for (const spec of namedModules(code)) {
         const at = `${name} | ${spec}`;
-        if (leaves(file, spec) && !ALLOWED.has(at)) found.push(at);
+        if (leaves(file, spec)) found.push(at);
       }
       if (!READS_BESIDE.has(name)) {
         for (const what of unreadable(code)) found.push(`${name} | cannot be read: ${what}`);

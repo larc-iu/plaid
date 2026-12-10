@@ -12,7 +12,7 @@ import { parseFwdata } from './fwdataParser.js';
 import { buildDocuments } from './buildDocuments.js';
 import { deriveImportConfig } from './config.js';
 import { planFlexLexicon } from './lexiconPlan.js';
-import { buildLiftLexicon } from '../../export/lift.js';
+import { buildLiftLexicon } from '../../../../plaid-convert/src/igt/export/lift.js';
 import { fixture, haveFixture } from '../../test/fixturesDir.js';
 
 const DIR = fixture('fwsamples');
@@ -59,7 +59,7 @@ describe.skipIf(samples.length === 0)('fwbackup sample sweep', () => {
         }
       }
 
-      // ---- and straight back out as LIFT (see src/export/lift.js) ----
+      // ---- and straight back out as LIFT (see plaid-convert/src/igt/export/lift.js) ----
       // Real lexicons are where the export's edge cases live: multi-sense
       // entries, non-Latin scripts, a non-English analysis language, FLEx
       // custom fields (Sena has three). Senses are placed under their entry, so

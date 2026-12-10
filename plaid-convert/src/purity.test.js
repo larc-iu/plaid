@@ -161,13 +161,6 @@ const KNOWN = {
     'chance | crypto.getRandomValues(b);',
     'the clock | const now = Date.now();',
   ],
-  // LIFT's writer stays in the app unedited (the brief), so the package
-  // reaches it outside itself, through a re-export at the path it would have.
-  // Moving lift.js in, its t() calls made message() and shown by its
-  // callers, ends it.
-  'plaid-convert/src/igt/export/lift.js': [
-    'outside the package | ../../../../plaid-igt/src/export/lift.js',
-  ],
   // The plain text export pads columns by grapheme, which Intl.Segmenter
   // counts. Its rules are not the person's language but they are ICU's, of
   // the version the browser or Node carries. A grapheme splitter of its own

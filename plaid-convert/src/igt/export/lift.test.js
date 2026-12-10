@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildLiftLexicon, collectExampleRefs, groupEntries, LIFT_VERSION } from './lift.js';
 import { exampleKey } from '../domain/vocabDictionary.js';
+import { english } from '../../../test/english.js';
 
 const parse = (xml) => {
   const dom = new DOMParser().parseFromString(xml, 'text/xml');
@@ -61,13 +62,16 @@ const withRoles = (vocab) => {
   return { ...vocab, config: { ...vocab.config, igt: { ...vocab.config?.igt, fields } } };
 };
 
+// What it gives is read in English (test/english.js).
 const build = (vocabularies = [VOCAB], extra = {}) =>
-  buildLiftLexicon({
-    vocabularies: vocabularies.map(withRoles),
-    options: OPTIONS,
-    rangesHref: 'X.lift-ranges',
-    ...extra,
-  });
+  english(
+    buildLiftLexicon({
+      vocabularies: vocabularies.map(withRoles),
+      options: OPTIONS,
+      rangesHref: 'X.lift-ranges',
+      ...extra,
+    }),
+  );
 
 describe('groupEntries', () => {
   it('makes an entry of every headword with its senses under it', () => {
