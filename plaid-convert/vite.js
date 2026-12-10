@@ -10,7 +10,7 @@ export const PLAID_CONVERT_ROOT = fileURLToPath(new URL('.', import.meta.url));
  * the converter runs is plaid-igt's, installed in plaid-igt. The package's
  * own `node_modules` holds its lint and format tools, and intl-messageformat
  * for what reaches messages.js without a bundler: plaid-ui's language layer
- * under an app's `node --test`, and plaid-dict, whose build has no such hook.
+ * under an app's `node --test`.
  */
 export const plaidConvertDeps = (appRoot) => ({
   name: 'plaid-convert-deps',
