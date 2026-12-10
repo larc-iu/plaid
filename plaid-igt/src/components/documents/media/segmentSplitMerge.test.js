@@ -140,7 +140,7 @@ describe('splitting a segment', () => {
     expect(segmentCuts(body, { begin: 0, end: 4 }, words)).toEqual([{ at: 2, leftEnd: 2 }]);
   });
 
-  it('refuses a split with playback outside the segment or at its edge, or a segment of one word', async () => {
+  it('refuses a split with playback outside the segment or at its edge', async () => {
     const doc = makeIgtDoc({ raw: annotated() });
     expect(doc.segmentSplitPlan('seg-1', { time: 7 })).toEqual({
       error: 'Playback must be inside the segment.',
@@ -149,18 +149,61 @@ describe('splitting a segment', () => {
     expect(doc.segmentSplitPlan('seg-1', { time: 5.995 })).toEqual({
       error: 'Playback is too close to the edge of the segment.',
     });
-    const one = makeIgtDoc({
+    expect(kinds(doc)).toEqual([]);
+  });
+
+  // A segment of one word (or of text with no gap) is split in time only:
+  // the segment keeps its text and one half of its time, and the other half
+  // is the screen's to propose. Nothing on the text changes.
+  const oneWord = () =>
+    makeIgtDoc({
       raw: annotated({
         alignmentTokens: [
-          { id: 'seg-1', text: 'text-1', begin: 3, end: 6, metadata: { timeBegin: 0, timeEnd: 1 } },
+          {
+            id: 'seg-1',
+            text: 'text-1',
+            begin: 3,
+            end: 6,
+            metadata: { timeBegin: 0, timeEnd: 1, speaker: 'Tom' },
+          },
         ],
       }),
     });
-    expect(one.segmentSplitPlan('seg-1', { time: 0.5 })).toEqual({
-      error: 'This segment has one word.',
+
+  it('splits a segment of one word in time, its text with the first half', async () => {
+    const doc = oneWord();
+    const before = annotation(doc);
+    const plan = doc.segmentSplitPlan('seg-1', { time: 0.4 });
+    expect(plan).toMatchObject({
+      times: { timeBegin: 0, timeEnd: 0.4 },
+      proposal: { timeBegin: 0.4, timeEnd: 1 },
+      loss: { annotations: 0, links: 0 },
     });
-    expect(kinds(doc)).toEqual([]);
-    expect(kinds(one)).toEqual([]);
+    // A caret at the end, or inside the word, says the same.
+    expect(doc.segmentSplitPlan('seg-1', { time: 0.4, at: 6 }).times).toEqual(plan.times);
+    expect(doc.segmentSplitPlan('seg-1', { time: 0.4, at: 4 }).times).toEqual(plan.times);
+    expect(await doc.splitSegment('seg-1', { time: 0.4 })).toBe(true);
+    await settle();
+    expect(segments(doc)).toEqual([{ text: 'saw', timeBegin: 0, timeEnd: 0.4, speaker: 'Tom' }]);
+    expect(annotation(doc)).toBe(before);
+    expect(kinds(doc)).toEqual(['tokens.patchMetadata']);
+  });
+
+  it('gives the text to the second half when the caret is at its start', async () => {
+    const doc = oneWord();
+    const plan = doc.segmentSplitPlan('seg-1', { time: 0.4, at: 3 });
+    expect(plan).toMatchObject({
+      times: { timeBegin: 0.4, timeEnd: 1 },
+      proposal: { timeBegin: 0, timeEnd: 0.4 },
+    });
+    expect(await doc.splitSegment('seg-1', { time: 0.4, at: 3 })).toBe(true);
+    expect(segments(doc)).toEqual([{ text: 'saw', timeBegin: 0.4, timeEnd: 1, speaker: 'Tom' }]);
+  });
+
+  it('refuses a split in time at the edge, as any split', () => {
+    expect(oneWord().segmentSplitPlan('seg-1', { time: 0.995 })).toEqual({
+      error: 'Playback is too close to the edge of the segment.',
+    });
   });
 
   it('refuses a split whose second half would start after cross-talk that starts earlier (H10-4)', async () => {

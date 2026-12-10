@@ -128,6 +128,7 @@ export function MediaHelp() {
             keys: chord('media.split'),
           }),
           tx('{keys} to merge it with the next', { keys: chord('media.merge') }),
+          t('a segment of one word splits in time, and the half without it becomes a proposal'),
           t('the bin deletes a segment and its text, asking first when the text has annotations'),
         ]}
       />
@@ -160,7 +161,7 @@ export function MediaHelp() {
           t('click a segment to hear it and edit its row'),
           t('click the ruler to move playback'),
           t(
-            "the selected segment's card splits it at playback and merges it with the next, also outside a text box by the same keys",
+            "the selected segment's or proposal's card splits it at playback and merges it with the next, also outside a text box by the same keys",
           ),
           tx('in the new-segment popover {ctrl}/{cmd}+{enter} to save, {esc} to cancel', {
             ctrl: CTRL,
@@ -184,6 +185,7 @@ export function MediaHelp() {
             enter: ENTER,
           }),
           tx('{x} to discard it', { x: TIMES }),
+          t('split and merge a proposal by the same keys and card as a segment'),
           t("the dialog's settings re-propose without running the model again"),
           t('proposals are kept with the document until Discard'),
         ]}

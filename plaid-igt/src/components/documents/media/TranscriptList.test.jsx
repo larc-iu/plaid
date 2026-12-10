@@ -971,6 +971,74 @@ describe('TranscriptList proposals', () => {
     const r = await renderComponent(element(doc, withVad(), true));
     expect(proposalRows(r.container)).toHaveLength(0);
   });
+
+  // Alt+Enter and Alt+M in a proposal split it at playback or merge it with
+  // the next row, as they do a segment's.
+  it('splits and merges an empty proposal from its row', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = withVad({});
+    ops.handleSplitSegment = vi.fn(async () => true);
+    ops.handleMergeSegment = vi.fn(async () => true);
+    const r = await renderComponent(element(doc, ops));
+    const box = proposalText(r.container, 'vad-1');
+    await r.step(() => box.focus());
+    await r.step(async () => {
+      press(box, 'Enter', { code: 'Enter', altKey: true });
+      await settle();
+    });
+    expect(ops.handleSplitSegment).toHaveBeenCalledWith('vad-1', { offset: null });
+    await r.step(async () => {
+      press(box, 'm', { code: 'KeyM', altKey: true });
+      await settle();
+    });
+    expect(ops.handleMergeSegment).toHaveBeenCalledWith('vad-1');
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('saves a typed proposal first, then splits the segment it made at the caret', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    doc.createAlignment = vi.fn(async ({ timeBegin, timeEnd }) => {
+      doc.alignmentTokens = [
+        ...doc.alignmentTokens,
+        { id: 'made', begin: 8, end: 15, metadata: { timeBegin, timeEnd } },
+      ];
+      return true;
+    });
+    const ops = withVad({});
+    ops.handleSplitSegment = vi.fn(async () => true);
+    const r = await renderComponent(element(doc, ops));
+    const box = proposalText(r.container, 'vad-2');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'big dog'));
+    box.setSelectionRange(4, 4);
+    await r.step(async () => {
+      press(box, 'Enter', { code: 'Enter', altKey: true });
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(1);
+    expect(ops.handleSplitSegment).toHaveBeenCalledWith('made', { offset: 4 });
+    await r.unmount();
+  });
+
+  // A proposal's row is the row of where it starts: split, its first half
+  // keeps the row and its focus, as a segment's left half does.
+  it('keeps the focus in the row of the first half after a split', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, withVad()));
+    const box = proposalText(r.container, 'vad-2');
+    await r.step(() => box.focus());
+    const halves = [
+      { id: 'vad-3.200-3.600', timeBegin: 3.2, timeEnd: 3.6 },
+      { id: 'vad-3.600-4.000', timeBegin: 3.6, timeEnd: 4.0 },
+    ];
+    await r.rerender(element(doc, withVad({ proposals: [PROPOSALS[0], ...halves] })));
+    expect(document.activeElement).toBe(box);
+    expect(box.closest('[data-vad-proposal-row]').getAttribute('data-vad-proposal-row')).toBe(
+      'vad-3.200-3.600',
+    );
+    await r.unmount();
+  });
 });
 
 // A new segment starts with the speaker of the segment saved last in the same

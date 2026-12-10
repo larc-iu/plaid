@@ -27,7 +27,7 @@ import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
-import { caretInRow } from './segmentCaret.js';
+import { caretInRow, caretInText } from './segmentCaret.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
@@ -640,6 +640,7 @@ const ProposalRow = memo(function ProposalRow({
   onStep,
   onDiscard,
   onPlayToggle,
+  onReshape,
   registerText,
   documentId,
 }) {
@@ -712,13 +713,30 @@ const ProposalRow = memo(function ProposalRow({
   };
   useSavedOnLeave(() => !acceptedRef.current && draftRef.current.trim() !== '', commit);
 
+  // Split at playback or merge with the next row. With text typed, the row
+  // is saved first, as a segment row is, and the segment it makes is what is
+  // split (its text at the caret) or merged.
+  const reshape = async (which, el) => {
+    const typed = draftRef.current.trim() !== '';
+    if (!typed) {
+      onReshape(which, proposal, { typed: false });
+      return;
+    }
+    const caret = el?.tagName === 'TEXTAREA' ? caretInText(el) : null;
+    if (await commit()) onReshape(which, proposal, { typed: true, caret });
+  };
+
   const onKeyDown = (e) => {
     // A key pressed while an input method composes is the input method's.
     if (isImeKey(e)) return;
     const step = leavingBy(e) || unitStepOf(e);
+    const which = reshapeOf(e);
     if (isPlayChord(e)) {
       e.preventDefault();
       onPlayToggle(proposal);
+    } else if (which) {
+      e.preventDefault();
+      reshape(which, e.target);
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
@@ -1032,8 +1050,15 @@ export function TranscriptList({
       token,
       index: index++,
     }));
+    // A proposal's row is keyed by where it starts, so a split or a merge
+    // keeps the row of the half that starts there, and its focus. Two
+    // proposals starting together (a service may give them) take their ids.
+    const used = new Set();
     for (const proposal of proposals) {
-      items.push({ kind: 'proposal', key: proposal.id, time: proposal.timeBegin, proposal });
+      const at = `vad-row-${proposal.channel ?? ''}-${proposal.timeBegin.toFixed(3)}`;
+      const key = used.has(at) ? proposal.id : at;
+      used.add(key);
+      items.push({ kind: 'proposal', key, time: proposal.timeBegin, proposal });
     }
     return items.sort((a, b) => a.time - b.time);
   }, [segments, proposals]);
@@ -1338,6 +1363,24 @@ export function TranscriptList({
     [],
   );
   const handleMerge = useCallback((id) => opsRef.current.handleMergeSegment(id), []);
+  // A proposal's split or merge. One typed into is a segment by now, shown
+  // over the proposal's times, and that segment is split or merged.
+  const handleReshapeProposal = useCallback(
+    (which, proposal, { typed, caret = null }) => {
+      const ops = opsRef.current;
+      let id = proposal.id;
+      if (typed) {
+        const made = (doc.alignmentTokens || []).find(
+          (tok) => timeBeginOf(tok) === proposal.timeBegin && timeEndOf(tok) === proposal.timeEnd,
+        );
+        if (!made) return;
+        id = made.id;
+      }
+      if (which === 'media.split') ops.handleSplitSegment(id, { offset: typed ? caret : null });
+      else ops.handleMergeSegment(id);
+    },
+    [doc],
+  );
 
   // Entering a proposal selects and (by preference) plays its stretch, the
   // same as entering a segment row.
@@ -1484,6 +1527,7 @@ export function TranscriptList({
             onStep={handleStep}
             onDiscard={handleDiscardProposal}
             onPlayToggle={handlePlayToggleProposal}
+            onReshape={handleReshapeProposal}
             registerText={registerText}
             documentId={doc.id}
           />
@@ -1514,6 +1558,7 @@ export function TranscriptList({
       handleAccept,
       handleDiscardProposal,
       handlePlayToggleProposal,
+      handleReshapeProposal,
       doc.id,
     ],
   );

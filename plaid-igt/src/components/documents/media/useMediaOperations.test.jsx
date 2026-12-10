@@ -18,6 +18,11 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
   notifyWarning: vi.fn(),
 }));
 vi.mock('../../../domain/media/transcodeToMp3.js', () => ({ transcodeToMp3: vi.fn() }));
+// A recording's print is read from its bytes (mediaFingerprint.js, tested on
+// its own). Here a recording is named by its name.
+vi.mock('../../../domain/media/mediaFingerprint.js', () => ({
+  mediaFingerprint: async (blob) => (blob ? `print:${blob.name}` : null),
+}));
 
 // The media tab's operations hook, at the seams where it can fall behind the
 // document on screen: the media link the <video> streams, and the whole file
@@ -1327,6 +1332,192 @@ describe('useMediaOperations: split and merge', () => {
     expect(ok).toBe(false);
     expect(dialog()).toBeNull();
     expect(h.doc.mergeSegment).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+});
+
+// Split and merge of speech detection's proposals, from the keys and the
+// card: a proposal has no text, so a split makes two and a merge with the
+// next proposal makes one. With a segment, the segment's time is stretched
+// over the proposal, which goes. "Next" is next in the transcript's order.
+// What changes is kept on the document at once.
+describe('useMediaOperations: split and merge of proposals', () => {
+  // Proposals 1-3, 3-5 and 8-9 s, and a segment 5.5-7 s between them.
+  const S1 = {
+    id: 's1',
+    begin: 0,
+    end: 3,
+    metadata: { timeBegin: 5.5, timeEnd: 7, speaker: 'Ana' },
+  };
+  const kept = (regions) => ({
+    speechDetection: { media: 'print:a', method: null, regions, dismissed: [] },
+  });
+  const mountWith = async (over = {}, at = 2) => {
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      alignmentTokens: [S1],
+      storedMetadata: kept([1, 3, 3, 5, 8, 9]),
+      segmentTimesProblem: vi.fn(() => null),
+      ...over,
+    });
+    const h = await mountMedia({ doc });
+    await loadRecording(h, fakeMediaElement([], { currentTime: at }));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+      await settle();
+    });
+    return h;
+  };
+  const ids = (h) => h.api.vad.proposals.map((p) => p.id);
+  // What was last kept on the document, as its flat list of times.
+  const keptTimes = async (h) => {
+    await h.step(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      await settle();
+    });
+    const calls = h.doc.setMetadataKeys.mock.calls;
+    return calls.at(-1)?.[0]?.speechDetection?.regions ?? null;
+  };
+
+  it('Alt+Enter splits the proposal playback is in, at the clock, and keeps it', async () => {
+    const h = await mountWith();
+    expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-3.000-5.000', 'vad-8.000-9.000']);
+    await h.step(async () => {
+      press({ key: 'Enter', code: 'Enter', altKey: true });
+      await settle();
+    });
+    expect(ids(h)).toEqual([
+      'vad-1.000-2.000',
+      'vad-2.000-3.000',
+      'vad-3.000-5.000',
+      'vad-8.000-9.000',
+    ]);
+    expect(h.api.selection).toEqual({ start: 1, end: 2 });
+    expect(await keptTimes(h)).toEqual([1, 2, 2, 3, 3, 5, 8, 9]);
+    await h.unmount();
+  });
+
+  it('refuses a split of a proposal at its edge as a segment is refused', async () => {
+    notifyError.mockClear();
+    const h = await mountWith({}, 1.005);
+    let ok;
+    await h.step(async () => {
+      ok = await h.api.handleSplitSegment('vad-1.000-3.000');
+    });
+    expect(ok).toBe(false);
+    expect(notifyError).toHaveBeenCalledWith(
+      'Playback is too close to the edge of the segment.',
+      'Not split',
+    );
+    expect(ids(h)).toHaveLength(3);
+    await h.unmount();
+  });
+
+  it('merges a proposal with the next proposal into one over both', async () => {
+    const h = await mountWith();
+    await h.step(async () => {
+      await h.api.handleMergeSegment('vad-1.000-3.000');
+    });
+    expect(ids(h)).toEqual(['vad-1.000-5.000', 'vad-8.000-9.000']);
+    expect(h.api.selection).toEqual({ start: 1, end: 5 });
+    expect(await keptTimes(h)).toEqual([1, 5, 8, 9]);
+    await h.unmount();
+  });
+
+  it('stretches the next segment back over a proposal, and the proposal goes', async () => {
+    const h = await mountWith();
+    await h.step(async () => {
+      await h.api.handleMergeSegment('vad-3.000-5.000');
+    });
+    expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 3, timeEnd: 7 });
+    expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-8.000-9.000']);
+    expect(h.api.selection).toEqual({ start: 3, end: 7 });
+    expect(await keptTimes(h)).toEqual([1, 3, 8, 9]);
+    await h.unmount();
+  });
+
+  it('stretches a segment over the next proposal, from the keys with the segment selected', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 5.5, end: 7 }));
+    await h.step(async () => {
+      press({ key: 'm', code: 'KeyM', altKey: true });
+      await settle();
+    });
+    expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 5.5, timeEnd: 9 });
+    expect(ids(h)).toEqual(['vad-1.000-3.000', 'vad-3.000-5.000']);
+    await h.unmount();
+  });
+
+  it('says why when the stretched segment may not take the times, and changes nothing', async () => {
+    notifyError.mockClear();
+    const h = await mountWith({
+      segmentTimesProblem: vi.fn(() => 'The previous segment ends at 4.000 s.'),
+    });
+    let ok;
+    await h.step(async () => {
+      ok = await h.api.handleMergeSegment('vad-3.000-5.000');
+    });
+    expect(ok).toBe(false);
+    expect(notifyError).toHaveBeenCalledWith('The previous segment ends at 4.000 s.', 'Not merged');
+    expect(h.doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    expect(ids(h)).toHaveLength(3);
+    await h.unmount();
+  });
+
+  it('leaves the proposal when the segment write is refused before it shows', async () => {
+    const h = await mountWith({ updateAlignmentBounds: vi.fn(async () => false) });
+    await h.step(async () => {
+      await h.api.handleMergeSegment('vad-3.000-5.000');
+    });
+    expect(ids(h)).toHaveLength(3);
+    await h.unmount();
+  });
+
+  it('proposes the half a segment of one word gives up, with its speaker', async () => {
+    // The split shows the segment's new times, as the document's would.
+    let shown = null;
+    const h = await mountWith(
+      {
+        segmentSplitPlan: vi.fn(() => ({
+          segment: S1,
+          time: 6,
+          at: null,
+          times: { timeBegin: 5.5, timeEnd: 6 },
+          proposal: { timeBegin: 6, timeEnd: 7 },
+          loss: { annotations: 0, links: 0 },
+        })),
+        splitSegment: vi.fn(async () => {
+          shown.alignmentTokens = [{ ...S1, metadata: { ...S1.metadata, timeEnd: 6 } }];
+          return true;
+        }),
+      },
+      6,
+    );
+    shown = h.doc;
+    await h.step(async () => {
+      await h.api.handleSplitSegment('s1');
+    });
+    expect(h.doc.splitSegment).toHaveBeenCalledWith('s1', { time: 6, at: null });
+    expect(h.api.vad.proposals.find((p) => p.timeBegin === 6)).toMatchObject({
+      timeEnd: 7,
+      speaker: 'Ana',
+    });
+    expect(h.api.selection).toEqual({ start: 5.5, end: 6 });
+    await h.unmount();
+  });
+
+  it('a caret at the start of the text reaches the plan', async () => {
+    const h = await mountWith(
+      {
+        segmentSplitPlan: vi.fn(() => ({ error: 'x' })),
+      },
+      6,
+    );
+    await h.step(async () => {
+      await h.api.handleSplitSegment('s1', { offset: 0 });
+    });
+    expect(h.doc.segmentSplitPlan).toHaveBeenCalledWith('s1', { time: 6, at: 0 });
     await h.unmount();
   });
 });

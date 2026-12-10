@@ -215,7 +215,6 @@
   "This job has not ended. A job is undone once it has stopped.": "Cette tâche n’est pas terminée. Une tâche s’annule une fois arrêtée.",
   "This job made more than 20,000 changes. An undo takes at most 20,000, so this job is undone document by document, from each document’s Changes link on this page.": "Cette tâche a fait plus de 20 000 modifications. Une annulation en prend au plus 20 000 : cette tâche s’annule donc document par document, depuis le lien Modifications de chaque document sur cette page.",
   "This job made {n, plural, one {# change} other {# changes}}. An undo takes at most 20,000, so this job is undone document by document, from each document’s Changes link on this page.": "Cette tâche a fait {n, plural, one {# modification} other {# modifications}}. Une annulation en prend au plus 20 000 : cette tâche s’annule donc document par document, depuis le lien Modifications de chaque document sur cette page.",
-  "This segment has one word.": "Ce segment n’a qu’un mot.",
   "Too many changes to undo. An undo takes at most 20,000.": "Trop de modifications à annuler. Une annulation en prend au plus 20 000.",
   "Too many linked morphemes to read at once.": "Trop de morphèmes liés à lire en une fois.",
   "Two segments overlap in time without different speakers ({aBegin}-{aEnd} and {bBegin}-{bEnd}). Only cross-talk between labelled speakers may overlap.": "Deux segments se chevauchent dans le temps sans locuteurs différents ({aBegin}-{aEnd} et {bBegin}-{bEnd}). Seule la parole simultanée de locuteurs nommés peut se chevaucher.",

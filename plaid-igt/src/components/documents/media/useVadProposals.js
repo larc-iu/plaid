@@ -6,6 +6,7 @@ import { humanizeError } from '@ui/lib/errors.js';
 import { mediaFingerprint } from '../../../domain/media/mediaFingerprint.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
 import { mayOverlap } from '../../../domain/alignmentTimes.js';
+import { proposalId } from './proposalReshape.js';
 
 // Speech detection as PROPOSALS, not as data.
 //
@@ -364,6 +365,22 @@ export function useVadProposals({
     setDismissed((prev) => new Set(prev).add(id));
   }, []);
 
+  // A hand edit of the proposals (a split, a merge, one made or taken away):
+  // `edit` is given every region found, covered ones and discarded ones too,
+  // and answers the new list. The list is fixed from then on, as kept cuts
+  // are, until Detect runs again, and it is kept at once rather than after
+  // the delay a slider's drag needs.
+  const regionsRef = useRef(null);
+  const soonRef = useRef(false);
+  const reshape = useCallback((edit) => {
+    const next = edit(regionsRef.current ?? []);
+    soonRef.current = true;
+    setAnalysis(null);
+    setServiceRegions(next.length ? next : null);
+    setStatus(next.length ? 'ready' : 'idle');
+    setError(null);
+  }, []);
+
   // Derived on every parameter change, which is why the model's output is kept
   // rather than its verdict. An accepted proposal disappears here for free: it
   // became a segment covering the same stretch of time, and a proposal that
@@ -402,10 +419,7 @@ export function useVadProposals({
     const meets = (p) => (t) =>
       timeBeginOf(t) < p.timeEnd && timeEndOf(t) > p.timeBegin && !mayOverlap(asToken(p), t);
     const open = found
-      .map((r) => ({
-        id: `vad-${Number.isInteger(r.channel) ? `${r.channel}-` : ''}${r.timeBegin.toFixed(3)}-${r.timeEnd.toFixed(3)}`,
-        ...r,
-      }))
+      .map((r) => ({ id: proposalId(r), ...r }))
       .filter((p) => !tokens.some(meets(p)));
     const proposals = open.filter((p) => !dismissed.has(p.id));
     return {
@@ -416,6 +430,8 @@ export function useVadProposals({
       proposals,
     };
   }, [analysis, serviceRegions, derivedFrom, dismissed, alignmentTokens]);
+
+  regionsRef.current = regions;
 
   // Keep what was found, so leaving the tab is not the end of the segmentation.
   // A proposal that has BECOME a segment is not filtered out here: the segment
@@ -436,7 +452,8 @@ export function useVadProposals({
       return undefined;
     }
     pendingRef.current = { encoded, payload };
-    const timer = setTimeout(flush, PERSIST_DELAY_MS);
+    const timer = setTimeout(flush, soonRef.current ? 0 : PERSIST_DELAY_MS);
+    soonRef.current = false;
     return () => clearTimeout(timer);
     // persistRef and writtenRef are refs; onPersist is read only for its presence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -453,6 +470,8 @@ export function useVadProposals({
     foundCount,
     discardedCount,
     hasAnalysis: !!analysis || !!serviceRegions,
+    // Whether proposals made by hand can be kept: the recording is known.
+    canKeep: !!media,
     // The method that made what is shown, `{ key, name }`, or null.
     madeBy,
     status,
@@ -467,5 +486,6 @@ export function useVadProposals({
     cancel,
     clear,
     dismiss,
+    reshape,
   };
 }

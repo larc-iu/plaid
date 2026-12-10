@@ -984,6 +984,29 @@ export const alignmentMutations = {
     return this._queueWrite(label, () => this._client.tokens.bulkDelete(wanted.map(settledId)));
   },
 
+  /**
+   * Why segment `alignmentId` may not take these times (seconds), or null: an
+   * end before the start, the time-order rule, or the overlap rule
+   * (alignmentTimes.js). What `updateAlignmentBounds` refuses with.
+   */
+  segmentTimesProblem(alignmentId, { timeBegin, timeEnd }) {
+    const tokens = this.layerInfo.alignmentTokenLayer?.tokens || [];
+    const token = tokens.find((tok) => tok.id === alignmentId);
+    if (!token) return t('Segment not found');
+    if (timeEnd < timeBegin) return t('Invalid time range: end must be at or after start');
+    // Bounds are metadata-only with no _reload, so a temporal/positional
+    // inversion here would persist silently. Guard it like createAlignment does.
+    const inversion = findTemporalInversion(tokens, token.begin, timeBegin, alignmentId);
+    if (inversion) {
+      return t(
+        '{side, select, previous {The new time range would put this segment out of order with the previous segment.} other {The new time range would put this segment out of order with the next segment.}}',
+        { side: inversion },
+      );
+    }
+    // In time the only rule is the overlap rule (alignmentTimes.js).
+    return rangeProblem(tokens, alignmentId, timeBegin, timeEnd, { minWidth: 0, format: seconds });
+  },
+
   // Resize: just metadata. No text edit, no cascade. Patches the alignment's
   // metadata in place.
   async updateAlignmentBounds(alignmentId, { timeBegin, timeEnd }) {
@@ -999,40 +1022,7 @@ export const alignmentMutations = {
     if (same(timeBegin, token.metadata?.timeBegin) && same(timeEnd, token.metadata?.timeEnd)) {
       return true;
     }
-    if (timeEnd < timeBegin) {
-      this.refuse(t('Invalid time range: end must be at or after start'));
-      return false;
-    }
-    // Bounds are metadata-only with no _reload, so a temporal/positional
-    // inversion here would persist silently. Guard it like createAlignment does.
-    const inversion = findTemporalInversion(
-      alignmentTokenLayer?.tokens || [],
-      token.begin,
-      timeBegin,
-      alignmentId,
-    );
-    if (inversion) {
-      this.refuse(
-        t(
-          '{side, select, previous {The new time range would put this segment out of order with the previous segment.} other {The new time range would put this segment out of order with the next segment.}}',
-          { side: inversion },
-        ),
-      );
-      return false;
-    }
-
-    // In time the only rule is cross-talk: a segment may overlap another only
-    // when both are labelled with different speakers.
-    const problem = rangeProblem(
-      alignmentTokenLayer?.tokens || [],
-      alignmentId,
-      timeBegin,
-      timeEnd,
-      {
-        minWidth: 0,
-        format: (s) => `${s.toFixed(3)} s`,
-      },
-    );
+    const problem = this.segmentTimesProblem(alignmentId, { timeBegin, timeEnd });
     if (problem) {
       this.refuse(problem);
       return false;
@@ -1116,6 +1106,9 @@ export const alignmentMutations = {
    * is wanted, as a caret puts it: the cut between words nearest it is taken.
    * Without one, the cut nearest the time's share of the segment. Answers
    * `{ segment, time, at, leftEnd, loss }`, `loss` as countSplitLoss counts.
+   * A segment whose text has no cut between words is split in time only:
+   * `{ segment, time, times, proposal, loss }`, the segment's new `times` and
+   * the other half's, which no segment takes.
    */
   segmentSplitPlan(alignmentId, { time, at = null } = {}) {
     const info = this.layerInfo;
@@ -1139,11 +1132,30 @@ export const alignmentMutations = {
         !isTokenIgnored(cpSlice(this.body, w.begin, w.end), ignored),
     );
     const cuts = segmentCuts(this.body, segment, words);
-    if (!cuts.length) return { error: t('This segment has one word.') };
-    const wanted = Number.isFinite(at)
-      ? at
-      : segment.begin +
-        ((segment.end - segment.begin) * (time - timeBegin)) / (timeEnd - timeBegin);
+    if (!cuts.length) {
+      // Nowhere to cut the text (one word, or text with no gap): the split is
+      // in time only. The segment keeps all its text and one half of its
+      // time, the first half unless the caret is at the start of its text,
+      // and the other half is the screen's to propose (`proposal`).
+      const right = Number.isFinite(at) && at <= segment.begin;
+      const times = right ? { timeBegin: time, timeEnd } : { timeBegin, timeEnd: time };
+      const problem = this.segmentTimesProblem(segment.id, times);
+      if (problem) return { error: problem };
+      return {
+        segment,
+        time,
+        at: null,
+        times,
+        proposal: right ? { timeBegin, timeEnd: time } : { timeBegin: time, timeEnd },
+        loss: { annotations: 0, links: 0 },
+      };
+    }
+    // A caret at either end of the text names no cut between words.
+    const wanted =
+      Number.isFinite(at) && at > segment.begin && at < segment.end
+        ? at
+        : segment.begin +
+          ((segment.end - segment.begin) * (time - timeBegin)) / (timeEnd - timeBegin);
     // How far `wanted` is from a cut's gap, from the end of the word before
     // it to the start of the next: none inside it (H10-1, a caret right after
     // a one-letter word is in the gap after it).
@@ -1176,6 +1188,8 @@ export const alignmentMutations = {
       this.refuse(plan.error);
       return false;
     }
+    // In time only: the segment's times, and its text stays whole.
+    if (plan.times) return this.updateAlignmentBounds(alignmentId, plan.times);
     const textId = this.layerInfo.primaryTextLayer?.text?.id;
     if (!textId) {
       this.refuse(notSetUp('Text layer not found'));

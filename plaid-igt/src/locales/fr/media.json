@@ -251,7 +251,6 @@
   "the bin deletes a segment and its text, asking first when the text has annotations": "la corbeille supprime un segment et son texte, en demandant d’abord si le texte porte des annotations",
   "the dialog's settings re-propose without running the model again": "les réglages de la boîte de dialogue reproposent sans relancer le modèle",
   "the last row adds a segment from the end of the previous one to playback at {enter}": "la dernière ligne ajoute un segment de la fin du précédent jusqu’à la lecture avec {enter}",
-  "the selected segment's card splits it at playback and merges it with the next, also outside a text box by the same keys": "la carte du segment sélectionné le coupe à la lecture et le fusionne avec le suivant, aussi hors d’une zone de texte avec les mêmes touches",
   "the timeline colors each speaker alike": "la frise donne à chaque locuteur sa couleur",
   "the waveform button in the Recording header proposes where the utterances are, in the browser": "le bouton de forme d’onde dans l’en-tête Enregistrement propose où sont les énoncés, dans le navigateur",
   "two segments may overlap in time only when their speakers differ (cross-talk)": "deux segments ne peuvent se chevaucher dans le temps que si leurs locuteurs diffèrent (paroles simultanées)",
@@ -314,5 +313,9 @@
   "Stopped partway. Segments written before the stop are in the document.": "Arrêté en cours de route. Les segments écrits avant l’arrêt se trouvent dans le document.",
   "Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here.": "{skipped, plural, one {# segment ignoré, qui chevauche} other {# segments ignorés, qui chevauchent}} des segments déjà présents.",
   "No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.": "Aucune parole trouvée dans {empty, plural, one {# segment proposé} other {# segments proposés}}.",
-  "Skipped {short, plural, one {# proposed segment} other {# proposed segments}} shorter than a second.": "{short, plural, one {# segment proposé ignoré, plus court} other {# segments proposés ignorés, plus courts}} qu’une seconde."
+  "Skipped {short, plural, one {# proposed segment} other {# proposed segments}} shorter than a second.": "{short, plural, one {# segment proposé ignoré, plus court} other {# segments proposés ignorés, plus courts}} qu’une seconde.",
+  "The recording is still loading.": "L’enregistrement est encore en cours de chargement.",
+  "the selected segment's or proposal's card splits it at playback and merges it with the next, also outside a text box by the same keys": "la carte du segment ou de la proposition sélectionnés le coupe à la lecture et le fusionne avec le suivant, aussi hors d’une zone de texte avec les mêmes touches",
+  "a segment of one word splits in time, and the half without it becomes a proposal": "un segment d’un seul mot se coupe dans le temps, et la moitié sans le mot devient une proposition",
+  "split and merge a proposal by the same keys and card as a segment": "couper et fusionner une proposition avec les mêmes touches et la même carte qu’un segment"
 }

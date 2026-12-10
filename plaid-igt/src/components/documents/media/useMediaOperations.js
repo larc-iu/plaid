@@ -20,6 +20,16 @@ import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { hasLoss } from '@ui/domain/annotationLoss.js';
 import { t } from '@ui/lib/i18n.js';
 import { shownOrRefused } from './shownOrRefused.js';
+import {
+  mergePlan,
+  mergeRegions,
+  proposalSplitProblem,
+  splitRegion,
+  toMs,
+  transcriptOrder,
+  withRegion,
+  withoutRegion,
+} from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
@@ -1291,38 +1301,54 @@ export const useMediaOperations = () => {
     [doc],
   );
 
-  // The segment a split or a merge acts on when none is named. A split is at
-  // playback, so it takes the segment playback is in, and of two (cross-talk)
-  // the selected one. A merge takes the selected segment, else the one
-  // playback is in. Null when there is none to take.
+  // The row a split or a merge acts on when none is named, a segment or a
+  // speech-detection proposal. A split is at playback, so it takes the row
+  // playback is in, and of two (cross-talk) the selected one. A merge takes
+  // the selected row, else the one playback is in. Null when there is none
+  // to take. A segment and a proposal over the same stretch: the segment.
+  const rowsNow = useCallback(
+    () => transcriptOrder(doc.alignmentTokens || [], proposals),
+    [doc, proposals],
+  );
   const underPlayback = useCallback(() => {
     const at = getCurrentTime() ?? currentTime;
-    return (doc.alignmentTokens || []).filter((tok) => {
-      const b = tok.metadata?.timeBegin ?? 0;
-      const e = tok.metadata?.timeEnd ?? 0;
-      return b <= at && at < e;
-    });
-  }, [doc, getCurrentTime, currentTime]);
+    return rowsNow().filter((row) => row.timeBegin <= at && at < row.timeEnd);
+  }, [rowsNow, getCurrentTime, currentTime]);
   const segmentAtHand = useCallback(
     (which) => {
-      const tokens = doc.alignmentTokens || [];
-      const isSelected = (tok) =>
-        !!selection &&
-        (tok.metadata?.timeBegin ?? 0) === selection.start &&
-        (tok.metadata?.timeEnd ?? 0) === selection.end;
+      const isSelected = (row) =>
+        !!selection && row.timeBegin === selection.start && row.timeEnd === selection.end;
       const under = underPlayback();
-      const selected = (which === 'split' ? under : tokens).find(isSelected);
+      const selected = (which === 'split' ? under : rowsNow()).find(isSelected);
       if (selected) return selected.id;
       return under.length === 1 ? under[0].id : null;
     },
-    [doc, selection, underPlayback],
+    [selection, underPlayback, rowsNow],
   );
+  const proposalOf = useCallback((id) => proposals.find((p) => p.id === id) ?? null, [proposals]);
 
-  // Split a segment at playback, from the timeline's card, the keyboard or a
-  // row. `offset` is the caret in the segment's text (code points), where the
-  // text is cut, between words; without one the text is cut in proportion to
-  // the time. Asks first only when the split would delete annotations. The
-  // left half stays selected.
+  // The segment playing stops at a split, where its left half ends.
+  const stopPlayingAt = useCallback((range, time) => {
+    const playing = playingSelectionRef.current;
+    if (
+      playing &&
+      playing.start === range.timeBegin &&
+      playing.end === range.timeEnd &&
+      time > playing.start &&
+      time < playing.end
+    ) {
+      setPlayingSelection({ start: playing.start, end: time });
+    }
+  }, []);
+
+  // Split a segment or a proposal at playback, from the timeline's card, the
+  // keyboard or a row. `offset` is the caret in the segment's text (code
+  // points), where the text is cut, between words; without one the text is
+  // cut in proportion to the time. A segment with no cut between words is
+  // split in time only: it keeps its text, with the first half unless the
+  // caret is at its start, and the other half becomes a proposal. A proposal
+  // has no text, so it becomes two. Asks first only when the split would
+  // delete annotations. The left half stays selected.
   const handleSplitSegment = useCallback(
     async (id = null, { offset = null } = {}) => {
       const target = id ?? segmentAtHand('split');
@@ -1335,13 +1361,36 @@ export const useMediaOperations = () => {
         );
         return false;
       }
-      const time = getCurrentTime() ?? currentTime;
+      // To the millisecond, as a kept proposal is, so a segment and the
+      // proposal beside it meet at one number.
+      const time = toMs(getCurrentTime() ?? currentTime);
+      const proposal = proposalOf(target);
+      if (proposal) {
+        const problem = proposalSplitProblem(proposal, time);
+        if (problem) {
+          notifyError(problem, t('Not split'));
+          return false;
+        }
+        stopPlayingAt(proposal, time);
+        vad.reshape((regions) => splitRegion(regions, target, time));
+        setSelection({ start: proposal.timeBegin, end: time });
+        return true;
+      }
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === target);
       const length = token ? token.end - token.begin : 0;
-      const at = token && offset > 0 && offset < length ? token.begin + offset : null;
+      const at =
+        token && Number.isFinite(offset) && offset >= 0 && offset <= length
+          ? token.begin + offset
+          : null;
       const plan = doc.segmentSplitPlan(target, { time, at });
       if (plan.error) {
         notifyError(plan.error, t('Not split'));
+        return false;
+      }
+      // The other half of a split in time is a proposal, which only a known
+      // recording can keep.
+      if (plan.proposal && !vad.canKeep) {
+        notifyError(t('The recording is still loading.'), t('Not split'));
         return false;
       }
       if (
@@ -1356,26 +1405,39 @@ export const useMediaOperations = () => {
         return false;
       }
       const begin = plan.segment.metadata?.timeBegin ?? 0;
-      // The segment playing stops at the split, where its left half ends.
-      const playing = playingSelectionRef.current;
-      if (
-        playing &&
-        playing.start === begin &&
-        playing.end === (plan.segment.metadata?.timeEnd ?? 0) &&
-        time > playing.start &&
-        time < playing.end
-      ) {
-        setPlayingSelection({ start: playing.start, end: time });
-      }
+      stopPlayingAt({ timeBegin: begin, timeEnd: plan.segment.metadata?.timeEnd ?? 0 }, time);
       const ok = await shownOrRefused(doc, () => doc.splitSegment(target, { time, at: plan.at }));
-      if (ok) setSelection({ start: begin, end: time });
+      if (!ok) return false;
+      // Proposed once the segment's new times show: a refusal before then
+      // leaves no proposal. One refused by the server later is under the
+      // segment again, which hides it.
+      if (plan.proposal) {
+        const speaker = (plan.segment.metadata?.speaker || '').trim();
+        vad.reshape((regions) =>
+          withRegion(regions, { ...plan.proposal, ...(speaker ? { speaker } : {}) }),
+        );
+      }
+      setSelection({ start: begin, end: time });
       return ok;
     },
-    [doc, confirm, segmentAtHand, underPlayback, getCurrentTime, currentTime],
+    [
+      doc,
+      vad,
+      confirm,
+      segmentAtHand,
+      underPlayback,
+      proposalOf,
+      stopPlayingAt,
+      getCurrentTime,
+      currentTime,
+    ],
   );
 
-  // Merge a segment with the next one. Asks first only when the next one's
-  // speaker or another of its values would go. The merged segment is
+  // Merge a segment or a proposal with the next row in the transcript. Two
+  // segments: the document's merge, which asks first only when the next
+  // one's speaker or another of its values would go. Two proposals: one
+  // proposal over both. A segment and a proposal: the segment's time
+  // stretched over the proposal's, and the proposal gone. The merged row is
   // selected.
   const handleMergeSegment = useCallback(
     async (id = null) => {
@@ -1383,6 +1445,33 @@ export const useMediaOperations = () => {
       if (!target) {
         notifyError(t('Select a segment.'), t('Not merged'));
         return false;
+      }
+      const reshaped = mergePlan(doc.alignmentTokens || [], proposals, target);
+      if (reshaped.error) {
+        notifyError(reshaped.error, t('Not merged'));
+        return false;
+      }
+      if (reshaped.kind === 'proposals') {
+        const { first, next, merged } = reshaped;
+        vad.reshape((regions) => mergeRegions(regions, first.id, next.id, merged));
+        setSelection({ start: merged.timeBegin, end: merged.timeEnd });
+        return true;
+      }
+      if (reshaped.kind === 'stretch') {
+        const { segment, proposal, times } = reshaped;
+        const problem = doc.segmentTimesProblem(segment.id, times);
+        if (problem) {
+          notifyError(problem, t('Not merged'));
+          return false;
+        }
+        const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
+        if (!ok) return false;
+        // Taken away once the segment's new times show. Should the server
+        // refuse them later, the segment goes back and the proposal stays
+        // gone: Detect proposes it again.
+        vad.reshape((regions) => withoutRegion(regions, proposal.id));
+        setSelection({ start: times.timeBegin, end: times.timeEnd });
+        return true;
       }
       const plan = doc.segmentMergePlan(target);
       if (plan.error) {
@@ -1416,7 +1505,7 @@ export const useMediaOperations = () => {
       if (ok) setSelection({ start: plan.times.timeBegin, end: plan.times.timeEnd });
       return ok;
     },
-    [doc, confirm, segmentAtHand],
+    [doc, vad, proposals, confirm, segmentAtHand],
   );
 
   // Mute and Solo need the element's sound in Web Audio (channelMixer.js):

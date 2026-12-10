@@ -326,6 +326,17 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
   }, [selection, doc.alignmentTokens]);
   const selectionLane =
     selectedSegment && laneCount > 1 ? (lanes.get(selectedSegment.id) ?? null) : null;
+  // Or the speech-detection proposal it is, which the card splits and merges
+  // as it does a segment.
+  const proposalsNow = mediaOps.vad?.proposals;
+  const selectedProposal = React.useMemo(() => {
+    if (!selection || selectedSegment) return null;
+    return (
+      (proposalsNow || []).find(
+        (p) => p.timeBegin === selection.start && p.timeEnd === selection.end,
+      ) ?? null
+    );
+  }, [selection, selectedSegment, proposalsNow]);
 
   // Use timeline operations hook directly
   const timelineOps = useTimelineOperations(mediaOps);
@@ -607,7 +618,9 @@ export const Timeline = ({ mediaOps, readOnly = false }) => {
                   laneCount={laneCount}
                   playing={selectionPlaying}
                   onPlay={onPlaySelection}
-                  segmentId={readOnly ? null : (selectedSegment?.id ?? null)}
+                  segmentId={
+                    readOnly ? null : (selectedSegment?.id ?? selectedProposal?.id ?? null)
+                  }
                   onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
                   onMerge={mediaOps.handleMergeSegment}
                 />
