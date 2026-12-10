@@ -21,6 +21,10 @@ const RESERVED = new Set(['count', 'context', 'lng', 'lngs', 'ns', 'defaultValue
 // The pure code plaid-ui and Plaid IGT moved into plaid-convert keeps its
 // messages in their catalogs, so it is read as theirs.
 const MOVED = { 'plaid-ui': 'plaid-convert/src/ui', 'plaid-igt': 'plaid-convert/src/igt' };
+// The converter's import choices (plaid-convert/src/importers.js) are Plaid
+// IGT's import screens' questions without a screen, so their labels are
+// read as Plaid IGT's too.
+const READ_AS = { 'plaid-igt': ['plaid-convert/src/importers.js'] };
 // A finished path, and the package path its moved code sits at.
 const doneHere = (file, done) => {
   const at = rel(file);
@@ -37,6 +41,7 @@ const scanned = Object.fromEntries(
       ...(MOVED[pkg] && fs.existsSync(path.join(root, MOVED[pkg]))
         ? scanPath(path.join(root, MOVED[pkg]))
         : []),
+      ...(READ_AS[pkg] ?? []).flatMap((f) => scanPath(path.join(root, f))),
     ],
   ]),
 );

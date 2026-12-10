@@ -8,6 +8,7 @@ import {
 } from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
 import { ChoiceError } from '../src/choices.js';
+import { formatMessage } from '../src/messages.js';
 import { ALL, eaf, lexiconTsv, srt, wav } from './fixtures.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
@@ -66,7 +67,9 @@ group('describe hands out what convert takes back', () => {
       expect(JSON.parse(JSON.stringify(described))).toEqual(described);
       for (const [id, c] of Object.entries(described.choices)) {
         expect(TYPES.has(c.type), id).toBe(true);
-        expect(typeof c.label, id).toBe('string');
+        // A label is a message, shown in the language chosen (formatMessage).
+        expect(typeof formatMessage(c.label), id).toBe('string');
+        expect(formatMessage(c.label).trim(), id).not.toBe('');
         expect('value' in c, id).toBe(true);
       }
       // Described again with its own choices, it describes the same.

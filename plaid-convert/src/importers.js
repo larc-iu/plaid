@@ -95,7 +95,7 @@ import { setupDataFor } from './igt/import/projectSetup.js';
 import { decodeText } from './ui/lib/textFile.js';
 import { Answers, ChoiceError } from './choices.js';
 import { configAsRead } from './planReads.js';
-import { joined } from './messages.js';
+import { joined, message } from './messages.js';
 
 /**
  * A file as `{name, bytes}`, from a File (or any Blob with a name) or from
@@ -117,7 +117,7 @@ const asFile = ({ name, bytes }) => new File([bytes], name, { lastModified: 0 })
 
 const nameChoice = (value) => ({
   type: 'text',
-  label: 'Project name',
+  label: message('Project name'),
   value,
   required: true,
   name: true,
@@ -155,23 +155,23 @@ function reviewFlex(source, answers, { limits, mint }) {
   const name = answers.take('name', nameChoice(source.projectName));
   const texts = answers.take('texts', {
     type: 'some',
-    label: 'Texts',
+    label: message('Texts'),
     options: build.documents.map((d) => ({ value: d.guid, label: d.name })),
     value: defaults.texts,
     min: 1,
   });
   const analysisWss = answers.take('analysisWss', {
     type: 'some',
-    label: 'Analysis writing systems',
+    label: message('Analysis writing systems'),
     options: defaults.analysisWss.map((ws) => ({ value: ws, label: ws })),
     value: defaults.analysisWss,
   });
   const posWs = answers.take('posWs', {
     type: 'one',
-    label: 'The writing system of the part-of-speech names',
+    label: message('The writing system of the part-of-speech names'),
     options: (ir.posWss?.length ? ir.posWss : [defaults.posWs]).map((ws) => ({
       value: ws,
-      label: ws ?? 'none',
+      label: ws ?? message('none'),
     })),
     value: defaults.posWs,
   });
@@ -179,7 +179,7 @@ function reviewFlex(source, answers, { limits, mint }) {
     ? []
     : answers.take('lexiconFields', {
         type: 'some',
-        label: 'Other lexicon fields',
+        label: message('Other lexicon fields'),
         // Each field with the entries and senses that hold a value in it.
         options: ir.lexiconFields.map((f) => ({
           value: f.name,
@@ -196,7 +196,7 @@ function reviewFlex(source, answers, { limits, mint }) {
   const chosen = selectedBuild(build, new Set(texts), recordings);
   const orthographyNames = answers.take('orthographyNames', {
     type: 'each',
-    label: 'Orthography names',
+    label: message('Orthography names'),
     items: build.orthographyWss.map((ws) => ({ key: ws, label: ws })),
     value: defaults.orthographyNames,
     name: true,
@@ -205,7 +205,7 @@ function reviewFlex(source, answers, { limits, mint }) {
     ? null
     : answers.take('lexiconName', {
         type: 'text',
-        label: 'Lexicon name',
+        label: message('Lexicon name'),
         value: defaults.lexiconName,
         nullable: true,
         placeholder: defaultLexiconName(name),
@@ -216,7 +216,12 @@ function reviewFlex(source, answers, { limits, mint }) {
     ? false
     : answers.take('variants', {
         type: 'bool',
-        label: `Variants and complex forms (${ir.lexicon.filter((e) => e.entryRefs.length).length} entries)`,
+        label: message(
+          'Variants and complex forms ({n, plural, one {# entry} other {# entries}})',
+          {
+            n: ir.lexicon.filter((e) => e.entryRefs.length).length,
+          },
+        ),
         value: defaults.variants,
       });
   const vocabName = flextext ? null : (lexiconName ?? defaultLexiconName(name)).trim();
@@ -305,7 +310,7 @@ function reviewCldf(source, answers, { mint }) {
   const options = deriveImportOptions(dataset);
   options.glossScope = answers.take('glossScope', {
     type: 'one',
-    label: 'Gloss scope',
+    label: message('Gloss scope'),
     options: GLOSS_SCOPES.map((s) => ({ value: s, label: s })),
     value: options.glossScope,
   });
@@ -313,7 +318,7 @@ function reviewCldf(source, answers, { mint }) {
   if (groups.length) {
     options.groupBy = answers.take('groupBy', {
       type: 'one',
-      label: 'How the examples split into texts',
+      label: message('How the examples split into texts'),
       options: groups,
       value: options.groupBy ?? SINGLE_TEXT,
     });
@@ -323,7 +328,7 @@ function reviewCldf(source, answers, { mint }) {
   const OFF = 'off';
   const scopes = answers.take('columns', {
     type: 'each',
-    label: 'Columns CLDF has no term for: where each goes',
+    label: message('Columns CLDF has no term for: where each goes'),
     items: columns.map((c) => ({
       key: c.name,
       label: c.label,
@@ -351,7 +356,7 @@ function reviewCldf(source, answers, { mint }) {
   const on = columns.filter((c) => scopes[c.name] !== OFF);
   const names = answers.take('columnNames', {
     type: 'each',
-    label: 'Columns CLDF has no term for: the field each becomes',
+    label: message('Columns CLDF has no term for: the field each becomes'),
     items: on.map((c) => ({ key: c.name, label: c.label })),
     value: Object.fromEntries(on.map((c) => [c.name, options.customColumns[c.name].name])),
     name: true,
@@ -451,14 +456,21 @@ function reviewElan(source, answers, { mint }) {
   }
   const missSpec = {
     type: 'each',
-    label: 'Tier names that read alike: one tier (merged under the name given) or two (separate)',
+    label: message(
+      'Tier names that read alike: one tier (merged under the name given) or two (separate)',
+    ),
     items: s.nearMissGroups.map((g) => ({
       key: g.fold,
       label: g.names.join(' / '),
       options: [
-        { value: null, label: 'Not decided' },
-        { value: 'separate', label: 'Different tiers, keep both' },
-        ...(g.mergeable ? g.names.map((n) => ({ value: n, label: `Same tier, as "${n}"` })) : []),
+        { value: null, label: message('Not decided') },
+        { value: 'separate', label: message('Different tiers, keep both') },
+        ...(g.mergeable
+          ? g.names.map((n) => ({
+              value: n,
+              label: message('Same tier, as “{name}”', { name: n }),
+            }))
+          : []),
       ],
     })),
     value: Object.fromEntries(
@@ -501,7 +513,7 @@ function reviewElan(source, answers, { mint }) {
   }));
   const roles = answers.given('roles', {
     type: 'each',
-    label: 'What each tier becomes',
+    label: message('What each tier becomes'),
     items: rows.map((r) => ({
       ...r,
       options: Object.values(ROLES).map((v) => ({ value: v, label: v })),
@@ -510,7 +522,7 @@ function reviewElan(source, answers, { mint }) {
   });
   const names = answers.given('fieldNames', {
     type: 'each',
-    label: 'The field or orthography each tier becomes',
+    label: message('The field or orthography each tier becomes'),
     items: rows.map(({ key, label }) => ({ key, label })),
     value: before.fieldNames,
     name: true,
@@ -565,7 +577,7 @@ function reviewElan(source, answers, { mint }) {
 
   const recordMediaName = answers.take('recordMediaName', {
     type: 'bool',
-    label: "Record each recording's file name in its document",
+    label: message('Record each recording’s file name in its document'),
     value: RECORD_MEDIA_NAME_BY_DEFAULT,
   });
 
@@ -578,13 +590,14 @@ function reviewElan(source, answers, { mint }) {
   );
   const recordings = answers.take('recordings', {
     type: 'each',
-    label:
+    label: message(
       'The recording kept for a file that names several (a browser mixes them, a converter cannot)',
+    ),
     items: several.map(([fileName, tracks]) => ({
       key: fileName,
       label: fileName,
       options: [
-        { value: null, label: 'none' },
+        { value: null, label: message('none') },
         ...tracks.filter((t) => t.file).map((t) => ({ value: t.name, label: t.name })),
       ],
     })),
@@ -695,7 +708,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
   const name = answers.take('name', nameChoice(source.fileName.replace(/\.[^.]+$/, '')));
   const vocabName = answers.take('lexiconName', {
     type: 'text',
-    label: 'Lexicon name',
+    label: message('Lexicon name'),
     value: null,
     nullable: true,
     placeholder: defaultLexiconName(name),
@@ -708,7 +721,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
   // row), and so does saying whether that row names them.
   at.skip = answers.take('skip', {
     type: 'number',
-    label: 'Rows above the table, left out',
+    label: message('Rows above the table, left out'),
     min: 0,
     max: rows.length - 1,
     value: guess.skip,
@@ -718,7 +731,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
   }
   const header = answers.take('header', {
     type: 'bool',
-    label: 'The first row names the columns',
+    label: message('The first row names the columns'),
     value: at.hasHeader,
   });
   if (header !== at.hasHeader) {
@@ -729,21 +742,24 @@ function reviewLexicon(source, answers, { limits, mint }) {
   if (at.hasHeader && at.subHeader) {
     at.subHeader = answers.take('subHeader', {
       type: 'bool',
-      label: 'The row under it names them too',
+      label: message('The row under it names them too'),
       value: at.subHeader,
     });
   }
   const targets = [
-    { value: FORM, label: 'the form' },
-    { value: IGNORE, label: "don't import" },
+    { value: FORM, label: message('the form') },
+    { value: IGNORE, label: message('don’t import') },
     ...fieldNames.map((f) => ({ value: f, label: f })),
   ];
   const columns = answers.given('columns', {
     type: 'each',
-    label: 'What each column holds, by its place from 0',
+    label: message('What each column holds, by its place from 0'),
     items: at.mapping.map((m, i) => ({
       key: String(i),
-      label: String(rows[at.skip]?.cells[i] ?? `column ${i + 1}`),
+      label:
+        rows[at.skip]?.cells[i] == null
+          ? message('Column {n}', { n: i + 1 })
+          : String(rows[at.skip].cells[i]),
       options: targets,
     })),
     value: Object.fromEntries(at.mapping.map((m, i) => [String(i), m])),
@@ -763,13 +779,13 @@ function reviewLexicon(source, answers, { limits, mint }) {
   answers.settle('columns', Object.fromEntries(at.mapping.map((m, i) => [String(i), m])));
   at.constants = answers.take('constants', {
     type: 'each',
-    label: 'The same value on every row, by field',
+    label: message('The same value on every row, by field'),
     items: fieldNames.map((f) => ({ key: f, label: f })),
     value: {},
   });
   at.caseInsensitive = answers.take('caseInsensitive', {
     type: 'bool',
-    label: 'Match forms ignoring capitals',
+    label: message('Match forms ignoring capitals'),
     value: guess.caseInsensitive,
   });
   const one = (id, label, values) =>
@@ -780,13 +796,16 @@ function reviewLexicon(source, answers, { limits, mint }) {
       value: guess.strategies[id],
     });
   at.strategies = {
-    enrich: one('enrich', 'A row that fills blanks of an entry', [ENRICH_FILL, ENRICH_SKIP]),
-    conflict: one('conflict', 'A row that disagrees with an entry', [
+    enrich: one('enrich', message('A row that fills blanks of an entry'), [
+      ENRICH_FILL,
+      ENRICH_SKIP,
+    ]),
+    conflict: one('conflict', message('A row that disagrees with an entry'), [
       CONFLICT_SKIP,
       CONFLICT_NEW,
       CONFLICT_OVERWRITE,
     ]),
-    ambiguous: one('ambiguous', 'A row that matches several entries', [
+    ambiguous: one('ambiguous', message('A row that matches several entries'), [
       AMBIGUOUS_SKIP,
       AMBIGUOUS_NEW,
     ]),

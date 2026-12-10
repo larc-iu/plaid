@@ -98,6 +98,10 @@ group('losses(), without converting', () => {
         'Ce format n’a pas de place pour 4 segments alignés sur le temps.',
       );
       expect(report.scope).toMatch(/^Seuls les \d+ types de données/);
+      // describe's choices are labelled in French too.
+      const { choices } = await describe(ALL().eaf, { from: 'eaf' });
+      expect(choices.name.label).toBe('Nom du projet');
+      expect(Object.values(choices).every((c) => typeof c.label === 'string')).toBe(true);
     } finally {
       await setMessageLanguage('en');
     }

@@ -399,8 +399,8 @@ await setMessageLanguage('fr'); // every call after it, in this process or page
 ```
 
 In a worker, `language: 'fr'`. From the command line, `--lang fr`. The
-converter's own messages (a format refused, the choices' labels, the notes)
-are in English only.
+choices' labels come out in the language chosen too. The converter's own
+messages (a format or a choice refused, the notes) are in English only.
 
 ## Platforms
 

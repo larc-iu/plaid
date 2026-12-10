@@ -32,7 +32,7 @@
 // the order of the items, never in the order of an object's keys.
 
 import { nameProblem } from './served/limits.js';
-import { FormatError } from './messages.js';
+import { FormatError, formatMessage } from './messages.js';
 
 /** A choice refused, with a message fit to show the person. */
 export class ChoiceError extends FormatError {
@@ -156,7 +156,7 @@ export class Answers {
       given === undefined ? spec.value : spec.type === 'each' ? { ...spec.value, ...given } : given;
     this.described[id] = { ...spec, value };
     if (spec.required && typeof value === 'string' && !value.trim()) {
-      this.problems.push(`Give choice "${id}" (${spec.label}) a value.`);
+      this.problems.push(`Give choice "${id}" (${formatMessage(spec.label)}) a value.`);
     }
     this.checkNames(id, spec, value);
     return value;
