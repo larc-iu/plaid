@@ -14,6 +14,11 @@ import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
 import { DeleteSegmentsDialog } from './DeleteSegmentsDialog.jsx';
 import { t, tx } from '@ui/lib/i18n.js';
 
+// Every panel but the timeline is held to a reading width and centred, so a
+// wide window has room beside them where the wheel scrolls the page and not
+// the transcript's own box. The timeline keeps the window's width.
+const NARROW_PANEL = 'mx-auto w-full max-w-[960px]';
+
 export function DocumentMedia() {
   const { doc, readOnly, canWrite, writeLock, asOf } = useDocumentCtx();
   useDocumentModel(doc);
@@ -33,7 +38,7 @@ export function DocumentMedia() {
   // If no media, show upload interface
   if (!doc.document.mediaUrl) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className={`flex flex-col gap-6 ${NARROW_PANEL}`}>
         <MediaUpload
           onUpload={mediaOps.handleMediaUpload}
           onCancel={mediaOps.cancelUpload}
@@ -61,67 +66,71 @@ export function DocumentMedia() {
     <div className="flex flex-col gap-6 pb-24" data-media-keys="">
       {/* Media Player. Speech detection sits in its header: it acts on the
           recording, and its proposals surface on the timeline and transcript. */}
-      <MediaPlayer mediaOps={mediaOps} readOnly={readOnly} canWrite={canWrite} past={!!asOf} />
+      <div className={NARROW_PANEL}>
+        <MediaPlayer mediaOps={mediaOps} readOnly={readOnly} canWrite={canWrite} past={!!asOf} />
+      </div>
 
-      {/* Timeline */}
+      {/* Timeline: the one panel that runs the window's width. */}
       <div className="relative">
         <Timeline mediaOps={mediaOps} readOnly={readOnly} />
       </div>
 
       {/* Transcript: the segments as rows, for transcribing by ear. Transcribe
           and Clear segments live in its header, beside what they change. */}
-      <TranscriptList
-        mediaOps={mediaOps}
-        readOnly={readOnly}
-        headerActions={
-          // canWrite, not readOnly: Transcribe carries its own run's progress.
-          !canWrite ? null : (
-            <>
-              <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />
-              <Button
-                variant="outline"
-                className={DELETE_BUTTON_CLASS}
-                onClick={() => setDeleteOpen(true)}
-                disabled={
-                  mediaOps.isProcessing ||
-                  mediaOps.isUploading ||
-                  !!writeLock ||
-                  !mediaOps.alignmentTokens.length
-                }
-              >
-                {t('Delete segments')}
-              </Button>
-            </>
-          )
-        }
-        footer={
-          // Where sentences come from, said where the segments are. A
-          // transcript writes every segment onto one line, so the Baseline
-          // tab's "Each line becomes a sentence" is not the rule here, and a
-          // transcriber who does not scan the Tokenize toolbar carries one
-          // sentence of the whole recording into Analyze.
-          mediaOps.alignmentTokens.length > 0 && canWrite ? (
-            <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-              {tx(
-                '<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.',
-                {
-                  link: (c) => (
-                    <Link to={tokenizeTo} className="underline underline-offset-4">
-                      {c}
-                    </Link>
-                  ),
-                },
-              )}
-            </p>
-          ) : null
-        }
-      />
-      <DeleteSegmentsDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        doc={doc}
-        alignmentTokens={mediaOps.alignmentTokens}
-      />
+      <div className={NARROW_PANEL}>
+        <TranscriptList
+          mediaOps={mediaOps}
+          readOnly={readOnly}
+          headerActions={
+            // canWrite, not readOnly: Transcribe carries its own run's progress.
+            !canWrite ? null : (
+              <>
+                <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />
+                <Button
+                  variant="outline"
+                  className={DELETE_BUTTON_CLASS}
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={
+                    mediaOps.isProcessing ||
+                    mediaOps.isUploading ||
+                    !!writeLock ||
+                    !mediaOps.alignmentTokens.length
+                  }
+                >
+                  {t('Delete segments')}
+                </Button>
+              </>
+            )
+          }
+          footer={
+            // Where sentences come from, said where the segments are. A
+            // transcript writes every segment onto one line, so the Baseline
+            // tab's "Each line becomes a sentence" is not the rule here, and a
+            // transcriber who does not scan the Tokenize toolbar carries one
+            // sentence of the whole recording into Analyze.
+            mediaOps.alignmentTokens.length > 0 && canWrite ? (
+              <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
+                {tx(
+                  '<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.',
+                  {
+                    link: (c) => (
+                      <Link to={tokenizeTo} className="underline underline-offset-4">
+                        {c}
+                      </Link>
+                    ),
+                  },
+                )}
+              </p>
+            ) : null
+          }
+        />
+        <DeleteSegmentsDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          doc={doc}
+          alignmentTokens={mediaOps.alignmentTokens}
+        />
+      </div>
     </div>
   );
 }
