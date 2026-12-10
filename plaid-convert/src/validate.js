@@ -40,7 +40,9 @@
 // It assumes the body is sent as an import (`?group-kind=import`), which
 // core exempts from the value-set, max-in-degree and acyclic rules.
 
-import { checkPlan, unchecked as unread, writesNothing } from './igt/import/planShape.js';
+import { checkPlan, nameHeld, unchecked as unread, writesNothing } from './igt/import/planShape.js';
+import { composeData } from './served/compose.js';
+import { foldName } from './served/server.js';
 import { readPlan } from './planReads.js';
 import { PlanGap } from './planGap.js';
 import { joined, messageOf } from './messages.js';
@@ -76,6 +78,27 @@ const idsInLowerCase = (plan) => {
   }
   return out;
 };
+
+/**
+ * Each document of an addition named as one the snapshot holds and does not
+ * delete, compared as core compares names: composed and case-folded. A
+ * document with free-name is given another name.
+ */
+function namesHeld(plan, snapshot) {
+  if (plan.project.name !== undefined || !Array.isArray(snapshot?.documents)) return [];
+  const deleted = listOf(plan.deletedDocuments);
+  const names = new Map();
+  for (const d of snapshot.documents) {
+    if (isMap(d) && !deleted.includes(d.id) && typeof d.name === 'string') {
+      names.set(foldName(composeData(d.name)), d.name);
+    }
+  }
+  return listOf(plan.documents).flatMap((d, di) => {
+    if (!isMap(d) || typeof d.name !== 'string' || d.freeName) return [];
+    const stored = names.get(foldName(composeData(d.name)));
+    return stored === undefined ? [] : [{ at: `documents[${di}]`, ...nameHeld(stored) }];
+  });
+}
 
 /** Each layer of a project's tree, with its kind. */
 function* layersIn(textLayers) {
@@ -236,6 +259,7 @@ function readable(plan, snapshot) {
 export async function validate(plan, { snapshot, limits, now } = {}) {
   plan = idsInLowerCase(plan);
   const problems = checkPlan(plan, { now, limits, snapshot });
+  if (!problems.length) problems.push(...namesHeld(plan, snapshot));
   const nothing = writesNothing(plan);
   if (nothing) problems.push(nothing);
   if (problems.length) return { problems, unchecked: [] };

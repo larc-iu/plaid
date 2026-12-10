@@ -22,8 +22,6 @@
 
 import { formatMessage, message, msg } from '../../messages.js';
 import { transformRequest } from '../../client/transforms.js';
-import { foldName } from '../../served/server.js';
-import { composeData } from '../../served/compose.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUIDV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -638,6 +636,14 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
  * What validate (src/validate.js) says it did not check of a plan, each a
  * message as data: here, with the package's other sentences about plans.
  */
+/**
+ * A document name the project holds already, said of a plan that adds a
+ * document under it. validate compares the names as core does (composed
+ * and case-folded), which this module, shared with the apps, cannot.
+ */
+export const nameHeld = (name) =>
+  message(msg('The project holds a document named “{name}” already.'), { name });
+
 export const unchecked = {
   addition: () =>
     message(
@@ -794,23 +800,6 @@ function againstSnapshot(plan, snapshot, named, say) {
       if (!docs.has(id)) {
         say(`deleted-documents[${i}]`, msg('The project holds no document {id} to delete.'), {
           id: shownValue(id),
-        });
-      }
-    });
-    // A name the project holds, compared as core compares names: composed
-    // and case-folded. A document with free-name is given another.
-    const names = new Map();
-    for (const d of snapshot.documents) {
-      if (!deleted.includes(d.id) && typeof d.name === 'string') {
-        names.set(foldName(composeData(d.name)), d.name);
-      }
-    }
-    (Array.isArray(plan.documents) ? plan.documents : []).forEach((d, di) => {
-      if (!isMap(d) || typeof d.name !== 'string' || d.freeName) return;
-      const stored = names.get(foldName(composeData(d.name)));
-      if (stored !== undefined) {
-        say(`documents[${di}]`, msg('The project holds a document named “{name}” already.'), {
-          name: stored,
         });
       }
     });
