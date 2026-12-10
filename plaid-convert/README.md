@@ -116,7 +116,7 @@ for (const t of report.targets) console.log(t.to, t.sentence);
   project settings and an import's stamps (the tool named on a value or a
   link) count, which they do only from a Plaid IGT archive.
 
-Every sentence is in the message language. The report is
+Every sentence is in English. The report is
 `src/igt/fidelity/lossReport.js`, read from the same loss lists the
 fidelity suite checks, so the app can show the same report.
 
@@ -149,7 +149,7 @@ The command line does the same:
 
 ```
 plaid-convert describe eaf story.eaf story.wav > choices.json   # change a "value"
-plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/ [--name Story] [--lang fr] [--force] [--json]
+plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/ [--name Story] [--force] [--json]
 plaid-convert losses eaf story.eaf story.wav [--choices choices.json] [--json]
 ```
 
@@ -212,9 +212,8 @@ instance, a vocabulary the plan borrows, whose entries only the server
 holds, and every check of a plan that adds to a project when no `snapshot`
 of the project (what `asStored` answers, or the client's read of it with its
 documents and token layers) is given. Both stay data, and
-`formatMessage(problem)` gives one as text in the language chosen. A refusal
-found by reading the plan as a server stores it is the server's own
-sentence, in English whatever the language.
+`formatMessage(problem)` gives one as English text. A refusal found by
+reading the plan as a server stores it is the server's own sentence.
 
 ```js
 const { problems, unchecked } = await plaid.validate(plan, {
@@ -273,12 +272,32 @@ const handmade = { project, documents: [document] };
 ```
 
 `listFormats()`, synchronous, lists the formats as `{id, label, direction}`.
-`setMessageLanguage(language)` and `messageLanguage()` choose the language
-of every message (Language). `exportProject(client, projectId, to, {options,
-now})` and `importFiles` export from and import into a Plaid server through
-a client from `@larc-iu/plaid-client`. A refusal is a `ChoiceError` (a
-choice or an input refused) or a `PlanGap` (something the converter does not
-read).
+`snapshotOfReads(stored, {media})` answers the snapshot the loss report is
+made from. A refusal is a `ChoiceError` (a choice or an input refused) or a
+`PlanGap` (something the converter does not read).
+
+## Working with a server
+
+The main entry reaches no server. A second entry,
+`@larc-iu/plaid-convert/server`, exports from a Plaid server and imports into
+one through a client from `@larc-iu/plaid-client`, running Plaid IGT's own
+export and import code:
+
+```js
+import { exportProject, importFiles, snapshotProject } from '@larc-iu/plaid-convert/server';
+
+const { projectId, warnings } = await importFiles(client, { from: 'srt', files, choices });
+const { files: zip } = await exportProject(client, projectId, 'elan', { now });
+```
+
+`importFiles(client, {from, files, choices})` imports into a new project as
+Plaid IGT's import screen would and answers `{projectId, warnings, notes,
+notRead}`. `exportProject(client, projectId, to, {options, now})` answers
+`{files, warnings}`. `snapshotProject(client, projectId, {media})` reads a
+project and answers the same snapshot as `snapshotOfReads`. This entry
+carries Plaid IGT's code, so it is the larger of the two, and importing it
+sets up that code's language layer in English and adds two listeners to a
+page.
 
 ## Sending a plan to a server
 
@@ -356,11 +375,10 @@ document.getElementById('files').addEventListener('change', async (e) => {
 ```
 
 The code is in a file of its own because the policy above refuses inline
-scripts. `convertInWorker(files, {from, to, choices, options, language,
-onProgress, signal, workerUrl})`, `describeInWorker(files, {from, choices,
-language, signal, workerUrl})` and `lossesInWorker(files, {from, choices,
-language, onProgress, signal, workerUrl})` each start a worker, ended when it
-answers.
+scripts. `convertInWorker(files, {from, to, choices, options, onProgress,
+signal, workerUrl})`, `describeInWorker(files, {from, choices, signal,
+workerUrl})` and `lossesInWorker(files, {from, choices, onProgress, signal,
+workerUrl})` each start a worker, ended when it answers.
 `signal` is an AbortSignal that ends the worker and rejects with an
 AbortError. A refusal rejects with the `ChoiceError` that
 `plaid-convert-in-worker.js` exports (also told by `error.name ===
@@ -389,23 +407,15 @@ which is all a static host such as GitHub Pages allows.
 
 ## Language
 
-Warnings come out in English unless French is chosen, in Node and in the
-browser alike, whatever the machine's or the browser's language. French uses
-Plaid IGT's own catalogs, loaded only when chosen:
-
-```js
-import { setMessageLanguage } from '@larc-iu/plaid-convert';
-await setMessageLanguage('fr'); // every call after it, in this process or page
-```
-
-In a worker, `language: 'fr'`. From the command line, `--lang fr`. The
-choices' labels come out in the language chosen too. The converter's own
-messages (a format or a choice refused, the notes) are in English only.
+Every warning, note, problem and loss report sentence is in English. The
+package keeps each as data, `{message, values}` with the English pattern,
+so an application can show it in another language with catalogs of its own.
 
 ## Platforms
 
 Node 20 or later, as an ES module, from `dist/node/`. A browser that runs ES
-modules and Web Workers, from `dist/browser/`. The command line is
+modules and Web Workers, from `dist/browser/`. Importing the main entry
+defines its functions and does nothing else. The command line is
 `plaid-convert`, in Node. The same calls give the same bytes on each.
 
 ## Licence
@@ -419,15 +429,16 @@ build carries.
 The package holds the pure code the apps share with it: Plaid IGT's
 readers, planners and writers in `src/igt/`, plaid-ui's helpers in
 `src/ui/` and the client's in `src/client/`, which the apps import through
-re-exports at their old paths. Their messages go through `src/messages.js`,
-which plaid-ui's language layer gives its translator at load. `src/` imports
-nothing else of the repository (`src/boundary.test.js`) and reaches no
-server, page or clock but what `src/purity.test.js` lists. What does is in
-`tool/`: the build's entries, the message language, and `tool/server.js`,
-an export from a server and an import into one, which runs the app's own
-senders. So the build compiles plaid-igt's and plaid-ui's source too, as the
-apps do, and builds only inside the Plaid repository, with plaid-igt
-installed:
+re-exports at their old paths. Their messages are data made by
+`src/messages.js`, which the apps translate where they show them. The main
+entry (`tool/index.js`, with the worker's `tool/worker.js` and
+`tool/inWorker.js`) and everything it reaches stay inside this folder and
+import only fflate, saxes, xmlchars and intl-messageformat
+(`src/boundary.test.js`), and reach no server, page or clock but what
+`src/purity.test.js` lists. The server entry, `tool/server.js`, runs the
+app's own senders and is exempt by name. So the build compiles plaid-igt's
+and plaid-ui's source too, for the server entry, and builds only inside the
+Plaid repository, with plaid-igt installed:
 
 ```
 cd plaid-convert && npm run build    # dist/node and dist/browser

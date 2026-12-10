@@ -324,7 +324,7 @@ the server holds is below.
 row (`...tokens`), so its `at`, when it gives one, is the same as or the
 start of `validate`'s. A broken layer rule is at the document for
 `validate`. A refusal found by reading the plan as a server stores it is the
-server's own sentence, in English whatever the language chosen.
+server's own sentence, in English.
 
 It checks every key and type above, every id, references within the plan,
 the order of layers and rows, and `config` only on what the plan makes.
