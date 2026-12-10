@@ -2,9 +2,8 @@
 
 **Produced by:** `read`, `planNewProject` and `planBuiltDocument`, and every
 importer of Plaid IGT · **Taken by:** `POST /api/v1/imports` on a Plaid server,
-and by `validate`, `asStored`, `view` and `write` with no server · **Server
-schema:** `body-schema` in `plaid-core/src/main/plaid/rest_api/v1/imports.clj`
-· **Shape check:** `src/igt/import/planShape.js`
+and by `validate`, `asStored` and `write` with no server (`view` reads what
+`asStored` answers)
 
 A plan is a plain object that describes a project, or an addition to one,
 in the shape a Plaid server reads its own data back. Its `project` part is
@@ -25,7 +24,7 @@ the same release, and `validate` states what that server takes.
     id,
     name?,                        // present: the project is made. Absent: it exists
     config?: {ns: {key: value}},  // only on a project the plan makes
-    setConfig?: [Cell],           // only on a project that exists
+    setConfig?: [Cell],           // cells, each written only if it holds `expected`
     textLayers?: [TextLayer],
     vocabs?: [Vocab],
     guidelines?: [Guideline],
@@ -85,9 +84,13 @@ import names what core does not read"), and so does `validate`.
 Keys are camelCase in a plan. The client sends them in kebab case
 (`tokenLayers` as `token-layers`), except the contents of `metadata`,
 `config` and `setConfig`, which go as written. A constraint rule's keys are
-re-cased as the layer route's own `setConstraints` re-cases them. Every
-`at` a server or `validate` gives is in kebab case
-(`documents[0].text-layers[0].token-layers[1].tokens`).
+re-cased as the layer route's own `setConstraints` re-cases them.
+
+A server's refusal names the part of the body it is about in `at`, in kebab
+case (`documents[0].text-layers[0].token-layers[1].tokens`), with two
+exceptions. A refusal of the body's shape (a key the schema does not name,
+a value of the wrong type) has no `at` and names the path in its message,
+and a broken layer rule, checked once at the end, has none.
 
 ## Ids
 
@@ -156,9 +159,11 @@ documentation (`plaid-igt/docs/native-format.md`, `schema`) lists them.
 `{type, ...}` of one of seven types: `max-in-degree`, `acyclic`,
 `same-ancestor`, `single-span`, `value-set`, `coextensive` and
 `single-link`. A server checks them once, after the last row of the
-request, and refuses the request with 422 when its rows break one. Under an
-import (an operation group of kind `import`), a value off a closed list
-(`value-set`) is taken.
+request, and refuses the request with 422 when its rows break one. Three
+rules are waived for rows an import writes (a body sent in an operation
+group of kind `import`, see Sending a plan): a value off a closed list
+(`value-set`), a span with more heads than `max-in-degree` allows, and a
+cycle (`acyclic`). Sent otherwise, the same rows are refused.
 
 A rule the imported data may break is not put on a layer in the plan. It is
 named in `rulesAfter` and put in force after the last request where the data
@@ -231,7 +236,12 @@ A document has a `name`, refused when blank or when another document of the
 project holds it (compared case-folded as core folds). With `freeName:
 true`, a server takes the first free name of the form "name (2)" instead.
 `deletedDocuments` names documents of the project to delete before any
-document is written, the way a re-import replaces one.
+document is written, the way a re-import replaces one. A plan that makes
+its project deletes nothing.
+
+A document may list a layer twice at one level, and a server writes the
+rows of each entry, but it takes one text for a text layer: a second
+`text` on the same text layer is refused with 409.
 
 ## Vocabularies and links
 
@@ -274,40 +284,66 @@ and the app's import screens) acts on them:
 | `added`          | the fields and orthographies an addition makes on a project that exists                                   |
 | `review`         | what an import screen shows beside what it writes                                                         |
 
-## Sizes
+## Sending a plan
+
+A plan is sent as the body of `POST /api/v1/imports`, with only the keys
+`project`, `deletedDocuments` and `documents`, in an operation group of kind
+`import` (`?group-kind=import`, which the client's
+`withOperation(message, fn, {kind: 'import'})` adds). The server answers 201
+with the project's id and each document's id and stored name, or refuses
+the whole request and writes nothing.
 
 One request is at most `import-body-bytes` of JSON, 16 MB, which a server
-publishes in `/api/v1/info`. The app's sender sends a plan as several
-requests: the project part with the first document, then one document a
-request, each a transaction of its own. It refuses, before sending
-anything, a document whose request would pass nine tenths of the cap. A
-name is at most 500 UTF-16 units, and a string a server stores holds no NUL
-and no unpaired surrogate.
+publishes in `/api/v1/info`. Plaid IGT's sender sends a plan as several
+requests: the project part with the first document, then each further
+document as `{project: {id}, documents: [next]}`, each a transaction of its
+own. It refuses, before sending anything, a document whose request would
+pass nine tenths of the cap. After the last request it puts the rules of
+`rulesAfter` in force and uploads the recordings of `media`.
 
-## What validate checks
+## Limits
+
+A name is at most 500 UTF-16 units, and a string a server stores holds no
+NUL and no unpaired surrogate. The limits of metadata, comments and
+guidelines are in their sections above.
+
+## Validation
 
 `validate(plan, {snapshot, limits, now})` answers `{problems: [{at,
-message, values}]}`, empty when a server would take the plan sent as one
-body. `at` is in the server's path form. A server names a bulk write
-without the row (`...tokens`), so its `at` is the same as or the start of
-`validate`'s. A layer rule broken is at the document for `validate` and at
-no part for a server, which checks the rules once at the end.
+message, values}], unchecked: [{message, values}]}`. `problems` is what a
+server would refuse in the plan sent as one body, as an import, and
+`unchecked` what validate did not check for this plan. A plan is as good as
+validate can say only when both are empty, and `unchecked` is empty
+whenever `problems` is not.
+
+`at` is in the server's path form. A server names a bulk write without the
+row (`...tokens`), so its `at`, when it gives one, is the same as or the
+start of `validate`'s. A broken layer rule is at the document for
+`validate`. A refusal found by reading the plan as a server stores it is the
+server's own sentence, in English whatever the language chosen.
 
 It checks every key and type above, every id, references within the plan,
-the order of layers and rows, and `config` only on what the plan makes. Given
-`now`, it dates each id. Given `limits.importBodyBytes`, it measures the
-body as sent. Given `snapshot` (`{project, documents, vocabularies}` as
-`projects.get`, `projects.listDocuments` and `vocabLayers.get` answer), it
-checks the layers and vocabularies the plan names without making, the
-documents it deletes, and each `expected`. For a plan that makes its
-project, it then reads the plan as a server would store it and gives the
-first refusal: names, metadata and text limits, offsets, overlap and
-nesting, the seven rules, document names, comments and guidelines.
+the order of layers and rows, and `config` only on what the plan makes.
+Given `now`, it dates each id. Given `limits.importBodyBytes`, it measures
+the body as one request. Given `snapshot` (`{project, documents,
+vocabularies, tokenLayers}`, as `asStored` answers or as the client reads a
+project with its token layers), it checks the layers and vocabularies the
+plan names without making, the documents it deletes, the names of the
+documents it adds, and each `expected`.
+
+It then reads the plan as a server would store it and gives the first
+refusal: names, metadata and text limits, offsets, overlap and nesting, the
+seven rules (three of them waived, as for an import), document names,
+comments and guidelines. A plan that adds to a project is read on the
+project as `snapshot` holds it, and with no snapshot that holds its token
+layers, only its shape is checked and `unchecked` says so. A vocabulary
+the plan does not make is read as one holding the entries the plan adds to
+it and the entries its links name, and `unchecked` says that whether they
+exist was not checked.
 
 It cannot know what only the server holds: who may write what, ids used on
 the server already, a dictionary address another vocabulary holds, what
 changed since `snapshot` was read, and characters newer than the Unicode
-tables of the server's Java or of the JavaScript engine. A plan that adds
-to a project that exists gets the shape checks only. It is stricter than a
-server in two places no planner reaches: a link whose tokens are another
-document's, and a relation whose spans are.
+tables of the server's Java or of the JavaScript engine. It is stricter
+than a server in two places no planner reaches: a link whose tokens are
+another document's, and a relation whose spans are.

@@ -7,7 +7,7 @@ server would store, read as the project it would make (`src/planReads.js`).
 A lexicon table is planned as the app's setup makes its project and Bulk Add
 plans its rows. The exporters, the loss report and the snapshot read that
 project held in memory (`reads`), with pure code and no client: the same
-files, choices, `exportedAt` and id source (`mint`) give the same bytes.
+files, choices, time (`now`) and id source (`mint`) give the same bytes.
 
 The files never leave the machine. Everything is read and written in the
 browser tab or the Node process, and the converter sends nothing anywhere.
@@ -59,12 +59,13 @@ has a `label`, its `options` where it has some, and a `value`: the screen's
 own suggestion. `problems` are what refuses the import as it stands,
 `targets` the output formats that can take it.
 
-`convert(files, {from, to, choices, exportedAt, mint})` takes the choices back, any `value`
+`convert(files, {from, to, choices, now, mint})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
-`exportedAt` is the ISO time the files say they were written, now unless
-given. `mint` makes every id the import makes, a fresh UUIDv7 each call
-unless given. `sequentialIds(ms)` gives one that repeats, so a conversion
-run twice with it and the same `exportedAt` gives the same bytes.
+`now` is the ISO time the files say they were written, the clock's unless
+given (`exportedAt` is an older name for it). `mint` makes every id the
+import makes, a fresh UUIDv7 each call unless given. `sequentialIds(ms)`
+gives one that repeats, so a conversion run twice with it and the same
+`now` gives the same bytes.
 A choice left out keeps its suggestion. A choice that is not on offer, a
 problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a
@@ -201,17 +202,29 @@ const { plan } = await plaid.read(files, { from: 'srt', choices, mint });
 ```
 
 `validate(plan, {snapshot, limits, now})` answers `{problems: [{at,
-message, values}]}`, what a Plaid server's `POST /api/v1/imports` would
-refuse in the plan, empty when it would take it. The problems stay data,
-and `formatMessage(problem)` gives one as text in the language chosen.
+message, values}], unchecked: [{message, values}]}`: what a Plaid server's
+`POST /api/v1/imports` would refuse in the plan, sent as one body as an
+import (see Sending a plan to a server), and what validate did not check
+for this plan. The plan is as good as validate can say only when both are
+empty. `unchecked` names, for instance, a vocabulary the plan borrows,
+whose entries only the server holds, and every check of a plan that adds
+to a project when no `snapshot` of the project (what `asStored` answers,
+or the client's read of it with its token layers) is given. Both stay
+data, and `formatMessage(problem)` gives one as text in the language
+chosen. A refusal found by reading the plan as a server stores it is the
+server's own sentence, in English whatever the language.
 
 ```js
-const { problems } = await plaid.validate(plan, { now, limits: { importBodyBytes: 16777216 } });
+const { problems, unchecked } = await plaid.validate(plan, {
+  now,
+  limits: { importBodyBytes: 16777216 },
+});
 for (const p of problems) console.log(`${p.at}: ${plaid.formatMessage(p)}`);
+for (const u of unchecked) console.log(`not checked: ${plaid.formatMessage(u)}`);
 ```
 
-`asStored(plan)` answers the project as a Plaid server would store the plan
-and read it back: `{project, documents, vocabularies, ...}`, as the client's
+`asStored(plan)` answers the project a new project's plan makes as a Plaid
+server would store it and read it back: `{project, documents, vocabularies, ...}`, as the client's
 reads give them. `view(stored, documentId)`, synchronous, answers one
 document of it as every exporter reads it: sentences, words, morphemes,
 fields, time alignment and links.
@@ -221,9 +234,12 @@ const stored = await plaid.asStored(plan);
 const doc = plaid.view(stored, stored.documents[0].id);
 ```
 
-`write(plan, {to, options, now})` answers `{files, warnings}`, the plan
-exported as format `to`. `exportReads(stored, to, {options, exportedAt})`
-does the same from what `asStored` answers.
+`write(plan, {to, options, now})` answers `{files, warnings}`, a new
+project's plan exported as format `to`. `exportReads(stored, to, {options,
+exportedAt})` does the same from what `asStored` answers, `exportedAt`
+being its `now`. `asStored` and `write` refuse, with a `PlanGap`, a plan
+that only a server reads: one that adds to a project, borrows a
+vocabulary, sets cells or deletes documents.
 
 ```js
 const { files: vtt } = await plaid.write(plan, { to: 'vtt', now });
@@ -261,6 +277,34 @@ the language of every message (Language). `exportProject` and
 `importFiles` export from and import into a Plaid server through a client
 from `@larc-iu/plaid-client`. A refusal is a `ChoiceError` (a choice or an
 input refused) or a `PlanGap` (something the converter does not read).
+
+## Sending a plan to a server
+
+A plan goes to a Plaid server as the body of `POST /api/v1/imports`, sent
+as an import: in an operation group of kind `import`
+(`?group-kind=import`, which the client's `withOperation` adds). Only the
+body's keys go, `project`, `deletedDocuments` and `documents`. The others
+are the client's own (docs/plan-format.md, Client keys).
+
+```js
+// client: a client of @larc-iu/plaid-client, logged in to the server.
+const { project, deletedDocuments, documents } = plan;
+await client.withOperation(
+  'Import story.srt',
+  () => client.imports.ingest({ project, deletedDocuments, documents }),
+  { kind: 'import' },
+);
+```
+
+A request holds at most the server's `import-body-bytes` (16 MB, published
+in `/api/v1/info`). Plaid IGT's own sender, which `importFiles` runs, sends
+the project part with the first document, then each further document as
+`{project: {id}, documents: [next]}`, each request a transaction of its
+own, and then does what the client keys ask: the rules of `rulesAfter`, the
+recordings of `media`. Sending the body alone leaves those undone. Sent
+without the import group, the same body is refused where its values or
+relations break a `value-set`, `max-in-degree` or `acyclic` rule, which
+core waives for an import and which `validate` takes as waived.
 
 ## In a browser
 
