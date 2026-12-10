@@ -728,8 +728,10 @@ function anchorOf(nodes, node) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   let cur = node.parentKey ? byKey.get(node.parentKey) : null;
   let guard = 0;
-  while (cur && cur.stereotype === 'Symbolic_Association' && guard++ < 50) {
-    cur = cur.parentKey ? byKey.get(cur.parentKey) : null;
+  // A root is never climbed past, whatever its type says: DoReCo's files give
+  // their time-aligned root tier a type declared Symbolic_Association.
+  while (cur && cur.parentKey && cur.stereotype === 'Symbolic_Association' && guard++ < 50) {
+    cur = byKey.get(cur.parentKey) ?? null;
   }
   return cur ?? null;
 }

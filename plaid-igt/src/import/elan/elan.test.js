@@ -1906,6 +1906,25 @@ describe('a FLEx text brought in with ELAN', () => {
     expect(validateRoles(nodes, roles)).toEqual([]);
   });
 
+  it('takes a field under a root tier whose type is declared an association', () => {
+    // As in DoReCo's files: the time-aligned root's type says Symbolic_Association.
+    const node = (key, parentKey, stereotype) => ({
+      key,
+      parentKey,
+      stereotype,
+      name: key,
+      annotationCount: 1,
+      filledCount: 1,
+    });
+    const nodes = [
+      node('ref', null, 'Symbolic_Association'),
+      node('ref/ft', 'ref', 'Symbolic_Association'),
+      node('ref/wd', 'ref', 'Included_In'),
+    ];
+    const roles = { ref: ROLES.UTTERANCE, 'ref/ft': ROLES.SENTENCE_FIELD, 'ref/wd': ROLES.WORD };
+    expect(validateRoles(nodes, roles)).toEqual([]);
+  });
+
   it('refuses a sentence tier that holds no text', () => {
     const { nodes, roles } = setup();
     const byName = (name) => nodes.find((n) => n.baseName === name).key;
