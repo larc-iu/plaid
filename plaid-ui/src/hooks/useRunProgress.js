@@ -12,6 +12,8 @@ import { t } from '../lib/i18n.js';
 //
 // A worker that reports no percent is normal (a model pass emits messages, an
 // import emits fractions), so `percent: null` means unknown and is not an error.
+const NO_STEPS = [];
+
 export function useRunProgress() {
   const [run, setRun] = useState(null); // { id, steps, startedAt } while running
   // Which run this is, counting from the first. What tells one run from the
@@ -64,7 +66,7 @@ export function useRunProgress() {
     setStepIndex(0);
   }, []);
 
-  const steps = run?.steps ?? [];
+  const steps = run?.steps ?? NO_STEPS;
   const stepCount = steps.length;
 
   // Overall fraction across the whole run (overallPercent).
@@ -73,21 +75,40 @@ export function useRunProgress() {
     [run, stepCount, stepIndex, percent],
   );
 
-  return {
-    running: !!run,
-    runId: run?.id ?? null,
-    steps,
-    stepIndex,
-    stepCount,
-    percent: overall,
-    // The line under the bar: what the worker last said, else the step's name.
-    message: message || steps[stepIndex] || t('Working…'),
-    elapsedMs,
-    start,
-    step,
-    report,
-    finish,
-  };
+  // The line under the bar: what the worker last said, else the step's name.
+  const shownMessage = message || steps[stepIndex] || t('Working…');
+
+  // One object while nothing in it changes, so a screen that passes it on
+  // does not draw what it is passed to again for nothing.
+  return useMemo(
+    () => ({
+      running: !!run,
+      runId: run?.id ?? null,
+      steps,
+      stepIndex,
+      stepCount,
+      percent: overall,
+      message: shownMessage,
+      elapsedMs,
+      start,
+      step,
+      report,
+      finish,
+    }),
+    [
+      run,
+      steps,
+      stepIndex,
+      stepCount,
+      overall,
+      shownMessage,
+      elapsedMs,
+      start,
+      step,
+      report,
+      finish,
+    ],
+  );
 }
 
 // A run's fraction across all its steps, from the step it is on and that

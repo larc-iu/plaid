@@ -1,4 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { speechProbabilities } from '../../../domain/vad/speechProbabilities.js';
 import { speechTimestamps, toSeconds } from '../../../domain/vad/speechTimestamps.js';
 import { detectorParams } from './detectSpeechBuiltin.js';
@@ -38,6 +46,9 @@ import { segmentTimeIndex } from './segmentTimeIndex.js';
 // channel (`detect({ channels })`): one analysis per chosen channel, and each
 // of its proposals carries that channel's speaker. Two speakers' proposals may
 // overlap in time, as their segments may (alignmentTimes.js).
+
+// How often a run's progress is shown, in milliseconds.
+const PROGRESS_MS = 250;
 
 // A proposal as the cross-talk rule reads a segment.
 const asToken = (p) => ({ metadata: { speaker: p.speaker ?? '' } });
@@ -138,6 +149,15 @@ export function useVadProposals({
   // Which channel a run is on: `{ index, total, speaker }` while it runs over
   // several, else null.
   const [step, setStep] = useState(null);
+  // The model reports its progress many times a second, and each report draws
+  // the tab again: it is shown at most every PROGRESS_MS, and at its end.
+  const progressShownAt = useRef(0);
+  const showProgress = useCallback((fraction) => {
+    const now = performance.now();
+    if (fraction < 1 && now - progressShownAt.current < PROGRESS_MS) return;
+    progressShownAt.current = now;
+    setProgress(fraction);
+  }, []);
   const [error, setError] = useState(null);
   const [dismissed, setDismissed] = useState(() => new Set());
   // The method that made what is shown, `{ key, name }`, or null.
@@ -257,6 +277,7 @@ export function useVadProposals({
       const controller = new AbortController();
       abortRef.current = controller;
       setStatus('running');
+      progressShownAt.current = 0;
       setProgress(0);
       setStep(null);
       setError(null);
@@ -268,7 +289,7 @@ export function useVadProposals({
         for (const [i, run] of runs.entries()) {
           if (runs.length > 1) setStep({ index: i, total: runs.length, speaker: run.speaker });
           const result = await speechProbabilities(mediaBlob, {
-            onProgress: (f) => setProgress((i + f) / runs.length),
+            onProgress: (f) => showProgress((i + f) / runs.length),
             signal: controller.signal,
             channel: run.channel,
           });
@@ -279,9 +300,14 @@ export function useVadProposals({
           }
           results.push({ ...result, channel: run.channel, speaker: run.speaker || undefined });
         }
-        setAnalysis(results);
-        setMadeBy(methodRef.current);
-        setStatus('ready');
+        // A long recording's proposals are a thousand rows: drawn as a
+        // transition, React draws them in slices between which the page
+        // still answers, not in one long task.
+        startTransition(() => {
+          setAnalysis(results);
+          setMadeBy(methodRef.current);
+          setStatus('ready');
+        });
       } catch (e) {
         console.error('Speech detection failed:', e);
         // A run another run replaced does not get to speak: the tab belongs to
@@ -300,7 +326,7 @@ export function useVadProposals({
         if (abortRef.current === controller) setStep(null);
       }
     },
-    [mediaBlob, settleToWhatIsThere],
+    [mediaBlob, settleToWhatIsThere, showProgress],
   );
 
   // A `detect-speech` service's regions, taken as proposals like the model's.
@@ -472,29 +498,57 @@ export function useVadProposals({
   // still inside its delay goes out on the way rather than being cancelled.
   useEffect(() => () => flush(), [flush]);
 
-  return {
-    proposals,
-    // What detection found before anything was accepted or discarded, so the
-    // dialog can tell an empty recording from one whose proposals are all used up.
-    foundCount,
-    discardedCount,
-    hasAnalysis: !!analysis || !!serviceRegions,
-    // Whether proposals made by hand can be kept: the recording is known.
-    canKeep: !!media,
-    // The method that made what is shown, `{ key, name }`, or null.
-    madeBy,
-    status,
-    progress,
-    step,
-    error,
-    detect,
-    acceptServiceRegions,
-    beginServiceRun,
-    abandonServiceRun,
-    failRun,
-    cancel,
-    clear,
-    dismiss,
-    reshape,
-  };
+  const hasAnalysis = !!analysis || !!serviceRegions;
+  const canKeep = !!media;
+  // One object while nothing in it changes, so what depends on it (the tab's
+  // operations, and every row and block drawn from them) is not drawn again
+  // for a render of the tab that changed nothing here.
+  return useMemo(
+    () => ({
+      proposals,
+      // What detection found before anything was accepted or discarded, so the
+      // dialog can tell an empty recording from one whose proposals are all used up.
+      foundCount,
+      discardedCount,
+      hasAnalysis,
+      // Whether proposals made by hand can be kept: the recording is known.
+      canKeep,
+      // The method that made what is shown, `{ key, name }`, or null.
+      madeBy,
+      status,
+      progress,
+      step,
+      error,
+      detect,
+      acceptServiceRegions,
+      beginServiceRun,
+      abandonServiceRun,
+      failRun,
+      cancel,
+      clear,
+      dismiss,
+      reshape,
+    }),
+    [
+      proposals,
+      foundCount,
+      discardedCount,
+      hasAnalysis,
+      canKeep,
+      madeBy,
+      status,
+      progress,
+      step,
+      error,
+      detect,
+      acceptServiceRegions,
+      beginServiceRun,
+      abandonServiceRun,
+      failRun,
+      cancel,
+      clear,
+      dismiss,
+      reshape,
+    ],
+  );
 }

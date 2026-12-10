@@ -11,11 +11,18 @@ async function mount() {
     return null;
   };
   const r = await renderComponent(<Probe />);
-  return { ...r, run: () => seen.current };
+  return { ...r, run: () => seen.current, again: () => r.rerender(<Probe />) };
 }
 
 describe('useRunProgress', () => {
   afterEach(() => vi.useRealTimers());
+
+  it('is one object while nothing in it changes', async () => {
+    const { run, again } = await mount();
+    const first = run();
+    await again();
+    expect(run()).toBe(first);
+  });
 
   it('is idle until a run starts', async () => {
     const { run } = await mount();
