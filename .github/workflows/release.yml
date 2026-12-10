@@ -9,7 +9,14 @@ name: Release
 #      sdist/wheel)
 #      and uploads them,
 #   3. publishes everything LAST, in one job, each step idempotent
-#      (skip-if-version-already-exists) so re-running a failed tag is safe.
+#      (skip-if-version-already-exists) so re-running a failed tag is safe,
+#   4. beside those, in jobs of their own, packs the converter
+#      (@larc-iu/plaid-convert), checks the tarball from outside the
+#      repository on Node 24, 22 and 20, and after the client's publish
+#      publishes that same tarball at the same version and dist-tag. A
+#      converter that fails to build, pass its check or publish fails only
+#      its own two jobs: the jar, the clients and the GitHub Release are
+#      not waiting on it (see `convert` below).
 #
 # The gate and build logic is SHARED with local dev via babashka:
 # `bb release-gate` and `bb build` (see bb/pipeline.clj) are the single source
@@ -21,7 +28,8 @@ name: Release
 # (`bb build <version>` does the stamping + the PEP440 translation for PyPI).
 #
 # Versioning is lock-step alpha: tag `v0.2.0-alpha.1` ->
-#   npm   0.2.0-alpha.1  (dist-tag `alpha`, never `latest`)
+#   npm   0.2.0-alpha.1  (dist-tag `alpha`, never `latest`), the client and
+#                        the converter alike
 #   PyPI  0.2.0a1        (PEP440-normalized — the only cross-registry translation)
 #   GH    0.2.0-alpha.1  (marked pre-release)
 #   jar   0.2.0-alpha.1  (verbatim, surfaced at /health)
@@ -129,10 +137,12 @@ jobs:
       # packs the npm tarball, builds the Python sdist+wheel, and stages all of
       # it into dist-artifacts/. The version comes from the tag; bb does the
       # PEP440 translation for the Python dist. (See bb/pipeline.clj.)
+      # --skip-convert: the converter is packed by the `convert` job, so it
+      # can never fail this one.
       - name: Build all release artifacts (`bb build`)
         env:
           PLAID_PYTHON: python
-        run: bb build "${GITHUB_REF_NAME#v}"
+        run: bb build "${GITHUB_REF_NAME#v}" --skip-convert
 
       - uses: actions/upload-artifact@v7
         with:
@@ -149,6 +159,10 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The converter publishes at the client's version and dist-tag.
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      npm_tag: ${{ steps.ver.outputs.npm_tag }}
     steps:
       - uses: actions/checkout@v6
 
@@ -288,4 +302,103 @@ jobs:
               --title "$GITHUB_REF_NAME" \
               --notes "$NOTES" \
               $PRERELEASE_FLAG
+          fi
+
+  # --------------------------------------------------------------------------
+  # The converter, @larc-iu/plaid-convert, kept apart from everything above:
+  # nothing above needs these two jobs, so a converter that fails to build,
+  # fails its check or fails to publish leaves the jar, the clients and the
+  # GitHub Release as they are, and marks only this run red. A failed number
+  # stays burned for the server and the client, so the converter must never
+  # be able to fail them.
+  #
+  # `convert` runs beside `build`, once the gate has passed: it packs the
+  # tarball at the tag's version on Node 24 (`bb convert-pack`), checks it
+  # from outside the repository there (plaid-convert/test/outside.mjs), then
+  # checks the same file on Node 22 and 20 against the bytes Node 24 gave,
+  # and uploads it. `publish-convert` runs after `publish`, so only at a
+  # version the client was published at, and publishes that file.
+  #
+  # When either fails, the converter is missing at that version. A flake:
+  # `gh run rerun <run id> --failed` re-runs the failed jobs of this run at
+  # the same tag, and the publish skips what is already on npm. A real bug:
+  # the version has no converter, and the next release, with the fix,
+  # publishes it at its own number.
+  # --------------------------------------------------------------------------
+  convert:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeLaGuardo/setup-clojure@13.6.1
+        with:
+          bb: latest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install plaid-igt, whose tools build the package
+        working-directory: plaid-igt
+        run: npm ci
+      - name: Pack the converter at the tag's version and check it on Node 24
+        run: PLAID_CONVERT_CHECK="$RUNNER_TEMP/convert-check" bb convert-pack "${GITHUB_REF_NAME#v}"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check the same tarball on Node 22
+        run: node plaid-convert/test/outside.mjs check "dist-artifacts/larc-iu-plaid-convert-${GITHUB_REF_NAME#v}.tgz" "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/node22" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+      - name: Check the same tarball on Node 20
+        run: node plaid-convert/test/outside.mjs check "dist-artifacts/larc-iu-plaid-convert-${GITHUB_REF_NAME#v}.tgz" "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/node20" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: convert-artifact
+          path: dist-artifacts/larc-iu-plaid-convert-*.tgz
+          if-no-files-found: error
+
+  publish-convert:
+    needs: [publish, convert]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # OIDC: npm trusted publishing and its provenance
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: convert-artifact
+          path: convert-artifact
+      # Node 24, whose npm 11 is new enough for trusted publishing (npm
+      # 11.5.1 and Node 22.14.0 or later, docs.npmjs.com/trusted-publishers).
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Upgrade npm (trusted publishing / OIDC needs npm >= 11.5.1)
+        run: npm install -g npm@11
+      # Keyless, as the client: a trusted publisher (repo larc-iu/plaid,
+      # workflow release.yml) set on npmjs.com for @larc-iu/plaid-convert.
+      # npm sets one only on a package that exists, so 0.0.0 was published
+      # once by hand from a tarball `bb convert-pack` made and checked, as
+      # the client's first version was. Provenance comes with trusted
+      # publishing.
+      - name: Publish the converter (keyless via trusted publishing; skip if exists)
+        env:
+          VER: ${{ needs.publish.outputs.version }}
+          NPM_TAG: ${{ needs.publish.outputs.npm_tag }}
+        run: |
+          PKG="@larc-iu/plaid-convert"
+          if [ -z "$VER" ] || [ -z "$NPM_TAG" ]; then
+            echo "no version or dist-tag from the publish job" >&2
+            exit 1
+          fi
+          if npm view "$PKG@$VER" version >/dev/null 2>&1; then
+            echo "npm: $PKG@$VER already published, skipping."
+          else
+            TARBALL="./convert-artifact/larc-iu-plaid-convert-$VER.tgz"
+            npm publish "$TARBALL" --access public --tag "$NPM_TAG"
           fi
