@@ -49,6 +49,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatMessage } from '../src/messages.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
@@ -267,7 +268,9 @@ async function runSide(tree, manifestPath, outDir) {
           const r = await runExport({ client, project, preset, scope, asOf: at });
           const bytes = new Uint8Array(await r.blob.arrayBuffer());
           record.filename = r.filename;
-          record.warnings = r.warnings;
+          // A warning from this tree's code is a message (src/messages.js),
+          // read in English. An earlier tree's is text already.
+          record.warnings = r.warnings.map(formatMessage);
           record.sha = sha(bytes);
           record.size = bytes.length;
           record.lines = linesSha(bytes);
