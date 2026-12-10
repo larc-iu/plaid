@@ -384,6 +384,7 @@ describe('time alignment', () => {
     ]);
     // Their order in TIME_ORDER is still there.
     expect(sentences.map((a) => a.slotIndex)).toEqual([0, 2, 4]);
+    expect(placeholder.placeholderTimes).toBe(true);
     const aligned = readEaf(
       buildEafDocument(
         twoSentenceDoc([makeAlignmentToken('a1', 0, 7, 0.5, 2.0)]),
@@ -392,6 +393,7 @@ describe('time alignment', () => {
       ),
       'b.eaf',
     );
+    expect(aligned.placeholderTimes).toBe(false);
     expect(
       aligned.tiers.find((t) => t.id === 'Sentence').annotations.map((a) => [a.beginMs, a.endMs]),
     ).toEqual([
@@ -400,7 +402,7 @@ describe('time alignment', () => {
     ]);
   });
 
-  it('gives a document whose only times are unusable placeholder times', () => {
+  it('gives placeholder times to a document whose only times are unusable', () => {
     const dom = build(
       twoSentenceDoc([
         { id: 'bad', begin: 0, end: 7, metadata: { timeBegin: 2, timeEnd: 1 } },

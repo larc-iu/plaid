@@ -82,6 +82,7 @@
   "The dataset descriptor ({file}) declares no readable tables.": "Le descripteur du jeu de données ({file}) ne déclare aucune table lisible.",
   "The document in {file} has no id.": "Le document dans {file} n’a pas d’identifiant.",
   "The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.": "Le fichier ne nomme aucun enregistrement et ses temps tombent tous sur des secondes entières : ce sont donc des valeurs provisoires et aucun alignement temporel n’est importé.",
+  "The file's times are placeholders from a Plaid export, so no time alignment is imported.": "Les temps du fichier sont des valeurs provisoires d’un export Plaid : aucun alignement temporel n’est donc importé.",
   "The recording is over the size limit.": "L’enregistrement dépasse la taille maximale.",
   "The recording is over the {size} limit.": "L’enregistrement dépasse la limite de {size}.",
   "The sentence tier has a different name in some files, so the sentences are written from the words. Choose a tier for Words.": "Le tier des phrases porte un nom différent dans certains fichiers, les phrases sont donc écrites à partir des mots. Choisissez un tier pour Mots.",

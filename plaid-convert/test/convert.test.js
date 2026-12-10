@@ -141,6 +141,42 @@ describe('what a conversion carries', () => {
     expect(doc.tokens.filter((t) => t.layer === 'token:time-alignment')).toEqual([]);
     expect(doc.tokens.filter((t) => t.layer === 'token:sentence').length).toBeGreaterThan(1);
     expect(Object.keys(doc.metadata)).not.toContain('plaid-igt:placeholderTimes');
+    expect(
+      english(back.warnings).filter((w) => /placeholders from a Plaid export/.test(w)),
+    ).toEqual([
+      "The file's times are placeholders from a Plaid export, so no time alignment is imported.",
+    ]);
+  });
+
+  it('warns once of the documents given placeholder times, with their count', async () => {
+    const out = await convert(ALL().flextext, { from: 'flextext', to: 'elan' });
+    const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));
+    // Three copies of one file: two keep the mark, and one without it is
+    // read with its times as real.
+    const copy = (name, marked) => ({
+      name: `${name}.eaf`,
+      bytes: new TextEncoder().encode(
+        xml
+          .replace('>The lake</PROPERTY>', `>${name}</PROPERTY>`)
+          .replace(
+            marked ? /^$/ : /\n *<PROPERTY NAME="plaid-igt:placeholderTimes">true<\/PROPERTY>/,
+            '',
+          ),
+      ),
+    });
+    const files = [copy('Uno', true), copy('Dos', false), copy('Tres', true)];
+    const again = await convert(files, { from: 'eaf', to: 'elan' });
+    const said = english(again.warnings);
+    expect(said.filter((w) => /have no times|has no times/.test(w))).toEqual([
+      '2 documents have no times. Their sentences were given placeholder times of 2 seconds each.',
+    ]);
+    expect(said.filter((w) => /placeholders from a Plaid export/.test(w))).toHaveLength(2);
+    const written = texts(again.files[0]);
+    const marked = Object.entries(written)
+      .filter(([, t]) => t.includes('plaid-igt:placeholderTimes'))
+      .map(([p]) => p)
+      .sort();
+    expect(marked).toEqual(['documents/Tres.eaf', 'documents/Uno.eaf']);
   });
 
   it('carries decomposed and astral letters through, composed as core stores them', async () => {

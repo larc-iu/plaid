@@ -86,6 +86,7 @@ export function baseTierName(id, participant) {
  *   media: Array<{url: string, relativeUrl: string, mimeType: string, timeOrigin: number|null, extractedFrom: string}>,
  *   linguisticTypes: Record<string, {constraint: string|null, timeAlignable: boolean}>,
  *   tiers: Array<{id, baseName, participant, typeRef, parentRef, annotator, annotations}>,
+ *   placeholderTimes: boolean,
  * }}
  */
 export function readEaf(xmlText, fileName = 'file.eaf') {
@@ -272,7 +273,8 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // ELAN shows it, and marks the file. Those times are not alignment: the
   // slots are read as if they had no values. The mark is the whole rule, so a
   // file aligned in ELAN afterwards that still carries it loses its times too.
-  if (properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true') {
+  const placeholderTimes = properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true';
+  if (placeholderTimes) {
     for (const id of timeSlots.keys()) timeSlots.set(id, null);
   }
 
@@ -310,6 +312,8 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     media,
     linguisticTypes,
     tiers,
+    // The file carries our exporter's placeholder mark, so its times were dropped.
+    placeholderTimes,
   };
 }
 

@@ -148,6 +148,9 @@ describe('an export that drops forbidden characters says where', () => {
     },
   });
 
+  const PLACEHOLDER_WARNING =
+    '1 document has no times. Its sentences were given placeholder times of 2 seconds each.';
+
   for (const format of ['elan', 'flextext']) {
     it(`${format}: a document holding one is named in the warnings`, async () => {
       const result = await runExport({
@@ -157,8 +160,9 @@ describe('an export that drops forbidden characters says where', () => {
         scope: { type: 'document', id: 'd1' },
       });
       // The document has no times, so ELAN also says it was given placeholder times.
-      expect(english(result.warnings).filter((w) => !/placeholder times/.test(w))).toEqual([
+      expect(english(result.warnings)).toEqual([
         '"Story": invisible control characters left out',
+        ...(format === 'elan' ? [PLACEHOLDER_WARNING] : []),
       ]);
     });
   }
@@ -182,6 +186,6 @@ describe('an export that drops forbidden characters says where', () => {
       preset: newPreset('elan', discoverExportLayers(PROJECT), 'x'),
       scope: { type: 'document', id: 'd1' },
     });
-    expect(english(result.warnings).filter((w) => /control characters/.test(w))).toEqual([]);
+    expect(english(result.warnings)).toEqual([PLACEHOLDER_WARNING]);
   });
 });

@@ -2087,6 +2087,9 @@ describe('a batch of FLEx texts exported in different shapes', () => {
 });
 
 describe('reading back our own export', () => {
+  const PLACEHOLDERS_DROPPED =
+    "The file's times are placeholders from a Plaid export, so no time alignment is imported.";
+
   const word = (id, begin, content, gloss, morphemes = []) => ({
     id,
     begin,
@@ -2263,7 +2266,8 @@ describe('reading back our own export', () => {
       ['West Bengal', 'state_name'],
       ['now', 'now'],
     ]);
-    expect(doc.warnings ?? []).toEqual([]);
+    // The document has no times, so the export gave it placeholder times.
+    expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
   });
 
   it('keeps a word whole whatever whitespace it holds, a tab, a line break or a no-break space', () => {
@@ -2279,7 +2283,8 @@ describe('reading back our own export', () => {
         ['West Bengal', 'state_name'],
         ['now', 'now'],
       ]);
-      expect(doc.warnings ?? []).toEqual([]);
+      // The document has no times, so the export gave it placeholder times.
+      expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
     }
   });
 
