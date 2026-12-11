@@ -73,8 +73,8 @@ describe('parseServerEnvelope', () => {
   it('reads what core serves without lanes', () => {
     const b = good();
     const buckets = new DataView(b).getUint32(12, true);
+    // The header still says two lanes.
     const mono = b.slice(0, 32 + 4 * buckets);
-    new DataView(mono).setUint16(8, 0, true);
     const parsed = parseServerEnvelope(mono, false);
     expect(parsed.channelCount).toBe(2);
     expect(parsed.envelope.peaks).toHaveLength(buckets);

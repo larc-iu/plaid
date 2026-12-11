@@ -7,10 +7,11 @@
 // as it always did.
 //
 // The file, little-endian: "PLWE", the format version (u16), the channel
-// count (u16), lanes (u16: 0, or the channel count when it is more than one
-// and they were asked for), 0 (u16), buckets (u32), the recording's
+// count (u16), lanes (u16: the per-channel envelopes in the file, 0 or the
+// channel count when it is more than one), 0 (u16), buckets (u32), the recording's
 // last-modified time and size (two u64), then buckets float32s of the
-// channels averaged and as many for each lane.
+// channels averaged and as many for each lane. Asked for without lanes, core
+// sends the file only as far as the averaged envelope, its header unchanged.
 
 import { levelOf } from './waveform.js';
 
@@ -33,7 +34,8 @@ export const mediaVersionOf = (mediaUrl) => {
  * `{envelope: {peaks, level}, envelopes, channelCount}`, `envelopes` being
  * one per channel when `perChannel` is asked for and the recording has more
  * than one, as peaksOfPcmWav gives. Null for anything that is not this
- * format and version whole, or that lacks the lanes asked for.
+ * format and version, whole or cut after the averaged envelope, or that lacks
+ * the lanes asked for.
  */
 export const parseServerEnvelope = (buffer, perChannel = false) => {
   if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < HEADER_BYTES) return null;
@@ -44,9 +46,10 @@ export const parseServerEnvelope = (buffer, perChannel = false) => {
   const lanes = view.getUint16(8, true);
   const buckets = view.getUint32(12, true);
   if (!(channelCount > 0) || !(buckets > 0)) return null;
-  if (buffer.byteLength !== HEADER_BYTES + 4 * buckets * (1 + lanes)) return null;
+  const mixOnly = buffer.byteLength === HEADER_BYTES + 4 * buckets;
+  if (!mixOnly && buffer.byteLength !== HEADER_BYTES + 4 * buckets * (1 + lanes)) return null;
   const wantLanes = perChannel && channelCount > 1;
-  if (wantLanes && lanes !== channelCount) return null;
+  if (wantLanes && (mixOnly || lanes !== channelCount)) return null;
   // Each its own buffer: an envelope is kept in the browser's store, which
   // would copy the whole file for a view into it.
   const floats = (k) => {

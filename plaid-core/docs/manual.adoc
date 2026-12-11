@@ -419,6 +419,7 @@ Pass the `v` of `media-url` as `version`, so the answer can be cached until the 
 The envelope is a little-endian binary file.
 Its 32-byte header holds the text `PLWE`, the format version (1), the channel count, the number of per-channel envelopes that follow, two zero bytes, the number of buckets, and the recording's last-modified time in milliseconds and size in bytes.
 Then come 1000 float32 values a second, each the loudest value of the channels averaged, and with `lanes` the same for each channel of a recording of more than one.
+Without `lanes` the answer ends after the averaged values, and its header is unchanged, so it still counts the per-channel envelopes it leaves out.
 The envelope is not in the audit log or in any export or archive, since it is computed from the recording.
 
 == Texts

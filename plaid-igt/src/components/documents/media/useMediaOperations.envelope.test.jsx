@@ -63,7 +63,11 @@ const ENVELOPE = (() => {
   const b = readFileSync(
     join(process.cwd(), '../plaid-core/src/test/plaid/media/envelope/pcm16-stereo.peaks'),
   );
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  // As core serves it without lanes: the header, unchanged, and the averaged
+  // envelope.
+  const whole = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  const buckets = new DataView(whole).getUint32(12, true);
+  return whole.slice(0, 32 + 4 * buckets);
 })();
 const link = (name) => ({
   url: `link:${name}`,
