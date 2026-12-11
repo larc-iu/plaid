@@ -444,6 +444,60 @@ describe('Alt+Delete in a row', () => {
     expect(dismiss).toHaveBeenCalledWith('vad-1');
     expect(doc.createAlignment).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(text(r.container, 2));
+    // The row is still drawn here (dismiss is a stub), and a blur of it saves nothing.
+    await r.step(async () => {
+      prop.focus();
+      prop.blur();
+      await settle();
+    });
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('the × discards a proposal and what was typed into it, and makes no segment', async () => {
+    const dismiss = vi.fn();
+    const proposals = [{ id: 'vad-1', timeBegin: 1, timeEnd: 1.4 }];
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps({ vad: { proposals, dismiss } })));
+    const row = r.container.querySelector('[data-vad-proposal-row="vad-1"]');
+    const prop = row.querySelector('textarea');
+    const x = row.querySelector('button[aria-label="Discard proposed segment"]');
+    await r.step(() => prop.focus());
+    await r.step(() => setValue(prop, 'typed'));
+    // The press keeps the focus in the text, so no blur saves it first.
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+    await r.step(() => x.dispatchEvent(down));
+    expect(down.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(prop);
+    await r.step(async () => {
+      x.click();
+      await settle();
+    });
+    expect(dismiss).toHaveBeenCalledWith('vad-1');
+    // The blur of the row going away saves nothing either.
+    await r.step(async () => {
+      prop.blur();
+      await settle();
+    });
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('typed text in a proposal left by a blur is a segment, as the discards are not', async () => {
+    // The control for the two discard tests: this path does create one.
+    const proposals = [{ id: 'vad-1', timeBegin: 1, timeEnd: 1.4 }];
+    const doc = makeDoc();
+    const r = await renderComponent(
+      element(doc, makeOps({ vad: { proposals, dismiss: vi.fn() } })),
+    );
+    const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+    await r.step(() => prop.focus());
+    await r.step(() => setValue(prop, 'typed'));
+    await r.step(async () => {
+      prop.blur();
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(1);
     await r.unmount();
   });
 

@@ -951,6 +951,15 @@ const ProposalRow = memo(function ProposalRow({
     if (await commit()) onReshape(which, proposal, { typed: true, caret });
   };
 
+  // A discard drops the proposal and whatever was typed into it, by the ×
+  // and by the key alike. The draft is emptied first, so the blur that
+  // follows the row's unmount saves nothing. To keep typed text, press Enter
+  // or move on.
+  const discard = () => {
+    draftRef.current = '';
+    onDiscard(proposal.id);
+  };
+
   const onKeyDown = (e) => {
     // A key pressed while an input method composes is the input method's.
     if (isImeKey(e)) return;
@@ -963,11 +972,9 @@ const ProposalRow = memo(function ProposalRow({
       e.preventDefault();
       reshape(which, e.target);
     } else if (keys.is('media.deleteRow', e)) {
-      // Discarded, with whatever was typed into it, and focus goes on to the
-      // next row. The × is not a Tab stop.
+      // Discarded, and focus goes on to the next row. The × is not a Tab stop.
       e.preventDefault();
-      draftRef.current = '';
-      onDiscard(proposal.id);
+      discard();
       onStep?.(proposal.timeBegin, 1);
     } else if (isEnter(e)) {
       e.preventDefault();
@@ -1049,7 +1056,10 @@ const ProposalRow = memo(function ProposalRow({
           aria-label={t('Discard proposed segment')}
           aria-keyshortcuts={ariaKeys('media.deleteRow')}
           tabIndex={-1}
-          onClick={() => onDiscard(proposal.id)}
+          // The press must not take the focus: the blur would save what was
+          // typed as a segment before the click discards.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={discard}
         >
           <X className="h-4 w-4" />
         </Button>
