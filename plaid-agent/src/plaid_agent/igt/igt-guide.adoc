@@ -245,6 +245,10 @@ A WAV that browsers cannot play, such as the ADPCM files ELAN and some recorders
 Any other file the browser cannot play is refused, as in `story.wav cannot be played in a browser (GSM 6.10 WAV).`
 Convert such a file to MP3 or PCM WAV with an audio editor first.
 
+The player is one row at the top of the tab, with **Detect speech**, **Transcribe**, the keyboard help and the trash for the recording at its end.
+A video shows beside the transcript on a wide screen and above the player on a narrow one.
+The tab fits the window, and the transcript scrolls inside its own box.
+
 A large recording can be sent as audio only.
 Choosing one under **Single** offers to convert it to MP3 in the browser, mono at 16 kHz, about 14 MB an hour.
 The timing is unchanged, but the picture is dropped and the sound is no longer good enough for phonetic measurement.
@@ -282,14 +286,17 @@ It takes the speaker of the last segment made in this document since the page wa
 
 Every segment is a row you can edit:
 
-* Turn on **Play segment on entry** to play a row's segment as you move into it. It is off at first.
+* Turn on **Play segment on entry** to play a segment as you move into its row or click it on the timeline. It is off at first.
 * **Enter** saves the row and moves to the next. **Tab** moves between the speaker and the text, the only stops in a row.
 * **↑** and **↓** move to the row above or below, from the start or end of the text.
 * **Esc** puts a row back the way it was.
 * **Shift+Space** pauses and resumes the segment you are in without leaving the row.
 * **Shift+←** and **Shift+→** move playback one second.
 * **Space** plays and pauses the whole recording when you are not typing in a box.
-* **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment.
+* **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment. Both work from an open time too.
+
+While the caret is in no row, the rows follow playback, so a seek or a click on the timeline brings the row playback is in into view.
+A row emptied of its text is put back, with a message, since a segment is deleted with its trash.
 
 Splitting and merging segments leaves the words, their annotations and the sentences unchanged, so two segments in different sentences do not merge.
 
@@ -331,7 +338,7 @@ Segments typed in the transcript go onto one line of the baseline.
 
 === Machine transcription
 
-**Transcribe**, also in the **Transcript** header, has a transcription service write segments and their text into the document (see <<_services>>).
+**Transcribe**, in the player's row, has a transcription service write segments and their text into the document (see <<_services>>).
 Its segments are marked as machine-made until you confirm or change them.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 Everything already in the document stays, so running it again adds only what is new.
@@ -342,6 +349,7 @@ Each proposal is transcribed on its own, and its text becomes a segment with the
 A proposal with no speech found in it stays a proposal.
 A proposal shorter than a second is not transcribed and stays a proposal.
 With no language chosen, the language is detected once, from the start of the recording or the channel, and every proposal is transcribed in it.
+
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
 To transcribe the whole recording instead, discard the proposals first.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
@@ -352,16 +360,36 @@ Those transcribed before then are segments, except that a stop during one very l
 The timeline shows the same segments against the waveform.
 You work on it with the mouse:
 
-* Drag across an empty stretch to add a segment anywhere in the recording.
-* Drag a segment's edge to trim it.
-* Click a segment to hear it and edit its row.
+* Click a segment or a proposal to select it. Its row is marked and scrolled into view, and playback moves to where you clicked, or the segment plays when **Play segment on entry** is on.
+* Press **Enter**, or click the row, to type in it. The click on the timeline leaves the caret where it was.
+* Drag across the timeline to mark a stretch for a new segment.
+* Drag an edge of a segment or a proposal to trim it. Its times show as you drag.
+* Click the ruler, or a stretch with no segment, to move playback there.
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
-* Click the ruler above it, which shows the time, to move playback there.
 
-The card over a selected segment or proposal has buttons to split it at playback and to merge it with the next one.
+The timeline's header shows the selection's times, with a button to play it.
+For a selected segment or proposal it also has **Split**, at playback, and **Merge**, with the next row.
 
-A dragged stretch takes either new text or text already in the baseline.
-Under **Existing text**, select the words the segment covers.
+=== Keys outside a text box
+
+With a segment or a proposal selected and the caret in no text box, single keys act on it.
+**S** splits it at playback, **M** merges it with the next row, and **Shift+M** merges it with the previous one.
+**Alt+↑** and **Alt+↓** go into the row before or after it, or before or after playback when nothing is selected.
+**Space** plays and pauses the recording, even on a button you have just clicked.
+You can change them under **Profile**, in **Keyboard shortcuts**, like the others.
+
+=== Zoom and position
+
+A document opens at 100 pixels a second, with playback a quarter of the way in from the left.
+After that it opens where you left it, at the zoom you left it at, and playback goes on from where it stopped.
+The zoom buttons halve and double the zoom, and **Fit** shows the whole recording across the width.
+Both are kept per document, in this browser.
+
+=== New segments from the timeline
+
+A dragged stretch goes to the **New segment** row under the transcript, which shows its times and takes the caret.
+Type its text and press **Enter**, or press **Esc** to let the stretch go.
+**Existing text**, at the end of that row, takes words already in the baseline instead: select the words the segment covers, then press **Enter**.
 This is how you align a text that was typed before the recording was attached.
 
 The timeline colors each speaker's segments alike.
@@ -375,13 +403,13 @@ Two segments with the same speaker never overlap.
 
 == Speech detection
 
-The waveform button in the **Recording** header detects speech in the recording and proposes where the utterances are.
+**Detect speech**, in the player's row, detects speech in the recording and proposes where the utterances are.
 It runs in the browser and needs no service.
 
 A proposal is a stretch of time with no text, dashed on the timeline and in the transcript.
 Type into one and it becomes an ordinary segment with those times.
 The **×** on its row or **Alt+Delete** in it discards it, and **Discard** in the detection dialog discards them all.
-A proposal splits at playback and merges with the next row by the same keys and card buttons as a segment.
+A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
 Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Transcribe** (see <<_machine_transcription>>).
@@ -400,7 +428,7 @@ Opening a History version can stop it too, when that version's proposals differ,
 The built-in detector's options change what is proposed:
 
 * **Speech threshold**: how sure the model must be before a moment counts as speech. Raise it on a noisy recording.
-* **Shortest silence**: a pause shorter than this does not end a segment.
+* **Shortest silence**: a pause shorter than this does not end a segment. It is 500 ms until you change it.
 * **Shortest segment**: a stretch of speech shorter than this is dropped.
 * **Longest segment**: a longer stretch is split at the widest pause inside it.
 * **Padding**: added to each end of a segment.
@@ -2311,7 +2339,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 |===
 | Shortcut | Action
 
-| **Space** | Play or pause the recording, when you are not typing in a box.
+| **Space** | Play or pause the recording, when you are not typing in a box. On a button you have clicked too.
 
 | **Shift+Space** | Play or pause the segment you are in, or the selected stretch of the timeline. In a time box too. A row's play button is not a Tab stop.
 
@@ -2319,7 +2347,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Shift+↑** / **Shift+↓** (transcript) | Play faster or slower, a quarter of normal speed at a time.
 
-| **Alt+↑** / **Alt+↓** (transcript) | Move to the row above or below, from anywhere in the row.
+| **Alt+↑** / **Alt+↓** | Move to the row above or below, from anywhere in the row. Outside a row, go into the row before or after the selected one, or before or after playback.
 
 | **Enter** / **Esc** (transcript row) | Save the row and move to the next, or put the row back the way it was.
 
@@ -2333,15 +2361,21 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus.
 
-| **Alt+Enter** | Split the segment at playback, its text between the words at the caret. Outside a row, the segment playback is in.
+| **Alt+Enter** | Split the segment at playback, its text between the words at the caret. In a time box too. Outside a row, the selected segment, or the one playback is in.
 
-| **Alt+M** | Merge the segment with the next one.
+| **Alt+M** | Merge the segment with the next one. In a time box too.
+
+| **S** (outside a text box) | Split the selected segment or proposal at playback.
+
+| **M** / **Shift+M** (outside a text box) | Merge the selected segment or proposal with the next row, or with the previous one.
+
+| **Enter** (outside a text box) | Go into the row of the selected segment or proposal.
 
 | **↑** / **↓** (segment time) | Step the digit box under the caret: milliseconds by 10, or 100 with Shift. **←** / **→** move between boxes, **Backspace** zeroes the box, **Enter** saves and **Esc** puts the time back.
 
-| **Ctrl/Cmd+Enter** / **Esc** (new-segment popover) | Save the segment, or cancel it.
+| **Enter** / **Esc** (new-segment row) | Save the segment over the stretch marked on the timeline, or let the stretch go.
 
-| **Esc** (timeline) | Clear the selected stretch.
+| **Esc** (outside a text box) | Clear the selection.
 
 | **Ctrl/Cmd+wheel** / **wheel** (timeline) | Zoom, or pan.
 |===
