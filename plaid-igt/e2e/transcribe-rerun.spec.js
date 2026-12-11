@@ -315,3 +315,37 @@ test("a second person's edit to a row a run replaces is not saved, and both end 
     await session.users.delete(email).catch(() => {});
   }
 });
+
+// REV-RERUN S1. A correction typed on the Baseline tab does not stamp the
+// segment yet, so the next run replaces it. The provenance round (PROVFIX
+// B2) makes a Baseline retype stamp the segment as the same edit in its
+// Media row does. Switch this on (`test.fixme` to `test`) when it lands.
+test.fixme('a segment whose text a person corrected on Baseline is kept', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled({ timeout: 20_000 });
+  hear(FIRST);
+  await transcribe(page, { overwrite: true });
+  await expect(page.getByLabel('Segment 2 text')).toHaveValue('tres', { timeout: 30_000 });
+
+  // "tres" becomes "trees" on the Baseline tab.
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=baseline`);
+  await page.getByRole('button', { name: 'Edit text' }).click();
+  const box = page.getByPlaceholder('Type or paste the text');
+  await box.click();
+  const at = (await stored()).body.indexOf('tres') + 2;
+  await box.evaluate((el, u) => el.setSelectionRange(u, u), at);
+  await page.keyboard.type('e');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(async () => (await stored()).segments[1][0]).toBe('trees');
+
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  hear(SECOND);
+  await transcribe(page);
+  await expect(page.getByLabel('Segment 1 text')).toHaveValue('one two', { timeout: 30_000 });
+  expect((await stored()).segments.map(([text]) => text)).toEqual([
+    'one two',
+    'trees',
+    'four five',
+  ]);
+});
