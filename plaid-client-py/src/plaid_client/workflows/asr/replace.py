@@ -39,12 +39,17 @@ dumb on purpose:
   share a replaced segment with them, go in time order where the first of
   those segments' text stood, with the whitespace that stood around it, so
   text between segments, a title line and line breaks stay where they are.
+  Where that place would break time order (another speaker's text between
+  the segments they replace), those heard segments are left out and the
+  segments they would replace stay.
+* A heard segment that replaces nothing goes after the segment before it in
+  time, the new ones at replaced places among them, and past the rest of
+  that segment's sentence when the rest is text of no segment (a note).
 
 The deletes are planned on the document as read and applied, here, to a copy
 of it, in the order they are sent: right to left, so each is placed in the
 body the ones before it left. The writer then places the heard segments in
-that copy (by time where the places here would break time order), and sends
-the deletes and the inserts in one batch.
+that copy and sends the deletes and the inserts in one batch.
 """
 
 import copy
@@ -71,9 +76,10 @@ class Written:
     ``tangled``, those left alone because their text could not be taken out
     alone. ``unchanged``, the heard segments that were already here as they
     are. ``skipped``, the heard segments left out because a segment that
-    stays holds their time. ``gaps``, the heard segments left out over
-    machine text that went for another heard segment: stretches of speech
-    beside a kept segment that now have no text."""
+    stays holds their time, or because their place would break time order.
+    ``gaps``, the heard segments left out over machine text that went for
+    another heard segment, where no written heard segment covers that time:
+    stretches of speech beside a kept segment that now have no text."""
     added: int = 0
     replaced: int = 0
     kept: int = 0
@@ -298,6 +304,21 @@ def _same(heard: dict, segment: dict, body: str) -> bool:
             == (meta.get('speaker') or '').strip())
 
 
+def _time(segment: dict) -> float:
+    return (segment.get('metadata') or {}).get('timeBegin', 0)
+
+
+def _uncovered(heard: dict, segment: dict, written: List[dict]) -> bool:
+    """Whether some of the time ``heard`` and the deleted ``segment`` share
+    is under no ``written`` heard segment: a stretch with no text now."""
+    meta = segment.get('metadata') or {}
+    at, end = max(heard['start'], meta.get('timeBegin', 0)), min(heard['end'], meta.get('timeEnd', 0))
+    for w in sorted(written, key=lambda w: w['start']):
+        if w['start'] <= at < w['end']:
+            at = w['end']
+    return at < end
+
+
 def _in_way(heard: dict, segment: dict) -> bool:
     meta = segment.get('metadata') or {}
     if heard['end'] <= meta.get('timeBegin', 0) or heard['start'] >= meta.get('timeEnd', 0):
@@ -341,13 +362,19 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
                 states[s['id']] = cut_of(s, original)[0]
     unchanged_ids = {i for i, (t, way) in enumerate(zip(transcriptions, ways))
                      if len(way) == 1 and states[way[0]['id']] == 'replace' and _same(t, way[0], body)}
+    # Heard segments left out because their place would break time order.
+    # A document whose segments are out of time order already is refused by
+    # the writer as before.
+    misplaced: Set[int] = set()
+    by_text = [_time(t) for t in sorted(segments, key=lambda t: t['begin'])]
+    in_order = all(x <= y for x, y in zip(by_text, by_text[1:]))
     while True:
         # One pass: a heard segment over a segment that is not replaced is
         # left out, every other is written, and every segment in the way of
         # a written one goes. A segment only left-out heard segments are
         # over stays.
-        out: Set[int] = {i for i, way in enumerate(ways)
-                         if i not in unchanged_ids and any(states[s['id']] != 'replace' for s in way)}
+        out: Set[int] = misplaced | {i for i, way in enumerate(ways)
+                                     if i not in unchanged_ids and any(states[s['id']] != 'replace' for s in way)}
         written = [i for i in range(len(transcriptions)) if i not in out and i not in unchanged_ids]
         deleting = {s['id']: s for i in written for s in ways[i]}
         # A heard segment found as it stands is written after all when its
@@ -367,41 +394,67 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
                 again = True
                 break
             cuts.append(cut)
-            starts[s['id']] = (cut, text.body[cut[0]:now['begin']], text.body[now['end']:cut[1]])
+            starts[s['id']] = (len(cuts) - 1, text.body[cut[0]:now['begin']], text.body[now['end']:cut[1]])
             text.delete(cut)
+        if again:
+            continue
+
+        # Where each written heard segment goes: the heard segments that
+        # share a segment they replace, in time order, where the first of
+        # those segments' text stood, with the whitespace that stood around
+        # it. A heard segment that replaces nothing is placed by time (None).
+        def after_deletes(k):
+            """Where cut ``k`` stood once the deletes after it are made (each
+            in the body the one before it left, and one may take the
+            whitespace up to it)."""
+            x = cuts[k][0]
+            for a, b in cuts[k + 1:]:
+                x = x - (b - a) if b <= x else min(x, a)
+            return x
+
+        groups: Dict[str, List[int]] = {}
+        parent = {}
+
+        def root(sid):
+            while parent.setdefault(sid, sid) != sid:
+                sid = parent[sid]
+            return sid
+        for i in written:
+            ids = [s['id'] for s in ways[i]]
+            for sid in ids[1:]:
+                parent[root(sid)] = root(ids[0])
+        for i in written:
+            if ways[i]:
+                groups.setdefault(root(ways[i][0]['id']), []).append(i)
+        places: Dict[int, Tuple[int, str, str]] = {}
+        staying = [t for t in (text.find(s['id']) for s in segments if s['id'] not in deleting) if t is not None]
+        found = []
+        for members in groups.values():
+            first = min((s for i in members for s in ways[i]), key=lambda s: s['begin'])
+            k, lead, trail = starts[first['id']]
+            members.sort(key=lambda i: transcriptions[i]['start'])
+            found.append((after_deletes(k), members, lead, trail))
+        # Each place in text order. A place before a segment that stays, or
+        # a group placed before it, that begins later, or after one that
+        # begins earlier, would break time order (another speaker's text
+        # between the segments it replaces): the group is left out, and the
+        # segments it would replace stay.
+        # A segment that stays where the new text goes stands after it, and
+        # new text at one place goes in time order.
+        fixed = [(t['begin'], _time(t), True) for t in staying]
+        for at, members, lead, trail in sorted(found, key=lambda f: f[0]):
+            starts_at = [transcriptions[i]['start'] for i in members]
+            if in_order and any((p < at and u > min(starts_at))
+                                or ((p > at or (p == at and stays)) and u < max(starts_at))
+                                for p, u, stays in fixed):
+                misplaced.update(members)
+                again = True
+                continue
+            fixed += [(at, u, False) for u in starts_at]
+            for k, i in enumerate(members):
+                places[i] = (at, lead if k == 0 else '', trail if k == len(members) - 1 else '')
         if not again:
             break
-
-    # Where each written heard segment goes: the heard segments that share
-    # a segment they replace, in time order, where the first of those
-    # segments' text stood, with the whitespace that stood around it. A
-    # heard segment that replaces nothing is placed by time (None).
-    removed = sorted(cuts)
-
-    def after_deletes(x):
-        return x - sum(b - a for a, b in removed if b <= x)
-
-    groups: Dict[str, List[int]] = {}
-    parent = {}
-
-    def root(sid):
-        while parent.setdefault(sid, sid) != sid:
-            sid = parent[sid]
-        return sid
-    for i in written:
-        ids = [s['id'] for s in ways[i]]
-        for sid in ids[1:]:
-            parent[root(sid)] = root(ids[0])
-    for i in written:
-        if ways[i]:
-            groups.setdefault(root(ways[i][0]['id']), []).append(i)
-    places: Dict[int, Tuple[int, str, str]] = {}
-    for members in groups.values():
-        first = min((s for i in members for s in ways[i]), key=lambda s: s['begin'])
-        (x, _), lead, trail = starts[first['id']]
-        members.sort(key=lambda i: transcriptions[i]['start'])
-        for k, i in enumerate(members):
-            places[i] = (after_deletes(x), lead if k == 0 else '', trail if k == len(members) - 1 else '')
 
     kept_ids = {sid for sid, st in states.items() if st == 'kept'}
     tangled_ids = {sid for sid, st in states.items() if st == 'tangled'}
@@ -410,7 +463,8 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
         added=len(written), replaced=len(deleting),
         kept=len(kept_ids & in_way_of_out), tangled=len(tangled_ids & in_way_of_out),
         unchanged=len(still), skipped=len(out),
-        gaps=sum(1 for i in out if any(s['id'] in deleting for s in ways[i])))
+        gaps=sum(1 for i in out if any(_uncovered(transcriptions[i], s, [transcriptions[j] for j in written])
+                                       for s in ways[i] if s['id'] in deleting)))
     written.sort(key=lambda i: transcriptions[i]['start'])
     return Plan(write=[transcriptions[i] for i in written],
                 places=[places.get(i) for i in written],

@@ -29,11 +29,6 @@ CONNECT_TIMEOUT_S = 15
 READ_TIMEOUT_S = 60
 
 
-class _OutOfOrder(Exception):
-    """The heard segments placed where the text they replace stood are out
-    of time order: place them by time instead."""
-
-
 class AlignmentProcessor:
     """
     Core engine for processing ASR alignments and updating Plaid documents.
@@ -244,29 +239,25 @@ class AlignmentProcessor:
         # Step 2 & 3: For each heard segment written, update text and create
         # tokens. A heard segment that replaces segments goes where their text
         # stood (``plan.places``), so text between segments, a title line and
-        # line breaks stay where they are. Where that would put the segments
-        # out of time order (another speaker's segment between the ones it
-        # replaces), every heard segment is placed by time instead.
-        try:
-            return self._place_and_write(client, document, to_write, plan.places, counts, current_text,
-                                         existing_alignment_tokens, text_layer, text_id,
-                                         alignment_token_layer_id, sentence_token_layer_id,
-                                         response_helper, prov_source, word_token_layer_id,
-                                         deleted_ids, cuts)
-        except _OutOfOrder:
-            return self._place_and_write(client, document, to_write, [None] * len(to_write), counts,
-                                         current_text, existing_alignment_tokens, text_layer, text_id,
-                                         alignment_token_layer_id, sentence_token_layer_id,
-                                         response_helper, prov_source, word_token_layer_id,
-                                         deleted_ids, cuts)
+        # line breaks stay where they are. One that replaces nothing goes
+        # after the segment before it in time, the new ones at replaced
+        # places among them.
+        return self._place_and_write(client, document, to_write, plan.places, counts, current_text,
+                                     existing_alignment_tokens, text_layer, text_id,
+                                     alignment_token_layer_id, sentence_token_layer_id,
+                                     response_helper, prov_source, word_token_layer_id,
+                                     deleted_ids, cuts)
 
     def _place_and_write(self, client, document, to_write, places, counts, current_text,
                          existing_alignment_tokens, text_layer, text_id, alignment_token_layer_id,
                          sentence_token_layer_id, response_helper, prov_source, word_token_layer_id,
                          deleted_ids, cuts) -> Written:
         new_alignment_tokens = []
-        placed = any(p is not None for p in places)
         placed_tokens = set()
+        # The new segments at replaced places, as segments of no length there,
+        # for placing the others by time.
+        anchors = [{"begin": place[0], "end": place[0], "metadata": {"timeBegin": trans['start']}}
+                   for trans, place in zip(to_write, places) if place is not None]
 
         # We'll need to track text changes to update positions correctly
         text_modifications = []  # List of (position, old_length, new_text) tuples
@@ -282,9 +273,12 @@ class AlignmentProcessor:
                 insertion_pos, lead_ws, trail_ws = place
             else:
                 # Find insertion point in text based on time
-                insertion_pos = self._find_text_insertion_position(current_text, existing_alignment_tokens, trans['start'])
+                insertion_pos = self._find_text_insertion_position(
+                    current_text, existing_alignment_tokens + anchors, trans['start'])
                 insertion_pos = self._past_words(insertion_pos, text_layer, existing_alignment_tokens,
                                                  {alignment_token_layer_id, sentence_token_layer_id}, trans['start'])
+                insertion_pos = self._past_sentence(insertion_pos, current_text, text_layer, sentence_token_layer_id,
+                                                    existing_alignment_tokens + anchors)
                 lead_ws = trail_ws = ''
             
             # The spaces that keep it apart from its neighbours are added once
@@ -352,13 +346,11 @@ class AlignmentProcessor:
                 # Update cumulative offset for next insertion
                 cumulative_offset += len(mod['new_text'])
             
-            try:
-                self._refuse_out_of_time_order(
-                    self._shifted(existing_alignment_tokens, text_modifications), new_alignment_tokens)
-            except Refusal:
-                if placed:
-                    raise _OutOfOrder()
-                raise
+            # Only a document whose segments are out of time order already
+            # can be refused here: the plan leaves out new text whose place
+            # would break the order.
+            self._refuse_out_of_time_order(
+                self._shifted(existing_alignment_tokens, text_modifications), new_alignment_tokens)
 
             self._write(client, document, text_id, text_modifications, new_alignment_tokens,
                         self._tokenize_layer(text_layer, word_token_layer_id),
@@ -377,6 +369,19 @@ class AlignmentProcessor:
         into the text beside it: "one" and "two three" make "one two three".
         Inserts at one place stand in the order given, each apart from the one
         before it."""
+        # The whitespace that stood before or after a replaced text stays
+        # there: a new segment placed by time just before the replacement
+        # takes its leading whitespace, one just after it its trailing.
+        runs: Dict[int, List[Dict]] = {}
+        for mod in text_modifications:
+            runs.setdefault(mod['position'], []).append(mod)
+        for run in runs.values():
+            for k in range(len(run) - 1, 0, -1):
+                if run[k].get('lead_ws') and not run[k - 1]['placed']:
+                    run[k - 1]['lead_ws'], run[k]['lead_ws'] = run[k]['lead_ws'], ''
+            for k in range(len(run) - 1):
+                if run[k].get('trail_ws') and not run[k + 1]['placed']:
+                    run[k + 1]['trail_ws'], run[k]['trail_ws'] = run[k]['trail_ws'], ''
         for i, mod in enumerate(text_modifications):
             pos = mod['position']
             prev = text_modifications[i - 1] if i > 0 else None
@@ -528,6 +533,21 @@ class AlignmentProcessor:
                 f"The new segment at {start:g} s has no place in the text: the segment before it ends "
                 f"inside a word that runs into the next segment. Nothing was written.")
         return moved
+
+    @staticmethod
+    def _past_sentence(pos: int, body: str, text_layer: Dict, sentence_layer_id: Optional[str],
+                       segments: List[Dict]) -> int:
+        """``pos`` moved to the end of the sentence it falls inside when the
+        rest of that sentence is text of no segment (a person's note after
+        the segment before it), so new text never cuts a sentence there and
+        the note stays beside the text it followed."""
+        layer = next((tl for tl in text_layer.get("token_layers", []) if tl.get("id") == sentence_layer_id), None)
+        for t in (layer or {}).get("tokens") or []:
+            if t["begin"] < pos < t["end"]:
+                rest_has_text = any(not is_js_space(ch) for ch in body[pos:t["end"]])
+                if rest_has_text and not any(pos <= a["begin"] < t["end"] for a in segments):
+                    return t["end"]
+        return pos
 
     @staticmethod
     def _shifted(tokens: List[Dict], text_modifications: List[Dict]) -> List[Dict]:
@@ -685,7 +705,10 @@ class AlignmentProcessor:
         for k, token in enumerate(all_alignment_tokens):
             if id(token) in new_ids:
                 boundaries.add(token["end"])
-                if k > 0 and id(token) not in placed_tokens:
+                # Not across text of no segment (a person's note after the
+                # segment before it): the note keeps its sentence.
+                if (k > 0 and id(token) not in placed_tokens
+                        and only_new(all_alignment_tokens[k - 1]["end"], token["begin"])):
                     boundaries.add(all_alignment_tokens[k - 1]["end"])
         for b in sorted(boundaries):
             if not 0 < b < text_length:

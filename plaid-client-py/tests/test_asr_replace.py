@@ -475,14 +475,95 @@ def test_m2_a_sentence_that_ends_in_its_space_beside_a_translated_one_is_replace
     assert plan.cuts == [(6, 11)]
 
 
-def test_s2_new_text_out_of_time_order_where_the_old_stood_is_placed_by_time():
+def test_s5_new_text_whose_place_would_break_time_order_is_left_out_and_the_text_stays():
     # Ana's two segments with Ben's between them in the text. Ana heard once
     # over both: where her first stood would put it before Ben's, which
-    # begins earlier, so it goes by time, after Ben's.
+    # begins earlier, so it is left out and nothing moves.
     ana = {**MACHINE, 'speaker': 'Ana'}
     body = 'ana one ben one ana two'
     layer = _layer(body, segments=[('ana one', 0, 2, ana), ('ben one', 1, 3, {**MACHINE, 'speaker': 'Ben'}),
                                    ('ana two', 2.5, 4, ana)])
     client, written = _write(layer, [Alignment('ANA', 1.5, 4, {'speaker': 'Ana'})])
-    assert written == Written(added=1, replaced=2)
-    assert _body_after(client, body) == 'ben one ANA'
+    assert written == Written(skipped=1)
+    assert _body_after(client, body) == body
+
+
+def _not_cut(client, after, text):
+    """Whether no sentence split falls inside ``text`` (found in ``after``)."""
+    at = after.index(text)
+    return not [x for x in _sent(client) if x[0] == 'split' and at < x[2] < at + len(text)]
+
+
+def _segments_after(client, body):
+    """The text of each segment the client created, on the body as sent."""
+    after = _body_after(client, body)
+    made = [x for kind, payload in client.calls if kind == 'tokens.bulk_create'
+            for x in payload]
+    return after, [after[t['begin']:t['end']] for t in made]
+
+
+def test_s5_an_extra_utterance_after_a_replaced_one_goes_after_it_and_a_note_stays():
+    # The reviewer's t9: "dos" holds the person's note, so it is kept, "tres"
+    # is replaced and one more utterance is heard at the end.
+    body = 'uno dos\n[note]\n tres'
+    layer = _layer(body, segments=[('uno', 0, 1, MACHINE), ('dos', 1, 2, MACHINE), ('tres', 2, 3, MACHINE)],
+                   sentences=[(0, 3), (3, 16), (16, 21)])
+    client, written = _write(layer, [Alignment('uno', 0, 1), Alignment('DOS', 1, 2), Alignment('TRES', 2, 3),
+                                     Alignment('CUATRO', 3.5, 4)])
+    assert written == Written(added=2, replaced=1, kept=1, unchanged=1, skipped=1)
+    after, made = _segments_after(client, body)
+    assert after == 'uno dos\n[note]\n TRES CUATRO'
+    assert made == ['TRES', 'CUATRO']
+    # The kept sentence is not cut.
+    assert _not_cut(client, after, 'dos\n[note]')
+
+
+@pytest.mark.parametrize('where', ['start', 'middle', 'end'])
+@pytest.mark.parametrize('between', ['\n[note]\n', 'TITLE\n', '\n'])
+def test_s5_an_extra_utterance_moves_no_text_between_segments(where, between):
+    # Three machine rows with a person's note or a line break after "dos",
+    # or a title line before "uno". Each row is heard anew, and one more
+    # utterance at the start, in the gap in the middle or at the end. The
+    # text between keeps its neighbours and its sentence is not cut.
+    if between == 'TITLE\n':
+        body, sents = 'TITLE\nuno dos tres', [(0, 10), (10, 14), (14, 18)]
+    else:
+        body = 'uno dos' + between + 'tres'
+        sents = [(0, 4), (4, 7 + len(between)), (7 + len(between), len(body))]
+    layer = _layer(body, segments=[('uno', 2, 3, MACHINE), ('dos', 3, 4, MACHINE), ('tres', 6, 7, MACHINE)],
+                   sentences=sents)
+    holder = next(body[a:z].strip() for a, z in sents if between in body[a:z])
+    extra = {'start': (0, 1), 'middle': (4.5, 5.5), 'end': (8, 9)}[where]
+    client, written = _write(layer, [Alignment('uno', 2, 3), Alignment('DOS', 3, 4), Alignment('X', *extra),
+                                     Alignment('TRES', 6, 7)])
+    after, made = _segments_after(client, body)
+    assert after.count(between) == 1 and 'X' in made
+    at = after.index(between)
+    if between == 'TITLE\n':
+        # Before every segment, as on a first run, the title's sentence whole.
+        assert after.endswith('TITLE\nuno ' + after[at + 10:]) and 'tres' not in after
+    else:
+        assert after.index('TRES') > at and after.rfind('dos', 0, at) + after.rfind('DOS', 0, at) > -2
+    if between != '\n':
+        assert _not_cut(client, after, holder)
+
+
+def test_n3_no_gap_is_counted_where_a_written_heard_segment_covers_the_removed_time():
+    # The reviewer's t7 "covered": M2 is left out over "kk", but M1 covers
+    # all the time of "mm" that M2 shared, so no stretch lost its text.
+    layer = _layer('mm kk', segments=[('mm', 0, 2, MACHINE), ('kk', 2.5, 4, {**MACHINE, 'provConfirmed': True})])
+    plan = _plan(layer, [_heard('M1', 0, 2), _heard('M2', 1.5, 3)])
+    assert plan.counts == Written(added=1, replaced=1, kept=1, skipped=1, gaps=0)
+
+
+def test_a_place_is_where_the_text_stood_after_a_later_delete_takes_the_space_up_to_it():
+    # The e2e case: "four five!" is a person's. "three" goes first, then
+    # "one two" at the start of the body takes the space after it, which
+    # stood before "three". DOS goes where "three" stood, before "four five!".
+    body = 'one two three four five!'
+    layer = _layer(body, segments=[('one two', 0, 1.5, MACHINE), ('three', 1.5, 3, MACHINE),
+                                   ('four five!', 3, 4.5, {})])
+    client, written = _write(layer, [Alignment('uno', 0, 1.5), Alignment('dos', 1.5, 3),
+                                     Alignment('tres', 3, 4.5)])
+    assert written == Written(added=2, replaced=2, kept=1, skipped=1)
+    assert _body_after(client, body) == 'uno dos four five!'
