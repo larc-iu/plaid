@@ -32,12 +32,15 @@ const MEDIA_ERR_NETWORK = 2;
 const MEDIA_ERR_DECODE = 3;
 
 // The seek bar reads the clock itself, so it is the only thing that re-renders
-// as the recording plays. It is drawn again only when the thumb would move by
-// a 2000th of the bar, under a pixel on any screen, not on every frame: a
-// Radix slider drawn sixty times a second was a third of the main thread.
+// as the recording plays. While playing it is drawn again only when the thumb
+// would move by a 2000th of the bar, under a pixel on any screen, not on every
+// frame: a Radix slider drawn sixty times a second was a third of the main
+// thread. Still, it holds the exact time, since an arrow key steps from the
+// value the slider holds, and a rounded one stuck the arrows on a recording
+// longer than 2000 seconds.
 const SEEK_BAR_STEPS = 2000;
-const SeekBar = ({ clock, max, onSeek, disabled }) => {
-  const time = useClockTime(clock, max > 0 ? max / SEEK_BAR_STEPS : 0);
+export const SeekBar = ({ clock, max, onSeek, disabled, playing = false }) => {
+  const time = useClockTime(clock, playing && max > 0 ? max / SEEK_BAR_STEPS : 0);
   return (
     <Slider
       value={[time || 0]}
@@ -442,6 +445,7 @@ export const MediaPlayer = memo(function MediaPlayer({
               max={duration || 100}
               onSeek={seekTo}
               disabled={!ready}
+              playing={isPlaying}
             />
           </div>
 
