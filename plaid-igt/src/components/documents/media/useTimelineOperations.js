@@ -288,15 +288,19 @@ export const useTimelineOperations = (mediaOps) => {
         }
 
         // A click inside a dragged stretch reopens its popover. A selection that
-        // is an existing segment (a row was entered) belongs to the transcript,
-        // not to the popover, which only makes new segments.
+        // is an existing segment or a speech-detection proposal (a row was
+        // entered) belongs to the transcript, not to the popover, which only
+        // makes new segments. A proposal's was reopened here, and the click's
+        // own focus of the proposal's row then closed it at once.
         const sel = mediaOps.selection;
-        const isSegment =
+        const same = (b, e) => b === sel.start && e === sel.end;
+        const isRow =
           sel &&
-          (doc.alignmentTokens || []).some(
-            (t) => t.metadata?.timeBegin === sel.start && t.metadata?.timeEnd === sel.end,
-          );
-        if (sel && time >= sel.start && time <= sel.end && !mediaOps.popoverOpened && !isSegment) {
+          ((doc.alignmentTokens || []).some((t) =>
+            same(t.metadata?.timeBegin, t.metadata?.timeEnd),
+          ) ||
+            (mediaOps.vad?.proposals || []).some((p) => same(p.timeBegin, p.timeEnd)));
+        if (sel && time >= sel.start && time <= sel.end && !mediaOps.popoverOpened && !isRow) {
           mediaOps.setPopoverOpened(true);
         }
       }
@@ -459,6 +463,13 @@ export const useTimelineOperations = (mediaOps) => {
     ],
   );
 
+  // Whether the last release on the track ended a drag, which made a
+  // selection and opened its popover. The click the browser sends after that
+  // release lands on the segment or proposal the drag was made over, and
+  // focusing its row would close the popover the drag just opened.
+  const draggedRef = useRef(false);
+  const releaseWasDrag = useCallback(() => draggedRef.current, []);
+
   const handleMouseUp = useCallback(
     (event) => {
       // During resize, the global event handler handles mouseup to avoid double calls
@@ -478,7 +489,8 @@ export const useTimelineOperations = (mediaOps) => {
       // pixels, since a tenth of a second is a hundred of them at the
       // closest zoom.
       const slop = Math.max(MIN_SEGMENT, CLICK_SLOP_PX / mediaOps.pixelsPerSecond);
-      if (Math.abs(end - start) < slop) {
+      draggedRef.current = Math.abs(end - start) >= slop;
+      if (!draggedRef.current) {
         handleTimelineClick(start);
       } else {
         // If it's a proper selection, create a time range for annotation
@@ -663,6 +675,7 @@ export const useTimelineOperations = (mediaOps) => {
     handleTimelineClick,
     handleSelectionCreate,
     handleAlignmentCreated,
+    releaseWasDrag,
 
     // Refs. The scrolling box goes out as its ref CALLBACK: what it is wired
     // to has to re-render the hook, and a ref object never does.

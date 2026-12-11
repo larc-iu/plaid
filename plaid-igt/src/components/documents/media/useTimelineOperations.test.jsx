@@ -636,6 +636,58 @@ describe('useTimelineOperations: a drag beside other segments', () => {
   });
 });
 
+// The popover is for a dragged stretch. A click inside one reopens it, and a
+// click inside a segment's or a proposal's stretch does not: the click on its
+// block focuses its row, and a popover opened as well was closed at once by
+// that focus, a bubble that showed and vanished with the caret nowhere.
+describe('useTimelineOperations: the popover on a click inside the selection', () => {
+  const seg = (id, timeBegin, timeEnd) => ({ id, metadata: { timeBegin, timeEnd } });
+  const click = async (h, x) => {
+    await mouse(h, 'mousedown', x);
+    await mouse(h, 'mouseup', x);
+  };
+
+  it('reopens on a dragged stretch', async () => {
+    const ops = makeOps({ selection: { start: 4, end: 6 } });
+    const h = await mount(ops);
+    await click(h, 50);
+    expect(ops.setPopoverOpened).toHaveBeenLastCalledWith(true);
+    await h.unmount();
+  });
+
+  it('stays shut on a segment and on a speech-detection proposal', async () => {
+    const onSegment = makeOps({
+      selection: { start: 4, end: 6 },
+      alignmentTokens: [seg('a', 4, 6)],
+    });
+    const h = await mount(onSegment);
+    await click(h, 50);
+    expect(onSegment.setPopoverOpened).not.toHaveBeenCalledWith(true);
+    await h.unmount();
+
+    const onProposal = makeOps({
+      selection: { start: 4, end: 6 },
+      vad: { proposals: [{ id: 'vad-4', timeBegin: 4, timeEnd: 6 }] },
+    });
+    const k = await mount(onProposal);
+    await click(k, 50);
+    expect(onProposal.setPopoverOpened).not.toHaveBeenCalledWith(true);
+    await k.unmount();
+  });
+
+  it('says whether the last release ended a drag, for the click that follows it', async () => {
+    const ops = makeOps();
+    const h = await mount(ops);
+    await mouse(h, 'mousedown', 50);
+    await mouse(h, 'mousemove', 80);
+    await mouse(h, 'mouseup', 80);
+    expect(h.api.releaseWasDrag()).toBe(true);
+    await click(h, 50);
+    expect(h.api.releaseWasDrag()).toBe(false);
+    await h.unmount();
+  });
+});
+
 describe('useTimelineOperations: the view kept per document', () => {
   // The scrolling box a test can scroll: jsdom lays nothing out.
   const box = (h) => h.container.firstChild;

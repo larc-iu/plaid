@@ -518,7 +518,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
 
   // Use timeline operations hook directly
   const timelineOps = useTimelineOperations(mediaOps);
-  const { drawn } = timelineOps;
+  const { drawn, releaseWasDrag } = timelineOps;
   const duration = mediaOps.duration;
 
   const proposals = mediaOps.vad?.proposals;
@@ -549,7 +549,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  requestSegmentFocus(p.id);
+                  // A drag over the proposal keeps the popover it opened.
+                  if (!releaseWasDrag()) requestSegmentFocus(p.id);
                 }}
                 title={t('Proposed segment ({from} - {to})', {
                   from: formatTime(p.timeBegin),
@@ -557,7 +558,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 })}
               />
             )),
-    [proposals, drawn, duration, requestSegmentFocus],
+    [proposals, drawn, duration, requestSegmentFocus, releaseWasDrag],
   );
 
   const {
@@ -584,18 +585,19 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     TIMELINE_HEIGHT,
   } = timelineOps;
 
-  // A click on a segment, not ending a drag of an edge: the transcript row is
-  // where a segment is edited, so focus it (which selects and, on entry,
-  // plays the segment). One callback for every segment.
+  // A click on a segment, not ending a drag of an edge or a drag that made a
+  // selection over it: the transcript row is where a segment is edited, so
+  // focus it (which selects and, on entry, plays the segment). One callback
+  // for every segment.
   const resizingRef = React.useRef(isResizing);
   resizingRef.current = isResizing;
   const selectSegment = React.useCallback(
     (e, id) => {
       if (resizingRef.current) return;
       e.stopPropagation();
-      requestSegmentFocus(id);
+      if (!releaseWasDrag()) requestSegmentFocus(id);
     },
-    [requestSegmentFocus],
+    [requestSegmentFocus, releaseWasDrag],
   );
 
   const onPixelsPerSecondChange = timelineOps.zoomTo;
