@@ -345,8 +345,11 @@ const nonBlankCells = (cells) => cells.filter((c) => String(c ?? '').trim() !== 
 
 /**
  * Does a row read as a header? Counted, never weighed against the row's width:
- * two of its cells name a column (the form or a field), or, in a row of two
- * cells, one names the form (`ka<TAB>meaning` is data). However many other
+ * two of its cells name a column the import knows, which is the form, a field
+ * or a column it ignores because an export writes it ("ID", "Uses"), or, in a
+ * row of two cells, one names the form (`ka<TAB>meaning` is data). So a
+ * Dictionaria senses table's "ID, Description" is a header with no form
+ * column. However many other
  * cells it has: a dictionary's table has many columns no field is named for
  * (a CLDF EntryTable's ID, Language_ID, Etymology), and its header still names
  * the form and the part of speech. A lone cell is a header only in a
