@@ -5,10 +5,13 @@ agent reads them from there (beta review A7-1, A7-4, A7-8).
   an entry field of the user's own named "provenance" or "proverb" is content.
 - What a value edit does to provProb is WriterPolicy.value_edit_stamp's.
 - The keys are listed only there, as PROVENANCE_KEYS.
+- A plan's handler for a kind that writes no value of the assistant's never
+  restamps: its stamp is the editor's (``Stamps.edit_stamp``, PROVAUDIT A2).
 
 A key named alone in quotes stays allowed: QL patterns and prompts match on
 one key, which restates no rule.
 """
+import inspect
 import pathlib
 import re
 
@@ -24,7 +27,7 @@ _CONST = r'\bPROV_(?:SOURCE_|CONFIRMED_|DETAIL_|PROB_)?KEY\b'
 FORBIDDEN = [
     (re.compile(r"""(?:startswith\(|\.find\()\s*(?:['"]prov['"]|PROV_KEY\b)|\[\s*:\s*4\s*\]\s*[!=]=\s*['"]prov['"]|['"]\^prov"""),
      'a prov prefix test: use PROVENANCE_KEYS'),
-    (re.compile(r"""['"]provProb['"]\s*:\s*None|PROV_PROB_KEY\s*:\s*None"""
+    (re.compile(r"""['"]provProb['"]\s*:\s*None|PROV_PROB_KEY\s*:"""
                 r"""|\.pop\(\s*(?:['"]provProb['"]|PROV_PROB_KEY\b)|\bdel\s+\w[\w.]*\[\s*(?:['"]provProb['"]|PROV_PROB_KEY\b)"""
                 r"""|\[\s*(?:['"]provProb['"]|PROV_PROB_KEY)\s*\]\s*=(?!=)|\bprovProb\s*=\s*None"""),
      "a hand-written provProb drop: use WriterPolicy.value_edit_stamp"),
@@ -32,11 +35,20 @@ FORBIDDEN = [
      'a hand list of the keys: use PROVENANCE_KEYS'),
 ]
 
+# Lines the gate leaves alone, each by its file and its code, with why.
+ALLOWED = {
+    # A machine writer replacing its own stamp on the morpheme it keeps: the
+    # new form's probability, or none (PROVAUDIT B9).
+    ('plaid-client-py/src/plaid_client/workflows/igt/write.py',
+     'PROV_PROB_KEY: form_prob if is_probability(form_prob) else None'),
+}
+
 # The shapes the gate exists for (beta review REV-PROV-4), and lines it must
 # leave alone: a query pattern or a read names one key, which is not a rule.
 PLANTED = [
     "md = {**md, 'provProb': None}",
     'md = {**md, PROV_PROB_KEY: None}',
+    'md = {**md, PROV_PROB_KEY: p if ok else None}',
     "md.pop('provProb', None)",
     'md.pop(PROV_PROB_KEY, None)',
     "del md['provProb']",
@@ -92,10 +104,61 @@ def test_no_provenance_rule_outside_the_client_module():
         for path in sorted((REPO / tree).rglob('*.py')):
             if path == OWNER:
                 continue
+            rel = str(path.relative_to(REPO))
             for i, code in _code_lines(path.read_text(encoding='utf8')):
+                if any(rel == f and said in code for f, said in ALLOWED):
+                    continue
                 for why in _broken(code):
-                    found.append(f'{path.relative_to(REPO)}:{i}: {why}')
+                    found.append(f'{rel}:{i}: {why}')
     assert found == []
+
+
+def test_every_allowed_line_is_still_there():
+    for f, said in ALLOWED:
+        assert said in (REPO / f).read_text(encoding='utf8'), f
+
+
+# The kinds that write no value of the assistant's beyond those whose card
+# offers one Approve (``OpKind.stamped`` false): a structural change the
+# editor stamps with its edit stamp.
+NO_VALUE = {
+    'igt': {'set_morph_type'},  # a morpheme's type: the editor's morphemes.js editStamp
+}
+
+
+def _registries():
+    from plaid_agent.igt import plan as igt
+    from plaid_agent.ud import plan as ud
+    from plaid_agent.umr import plan as umr
+    return {'igt': igt.KIND, 'ud': ud.KIND, 'umr': umr.KIND}
+
+
+def _restamping(app, kinds):
+    out = []
+    for name, kind in kinds.items():
+        if kind.apply is None or (kind.stamped and name not in NO_VALUE.get(app, ())):
+            continue
+        if 'restamp(' in inspect.getsource(kind.apply):
+            out.append(f'{app}:{name}')
+    return out
+
+
+def test_no_handler_of_a_kind_that_writes_no_value_restamps():
+    regs = _registries()
+    for app, names in NO_VALUE.items():
+        assert names <= set(regs[app]), (app, names - set(regs[app]))
+    assert [k for app, kinds in regs.items() for k in _restamping(app, kinds)] == []
+
+
+def test_the_handler_gate_catches_a_restamp():
+    import dataclasses
+    from plaid_agent.igt import plan as igt
+
+    def _apply_set_morph_type(ctx, op):  # the shape PROVAUDIT A2 found
+        return ctx.restamp()
+    planted = dict(igt.KIND, set_morph_type=dataclasses.replace(igt.KIND['set_morph_type'],
+                                                                apply=_apply_set_morph_type))
+    assert _restamping('igt', planted) == ['igt:set_morph_type']
 
 
 @pytest.mark.parametrize('line', PLANTED)
