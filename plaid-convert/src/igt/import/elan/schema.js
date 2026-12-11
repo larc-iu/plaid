@@ -351,20 +351,31 @@ const identityOf = (node, role, sentencesByRole) => {
  * files in the batch's order and `fileCount` counts them. `aliases` are the
  * other names the sentences go by when they join by role alone.
  *
- * A row is keyed by the node it was made from (rekeySplit says when not).
+ * A row is keyed by the node it was made from, or `<group>\0<node key>` when
+ * an earlier group's row has that key, so a choice made on a row holds while
+ * files come and go.
+ *
+ * `apart` is set where the sentences, words or morphemes of some files are
+ * one row and those of other files another (splitRoles). A node under such a
+ * row then joins only a row under that same row, so each is drawn under the
+ * parent it has in its files.
  */
-function joinGroups(groups, sentencesByRole, order) {
+function joinGroups(groups, sentencesByRole, order, apart = false) {
   const rows = new Map();
   const byIdentity = new Map();
   const suggested = {};
-  const madeFrom = new Map();
+  const spine = (key) => key != null && SPINE.includes(suggested[key]);
+  const underSame = (row, parent) =>
+    row.parentKey === parent || (!spine(row.parentKey) && !spine(parent));
   groups.forEach((group, gi) => {
     group.rowOf = new Map();
     const joined = new Set();
     for (const node of group.nodes) {
       const role = group.roles[node.key] ?? ROLES.OFF;
       const id = identityOf(node, role, sentencesByRole);
-      const matches = byIdentity.get(id) ?? [];
+      const parent = node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null;
+      const all = byIdentity.get(id) ?? [];
+      const matches = apart ? all.filter((k) => underSame(rows.get(k), parent)) : all;
       let row = gi > 0 && matches.length === 1 ? rows.get(matches[0]) : null;
       // Two nodes of one group are two rows, however alike they read.
       if (row && joined.has(row.key)) row = null;
@@ -386,7 +397,7 @@ function joinGroups(groups, sentencesByRole, order) {
         row = {
           ...node,
           key,
-          parentKey: node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null,
+          parentKey: parent,
           tierIds: [...node.tierIds],
           refs: [...node.refs],
           participants: [...node.participants],
@@ -395,8 +406,7 @@ function joinGroups(groups, sentencesByRole, order) {
           fileCount: 0,
         };
         rows.set(key, row);
-        madeFrom.set(key, node.key);
-        byIdentity.set(id, [...matches, key]);
+        byIdentity.set(id, [...all, key]);
         suggested[key] = role;
       }
       row.files.push(...fileNames(group));
@@ -406,66 +416,85 @@ function joinGroups(groups, sentencesByRole, order) {
     }
   });
   for (const row of rows.values()) row.files.sort((a, b) => order.get(a) - order.get(b));
-  const split = rekeySplit(rows, groups, suggested, madeFrom, sentencesByRole);
-  return { rows: orderTree([...split.rows.values()]), suggested: split.suggested };
+  return { rows: orderTree([...rows.values()]), suggested };
 }
 
 /**
- * New keys for the rows that were one row before a tier's name decided its
- * row: the sentences, words or morphemes of some files under one name and of
- * others under another. Each such row is keyed by the node it was made from
- * and the first of its files, `<node key>|<file>`, so the key all of them
- * shared names none of them, and each keeps that key as `splitFrom`. Every
- * other row keeps its key.
+ * Whether some spine role (sentences, words, morphemes) is suggested on more
+ * than one row: the tier is named one way in some files and another way in
+ * others. Never so in a batch whose rows all join, which keeps its rows.
  */
-function rekeySplit(rows, groups, suggested, madeFrom, sentencesByRole) {
-  const renamed = new Map();
-  for (const role of SPINE) {
-    if (role === ROLES.UTTERANCE && sentencesByRole) continue;
-    const parts = [...rows.values()].filter((r) => suggested[r.key] === role);
-    if (parts.length < 2) continue;
-    for (const row of parts) {
-      let key = `${madeFrom.get(row.key)}|${[...row.files].sort(byCodePoint)[0]}`;
-      while (rows.has(key) || [...renamed.values()].includes(key)) key += '|';
-      renamed.set(row.key, key);
-      row.splitFrom = parts[0].key;
-    }
+const splitRoles = (suggested) => {
+  const seen = new Map();
+  for (const role of Object.values(suggested)) {
+    if (SPINE.includes(role)) seen.set(role, (seen.get(role) ?? 0) + 1);
   }
-  if (!renamed.size) return { rows, suggested };
-  const now = (key) => renamed.get(key) ?? key;
-  const out = new Map();
-  for (const row of rows.values()) {
-    row.key = now(row.key);
-    if (row.parentKey) row.parentKey = now(row.parentKey);
-    out.set(row.key, row);
-  }
-  for (const group of groups) {
-    group.rowOf = new Map([...group.rowOf].map(([node, row]) => [node, now(row)]));
-  }
-  return {
-    rows: out,
-    suggested: Object.fromEntries(Object.entries(suggested).map(([k, v]) => [now(k), v])),
-  };
-}
+  return [...seen.values()].some((n) => n > 1);
+};
+
+// At most this many of the rows that hold a row's tier in other files are
+// named on it (`others`), the first in table order. The screen says at most
+// five lines of them and counts the rest (`otherCount`).
+const OTHERS_KEPT = 20;
 
 /**
  * The rows that hold a row's tier in other files: those of the same tier
  * name, and for the sentences, words or morphemes those suggested the same
  * under another name, that share no file with it. Set on each row as
- * `others`, row keys in table order.
+ * `others`, at most OTHERS_KEPT row keys in table order, and `otherCount`,
+ * how many there are. Each row looks only at the rows it names and at those
+ * that share a file with it, so a batch of many names is not read once for
+ * every row.
  */
 function markOthers(rows, suggested) {
+  const at = new Map(rows.map((r, i) => [r.key, i]));
+  const push = (map, key, row) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(row);
+  };
+  const byName = new Map();
+  const byRole = new Map();
+  const byNameAndRole = new Map();
+  const byFile = new Map();
   for (const row of rows) {
     const role = suggested[row.key];
-    const files = new Set(row.files);
-    row.others = rows
-      .filter(
-        (o) =>
-          o !== row &&
-          !o.files.some((f) => files.has(f)) &&
-          (nodeLabel(o) === nodeLabel(row) || (SPINE.includes(role) && suggested[o.key] === role)),
-      )
-      .map((o) => o.key);
+    push(byName, nodeLabel(row), row);
+    if (SPINE.includes(role)) {
+      push(byRole, role, row);
+      push(byNameAndRole, `${role}\u0000${nodeLabel(row)}`, row);
+    }
+    for (const f of row.files) push(byFile, f, row);
+  }
+  for (const row of rows) {
+    const role = suggested[row.key];
+    const sameName = byName.get(nodeLabel(row));
+    const sameRole = SPINE.includes(role) ? byRole.get(role) : [];
+    const both = SPINE.includes(role) ? byNameAndRole.get(`${role}\u0000${nodeLabel(row)}`) : [];
+    const kin = (o) =>
+      nodeLabel(o) === nodeLabel(row) || (SPINE.includes(role) && suggested[o.key] === role);
+    // Itself and the kin that share a file with it, which are not others.
+    const near = new Set([row]);
+    for (const f of row.files) for (const o of byFile.get(f)) if (kin(o)) near.add(o);
+    row.otherCount = sameName.length + sameRole.length - both.length - near.size;
+    // The first of the others in table order, from the two lists merged.
+    const kept = [];
+    let i = 0;
+    let j = 0;
+    while (kept.length < OTHERS_KEPT && (i < sameName.length || j < sameRole.length)) {
+      const a = sameName[i];
+      const b = sameRole[j];
+      let next;
+      if (b === undefined || (a !== undefined && at.get(a.key) <= at.get(b.key))) {
+        next = a;
+        i += 1;
+        if (next === b) j += 1;
+      } else {
+        next = b;
+        j += 1;
+      }
+      if (!near.has(next)) kept.push(next.key);
+    }
+    row.others = kept;
   }
 }
 
@@ -533,7 +562,9 @@ export function compareSchemas(files, canonical = null) {
   const misses = nearMisses(list.flatMap((g) => g.nodes));
   const sentencesByRole = list.every((group) => writtenFromWords(group, group.roles));
   const order = new Map(files.map((f, i) => [f.fileName, i]));
-  const { rows, suggested } = joinGroups(list, sentencesByRole, order);
+  let joined = joinGroups(list, sentencesByRole, order);
+  if (splitRoles(joined.suggested)) joined = joinGroups(list, sentencesByRole, order, true);
+  const { rows, suggested } = joined;
   markOthers(rows, suggested);
   return { files, nodes: rows, suggested, groups: list, nearMisses: misses };
 }
@@ -550,14 +581,15 @@ export const groupValues = (group, values) =>
       .map((n) => [n.key, values[group.rowOf.get(n.key)]]),
   );
 
-// The problem of a mapping with no sentences, which a batch words by its files.
+// The problem of a mapping with no sentences. A batch names the files it
+// leaves without (validateBatch).
 const NO_SENTENCES = msg('Choose which tier holds the sentences. Every import needs one.');
 
 // At most this many file names in a problem, then how many more.
 const FILES_NAMED = 5;
 
 /** Files by name, the first FILES_NAMED of them and how many more. */
-const namedFiles = (names) =>
+export const namedFiles = (names) =>
   names.length > FILES_NAMED
     ? message('{files} and {n} more', {
         files: names.slice(0, FILES_NAMED).join(', '),
@@ -567,21 +599,17 @@ const namedFiles = (names) =>
 
 /** A problem of some files of a batch, with the files it is in. */
 const problemIn = (problem, names, total) =>
-  problem.message === NO_SENTENCES
-    ? message(
-        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.',
-        { n: names.length, total, files: namedFiles(names) },
-      )
-    : message('{problem} In {n} of {total} files: {files}.', {
-        problem,
-        n: names.length,
-        total,
-        files: namedFiles(names),
-      });
+  message('{problem} In {n} of {total} files: {files}.', {
+    problem,
+    n: names.length,
+    total,
+    files: namedFiles(names),
+  });
 
 /**
  * validateRoles over every group of a batch, each problem said once. A
- * problem that holds in some files only names them.
+ * problem that holds in some files only names them. A mapping that gives
+ * some files no sentences says how many and which.
  *
  * Sentence tiers named differently in different files are joined only when
  * the text is written from the words (identityOf). A mapping that drops the
@@ -590,6 +618,7 @@ const problemIn = (problem, names, total) =>
  */
 export function validateBatch(comparison, roles) {
   const order = new Map(comparison.files.map((f, i) => [f.fileName, i]));
+  const inOrder = (names) => [...names].sort((a, b) => order.get(a) - order.get(b));
   // Each message by what it says, since each is made anew, with its files.
   const problems = new Map();
   const add = (p, names) => {
@@ -597,6 +626,7 @@ export function validateBatch(comparison, roles) {
     if (!problems.has(key)) problems.set(key, { problem: p, files: new Set() });
     for (const name of names) problems.get(key).files.add(name);
   };
+  const withoutSentences = [];
   // The names of the sentence tiers each mapping row joins. A row joins the
   // tiers of every file that take its place, so one row holding two names is
   // a sentence tier named differently in different files. Two rows are two
@@ -605,7 +635,12 @@ export function validateBatch(comparison, roles) {
   let fromWords = true;
   for (const group of comparison.groups) {
     const own = groupRoles(group, roles);
-    for (const p of validateRoles(group.nodes, own)) add(p, fileNames(group));
+    if (!group.nodes.some((n) => own[n.key] === ROLES.UTTERANCE)) {
+      withoutSentences.push(...fileNames(group));
+    }
+    for (const p of validateRoles(group.nodes, own, { sentences: false })) {
+      add(p, fileNames(group));
+    }
     for (const n of group.nodes) {
       if (own[n.key] !== ROLES.UTTERANCE) continue;
       const row = group.rowOf.get(n.key);
@@ -615,15 +650,19 @@ export function validateBatch(comparison, roles) {
     fromWords = fromWords && writtenFromWords(group, own);
   }
   const total = comparison.files.length;
-  const out = [...problems.values()].map(({ problem, files }) =>
-    files.size === total
-      ? problem
-      : problemIn(
-          problem,
-          [...files].sort((a, b) => order.get(a) - order.get(b)),
-          total,
-        ),
-  );
+  const out = [];
+  if (withoutSentences.length === total) out.push(message(NO_SENTENCES));
+  else if (withoutSentences.length) {
+    out.push(
+      message(
+        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.',
+        { n: withoutSentences.length, total, files: namedFiles(inOrder(withoutSentences)) },
+      ),
+    );
+  }
+  for (const { problem, files } of problems.values()) {
+    out.push(files.size === total ? problem : problemIn(problem, inOrder(files), total));
+  }
   if ([...namesByRow.values()].some((names) => names.size > 1) && !fromWords) {
     out.push(
       message(
@@ -807,10 +846,14 @@ function anchorOf(nodes, node) {
   return cur ?? null;
 }
 
-export function validateRoles(nodes, roles) {
+/**
+ * What refuses one tree's mapping, each a message. `sentences: false` leaves
+ * out the problem of no sentences, which a batch says with its files.
+ */
+export function validateRoles(nodes, roles, { sentences = true } = {}) {
   const problems = [];
   const of = (role) => nodes.filter((n) => roles[n.key] === role);
-  if (of(ROLES.UTTERANCE).length === 0) {
+  if (sentences && of(ROLES.UTTERANCE).length === 0) {
     problems.push(message(NO_SENTENCES));
   }
   if (of(ROLES.MORPHEME).length && !of(ROLES.WORD).length) {

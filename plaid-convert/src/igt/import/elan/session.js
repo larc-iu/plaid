@@ -242,10 +242,14 @@ export function setRole(s, key, role) {
     rolesChosen,
     files: flipped,
     comparison: result,
+    // A row that holds a tier of the one picked takes the pick, whatever its
+    // other tiers had: the re-read can join it to a row of another file.
     roles: Object.fromEntries(
       result.nodes.map((n) => [
         n.key,
-        roleOf.get(n.refs[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF,
+        n.refs.some((ref) => chosen.has(ref))
+          ? ROLES.UTTERANCE
+          : (roleOf.get(n.refs[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF),
       ]),
     ),
     fieldNames: Object.fromEntries(
@@ -256,16 +260,6 @@ export function setRole(s, key, role) {
 
 /** Name the field (or orthography) a tier becomes. */
 export const setName = (s, key, name) => ({ ...s, fieldNames: { ...s.fieldNames, [key]: name } });
-
-/** Forget the files and the decisions about them. The roles and names stay for a batch read next. */
-export const resetSession = (s) => ({
-  ...s,
-  files: null,
-  rolesChosen: new Set(),
-  comparison: null,
-  nearMissGroups: [],
-  nearMissChoices: {},
-});
 
 /** What refuses the mapping as it stands (validateBatch). */
 export const sessionProblems = (s) => (s.comparison ? validateBatch(s.comparison, s.roles) : []);

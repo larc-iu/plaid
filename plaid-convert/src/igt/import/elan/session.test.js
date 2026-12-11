@@ -6,7 +6,6 @@ import {
   newFieldNames,
   readAnnotationFile,
   removeFile,
-  resetSession,
   sessionBuild,
   sessionProblems,
   setName,
@@ -126,14 +125,14 @@ describe('adopting a batch', () => {
     const two = readEaf(eaf([{ id: 'B', anns: [['b1', 'y', 0, 100]] }]), 'two.eaf');
     let s = adoptBatch(emptySession(), [one, two]);
     expect(s.comparison.nodes.map((n) => [n.key, n.files, s.roles[n.key]])).toEqual([
-      ['A:u|one.eaf', ['one.eaf'], ROLES.UTTERANCE],
-      ['B:u|two.eaf', ['two.eaf'], ROLES.UTTERANCE],
+      ['A:u', ['one.eaf'], ROLES.UTTERANCE],
+      ['B:u', ['two.eaf'], ROLES.UTTERANCE],
     ]);
     expect(sessionProblems(s)).toEqual([]);
     const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
     expect(build.documents.map((d) => d.body)).toEqual(['x', 'y']);
     // Leaving one out leaves its file with no sentences, which is said of it.
-    s = setRole(s, 'B:u|two.eaf', ROLES.OFF);
+    s = setRole(s, 'B:u', ROLES.OFF);
     expect(english(sessionProblems(s))).toEqual([
       '1 of 2 files has no tier mapped to Sentences: two.eaf.',
     ]);
@@ -189,9 +188,6 @@ describe('near misses', () => {
       {},
     ]);
     expect(s.roles).toEqual(roles);
-    const reset = resetSession(adoptBatch(emptySession(), files()));
-    expect([reset.files, reset.comparison, reset.rolesChosen.size]).toEqual([null, null, 0]);
-    expect(reset.roles).toEqual(roles);
   });
 });
 

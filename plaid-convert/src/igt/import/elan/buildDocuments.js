@@ -34,7 +34,7 @@ import {
   composeOnEdges,
   placingSpelling,
 } from '../align.js';
-import { ROLES, nodeLabel, groupRoles, groupValues } from './schema.js';
+import { ROLES, nodeLabel, groupRoles, groupValues, namedFiles } from './schema.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { joinPhrase } from '../flex/flextextParser.js';
 import {
@@ -661,8 +661,32 @@ export function buildElanBatch(comparison, roles, options = {}) {
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
         .sort((a, b) => b.values - a.values),
     },
-    warnings: batchWarnings(comparison.files, options.mediaByFile || null),
+    warnings: [
+      ...batchWarnings(comparison.files, options.mediaByFile || null),
+      ...noSentences(parts, comparison.files),
+    ],
   };
+}
+
+/**
+ * The files that import with no sentences, named: a sentence tier filled in
+ * some files of a tree shape can be empty in others, and those files become
+ * empty documents. Said, not refused: an export of documents with no text
+ * reads back as such.
+ */
+function noSentences(parts, files) {
+  const empty = parts.flatMap(({ group, built }) =>
+    built.documents.flatMap((doc, i) => (doc.sentences.length ? [] : [group.files[i]])),
+  );
+  if (!empty.length) return [];
+  const order = new Map(files.map((f, i) => [f, i]));
+  const names = empty.sort((a, b) => order.get(a) - order.get(b)).map((f) => f.fileName);
+  return [
+    message(
+      '{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.',
+      { n: names.length, total: files.length, files: namedFiles(names) },
+    ),
+  ];
 }
 
 // What is said once for a whole batch rather than once per document.
@@ -1026,18 +1050,26 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
     }
     if (blankUtterances.length) {
+      // The sentence tiers by the names the file gives them, and the file,
+      // since a batch's warnings are read together.
+      const blankTiers = [...new Set(blankUtterances.map((u) => u.tier.id))];
+      const where = {
+        tierCount: blankTiers.length,
+        tiers: blankTiers.map((id) => `"${id}"`).join(', '),
+        file: eaf.fileName,
+      };
       docWarnings.push(
         message(
-          'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on the utterance tier.',
-          { n: blankUtterances.length },
+          'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
+          { n: blankUtterances.length, ...where },
         ),
       );
       const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
       if (under) {
         docWarnings.push(
           message(
-            'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on the utterance tier.',
-            { n: under },
+            'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
+            { n: under, ...where },
           ),
         );
       }

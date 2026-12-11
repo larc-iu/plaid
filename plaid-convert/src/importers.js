@@ -549,28 +549,11 @@ function reviewElan(source, answers, { mint }) {
       annotations: n.annotationCount,
       filled: n.filledCount,
       participants: n.participants,
-      files: n.fileCount ?? null,
-      ...(n.files.length < total ? { fileNames: n.files } : {}),
-      ...(n.others.length ? { others: n.others } : {}),
+      fileCount: n.fileCount ?? null,
+      ...(n.files.length < total ? { files: n.files } : {}),
+      ...(n.otherCount ? { others: n.others, otherCount: n.otherCount } : {}),
     },
   }));
-  // A key this table no longer has, because the row it named is now a row
-  // for each name the tier has in the files, cannot say which of them it
-  // means.
-  for (const id of ['roles', 'fieldNames']) {
-    const raw = answers.raw(id);
-    if (!raw || typeof raw !== 'object') continue;
-    for (const key of Object.keys(raw)) {
-      if (nodes.some((n) => n.key === key)) continue;
-      const parts = nodes.filter((n) => n.splitFrom === key);
-      if (!parts.length) continue;
-      throw new ChoiceError(
-        `Choice "${id}": "${key}" is now ${parts.length} rows, one for each name the tier has in these files: ${parts
-          .map((n) => `"${n.key}" (${nodeLabel(n)}, in ${n.files.join(', ')})`)
-          .join(', ')}. Give each its own answer.`,
-      );
-    }
-  }
   const roles = answers.given('roles', {
     type: 'each',
     label: message('What each tier becomes'),

@@ -1162,8 +1162,8 @@ describe('tier names differing only in case', () => {
     // A row each, each saying the other holds the sentences of the other file,
     // and the pair offered as a merge.
     expect(result.nodes.map((n) => [n.key, n.files, n.others])).toEqual([
-      ['Phrase:u|a.eaf', ['a.eaf'], ['phrase:u|b.eaf']],
-      ['phrase:u|b.eaf', ['b.eaf'], ['Phrase:u|a.eaf']],
+      ['Phrase:u', ['a.eaf'], ['phrase:u']],
+      ['phrase:u', ['b.eaf'], ['Phrase:u']],
     ]);
     expect(result.nearMisses.map((g) => g.names)).toEqual([['Phrase', 'phrase']]);
   });
@@ -3213,8 +3213,8 @@ describe('losses the import names', () => {
     const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
     expect(doc.body).toBe('uno');
     expect(doc.warnings).toEqual([
-      'Skipped 1 empty annotation on the utterance tier.',
-      'Skipped 3 annotations under empty annotations on the utterance tier.',
+      'Skipped 1 empty annotation on the tier "T" in x.eaf.',
+      'Skipped 3 annotations under empty annotations on the tier "T" in x.eaf.',
     ]);
   });
 

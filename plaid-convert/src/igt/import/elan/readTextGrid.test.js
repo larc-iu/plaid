@@ -3,7 +3,7 @@ import { readTextGrid, readTextGridFile, preferTiers } from './readTextGrid.js';
 import { EafError } from './readEaf.js';
 import { compareSchemas, suggestRoles, validateRoles, ROLES } from './schema.js';
 import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
-import { adoptBatch, emptySession, sessionBuild, setRole } from './session.js';
+import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
@@ -656,11 +656,12 @@ describe('TextGrids whose tiers differ', () => {
     const rows = s.comparison.nodes.map((n) => [n.baseName, n.files, s.roles[n.key]]);
     expect(rows).toEqual([
       ['transcription', ['a.TextGrid'], ROLES.UTTERANCE],
-      ['translation', ['a.TextGrid', 'b.TextGrid'], ROLES.SENTENCE_FIELD],
+      ['translation', ['a.TextGrid'], ROLES.SENTENCE_FIELD],
       ['utterance', ['b.TextGrid'], ROLES.UTTERANCE],
+      ['translation', ['b.TextGrid'], ROLES.SENTENCE_FIELD],
     ]);
-    // The translation is one row, a sentence field by one name wherever it
-    // hangs, as a field always joined.
+    // The translation is a row under each row of sentences, and a field of
+    // one name in both files.
     const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
     expect(build.documents.map((d) => d.sentences.map((x) => x.fields))).toEqual([
       [{ translation: 'the dogs run' }, { translation: 'the cat sleeps' }],
@@ -670,5 +671,38 @@ describe('TextGrids whose tiers differ', () => {
     const before = s.files;
     s = setRole(s, s.comparison.nodes[2].key, ROLES.UTTERANCE);
     expect(s.files[0]).toBe(before[0]);
+  });
+
+  it('gives a tier picked as the sentences that role, whatever the row it joins had', () => {
+    // x is the sentences of a.TextGrid and translates y in b.TextGrid.
+    const parsed = [
+      readTextGrid(
+        longGrid(5, [
+          ['x', spoken],
+          ['t', said],
+        ]),
+        'a.TextGrid',
+      ),
+      readTextGrid(
+        longGrid(5, [
+          ['y', spoken],
+          ['x', said],
+        ]),
+        'b.TextGrid',
+      ),
+    ];
+    let s = adoptBatch(emptySession(), parsed);
+    const row = (name, file) =>
+      s.comparison.nodes.find((n) => n.baseName === name && n.files.includes(file));
+    expect(s.roles[row('x', 'a.TextGrid').key]).toBe(ROLES.UTTERANCE);
+    expect(s.roles[row('x', 'b.TextGrid').key]).toBe(ROLES.SENTENCE_FIELD);
+    // x left out in a, then picked as the sentences in b: read again, x
+    // comes first in b and joins a's row, which takes the pick.
+    s = setRole(s, row('x', 'a.TextGrid').key, ROLES.OFF);
+    s = setRole(s, row('x', 'b.TextGrid').key, ROLES.UTTERANCE);
+    const x = row('x', 'b.TextGrid');
+    expect(x.files).toEqual(['a.TextGrid', 'b.TextGrid']);
+    expect(s.roles[x.key]).toBe(ROLES.UTTERANCE);
+    expect(english(sessionProblems(s))).toEqual([]);
   });
 });

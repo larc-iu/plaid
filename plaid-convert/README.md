@@ -189,10 +189,14 @@ The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
 for all the files, one item a tier. Where files differ there are more items:
 a tier that becomes one thing in some files and another in the rest is an
 item for each, and so is a sentence, word or morpheme tier named one way in
-some files and another in the rest. An item in only some files names them in
-`about.fileNames`, and `about.others` lists the items that hold its tier in
-the other files. A key that named one item and now names several is refused
-with the keys that replace it.
+some files and another in the rest, and a tier under such an item is an item
+under it. An item says in `about.fileCount` how many files have it, and one
+in only some files names them in `about.files`. `about.others` lists up to
+twenty items that hold its tier in the other files, and `about.otherCount`
+counts them all. An item is keyed by its tier's place in the tree, so an
+answer given to it holds as files are added or removed. Where two tree shapes
+make two items of one place, the second is keyed with its shape's number
+before that place.
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
