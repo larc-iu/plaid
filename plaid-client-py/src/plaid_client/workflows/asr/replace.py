@@ -13,9 +13,10 @@ dumb on purpose:
   carry speakers and they differ.
 * A segment already here in the way of a heard one is replaced when it is
   machine-made and unchecked (``is_machine``) and nothing a person made or
-  checked hangs on its text: no token, span, relation or lexicon link with a
-  person's, a contributor's or a confirmed stamp, and no token with content
-  of its own beyond provenance, on any layer, over the stretch its deletion
+  checked hangs on its text: no span, relation or lexicon link that is not
+  machine-made and unchecked (one with no stamp is a person's), and no token
+  with such a stamp or, unstamped, with content of its own beyond provenance
+  (words and sentences are bare), on any layer, over the stretch its deletion
   takes. Otherwise it is kept, and the heard segment is left out. With
   ``overwrite`` it is replaced all the same.
 * A segment whose text cannot be taken out alone is kept whatever
