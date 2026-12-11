@@ -12,6 +12,7 @@ import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useTimelineOperations, clampZoom, MIN_ZOOM, MAX_ZOOM } from './useTimelineOperations.js';
 import { drawWaveform } from './useWaveform.js';
 import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
+import { WaveformPlaceholder } from './WaveformPlaceholder.jsx';
 import { formatTime } from './formatTime.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';
@@ -727,21 +728,22 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 </ScaleLayer>
               )}
 
-              {/* Loading indicator for waveform */}
+              {/* The waveform's place until it is there (WaveformPlaceholder.jsx). */}
               {isLoadingWaveform && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: '20px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    color: 'hsl(var(--muted-foreground))',
-                    fontSize: '12px',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {t('Loading waveform…')}
-                </div>
+                <WaveformPlaceholder
+                  waveform={mediaOps.waveform}
+                  duration={duration}
+                  timelineWidth={timelineWidth}
+                  pixelsPerSecond={pixelsPerSecond}
+                  from={drawn.from}
+                  to={drawn.to}
+                  laneColors={
+                    channelSpeakers?.length > 1
+                      ? channelSpeakers.map((speaker) => laneColor(speaker, speakers))
+                      : [null]
+                  }
+                  onRetry={mediaOps.retryMedia}
+                />
               )}
 
               {/* The selection: a ring round the stretch, or round the lane of
