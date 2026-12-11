@@ -34,6 +34,16 @@ def changed_sentences(recorded: list, now: Dict[str, tuple]) -> Optional[List[in
     return out
 
 
+class StaleReasons(list):
+    """What `stale_documents` found, in the reader's words, one sentence a
+    document. ``unchecked`` is True when one of them says the check could
+    not run (a record with no id or no version, a read that failed for
+    another reason than the document being gone): then nothing is known to
+    have CHANGED, and an approval does not ask the model for a new plan."""
+
+    unchecked = False
+
+
 def stale_documents(client, documents: list, reread=None) -> list:
     """Which of the plan's documents changed since it was made: every write
     inside a document bumps its version, so a version mismatch means the
@@ -46,7 +56,7 @@ def stale_documents(client, documents: list, reread=None) -> list:
     only those sentences are compared, so an edit elsewhere in the document
     does not refuse the plan (ruled 2026-09-28). Without a list, or
     without ``reread``, the version alone decides, as it always did."""
-    out = []
+    out = StaleReasons()
     for d in documents:
         # A record with no id or no version cannot be checked, and skipping it
         # applied the plan anyway: the one case this exists to catch is the
@@ -54,10 +64,12 @@ def stale_documents(client, documents: list, reread=None) -> list:
         if not isinstance(d, dict) or not d.get('id'):
             out.append('the plan names a document it cannot identify, so nothing can be checked '
                        'against it')
+            out.unchecked = True
             continue
         if d.get('version') is None:
             out.append(f'{_named(d.get("name"))} was recorded without a version, so '
                        f'whether it has changed since the plan was made cannot be told')
+            out.unchecked = True
             continue
         try:
             now = client.documents.get(d['id'])
@@ -69,6 +81,7 @@ def stale_documents(client, documents: list, reread=None) -> list:
                            'since the plan was made')
             else:
                 out.append(f'{_named(d.get("name"))} could not be read ({requester_message(e)})')
+                out.unchecked = True
             continue
         # Reached by rules alone: what they match there is checked by its
         # digest when they are found again (`core.rules.check_matched`), so an

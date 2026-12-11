@@ -48,7 +48,10 @@ class Outcome:
     ``message``: as a partly applied answer with ``written`` changes when
     that is given, else as an error. ``moved_on`` words the message from the record as it is once
     settled (`approval._moved_on`). ``failure``: the run failed, and is
-    worded as one of the others once settled."""
+    worded as one of the others once settled. ``replan``: settled out of
+    date because what the plan changes changed after it was made (a
+    document, an entry the plan names, what a rule matches), so the approval may ask
+    the model for a new plan (`Approving._replan`)."""
 
     counts: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
@@ -58,6 +61,7 @@ class Outcome:
     written: Optional[int] = None
     moved_on: bool = False
     failure: Optional[BaseException] = None
+    replan: bool = False
 
     @classmethod
     def applied(cls, counts: Dict[str, Any]) -> 'Outcome':
@@ -71,8 +75,8 @@ class Outcome:
 
     @classmethod
     def refused(cls, message: str = '', status: Optional[str] = None, note: Optional[str] = None,
-                moved_on: bool = False, **fields) -> 'Outcome':
-        return cls(status=status, note=note, message=message, fields=fields, moved_on=moved_on)
+                moved_on: bool = False, replan: bool = False, **fields) -> 'Outcome':
+        return cls(status=status, note=note, message=message, fields=fields, moved_on=moved_on, replan=replan)
 
 
 def _sentence(text: str) -> str:

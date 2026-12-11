@@ -4,10 +4,11 @@ said to the user once the locks are released."""
 
 from typing import Any, Dict, List, Optional
 
-from plaid_client import DocumentLockLost, PlaidAPIError, service_source
+from plaid_client import DocumentLockLost, PlaidAPIError, ServiceCancelled, service_source
 from plaid_client.service import requester_message
 
-from .conversation import ConversationStore, MissingConversation, find_plan, now_iso, plan_settling
+from .conversation import (ConversationStore, MissingConversation, conversation_bytes, find_plan, kept_meta,
+                           now_iso, plan_refused, plan_settling, record_budget, settle_plan, user_item)
 from .ops import busy_why
 from . import rules
 from .opkind import ROW
@@ -44,6 +45,13 @@ class Approval:
         self.contributor: Optional[str] = None
         self.detail: Dict[str, Any] = {}
         self.proposer = None
+        # What a new plan asked for by the approval itself needs of the
+        # request (`Approving._replan`): its data (where the question was
+        # asked from, the projects its token reaches), the check for a stop,
+        # and its key in the busy table. None: no new plan is asked for.
+        self.request_data: Optional[Dict[str, Any]] = None
+        self.cancel = lambda: False
+        self.busy_key = None
 
     def run_with(self, ops, documents, summary, stamp_mode, contributor, *, detail, proposer) -> None:
         """What the run writes with. ``detail`` and ``proposer`` are the model
@@ -67,6 +75,13 @@ class Approval:
         if self.service._write(self.store, self.conv_id, change, self.request_id, self.model):
             return True
         return status in WROTE and self.service._write(self.store, self.conv_id, change, None, self.model)
+
+    def refused(self, message: str) -> bool:
+        """Clear the pending marker and keep on the plan, still undecided,
+        why this approval wrote nothing (`plan_refused`): the card says it at
+        the plan, where Approve was pressed."""
+        return self.service._write(self.store, self.conv_id, plan_refused(self.plan_id, message),
+                                   self.request_id, self.model)
 
     def still_undecided(self) -> bool:
         """Whether the record still has the plan undecided under this
@@ -126,7 +141,9 @@ class Approving:
                 return
             self._apply(ctx.client, project, ctx.store, ctx.conv_id, conv, meta,
                         {'plan_id': plan_id, 'as_human': ctx.data.get('as_human'),
-                         'as_unverified': ctx.data.get('as_unverified')}, ctx.request_id, ctx.helper)
+                         'as_unverified': ctx.data.get('as_unverified')}, ctx.request_id, ctx.helper,
+                        request_data=ctx.data, busy_key=ctx.key,
+                        cancel=lambda: bool((self._busy.get(ctx.key) or {}).get('cancel')))
         finally:
             self._leave(ctx)
 
@@ -138,7 +155,8 @@ class Approving:
         project = client.projects.get(project_id)
         return Requester(client, user_id, strict=True).reviewed(project)
 
-    def _apply(self, client, project, store, conv_id, conv, meta, approve: dict, request_id, response_helper) -> None:
+    def _apply(self, client, project, store, conv_id, conv, meta, approve: dict, request_id, response_helper,
+               request_data: Optional[Dict[str, Any]] = None, busy_key=None, cancel=None) -> None:
         plan_id = approve.get('plan_id')
         _, item = find_plan(conv, plan_id) if plan_id else (-1, None)
         if item is None:
@@ -146,6 +164,9 @@ class Approving:
             return
         plan = item['plan']
         ap = Approval(self, client, project, store, conv_id, plan, plan_id, request_id, response_helper)
+        ap.request_data, ap.busy_key = request_data, busy_key
+        if cancel is not None:
+            ap.cancel = cancel
         settled = ap.settled
 
         # A plan that stopped partway is settled: finishing it is a new plan.
@@ -180,7 +201,7 @@ class Approving:
         big = rules.too_big(ops, self.documents_to_lock(ops, plan.get('documents') or []))
         if big:
             settled('stale', f'(note) The plan was not applied: {big} Nothing was written.', reason=big)
-            response_helper.error(f'Nothing was written. {big}')
+            response_helper.complete(stale_answer(f'Nothing was written. {big}'))
             return
         # Whose work is reviewed is the project's setting as it is NOW, read
         # here rather than taken from the page: a page loaded before a
@@ -241,7 +262,20 @@ class Approving:
             return
         if outcome.failure is not None:
             outcome = self._failed(ap, outcome.failure)
+        if outcome.status == 'stale' and outcome.replan and self._replan(ap, outcome):
+            return
+        if outcome.status is None and outcome.written is None and not outcome.moved_on and outcome.message:
+            # Nothing written and the plan still undecided (a lock held
+            # elsewhere, a write the server refused): why, kept at the plan.
+            ap.refused(outcome.message)
+            ap.helper.error(outcome.message)
+            return
         kept = ap.settled(outcome.status, outcome.note, **outcome.fields)
+        if outcome.status == 'stale' and not outcome.moved_on:
+            # Said on the card, at the plan, from the record (`reason`): the
+            # page raises no toast over it.
+            ap.helper.complete(stale_answer(outcome.message))
+            return
         if outcome.written is not None:
             said = outcome.message + ('' if kept else ' This conversation was deleted.')
             ap.helper.complete({'kind': 'applied', 'partial': True, 'applied': outcome.written,
@@ -297,18 +331,22 @@ class Approving:
         lapsed."""
         client, ops, documents = ap.client, ap.ops, ap.documents
 
-        def out_of_date(reasons, then=None):
+        def out_of_date(reasons, then=None, replan=True):
             # Settled as out of date, so the card stops offering an Approve
             # that can only fail again, and the model is told on the next turn.
-            # The card says why, in the same words (`reason`).
+            # The card says why, in the same words (`reason`). ``replan``:
+            # what the plan changes changed after it was made, so a new plan
+            # may be asked for at once (`_replan`).
             said = ' '.join(_sentence(s) for s in reasons)
             return Outcome.refused(f'Nothing was written. {said} {then or "Ask the assistant to plan again."}',
                                    'stale', f'(note) The plan was not applied: {said} Nothing was written.',
-                                   reason=said)
+                                   replan=replan, reason=said)
 
         stale = self._stale(client, ap.project, documents)
         if stale:
-            return out_of_date(stale)
+            # A check that could not run (a record with no version, a read
+            # that failed) knows of no change, so no new plan is asked for.
+            return out_of_date(stale, replan=not getattr(stale, 'unchecked', False))
 
         # Where an approval and a discard of the same plan meet: a plan is
         # never written after the record says it was decided.
@@ -357,6 +395,79 @@ class Approving:
             return Outcome.refused(f'The plan was rejected before anything was written: {e}')
         return Outcome.applied(counts)
 
+    def _replan(self, ap: 'Approval', outcome: Outcome) -> bool:
+        """A plan refused because what it changes changed after it was made,
+        settled out of date with the model asked for a new plan in the same
+        request (the owner, 2026-12-11): the note that says why the plan was
+        not applied (:data:`REPLAN_NOTE`) is also the question of a turn the
+        harness asks, shown in the conversation as such (a user item marked
+        ``auto``), and the plan is marked ``replanned``. One write settles
+        the plan, adds the question and turns the request's marker into a
+        turn's, then the turn runs as a sent message's does. The new plan
+        waits for approval like any other.
+
+        False, with nothing written, when no new plan is asked for: the plan
+        came from such a turn already (one new plan per request of the user,
+        never a loop), the request carries nothing to run a turn with, the
+        record moved on, or it has no room. The plan is then settled as out
+        of date as before."""
+        if ap.request_data is None:
+            return False
+        try:
+            conv, _ = ap.store.load(ap.conv_id)
+        except MissingConversation:
+            return False
+        index, item = find_plan(conv, ap.plan_id)
+        if item is None or item.get('status') is not None or replanned_from(conv['display'], index):
+            return False
+        asked = next((d for d in reversed(conv['display'][:index])
+                      if isinstance(d, dict) and d.get('kind') == 'user'), None) or {}
+        note = REPLAN_NOTE.format(reason=outcome.fields.get('reason') or '')
+        question = user_item(note, request_id=ap.request_id, auto='replan', where=asked.get('where'),
+                             projects=asked.get('projects'))
+        budget = record_budget(ap.client)
+        marker = {'kind': 'turn', 'request_id': ap.request_id, 'service_id': self.service_id,
+                  'started_at': now_iso()}
+
+        def change(stored):
+            # This request's question already landed (the write was made again).
+            if any(isinstance(d, dict) and d.get('kind') == 'user' and d.get('request_id') == ap.request_id
+                   for d in stored['display']):
+                return stored
+            i, it = find_plan(stored, ap.plan_id)
+            if it is None or it.get('status') is not None:
+                return None
+            settled = settle_plan(stored, i, 'stale', note, **outcome.fields, replanned=True)
+            new = {'messages': settled['messages'], 'display': settled['display'] + [question]}
+            return new if conversation_bytes(new) <= budget else None
+
+        def meta_of(c, prev):
+            return kept_meta(prev, c, pending=marker)
+        try:
+            if not ap.store.write(ap.conv_id, change, meta_of, ap.request_id):
+                return False
+            stored, meta = ap.store.load(ap.conv_id)
+        except Exception:  # noqa: BLE001 - settled out of date as before, which says why
+            import traceback
+            traceback.print_exc()
+            return False
+        lock = self._conv_lock(ap.busy_key) if ap.busy_key is not None else None
+        if lock is not None:
+            with lock:
+                running = self._busy.get(ap.busy_key)
+                if running is not None and running.get('request_id') == ap.request_id:
+                    running['kind'] = 'turn'
+        try:
+            # The page reads the record again on this (`replan`): the card
+            # says the plan was not applied while the new one is made.
+            ap.helper.progress(5, 'Thinking…', recorded=True, replan=True, round=None)
+        except ServiceCancelled:
+            # Stopped at once: the turn records it at its first check.
+            pass
+        self._turn(ap.client, ap.project, ap.store, ap.conv_id, stored, meta, ap.request_id, ap.helper,
+                   {**ap.request_data, 'where': asked.get('where')}, cancel=ap.cancel)
+        return True
+
     def _stale(self, client, project, documents: list) -> list:
         """What stands in the way of applying a plan made against
         ``documents``. A document whose version moved is read again, once, and
@@ -374,6 +485,33 @@ class Approving:
         finally:
             if ws is not None:
                 self._release(ws)
+
+
+#: The note, and the question of the turn the harness asks, when a plan was
+#: refused because what it changes changed after it was made
+#: (`Approving._replan`). ``reason`` is the card's reason, whole sentences.
+REPLAN_NOTE = ('(note) The plan was not applied: {reason} Nothing was written. This message is from Plaid, not '
+               'from the user: the user approved the plan, but what it changes was edited after it was made, by '
+               'the user or someone else. Make the plan again for the same request, against the project as it is '
+               'now: read again what the plan changes before you stage anything, and keep what was edited unless '
+               'the request was about it.')
+
+
+def replanned_from(display: List[Dict[str, Any]], index: int) -> bool:
+    """Whether the plan at ``index`` answers a question the harness asked
+    for a new plan (`Approving._replan`): the nearest question before it is
+    marked ``auto``. A plan made that way that is out of date in turn is not
+    planned again by itself."""
+    for d in reversed(display[:index]):
+        if isinstance(d, dict) and d.get('kind') == 'user':
+            return bool(d.get('auto'))
+    return False
+
+
+def stale_answer(message: str) -> Dict[str, Any]:
+    """What an approval refused as out of date answers: the plan is settled
+    so and its card says why, from the record."""
+    return {'kind': 'stale', 'message': message}
 
 
 #: What the model is told of a plan approved with nothing to write.

@@ -387,7 +387,7 @@ class RecordOps:
             base, asked = rewound
             text = asked['text']
             fields = {'files': asked.get('files'), 'projects': asked.get('projects'),
-                      'where': asked.get('where'), 'retry': True}
+                      'where': asked.get('where'), 'auto': asked.get('auto'), 'retry': True}
         else:
             base = conv or {'messages': [], 'display': []}
             text = str(data.get('text') or '').strip()

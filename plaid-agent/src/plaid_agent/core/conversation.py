@@ -1106,6 +1106,25 @@ def plan_settling(plan_id: str, status: Optional[str] = None, note: Optional[str
     return change
 
 
+#: The longest refusal kept on an undecided plan (`plan_refused`), in characters.
+REFUSED_MAX = 600
+
+
+def plan_refused(plan_id: str, message: str):
+    """The change an approval that wrote nothing and left the plan undecided
+    writes on it: why (``refused``: {message, at}), which the card shows at
+    the plan beside its buttons. A plan settled meanwhile, or gone, is left
+    as it is."""
+    def change(stored: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        index, item = find_plan(stored, plan_id)
+        if item is None or item.get('status') is not None:
+            return stored
+        display = list(stored['display'])
+        display[index] = {**item, 'refused': {'message': str(message)[:REFUSED_MAX], 'at': now_iso()}}
+        return {'messages': stored['messages'], 'display': display}
+    return change
+
+
 def partial_tally(written_n: int, total: int, partly_n: int = 0, were: bool = False) -> str:
     """How much of a plan that stopped partway was written, in one clause:
     "400 of 600 changes written". ``written_n`` counts each change of a folded
@@ -1472,7 +1491,8 @@ def rewind_for_retry(conv: Dict[str, Any]) -> Optional[Tuple[Dict[str, Any], Dic
     kept steps) the model transcript goes back to before that question, so
     the model reads it once, and a note written after it (a plan decided
     since) stays. ``question`` is the display item asked again, with
-    its files, the projects it read and where it was asked from. The page's
+    its files, the projects it read, where it was asked from and whether
+    the harness asked it (``auto``, `Approving._replan`). The page's
     ``rewindForRetry`` made this before the service was the record's only
     writer."""
     display = list(conv.get('display') or [])
@@ -1490,6 +1510,6 @@ def rewind_for_retry(conv: Dict[str, Any]) -> Optional[Tuple[Dict[str, Any], Dic
         messages = messages[:last] + after
     if i == len(display) - 1:
         display.append({**error_item(LOST_LINE, 'connection-lost'), 'lost': True})
-    question = {k: asked[k] for k in ('text', 'files', 'projects', 'where') if asked.get(k)}
+    question = {k: asked[k] for k in ('text', 'files', 'projects', 'where', 'auto') if asked.get(k)}
     question.setdefault('text', text)
     return {'messages': messages, 'display': display}, question

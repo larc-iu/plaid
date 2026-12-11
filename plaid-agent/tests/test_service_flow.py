@@ -28,7 +28,7 @@ class Helper:
         self.requester_id = requester_id
         self.cancelled = False
         self._scope = CancelScope(lambda: self.cancelled)
-        self.progress_log, self.done, self.errors = [], [], []
+        self.progress_log, self.done, self.errors, self.stale = [], [], [], []
 
     def critical(self):
         return self._scope.critical()
@@ -39,6 +39,14 @@ class Helper:
         self.extras = extra
 
     def complete(self, data=None):
+        # An approval found out of date answers with what it says to the
+        # person (``kind: 'stale'``), which the page shows at the plan rather
+        # than as an error toast. Kept with the errors, and in ``stale``:
+        # both are a refusal said to the person, and nothing was done.
+        if isinstance(data, dict) and data.get('kind') == 'stale':
+            self.stale.append(data)
+            self.errors.append(data['message'])
+            return
         self.done.append(data)
 
     def error(self, err):
@@ -325,19 +333,26 @@ def test_an_applied_plan_is_one_operation_of_kind_assistant_plan():
                                         'ref': f'conv:c1/plan:{PLAN1}/service:igt:assist:fake'}
 
 
-def test_a_stale_plan_is_refused_and_settled_as_out_of_date():
+@pytest.mark.replan
+def test_a_stale_plan_is_refused_and_settled_as_out_of_date(monkeypatch):
+    # The model is asked for a new plan in the same request (test_stale_replan.py).
+    monkeypatch.setattr(turn_mod, 'run_turn',
+                        lambda *a, **k: TurnResult('Planned again.', [{'role': 'assistant', 'content': 'x'}], []))
     client = FakeClient()
     store = _seed_plan(client)
     client._documents['d1']['version'] = 8
     helper = Helper(request_id='r9')
     _service().process_request(_request(client, approve={'plan_id': PLAN1}), helper)
-    assert helper.errors and 'has changed since the plan was made' in helper.errors[0]
+    assert not helper.errors
     assert not client.payloads('spans.create')
     conv, meta = store.load('c1')
     # Settled, so the card stops offering an Approve that can only fail, and
-    # the model reads on its next turn that nothing happened.
+    # the model reads that nothing happened.
     assert conv['display'][1]['status'] == 'stale' and meta['pending'] is None
-    assert conv['messages'][-1]['content'].startswith('(note) The plan was not applied: Document "Text 1"')
+    assert conv['display'][1]['reason'].startswith('Document "Text 1" has changed')
+    note = conv['display'][2]['text']
+    assert note.startswith('(note) The plan was not applied: Document "Text 1"')
+    assert {'role': 'user', 'content': note} in conv['messages']
 
 
 @pytest.mark.parametrize('status, expected', [
