@@ -349,5 +349,7 @@
   "Failed to download": "Échec du téléchargement",
   "In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » n’est pas importé.",
   "In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » est associé à {role}.",
-  "And {n, plural, one {# more tier} other {# more tiers}} in other files.": "Et {n, plural, one {# autre tier} other {# autres tiers}} dans d’autres fichiers."
+  "And {n, plural, one {# more tier} other {# more tiers}} in other files.": "Et {n, plural, one {# autre tier} other {# autres tiers}} dans d’autres fichiers.",
+  "Not imported: {values, plural, one {# annotation} other {# annotations}} on {tiers}": "Non importé : {values, plural, one {# annotation} other {# annotations}} sur {tiers}",
+  "The text is written from the words.": "Le texte est écrit à partir des mots."
 }

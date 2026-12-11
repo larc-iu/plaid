@@ -225,6 +225,48 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
+  it('eaf: a sentence tier of ids takes its text from the words, or from itself when asked', async () => {
+    const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
+    const aligned = (id, a, b, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t${a}" TIME_SLOT_REF2="t${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const files = [
+      {
+        name: 'k.eaf',
+        bytes: strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slot(1, 0)}${slot(2, 300)}${slot(3, 600)}${slot(4, 1000)}</TIME_ORDER>
+<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="ref">${aligned('r1', 1, 4, 'k01')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="wd" PARENT_REF="ref">${aligned('w1', 1, 2, 'ko')}${aligned('w2', 2, 3, 'lotupa')}${aligned('w3', 3, 4, 'seri')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ref" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="wd" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+</ANNOTATION_DOCUMENT>`),
+      },
+    ];
+    const first = await describe(files, { from: 'eaf' });
+    const [ref, wd] = Object.keys(first.choices.roles.value);
+    const roles = { roles: { value: { [ref]: ROLES.UTTERANCE, [wd]: ROLES.WORD } } };
+    const described = await describe(files, { from: 'eaf', choices: roles });
+    expect(described.choices.textFrom.value).toEqual({ [ref]: 'words' });
+    expect((await describe(files, { from: 'eaf', choices: described.choices })).choices).toEqual(
+      described.choices,
+    );
+    const words = await importWithoutServer(files, { from: 'eaf', choices: roles });
+    expect(words.notRead.find((r) => r.id === 'sentenceValuesOff')).toMatchObject({
+      count: 1,
+      tiers: 1,
+    });
+    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: roles });
+    expect(textOf(out)).toMatch(/ko\s+lotupa\s+seri/);
+    const own = await convert(files, {
+      from: 'eaf',
+      to: 'plaintext',
+      choices: changed(described, { textFrom: { [ref]: 'tier' } }),
+    });
+    expect(textOf(own)).toContain('k01');
+    expect(textOf(own)).not.toContain('lotupa');
+  });
+
   it('eaf: tier names that read alike wait for a decision, then import', async () => {
     const tiers = (a, b) =>
       strToU8(

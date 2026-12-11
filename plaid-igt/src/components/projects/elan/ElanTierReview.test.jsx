@@ -92,14 +92,42 @@ describe('a pair that cannot be merged', () => {
   });
 });
 
+describe('where the text of a sentence tier comes from', () => {
+  const WORDS = { ...NODE, key: 'Phrase:u/w:w', baseName: 'w', depth: 1 };
+  const textBox = (container) =>
+    buttons(container).find((b) => b.getAttribute('aria-label') === 'Text of Phrase');
+
+  it('is asked on the sentence row when the build says where it comes from', async () => {
+    const setTextFrom = vi.fn();
+    view = await renderComponent(
+      <ElanTierReview
+        batch={batchWith({
+          nodes: [NODE, WORDS],
+          roles: { [NODE.key]: ROLES.UTTERANCE, [WORDS.key]: ROLES.WORD },
+          nearMissGroups: [],
+          undecidedNearMisses: [],
+          textFrom: { [NODE.key]: { value: 'words', suggested: 'words', chosen: false } },
+          setTextFrom,
+        })}
+        editable
+      />,
+    );
+    expect(textBox(view.container).textContent).toBe('Text from the words');
+  });
+
+  it('is not asked where no tier is the words', async () => {
+    view = await renderComponent(<ElanTierReview batch={batchWith({ textFrom: {} })} editable />);
+    expect(textBox(view.container)).toBeUndefined();
+  });
+});
+
 describe('a batch whose files fall into several tier trees', () => {
-  it('names the other spellings of a row and the files it is in', async () => {
-    const sentences = { ...NODE, aliases: ['A_phrase-segnum-en'], fileCount: 3 };
+  it('names the files a row is in', async () => {
+    const sentences = { ...NODE, fileCount: 3 };
     const only = {
       ...NODE,
       key: 'gls',
       baseName: 'A_phrase-gls-qaa-x-dim',
-      aliases: [],
       fileCount: 1,
       depth: 1,
     };
@@ -117,7 +145,6 @@ describe('a batch whose files fall into several tier trees', () => {
     );
     const text = view.container.textContent;
     expect(text).toContain('3 files, 2 tiers. Not every file has every tier.');
-    expect(text).toContain('Phrase / A_phrase-segnum-en');
     expect(text).toContain('in 1 of 3 files');
     expect(text).not.toContain('in 3 of 3 files');
   });

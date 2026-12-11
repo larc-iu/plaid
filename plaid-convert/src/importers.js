@@ -57,6 +57,8 @@ import {
   sessionProblems,
   setName,
   setRole,
+  setTextFrom,
+  TEXT_FROM,
   undecidedNearMisses,
 } from './igt/import/elan/session.js';
 import { nodeLabel, ROLES } from './igt/import/elan/schema.js';
@@ -542,7 +544,7 @@ function reviewElan(source, answers, { mint }) {
   // some files while other rows hold it in others names those rows.
   const rows = nodes.map((n) => ({
     key: n.key,
-    label: [nodeLabel(n), ...(n.aliases ?? [])].join(' / '),
+    label: nodeLabel(n),
     about: {
       parent: n.parentKey ?? null,
       stereotype: n.stereotype ?? null,
@@ -665,9 +667,35 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  let build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  // Where each sentence tier's text comes from, asked where some tier is the
+  // words, of the rows as the session now has them.
+  const offered = Object.entries(build?.textFrom ?? {});
+  const rowNow = new Map(s.comparison.nodes.map((n) => [n.key, n]));
+  const textSpec = {
+    type: 'each',
+    label: message(
+      'Where the text of each sentence tier comes from: its own values (tier) or its words (words)',
+    ),
+    items: offered.map(([key]) => ({
+      key,
+      label: nodeLabel(rowNow.get(key)),
+      options: [
+        { value: TEXT_FROM.TIER, label: message('Its own values') },
+        { value: TEXT_FROM.WORDS, label: message('Its words') },
+      ],
+    })),
+    value: Object.fromEntries(offered.map(([key, t]) => [key, t.value])),
+  };
+  const textGiven = answers.answer('textFrom', textSpec) ?? {};
+  answers.take('textFrom', textSpec);
+  for (const [key, from] of Object.entries(textGiven)) s = setTextFrom(s, key, from);
+  if (offered.some(([key, t]) => Object.hasOwn(textGiven, key) && textGiven[key] !== t.value)) {
+    build = sessionBuild(s, { media, recordMediaName });
+  }
   // The tiers given no role, by their values, as the review screen counts them.
   const skipped = build?.stats.skipped ?? [];
+  const valuesOff = build?.stats.sentenceValuesOff ?? { values: 0, tiers: [] };
   const notRead = counted([
     {
       id: 'tiersOff',
@@ -675,6 +703,8 @@ function reviewElan(source, answers, { mint }) {
       tiers: skipped.length,
       details: skipped.map((t) => ({ label: t.label, count: t.values })),
     },
+    // The values of a sentence tier whose text is written from the words.
+    { id: 'sentenceValuesOff', count: valuesOff.values, tiers: valuesOff.tiers.length },
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

@@ -2473,6 +2473,12 @@ export const NOT_READ_COPY = {
       '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read.',
     ),
   },
+  sentenceValuesOff: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# sentence tier} other {# sentence tiers}} not read: the text is written from the words.',
+    ),
+  },
   textsOff: { unit: 'text', sentence: msg('{n, plural, one {# text} other {# texts}} not read.') },
   writingSystemsOff: {
     unit: 'writingSystem',

@@ -26,6 +26,14 @@ import { makeAlignmentToken, makeSentence } from '../../export/testFixtures.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { DEFAULT_IGNORED_TOKENS } from '../../domain/igtConfig.js';
 import { previewSentence } from './preview.js';
+import {
+  adoptBatch,
+  emptySession,
+  sessionBuild,
+  setRole,
+  setTextFrom,
+  TEXT_FROM,
+} from './session.js';
 import { english } from '../../../../plaid-convert/test/english.js';
 
 // What these give is read in English (test/english.js).
@@ -1935,9 +1943,14 @@ describe('a FLEx text brought in with ELAN', () => {
     );
   });
 
+  // The sentence tiers whose text is written from the words.
+  const fromWords = (nodes, roles) => ({
+    textFromWords: nodes.filter((n) => roles[n.key] === ROLES.UTTERANCE).map((n) => n.key),
+  });
+
   it('writes each sentence from its words, zero words and punctuation included', () => {
     const { parsed, nodes, roles } = setup();
-    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    const doc = buildElanDocuments(parsed, nodes, roles, fromWords(nodes, roles)).documents[0];
     // The phrase line says only "sat". The words say who: the zero argument
     // is a word with a gloss of its own, and the full stop is FLEx's.
     expect(doc.body).toBe('Joy walked\n[0] sat.');
@@ -1945,6 +1958,31 @@ describe('a FLEx text brought in with ELAN', () => {
     expect(doc.words.map(at)).toEqual(['Joy', 'walked', '[0]', 'sat']);
     expect(doc.words[2].fields).toEqual({ Gloss: '3SG' });
     expect(doc.warnings.some((w) => /aligned by position|no text left/.test(w))).toBe(false);
+  });
+
+  it('reads the phrase line as the text unless the text is written from the words', () => {
+    const { parsed, nodes, roles } = setup();
+    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
+    expect(doc.body).toBe('Joy walked\nsat');
+  });
+
+  it('suggests writing the text from the words, which a person may undo', () => {
+    let s = adoptBatch(emptySession(), [readEaf(flexViaElan(), 'walk.eaf')]);
+    const media = { byFile: new Map(), tracks: new Map() };
+    const build = sessionBuild(s, { media });
+    const [[key, from]] = Object.entries(build.textFrom);
+    expect(from).toEqual({ value: TEXT_FROM.WORDS, suggested: TEXT_FROM.WORDS, chosen: false });
+    expect(build.documents[0].body).toBe('Joy walked\n[0] sat.');
+    expect(build.stats.sentenceValuesOff).toEqual({ values: 2, tiers: ['A_phrase-txt-qaa-x-dim'] });
+    s = setTextFrom(s, key, TEXT_FROM.TIER);
+    const own = sessionBuild(s, { media });
+    expect(own.textFrom[key]).toEqual({
+      value: TEXT_FROM.TIER,
+      suggested: TEXT_FROM.WORDS,
+      chosen: true,
+    });
+    expect(own.documents[0].body).toBe('Joy walked\nsat');
+    expect(own.stats.sentenceValuesOff).toEqual({ values: 0, tiers: [] });
   });
 
   it('reads a field below the segment number, and names the fields as the FLEx importer does', () => {
@@ -2000,22 +2038,29 @@ describe('a batch of FLEx texts exported in different shapes', () => {
     readEaf(flexViaElan({ shape: 'top' }), 'd.eaf'),
   ];
 
-  it('is one mapping table, each row holding the tiers of every file it is in', () => {
+  it('gives each sentence tier name its rows, as any other tier', () => {
     const result = compareSchemas(batch());
     expect(result.groups).toHaveLength(3);
-    expect(result.nodes.filter((n) => n.others.length)).toEqual([]);
-    const row = (name) => result.nodes.find((n) => n.baseName === name);
-    const sentences = result.nodes.find((n) => result.suggested[n.key] === ROLES.UTTERANCE);
-    expect(sentences.baseName).toBe('A_phrase-txt-qaa-x-dim');
-    expect(sentences.aliases).toEqual(['A_phrase-segnum-en']);
-    expect(sentences.fileCount).toBe(4);
-    // Mood hangs from the segment number in every shape, which sits at three
-    // different places in the tree, and is still one field.
-    expect(result.nodes.filter((n) => n.baseName === 'Mood')).toHaveLength(1);
-    expect(row('Mood').fileCount).toBe(4);
-    expect(row('Mood').tierIds).toEqual(['Mood']);
-    expect(row('A_paragraph').fileCount).toBe(3);
+    const sentences = result.nodes.filter((n) => result.suggested[n.key] === ROLES.UTTERANCE);
+    expect(sentences.map((n) => [n.baseName, n.files])).toEqual([
+      ['A_phrase-txt-qaa-x-dim', ['a.eaf', 'b.eaf']],
+      ['A_phrase-segnum-en', ['c.eaf', 'd.eaf']],
+    ]);
+    // The tiers below are a row for each sentence tier they hang from.
+    expect(result.nodes.filter((n) => n.baseName === 'Mood')).toHaveLength(2);
+    expect(result.nodes.find((n) => n.baseName === 'A_paragraph').fileCount).toBe(3);
     expect(validateBatch(result, result.suggested)).toEqual([]);
+  });
+
+  it('writes the text of every file from its words, the segment numbers too', () => {
+    const s = adoptBatch(emptySession(), batch());
+    const build = sessionBuild(s, { media: { byFile: new Map(), tracks: new Map() } });
+    expect(Object.values(build.textFrom).map((t) => t.value)).toEqual([
+      TEXT_FROM.WORDS,
+      TEXT_FROM.WORDS,
+    ]);
+    expect(build.documents.map((d) => d.body)).toEqual(Array(4).fill('Joy walked\n[0] sat.'));
+    expect(build.stats.sentenceValuesOff.values).toBe(8);
   });
 
   it('builds every file as it would be built alone', () => {
@@ -2037,29 +2082,11 @@ describe('a batch of FLEx texts exported in different shapes', () => {
 
   it('applies a role chosen on a row to every file in it', () => {
     const result = compareSchemas(batch());
-    const mood = result.nodes.find((n) => n.baseName === 'Mood').key;
-    const roles = { ...result.suggested, [mood]: ROLES.OFF };
-    const built = buildElanBatch(result, roles);
-    expect(built.documents.every((d) => d.sentences.every((s) => !('Mood' in s.fields)))).toBe(
-      true,
-    );
-    expect(built.stats.skipped.find((s) => s.label === 'Mood').values).toBe(8);
-  });
-
-  it('will not read a segment number as the text when the words are left out', () => {
-    const result = compareSchemas(batch());
-    const words = result.nodes.find((n) => result.suggested[n.key] === ROLES.WORD).key;
-    expect(validateBatch(result, { ...result.suggested, [words]: ROLES.OFF })).toContain(
-      'The sentence tier has a different name in some files, so the sentences are written from the words. Choose a tier for Words.',
-    );
-    // Files that all name it alike read their own sentence tier, as ever.
-    const alike = compareSchemas(batch().slice(0, 2));
-    const alikeWords = alike.nodes.find((n) => alike.suggested[n.key] === ROLES.WORD).key;
-    expect(
-      validateBatch(alike, { ...alike.suggested, [alikeWords]: ROLES.OFF }).some((p) =>
-        p.startsWith('The sentence tier has a different name'),
-      ),
-    ).toBe(false);
+    const mood = result.nodes.find((n) => n.baseName === 'Mood');
+    const built = buildElanBatch(result, { ...result.suggested, [mood.key]: ROLES.OFF });
+    const inRow = built.documents.filter((d) => mood.files.includes(d.id));
+    expect(inRow.every((d) => d.sentences.every((s) => !('Mood' in s.fields)))).toBe(true);
+    expect(built.stats.skipped.find((s) => s.label === 'Mood').values).toBe(4);
   });
 
   it('gives a tier that is two different things a row for each, and imports both', () => {
@@ -2069,23 +2096,141 @@ describe('a batch of FLEx texts exported in different shapes', () => {
       /<TIER TIER_ID="Mood" LINGUISTIC_TYPE_REF="Mood" PARENT_REF="A_phrase-segnum-en">.*?<\/TIER>/,
       '<TIER TIER_ID="Mood" LINGUISTIC_TYPE_REF="Mood" PARENT_REF="A_word-txt-qaa-x-dim"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="md9" ANNOTATION_REF="w1"><ANNOTATION_VALUE>x</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>',
     );
-    const result = compareSchemas([...batch(), readEaf(wordMood, 'odd.eaf')]);
+    const result = compareSchemas([batch()[0], batch()[1], readEaf(wordMood, 'odd.eaf')]);
     const moods = result.nodes.filter((n) => n.baseName === 'Mood');
     expect(moods.map((n) => [result.suggested[n.key], n.files])).toEqual([
-      [ROLES.SENTENCE_FIELD, ['a.eaf', 'b.eaf', 'c.eaf', 'd.eaf']],
+      [ROLES.SENTENCE_FIELD, ['a.eaf', 'b.eaf']],
       [ROLES.WORD_FIELD, ['odd.eaf']],
     ]);
     expect(moods[0].others).toEqual([moods[1].key]);
     expect(moods[1].others).toEqual([moods[0].key]);
     expect(validateBatch(result, result.suggested)).toEqual([]);
     const built = buildElanBatch(result, result.suggested);
-    expect(built.documents).toHaveLength(5);
-    expect(built.documents[4].words[0].fields.Mood).toBe('x');
+    expect(built.documents).toHaveLength(3);
+    expect(built.documents[2].words[0].fields.Mood).toBe('x');
     expect(built.documents[0].sentences[0].fields.Mood).toBe('declarative');
     // Each row is its own answer.
     const off = buildElanBatch(result, { ...result.suggested, [moods[1].key]: ROLES.OFF });
-    expect(off.documents[4].words[0].fields.Mood).toBeUndefined();
+    expect(off.documents[2].words[0].fields.Mood).toBeUndefined();
     expect(off.documents[0].sentences[0].fields.Mood).toBe('declarative');
+  });
+});
+
+// A top tier of ids, the text one to one below it, and the words below it in
+// time: the shape of a DoReCo file, with made-up words.
+const idTopFile = ({ wordsUnder = true } = {}) =>
+  eafXml({
+    types: { ref: null, tx: 'Symbolic_Association', ft: 'Symbolic_Association', wd: 'Included_In' },
+    tiers: [
+      {
+        id: 'ref',
+        type: 'ref',
+        anns: [
+          ['r1', 'k01', 0, 1000],
+          ['r2', 'k02', 1000, 2000],
+        ],
+      },
+      {
+        id: 'tx',
+        type: 'tx',
+        parent: 'ref',
+        anns: [
+          ['t1', 'ko lotupa, seri.', 'r1'],
+          ['t2', 'pa mi.', 'r2'],
+        ],
+      },
+      {
+        id: 'ft',
+        type: 'ft',
+        parent: 'ref',
+        anns: [
+          ['f1', 'one two three', 'r1'],
+          ['f2', 'four five', 'r2'],
+        ],
+      },
+      {
+        id: 'wd',
+        type: 'wd',
+        parent: 'ref',
+        anns: wordsUnder
+          ? [
+              ['w1', 'ko', 0, 300],
+              ['w2', 'lotupa', 300, 600],
+              ['w3', 'seri', 600, 1000],
+              ['w4', 'pa', 1000, 1500],
+              ['w5', 'mi', 1500, 2000],
+            ]
+          : [],
+      },
+    ],
+  });
+
+describe('a top tier of ids over the words', () => {
+  const media = { byFile: new Map(), tracks: new Map() };
+  const mapped = () => {
+    let s = adoptBatch(emptySession(), [readEaf(idTopFile(), 'k.eaf')]);
+    const key = (name) => s.comparison.nodes.find((n) => n.baseName === name).key;
+    s = setRole(s, key('ref'), ROLES.UTTERANCE);
+    s = setRole(s, key('tx'), ROLES.SENTENCE_FIELD);
+    s = setRole(s, key('wd'), ROLES.WORD);
+    return { s, ref: key('ref') };
+  };
+
+  it('suggests writing the text from the words, which keeps every word as the tier spells it', () => {
+    const { s, ref } = mapped();
+    const build = sessionBuild(s, { media });
+    expect(build.textFrom[ref]).toEqual({
+      value: TEXT_FROM.WORDS,
+      suggested: TEXT_FROM.WORDS,
+      chosen: false,
+    });
+    const [doc] = build.documents;
+    expect(doc.body).toBe('ko lotupa seri\npa mi');
+    expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual([
+      'ko',
+      'lotupa',
+      'seri',
+      'pa',
+      'mi',
+    ]);
+    // The text tier is kept as a field of the sentence.
+    expect(doc.sentences[0].fields.tx).toBe('ko lotupa, seri.');
+    expect(build.stats.sentenceValuesOff).toEqual({ values: 2, tiers: ['ref'] });
+  });
+
+  it('reads the ids as the text when a person says so', () => {
+    const { s, ref } = mapped();
+    const build = sessionBuild(setTextFrom(s, ref, TEXT_FROM.TIER), { media });
+    expect(build.documents[0].body).toBe('k01\nk02');
+    expect(build.stats.sentenceValuesOff.values).toBe(0);
+  });
+
+  it('asks nothing where no tier is the words', () => {
+    let { s } = mapped();
+    const wd = s.comparison.nodes.find((n) => n.baseName === 'wd').key;
+    s = setRole(s, wd, ROLES.OFF);
+    expect(sessionBuild(s, { media }).textFrom).toEqual({});
+  });
+});
+
+describe('a sentence tier that holds the text the words divide', () => {
+  it('reads its own values, as before', () => {
+    const file = toolboxFile('Ana', [
+      {
+        id: 'u1',
+        text: 'ko lotupa',
+        begin: 0,
+        end: 1000,
+        words: [
+          { id: 'w1', form: 'ko' },
+          { id: 'w2', form: 'lotupa', previous: 'w1' },
+        ],
+      },
+    ]);
+    const s = adoptBatch(emptySession(), [readEaf(file, 't.eaf')]);
+    const build = sessionBuild(s, { media: { byFile: new Map(), tracks: new Map() } });
+    expect(Object.values(build.textFrom).map((t) => t.suggested)).toEqual([TEXT_FROM.TIER]);
+    expect(build.stats.sentenceValuesOff.values).toBe(0);
   });
 });
 

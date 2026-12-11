@@ -332,10 +332,8 @@ const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 
 // What a node is across groups: its role and its name. A tier left out joins
 // only a tier of the same name AND type, since nothing about it says what it
-// is. The sentences of a batch whose text is written from its words join by
-// role alone (`sentencesByRole`), since their own text is never read.
-const identityOf = (node, role, sentencesByRole) => {
-  if (role === ROLES.UTTERANCE && sentencesByRole) return role;
+// is.
+const identityOf = (node, role) => {
   if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}`;
   return `${role}\u0000${node.baseName}`;
 };
@@ -349,8 +347,7 @@ const identityOf = (node, role, sentencesByRole) => {
  * group gets `rowOf`, its node keys to row keys.
  *
  * A row holds every tier of every file that joined it. `files` names those
- * files in the batch's order and `fileCount` counts them. `aliases` are the
- * other names the sentences go by when they join by role alone.
+ * files in the batch's order and `fileCount` counts them.
  *
  * A row is keyed by the place in the tree it was made from (keyRows): the
  * bare place where it is that place's one row, the place and its suggested
@@ -363,7 +360,7 @@ const identityOf = (node, role, sentencesByRole) => {
  * row then joins only a row under that same row, so each is drawn under the
  * parent it has in its files.
  */
-function joinGroups(groups, sentencesByRole, order, apart = false) {
+function joinGroups(groups, order, apart = false) {
   const rows = new Map();
   const byIdentity = new Map();
   const suggested = {};
@@ -376,7 +373,7 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
     const joined = new Set();
     for (const node of group.nodes) {
       const role = group.roles[node.key] ?? ROLES.OFF;
-      const id = identityOf(node, role, sentencesByRole);
+      const id = identityOf(node, role);
       const parent = node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null;
       const all = byIdentity.get(id) ?? [];
       const matches = apart ? all.filter((k) => underSame(rows.get(k), parent)) : all;
@@ -396,9 +393,6 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
         }
         row.annotationCount += node.annotationCount;
         row.filledCount += node.filledCount;
-        if (node.baseName !== row.baseName && !row.aliases.includes(node.baseName)) {
-          row.aliases.push(node.baseName);
-        }
       } else {
         // Named for good by keyRows, once every row is made.
         const key = `\u0000${rows.size}`;
@@ -409,7 +403,6 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
           tierIds: [...node.tierIds],
           refs: [...node.refs],
           participants: [...node.participants],
-          aliases: [],
           files: [],
           fileCount: 0,
         };
@@ -547,17 +540,6 @@ function markOthers(rows, suggested) {
 
 const fileNames = (group) => group.files.map((f) => f.fileName);
 
-// Whether a group's text is written from its words under these roles, as
-// buildElanDocuments decides it (textFromWords): a FLEx phrase tier is the
-// sentences and some tier is the words.
-const writtenFromWords = (group, roles) => {
-  const sentences = group.nodes.filter((n) => roles[n.key] === ROLES.UTTERANCE);
-  return (
-    Object.values(roles).includes(ROLES.WORD) &&
-    sentences.every((n) => parseElanFlexTierName(nodeLabel(n))?.level === 'phrase')
-  );
-};
-
 /**
  * Group parsed files by schema and join the groups into one mapping table.
  *
@@ -612,10 +594,9 @@ export function compareSchemas(files, canonical = null) {
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
   const misses = nearMisses(list.flatMap((g) => g.nodes));
-  const sentencesByRole = list.every((group) => writtenFromWords(group, group.roles));
   const order = new Map(files.map((f, i) => [f.fileName, i]));
-  let joined = joinGroups(list, sentencesByRole, order);
-  if (splitRoles(joined.suggested)) joined = joinGroups(list, sentencesByRole, order, true);
+  let joined = joinGroups(list, order);
+  if (splitRoles(joined.suggested)) joined = joinGroups(list, order, true);
   const { rows, suggested } = joined;
   markOthers(rows, suggested);
   return { files, nodes: rows, suggested, groups: list, nearMisses: misses };
@@ -662,11 +643,6 @@ const problemIn = (problem, names, total) =>
  * validateRoles over every group of a batch, each problem said once. A
  * problem that holds in some files only names them. A mapping that gives
  * some files no sentences says how many and which.
- *
- * Sentence tiers named differently in different files are joined only when
- * the text is written from the words (identityOf). A mapping that drops the
- * words would read each file's own sentence tier instead, which in some files
- * holds only segment numbers.
  */
 export function validateBatch(comparison, roles) {
   const order = new Map(comparison.files.map((f, i) => [f.fileName, i]));
@@ -679,12 +655,6 @@ export function validateBatch(comparison, roles) {
     for (const name of names) problems.get(key).files.add(name);
   };
   const withoutSentences = [];
-  // The names of the sentence tiers each mapping row joins. A row joins the
-  // tiers of every file that take its place, so one row holding two names is
-  // a sentence tier named differently in different files. Two rows are two
-  // tiers, one file's speakers (W-Spch and K-Spch) among them.
-  const namesByRow = new Map();
-  let fromWords = true;
   for (const group of comparison.groups) {
     const own = groupRoles(group, roles);
     if (!group.nodes.some((n) => own[n.key] === ROLES.UTTERANCE)) {
@@ -693,13 +663,6 @@ export function validateBatch(comparison, roles) {
     for (const p of validateRoles(group.nodes, own, { sentences: false })) {
       add(p, fileNames(group));
     }
-    for (const n of group.nodes) {
-      if (own[n.key] !== ROLES.UTTERANCE) continue;
-      const row = group.rowOf.get(n.key);
-      if (!namesByRow.has(row)) namesByRow.set(row, new Set());
-      namesByRow.get(row).add(nodeLabel(n));
-    }
-    fromWords = fromWords && writtenFromWords(group, own);
   }
   const total = comparison.files.length;
   const out = [];
@@ -714,13 +677,6 @@ export function validateBatch(comparison, roles) {
   }
   for (const { problem, files } of problems.values()) {
     out.push(files.size === total ? problem : problemIn(problem, inOrder(files), total));
-  }
-  if ([...namesByRow.values()].some((names) => names.size > 1) && !fromWords) {
-    out.push(
-      message(
-        'The sentence tier has a different name in some files, so the sentences are written from the words. Choose a tier for Words.',
-      ),
-    );
   }
   return out;
 }

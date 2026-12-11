@@ -583,7 +583,9 @@ function orderUtterances(utterances) {
  *   Media file metadata field. ignoredTokens is the stored ignored-tokens rule
  *   of the project the documents go into (null for a project that has none),
  *   which splits an utterance into words when no tier holds them. Left out, it
- *   is the rule a new project starts with.
+ *   is the rule a new project starts with. textFromWords is the node keys of
+ *   the sentence tiers whose text is written from their words (none if left
+ *   out).
  * @returns {{documents, schema, stats, warnings}}
  */
 export function buildElanDocuments(files, nodes, roles, options = {}) {
@@ -601,16 +603,30 @@ export function buildElanDocuments(files, nodes, roles, options = {}) {
  *
  * @param comparison  compareSchemas output, consistent
  * @param roles  {rowKey: ROLES.*}
- * @param options  as buildElanDocuments, with fieldNames filed by row key
+ * @param options  as buildElanDocuments, with fieldNames filed by row key,
+ *   and textFromWords the row keys of the sentence tiers whose text is
+ *   written from their words. `stats.textRead` is then by row key.
  */
 export function buildElanBatch(comparison, roles, options = {}) {
+  const fromWords = new Set(options.textFromWords ?? []);
   const parts = comparison.groups.map((group) => ({
     group,
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
+      textFromWords: group.nodes
+        .filter((n) => fromWords.has(group.rowOf.get(n.key)))
+        .map((n) => n.key),
     }),
   }));
+  const textRead = {};
+  for (const { group, built } of parts) {
+    for (const [nodeKey, read] of Object.entries(built.stats.textRead)) {
+      const row = group.rowOf.get(nodeKey);
+      const sum = textRead[row] ?? { words: 0, found: 0 };
+      textRead[row] = { words: sum.words + read.words, found: sum.found + read.found };
+    }
+  }
   const order = new Map(comparison.files.map((f, i) => [f, i]));
   const documents = parts
     .flatMap(({ group, built }) => built.documents.map((doc, i) => ({ doc, file: group.files[i] })))
@@ -656,6 +672,11 @@ export function buildElanBatch(comparison, roles, options = {}) {
       words: sum('words'),
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
+      textRead,
+      sentenceValuesOff: {
+        values: stats.reduce((n, s) => n + s.sentenceValuesOff.values, 0),
+        tiers: [...new Set(stats.flatMap((s) => s.sentenceValuesOff.tiers))].sort(byCodePoint),
+      },
       speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
@@ -747,10 +768,18 @@ function buildGroup(files, nodes, roles, options = {}) {
   const morphFieldNodes = byRole.get(ROLES.MORPH_FIELD) || [];
   const orthographyNodes = byRole.get(ROLES.ORTHOGRAPHY) || [];
   const morphTypeNodes = byRole.get(ROLES.MORPH_TYPE) || [];
+  // Only for the placeholder times below, which still go by the tier's name.
   const fromFlexViaElan = utteranceNodes.every(
     (node) => parseElanFlexTierName(nodeLabel(node))?.level === 'phrase',
   );
-  const textFromWords = fromFlexViaElan && wordNodes.length > 0;
+  // The sentence tiers whose text is written from their words, as the
+  // person chose or took the suggestion (session.js sessionBuild). Only
+  // where some tier is the words.
+  const fromWordsKeys = new Set(wordNodes.length ? (options.textFromWords ?? []) : []);
+  const fromWordsTiers = new Set(
+    utteranceNodes.filter((n) => fromWordsKeys.has(n.key)).flatMap((n) => n.tierIds),
+  );
+  const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n.key])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
   // from just below the anchor down to the field itself.
@@ -789,6 +818,13 @@ function buildGroup(files, nodes, roles, options = {}) {
     morphemes: 0,
     alignments: 0,
     speakers: new Set(),
+    // Per sentence tier read from its own values, by node key: the forms on
+    // the word tier under its sentences and how many of them are found, in
+    // order, in the sentence's text. What the text's source is suggested by.
+    textRead: {},
+    // The sentence tier values not read because the text is written from
+    // the words, and the tiers they are on.
+    sentenceValuesOff: { values: 0, tiers: new Set() },
   };
 
   // What the mapping leaves behind. A tier with no role is silently dropped
@@ -1022,11 +1058,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     };
 
     // --- collect the utterances, in the order TIME_ORDER places them -------
-    // A text from ELAN's FLEx import is written from its words (textFromWords),
-    // as FLEx writes a phrase and as the .flextext importer rebuilds one. Its
-    // phrase line is another spelling of the same text: it leaves out the
-    // words an analysis adds ("[0]" for a zero argument, which carries that
-    // argument's annotations) and joins what the words split ("jama" for
+    // A sentence tier whose text is written from its words (fromWordsTiers)
+    // takes each sentence's text from the word tier, as FLEx writes a phrase
+    // and as the .flextext importer rebuilds one. The sentence tier's own
+    // value is then not read: it may be an id (DoReCo's `ref`), a segment
+    // number, or another spelling of the text that leaves out the words an
+    // analysis adds ("[0]") and joins what the words split ("jama" for
     // "ja-ma"), so no word could be placed in it faithfully.
     const utterances = [];
     const blankUtterances = [];
@@ -1034,9 +1071,14 @@ function buildGroup(files, nodes, roles, options = {}) {
     const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
     const speakerOfTier = tierSpeakers(utteranceTiers);
     for (const tier of utteranceTiers) {
+      const fromWords = fromWordsTiers.has(tier.id);
       for (const ann of tier.annotations) {
-        const rebuilt = textFromWords ? rebuildFromWords(ann, tier) : null;
+        const rebuilt = fromWords ? rebuildFromWords(ann, tier) : null;
         if (rebuilt) unplacedWords += rebuilt.unplaced;
+        if (rebuilt && String(ann.value ?? '').trim()) {
+          stats.sentenceValuesOff.values += 1;
+          stats.sentenceValuesOff.tiers.add(tier.id);
+        }
         // A blank annotation is a placeholder ELAN users leave behind. It has
         // no transcription to anchor a sentence to, and keeping one would put a
         // zero-width token in the sentence partition (which the server refuses)
@@ -1093,6 +1135,23 @@ function buildGroup(files, nodes, roles, options = {}) {
           .replace(/\s+/g, ' ')
           .trim(),
       );
+    // The words a sentence tier holds and how many of their forms its text
+    // spells, each found after the one before it, case aside.
+    const countFound = (key, text, forms) => {
+      const read = stats.textRead[key] ?? { words: 0, found: 0 };
+      const folded = text.normalize('NFC').toLowerCase();
+      let at = 0;
+      for (const form of forms) {
+        if (!form) continue;
+        read.words += 1;
+        const want = form.normalize('NFC').toLowerCase();
+        const i = folded.indexOf(want, at);
+        if (i < 0) continue;
+        read.found += 1;
+        at = i + want.length;
+      }
+      stats.textRead[key] = read;
+    };
     const pieces = [];
     let bodyU16 = '';
     for (const u of orderUtterances(utterances)) {
@@ -1106,14 +1165,12 @@ function buildGroup(files, nodes, roles, options = {}) {
       // (placingSpelling), and the piece is then read decomposed throughout.
       let decomposed = false;
       if (!u.rebuilt && wordNodes.length && text) {
-        const spelled = placingSpelling(
-          text,
-          formsOf(childrenOn(u.ann, u.tier, wordNodes)),
-          (t, forms) => {
-            const exact = alignSurfaces(t, 0, t.length, forms);
-            return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
-          },
-        );
+        const forms = formsOf(childrenOn(u.ann, u.tier, wordNodes));
+        countFound(nodeOfTier.get(u.tier.id), text, forms);
+        const spelled = placingSpelling(text, forms, (t, forms) => {
+          const exact = alignSurfaces(t, 0, t.length, forms);
+          return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
+        });
         ({ text, decomposed } = spelled);
       }
       const beginU16 = bodyU16.length;
@@ -1509,6 +1566,10 @@ function buildGroup(files, nodes, roles, options = {}) {
     },
     stats: {
       ...stats,
+      sentenceValuesOff: {
+        values: stats.sentenceValuesOff.values,
+        tiers: [...stats.sentenceValuesOff.tiers].sort(byCodePoint),
+      },
       speakers: [...stats.speakers].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))

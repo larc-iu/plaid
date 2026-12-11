@@ -212,6 +212,14 @@ screens follow the same rule: when adding or removing files turns a place's
 one item into several, or several into one, a role or field name chosen on it
 is dropped, and the items show their suggestions.
 
+Where some tier is the words, `textFrom` asks of each sentence item where its
+text comes from: `tier`, its own values, or `words`, its words joined as FLEx
+joins a phrase. The suggestion is `words` when fewer than half of the words'
+forms are found, in order, in the sentences' own values, as in a tier of ids
+or segment numbers, and for a tier named as ELAN names a phrase of a FLEx
+text. It is `tier` otherwise. The values of a sentence tier whose text comes
+from its words are not read, and `notRead` counts them.
+
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
 A choice left out keeps its suggestion. A choice that is not on offer, a

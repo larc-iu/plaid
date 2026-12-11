@@ -85,7 +85,6 @@
   "The file's times are placeholders from a Plaid export, so no time alignment is imported.": "Les temps du fichier sont des valeurs provisoires d’un export Plaid : aucun alignement temporel n’est donc importé.",
   "The recording is over the size limit.": "L’enregistrement dépasse la taille maximale.",
   "The recording is over the {size} limit.": "L’enregistrement dépasse la limite de {size}.",
-  "The sentence tier has a different name in some files, so the sentences are written from the words. Choose a tier for Words.": "Le tier des phrases porte un nom différent dans certains fichiers, les phrases sont donc écrites à partir des mots. Choisissez un tier pour Mots.",
   "This archive has no cldf-metadata.json, so it was read as a metadata-free dataset using the standard CLDF column names. Custom columns cannot be recognized this way.": "Cette archive n’a pas de cldf-metadata.json, elle a donc été lue comme un jeu de données sans métadonnées, avec les noms de colonnes CLDF standard. Les colonnes personnalisées ne peuvent pas être reconnues ainsi.",
   "This dataset covers {n} object languages. A Plaid project documents one, so no language identity was set. Set it under Settings → General → Languages.": "Ce jeu de données couvre {n} langues objets. Un projet Plaid en documente une seule, aucune identité de langue n’a donc été définie. Définissez-la dans Paramètres → Général → Langues.",
   "This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.": "Ce fichier nomme un enregistrement qui n’a pas été choisi. Le document est importé sans média, qui pourra être joint ensuite dans l’onglet Média.",
@@ -304,5 +303,8 @@
   "{files} and {n} more": "{files} et {n} autres",
   "{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucun tier associé à Phrases : {files}.",
   "{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucune phrase : {files}.",
-  "{problem} In {n} of {total} files: {files}.": "{problem} {n, plural, one {Dans # fichier sur {total}} other {Dans # fichiers sur {total}}} : {files}."
+  "{problem} In {n} of {total} files: {files}.": "{problem} {n, plural, one {Dans # fichier sur {total}} other {Dans # fichiers sur {total}}} : {files}.",
+  "Where the text of each sentence tier comes from: its own values (tier) or its words (words)": "D’où vient le texte de chaque tier de phrases : ses propres valeurs (tier) ou ses mots (words)",
+  "Its own values": "Ses propres valeurs",
+  "Its words": "Ses mots"
 }

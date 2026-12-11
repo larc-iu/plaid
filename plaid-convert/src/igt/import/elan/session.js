@@ -19,11 +19,12 @@ import {
   nearMissesUnder,
   tierIdsIn,
   validateBatch,
+  nodeLabel,
   ROLES,
   SCOPE_OF_ROLE,
 } from './schema.js';
 import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
-import { fieldWorksFieldNames } from './tierNaming.js';
+import { fieldWorksFieldNames, parseElanFlexTierName } from './tierNaming.js';
 import { readTextFile } from '../../../ui/lib/textFile.js';
 
 /** The import record's kind for the ELAN, TextGrid and subtitle screen. Stored, not shown. */
@@ -40,6 +41,12 @@ export const ELAN_PROJECT_NAME = 'ELAN corpus'; // i18n-ignore: a default projec
 const ANNOTATION = /\.(eaf|textgrid|srt|vtt)$/i;
 const TEXTGRID = /\.textgrid$/i;
 const SUBTITLES = /\.(srt|vtt)$/i;
+
+/**
+ * Where a sentence tier's text comes from: its own values, or its words
+ * joined as FLEx joins a phrase (buildDocuments.js rebuildFromWords).
+ */
+export const TEXT_FROM = Object.freeze({ TIER: 'tier', WORDS: 'words' });
 
 /** Split a picked file list into the annotation files and everything else. */
 export const partitionPicked = (fileList) => {
@@ -79,7 +86,9 @@ export const newFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEnt
  * `rolesChosen` and `namesChosen` the row keys whose role or field name a
  * person chose rather than took from the suggestion, `nearMissChoices` the
  * decision for each near-miss group by its fold ('separate', or the name both
- * are merged as).
+ * are merged as). `textFrom` holds, by row key, where a person chose a
+ * sentence tier's text comes from (TEXT_FROM). A row not in it takes the
+ * suggestion (sessionBuild).
  */
 export const emptySession = () => ({
   files: null,
@@ -90,6 +99,7 @@ export const emptySession = () => ({
   rolesChosen: new Set(),
   fieldNames: {},
   namesChosen: new Set(),
+  textFrom: {},
 });
 
 /**
@@ -118,6 +128,9 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
   const namesChosen = new Set([...s.namesChosen].filter((k) => keys.has(k)));
   const roles = { ...roleOf };
   for (const k of rolesChosen) roles[k] = s.roles[k];
+  const textFrom = Object.fromEntries(
+    Object.entries(s.textFrom ?? {}).filter(([k]) => keys.has(k)),
+  );
   // Named from the SUGGESTED roles, not the ones an empty tier is forced to:
   // switching one on later should find its field already chosen.
   const placed = namesFor?.(result.nodes, suggested) ?? {};
@@ -127,7 +140,7 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
       namesChosen.has(n.key) ? s.fieldNames[n.key] : (placed[n.key] ?? defaultFieldName(n)),
     ]),
   );
-  return { ...s, comparison: result, roles, rolesChosen, fieldNames, namesChosen };
+  return { ...s, comparison: result, roles, rolesChosen, fieldNames, namesChosen, textFrom };
 }
 
 /**
@@ -223,10 +236,12 @@ export function setRole(s, key, role) {
   const nameOf = new Map();
   const roleChosen = new Set();
   const nameChosen = new Set();
+  const textOf = new Map();
   for (const n of nodes) {
     for (const ref of n.refs) {
       roleOf.set(ref, s.roles[n.key]);
       nameOf.set(ref, s.fieldNames[n.key]);
+      if (s.textFrom?.[n.key]) textOf.set(ref, s.textFrom[n.key]);
       if (s.rolesChosen.has(n.key)) roleChosen.add(ref);
       if (s.namesChosen.has(n.key)) nameChosen.add(ref);
     }
@@ -277,7 +292,32 @@ export function setRole(s, key, role) {
     fieldNames: Object.fromEntries(
       result.nodes.map((n) => [n.key, nameOf.get(n.refs[0]) ?? defaultFieldName(n)]),
     ),
+    textFrom: Object.fromEntries(
+      result.nodes.filter((n) => textOf.has(n.refs[0])).map((n) => [n.key, textOf.get(n.refs[0])]),
+    ),
   };
+}
+
+/** Say where the text of the sentence tier of row `key` comes from (TEXT_FROM). */
+export const setTextFrom = (s, key, from) => ({
+  ...s,
+  textFrom: { ...s.textFrom, [key]: from },
+});
+
+/**
+ * Where the text of a sentence tier is suggested to come from, by what the
+ * build that reads the tier's own values found (`read`, buildDocuments.js
+ * stats.textRead). The words, when fewer than half of the word tier's forms
+ * are found in order in the sentences' text: the tier holds ids, numbers or
+ * another script, not the text the words divide. Also the words when the
+ * tier's name is ELAN's for a phrase of a FLEx text (`A_phrase-txt-…`,
+ * `A_phrase-segnum-…`), whose line leaves out the words an analysis adds.
+ * The tier's own values otherwise.
+ */
+export function suggestTextFrom(node, read) {
+  if (read && read.words && read.found * 2 < read.words) return TEXT_FROM.WORDS;
+  if (parseElanFlexTierName(nodeLabel(node))?.level === 'phrase') return TEXT_FROM.WORDS;
+  return TEXT_FROM.TIER;
 }
 
 /** Name the field (or orthography) a tier becomes. */
@@ -298,6 +338,13 @@ export const undecidedNearMisses = (s) =>
  * The batch the import would write, or null while the mapping is refused. `media` is matchMediaFiles over the session's files.
  * Throws what buildElanBatch throws.
  *
+ * Where some tier is the words, each sentence tier's text comes from its own
+ * values or from its words, as `textFrom` says or else as suggestTextFrom
+ * suggests from a first build that reads every sentence tier's own values,
+ * which is the build when no text comes from the words. The build
+ * says what it took in `textFrom`, by row key, `{value, suggested, chosen}`,
+ * one entry for each sentence row, none where no tier is the words.
+ *
  * @param options.recordMediaName  write the recording's name the file gives
  *   into each document's metadata.
  * @param options.ignoredTokens  the stored ignored-tokens rule of the project
@@ -309,11 +356,31 @@ export function sessionBuild(
   { media, recordMediaName = RECORD_MEDIA_NAME_BY_DEFAULT, ignoredTokens = undefined },
 ) {
   if (!s.files || !s.comparison || sessionProblems(s).length) return null;
-  return buildElanBatch(s.comparison, s.roles, {
+  const options = {
     fieldNames: s.fieldNames,
     mediaByFile: media.byFile,
     mediaTracks: media.tracks,
     recordMediaName,
     ignoredTokens,
-  });
+  };
+  const rows = s.comparison.nodes;
+  const sentences = rows.filter((n) => s.roles[n.key] === ROLES.UTTERANCE);
+  if (!rows.some((n) => s.roles[n.key] === ROLES.WORD)) {
+    return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
+  }
+  const chosen = s.textFrom ?? {};
+  // Every tier read as it stands: what the suggestion goes by.
+  const first = buildElanBatch(s.comparison, s.roles, options);
+  const textFrom = Object.fromEntries(
+    sentences.map((n) => {
+      const suggested = suggestTextFrom(n, first.stats.textRead[n.key]);
+      const isChosen = Object.hasOwn(chosen, n.key);
+      return [n.key, { value: isChosen ? chosen[n.key] : suggested, suggested, chosen: isChosen }];
+    }),
+  );
+  const fromWords = Object.keys(textFrom).filter((k) => textFrom[k].value === TEXT_FROM.WORDS);
+  const build = !fromWords.length
+    ? first
+    : buildElanBatch(s.comparison, s.roles, { ...options, textFromWords: fromWords });
+  return { ...build, textFrom };
 }

@@ -19,6 +19,7 @@ import {
   SelectLabel,
 } from '@ui/components/ui/select';
 import { NAMED_ROLES, ROLES } from '@/import/elan/schema';
+import { TEXT_FROM } from '@/import/elan/session';
 import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
 import { msg, t, tx, tm } from '@ui/lib/i18n.js';
@@ -77,8 +78,8 @@ const choosingAgain = (choose) => ({
 const ROLE_LABEL = Object.fromEntries(ROLE_GROUPS.flatMap(([, options]) => options));
 const roleLabel = (role) => (ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role);
 
-/** A row's name, with the other names its tier goes by in some files. */
-const rowLabel = (node) => [shownNodeLabel(node), ...(node.aliases ?? [])].join(' / ');
+/** A row's name. */
+const rowLabel = (node) => shownNodeLabel(node);
 
 // At most this many lines say what a row's tier is in other files, and at
 // most this many of its files are named before the rest are counted.
@@ -364,6 +365,24 @@ export const ElanTierReview = ({
                       className="h-8 w-40 shrink-0"
                     />
                   ))}
+                {roles[node.key] === ROLES.UTTERANCE && batch.textFrom?.[node.key] && (
+                  <Select
+                    value={batch.textFrom[node.key].value}
+                    disabled={!editable}
+                    onValueChange={(v) => batch.setTextFrom(node.key, v)}
+                  >
+                    <SelectTrigger
+                      className="h-8 w-40 shrink-0"
+                      aria-label={t('Text of {name}', { name: shownNodeLabel(node) })}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={TEXT_FROM.TIER}>{t('Text from this tier')}</SelectItem>
+                      <SelectItem value={TEXT_FROM.WORDS}>{t('Text from the words')}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
                 <Select
                   value={roles[node.key] ?? ROLES.OFF}
                   disabled={!editable}
@@ -492,6 +511,21 @@ export const ElanProblems = ({ batch }) => {
               </li>
             ))}
           </ul>
+        </Panel>
+      )}
+
+      {build?.stats.sentenceValuesOff?.values > 0 && (
+        <Panel
+          tone="warning"
+          title={t(
+            'Not imported: {values, plural, one {# annotation} other {# annotations}} on {tiers}',
+            {
+              values: build.stats.sentenceValuesOff.values,
+              tiers: build.stats.sentenceValuesOff.tiers.join(', '),
+            },
+          )}
+        >
+          <p className="mt-1 text-xs">{t('The text is written from the words.')}</p>
         </Panel>
       )}
     </>

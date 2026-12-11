@@ -22,6 +22,7 @@ import {
   sessionProblems,
   setName,
   setRole,
+  setTextFrom,
   undecidedNearMisses,
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
@@ -54,7 +55,8 @@ export function useElanBatch({
   const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
   const schemaOptions = { skipEmptyTiers, namesFor };
 
-  const { files, comparison, roles, fieldNames, nearMissGroups, nearMissChoices } = session;
+  const { files, comparison, roles, fieldNames, textFrom, nearMissGroups, nearMissChoices } =
+    session;
   const nodes = useMemo(() => comparison?.nodes ?? [], [comparison]);
   const problems = useMemo(() => sessionProblems({ comparison, roles }), [comparison, roles]);
 
@@ -66,14 +68,14 @@ export function useElanBatch({
   const build = useMemo(() => {
     try {
       return sessionBuild(
-        { files, comparison, roles, fieldNames },
+        { files, comparison, roles, fieldNames, textFrom },
         { media, recordMediaName, ignoredTokens },
       );
     } catch (e) {
       console.error('ELAN build failed:', e);
       return null;
     }
-  }, [files, comparison, roles, fieldNames, media, recordMediaName, ignoredTokens]);
+  }, [files, comparison, roles, fieldNames, textFrom, media, recordMediaName, ignoredTokens]);
 
   /**
    * Read a picked file list. Media files are kept aside; .eaf files are parsed
@@ -134,5 +136,9 @@ export function useElanBatch({
       setSession((s) => chooseNearMiss(s, fold, choice, schemaOptions)),
     setRole: (key, role) => setSession((s) => setRole(s, key, role)),
     setName: (key, name) => setSession((s) => setName(s, key, name)),
+    // Where each sentence tier's text comes from, by row key, as the build
+    // took it (session.js sessionBuild), and the choice of it.
+    textFrom: build?.textFrom ?? {},
+    setTextFrom: (key, from) => setSession((s) => setTextFrom(s, key, from)),
   };
 }
