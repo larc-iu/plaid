@@ -153,6 +153,29 @@ export const DISAGREEMENTS = [
     seenIn: 'kitchen sink',
     why: 'Kept, but the reading import writes the default ignored-tokens rule, under which the word is skipped, and a skipped word is not counted.',
   },
+  // The kitchen sink's TextGrids were refused when read back until the reader
+  // took files whose tiers differ (one file has a tier for each of two
+  // speakers). Each file now comes back as it does when read alone.
+  ...[
+    'token.sentence',
+    'token.word',
+    'token.untokenizedText',
+    'text.multiline',
+    'alignment.times',
+  ].map((id) => ({
+    from: 'native-main',
+    to: 'textgrid',
+    id,
+    seenIn: 'kitchen sink',
+    why: 'Kept in a timed document, but the untimed documents ("Story 2", "Notes") and the partly aligned one ("Notes?") are written with one empty interval a tier, so they come back with no sentences and nothing that was in them.',
+  })),
+  {
+    from: 'native-main',
+    to: 'textgrid',
+    id: 'layers.fieldSentenceRole',
+    seenIn: 'kitchen sink',
+    why: 'Kept, but the Literal translation field holds nothing in the one timed document, and the reader leaves an empty tier out, so that field and its role do not come back.',
+  },
 ];
 
 /**
