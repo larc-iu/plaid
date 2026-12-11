@@ -47,8 +47,9 @@ test('rows and segment blocks show, and a row takes typing, before the recording
   page,
 }) => {
   test.setTimeout(60_000);
-  // The recording itself, through its link, never answers. The link does.
-  await page.route(/\/media\?/, () => {});
+  // The recording itself, through its link, never answers, and nor does its
+  // envelope, which would draw the waveform. The link does.
+  await page.route(/\/media(\/envelope)?\?/, () => {});
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
 
