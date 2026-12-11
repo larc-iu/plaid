@@ -182,8 +182,10 @@ def test_execute_links_entries_orthography_and_respells_last():
                       'orthography values': 1, 'entry fields': 1}
     b0 = c.batches[0]
     entry = b0[0][1]['args']
-    assert b0[0][0] == 'vocab_items.create' and entry == (VOCAB, 'akun', {'gloss': 'see', **entry[2]})
-    assert entry[2]['prov'] == 'inferred'
+    # The entry carries no mark, as the lexicon editor's carries none, and
+    # the link to it carries the approval's stamp.
+    assert b0[0][0] == 'vocab_items.create' and entry == (VOCAB, 'akun', {'gloss': 'see'})
+    assert b0[1][1]['args'][2]['prov'] == 'inferred'
     # The link to the new entry names the id the plan made it under, in the
     # same batch, in its own turn.
     assert b0[1][0] == 'vocab_links.create' and b0[1][1]['args'][:2] == (b0[0][1]['kwargs']['id'], ['w-3'])

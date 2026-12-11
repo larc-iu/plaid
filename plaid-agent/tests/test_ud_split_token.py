@@ -345,10 +345,11 @@ def test_every_split_lands_in_one_plan_with_values_and_dependencies_kept(partes)
     for sent in doc.sentences:
         for tok in sent.tokens:
             assert all(not w.virtual for w in tok.words)
-    # The new words carry the approval's provenance, as a set_words word does.
+    # The new words carry no mark, as the editor's and a set_words word carry
+    # none: words are structure (owner's ruling, 2026-12-11).
     raw = s.client.documents.get(s.ids['sd1'], include_body=True)
     made = [t for tl in raw['text_layers'] for tk in tl['token_layers'] if tk['id'] == s.ids[WORD_LAYER]
             for t in tk['tokens'] if t['id'] not in s.ids.back]
-    assert len(made) == 3 and all((t.get('metadata') or {}).get('prov') == 'inferred' for t in made)
+    assert len(made) == 3 and all('prov' not in (t.get('metadata') or {}) for t in made)
     assert 'vende' in render_document(doc)
 

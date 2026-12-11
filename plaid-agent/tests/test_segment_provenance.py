@@ -71,3 +71,42 @@ def test_a_contributors_retype_marks_the_segment_contributed():
     assert set(patched) == {'a-1'}, patched
     assert {'op': 'set', 'path': ['prov'], 'value': 'contributed'} in patched['a-1'], patched
     assert {'op': 'set', 'path': ['provSource'], 'value': 'user:bob@x.com'} in patched['a-1'], patched
+
+
+# --- a respelling (the coordinator's ruling, PROVFIX) -----------------------------------
+#
+# A respelling changes the text of the segment the word lies in, and a person's
+# change of a segment's text counts it as checked: an approved respell stamps
+# it in the same batch as the text, as the editor's respell, Bulk Edit and a
+# Baseline save do, so a re-run of Transcribe keeps it.
+
+def _respelled(mode, contributor=None):
+    c = _client({'a-1': MACHINE, 'a-2': MACHINE})
+    w = fake_ws(c)
+    out = call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w2', 'new_text': 'gham'})
+    assert out.startswith('Planned'), out
+    execute_plan(c, copy.deepcopy(w.plan_payload()['ops']), source='service:igt:assist:x', label='l',
+                 project=w.project, stamp_mode=mode, contributor=contributor)
+    return dict(c.patches('tokens'))
+
+
+def test_a_verifiers_respell_makes_the_segment_theirs():
+    patched = _respelled('verified')
+    assert set(patched) == {'a-1'}, patched
+    cleared = {o['path'][0] for o in patched['a-1'] if o['op'] == 'delete'}
+    assert {'prov', 'provSource', 'provProb'} <= cleared, patched
+
+
+def test_a_contributors_respell_marks_the_segment_contributed():
+    patched = _respelled('contributed', 'bob@x.com')
+    assert set(patched) == {'a-1'}, patched
+    assert {'op': 'set', 'path': ['prov'], 'value': 'contributed'} in patched['a-1'], patched
+
+
+def test_a_respell_in_a_document_with_no_segments_writes_the_text_alone():
+    c = FakeClient()
+    w = fake_ws(c)
+    call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w2', 'new_text': 'gham'})
+    execute_plan(c, copy.deepcopy(w.plan_payload()['ops']), source='s', label='l', project=w.project,
+                 stamp_mode='verified')
+    assert [k for k in c.kinds if k not in ('operation', 'read')] == ['texts.update']

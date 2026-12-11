@@ -125,8 +125,8 @@ from ..core.bidi import qv
 from ..core.opkind import OpKind
 from ..core.provenance import Requester
 from plaid_client import PlaidAPIError, metadata_ops
-from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, same_stored_value,
-                                     surviving_provenance)
+from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, retyped_segment_stamps,
+                                     same_stored_value, surviving_provenance)
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
 from plaid_client.service import requester_message
@@ -645,10 +645,18 @@ def planned_ids(ctx: Context, value):
 
 
 def _apply_create_entry(ctx: Context, op) -> int:
+    # An entry a person approves carries no mark, as the lexicon editor's and
+    # the vocabulary import's carry none: an entry is no annotation (owner's
+    # ruling, 2026-12-11). A link to it carries the approval's stamp
+    # (``_link``). A job's entry keeps the job's machine stamp, which is how
+    # the job knows its own drafts (``provDetail.job``) and never deletes a
+    # person's entry.
     made = ctx.entry_ids[op['key']] = ctx.made_id(op['key'])
     metadata = {k: planned_ids(ctx, v) for k, v in (op.get('metadata') or {}).items()}
+    if ctx.stamps.machine:
+        metadata = {**metadata, **ctx.stamp()}
     ctx.b.add(lambda batch, o=op, i=made, m=metadata: batch.vocab_items.create(
-        o['vocab_id'], o['form'], {**m, **ctx.stamp()}, id=i))
+        o['vocab_id'], o['form'], m, id=i))
     return 1
 
 
@@ -2326,9 +2334,9 @@ def _execute(client, ops, *, label, project, counts, notes, stamps: Stamps, trac
         # its extent) and shift everything after it.
         for text_id, edits in ctx.respells.items():
             edits.sort(key=lambda e: -e[0])
-            with b.on_client(_document_of_text(ctx.later.get(f'respell:{text_id}'))):
-                client.texts.update(text_id, [{'type': 'replace', 'index': bg, 'length': en - bg, 'value': v}
-                                              for bg, en, v in edits])
+            doc_id = _document_of_text(ctx.later.get(f'respell:{text_id}'))
+            with b.on_client(doc_id):
+                _write_respells(client, project, doc_id, text_id, edits, ctx.stamps)
             for op in ctx.later.get(f'respell:{text_id}', ()):
                 b.finish(op)
         # Sentence deletions last: each finds its sentence by id in the text
@@ -2437,6 +2445,36 @@ def _write_lexicon(ctx: Context, ops) -> None:
         raise
     for op in ctx.later.get(LEXICON, ()):
         b.finish(op)
+
+
+def _write_respells(client, project, doc_id, text_id, edits, stamps: Optional[Stamps]) -> None:
+    """One text's whole-token replaces, and in the same batch the stamp of
+    each segment whose text they change, as the editor's respell and Bulk
+    Edit stamp it and as a Baseline save does (``retyped_segment_stamps``
+    with the approver's value edit stamp): a respelled machine segment
+    counts as checked, so a re-run of Transcribe keeps it."""
+    replaces = [{'type': 'replace', 'index': bg, 'length': en - bg, 'value': v} for bg, en, v in edits]
+    segments = _segments_of(client, project, doc_id) if stamps is not None else []
+    stamped = retyped_segment_stamps(segments, [{'begin': bg, 'end': en} for bg, en, _v in edits],
+                                     lambda md: stamps.value_edit_stamp(md, changes=True))
+    if not stamped:
+        client.texts.update(text_id, replaces)
+        return
+    with client.batched() as fb:
+        fb.texts.update(text_id, replaces)
+        for i in range(0, len(stamped), FORM_CHUNK):
+            fb.tokens.bulk_update([{'id': s['id'], 'metadata': metadata_ops(s['metadata'])}
+                                   for s in stamped[i:i + FORM_CHUNK]])
+
+
+def _segments_of(client, project, doc_id) -> List[Dict[str, Any]]:
+    """The document's time-aligned segments as stored, none without the layer."""
+    from .project import find_layer
+    if project is None or not project.alignment_layer_id or not doc_id:
+        return []
+    raw = client.documents.get(doc_id, include_body=True)
+    _, layer = find_layer(raw.get('text_layers'), project.alignment_layer_id)
+    return list((layer or {}).get('tokens') or [])
 
 
 def _document_of_text(ops) -> Optional[str]:

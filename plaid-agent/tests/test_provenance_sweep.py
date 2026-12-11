@@ -66,22 +66,22 @@ TABLE = {
     ('igt', 'set_orthography'): {'tool': 'set_orthography', 'args': {
         'document': 'd1', 'refs': ['s1.w1'], 'orthography': 'ipa', 'value': 'aliði'},
         'contributor': NONE, 'verifier': NONE},
-    # A respelling of a word whose forms make a chain writes the text alone
-    # and keeps the forms (the tool says so). One carried into a form is a
-    # set_morpheme_form op, as respell_all's is, the second run of that row.
+    # A respelling stamps the segment whose text it changes, as a Baseline
+    # save does. A word whose forms make a chain keeps them (the tool says
+    # so). One carried into a form is a set_morpheme_form op, as
+    # respell_all's is, the second run of that row.
     ('igt', 'respell'): {'tool': 'respell', 'args': {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Alide'},
-                         'setup': 'text server', 'contributor': NONE, 'verifier': NONE},
+                         'prepare': 'segments', 'contributor': C, 'verifier': R},
     ('igt', 'link'): {'tool': 'link_entry', 'args': {'document': 'd1', 'refs': ['s1.w3'], 'entry_id': 'vi-gam'},
                       'contributor': C, 'verifier': R},
     ('igt', 'unlink'): {'tool': 'unlink_entry', 'args': {'document': 'd1', 'refs': ['s1.w1']},
                         'contributor': NONE, 'verifier': NONE},
     ('igt', 'link_phrase'): {'tool': 'link_phrase', 'args': {'document': 'd1', 'refs': ['s1.w2', 's1.w3'],
                                                              'entry_form': 'gam#2'}, 'contributor': C, 'verifier': R},
-    # The assistant stamps an entry it makes with the approval's stamp, as
-    # PROVAUDIT accepts. The lexicon editor and the vocabulary import stamp
-    # none ("entries are not annotations"): a difference left for the owner.
+    # An entry carries no mark, as the lexicon editor's and the import's
+    # carry none (owner's ruling, 2026-12-11). A link to it carries its own.
     ('igt', 'create_entry'): {'tool': 'create_entry', 'args': {'form': 'ka-', 'type': 'prefix'},
-                              'contributor': C, 'verifier': R},
+                              'contributor': CLEARED, 'verifier': CLEARED},
     ('igt', 'set_entry_field'): {'tool': 'set_entry_field', 'args': {'entry_form': 'Ali', 'field': 'gloss',
                                                                      'value': 'plan'},
                                  'contributor': NONE, 'verifier': NONE},
@@ -147,15 +147,14 @@ TABLE = {
     ('ud', 'confirm'): {'tool': 'confirm', 'args': {'document': 'Viaje', 'refs': ['s1.w1']},
                         'contributor': C, 'verifier': R},
     ('ud', 'run_parse'): {'exempt': 'a machine run the parser service makes, under its own stamp'},
-    # The words set_words and split_token make carry the approval's stamp, as
-    # a parser's carry its own (test_ud_split_token pins it). The editor's
-    # new words carry none, and B1's rule says a person's words carry none:
-    # pending a ruling. Each new word's lemma is the form's rule value.
+    # The words set_words and split_token make carry no mark, as the
+    # editor's carry none (owner's ruling, 2026-12-11). Each new word's lemma
+    # is the form's rule value.
     ('ud', 'set_words'): {'tool': 'set_words', 'args': {'document': 'Viaje', 'ref': 's2.w1', 'forms': ['co', 'rre']},
-                          'words': 'pending a ruling', 'rules': ['rule:lemma-from-form'],
+                          'rules': ['rule:lemma-from-form'],
                           'contributor': C, 'verifier': R},
     ('ud', 'split_token'): {'tool': 'split_token', 'args': {'document': 'Viaje', 'ref': 's1.w1', 'parts': ['Va', 'mos']},
-                            'words': 'pending a ruling', 'rules': ['rule:lemma-from-form'],
+                            'rules': ['rule:lemma-from-form'],
                           'contributor': C, 'verifier': R},
     ('ud', 'split_sentence'): {'tool': 'split_sentence', 'args': {'document': 'Viaje', 'ref': 's1.w2'},
                                'contributor': C, 'verifier': R},
@@ -247,7 +246,13 @@ def _with_link_layers(project, doc):
     return linked_project(), doc
 
 
-PREPARE = {'link layers': _with_link_layers}
+def _with_segments(project, doc):
+    """The time-alignment layer of test_time_alignment.py: three segments."""
+    from test_time_alignment import _aligned
+    return _aligned()
+
+
+PREPARE = {'link layers': _with_link_layers, 'segments': _with_segments}
 
 
 def _text_server(ws):
@@ -424,7 +429,7 @@ def _judge(before, held, role_of, touched, deleted, made, split_from, expected, 
         role, was = role_of.get(key), before.get(key, (None, {}))[1]
         md = held[key]
         if role in SUBSTRATE:
-            if key in made and key not in split_from and not row.get('words'):
+            if key in made and key not in split_from:
                 if any(md.get(k) is not None for k in PROVENANCE_KEYS):
                     problems.append(f'{key}: a new {role} token is marked {_stamp(md)}')
                 continue

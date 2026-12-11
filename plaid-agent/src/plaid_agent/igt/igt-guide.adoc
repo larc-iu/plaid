@@ -602,7 +602,7 @@ Words and sentences you make, split or merge carry no mark.
 A word or sentence that already carries one keeps a mark through a split or a merge: a verifier's confirms it, and a contributor's marks it contributed.
 When two words merge, a gloss joined from both takes the mark of the part that most needs review, and a contributor's merge marks it contributed.
 
-Retyping the words of a machine-made segment on the Baseline tab makes the segment yours, as editing it on the Media tab does.
+Retyping or respelling the words of a machine-made segment, on the Baseline tab, in Analyze or with Bulk Edit, makes the segment yours, as editing it on the Media tab does.
 
 == Copying a sentence
 
