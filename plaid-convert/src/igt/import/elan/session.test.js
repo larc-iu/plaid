@@ -120,6 +120,19 @@ describe('adopting a batch', () => {
     expect([...s.namesChosen]).toEqual([keyOf(s, 'tx')]);
   });
 
+  it('suggests field names anew as files come and go, and keeps only a chosen one', () => {
+    // A suggestion that depends on the set: the name says how many files.
+    const namesFor = (nodes) =>
+      Object.fromEntries(nodes.map((n) => [n.key, `${n.baseName} ${n.fileCount}`]));
+    const parsed = [readEaf(TREE, 'story.eaf'), readEaf(TREE, 'again.eaf')];
+    let s = adoptBatch(emptySession(), parsed, { namesFor });
+    expect(nameOf(s, 'ft')).toBe('ft 2');
+    s = setName(s, keyOf(s, 'tx'), 'Text');
+    s = removeFile(s, 'again.eaf', { namesFor });
+    expect(nameOf(s, 'ft')).toBe('ft 1');
+    expect(nameOf(s, 'tx')).toBe('Text');
+  });
+
   it('gives files whose sentence tiers are named differently a row each, and builds both', () => {
     const one = readEaf(eaf([{ id: 'A', anns: [['a1', 'x', 0, 100]] }]), 'one.eaf');
     // The sentences are tier A in one file and tier B in the other.
@@ -268,6 +281,18 @@ describe('giving a tier a role', () => {
       ['translation', 'transcription'],
       ['notes', 'transcription'],
     ]);
+  });
+
+  it('keeps a chosen role marked chosen through a re-read, on the row of its first tier', () => {
+    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
+    s = setRole(s, keyOf(s, 'notes'), ROLES.OFF);
+    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
+    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
+    expect(s.rolesChosen.has(keyOf(s, 'notes'))).toBe(true);
+    // So the choice holds when the files are picked again.
+    s = adoptBatch(s, s.files);
+    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
+    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
   });
 
   it('makes the tier that held the sentences a sentence field on the same times', () => {
