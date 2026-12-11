@@ -15,8 +15,10 @@ import { t } from '@ui/lib/i18n.js';
 // service's Overwrite option replaces), those it could not take out without
 // changing the text beside them (`segmentsTangled`) and those it heard as
 // they stand (`segmentsUnchanged`). A heard segment over a kept or tangled
-// one is left out and counted in `segmentsSkipped` too, so the overlap
-// sentence is said only when neither of those explains it.
+// one is left out and counted in `segmentsSkipped` too, and the unchecked
+// machine segments in its way stay so no speech loses its text
+// (`segmentsHeld`). The overlap sentence is said only when kept or tangled
+// segments do not explain it.
 //
 // The message is whole sentences, each a message of its own, one per count
 // that is not zero.
@@ -57,10 +59,11 @@ export function transcribeNotice(result) {
   const kept = count(result, 'segmentsKept');
   const tangled = count(result, 'segmentsTangled');
   const unchanged = count(result, 'segmentsUnchanged');
+  const held = count(result, 'segmentsHeld');
   const leftAlone = [
     kept
       ? t(
-          'Left {kept, plural, one {# segment} other {# segments}} that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces {kept, plural, one {it} other {them}}).',
+          'Left {kept, plural, one {# segment} other {# segments}} alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces {kept, plural, one {it} other {them}}).',
           { kept },
         )
       : null,
@@ -70,9 +73,15 @@ export function transcribeNotice(result) {
           { tangled },
         )
       : null,
+    held
+      ? t(
+          'Left {held, plural, one {# more segment} other {# more segments}} alone so that no speech loses its text.',
+          { held },
+        )
+      : null,
     unchanged
       ? t(
-          'Kept {unchanged, plural, one {# segment that was} other {# segments that were}} already as heard.',
+          'Kept {unchanged, plural, one {# segment that came} other {# segments that came}} out the same.',
           { unchanged },
         )
       : null,

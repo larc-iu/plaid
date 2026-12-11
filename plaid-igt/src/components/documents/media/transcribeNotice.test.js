@@ -123,7 +123,7 @@ describe('transcribeNotice', () => {
       level: 'success',
       title: 'Transcription complete',
       message:
-        'Added 3 segments. Replaced 2 segments already here. Left 1 segment that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces it).',
+        'Added 3 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it).',
     });
     expect(
       transcribeNotice({
@@ -134,7 +134,20 @@ describe('transcribeNotice', () => {
         segmentsSkipped: 2,
       }).message,
     ).toBe(
-      'Added 1 segment. Replaced 1 segment already here. Left 2 segments alone that cannot be taken out without changing the text beside them. Kept 4 segments that were already as heard.',
+      'Added 1 segment. Replaced 1 segment already here. Left 2 segments alone that cannot be taken out without changing the text beside them. Kept 4 segments that came out the same.',
+    );
+  });
+
+  it('says that machine segments beside a kept one stay, so no speech loses its text', () => {
+    expect(
+      transcribeNotice({
+        segmentsAdded: 0,
+        segmentsKept: 1,
+        segmentsHeld: 2,
+        segmentsSkipped: 3,
+      }).message,
+    ).toBe(
+      'Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). Left 2 more segments alone so that no speech loses its text.',
     );
   });
 
@@ -143,11 +156,11 @@ describe('transcribeNotice', () => {
       level: 'warning',
       title: 'Nothing new to transcribe',
       message:
-        'Left 2 segments that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces them).',
+        'Left 2 segments alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces them).',
     });
     expect(
       transcribeNotice({ segmentsAdded: 0, segmentsUnchanged: 3, segmentsSkipped: 0 }).message,
-    ).toBe('Kept 3 segments that were already as heard.');
+    ).toBe('Kept 3 segments that came out the same.');
   });
 
   it('leaves a service that reports no counts to the fixed copy', () => {

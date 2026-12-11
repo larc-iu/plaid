@@ -175,7 +175,7 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await transcribe(page);
   await expect(
     page.getByText(
-      'Added 2 segments. Replaced 2 segments already here. Left 1 segment that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces it).',
+      'Added 2 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it).',
     ),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('one two', { timeout: 15_000 });
@@ -216,7 +216,7 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await expect(page.getByText('Nothing new to transcribe')).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByText(
-      'Left 1 segment that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces it). Kept 2 segments that were already as heard.',
+      'Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). Kept 2 segments that came out the same.',
     ),
   ).toBeVisible();
   expect(await stored()).toEqual(afterSecond);
