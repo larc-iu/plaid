@@ -31,9 +31,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   C,
   CLEARED,
+  CONFIRMED,
   MACH,
   NONE,
-  R,
+  PLAIN,
   entitiesOf,
   judge,
   ledger,
@@ -42,6 +43,13 @@ import {
 } from '../../../plaid-ui/src/test/stampLedger.js';
 import { IgtDocument } from './IgtDocument.js';
 import { buildRawDoc, makeIgtDoc, resetIds } from './test-helpers.js';
+import { PROVENANCE_KEYS, writerPolicy } from '../../../plaid-client-js/src/provenance.js';
+import {
+  buildReplacer,
+  collectFieldRows,
+  collectRespellRows,
+} from '../components/projects/bulk/bulkPlan.js';
+import { applyField, applyRespell, applySheet } from '../components/projects/bulk/bulkRunner.js';
 import { fakeClient } from '../../../plaid-client-js/src/testing.js';
 import { segmentServer } from '../test/segmentServer.js';
 
@@ -197,6 +205,9 @@ const PROJECT = {
 // `run(doc)` makes the write. `server: 'text'` runs it against the stateful
 // text server (segmentServer), for a write that edits the text.
 
+// A write refused on the person's document (nothing there to confirm).
+const REFUSED = 'refused';
+
 const MACHINE_PROPOSALS = [{ tokenId: 'm-2', vocabItemId: 'i-2' }];
 // An analysis to copy onto a word (extractAnalysis's shape): a person's,
 // since a precedent that is all machine work is never copied.
@@ -220,17 +231,17 @@ const TABLE = {
   updateTokenSpan: {
     run: (d) => d.updateTokenSpan('w-1', 'POS', 'PRON'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   updateSentenceSpan: {
     run: (d) => d.updateSentenceSpan('s-1', 'Translation', 'A cat sat.'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   updateMorphemeSpan: {
     run: (d) => d.updateMorphemeSpan('m-2', 'Gloss', 'feline'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   discardSentenceSpan: {
     run: (d) => d.discardSentenceSpan('s-1', 'Translation'),
@@ -240,7 +251,8 @@ const TABLE = {
   confirmSentenceSpan: {
     run: (d) => d.confirmSentenceSpan('s-1', 'Translation'),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: NONE, verifier: NONE },
   },
 
   // tokens.js
@@ -257,9 +269,14 @@ const TABLE = {
     run: (d) => d.respellWord('w-2', 'cot'),
     writes: ['a-1'],
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
-  splitToken: { run: (d) => d.splitToken('w-3', 1), contributor: C, verifier: R },
+  splitToken: {
+    run: (d) => d.splitToken('w-3', 1),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
+  },
   // The two POS values join into one span, which a contributor's merge
   // makes theirs (PROVAUDIT A1). A verifier's leaves it as the server's join
   // marks it, here a machine's: joining is not vouching for the values.
@@ -267,7 +284,7 @@ const TABLE = {
     run: (d) => d.mergeTokens(['w-1', 'w-2']),
     writes: { contributor: ['w-1', 'p-1'], verifier: ['w-1'] },
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
   },
   deleteToken: { run: (d) => d.deleteToken('w-3'), contributor: NONE, verifier: NONE },
   createToken: { run: (d) => d.createToken(20, 24), contributor: NONE, verifier: NONE },
@@ -279,34 +296,53 @@ const TABLE = {
     run: (d) => d.mergeSentence('s-2'),
     writes: ['s-1'],
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
   },
-  splitSentence: { run: (d) => d.splitSentence(4), contributor: C, verifier: R },
+  splitSentence: {
+    run: (d) => d.splitSentence(4),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
+  },
   sentenceSplitLoss: { exempt: 'a read: what a split would delete' },
-  splitSentencesAt: { run: (d) => d.splitSentencesAt([4]), contributor: C, verifier: R },
-  clearSentences: { run: (d) => d.clearSentences(), contributor: C, verifier: R },
+  splitSentencesAt: {
+    run: (d) => d.splitSentencesAt([4]),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
+  },
+  clearSentences: {
+    run: (d) => d.clearSentences(),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
+  },
 
   // morphemes.js
-  createMorpheme: { run: (d) => d.createMorpheme('w-5', 'ran'), contributor: C, verifier: R },
+  createMorpheme: { run: (d) => d.createMorpheme('w-5', 'ran'), contributor: C, verifier: PLAIN },
   createMorphemes: {
     run: (d) => d.createMorphemes('w-5', ['ra', 'n']),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
-  splitMorpheme: { run: (d) => d.splitMorpheme('m-2', 'c', 'at'), contributor: C, verifier: R },
+  splitMorpheme: { run: (d) => d.splitMorpheme('m-2', 'c', 'at'), contributor: C, verifier: PLAIN },
   splitMorphemeMulti: {
     run: (d) => d.splitMorphemeMulti('m-2', ['c', 'a', 't']),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
-  mergeMorphemes: { run: (d) => d.mergeMorphemes('m-6'), contributor: C, verifier: R },
+  mergeMorphemes: { run: (d) => d.mergeMorphemes('m-6'), contributor: C, verifier: PLAIN },
   deleteMorpheme: { run: (d) => d.deleteMorpheme('m-6'), contributor: NONE, verifier: NONE },
   updateMorphemeForm: {
     run: (d) => d.updateMorphemeForm('m-1', 'tha'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
-  setMorphemeType: { run: (d) => d.setMorphemeType('m-1', 'prefix'), contributor: C, verifier: R },
+  setMorphemeType: {
+    run: (d) => d.setMorphemeType('m-1', 'prefix'),
+    contributor: C,
+    verifier: CONFIRMED,
+  },
 
   // vocab.js
   bulkLinkVocab: {
@@ -314,17 +350,23 @@ const TABLE = {
     contributor: MACH,
     verifier: MACH,
   },
-  confirmVocabLink: { run: (d) => d.confirmVocabLink('m-1'), contributor: C, verifier: R },
-  linkVocab: { run: (d) => d.linkVocab('m-2', 'i-2'), contributor: C, verifier: R },
-  setMorphemePair: {
-    run: (d) => d.setMorphemePair('m-2', { field: 'Gloss', value: 'cat', itemId: 'i-2' }),
+  confirmVocabLink: {
+    run: (d) => d.confirmVocabLink('m-1'),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: REFUSED, verifier: REFUSED },
+  },
+  linkVocab: { run: (d) => d.linkVocab('m-2', 'i-2'), contributor: C, verifier: PLAIN },
+  // A new gloss with a new link: both a verifier's own values.
+  setMorphemePair: {
+    run: (d) => d.setMorphemePair('m-2', { field: 'Gloss', value: 'feline', itemId: 'i-2' }),
+    contributor: C,
+    verifier: PLAIN,
   },
   linkVocabMany: {
     run: (d) => d.linkVocabMany(['m-2', 'm-3'], 'i-2'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   unlinkVocab: { run: (d) => d.unlinkVocab('m-1'), contributor: NONE, verifier: NONE },
   setVocabItemMorphType: {
@@ -332,13 +374,13 @@ const TABLE = {
     contributor: NONE,
     verifier: NONE,
   },
-  linkMwe: { run: (d) => d.linkMwe(['w-2', 'w-3'], 'i-3'), contributor: C, verifier: R },
+  linkMwe: { run: (d) => d.linkMwe(['w-2', 'w-3'], 'i-3'), contributor: C, verifier: PLAIN },
   createAndLinkMwe: {
     run: (d) => d.createAndLinkMwe(['w-2', 'w-3'], 'v1', 'cat sat'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
-  relinkMwe: { run: (d) => d.relinkMwe('lk-m', 'i-3'), contributor: C, verifier: R },
+  relinkMwe: { run: (d) => d.relinkMwe('lk-m', 'i-3'), contributor: C, verifier: PLAIN },
   // Re-covering a multi-word expression is not vouching for its link: a
   // verifier's leaves a machine one unconfirmed (PROVAUDIT B4, Q5, left out
   // of this round).
@@ -346,9 +388,15 @@ const TABLE = {
     run: (d) => d.setMweMembers('lk-m', ['w-1', 'w-2', 'w-3']),
     contributor: C,
     verifier: MACH,
+    person: { verifier: PLAIN },
   },
   unlinkMwe: { run: (d) => d.unlinkMwe('lk-m'), contributor: NONE, verifier: NONE },
-  confirmMweLink: { run: (d) => d.confirmMweLink('lk-m'), contributor: C, verifier: R },
+  confirmMweLink: {
+    run: (d) => d.confirmMweLink('lk-m'),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: REFUSED, verifier: REFUSED },
+  },
   bulkLinkMwes: {
     run: (d) => d.bulkLinkMwes([{ tokenIds: ['w-2', 'w-3'], vocabItemId: 'i-3' }], SOURCE),
     contributor: MACH,
@@ -357,7 +405,7 @@ const TABLE = {
   createAndLinkVocabItem: {
     run: (d) => d.createAndLinkVocabItem('m-2', 'v1', 'kat'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
 
   // document.js
@@ -367,7 +415,7 @@ const TABLE = {
     server: 'text',
     writes: ['a-1'],
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   editBaselineText: {
     run: (d) =>
@@ -379,7 +427,7 @@ const TABLE = {
     server: 'text',
     writes: ['a-1'],
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   patchMetadata: {
     run: (d) => d.patchMetadata([{ op: 'set', path: ['note'], value: 'x' }]),
@@ -404,19 +452,19 @@ const TABLE = {
     run: (d) => d.createAlignment({ text: 'slowly', timeBegin: 4, timeEnd: 5 }),
     server: 'text',
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   editAlignment: {
     run: (d) => d.editAlignment('a-1', { text: 'the cot', timeBegin: 0, timeEnd: 0.6 }),
     server: 'text',
     writes: ['a-1'],
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   alignBaseline: {
     run: (d) => d.alignBaseline({ begin: 20, end: 24, timeBegin: 2, timeEnd: 3 }),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   segmentDeleteLoss: { exempt: 'a read: what a delete would take' },
   segmentEditLoss: { exempt: 'a read: what an edit would take' },
@@ -428,21 +476,21 @@ const TABLE = {
   updateAlignmentBounds: {
     run: (d) => d.updateAlignmentBounds('a-1', { timeBegin: 0, timeEnd: 0.5 }),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
   },
   updateAlignmentSpeaker: {
     run: (d) => d.updateAlignmentSpeaker('a-1', 'A'),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
   },
   segmentSplitPlan: { exempt: 'a read: where a split would cut' },
   splitSegment: {
     run: (d) => d.splitSegment('a-1', { time: 0.3, at: 4 }),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
   },
   segmentMergePlan: { exempt: 'a read: what a merge would join' },
-  mergeSegment: { run: (d) => d.mergeSegment('a-1'), contributor: C, verifier: R },
+  mergeSegment: { run: (d) => d.mergeSegment('a-1'), contributor: C, verifier: CONFIRMED },
   clearAlignments: { run: (d) => d.clearAlignments(), contributor: NONE, verifier: NONE },
   watchRecording: { exempt: 'a read: the recording the page plays' },
   takeRecordingRefusal: { exempt: 'a read: a refusal the recording check kept' },
@@ -460,12 +508,12 @@ const TABLE = {
   applyAnalysisToWords: {
     run: (d) => d.applyAnalysisToWords(['w-5'], analysisOf(d, 'w-2')),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   bulkReplaceAnalyses: {
     run: (d) => d.bulkReplaceAnalyses([{ wordTokenId: 'w-3', analysis: analysisOf(d, 'w-2') }]),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   // The machine pieces go, and a first morpheme is reset with its marks.
   discardWordAnalysis: {
@@ -474,11 +522,17 @@ const TABLE = {
     verifier: CLEARED,
   },
   wordAdoptionsWritten: { exempt: 'a read: what an adoption would write' },
-  confirmWordAnalysis: { run: (d) => d.confirmWordAnalysis('w-1'), contributor: C, verifier: R },
+  confirmWordAnalysis: {
+    run: (d) => d.confirmWordAnalysis('w-1'),
+    contributor: C,
+    verifier: CONFIRMED,
+    person: { contributor: NONE, verifier: NONE },
+  },
   confirmWordCell: {
     run: (d) => d.confirmWordCell({ scope: 'word', spanId: 'p-1' }),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: NONE, verifier: NONE },
   },
 
   // sentenceLinks.js
@@ -505,8 +559,23 @@ const TABLE = {
 
 const SUBSTRATE = new Set(['sentL', 'wordL']);
 
-function open(user, server) {
-  const raw = fixture();
+// The fixture with every provenance key taken off: a document all of whose
+// entities are a person's.
+function personal(raw) {
+  const walk = (x) => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === 'object') {
+      if (x.metadata && typeof x.metadata === 'object')
+        for (const k of PROVENANCE_KEYS) delete x.metadata[k];
+      Object.values(x).forEach(walk);
+    }
+  };
+  walk(raw);
+  return raw;
+}
+
+function open(user, server, person) {
+  const raw = person ? personal(fixture()) : fixture();
   const text = server === 'text' ? segmentServer(raw) : null;
   let doc = null;
   // A read after a write answers what the page shows: what the ledger
@@ -536,9 +605,19 @@ function open(user, server) {
 
 const pageOf = (doc) => entitiesOf(doc.raw, doc._vocabularies);
 
-async function sweep(row, user) {
+// What a row expects on the all-person document: its `person` word for
+// the role, else a contributor's own word, and for a verifier no mark (a
+// verifier's write never puts one on a person's entity). A word that says no
+// stamp or a machine's stays.
+function personExpected(row, role) {
+  if (row.person?.[role]) return row.person[role];
+  if (role === 'contributor') return row.contributor;
+  return [C, CONFIRMED].includes(row.verifier) ? PLAIN : row.verifier;
+}
+
+async function sweep(row, user, person = false) {
   resetIds();
-  const { doc, client, text } = open(user, row.server);
+  const { doc, client, text } = open(user, row.server, person);
   const errors = [];
   doc.onError = (message) => errors.push(message);
   const before = pageOf(doc);
@@ -548,15 +627,25 @@ async function sweep(row, user) {
     ? storedLedger(before, entitiesOf(text.stored))
     : ledger(before, sentOps(client.requests));
   const role = user === ANN ? 'contributor' : 'verifier';
+  const expected = person ? personExpected(row, role) : row[role];
+  // The entities a row names are written on the machine document. On a
+  // person's, a verifier's write leaves them as they were.
+  const writes = person
+    ? row.person?.writes?.[role]
+    : Array.isArray(row.writes)
+      ? row.writes
+      : row.writes?.[role];
   const problems =
     result === false || errors.length ? [`refused: ${errors.join('; ') || 'false'}`] : [];
+  if (expected === REFUSED)
+    return result === false && !client.requests.length ? [] : ['planned a write'];
   return problems.concat(
     judge({
       before,
       page: pageOf(doc),
       server,
-      expected: row[role],
-      writes: Array.isArray(row.writes) ? row.writes : row.writes?.[role],
+      expected,
+      writes,
       substrate: SUBSTRATE,
       me: ANN.id,
     }),
@@ -576,5 +665,137 @@ describe('the contributor sweep', () => {
   });
   it.each(rows)('%s, as a verifier', async (name, row) => {
     expect(await sweep(row, VERA)).toEqual([]);
+  });
+  it.each(rows)("%s, as a contributor, on a person's document", async (name, row) => {
+    expect(await sweep(row, ANN, true)).toEqual([]);
+  });
+  it.each(rows)("%s, as a verifier, on a person's document", async (name, row) => {
+    expect(await sweep(row, VERA, true)).toEqual([]);
+  });
+});
+
+// ---- Bulk Edit ----------------------------------------------------------------
+//
+// Bulk Edit's three writes run headless against the client, on the
+// documents it reads, so they are no writes of IgtDocument: each runs here on
+// the fixture as the screen plans it, and what it sends is judged as the
+// rows above are. Nothing is shown before the answer, so the page is the
+// server.
+
+const posLayer = (doc) => doc.layerInfo.spanLayers.word.find((l) => l.name === 'POS').id;
+
+const BULK = {
+  // The respelled form follows the word, and the segment over it is stamped.
+  respell: {
+    run: (client, doc, writer) =>
+      applyRespell(
+        client,
+        {
+          rows: collectRespellRows(doc, buildReplacer('cat', 'exact', 'cot').apply),
+          lexiconRows: [],
+          versions: { [doc.id]: doc.version },
+        },
+        { writer, includeMorphemes: true, label: 'Respell' },
+      ),
+    writes: ['m-2', 'a-1'],
+    contributor: C,
+    verifier: PLAIN,
+  },
+  replace: {
+    run: (client, doc, writer) =>
+      applyField(
+        client,
+        {
+          rows: collectFieldRows(
+            doc,
+            { kind: 'span', scope: 'word', field: 'POS', layerId: posLayer(doc) },
+            buildReplacer('N', 'exact', 'NOUN').apply,
+          ),
+          versions: { [doc.id]: doc.version },
+        },
+        { writer, label: 'Replace' },
+      ),
+    writes: ['p-2'],
+    contributor: C,
+    verifier: PLAIN,
+  },
+  // A spreadsheet's fill: a changed value and a new one.
+  fill: {
+    run: (client, doc, writer) => {
+      const layerId = posLayer(doc);
+      const p2 = doc.raw.textLayers[0].tokenLayers[1].spanLayers[0].spans[1];
+      return applySheet(
+        client,
+        {
+          rows: [
+            {
+              id: 'r-1',
+              docId: doc.id,
+              kind: 'update',
+              spanId: 'p-2',
+              tokenId: 'w-2',
+              layerId,
+              old: 'N',
+              new: 'ADJ',
+              metadata: p2.metadata,
+            },
+            {
+              id: 'r-2',
+              docId: doc.id,
+              kind: 'create',
+              tokenId: 'w-5',
+              layerId,
+              old: null,
+              new: 'V',
+            },
+          ],
+          versions: { [doc.id]: doc.version },
+        },
+        { writer, label: 'Update from a spreadsheet' },
+      );
+    },
+    writes: ['p-2'],
+    contributor: C,
+    verifier: PLAIN,
+  },
+};
+
+async function bulkSweep(row, user, person = false) {
+  resetIds();
+  const { doc, client } = open(user, null, person);
+  const before = pageOf(doc);
+  const writer = writerPolicy(user === ANN ? ANN.id : null);
+  await row.run(client, doc, writer);
+  const server = ledger(before, sentOps(client.requests));
+  const page = new Map(
+    [...server.held]
+      .filter(([id]) => !server.deleted.has(id))
+      .map(([id, metadata]) => [id, { kind: before.get(id)?.kind ?? 'new', metadata }]),
+  );
+  const role = user === ANN ? 'contributor' : 'verifier';
+  return judge({
+    before,
+    page,
+    server,
+    expected: person && role === 'verifier' ? PLAIN : row[role],
+    writes: person && role === 'verifier' ? [] : row.writes,
+    substrate: SUBSTRATE,
+    me: ANN.id,
+  });
+}
+
+describe('the contributor sweep of Bulk Edit', () => {
+  const rows = Object.entries(BULK);
+  it.each(rows)('%s, as a contributor', async (name, row) => {
+    expect(await bulkSweep(row, ANN)).toEqual([]);
+  });
+  it.each(rows)('%s, as a verifier', async (name, row) => {
+    expect(await bulkSweep(row, VERA)).toEqual([]);
+  });
+  it.each(rows)("%s, as a contributor, on a person's document", async (name, row) => {
+    expect(await bulkSweep(row, ANN, true)).toEqual([]);
+  });
+  it.each(rows)("%s, as a verifier, on a person's document", async (name, row) => {
+    expect(await bulkSweep(row, VERA, true)).toEqual([]);
   });
 });

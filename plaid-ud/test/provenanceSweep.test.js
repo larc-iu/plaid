@@ -6,19 +6,25 @@
 // of what each write stamps. A write with no row fails.
 //
 // A row is `run` (the write), `contributor` and `verifier` (what it stamps
-// for each), and `writes` (entities it must stamp, or a function of the
-// document that names them), or `exempt` with why it is not run. Several rows may run one write: "name (case)".
+// for each: C, CONFIRMED, PLAIN, NONE or CLEARED), `writes` (entities it
+// must stamp, or a function of the document that names them), and `person`
+// (what it stamps on a person's document, where that is not the
+// contributor's own word or, for a verifier, no mark), or `exempt` with why
+// it is not run. Every row runs on the machine document and on one whose
+// every entity is a person's. Several rows may run one write: "name (case)".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 import { fakeClient } from '../../plaid-client-js/src/testing.js';
+import { PROVENANCE_KEYS } from '../../plaid-client-js/src/provenance.js';
 import {
   C,
   CLEARED,
+  CONFIRMED,
   NONE,
-  R,
+  PLAIN,
   entitiesOf,
   judge,
   ledger,
@@ -102,7 +108,8 @@ const TABLE = {
   'toggleSentenceBoundary (split)': {
     run: (d) => d.toggleSentenceBoundary(word(d, 'perro').begin),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
   },
   // The new words' Form values are the writer's, their lemmas the lemma
   // rule's (rule:lemma-from-form, an in-page machine writer).
@@ -112,7 +119,8 @@ const TABLE = {
     run: (d) => d.toggleSentenceBoundary(d.layerInfo.sentenceTokenLayer.tokens[1].begin),
     writes: (d) => [d.layerInfo.sentenceTokenLayer.tokens[0].id],
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: PLAIN },
   },
   setWordMorphemes: {
     rules: ['rule:lemma-from-form'],
@@ -122,14 +130,26 @@ const TABLE = {
         ['per', 'ro'],
       ),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   deleteWord: { run: (d) => d.deleteWord(word(d, 'ladra').id), contributor: NONE, verifier: NONE },
-  createWord: { exempt: 'needs text no word covers: the fixture has none' },
+  // Made over "ladra" once its word is deleted: the new word and syntactic
+  // word carry no mark, and its lemma is the lemma rule's.
+  createWord: {
+    rules: ['rule:lemma-from-form'],
+    run: async (d) => {
+      const { begin, end } = word(d, 'ladra');
+      await d.deleteWord(word(d, 'ladra').id);
+      await d._writes.whenIdle();
+      return d.createWord(begin, end, d.layerInfo.textLayer.text.body);
+    },
+    contributor: NONE,
+    verifier: NONE,
+  },
   updateAnnotation: {
     run: (d) => d.updateAnnotation(word(d, 'perro').id, 'upos', 'PROPN'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   deleteFeature: {
     run: (d) => d.deleteFeature(span(d, 'featuresLayer', 'perro').id),
@@ -139,22 +159,24 @@ const TABLE = {
   createRelation: {
     run: (d) => d.createRelation(lemma(d, 'ladrar').id, lemma(d, 'de').id, 'obl'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   createEnhancedRelation: {
     run: (d) => d.createEnhancedRelation(lemma(d, 'ladrar').id, lemma(d, 'de').id, 'obl'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
+  // Leaving an edge out makes a suppressor, a new relation: a verifier's
+  // carries no mark.
   setRelationSuppressed: {
     run: (d) => d.setRelationSuppressed(relation(d, 'det').id, true),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   updateRelation: {
     run: (d) => d.updateRelation(relation(d, 'det').id, 'nmod'),
     contributor: C,
-    verifier: R,
+    verifier: PLAIN,
   },
   deleteRelation: {
     run: (d) => d.deleteRelation(relation(d, 'det').id),
@@ -164,7 +186,8 @@ const TABLE = {
   confirmTokens: {
     run: (d) => d.confirmTokens([word(d, 'perro').id]),
     contributor: C,
-    verifier: R,
+    verifier: CONFIRMED,
+    person: { contributor: NONE, verifier: NONE },
   },
   // The machine values go, and what is kept loses its mark.
   discardTokens: {
@@ -174,23 +197,54 @@ const TABLE = {
   },
 };
 
-function open(user) {
+// The fixture with every provenance key taken off: a person's document.
+function personal(raw) {
+  const strip = (x) => {
+    for (const k of PROVENANCE_KEYS) delete x.metadata?.[k];
+  };
+  for (const tl of raw.textLayers) {
+    for (const l of tl.tokenLayers) {
+      l.tokens.forEach(strip);
+      for (const sl of l.spanLayers || []) {
+        (sl.spans || []).forEach(strip);
+        for (const rl of sl.relationLayers || []) (rl.relations || []).forEach(strip);
+      }
+    }
+  }
+  return raw;
+}
+
+// What a row expects on the person's document: its `person` word for the
+// role, else a contributor's own word, and for a verifier no mark.
+function personExpected(row, role) {
+  if (row.person?.[role]) return row.person[role];
+  if (role === 'contributor') return row.contributor;
+  return [C, CONFIRMED].includes(row.verifier) ? PLAIN : row.verifier;
+}
+
+function open(user, person) {
   let doc = null;
   const client = fakeClient({
     answer: ({ kind }) => (kind === 'documents.get' ? structuredClone(doc.raw) : undefined),
   });
-  doc = new ConlluDocument({ raw: fixture(), client, project: PROJECT, user });
+  const raw = person ? personal(fixture()) : fixture();
+  doc = new ConlluDocument({ raw, client, project: PROJECT, user });
   return { doc, client };
 }
 
-async function sweep(row, user) {
-  const { doc, client } = open(user);
+async function sweep(row, user, person = false) {
+  const { doc, client } = open(user, person);
   const errors = [];
   doc.onError = (message) => errors.push(message);
   const before = entitiesOf(doc.raw);
   const role = user === ANN ? 'contributor' : 'verifier';
-  const writes =
-    typeof row.writes === 'function' ? row.writes(doc) : (row.writes?.[role] ?? row.writes);
+  const expected = person ? personExpected(row, role) : row[role];
+  // The entities a row names are written on the machine document.
+  const writes = person
+    ? []
+    : typeof row.writes === 'function'
+      ? row.writes(doc)
+      : (row.writes?.[role] ?? row.writes);
   const result = await row.run(doc);
   await doc._writes.whenIdle();
   const problems =
@@ -200,7 +254,7 @@ async function sweep(row, user) {
       before,
       page: entitiesOf(doc.raw),
       server: ledger(before, sentOps(client.requests)),
-      expected: row[role],
+      expected,
       writes: Array.isArray(writes) ? writes : [],
       substrate: SUBSTRATE,
       me: ANN.id,
@@ -218,4 +272,8 @@ for (const [name, row] of Object.entries(TABLE)) {
   if (row.exempt) continue;
   test(`${name}, as a contributor`, async () => assert.deepEqual(await sweep(row, ANN), []));
   test(`${name}, as a verifier`, async () => assert.deepEqual(await sweep(row, VERA), []));
+  test(`${name}, as a contributor, on a person's document`, async () =>
+    assert.deepEqual(await sweep(row, ANN, true), []));
+  test(`${name}, as a verifier, on a person's document`, async () =>
+    assert.deepEqual(await sweep(row, VERA, true), []));
 }

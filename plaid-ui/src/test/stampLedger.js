@@ -22,7 +22,8 @@ import { PROV, PROVENANCE_KEYS, provState } from '../../../plaid-client-js/src/p
 import { applyMetadataOps } from '../../../plaid-client-js/src/metadataOps.js';
 
 export const C = 'contributed';
-export const R = 'reviewed';
+export const CONFIRMED = 'confirmed';
+export const PLAIN = 'plain';
 export const MACH = 'machine';
 export const NONE = 'none';
 export const CLEARED = 'cleared';
@@ -151,7 +152,7 @@ export function storedLedger(before, storedEntities) {
  * What is wrong with one write, as a list of sentences (none when it is as
  * its row says). `before` and `page` are entitiesOf the page before and
  * after, `server` the ledger, `expected` the row's word for this role
- * (C, R, MACH, NONE or CLEARED), `writes` the ids it must stamp,
+ * (C, CONFIRMED, PLAIN, MACH, NONE or CLEARED), `writes` the ids it must stamp,
  * `substrate` the layer ids of word and sentence tokens, `me` the
  * contributor's user id, `rules` the sources of in-page machine rules whose
  * values the write makes on the side.
@@ -211,14 +212,16 @@ export function judge({
       )
     )
       problems.push(`${id}: ${shown}, not the contributor's`);
-    if (expected === R && !['human', 'verified'].includes(state))
-      problems.push(`${id}: ${shown} awaits review after a verifier's write`);
+    if (expected === CONFIRMED && state !== 'verified')
+      problems.push(`${id}: ${shown}, not confirmed`);
+    if (expected === PLAIN && Object.keys(provOnly(md)).length)
+      problems.push(`${id}: ${shown}, not a person's`);
     if (expected === MACH && state !== 'machine') problems.push(`${id}: ${shown}, not a machine's`);
     if (expected === CLEARED && Object.keys(provOnly(md)).length)
       problems.push(`${id}: ${shown} left marked by a discard`);
     if (expected === NONE && !same(md, before.get(id)?.metadata))
       problems.push(`${id}: stamped ${shown} by a write that stamps nothing`);
   }
-  if ([C, R, MACH].includes(expected) && !judged.length) problems.push('wrote no entity');
+  if ([C, CONFIRMED, MACH].includes(expected) && !judged.length) problems.push('wrote no entity');
   return problems;
 }
