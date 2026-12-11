@@ -241,7 +241,10 @@ export const TimecodeField = memo(function TimecodeField({
       e.preventDefault();
       onPlayToggle?.();
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      // Only the plain key zeroes the box. A chord, such as the row's
+      // Alt+Delete or a word delete, does nothing in a time.
       e.preventDefault();
+      if (!plain || e.shiftKey) return;
       dirtyRef.current = true;
       selectAfterRender.current = key;
       setParts({

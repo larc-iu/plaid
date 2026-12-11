@@ -71,6 +71,33 @@ describe('TimecodeField', () => {
     await r.unmount();
   });
 
+  it('only a plain Backspace or Delete zeroes a box, never a chord', async () => {
+    // Alt+Delete is the row's delete. Inside a time it must not zero the box
+    // under the caret, which leaving the time would then save.
+    const r = await renderComponent(
+      <TimecodeField value={49.24} label="Time" onCommit={vi.fn()} />,
+    );
+    const ms = box(r.container, 'milliseconds');
+    await r.step(() => ms.focus());
+    for (const [key, init] of [
+      ['Delete', { altKey: true }],
+      ['Backspace', { altKey: true }],
+      ['Backspace', { ctrlKey: true }],
+      ['Delete', { metaKey: true }],
+      ['Backspace', { shiftKey: true }],
+    ]) {
+      let ev;
+      await r.step(() => {
+        ev = press(ms, key, init);
+      });
+      expect(ev.defaultPrevented).toBe(true);
+      expect(shown(r.container)).toBe('0:49.240');
+    }
+    await r.step(() => press(ms, 'Delete'));
+    expect(shown(r.container)).toBe('0:49.000');
+    await r.unmount();
+  });
+
   it('Left and Right move between boxes, Enter saves what the boxes say', async () => {
     const onCommit = vi.fn(async () => true);
     const r = await renderComponent(<TimecodeField value={3} label="Time" onCommit={onCommit} />);
