@@ -581,14 +581,16 @@ export const useMediaOperations = () => {
   envelopeAskRef.current = { duration, perChannel: !!storedSpeakers };
   // Core's envelope of the recording, at the version on screen.
   const fetchEnvelope = useCallback(
-    (perChannel) =>
+    (perChannel, { onChunk, signal } = {}) =>
       client.documents.mediaEnvelope
         ? client.documents.mediaEnvelope(documentId, {
             version: mediaVersionOf(mediaSrcUrl) ?? undefined,
             lanes: perChannel,
-            // An hour's is 14 MB, minutes on a slow line, and the waveform
-            // waits for it as it waited for the recording.
+            // An hour's is 7 MB gzipped, a minute on a slow line. It is drawn
+            // as it comes, and the rest waits for it as long as it takes.
             timeout: 0,
+            onChunk,
+            signal,
           })
         : Promise.resolve(null),
     [client, documentId, mediaSrcUrl],

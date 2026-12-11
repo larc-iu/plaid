@@ -63,11 +63,13 @@ const ENVELOPE = (() => {
   const b = readFileSync(
     join(process.cwd(), '../plaid-core/src/test/plaid/media/envelope/pcm16-stereo.peaks'),
   );
-  // As core serves it without lanes: the header, unchanged, and the averaged
-  // envelope.
+  // As core serves it without lanes: the header with lanes 0, and the
+  // averaged envelope (the fixture is one block, the averaged peaks first).
   const whole = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
   const buckets = new DataView(whole).getUint32(12, true);
-  return whole.slice(0, 32 + 4 * buckets);
+  const mix = whole.slice(0, 32 + 4 * buckets);
+  new DataView(mix).setUint16(8, 0, true);
+  return mix;
 })();
 const link = (name) => ({
   url: `link:${name}`,
@@ -150,6 +152,8 @@ describe("useMediaOperations: core's envelope", () => {
       version: `17-${version}`,
       lanes: false,
       timeout: 0,
+      onChunk: expect.any(Function),
+      signal: expect.any(AbortSignal),
     });
     expect(h.api.waveform.envelope.peaks.length).toBeGreaterThan(0);
     expect(h.api.channelCount).toBe(2);

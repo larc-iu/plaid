@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
 import { peaksOfPcmWav } from './waveform.js';
-import { mediaVersionOf, parseServerEnvelope } from './serverEnvelope.js';
+import { arrivingEnvelope, mediaVersionOf, parseServerEnvelope } from './serverEnvelope.js';
 
 // Vitest runs from plaid-igt.
 const DIR = join(process.cwd(), '../plaid-core/src/test/plaid/media/envelope/');
@@ -70,25 +70,68 @@ describe('parseServerEnvelope', () => {
     return b;
   };
 
-  it('reads what core serves without lanes', () => {
+  it('reads the file without lanes, and refuses it for lanes it lacks', () => {
     const b = good();
     const buckets = new DataView(b).getUint32(12, true);
-    // The header still says two lanes.
-    const mono = b.slice(0, 32 + 4 * buckets);
-    const parsed = parseServerEnvelope(mono, false);
+    const mix = b.slice(0, 32 + 4 * buckets);
+    new DataView(mix).setUint16(8, 0, true);
+    const parsed = parseServerEnvelope(mix, false);
     expect(parsed.channelCount).toBe(2);
     expect(parsed.envelope.peaks).toHaveLength(buckets);
     expect(parsed.envelopes).toBeNull();
-    // ...and refuses it for lanes it lacks.
-    expect(parseServerEnvelope(mono, true)).toBeNull();
+    expect(parseServerEnvelope(mix, true)).toBeNull();
   });
 
   it('refuses another format, another version, or a file cut short', () => {
     expect(parseServerEnvelope(changed(0, 0x51, 1))).toBeNull();
-    expect(parseServerEnvelope(changed(4, 2))).toBeNull();
+    expect(parseServerEnvelope(changed(4, 1))).toBeNull();
+    expect(parseServerEnvelope(changed(4, 3))).toBeNull();
     expect(parseServerEnvelope(good().slice(0, -4))).toBeNull();
+    const longer = new Uint8Array(good().byteLength + 4);
+    longer.set(new Uint8Array(good()));
+    expect(parseServerEnvelope(longer.buffer)).toBeNull();
     expect(parseServerEnvelope(new ArrayBuffer(8))).toBeNull();
     expect(parseServerEnvelope(null)).toBeNull();
+  });
+});
+
+describe('arrivingEnvelope', () => {
+  it('fills every lane block by block, whatever the pieces, to the same envelope', () => {
+    const b = new Uint8Array(bufferOf('blocks-3ch.peaks'));
+    const whole = parseServerEnvelope(b.buffer.slice(0), true);
+    for (const size of [1, 7, 1000, 8001, b.length]) {
+      const reading = arrivingEnvelope(true);
+      const filledAt = [];
+      for (let at = 0; at < b.length; at += size) {
+        expect(reading.push(b.subarray(at, at + size))).toBe(true);
+        filledAt.push(reading.filled);
+      }
+      // Two seconds at a time, every lane at once.
+      expect(filledAt.every((f) => [0, 2000, 4000, 5500].includes(f))).toBe(true);
+      expect(filledAt.at(-1)).toBe(5500);
+      const got = reading.finish();
+      expect(bits(got.envelope.peaks)).toEqual(bits(whole.envelope.peaks));
+      got.envelopes.forEach((e, i) =>
+        expect(bits(e.peaks)).toEqual(bits(whole.envelopes[i].peaks)),
+      );
+    }
+  });
+
+  it('has the first block of each lane once its bytes are in', () => {
+    const b = new Uint8Array(bufferOf('blocks-3ch.peaks'));
+    const whole = parseServerEnvelope(b.buffer.slice(0), true);
+    const reading = arrivingEnvelope(true);
+    reading.push(b.subarray(0, 32 + 4 * 2000 * 4 - 1));
+    expect(reading.filled).toBe(0);
+    reading.push(b.subarray(32 + 4 * 2000 * 4 - 1, 32 + 4 * 2000 * 4));
+    expect(reading.filled).toBe(2000);
+    expect(reading.head).toMatchObject({ channelCount: 3, lanes: 3, buckets: 5500 });
+    reading.lanePeaks.forEach((lane, i) =>
+      expect(bits(lane.subarray(0, 2000))).toEqual(
+        bits(whole.envelopes[i].peaks.subarray(0, 2000)),
+      ),
+    );
+    expect(reading.finish()).toBeNull();
   });
 });
 

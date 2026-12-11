@@ -469,10 +469,18 @@ describe('the waveform before the file is here', () => {
   });
 });
 
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
 describe("the waveform from core's envelope", () => {
   // Core's file for a recording of one channel and `peaks`, as
   // plaid.media.envelope writes it.
-  const served = (peaks, { channels = 1, version = 1 } = {}) => {
+  const served = (peaks, { channels = 1, version = 2 } = {}) => {
     const lanes = channels > 1 ? channels : 0;
     const b = new ArrayBuffer(32 + 4 * peaks.length * (1 + lanes));
     const v = new DataView(b);
@@ -503,7 +511,10 @@ describe("the waveform from core's envelope", () => {
       <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} />,
     );
     await settle(view);
-    expect(fetchEnvelope).toHaveBeenCalledWith(false);
+    expect(fetchEnvelope).toHaveBeenCalledWith(
+      false,
+      expect.objectContaining({ onChunk: expect.any(Function) }),
+    );
     expect(seq).toEqual(['none', 'drawn:0.5,0.25']);
     expect(api.channelCount).toBe(1);
     expect(api.needsFile).toBe(false);
@@ -518,9 +529,47 @@ describe("the waveform from core's envelope", () => {
       <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} perChannel />,
     );
     await settle(view);
-    expect(fetchEnvelope).toHaveBeenCalledWith(true);
+    expect(fetchEnvelope).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({ onChunk: expect.any(Function) }),
+    );
     expect(api.envelopes).toHaveLength(2);
     expect(kept.writes).toEqual([`${key}#channels`]);
+    await view.unmount();
+  });
+
+  it('is drawn as it arrives, from the start, and is then the waveform', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    // Two blocks: 2500 buckets of one channel.
+    const peaks = Array.from({ length: 2500 }, (_, i) => (i % 10) / 10);
+    const file = new Uint8Array(served(peaks));
+    const gate = deferred();
+    const fetchEnvelope = vi.fn(async (perChannel, { onChunk }) => {
+      onChunk(file.subarray(0, 32 + 4 * 2000));
+      await gate.promise;
+      onChunk(file.subarray(32 + 4 * 2000));
+      return file.buffer;
+    });
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} />,
+    );
+    await settle(view);
+    // The first block is shown at once, with how far the file has come.
+    expect(api.envelope).toBeNull();
+    expect(api.loading).toBe(true);
+    const shown = api.reading.get();
+    expect(shown.partial.envelope.filled).toBe(2000);
+    expect(shown.partial.envelope.peaks).toHaveLength(2500);
+    expect(shown.total).toBe(file.length);
+    expect(shown.loaded).toBe(32 + 4 * 2000);
+    await view.step(async () => {
+      gate.resolve();
+      await Promise.resolve();
+    });
+    await settle(view);
+    expect(api.envelope.peaks).toHaveLength(2500);
+    expect(api.reading).toBeNull();
+    expect(api.needsFile).toBe(false);
     await view.unmount();
   });
 
@@ -544,7 +593,7 @@ describe("the waveform from core's envelope", () => {
   for (const [what, answer] of [
     ['none', async () => null],
     ['a failure', async () => Promise.reject(new Error('offline'))],
-    ['another format version', async () => served([0.5], { version: 2 })],
+    ['another format version', async () => served([0.5], { version: 3 })],
   ]) {
     it(`needs the file when core answers ${what}, and draws from it as before`, async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});

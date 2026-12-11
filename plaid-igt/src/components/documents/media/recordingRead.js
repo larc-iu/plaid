@@ -12,13 +12,14 @@ import { levelOf } from './waveform.js';
 // level over what is in and draws the stretch on screen: on a slow computer
 // that is tens of milliseconds. The bar moves once a second: at 150 ms its
 // re-rendering alone slowed typing on a slow computer for the whole read.
-const SHOW_MS = 1000;
-const REDRAW_MS = 2000;
+export const SHOW_MS = 1000;
+export const REDRAW_MS = 2000;
 // The waveform so far is scaled by a level read from a small sample of what is
 // in. The whole waveform, drawn once the read is done, has its own.
 const PARTIAL_LEVEL_SAMPLE = 4096;
 
-const partialLevel = (peaks, filled) => levelOf(peaks.subarray(0, filled), PARTIAL_LEVEL_SAMPLE);
+export const partialLevel = (peaks, filled) =>
+  levelOf(peaks.subarray(0, filled), PARTIAL_LEVEL_SAMPLE);
 
 const deferred = () => {
   let resolve;

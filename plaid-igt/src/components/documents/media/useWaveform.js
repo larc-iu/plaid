@@ -5,7 +5,7 @@ import { decodeShared } from '../../../domain/vad/sharedDecode.js';
 import { MAX_CANVAS_WIDTH, TIMELINE_HEIGHT, barsFor, peaksOfInSlices } from './waveform.js';
 import { wavEnvelopeOf, wavEnvelopeOffThread } from './wavEnvelope.js';
 import { keepEnvelope, readKeptEnvelope } from './envelopeStore.js';
-import { parseServerEnvelope } from './serverEnvelope.js';
+import { readServerEnvelope } from './serverEnvelope.js';
 
 // Drawing the timeline's waveform: decode once, redraw the stretch on screen.
 //
@@ -102,7 +102,8 @@ const streamedFits = (reading, mediaKey, duration, perChannel) =>
  *
  * 1. this tab's cache, or the browser's (envelopeStore.js), for a recording
  *    drawn before, and failing those the envelope core computed when a PCM
- *    WAV was stored (`fetchEnvelope`, serverEnvelope.js);
+ *    WAV was stored (`fetchEnvelope`, serverEnvelope.js), drawn as far as it
+ *    has come while it arrives (that reading's `partial`);
  * 2. the whole-file read behind the player (`reading`, recordingRead.js),
  *    which for a PCM WAV computes it as the bytes arrive, and is drawn as far
  *    as it has come meanwhile (the reading's `partial`);
@@ -115,8 +116,10 @@ const streamedFits = (reading, mediaKey, duration, perChannel) =>
  * @param {number} duration        seconds
  * @param {boolean} perChannel     an envelope per channel as well
  * @param {Object|null} reading    the whole-file read under way (readRecording)
- * @param {Function|null} fetchEnvelope  `(perChannel) => Promise<ArrayBuffer|null>`,
- *                                 core's envelope of the recording
+ * @param {Function|null} fetchEnvelope  `(perChannel, {onChunk, signal}) =>
+ *                                 Promise<ArrayBuffer|null>`, core's envelope
+ *                                 of the recording, each piece given to
+ *                                 `onChunk` as it arrives
  * @returns {{envelope: {peaks: Float32Array, level: number}|null|'failed',
  *   envelopes: Array<{peaks, level}>|null, channelCount: number|null,
  *   loading: boolean, reading: Object|null, needsFile: boolean}}
@@ -124,7 +127,8 @@ const streamedFits = (reading, mediaKey, duration, perChannel) =>
  *   `envelopes` is one per channel when asked for and the recording has more
  *   than one, else null. `channelCount` is known once a WAV's header is read
  *   or the decode lands. `loading` while there is a recording and no envelope
- *   yet, and `reading` is the read of this recording to show the progress of.
+ *   yet, and `reading` is the read to show the progress of: core's envelope
+ *   while it arrives, else the read of this recording.
  *   `needsFile` once neither cache nor core has it: only then does the
  *   waveform wait on the whole file, which the caller reads for it.
  */
@@ -161,6 +165,8 @@ export function useWaveform({
 
   // The key that neither the caches nor core had an envelope for.
   const [missedKey, setMissedKey] = useState(null);
+  // Core's envelope while it arrives, drawn as far as it has come.
+  const [arriving, setArriving] = useState(null);
   const fetchRef = useRef(fetchEnvelope);
   fetchRef.current = fetchEnvelope;
 
@@ -173,6 +179,7 @@ export function useWaveform({
       return undefined;
     }
     let live = true;
+    let served = null;
     (async () => {
       const kept = await readKeptEnvelope(key);
       if (!live || drawnKeyRef.current === key) return;
@@ -181,19 +188,23 @@ export function useWaveform({
         settle(key, kept);
         return;
       }
-      let served = null;
-      try {
-        const buffer = await fetchRef.current?.(perChannel);
-        served = buffer ? parseServerEnvelope(buffer, perChannel) : null;
-      } catch (error) {
-        console.warn('Could not fetch the waveform envelope:', error);
+      const fetchEnvelope = fetchRef.current;
+      if (fetchEnvelope) {
+        served = readServerEnvelope((options) => fetchEnvelope(perChannel, options), {
+          key,
+          perChannel,
+        });
+        setArriving(served);
       }
+      const envelope = served ? await served.envelope : null;
       if (!live || drawnKeyRef.current === key) return;
-      if (served) settle(key, served, { keep: true });
+      if (envelope) settle(key, envelope, { keep: true });
       else setMissedKey(key);
+      setArriving((a) => (a === served ? null : a));
     })();
     return () => {
       live = false;
+      served?.stop();
     };
     // perChannel is part of the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,7 +279,13 @@ export function useWaveform({
   const channelCount =
     current?.channelCount ?? (header.reading === reading ? header.channels : null);
   const loading = !!key && !!duration && !current;
-  const shownReading = reading && reading.key === mediaKey && !current ? reading : null;
+  const shownReading = current
+    ? null
+    : arriving && arriving.key === key
+      ? arriving
+      : reading && reading.key === mediaKey
+        ? reading
+        : null;
   const needsFile = !!key && missedKey === key && (!current || current.envelope === 'failed');
   // The same object while nothing in it changed: it rides on the tab's
   // mediaOps, and a new one each render drew the player, the timeline and
