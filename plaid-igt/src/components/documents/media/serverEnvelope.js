@@ -182,8 +182,9 @@ export const parseServerEnvelope = (buffer, perChannel = false) => {
  * (`{envelope, envelopes}`, each `{peaks, level, filled}`). Each block of the
  * first 20 seconds, the screen the timeline opens on, is shown as soon as it
  * is in; then the bar moves once a second and the waveform so far is drawn
- * again at most every two seconds, as for the recording. `envelope` resolves to the whole envelope, or null when there
- * was none, it was not one this reads, or the read failed or was stopped
+ * again at most every two seconds, as for the recording. `channels` resolves to the recording's channel count
+ * as soon as the header is in, as the whole-file read's does, or null.
+ * `envelope` resolves to the whole envelope, or null when there was none, it was not one this reads, or the read failed or was stopped
  * (`stop()`): the tab then reads the recording.
  */
 export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = false } = {}) {
@@ -198,6 +199,10 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
   let timer = null;
   let redrawTimer = null;
   const listeners = new Set();
+  let channelsOf;
+  const channels = new Promise((resolve) => {
+    channelsOf = resolve;
+  });
 
   const partialOf = () => {
     const filled = arriving.filled;
@@ -254,6 +259,7 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
       controller.abort();
       return;
     }
+    if (arriving.head) channelsOf(arriving.head.channelCount);
     // The first screen block by block.
     if (before < FIRST_SCREEN_BUCKETS && arriving.filled > before) show(true);
     else showSoon();
@@ -264,12 +270,16 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
       const buffer = await fetchEnvelope({ onChunk, signal: controller.signal });
       if (!buffer || !good) return null;
       // A fetch that gave no pieces gave the file whole.
-      return arriving.received === 0 ? parseServerEnvelope(buffer, perChannel) : arriving.finish();
+      const whole =
+        arriving.received === 0 ? parseServerEnvelope(buffer, perChannel) : arriving.finish();
+      channelsOf(whole?.channelCount ?? null);
+      return whole;
     } catch (error) {
       if (!controller.signal.aborted) console.warn('Could not fetch the waveform envelope:', error);
       return null;
     } finally {
       done = true;
+      channelsOf(null);
       clearTimeout(timer);
       clearTimeout(redrawTimer);
       partial = null;
@@ -284,6 +294,7 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
       return () => listeners.delete(listener);
     },
     get: () => snapshot,
+    channels,
     envelope,
     stop: () => controller.abort(),
   };

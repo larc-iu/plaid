@@ -259,25 +259,27 @@ export function useWaveform({
     };
   }, [mediaBlob, key, duration, perChannel, streaming, settle]);
 
-  // A WAV's channel count, from its header as the read starts, before the
-  // envelope.
+  // The channel count before the envelope is whole: from the header of core's
+  // envelope as it arrives, else from the WAV's header as the read starts.
+  // Mute, Solo and the channel list wait on it.
+  const headerSource = arriving && arriving.key === key ? arriving : reading;
   const [header, setHeader] = useState({ reading: null, channels: null });
   useEffect(() => {
-    if (!reading) return undefined;
+    if (!headerSource?.channels) return undefined;
     let live = true;
-    reading.channels.then((channels) => {
-      if (live && channels > 0) setHeader({ reading, channels });
+    headerSource.channels.then((channels) => {
+      if (live && channels > 0) setHeader({ reading: headerSource, channels });
     });
     return () => {
       live = false;
     };
-  }, [reading]);
+  }, [headerSource]);
 
   const current = state.key === key ? state.drawn : null;
   const envelope = current?.envelope ?? null;
   const envelopes = current?.envelopes ?? null;
   const channelCount =
-    current?.channelCount ?? (header.reading === reading ? header.channels : null);
+    current?.channelCount ?? (header.reading === headerSource ? header.channels : null);
   const loading = !!key && !!duration && !current;
   const shownReading = current
     ? null

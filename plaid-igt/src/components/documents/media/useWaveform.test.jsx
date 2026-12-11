@@ -573,6 +573,52 @@ describe("the waveform from core's envelope", () => {
     await view.unmount();
   });
 
+  it('gives the channel count from the header while a speaker-per-channel envelope arrives', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const file = new Uint8Array(served([0.5, 0.25, 0.75], { channels: 2 }));
+    const gate = deferred();
+    const fetchEnvelope = vi.fn(async (perChannel, { onChunk }) => {
+      onChunk(file.subarray(0, 40));
+      await gate.promise;
+      onChunk(file.subarray(40));
+      return file.buffer;
+    });
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} perChannel />,
+    );
+    await settle(view);
+    expect(api.envelope).toBeNull();
+    expect(api.channelCount).toBe(2);
+    await view.step(async () => {
+      gate.resolve();
+      await Promise.resolve();
+    });
+    await settle(view);
+    expect(api.envelopes).toHaveLength(2);
+    expect(api.channelCount).toBe(2);
+    await view.unmount();
+  });
+
+  it('stops asking for the envelope when the tab goes', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const file = new Uint8Array(served([0.5, 0.25]));
+    let signal = null;
+    const fetchEnvelope = vi.fn(async (perChannel, options) => {
+      signal = options.signal;
+      options.onChunk(file.subarray(0, 36));
+      await new Promise((resolve, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('aborted'))),
+      );
+    });
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} />,
+    );
+    await settle(view);
+    expect(signal.aborted).toBe(false);
+    await view.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
   it('is not asked for an envelope the browser kept', async () => {
     const key = `/media?v=${(nextKey += 1)}`;
     kept.map.set(key, {
