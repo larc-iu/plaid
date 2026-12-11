@@ -22,12 +22,12 @@ def _client(stamp):
     return FakeClient(documents={'d1': doc})
 
 
-def _merged(client):
+def _merged(client, mode='verified', contributor=None):
     ws = fake_ws(client)
     out = call_tool(ws, 'merge_words', {'document': 'Text 1', 'refs': ['s1.w2', 's1.w3']})
     assert 'Planned' in out, out
     execute_plan(client, ws.plan_payload()['ops'], source='service:igt:assist:x', label='Assistant: merge',
-                 project=ws.project, stamp_mode='verified')
+                 project=ws.project, stamp_mode=mode, contributor=contributor)
     return client
 
 
@@ -87,3 +87,12 @@ def test_a_refused_confirm_still_counts_the_merge_as_written(monkeypatch):
                      project=ws.project, stamp_mode='verified')
     assert any(k == 'tokens.merge' for batch in client.batches for k, _ in batch)
     assert e.value.written == [0], e.value.written
+
+
+def test_a_contributors_merge_marks_the_joined_value_theirs_whatever_core_gave_it():
+    # PROVAUDIT A1: a contributor's merge is their edit of the joined value.
+    for stamp in ({}, MACHINE):
+        client = _merged(_client(stamp), mode='contributed', contributor='bob@x.com')
+        [(sid, ops)] = [(sid, ops) for sid, ops in client.patches('spans') if sid in ('sp-g2', 'sp-g3')]
+        assert {'op': 'set', 'path': ['prov'], 'value': 'contributed'} in ops, ops
+        assert {'op': 'set', 'path': ['provSource'], 'value': 'user:bob@x.com'} in ops, ops

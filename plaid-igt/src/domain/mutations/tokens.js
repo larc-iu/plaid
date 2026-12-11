@@ -50,7 +50,7 @@ import {
   survivorPatch,
 } from '../tokenReshape.js';
 import { reparentSpans, reparentVocabLinks } from './reparent.js';
-import { applyMergeRules } from '../igtConstraints.js';
+import { applyMergeRules, sendJoinedStamps } from '../igtConstraints.js';
 import { applyTextEditsLocally, removeTokensLocally } from '../textEdits.js';
 import {
   RESPELL_UNCHANGED,
@@ -391,6 +391,9 @@ export const tokenMutations = {
     // the merged word takes their place, as it would over untokenized text.
     const absorbed = mergeAbsorbs(info, this.body, toMerge).map((tok) => tok.id);
     const textId = info.primaryTextLayer?.text?.id;
+    // The fields the merge joins a value into, stamped as a contributor's
+    // edit when the writer is one (stampJoinedSpan).
+    const joined = new Set();
 
     this._applyRawPatch((next, infoNext, vocabs) => {
       if (absorbed.length) removeTokensLocally(next, textId, absorbed, vocabs);
@@ -419,7 +422,9 @@ export const tokenMutations = {
       // The reparent can leave the survivor two annotations in one field and
       // two links. The server's layer rules settle them in the merge's own
       // transaction (igtConstraints.js), and the screen shows the same.
-      applyMergeRules(infoNext, vocabs, firstToken.id, beginOf, own);
+      for (const sp of applyMergeRules(infoNext, vocabs, firstToken.id, beginOf, own)) {
+        joined.add(this.stampJoinedSpan(sp));
+      }
     });
 
     return this._queueWrite(label, async () => {
@@ -433,6 +438,7 @@ export const tokenMutations = {
           b.tokens.merge(first, settledId(toMerge[i].id));
         }
         if (patch) b.tokens.patchMetadata(first, metadataOps(patch));
+        sendJoinedStamps(b, joined, this.joinedSpanStamp);
       });
     });
   },

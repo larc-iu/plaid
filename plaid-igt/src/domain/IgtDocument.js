@@ -1,3 +1,4 @@
+import { mergeMetadata } from '@larc-iu/plaid-client';
 import { canManageProject } from '@ui/domain/permissions.js';
 import { DocumentModel } from '@ui/domain/DocumentModel.js';
 import { draftOf, keepUnchanged } from '@ui/domain/rawCopy.js';
@@ -279,6 +280,20 @@ export class IgtDocument extends DocumentModel {
   // A word's or sentence's split or merge: nothing on an unmarked token.
   reshapeStamp(metadata) {
     return this.writer.reshapeStamp(metadata);
+  }
+  // What a merge writes on a field it joins two values into, after the
+  // server's join gave it the mark of the value that most needs review: a
+  // contributor's merge is their edit of it, so it is marked contributed. A
+  // verifier's writes nothing, and the joined value keeps that mark.
+  get joinedSpanStamp() {
+    return this.isContributor ? this.writer.confirmFragment() : null;
+  }
+  // `span` (a joined one, in the page's copy) with joinedSpanStamp merged.
+  // Answers its id.
+  stampJoinedSpan(span) {
+    const stamp = this.joinedSpanStamp;
+    if (stamp) span.metadata = mergeMetadata(span.metadata || {}, stamp);
+    return span.id;
   }
   reviewable(metadata) {
     return this.writer.reviewable(metadata);

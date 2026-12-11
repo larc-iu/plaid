@@ -290,9 +290,9 @@ class Context:
         # The morpheme made for each unsegmented word's derived one, by the
         # derived id, so every write naming it names the one token.
         self.materialized: Dict[str, str] = {}
-        # The spans a word merge keeps, (op, span id): core's join restamps
-        # each by what it holds (HUNT-model M1), and the approval confirms
-        # one left machine-made once the merges stand.
+        # The spans a merge joins a value into, (op, span id, document):
+        # core's join gives each the mark of what most needs review, and
+        # the approval stamps them once the merges stand (`_confirm_merged`).
         self.merged_spans: List[tuple] = []
         # The span each sentence a link of the plan joins is given, by the
         # sentence's id, when it held none (`_link_end`).
@@ -810,25 +810,32 @@ def _merge(ctx: Context, op, key: str, others: List[str]) -> int:
     return 1
 
 
-def _apply_merge_words(ctx: Context, op) -> int:
+def _note_joined(ctx: Context, op) -> None:
     # Only a span core joins a value into (``value`` set, as the card's
     # "values combined" note says). One it keeps as stored is not the
-    # approval's to confirm.
-    kept = [(op, s['keep_id']) for s in op.get('spans') or []
+    # approval's to stamp.
+    doc = op.get('document_id') or ctx.b.document
+    kept = [(op, s['keep_id'], doc) for s in op.get('spans') or []
             if s.get('keep_id') and s.get('value') is not None]
     if kept:
         ctx.merged_spans += kept
         ctx.defer(op, 'merged')
+
+
+def _apply_merge_words(ctx: Context, op) -> int:
+    _note_joined(ctx, op)
     return _merge(ctx, op, 'word_id', list(op['other_ids']))
 
 
 def _confirm_merged(ctx: Context) -> None:
-    """The approval's word on the values a word merge joined. Core stamps a
-    joined span by what it holds, so values that were all unverified machine
-    output join as machine output, and the plan the user approved confers
-    verified (``Stamps.confirm``). A span a person's value made theirs is left
-    as core stamped it. Read once the merges stand, then written in a batch
-    of its own under the plan's operation."""
+    """The approval's word on the values a merge joined. Core gives a joined
+    span the mark of the value in it that most needs review. A contributor's
+    approval is their edit of every value a merge of words or sentences
+    joined, so each is marked contributed (``WriterPolicy.edit_stamp``), as
+    the editor's merge marks it. Any other approval confirms a joined word
+    value left machine-made (``Stamps.confirm``), and leaves the rest as core
+    stamped it. Read once the merges stand, then written in a batch of its
+    own under the plan's operation."""
     if not ctx.merged_spans:
         return
     ctx.b.flush()
@@ -836,9 +843,10 @@ def _confirm_merged(ctx: Context) -> None:
     # as written.
     for op in ctx.later.get('merged', ()):
         ctx.b.finish(op)
+    contributor = ctx.stamps.policy.is_contributor and not ctx.stamps.machine
     by_doc: Dict[Optional[str], List[tuple]] = {}
-    for op, sid in ctx.merged_spans:
-        by_doc.setdefault(op.get('document_id'), []).append((op, sid))
+    for op, sid, doc in ctx.merged_spans:
+        by_doc.setdefault(doc, []).append((op, sid))
     for doc_id, pairs in by_doc.items():
         if not doc_id:
             continue
@@ -847,9 +855,14 @@ def _confirm_merged(ctx: Context) -> None:
                  for sl in tk.get('span_layers') or [] for sp in sl.get('spans') or []}
         for op, sid in pairs:
             sp = spans.get(sid)
-            if sp is None or not is_machine(sp.get('metadata') or {}):
+            if sp is None:
                 continue
-            frag = ctx.stamps.confirm(False)
+            if contributor:
+                frag = ctx.stamps.policy.edit_stamp(sp.get('metadata') or {})
+            elif op['kind'] != 'merge_words' or not is_machine(sp.get('metadata') or {}):
+                continue
+            else:
+                frag = ctx.stamps.confirm(False)
             if frag is None:
                 continue
             with ctx.b.writing_for(op):
@@ -870,6 +883,8 @@ def _apply_merge_sentences(ctx: Context, op) -> int:
             else:
                 ctx.b.add(lambda batch, i=m['id']: batch.relations.set_target(i, links['kept_end']))
         ctx.drop('spans', links['gone_end'])
+    if ctx.stamps.policy.is_contributor and not ctx.stamps.machine:
+        _note_joined(ctx, op)
     return _merge(ctx, op, 'sentence_id', [op['other_id']])
 
 

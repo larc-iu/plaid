@@ -413,11 +413,14 @@ export { valueSetsAllow };
  *   annotations and links before the merge
  * @param {'word'|'sentence'} [scope] the fields of which scope the merge
  *   gathered on the survivor
+ * @returns {object[]} the spans that took a joined value
  */
 export const applyMergeRules = (infoNext, vocabs, survivorId, beginOf, own, scope = 'word') => {
   const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const joined = [];
   for (const sl of infoNext.spanLayers?.[scope] || []) {
-    joinSpansOn(sl, survivorId, beginOf, own.spans);
+    const kept = joinSpansOn(sl, survivorId, beginOf, own.spans);
+    if (kept) joined.push(kept);
   }
   const links = [];
   for (const vocab of Object.values(vocabs || {})) {
@@ -436,4 +439,5 @@ export const applyMergeRules = (infoNext, vocabs, survivorId, beginOf, own, scop
       }
     }
   }
+  return joined;
 };

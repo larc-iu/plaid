@@ -780,6 +780,8 @@ export class ConlluDocument extends DocumentModel {
         survivingProvenance([prevSent, ...between, startsHere].map((tok) => tok.metadata)),
         this.writer.reshapeStamp,
       );
+      const joinStamp = this.writer.isContributor ? this.writer.confirmFragment() : null;
+      const joinedIds = new Set();
       this._applyRawPatch((next, info) => {
         const layer = info.sentenceTokenLayer;
         if (layer?.tokens) {
@@ -803,10 +805,18 @@ export class ConlluDocument extends DocumentModel {
             sp.tokens = [...new Set(sp.tokens.map((id) => (joined.has(id) ? prevSent.id : id)))];
           }
           const rule = singleSpanRule(sl);
-          if (rule) joinSpansOn(sl, prevSent.id, beginOf, own, rule['join-with'] ?? ' | ');
+          const kept =
+            rule && joinSpansOn(sl, prevSent.id, beginOf, own, rule['join-with'] ?? ' | ');
+          // A contributor's merge is their edit of a field it joins two
+          // values into, after the server's join gave it the mark of the
+          // value that most needs review. A verifier's writes nothing.
+          if (kept && joinStamp) {
+            kept.metadata = mergeMetadata(kept.metadata || {}, joinStamp);
+            joinedIds.add(kept.id);
+          }
         }
       });
-      if (between.length === 0 && !patch) {
+      if (between.length === 0 && !patch && !joinedIds.size) {
         return this._queueWrite(label, () =>
           this._client.tokens.merge(settledId(prevSent.id), settledId(startsHere.id)),
         );
@@ -817,6 +827,7 @@ export class ConlluDocument extends DocumentModel {
             b.tokens.merge(settledId(prevSent.id), settledId(tok.id));
           }
           if (patch) b.tokens.patchMetadata(settledId(prevSent.id), metadataOps(patch));
+          for (const id of joinedIds) b.spans.patchMetadata(settledId(id), metadataOps(joinStamp));
         }),
       );
     }

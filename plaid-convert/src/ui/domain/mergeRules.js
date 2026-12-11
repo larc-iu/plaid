@@ -8,7 +8,7 @@
 // Generic over the document read's span layers, with nothing of any app.
 // Relative imports only, so plaid-ud's node suite and igt's setup can load it.
 
-import { PROV, PROVENANCE_KEYS, isMachine } from '../../client/provenance.js';
+import { PROV, PROVENANCE_KEYS, needsReview } from '../../client/provenance.js';
 import { valueSetAllows } from '../../client/constraints.js';
 
 const byId = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -30,22 +30,24 @@ export const valueSetsAllow = (layer, value) =>
     .every((c) => valueSetAllows(c, value));
 
 /**
- * The metadata a joined span holds (plaid-core `joined-provenance`,
- * HUNT-model M1): `inputs` are the spans joined, the kept one first and then
- * in the join's order, and `joined` the value it now holds. A person's value
- * in the join (anything but an unverified machine value) makes it that
- * person's, the first such input's provenance keys. Unverified machine values
- * alone keep the first one's, so a blank kept span gives its empty stamp to
- * no machine value. Either way the producer's probability goes when
- * the value held is not the one it weighed. The kept span's other keys stay.
+ * The metadata a joined span holds (plaid-core `joined-provenance`): `inputs`
+ * are the spans joined, the kept one first and then in the join's order, and
+ * `joined` the value it now holds. It takes the mark of the input that most
+ * needs review, as a merged token does (survivingProvenance): the first value
+ * in the join that is unreviewed machine or contributed work, else the first
+ * that carries any provenance, else none. Only the inputs whose value is in
+ * the join count, so a blank kept span gives its stamp to nothing. Either way
+ * the producer's probability goes when the value held is not the one it
+ * weighed. The kept span's other keys stay.
  */
 const joinedMetadata = (inputs, joined) => {
   const held = inputs.filter((s) => typeof s.value === 'string' && s.value.trim() !== '');
-  const from = held.find((s) => !isMachine(s.metadata)) ?? held[0] ?? inputs[0];
-  const keepProb = joined === from.value;
+  const carrying = (held.length ? held : inputs).filter((s) => s.metadata?.[PROV.key] != null);
+  const from = carrying.find((s) => needsReview(s.metadata)) ?? carrying[0] ?? null;
+  const keepProb = from != null && joined === from.value;
   const out = { ...(inputs[0].metadata || {}) };
   for (const k of PROVENANCE_KEYS) {
-    const v = from.metadata?.[k];
+    const v = from?.metadata?.[k];
     if (v != null && (keepProb || k !== PROV.probKey)) out[k] = v;
     else delete out[k];
   }
@@ -64,13 +66,14 @@ const sameMetadata = (a, b) => {
  * Apply the join to span layer `sl` in place, over the spans now on
  * `survivorId` alone. `beginOf` gives where each moved span's token began
  * before the merge (the join's order), `own` the ids of the spans the
- * survivor had before it, and `joinWith` the rule's separator.
+ * survivor had before it, and `joinWith` the rule's separator. Answers the
+ * span that took the joined value, or null when nothing was joined.
  */
 export const joinSpansOn = (sl, survivorId, beginOf, own, joinWith = ' | ') => {
   const onSurvivor = (sl.spans || []).filter(
     (s) => s.tokens?.length === 1 && s.tokens[0] === survivorId,
   );
-  if (onSurvivor.length < 2) return;
+  if (onSurvivor.length < 2) return null;
   const ids = onSurvivor.map((s) => s.id).sort(byId);
   const keepId = ids.find((id) => own.has(id)) ?? ids[0];
   const keep = onSurvivor.find((s) => s.id === keepId);
@@ -89,11 +92,13 @@ export const joinSpansOn = (sl, survivorId, beginOf, own, joinWith = ' | ') => {
     }
     if (strings.length) joined = strings.join(joinWith);
   }
-  if (valueSetsAllow(sl, joined)) {
+  const joins = valueSetsAllow(sl, joined);
+  if (joins) {
     const md = joinedMetadata([keep, ...others], joined);
     if (!sameMetadata(md, keep.metadata)) keep.metadata = md;
     keep.value = joined;
   }
   const dead = new Set(others.map((s) => s.id));
   sl.spans = sl.spans.filter((s) => !dead.has(s.id));
+  return joins ? keep : null;
 };

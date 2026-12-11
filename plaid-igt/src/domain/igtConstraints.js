@@ -10,13 +10,24 @@
 
 // Relative imports only: project setup (executeSetup.js) runs this from plain
 // node too.
-import { uuidv7 } from '@larc-iu/plaid-client';
+import { metadataOps, uuidv7 } from '@larc-iu/plaid-client';
 import { IGT_NAMESPACE, fieldConfigCells } from './igtConfig.js';
 import { findDoubles } from './doubles.js';
+import { settledId } from '../../../plaid-ui/src/domain/pendingIds.js';
 import { ensureLayerConstraints } from '../../../plaid-ui/src/lib/layerConstraints.js';
 import { declareIgtRulesWith, newFieldLayer, savedListsToAsk } from './igtLayerRules.js';
 
 export * from './igtLayerRules.js';
+
+/**
+ * Queue on batch `b`, after a merge, `stamp` (the writer's joinedSpanStamp)
+ * on each span the merge joined a value into, by id. Nothing when the stamp
+ * is null.
+ */
+export const sendJoinedStamps = (b, spanIds, stamp) => {
+  if (!stamp) return;
+  for (const id of spanIds) b.spans.patchMetadata(settledId(id), metadataOps(stamp));
+};
 
 /**
  * Queue on batch `b` a new field's span layer under `parentLayerId`

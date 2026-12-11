@@ -1261,22 +1261,29 @@
                                           (cons keep-value others)))]
             (if (seq strings) (str/join join-with strings) keep-value))))
 
+(defn- needs-review?
+  "Whether metadata map `m` marks work a verifier has still to look at:
+  `prov` present (machine or contributed) and no `provConfirmed: true`."
+  [m]
+  (and (some? (get m "prov")) (not (true? (get m "provConfirmed")))))
+
 (defn- joined-provenance
   "The provenance keys a joined span holds, from `inputs`, each `{:value
   :metadata}`, keep's first and then in the join's order, and `joined`, the
-  value it now holds. A person's value in the join (anything but an
-  unverified machine value) makes it that person's: the first such input's
-  keys. Unverified machine values alone keep the first one's keys, so a blank
-  kept span gives its empty stamp to no machine value. Either way provProb,
-  the producer's probability for the value it gave, goes when `joined` is not
-  that value (the R5 rule)."
+  value it now holds. It takes the mark of the input that most needs review,
+  as a merged token does: the first value in the join that is unreviewed
+  machine or contributed work, else the first that carries any provenance,
+  else none, so unreviewed work is seen and not absorbed into a person's.
+  Only the inputs whose value is in the join count, so a blank kept span gives
+  its stamp to nothing. Either way provProb, the producer's probability for
+  the value it gave, goes when `joined` is not that value (the R5 rule)."
   [inputs joined]
   (let [held (filter #(and (string? (:value %)) (not (js-blank? (:value %)))) inputs)
-        from (or (first (remove (comp machine-unverified? :metadata) held))
-                 (first held)
-                 (first inputs))
+        carrying (filter #(some? (get (:metadata %) "prov")) (if (seq held) held inputs))
+        from (or (first (filter (comp needs-review? :metadata) carrying))
+                 (first carrying))
         prov (select-keys (:metadata from) provenance-keys)]
-    (cond-> prov (not= joined (:value from)) (dissoc "provProb"))))
+    (cond-> prov (and from (not= joined (:value from))) (dissoc "provProb"))))
 
 (defn- restamp-joined!
   "Give span `keep-id` the provenance `joined-provenance` settles on, its

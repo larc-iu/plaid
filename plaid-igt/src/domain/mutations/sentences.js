@@ -16,7 +16,7 @@ import {
   survivorPatch,
 } from '../tokenReshape.js';
 import { reparentSpans } from './reparent.js';
-import { applyMergeRules } from '../igtConstraints.js';
+import { applyMergeRules, sendJoinedStamps } from '../igtConstraints.js';
 import { pendingId, settledId } from '@ui/domain/pendingIds.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -191,6 +191,9 @@ export const sentenceMutations = {
       }
     }
     const linkPlan = planLinkMerge(info, prev.id, sentenceId);
+    // The fields the merge joins a value into, stamped as a contributor's
+    // edit when the writer is one (stampJoinedSpan).
+    const joined = new Set();
     this._applyRawPatch((next, infoNext) => {
       const tokens = infoNext.sentenceTokenLayer?.tokens;
       if (!Array.isArray(tokens)) return;
@@ -207,7 +210,9 @@ export const sentenceMutations = {
       // showed one value while the server held both, and the next edit of it
       // wrote over the other's.
       reparentSpans(infoNext.spanLayers?.sentence, new Set([sentenceId]), prev.id);
-      applyMergeRules(infoNext, null, prev.id, beginOf, own, 'sentence');
+      for (const sp of applyMergeRules(infoNext, null, prev.id, beginOf, own, 'sentence')) {
+        joined.add(this.stampJoinedSpan(sp));
+      }
       mergeLinkEnds(infoNext, prev.id, sentenceId, linkPlan);
     });
     return (b) => {
@@ -223,6 +228,7 @@ export const sentenceMutations = {
       }
       b.tokens.merge(settledId(prev.id), settledId(sentenceId));
       if (patch) b.tokens.patchMetadata(settledId(prev.id), metadataOps(patch));
+      sendJoinedStamps(b, joined, this.joinedSpanStamp);
     };
   },
 

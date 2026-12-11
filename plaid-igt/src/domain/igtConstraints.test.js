@@ -190,7 +190,7 @@ describe('the screen after a word merge', () => {
     ]);
   });
 
-  it('stamps the joined value from what it holds, as the server does (HUNT-model M1)', () => {
+  it('stamps the joined value with the mark of what most needs review, as the server does (PROVAUDIT A1)', () => {
     const machine = (prob) => ({
       prov: 'inferred',
       provSource: 'service:m',
@@ -206,20 +206,27 @@ describe('the screen after a word merge', () => {
       applyMergeRules(next, {}, 'w-1', new Map([['c', 4]]), own);
       return next.spanLayers.word[0].spans[0];
     };
-    // A person's value in it makes it the person's, the other keys kept.
+    const { provProb: _p, ...unweighed } = machine(0.4);
+    // A machine value in it keeps the machine's mark, without provProb, the
+    // other keys kept, whichever side it is on.
     expect(join({ ...machine(0.4), note: 'kept' }, {})).toMatchObject({
       value: 'x | y',
-      metadata: { note: 'kept' },
+      metadata: { ...unweighed, note: 'kept' },
     });
-    expect(join({ ...machine(0.4), note: 'kept' }, {}).metadata.prov).toBeUndefined();
-    expect(join({}, machine(0.4)).metadata).toEqual({});
-    expect(join(machine(0.4), { prov: 'contributed', provSource: 'user:b' }).metadata).toEqual({
+    expect(join({}, machine(0.4)).metadata).toEqual(unweighed);
+    // A contributor's beside a person's: the contributor's.
+    expect(join({}, { prov: 'contributed', provSource: 'user:b' }).metadata).toEqual({
       prov: 'contributed',
       provSource: 'user:b',
     });
+    // The first that needs review wins: here the machine's, before the contributor's.
+    expect(join(machine(0.4), { prov: 'contributed', provSource: 'user:b' }).metadata).toEqual(
+      unweighed,
+    );
+    // Two people's values: no mark.
+    expect(join({}, {}).metadata).toEqual({});
     // Machine and machine stay machine, with no provProb for the joined value.
-    const { provProb: _p, ...rest } = machine(0.4);
-    expect(join(machine(0.4), machine(0.9)).metadata).toEqual(rest);
+    expect(join(machine(0.4), machine(0.9)).metadata).toEqual(unweighed);
     // A blank kept span and a machine value: the machine's, as it gave it
     // (REV-R4-TOKENS T2), not the blank span's empty stamp.
     const blank = info([
