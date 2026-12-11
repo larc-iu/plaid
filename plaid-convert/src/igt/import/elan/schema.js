@@ -343,17 +343,21 @@ const identityOf = (node, role, sentencesByRole) => {
 /**
  * Join the groups' nodes into one list of ROWS, the mapping table's. The
  * largest group's nodes are rows as they are. A node of another group joins
- * the one row with its identity (identityOf), or, when there is none or more
- * than one, becomes a row of its own under the row its parent joined. Each
+ * the one row with its identity (identityOf). Of several such rows it joins
+ * the one made from a node with its own key, the same place in the tree.
+ * Otherwise it becomes a row of its own under the row its parent joined. Each
  * group gets `rowOf`, its node keys to row keys.
  *
  * A row holds every tier of every file that joined it. `files` names those
  * files in the batch's order and `fileCount` counts them. `aliases` are the
  * other names the sentences go by when they join by role alone.
  *
- * A row is keyed by the node it was made from, or `<group>\0<node key>` when
- * an earlier group's row has that key, so a choice made on a row holds while
- * files come and go.
+ * A row is keyed by the node it was made from. Where an earlier row has that
+ * key, the role suggested for it follows in brackets, `Paragraph:default
+ * (utterance)`, and again for as long as the key is taken, so no two rows
+ * share a key whatever a tier is named. A choice made on a row holds while
+ * files come and go, as long as the suggestion for it holds, and the
+ * suggestion is made from the files of its tree shape together.
  *
  * `apart` is set where the sentences, words or morphemes of some files are
  * one row and those of other files another (splitRoles). A node under such a
@@ -364,6 +368,7 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
   const rows = new Map();
   const byIdentity = new Map();
   const suggested = {};
+  const madeFrom = new Map();
   const spine = (key) => key != null && SPINE.includes(suggested[key]);
   const underSame = (row, parent) =>
     row.parentKey === parent || (!spine(row.parentKey) && !spine(parent));
@@ -376,7 +381,10 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
       const parent = node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null;
       const all = byIdentity.get(id) ?? [];
       const matches = apart ? all.filter((k) => underSame(rows.get(k), parent)) : all;
-      let row = gi > 0 && matches.length === 1 ? rows.get(matches[0]) : null;
+      // Of several, the one made from a tier in the same place in the tree.
+      const own =
+        matches.length > 1 ? matches.filter((k) => madeFrom.get(k) === node.key) : matches;
+      let row = gi > 0 && own.length === 1 ? rows.get(own[0]) : null;
       // Two nodes of one group are two rows, however alike they read.
       if (row && joined.has(row.key)) row = null;
       if (row) {
@@ -393,7 +401,8 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
           row.aliases.push(node.baseName);
         }
       } else {
-        const key = rows.has(node.key) ? `${gi}\u0000${node.key}` : node.key;
+        let key = node.key;
+        while (rows.has(key)) key = `${key} (${role})`;
         row = {
           ...node,
           key,
@@ -406,6 +415,7 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
           fileCount: 0,
         };
         rows.set(key, row);
+        madeFrom.set(key, node.key);
         byIdentity.set(id, [...all, key]);
         suggested[key] = role;
       }

@@ -604,6 +604,60 @@ describe('the package with files that differ', () => {
     }
   });
 
+  it('keys a second row of one place by the role suggested for it, while that holds', async () => {
+    // In the files with Pause filled, Pause is the sentences and ID is left
+    // out. In the files with a note on ID, Pause is short and ID is the
+    // sentences. Both trees have ID:utt and Pause:utt, so the rows of the
+    // smaller tree shape are keyed with their role.
+    const paused = (name) =>
+      bytesOf(name, [
+        { id: 'ID', type: 'utt', values: ['1', '2'] },
+        { id: 'Pause', type: 'utt', values: ['uh', 'um', 'hm'] },
+      ]);
+    const noted = (name) =>
+      bytesOf(name, [
+        { id: 'ID', type: 'utt', values: ['1', '2'] },
+        { id: 'N', type: 'note', parent: 'ID', values: ['a', 'b'] },
+        { id: 'Pause', type: 'utt', values: ['uh'] },
+      ]);
+    const rows = async (batch, choices) =>
+      (await describeImport(batch, given({ from: 'eaf', choices }))).choices.roles;
+    const three = [paused('p1.eaf'), paused('p2.eaf'), paused('p3.eaf'), noted('n1.eaf')];
+    const roles = await rows(three);
+    expect(roles.items.map((i) => [i.key, roles.value[i.key]])).toEqual([
+      ['ID:utt', ROLES.OFF],
+      ['Pause:utt', ROLES.UTTERANCE],
+      ['ID:utt (utterance)', ROLES.UTTERANCE],
+      ['ID:utt/N:note', ROLES.SENTENCE_FIELD],
+      ['Pause:utt (off)', ROLES.OFF],
+    ]);
+    for (const { key } of roles.items) expect(key).toMatch(/^[\x20-\x7e]+$/);
+    // A choice on a row of the smaller shape holds with a file more or less,
+    // so long as the files with Pause filled stay the larger shape.
+    const choices = { roles: { value: { 'ID:utt (utterance)': ROLES.OFF } } };
+    for (const batch of [
+      three,
+      three.slice(1),
+      [...three, noted('n2.eaf')],
+      [...three.slice(1), noted('n2.eaf')],
+    ]) {
+      expect((await rows(batch, choices)).value['ID:utt (utterance)']).toBe(ROLES.OFF);
+    }
+    // Once the files with a note on ID are the larger shape, their rows have
+    // the bare keys and the others take their role, so the saved key names
+    // no row and the choice is refused.
+    const flipped = [paused('p1.eaf'), noted('n1.eaf'), noted('n2.eaf')];
+    const after = await rows(flipped);
+    expect(after.items.map((i) => i.key)).toEqual([
+      'ID:utt',
+      'ID:utt/N:note',
+      'Pause:utt',
+      'ID:utt (off)',
+      'Pause:utt (utterance)',
+    ]);
+    await expect(rows(flipped, choices)).rejects.toThrow(/there is no "ID:utt \(utterance\)"/);
+  });
+
   it('says before the import which files have no sentences, and converts them', async () => {
     const pause = (values) =>
       eafOf([
