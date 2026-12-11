@@ -11,9 +11,7 @@
             [plaid.sql.common :as psc]
             [plaid.sql.project :as prj]
             [plaid.sql.user :as user]
-            [plaid.sql.vocab-layer :as vocab])
-  (:import (java.time Instant)
-           (java.time.format DateTimeParseException)))
+            [plaid.sql.vocab-layer :as vocab]))
 
 (defn get-vocab-id
   "Extract vocab ID from request parameters"
@@ -48,36 +46,11 @@
    [:get #"/api/v1/vocab-layers/[0-9a-fA-F-]{36}/items/[0-9a-fA-F-]{36}/?"]
    [:post #"/api/v1/vocab-layers/[0-9a-fA-F-]{36}/items/[0-9a-fA-F-]{36}/restore/?"]])
 
-(defn wrap-reject-as-of-elsewhere
+(def wrap-reject-as-of-elsewhere
   "`wrap-reject-as-of` for every route of the vocabulary group but the three
   that read or restore at a time (`as-of-routes`), which parse the value
   themselves."
-  [handler]
-  (let [reject (prm/wrap-reject-as-of handler)]
-    (fn [{:keys [request-method uri] :as request}]
-      (if (some (fn [[m re]] (and (= m request-method) (re-matches re (or uri ""))))
-                as-of-routes)
-        (handler request)
-        (reject request)))))
-
-(defn- parse-as-of
-  "The `?as-of=` value as an Instant, or nil when it does not parse."
-  [s]
-  (when s
-    (try (Instant/parse s) (catch DateTimeParseException _ nil))))
-
-(def ^:private invalid-as-of
-  "Invalid as-of value (expected ISO-8601 instant, e.g. 2026-05-28T09:00:00Z): ")
-
-(defn- history-error
-  "A thrown history read as a response: a structured code where the throw
-  carries one (404, 400), 400 for a time below the pruned history."
-  [e]
-  (let [{:keys [code type]} (ex-data e)]
-    (if (= type :history/pruned)
-      {:status 400 :body {:error (ex-message e)}}
-      {:status (or code 500)
-       :body {:error (if (and code (< code 500)) (ex-message e) "Internal error")}})))
+  (prm/wrap-reject-as-of-except as-of-routes))
 
 (def vocab-layer-routes
   ["/vocab-layers"
@@ -124,9 +97,9 @@
                           :parameters
                           db :db
                           :as req}]
-                      (let [ts (parse-as-of as-of)]
+                      (let [ts (prm/parse-as-of as-of)]
                         (if (and as-of (nil? ts))
-                          {:status 400 :body {:error (str invalid-as-of as-of)}}
+                          {:status 400 :body {:error (str prm/invalid-as-of as-of)}}
                           (try
                             (let [vocab-layer (if ts
                                                 (hread/get-vocab-at db id ts include-items)
@@ -138,7 +111,7 @@
                                  :body {:error (if ts
                                                  "The vocabulary did not exist at that time."
                                                  "Vocab layer not found")}}))
-                            (catch clojure.lang.ExceptionInfo e (history-error e))))))}
+                            (catch clojure.lang.ExceptionInfo e (prm/history-error e))))))}
 
      :patch {:summary (str "Update a vocab layer's name. Requires maintainer rights on its home project. A new name "
                            "restates every document linking the vocabulary: "
@@ -261,13 +234,13 @@
            :middleware [[pra/wrap-vocab-reader-required get-vocab-id]]
            :parameters {:query [:map [:as-of :string]]}
            :handler (fn [{{{:keys [id item-id]} :path {:keys [as-of]} :query} :parameters db :db}]
-                      (if-let [ts (parse-as-of as-of)]
+                      (if-let [ts (prm/parse-as-of as-of)]
                         (try
                           (if-let [item (hread/get-vocab-item-at db id item-id ts)]
                             {:status 200 :body item}
                             {:status 404 :body {:error "The entry did not exist at that time."}})
-                          (catch clojure.lang.ExceptionInfo e (history-error e)))
-                        {:status 400 :body {:error (str invalid-as-of as-of)}}))}}]
+                          (catch clojure.lang.ExceptionInfo e (prm/history-error e)))
+                        {:status 400 :body {:error (str prm/invalid-as-of as-of)}}))}}]
 
    ["/:id/items/:item-id/restore"
     {:parameters {:path [:map [:id :uuid] [:item-id :uuid]]}
@@ -288,15 +261,15 @@
             :handler (fn [{{{:keys [id item-id]} :path {:keys [as-of dry-run]} :query} :parameters
                            db :db
                            user-id :user/id :as req}]
-                       (let [ts (parse-as-of as-of)]
+                       (let [ts (prm/parse-as-of as-of)]
                          (cond
                            (nil? ts)
-                           {:status 400 :body {:error (str invalid-as-of as-of)}}
+                           {:status 400 :body {:error (str prm/invalid-as-of as-of)}}
 
                            dry-run
                            (try
                              {:status 200 :body (vrestore/preview db id item-id ts)}
-                             (catch clojure.lang.ExceptionInfo e (history-error e)))
+                             (catch clojure.lang.ExceptionInfo e (prm/history-error e)))
 
                            :else
                            (let [{:keys [success extra documents] :as result}

@@ -36,7 +36,8 @@
             [plaid.media.storage :as media]
             [plaid.sql.audit-write :as psaw]
             [plaid.sql.common :as psc]
-            [plaid.sql.document-rows :as drows])
+            [plaid.sql.document-rows :as drows]
+            [plaid.sql.project :as prj])
   (:import (java.time Instant ZonedDateTime)
            (java.util Date))
   (:refer-clojure :exclude [get]))
@@ -541,3 +542,93 @@
   `vocab-item-row-at`)."
   [db vocab-id item-id ts]
   (some-> (vocab-item-row-at db vocab-id item-id ts) build-vocab-item))
+
+;; ============================================================
+;; Projects
+;;
+;; A project at a time is its own row (with the ACL and the linked
+;; vocabularies folded onto it), its layers, the rows of its vocabularies,
+;; and the document rows that were in it. Every one of those tables is
+;; audited whole, so nothing here is read live. What a document held at the
+;; time is the document's own read (`document-rows-at`).
+;; ============================================================
+
+(defn- entity-at
+  [db table id bound]
+  (some-> (fold-rows (q-target-rows db table [id] bound))
+          (clojure.core/get [table (str id)])
+          coerce-entity))
+
+(defn project-rows-at
+  "Project `project-id` at time `ts`, as the audit log folds it:
+  `{:project row :acl {:readers [...] :writers [...] :maintainers [...]}
+  :text-layers [...] :token-layers [...] :span-layers [...]
+  :relation-layers [...] :vocab-layers [...]}`, the vocabularies being those
+  the project had linked then, its own and borrowed. A column added after
+  `ts` is absent from the rows. nil when the project did not exist at `ts`,
+  or has since been deleted (see `project-live?`)."
+  [db project-id ts]
+  (let [bound (bound-at db ts)
+        project (entity-at db "projects" project-id bound)]
+    (when (and project (project-live? db project-id))
+      (let [pid (str project-id)
+            layers (fold-rows (q-layer-rows db bound))
+            children (fn [table fk parents]
+                       (let [ids (into #{} (map (comp str :id)) parents)]
+                         (filterv #(contains? ids (str (fk %))) (entities-of layers table))))
+            text-layers (filterv #(= pid (str (:project_id %))) (entities-of layers "text_layers"))
+            token-layers (children "token_layers" :text_layer_id text-layers)
+            span-layers (children "span_layers" :token_layer_id token-layers)]
+        {:project (dissoc project :readers :writers :maintainers :vocabs)
+         :acl (select-keys project [:readers :writers :maintainers])
+         :text-layers text-layers
+         :token-layers token-layers
+         :span-layers span-layers
+         :relation-layers (children "relation_layers" :span_layer_id span-layers)
+         :vocab-layers (entities-of (fold-rows (q-target-rows db "vocab_layers" (:vocabs project) bound))
+                                    "vocab_layers")}))))
+
+(defn get-project-at
+  "Shape of `plaid.sql.project/get` at time `ts`, or nil (see
+  `project-rows-at`)."
+  [db project-id ts]
+  (when-let [{:keys [project] :as rows} (project-rows-at db project-id ts)]
+    (prj/assemble project rows)))
+
+(defn project-document-rows-at
+  "The `documents` rows that were in project `project-id` at time `ts`, each
+  with its `:metadata` fold where it had any, in no order. Documents deleted
+  since are among them. Empty when the project did not exist then, nil when
+  it has since been deleted (see `project-live?`).
+
+  The candidates are the project's documents now and every document ever
+  deleted, of any project (one range of the partial index on deletes): a
+  document never changes project, so one that was in this project at `ts`
+  is one or the other."
+  [db project-id ts]
+  (when (project-live? db project-id)
+    (let [bound (bound-at db ts)
+          pid (str project-id)
+          ids (distinct
+               (concat (map (comp str :id)
+                            (psc/q db {:select [:id] :from [:documents] :where [:= :project_id project-id]}))
+                       (map :target_id
+                            (psc/q db {:select [:target_id]
+                                       :from [:audit_writes]
+                                       :where [:and [:= :target_table "documents"]
+                                               [:= :change_type "delete"]]}))))
+          ;; The fold keys by id, so the chunks fold in any order.
+          folded (fold-rows (mapcat #(q-target-rows db "documents" % bound) (partition-all 500 ids)))]
+      (filterv #(= pid (str (:project_id %))) (entities-of folded "documents")))))
+
+(defn get-project-documents-at
+  "The entries of `plaid.sql.project/get-documents-page` at time `ts`, every
+  one of them, in no order: the documents project `project-id` held then.
+  nil when the project has since been deleted."
+  [db project-id ts]
+  (some->> (project-document-rows-at db project-id ts)
+           (mapv (fn [r] {:document/id            (:id r)
+                          :document/name          (:name r)
+                          :document/version       (:version r)
+                          :document/time-created  (:created_at r)
+                          :document/time-modified (:modified_at r)}))))

@@ -82,55 +82,23 @@
 ;; Layer enrichment
 ;; ============================================================
 
-(defn- enrich-layers
-  "Build the nested layer hierarchy for `project-bare`. Adds
-  :project/text-layers and :project/vocabs."
-  [db project-bare]
-  (let [project-id (:project/id project-bare)
-        ;; text layers
-        txtl-rows (psc/q db {:select [:*]
-                             :from [:text_layers]
-                             :where [:= :project_id project-id]
-                             :order-by [:order_idx]})
-        txtl-ids (mapv :id txtl-rows)
-        ;; token layers under those text layers
-        tokl-rows (if (empty? txtl-ids)
-                    []
-                    (psc/q db {:select [:*]
-                               :from [:token_layers]
-                               :where [:in :text_layer_id txtl-ids]
-                               :order-by [:order_idx]}))
-        tokl-by-txtl (group-by :text_layer_id tokl-rows)
-        tokl-ids (mapv :id tokl-rows)
-        ;; span layers under those token layers
-        sl-rows (if (empty? tokl-ids)
-                  []
-                  (psc/q db {:select [:*]
-                             :from [:span_layers]
-                             :where [:in :token_layer_id tokl-ids]
-                             :order-by [:order_idx]}))
-        sl-by-tokl (group-by :token_layer_id sl-rows)
-        sl-ids (mapv :id sl-rows)
-        ;; relation layers under those span layers
-        rl-rows (if (empty? sl-ids)
-                  []
-                  (psc/q db {:select [:*]
-                             :from [:relation_layers]
-                             :where [:in :span_layer_id sl-ids]
-                             :order-by [:order_idx]}))
-        rl-by-sl (group-by :span_layer_id rl-rows)
-        ;; vocabs, its own and borrowed
-        vocab-rows (psc/q db {:select [:vl.*]
-                              :from [[:vocab_layers :vl]]
-                              :join [[:project_vocabs :pv]
-                                     [:= :pv.vocab_layer_id :vl.id]]
-                              :where [:= :pv.project_id project-id]})
-        ;; Bottom-up assembly
-        build-rl (fn [rl-row] (row->relation-layer rl-row))
+(defn assemble
+  "The nested shape of `get` from rows: the `projects` row, `acl` as
+  `{:readers [...] :writers [...] :maintainers [...]}`, the rows of the four
+  layer tables that belong to the project, and its vocabularies' rows, its
+  own and borrowed. The live read and the read as of a time
+  (`plaid.history.read/get-project-at`) both hand their rows here, so the
+  two cannot drift apart. Layers come out by `order_idx` under their
+  parent, vocabularies by id."
+  [project-row {:keys [acl text-layers token-layers span-layers relation-layers vocab-layers]}]
+  (let [by (fn [k rows] (group-by k (sort-by :order_idx rows)))
+        tokl-by-txtl (by :text_layer_id token-layers)
+        sl-by-tokl (by :token_layer_id span-layers)
+        rl-by-sl (by :span_layer_id relation-layers)
         build-sl (fn [sl-row]
                    (assoc (row->span-layer sl-row)
                           :span-layer/relation-layers
-                          (mapv build-rl (clojure.core/get rl-by-sl (:id sl-row) []))))
+                          (mapv row->relation-layer (clojure.core/get rl-by-sl (:id sl-row) []))))
         build-tokl (fn [tokl-row]
                      (assoc (row->token-layer tokl-row)
                             :token-layer/span-layers
@@ -138,27 +106,37 @@
         build-txtl (fn [txtl-row]
                      (assoc (row->text-layer txtl-row)
                             :text-layer/token-layers
-                            (mapv build-tokl (clojure.core/get tokl-by-txtl (:id txtl-row) []))))
-        enriched-text-layers (mapv build-txtl txtl-rows)
-        enriched-vocabs (mapv row->vocab-layer vocab-rows)]
-    (assoc project-bare
-           :project/text-layers enriched-text-layers
-           :project/vocabs enriched-vocabs)))
+                            (mapv build-tokl (clojure.core/get tokl-by-txtl (:id txtl-row) []))))]
+    (assoc (row->project-bare project-row)
+           :project/readers     (vec (:readers acl))
+           :project/writers     (vec (:writers acl))
+           :project/maintainers (vec (:maintainers acl))
+           :project/text-layers (mapv build-txtl (sort-by :order_idx text-layers))
+           :project/vocabs (mapv row->vocab-layer (sort-by (comp str :id) vocab-layers)))))
 
-(defn- attach-acl
-  "Add :project/readers, :project/writers, :project/maintainers as
-  vectors of user IDs."
-  [db project-id project-map]
-  (let [rows (psc/q db {:select [:user_id :role]
-                        :from [:project_users]
-                        :where [:= :project_id project-id]})
-        by-role (reduce (fn [acc {:keys [user_id role]}]
-                          (update acc role (fnil conj []) user_id))
-                        {} rows)]
-    (assoc project-map
-           :project/readers     (vec (clojure.core/get by-role "reader" []))
-           :project/writers     (vec (clojure.core/get by-role "writer" []))
-           :project/maintainers (vec (clojure.core/get by-role "maintainer" [])))))
+(declare fetch-project-acl-snapshot)
+
+(defn- read-rows
+  "What `assemble` takes beside the project's own row, read from the tables."
+  [db project-id]
+  (let [children (fn [table fk ids]
+                   (if (empty? ids)
+                     []
+                     (psc/q db {:select [:*] :from [table] :where [:in fk ids]})))
+        txtl-rows (psc/q db {:select [:*] :from [:text_layers] :where [:= :project_id project-id]})
+        tokl-rows (children :token_layers :text_layer_id (mapv :id txtl-rows))
+        sl-rows (children :span_layers :token_layer_id (mapv :id tokl-rows))]
+    {:acl (fetch-project-acl-snapshot db project-id)
+     :text-layers txtl-rows
+     :token-layers tokl-rows
+     :span-layers sl-rows
+     :relation-layers (children :relation_layers :span_layer_id (mapv :id sl-rows))
+     ;; vocabs, its own and borrowed
+     :vocab-layers (psc/q db {:select [:vl.*]
+                              :from [[:vocab_layers :vl]]
+                              :join [[:project_vocabs :pv]
+                                     [:= :pv.vocab_layer_id :vl.id]]
+                              :where [:= :pv.project_id project-id]})}))
 
 ;; ============================================================
 ;; Reads
@@ -202,12 +180,10 @@
 
 (defn get
   ([db id]
-   (when-let [bare (row->project-bare (psc/q1 db {:select [:*]
-                                                  :from [:projects]
-                                                  :where [:and [:= :id id] [:= :deleted_at nil]]}))]
-     (-> bare
-         (->> (attach-acl db id))
-         (->> (enrich-layers db))))))
+   (when-let [row (psc/q1 db {:select [:*]
+                              :from [:projects]
+                              :where [:and [:= :id id] [:= :deleted_at nil]]})]
+     (assemble row (read-rows db id)))))
 
 (defn maintainer-ids [db id]
   (user-ids-for-role db id "maintainer"))
@@ -317,7 +293,7 @@
                                :order-by [:order_idx]})
           txtl-by-project (group-by :project_id txtl-rows)
           ;; 4) token layers — flattened under text_layer_id (mirrors
-          ;; `enrich-layers`; token-layer hierarchy via
+          ;; `read-rows`; token-layer hierarchy via
           ;; parent_token_layer_id is NOT nested in this response shape)
           tokl-rows (psc/q db {:select [:*]
                                :from [:token_layers]
@@ -357,7 +333,7 @@
                                    :where [:in :project_id project-ids]
                                    :group-by [:project_id]})
           doc-stats-by-project (into {} (map (juxt :project_id identity)) doc-stat-rows)
-          ;; Bottom-up layer builders — identical shape to `enrich-layers`.
+          ;; Bottom-up layer builders — identical shape to `assemble`.
           build-rl (fn [rl-row] (row->relation-layer rl-row))
           build-sl (fn [sl-row]
                      (assoc (row->span-layer sl-row)
@@ -396,7 +372,7 @@
                (get-all-ids db)
                (get-accessible-ids db user-id))]
      ;; Was `(mapv #(get db %) ids)` — N+1 over `ids` with each `get`
-     ;; firing attach-acl + enrich-layers (~6 queries per project). Now a
+     ;; reading the ACL and the layers (~6 queries per project). Now a
      ;; constant number of bulk SELECTs regardless of project count.
      (batch-hydrate-projects db ids)))
   ([db user-id {:keys [limit cursor-vals]}]
@@ -418,7 +394,6 @@
 
 ;; `create` folds the creator's maintainer grant into the project's :insert
 ;; audit image; the ACL snapshot helper is defined further down this file.
-(declare fetch-project-acl-snapshot)
 
 (defn create
   "Create a new project. `attrs` includes :project/name (required), optional
@@ -838,7 +813,7 @@
   into the `projects` row pre/post image produced mixed-shape audit
   records. Precedent: `span.clj/set-tokens` uses `:tokens`
   unnamespaced for the same reason. The namespaced REST shape lives in
-  `attach-acl` / `batch-hydrate-projects` and is unaffected.
+  `assemble` / `batch-hydrate-projects` and is unaffected.
 
   Public so cross-namespace callers (notably `plaid.sql.user/delete`,
   which audits user → project_users FK cascade losses) can reuse it

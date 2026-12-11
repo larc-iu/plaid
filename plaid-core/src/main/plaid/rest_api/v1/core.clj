@@ -18,7 +18,7 @@
             [plaid.rest-api.v1.api-token :refer [api-token-routes]]
             [plaid.rest-api.v1.user-data :refer [user-data-routes]]
             [plaid.rest-api.v1.invite :refer [invite-routes]]
-            [plaid.rest-api.v1.project :refer [project-routes]]
+            [plaid.rest-api.v1.project :as project :refer [project-routes]]
             [plaid.rest-api.v1.message :refer [message-routes]]
             [plaid.rest-api.v1.document :refer [document-routes]]
             [plaid.rest-api.v1.text :refer [text-routes]]
@@ -143,7 +143,6 @@
              ;; by one, a query matches canonically on its own, client events
              ;; are telemetry and service messages are relayed, not stored.
              ["" {:plaid/token-scope pra/user-data-token-scope :plaid/raw-text true} user-data-routes]
-             project-routes
              ["" {:plaid/raw-text true} message-routes]
              text-routes
              text-layer-routes
@@ -172,6 +171,12 @@
             [""
              {:middleware [prm/wrap-route-as-of]}
              document-routes]
+
+            ;; A project is read at a time too, itself and its list of
+            ;; documents. The rest of the group refuses `?as-of=` as above.
+            [""
+             {:middleware [project/wrap-reject-as-of-elsewhere]}
+             project-routes]
 
             ;; A vocabulary's history is read at a time too, on the three
             ;; routes that parse `?as-of=` themselves. The rest of the group

@@ -6,12 +6,23 @@
             [plaid.rest-api.v1.pagination :as pagination]
             [plaid.server.project-removal :as removal]
             [reitit.coercion.malli]
+            [plaid.history.read :as hread]
             [plaid.sql.operation :as op]
+            [plaid.sql.pagination :as sql-pagination]
             [plaid.sql.project :as prj]
             [plaid.sql.vocab-layer :as vocab]))
 
 (defn get-project-id [{params :parameters}]
   (-> params :path :id))
+
+(def ^:private as-of-routes
+  "The routes of this group that take `?as-of=` themselves, as
+  [method path-regex]. Every other one refuses it (`prm/wrap-reject-as-of`)."
+  [[:get #"/api/v1/projects/[0-9a-fA-F-]{36}/?"]
+   [:get #"/api/v1/projects/[0-9a-fA-F-]{36}/documents/?"]])
+
+(def wrap-reject-as-of-elsewhere
+  (prm/wrap-reject-as-of-except as-of-routes))
 
 (def project-routes
   ["/projects"
@@ -41,16 +52,27 @@
 
    ["/:id"
     {:parameters {:path [:map [:id :uuid]]}
-     :get {:summary "Get a project by ID."
+     :get {:summary (str "Get a project by ID. With <query>as-of</query> (an ISO-8601 instant), the project as it "
+                         "was at that time, read from its history: its name, its settings, who held which role, its "
+                         "layers and the vocabularies it had linked. 404 when it did not exist then. Rights are "
+                         "always the live project's, and a deleted project has no history.")
            :middleware [[pra/wrap-reader-required get-project-id]]
-           :handler (fn [{{{:keys [id]} :path} :parameters
+           :parameters {:query [:map [:as-of {:optional true} :string]]}
+           :handler (fn [{{{:keys [id]} :path {:keys [as-of]} :query} :parameters
                           db :db}]
-                      (let [project (prj/get db id)]
-                        (if (some? project)
-                          {:status 200
-                           :body project}
-                          {:status 404
-                           :body {:error "Project not found"}})))}
+                      (let [ts (prm/parse-as-of as-of)]
+                        (if (and as-of (nil? ts))
+                          {:status 400 :body {:error (str prm/invalid-as-of as-of)}}
+                          (try
+                            (let [project (if ts (hread/get-project-at db id ts) (prj/get db id))]
+                              (if (some? project)
+                                {:status 200
+                                 :body project}
+                                {:status 404
+                                 :body {:error (if ts
+                                                 "The project did not exist at that time."
+                                                 "Project not found")}}))
+                            (catch clojure.lang.ExceptionInfo e (prm/history-error e))))))}
 
      :patch {:summary "Update a project's name."
              :middleware [[pra/wrap-maintainer-required get-project-id]]
@@ -96,14 +118,28 @@
 
    ;; Documents (keyset-paginated)
    ["/:id/documents"
-    {:get {:summary "List documents in a project."
+    {:get {:summary (str "List documents in a project. With <query>as-of</query> (an ISO-8601 instant), the "
+                         "documents the project held at that time, those deleted since among them, each with the "
+                         "name, version and times it had then, read from history.")
            :middleware [[pra/wrap-reader-required get-project-id]]
            :parameters {:path [:map [:id :uuid]]
-                        :query (into [:map] pagination/query-params)}
-           :handler (fn [{{{:keys [id]} :path query :query} :parameters db :db}]
-                      (pagination/list-response
-                       query
-                       (fn [opts] (prj/get-documents-page db id opts))))}}]
+                        :query (into [:map [:as-of {:optional true} :string]] pagination/query-params)}
+           :handler (fn [{{{:keys [id]} :path {:keys [as-of] :as query} :query} :parameters db :db}]
+                      (let [ts (prm/parse-as-of as-of)]
+                        (if (and as-of (nil? ts))
+                          {:status 400 :body {:error (str prm/invalid-as-of as-of)}}
+                          (try
+                            (if ts
+                              (let [documents (hread/get-project-documents-at db id ts)]
+                                (pagination/list-response
+                                 query
+                                 (fn [{:keys [limit cursor-vals]}]
+                                   (sql-pagination/paginate-coll
+                                    documents [:document/name :document/id] limit cursor-vals))))
+                              (pagination/list-response
+                               query
+                               (fn [opts] (prj/get-documents-page db id opts))))
+                            (catch clojure.lang.ExceptionInfo e (prm/history-error e))))))}}]
 
    ;; Access management endpoints
    ["/:id"

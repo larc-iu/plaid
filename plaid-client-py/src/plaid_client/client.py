@@ -2565,16 +2565,23 @@ class MessagesResource(_Resource):
 class ProjectsResource(_ConfigMethods, _Resource):
     _kind = 'projects'
 
-    def get(self, id: str) -> Any:
+    def get(self, id: str, *, as_of: str | None = None) -> Any:
         """Get a project by ID.
 
         To fetch the project's document IDs and names, use ``list_documents``
         (the former ``include_documents`` param has been removed server-side).
 
+        With ``as_of``, the project as it was at that instant, read from its
+        history: its name, its settings, who held which role, its layers and
+        the vocabularies it had linked. 404 when it did not exist then. A
+        deleted project has no history.
+
         Args:
             id: The resource ID
+            as_of: The moment to read at (ISO-8601 instant)
         """
-        return self._request('GET', f'/api/v1/projects/{segment(id)}')
+        return self._request('GET', f'/api/v1/projects/{segment(id)}',
+                             query_params={'as-of': as_of})
 
     def list(self) -> Any:
         """List all projects accessible to the current user.
@@ -2603,48 +2610,55 @@ class ProjectsResource(_ConfigMethods, _Resource):
         return iter_pages(self._client, '/api/v1/projects',
                           page_size=page_size)
 
-    def list_documents(self, id: str) -> Any:
+    def list_documents(self, id: str, *, as_of: str | None = None) -> Any:
         """List all documents (IDs and names) in a project.
 
         Transparently follows server-side pagination cursors and returns the
         full flat list. Replaces the removed ``include_documents`` param on
         ``get``.
 
-        Note: this endpoint does not support temporal (``as-of``) queries; the
-        server rejects ``?as-of=`` on the documents-list route with a 400.
+        With ``as_of``, the documents the project held at that instant, those
+        deleted since among them, each with the name, version and times it had
+        then.
 
         Args:
             id: The project ID
+            as_of: The moment to read at (ISO-8601 instant)
         """
-        return list_all(self._client, f'/api/v1/projects/{segment(id)}/documents')
+        return list_all(self._client, f'/api/v1/projects/{segment(id)}/documents',
+                        query={'as-of': as_of})
 
     def list_documents_page(self, id: str, *, limit: int | None = None,
-                            cursor: str | None = None) -> Any:
+                            cursor: str | None = None, as_of: str | None = None) -> Any:
         """List one page of a project's documents.
 
-        Note: this endpoint does not support temporal (``as-of``) queries; the
-        server rejects ``?as-of=`` on the documents-list route with a 400.
+        With ``as_of``, the documents the project held at that instant, those
+        deleted since among them, each with the name, version and times it had
+        then.
 
         Args:
             id: The project ID
             limit: Page size (1..1000)
             cursor: Opaque cursor from a previous page's ``next_cursor``
+            as_of: The moment to read at (ISO-8601 instant)
         """
         return list_page(self._client, f'/api/v1/projects/{segment(id)}/documents',
-                         limit=limit, cursor=cursor)
+                         limit=limit, cursor=cursor, query={'as-of': as_of})
 
-    def iter_documents(self, id: str, *, page_size: int = 1000):
+    def iter_documents(self, id: str, *, page_size: int = 1000, as_of: str | None = None):
         """Iterate over pages of a project's documents, yielding each page's entries.
 
-        Note: this endpoint does not support temporal (``as-of``) queries; the
-        server rejects ``?as-of=`` on the documents-list route with a 400.
+        With ``as_of``, the documents the project held at that instant, those
+        deleted since among them, each with the name, version and times it had
+        then.
 
         Args:
             id: The project ID
             page_size: Page size (1..1000)
+            as_of: The moment to read at (ISO-8601 instant)
         """
         return iter_pages(self._client, f'/api/v1/projects/{segment(id)}/documents',
-                          page_size=page_size)
+                          page_size=page_size, query={'as-of': as_of})
 
     def create(self, name: str, audit_message=None, *, id: str | None = None) -> Any:
         """Create a new project.

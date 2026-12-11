@@ -2037,6 +2037,17 @@ A maintainer can also bring a document back to an earlier state with `POST /api/
 Everything deleted since comes back under its original id, everything added since is removed, and the restore is itself an ordinary entry in the log.
 With `dry-run=true` nothing is written, and the answer says what would change.
 
+== Project Time Travel
+
+A project read accepts an `as-of` time too.
+
+* `projects.get(id, { asOf })` reads the project as it was: its name, its settings, who held which role, its layers and the vocabularies it had linked.
+* `projects.listDocuments(id, { asOf })` lists the documents it held then, those deleted since among them, each with the name and version it had.
+
+In Python the option is `as_of`.
+What a document held at that time is the document's own read at the same `as-of`.
+A deleted project has no history.
+
 == Vocabulary Time Travel
 
 A vocabulary may be linked by several projects, so its history is its own.

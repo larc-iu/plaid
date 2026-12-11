@@ -1605,7 +1605,9 @@ class FakeClient:
         def __init__(self, client):
             self._client = client
 
-        def get(self, id):
+        def get(self, id, *, as_of=None):
+            """``as_of`` is accepted and answered with the fixture as it is, as
+            the document read does."""
             return self._client._project(id, f'/api/v1/projects/{segment(id)}')['project']
 
         def list(self):
@@ -1626,7 +1628,7 @@ class FakeClient:
             return self._client._audit_page(entries, order, limit, cursor, start_time, ops_limit,
                                             entry_id)
 
-        def list_documents(self, id):
+        def list_documents(self, id, *, as_of=None):
             docs = self._client._project(id, f'/api/v1/projects/{segment(id)}/documents')['documents']
             docs = docs.values() if isinstance(docs, dict) else docs
             return [{'id': d.get('id'), 'name': d.get('name'), 'version': d.get('version'),

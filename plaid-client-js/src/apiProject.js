@@ -113,11 +113,19 @@ export function projectsApi(client) {
     /**
      * Get a project by ID. To fetch the project's documents, use
      * listDocuments(id) — the include-documents flag has been removed.
+     * With `asOf`, the project as it was at that instant, read from its
+     * history: its name, its settings, who held which role, its layers and
+     * the vocabularies it had linked. 404 when it did not exist then. A
+     * deleted project has no history.
      * @param {string} id - The resource ID
+     * @param {object} [opts]
+     * @param {string} [opts.asOf] - The moment to read at (ISO-8601 instant)
      * @returns {Promise<Project>}
      */
-    get: (id) =>
-      client._request("GET", apiPath`/api/v1/projects/${id}`),
+    get: (id, { asOf } = {}) =>
+      client._request("GET", apiPath`/api/v1/projects/${id}`, {
+        queryParams: { "as-of": asOf },
+      }),
     /**
      * List all projects accessible to user. Transparently follows pagination
      * cursors and returns the full flat array.
@@ -149,39 +157,53 @@ export function projectsApi(client) {
     /**
      * List all documents in a project. Transparently follows pagination
      * cursors and returns the full flat array.
-     *
-     * Note: this endpoint does not support temporal (`as-of`) queries; the
-     * server rejects `?as-of=` on the documents-list route with a 400.
+     * With `asOf`, the documents the project held at that instant, those
+     * deleted since among them, each with the name, version and times it had
+     * then.
      * @param {string} id - The project ID
+     * @param {object} [opts]
+     * @param {string} [opts.asOf] - The moment to read at (ISO-8601 instant)
      * @returns {Promise<DocumentListEntry[]>}
      */
-    listDocuments: (id) => listAll(client, apiPath`/api/v1/projects/${id}/documents`),
+    listDocuments: (id, { asOf } = {}) =>
+      listAll(client, apiPath`/api/v1/projects/${id}/documents`, {
+        query: { "as-of": asOf },
+      }),
     /**
      * Fetch a single page of a project's documents.
-     *
-     * Note: this endpoint does not support temporal (`as-of`) queries; the
-     * server rejects `?as-of=` on the documents-list route with a 400.
+     * With `asOf`, the documents the project held at that instant, those
+     * deleted since among them, each with the name, version and times it had
+     * then.
      * @param {string} id - The project ID
      * @param {object} [opts]
      * @param {number} [opts.limit] - Page size (1..1000; server default 100)
      * @param {string} [opts.cursor] - Opaque cursor from a previous page
+     * @param {string} [opts.asOf] - The moment to read at (ISO-8601 instant)
      * @returns {Promise<Page<DocumentListEntry>>}
      */
-    listDocumentsPage: (id, { limit, cursor } = {}) =>
-      listPage(client, apiPath`/api/v1/projects/${id}/documents`, { limit, cursor }),
+    listDocumentsPage: (id, { limit, cursor, asOf } = {}) =>
+      listPage(client, apiPath`/api/v1/projects/${id}/documents`, {
+        limit,
+        cursor,
+        query: { "as-of": asOf },
+      }),
     /**
      * Async-iterate a project's documents page by page; yields each page's
      * entries array.
-     *
-     * Note: this endpoint does not support temporal (`as-of`) queries; the
-     * server rejects `?as-of=` on the documents-list route with a 400.
+     * With `asOf`, the documents the project held at that instant, those
+     * deleted since among them, each with the name, version and times it had
+     * then.
      * @param {string} id - The project ID
      * @param {object} [opts]
      * @param {number} [opts.pageSize] - Per-request page size
+     * @param {string} [opts.asOf] - The moment to read at (ISO-8601 instant)
      * @returns {AsyncGenerator<DocumentListEntry[]>}
      */
-    iterDocuments: (id, { pageSize } = {}) =>
-      iterPages(client, apiPath`/api/v1/projects/${id}/documents`, { pageSize }),
+    iterDocuments: (id, { pageSize, asOf } = {}) =>
+      iterPages(client, apiPath`/api/v1/projects/${id}/documents`, {
+        pageSize,
+        query: { "as-of": asOf },
+      }),
     /**
      * Create a new project. Note: this also registers the user as a maintainer.
      * @param {string} name - The name

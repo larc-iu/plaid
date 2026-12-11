@@ -511,8 +511,40 @@
   (fn [request]
     (if (some? (raw-as-of-param request))
       {:status 400
-       :body {:error "as-of query parameter is not supported on this endpoint. Time travel is only available on document GETs."}}
+       :body {:error "as-of query parameter is not supported on this endpoint. Time travel is available on the GET of a document, a project, a project's documents and a vocabulary."}}
       (handler request))))
+
+(defn wrap-reject-as-of-except
+  "Middleware: `wrap-reject-as-of` for every route of a group but `routes`,
+  given as [method path-regex], which read at a time and parse the value
+  themselves."
+  [routes]
+  (fn [handler]
+    (let [reject (wrap-reject-as-of handler)]
+      (fn [{:keys [request-method uri] :as request}]
+        (if (some (fn [[m re]] (and (= m request-method) (re-matches re (or uri ""))))
+                  routes)
+          (handler request)
+          (reject request))))))
+
+(defn parse-as-of
+  "The `?as-of=` value as an Instant, or nil when it does not parse."
+  [s]
+  (when s
+    (try (Instant/parse s) (catch DateTimeParseException _ nil))))
+
+(def invalid-as-of
+  "Invalid as-of value (expected ISO-8601 instant, e.g. 2026-05-28T09:00:00Z): ")
+
+(defn history-error
+  "A thrown history read as a response: a structured code where the throw
+  carries one (404, 400), 400 for a time below the pruned history."
+  [e]
+  (let [{:keys [code type]} (ex-data e)]
+    (if (= type :history/pruned)
+      {:status 400 :body {:error (ex-message e)}}
+      {:status (or code 500)
+       :body {:error (if (and code (< code 500)) (ex-message e) "Internal error")}})))
 
 (def ^:private bare-doc-get-path-regex
   ;; `?as-of=` is only meaningful on the top-level doc GET
