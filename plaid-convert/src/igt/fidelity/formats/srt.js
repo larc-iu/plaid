@@ -34,7 +34,6 @@ const UNDECIDED = [
   'alignment.mixedSpeakersInSentence',
   'alignment.textAcrossLineBreak',
   'alignment.extraMetadata',
-  'alignment.overlappingTimes',
   'span.wordValue',
   'span.multiToken',
   'span.multilineValue',
@@ -53,7 +52,16 @@ export default timedList({
   undecided: UNDECIDED,
   kept: {
     'alignment.notSentenceExtent': true,
-    'alignment.times': true,
+    'alignment.times': {
+      carried: 'changed',
+      drops: true,
+      how: 'Each segment comes back with its cue’s times, unless it overlaps an earlier one. SubRip keeps no speaker (alignment.speaker), and two segments with no speaker may not overlap, so the later one comes back as text with no time (alignment.overlappingTimes).',
+    },
+    'alignment.overlappingTimes': {
+      carried: false,
+      kind: 'inherent',
+      why: 'SubRip keeps no speaker, and two segments with no speaker may not overlap, so of two that overlap the later comes back with no time.',
+    },
     'document.media': true,
     'text.astral': true,
     'text.multiline': true,
