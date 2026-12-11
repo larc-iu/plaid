@@ -100,9 +100,24 @@ export function useEditLog(base = '', digest = null) {
     capture,
     onChange,
     record,
-    /** Start again over `nextBase`, whose digest is `nextDigest`. */
+    /**
+     * Start again over `nextBase`, whose digest is `nextDigest`. A log that
+     * holds nothing yet over that same base is kept, as starting again would
+     * give the same log: a list of a thousand boxes that each put their
+     * stored text back as they mount then draws none of them a second time.
+     */
     reset: useCallback(
-      (nextBase, nextDigest = null) => put(startEditLog(nextBase, nextDigest)),
+      (nextBase, nextDigest = null) => {
+        const now = logRef.current;
+        const fresh =
+          now.base === nextBase &&
+          now.raw === nextBase &&
+          now.digest === nextDigest &&
+          now.ops.length === 0 &&
+          now.past.length === 0 &&
+          now.future.length === 0;
+        return fresh ? now : put(startEditLog(nextBase, nextDigest));
+      },
       [put],
     ),
     /** The net change, as gaps of the log's base. */

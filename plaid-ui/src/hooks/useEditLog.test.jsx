@@ -36,6 +36,32 @@ function input(el, value, caret, inputType = null, start = caret) {
 }
 
 describe('useEditLog', () => {
+  it('keeps a log that holds nothing over the same base on a reset, and starts again otherwise', async () => {
+    // Counted after each commit, so a render the reset caused shows.
+    const seen = { renders: 0, api: null };
+    function Counted() {
+      const log = useEditLog('abc', 'd0');
+      useEffect(() => {
+        seen.renders += 1;
+        seen.api = log;
+      });
+      return null;
+    }
+    const view = await renderComponent(<Counted />);
+    const first = seen.api.log;
+    const drawn = seen.renders;
+    // Nothing logged, the same base and digest: the same log, and no render.
+    await view.step(() => seen.api.reset('abc', 'd0'));
+    expect(seen.api.log).toBe(first);
+    expect(seen.renders).toBe(drawn);
+    // Another base, or another digest: a new log.
+    await view.step(() => seen.api.reset('abd', 'd0'));
+    expect(seen.api.log.base).toBe('abd');
+    await view.step(() => seen.api.reset('abd', 'd1'));
+    expect(seen.api.log.digest).toBe('d1');
+    await view.unmount();
+  });
+
   it('logs a textarea’s changes from the selection it saw before each', async () => {
     const view = await renderComponent(<Box base="the cat sat" onApi={(next) => (api = next)} />);
     const el = view.container.querySelector('textarea');
