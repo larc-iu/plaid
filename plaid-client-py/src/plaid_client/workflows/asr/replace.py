@@ -25,11 +25,12 @@ dumb on purpose:
   ``overwrite`` says (``tangled``): a token of another layer runs past it,
   or, with ``overwrite`` and no sentence of its own, a word would be cut in
   two or a sentence left holding nothing but spaces.
-* Nothing is deleted without its replacement being written. A heard segment
-  with a kept or tangled segment in its way is left out, every segment in
-  its way stays (``held`` when it was replaceable), every heard segment over
-  one of those is left out too, and so on until nothing changes. So a chain
-  of overlaps beside a kept segment stays whole as it was.
+* One pass, no chain. A heard segment with a kept or tangled segment in its
+  way is left out. Every other heard segment is written, and every segment
+  in its way is replaced. A replaceable segment that only left-out heard
+  segments are over stays. So beside a kept segment a stretch of speech may
+  be left with no text (``gaps``): only machine text nobody checked is ever
+  lost, never a person's.
 * A heard segment with exactly the text, times and speaker of the one
   unchecked machine segment in its way leaves that segment as it is.
 * A replaced segment goes with its sentence, and at an edge of the body with
@@ -70,15 +71,16 @@ class Written:
     ``tangled``, those left alone because their text could not be taken out
     alone. ``unchanged``, the heard segments that were already here as they
     are. ``skipped``, the heard segments left out because a segment that
-    stays holds their time. ``held``, the machine segments nobody checked
-    that stay because a heard segment over them was left out."""
+    stays holds their time. ``gaps``, the heard segments left out over
+    machine text that went for another heard segment: stretches of speech
+    beside a kept segment that now have no text."""
     added: int = 0
     replaced: int = 0
     kept: int = 0
     tangled: int = 0
     unchanged: int = 0
     skipped: int = 0
-    held: int = 0
+    gaps: int = 0
 
 
 @dataclass
@@ -340,22 +342,12 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
     unchanged_ids = {i for i, (t, way) in enumerate(zip(transcriptions, ways))
                      if len(way) == 1 and states[way[0]['id']] == 'replace' and _same(t, way[0], body)}
     while True:
-        # Nothing is deleted without its replacement: every segment in the
-        # way of a heard segment that is left out stays, and so is every
-        # heard segment over a segment that stays, until nothing changes.
-        stays = {sid for sid, st in states.items() if st != 'replace'}
-        out: Set[int] = set()
-        grew = True
-        while grew:
-            grew = False
-            for i, way in enumerate(ways):
-                if i in out or i in unchanged_ids or not any(s['id'] in stays for s in way):
-                    continue
-                out.add(i)
-                for s in way:
-                    if s['id'] not in stays:
-                        stays.add(s['id'])
-                        grew = True
+        # One pass: a heard segment over a segment that is not replaced is
+        # left out, every other is written, and every segment in the way of
+        # a written one goes. A segment only left-out heard segments are
+        # over stays.
+        out: Set[int] = {i for i, way in enumerate(ways)
+                         if i not in unchanged_ids and any(states[s['id']] != 'replace' for s in way)}
         written = [i for i in range(len(transcriptions)) if i not in out and i not in unchanged_ids]
         deleting = {s['id']: s for i in written for s in ways[i]}
         # A heard segment found as it stands is written after all when its
@@ -417,8 +409,8 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
     counts = Written(
         added=len(written), replaced=len(deleting),
         kept=len(kept_ids & in_way_of_out), tangled=len(tangled_ids & in_way_of_out),
-        held=len(in_way_of_out - kept_ids - tangled_ids),
-        unchanged=len(still), skipped=len(out))
+        unchanged=len(still), skipped=len(out),
+        gaps=sum(1 for i in out if any(s['id'] in deleting for s in ways[i])))
     written.sort(key=lambda i: transcriptions[i]['start'])
     return Plan(write=[transcriptions[i] for i in written],
                 places=[places.get(i) for i in written],
@@ -430,14 +422,14 @@ def written_counts(written: Written, overlapping: int = 0) -> Dict[str, int]:
     """The counts a transcription service reports for ``written`` (the core
     manual, "Service results"), in snake_case: ``segments_added``,
     ``segments_replaced``, ``segments_kept``, ``segments_tangled``,
-    ``segments_unchanged``, ``segments_held`` and ``segments_skipped``, which also counts the
-    ``overlapping`` regions a run over regions left out."""
+    ``segments_unchanged``, ``segments_gaps`` and ``segments_skipped``, which also
+    counts the ``overlapping`` regions a run over regions left out."""
     return {
         'segments_added': written.added,
         'segments_replaced': written.replaced,
         'segments_kept': written.kept,
         'segments_tangled': written.tangled,
         'segments_unchanged': written.unchanged,
-        'segments_held': written.held,
+        'segments_gaps': written.gaps,
         'segments_skipped': written.skipped + overlapping,
     }

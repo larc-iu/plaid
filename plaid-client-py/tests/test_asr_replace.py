@@ -233,8 +233,8 @@ def test_a_heard_segment_over_a_kept_and_a_replaceable_one_is_left_out_and_delet
     layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, MACHINE), ('tres', 1.0, 2.0, {}),
                                     ('cuatro', 2.0, 3.0, MACHINE)])
     plan = _plan(layer, [_heard('x', 0.5, 1.5)])
-    # "uno dos" stays too, so its speech keeps its text (held).
-    assert plan.counts == Written(kept=1, held=1, skipped=1)
+    # No heard segment written is over "uno dos", so it stays.
+    assert plan.counts == Written(kept=1, skipped=1)
     assert plan.deleted == []
 
 
@@ -302,7 +302,7 @@ def test_neighbours_are_taken_out_right_to_left_each_in_the_body_the_one_before_
 def test_written_counts_name_every_count_for_the_result():
     assert written_counts(Written(added=2, replaced=1, kept=3, tangled=4, unchanged=5, skipped=6), 7) == {
         'segments_added': 2, 'segments_replaced': 1, 'segments_kept': 3, 'segments_tangled': 4,
-        'segments_unchanged': 5, 'segments_held': 0, 'segments_skipped': 13}
+        'segments_unchanged': 5, 'segments_gaps': 0, 'segments_skipped': 13}
 
 
 # --- what the processor sends --------------------------------------------------
@@ -437,23 +437,25 @@ def test_s3_a_persons_span_or_link_on_the_segment_itself_keeps_it(what):
     assert _plan(layer, [_heard('three', 1.0, 2.0)]).counts == Written(kept=1, skipped=1)
 
 
-def test_s4_nothing_is_deleted_without_its_replacement_being_written():
+def test_a_heard_segment_over_a_kept_one_leaves_a_counted_gap_where_its_machine_text_went():
     body = 'alpha beta gamma kappa'
     layer = _layer(body, segments=[('alpha beta gamma', 0, 2, MACHINE),
                                    ('kappa', 2.5, 4, {**MACHINE, 'provConfirmed': True})])
-    plan = _plan(layer, [_heard('ALPHA', 0, 1), _heard('BETA GAMMA KAP', 1, 3)])
-    assert plan.deleted == [] and plan.write == []
-    assert plan.counts == Written(kept=1, held=1, skipped=2)
+    client, written = _write(layer, [Alignment('ALPHA', 0, 1, {}), Alignment('BETA GAMMA KAP', 1, 3, {})])
+    # ALPHA replaces "alpha beta gamma". The heard segment over "kappa" is
+    # left out, so its stretch from 1 s to 2.5 s has no text: one gap.
+    assert written == Written(added=1, replaced=1, kept=1, skipped=1, gaps=1)
+    assert _body_after(client, body) == 'ALPHA kappa'
 
 
-def test_s4_a_chain_of_overlaps_stays_whole_beside_a_kept_segment_and_the_rest_is_replaced():
+def test_a_chain_of_overlaps_does_not_chain_one_pass_replaces_all_but_the_heard_segment_over_the_kept_one():
     body = 'a b c d e'
     layer = _layer(body, segments=[('a', 0, 1, MACHINE), ('b', 1, 2, MACHINE), ('c', 2, 3, {}),
                                    ('d', 3, 4, MACHINE), ('e', 4, 5, MACHINE)])
     # A over a and b, B over b and c (kept), D over d alone, E over e alone.
     plan = _plan(layer, [_heard('A', 0.5, 1.5), _heard('B', 1.5, 2.5), _heard('D', 3, 4), _heard('E', 4, 5)])
-    assert sorted(s['id'] for s in plan.deleted) == ['a3', 'a4']
-    assert plan.counts == Written(added=2, replaced=2, kept=1, held=2, skipped=2)
+    assert sorted(s['id'] for s in plan.deleted) == ['a0', 'a1', 'a3', 'a4']
+    assert plan.counts == Written(added=3, replaced=4, kept=1, skipped=1, gaps=1)
 
 
 def test_m1_two_machine_segments_in_one_sentence_are_kept_without_overwrite():

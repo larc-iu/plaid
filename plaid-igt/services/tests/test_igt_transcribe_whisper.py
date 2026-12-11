@@ -830,7 +830,7 @@ def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):
     assert result == {'document_id': DOC, 'status': 'success', 'tokens_created': 3,
                       'segments_transcribed': 3, 'segments_added': 3,
                       'segments_replaced': 0, 'segments_kept': 0, 'segments_tangled': 0,
-                      'segments_unchanged': 0, 'segments_held': 0,
+                      'segments_unchanged': 0, 'segments_gaps': 0,
                       'segments_skipped': 0, 'segments_empty': 0,
                       'segments_short': 0, 'language': 'tr'}
     # Each clip is the proposal's own stretch, heard on its own.
