@@ -241,6 +241,24 @@ describe('what a conversion carries', () => {
     expect(vtt).toContain('00:00:02.900 --> 00:00:03.800');
   });
 
+  it('writes speakers to WebVTT and not to SubRip unless asked', async () => {
+    const voiced = {
+      name: 'talk.vtt',
+      bytes: new TextEncoder().encode(
+        'WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Ana>hola\n\n00:00:02.000 --> 00:00:03.000\n<v Ben>qué tal\n',
+      ),
+    };
+    const text = async (to, options) =>
+      Object.values(texts((await convert([voiced], { from: 'vtt', to, options })).files[0])).join(
+        '\n',
+      );
+    expect(await text('vtt')).toContain('<v Ana>hola');
+    const srt = await text('srt');
+    expect(srt).toContain('\nhola\n');
+    expect(srt).not.toMatch(/Ana|Ben/);
+    expect(await text('srt', { speaker: true })).toContain('\nAna: hola\n');
+  });
+
   it("reports the import's progress, then the export's, then the loss report's", async () => {
     for (const from of ['eaf', 'fwbackup', 'cldf', 'flextext']) {
       const seen = [];

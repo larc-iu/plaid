@@ -53,6 +53,11 @@ outputs when nothing read is timed, and a lexicon table goes only to the
 archive. Several recordings of one ELAN document are not mixed into one, and
 the warnings say so.
 
+An SRT export writes no speaker unless `options.speaker` is `true`: SubRip has
+no place for one, and the name written before the text reads back as part of
+it. A VTT export writes each speaker as a voice, `<v Ana>`, unless
+`options.speaker` is `false`.
+
 ## Conversion in Node
 
 ```js

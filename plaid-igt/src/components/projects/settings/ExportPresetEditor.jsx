@@ -54,10 +54,10 @@ const OPTIONS_EDITORS = {
     <TextGridOptions options={options} layers={layers} onChange={onChange} />
   ),
   srt: ({ options, layers, onChange }) => (
-    <SubtitleOptions options={options} layers={layers} onChange={onChange} />
+    <SubtitleOptions format="srt" options={options} layers={layers} onChange={onChange} />
   ),
   vtt: ({ options, layers, onChange }) => (
-    <SubtitleOptions options={options} layers={layers} onChange={onChange} />
+    <SubtitleOptions format="vtt" options={options} layers={layers} onChange={onChange} />
   ),
   latex: ({ options, layers, project, onChange }) => (
     <LatexOptions

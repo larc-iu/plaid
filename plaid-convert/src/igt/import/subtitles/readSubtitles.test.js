@@ -3,7 +3,7 @@ import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
 import { compareSchemas, suggestRoles, ROLES } from '../elan/schema.js';
 import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
-import { buildSubtitles } from '../../export/subtitles.js';
+import { buildSubtitles, defaultSubtitleOptions } from '../../export/subtitles.js';
 import { makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
 
@@ -315,6 +315,26 @@ describe('subtitles round trip', () => {
     expect(segments(back)).toEqual([
       ['Ana: hola amigo', 1.25, 3.5, null],
       ['Tom & --> ok', 3661.5, 3662, null],
+    ]);
+  });
+
+  it('srt: with a new preset, the same text and times, and no speakers', () => {
+    const spoken = {
+      ...doc,
+      body: 'hola amigo\nqué tal',
+      alignmentTokens: [
+        makeAlignmentToken('a1', 0, 10, 0, 1.5, 'Ana'),
+        makeAlignmentToken('a2', 11, 18, 2, 3.5, 'Ben'),
+      ],
+    };
+    const back = build(
+      buildSubtitles(spoken, 'srt', defaultSubtitleOptions('srt')),
+      'Talk.srt',
+    ).doc;
+    expect(back.body).toBe(spoken.body);
+    expect(segments(back)).toEqual([
+      ['hola amigo', 0, 1.5, null],
+      ['qué tal', 2, 3.5, null],
     ]);
   });
 

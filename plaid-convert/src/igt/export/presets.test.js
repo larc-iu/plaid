@@ -157,6 +157,17 @@ describe('newPreset — morphemes in TextGrid and ELAN', () => {
   });
 });
 
+describe('newPreset — subtitles', () => {
+  it('stores the speaker off for SubRip and on for WebVTT', () => {
+    expect(newPreset('srt', LAYERS, 'SubRip').options).toEqual({
+      sentField: null,
+      speaker: false,
+      includeMedia: true,
+    });
+    expect(newPreset('vtt', LAYERS, 'WebVTT').options.speaker).toBe(true);
+  });
+});
+
 describe('newPreset — plaid-igt-json', () => {
   it('builds the native preset: media on, vocabularies marked included', () => {
     const p = newPreset('plaid-igt-json', LAYERS, 'Archive');

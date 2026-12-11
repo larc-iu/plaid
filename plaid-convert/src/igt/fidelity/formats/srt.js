@@ -6,6 +6,8 @@
 // files, DoReCo Bora and a Kukufia TextGrid. Data a file of this kind has no place for
 // at all (a vocabulary, links, comments, settings) is lost. A feature none of
 // those held and that the format might keep is undecided until one does.
+// Measured with a new preset's options, so with no speaker written
+// (subtitles.js): the cue text is the segment's text alone.
 
 import { timedList } from '../timedList.js';
 
@@ -56,6 +58,11 @@ export default timedList({
       carried: 'changed',
       drops: true,
       how: 'Each segment comes back with its cue’s times, unless it overlaps an earlier one. SubRip keeps no speaker (alignment.speaker), and two segments with no speaker may not overlap, so the later one comes back as text with no time (alignment.overlappingTimes).',
+    },
+    'alignment.speaker': {
+      carried: false,
+      kind: 'inherent',
+      why: 'SubRip has no place for a speaker. The export writes none unless Speaker is on, and then the name before the text comes back as part of the text.',
     },
     'alignment.overlappingTimes': {
       carried: false,

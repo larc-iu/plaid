@@ -1,11 +1,14 @@
 import { Label } from '@ui/components/ui/label';
 import { Toggle } from './optionControls.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { exportFormat } from '@/export/presets';
 
 // Step 2 (SubRip and WebVTT): which text the cues show, the speaker, and the
 // recording. A cue is one time-aligned segment, and the note at the foot says
-// what that leaves out.
-export const SubtitleOptions = ({ options, layers, onChange }) => {
+// what that leaves out. The speaker, where the preset leaves it unset, shows
+// the format's default, which a new preset stores: off for SubRip, on for
+// WebVTT.
+export const SubtitleOptions = ({ format, options, layers, onChange }) => {
   const set = (patch) => onChange({ ...options, ...patch });
   const field = options.sentField || '';
   return (
@@ -34,7 +37,7 @@ export const SubtitleOptions = ({ options, layers, onChange }) => {
         <Toggle
           label={t('Speaker')}
           description={t('Writes the speaker of each segment before its text.')}
-          checked={options.speaker !== false}
+          checked={options.speaker ?? exportFormat(format).options(layers).speaker}
           onChange={(v) => set({ speaker: v })}
         />
         <Toggle

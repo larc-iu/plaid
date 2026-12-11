@@ -155,7 +155,7 @@ export const EXPORT_FORMATS = [
     defaultName: 'SubRip', // i18n-ignore: a stored preset name
     media: true,
     mediaBesideDocument: true,
-    options: () => defaultSubtitleOptions(),
+    options: () => defaultSubtitleOptions('srt'),
   },
   {
     ...FORMAT_DEFAULTS,
@@ -166,7 +166,7 @@ export const EXPORT_FORMATS = [
     media: true,
     mediaBesideDocument: true,
     bareType: 'text/vtt;charset=utf-8',
-    options: () => defaultSubtitleOptions(),
+    options: () => defaultSubtitleOptions('vtt'),
   },
   {
     ...FORMAT_DEFAULTS,

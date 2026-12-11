@@ -91,6 +91,7 @@ describe('buildSubtitles', () => {
   it('writes no speaker when the option is off, and none for a segment with none', () => {
     const one = [makeAlignmentToken('a1', 0, 7, 1, 2)];
     expect(buildSubtitles(doc(segs), 'srt', { speaker: false })).not.toMatch(/Ana|Ben/);
+    expect(buildSubtitles(doc(segs), 'vtt', { speaker: false })).not.toMatch(/Ana|Ben/);
     expect(buildSubtitles(doc(one), 'vtt', { speaker: true })).toBe(
       'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nuno dos\n',
     );
@@ -195,11 +196,27 @@ describe('buildSubtitles', () => {
     expect(buildSubtitles(doc([]), 'srt')).toBe('');
   });
 
-  it('starts with the baseline, the speaker and the recording', () => {
-    expect(defaultSubtitleOptions()).toEqual({
+  it('starts with the baseline and the recording, the speaker off for SubRip and on for WebVTT', () => {
+    expect(defaultSubtitleOptions('srt')).toEqual({
+      sentField: null,
+      speaker: false,
+      includeMedia: true,
+    });
+    expect(defaultSubtitleOptions('vtt')).toEqual({
       sentField: null,
       speaker: true,
       includeMedia: true,
     });
+  });
+
+  it('an unset speaker is the format default: none in SubRip, the voice in WebVTT', () => {
+    expect(buildSubtitles(doc(segs), 'srt', {})).toBe(
+      buildSubtitles(doc(segs), 'srt', { speaker: false }),
+    );
+    expect(buildSubtitles(doc(segs), 'srt', { speaker: undefined })).not.toMatch(/Ana|Ben/);
+    expect(buildSubtitles(doc(segs), 'srt')).not.toMatch(/Ana|Ben/);
+    expect(buildSubtitles(doc(segs), 'vtt', {})).toBe(
+      buildSubtitles(doc(segs), 'vtt', { speaker: true }),
+    );
   });
 });

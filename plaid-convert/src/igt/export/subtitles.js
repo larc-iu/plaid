@@ -4,7 +4,7 @@
 //   SubRip                           WebVTT
 //   1                                WEBVTT
 //   00:00:01,250 --> 00:00:03,500
-//   Ana: perros corren.              00:00:01.250 --> 00:00:03.500
+//   perros corren.                   00:00:01.250 --> 00:00:03.500
 //                                    <v Ana>perros corren.
 //
 // WHAT A CUE IS. Only alignment segments carry times in Plaid, so a cue is a
@@ -23,7 +23,10 @@
 // space, as in the TextGrid export, since a blank line would end the cue.
 //
 // SPEAKERS, when asked: SubRip has no place for one, so it is written before
-// the text as "Ana: ". WebVTT has the voice tag, "<v Ana>".
+// the text as "Ana: ". WebVTT has the voice tag, "<v Ana>". An option left
+// unset takes the format's default (FORMATS below): off for SubRip, since
+// its import reads "Ana: " back as text, and on for WebVTT, whose voice
+// comes back as the speaker.
 //
 // ESCAPING. WebVTT text may not hold a bare "&" or "<", and a ">" is escaped
 // too, so the text can never hold "-->". SubRip has no escapes at all: what
@@ -61,13 +64,18 @@ export const cueTime = (ms, sep) => {
   return `${pad(h)}:${pad(m)}:${pad(s)}${sep}${pad(ms % 1000, 3)}`;
 };
 
+// `speaker` is the format's default for the speaker option, the one place
+// it is decided: a new preset stores it, and the writer and the export screen
+// take it where the option is unset.
 const FORMATS = {
   srt: {
+    speaker: false,
     sep: ',',
     text: (text, speaker) => srtEscape(speaker ? `${speaker}: ${text}` : text),
     head: [],
   },
   vtt: {
+    speaker: true,
     sep: '.',
     text: (text, speaker) =>
       speaker ? `<v ${vttEscape(speaker)}>${vttEscape(text)}` : vttEscape(text),
@@ -117,7 +125,7 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
       continue;
     }
     const speaker =
-      options.speaker !== false && typeof seg.metadata.speaker === 'string'
+      options.speaker && typeof seg.metadata.speaker === 'string'
         ? oneLine(seg.metadata.speaker)
         : '';
     cues.push({ beginMs, endMs, text, speaker, at: seg.begin });
@@ -161,13 +169,15 @@ function subtitleCues(igtDoc, options = {}, context = {}) {
 /**
  * One IGT document as subtitles. `format` is 'srt' or 'vtt'.
  *
- * options: { sentField, speaker }. sentField null writes the baseline.
+ * options: { sentField, speaker }. sentField null writes the baseline, and
+ * speaker unset is the format's default.
  * context: { onWarning }.
  */
 export function buildSubtitles(igtDoc, format, options = {}, context = {}) {
   const f = FORMATS[format];
   const lines = [...f.head];
-  subtitleCues(igtDoc, options, context).forEach((cue, i) => {
+  const speaker = options.speaker ?? f.speaker;
+  subtitleCues(igtDoc, { ...options, speaker }, context).forEach((cue, i) => {
     if (format === 'srt') lines.push(String(i + 1));
     lines.push(
       `${cueTime(cue.beginMs, f.sep)} --> ${cueTime(cue.endMs, f.sep)}`,
@@ -178,9 +188,9 @@ export function buildSubtitles(igtDoc, format, options = {}, context = {}) {
   return lines.join('\n') + (lines.length && lines.at(-1) !== '' ? '\n' : '');
 }
 
-/** A fresh preset's options: the baseline, with speakers. */
-export const defaultSubtitleOptions = () => ({
+/** A fresh preset's options for `format`: the baseline, the format's speaker default, the recording. */
+export const defaultSubtitleOptions = (format) => ({
   sentField: null,
-  speaker: true,
+  speaker: FORMATS[format].speaker,
   includeMedia: true,
 });
