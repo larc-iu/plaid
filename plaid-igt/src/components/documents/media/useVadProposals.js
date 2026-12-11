@@ -241,7 +241,17 @@ export function useVadProposals({
     },
     [media],
   );
+  // A print that lands while a run goes on leaves the run alone: speech
+  // detection reads the whole file it needs and the print comes from that
+  // same file, mid-run, and the run's proposals replace the kept ones anyway.
+  // Another recording always stops it.
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const restoredKeyRef = useRef(null);
   useEffect(() => {
+    const sameRecording = restoredKeyRef.current === mediaKey;
+    restoredKeyRef.current = mediaKey;
+    if (sameRecording && statusRef.current === 'running') return;
     knownRef.current = savedEncoded;
     restore('recording');
     // savedEncoded is read through knownRef: it is the effect below's. Not

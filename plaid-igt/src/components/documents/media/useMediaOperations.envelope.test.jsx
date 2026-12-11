@@ -32,7 +32,7 @@ vi.mock('../../../domain/vad/speechProbabilities.js', () => ({
       new Promise((resolve) => {
         model.blobs.push(blob);
         signal?.addEventListener('abort', () => resolve(null), { once: true });
-        model.runs.push({ resolve });
+        model.runs.push({ resolve, signal });
       }),
   ),
 }));
@@ -203,6 +203,13 @@ describe("useMediaOperations: core's envelope", () => {
       await settle();
     });
     expect(model.blobs.map((b) => b.name)).toEqual(['a']);
+    // The print read from that file lands mid-run and leaves the run alone.
+    await h.step(async () => {
+      await settle();
+      await settle();
+    });
+    expect(model.runs[0].signal.aborted).toBe(false);
+    expect(h.api.vad.status).toBe('running');
     model.runs[0].resolve(null);
     await run;
     await h.unmount();
