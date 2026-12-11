@@ -74,6 +74,19 @@ describe('ServiceSpotDialog', () => {
     await view.unmount();
   });
 
+  it('turns a destructive opt-in off each time it opens', async () => {
+    const disarm = vi.fn();
+    const view = await mount({
+      spot: spot({ params: { schema: [], errors: {}, coerced: () => ({}), disarm } }),
+    });
+    await view.step(() => byText(view.container, 'button', 'Parse').click());
+    expect(disarm).toHaveBeenCalledTimes(1);
+    await view.step(() => inDialog('Parse').click());
+    await view.step(() => byText(view.container, 'button', 'Parse').click());
+    expect(disarm).toHaveBeenCalledTimes(2);
+    await view.unmount();
+  });
+
   it('turns its opener and disables it while its own run holds the document', async () => {
     const view = await mount({ writeLock: { label: 'Parse' } });
     const opener = byText(view.container, 'button', 'Parse');

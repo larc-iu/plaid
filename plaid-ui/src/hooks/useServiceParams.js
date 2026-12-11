@@ -200,6 +200,23 @@ export function useServiceParams({
     setValues(seed({ useCache: false }));
   }, [seed, storageKey]);
 
+  // The destructive opt-ins back to what a fresh form gives them, the rest
+  // as they are. A dialog calls it each time it opens: a spot whose page
+  // outlives its dialog (Transcribe on the Media tab) kept a ticked
+  // Overwrite for the next run, which then replaced a person's work again.
+  const disarm = useCallback(() => {
+    const fresh = seed({ useCache: false });
+    const next = { ...valuesRef.current };
+    let changed = false;
+    for (const k of NON_PERSISTENT_PARAMS) {
+      if (k in next && next[k] !== fresh[k]) {
+        next[k] = fresh[k];
+        changed = true;
+      }
+    }
+    if (changed) setValues(next);
+  }, [seed]);
+
   // Live coercion: cleaned values + validation errors keyed by param key.
   const { values: coercedValues, errors } = useMemo(
     () => coerceParamValues(schema, values),
@@ -219,5 +236,5 @@ export function useServiceParams({
 
   // `values` stays RAW: the form binds to it, and coercing mid-keystroke would
   // clamp a half-typed number under the cursor. `coerced()` is the payload.
-  return { schema, values, setParam, reset, isDirty, coerced, coercedValues, errors };
+  return { schema, values, setParam, reset, disarm, isDirty, coerced, coercedValues, errors };
 }

@@ -164,6 +164,24 @@ describe('useServiceParams', () => {
     await unmount();
   });
 
+  it('turns the destructive opt-in off again on disarm, and keeps the rest', async () => {
+    const { params, step, unmount } = await mount({ defaultParams: { overwrite: false } });
+    await step(async () => params().setParam('language', 'pt'));
+    await step(async () => params().setParam('overwrite', true));
+    await step(async () => params().disarm());
+    expect(params().values).toEqual({ language: 'pt', overwrite: false });
+    await unmount();
+  });
+
+  it('on disarm, gives a project default of Overwrite on back, as a fresh form does', async () => {
+    const { params, step, unmount } = await mount({ defaultParams: { overwrite: true } });
+    expect(params().values.overwrite).toBe(true);
+    await step(async () => params().setParam('overwrite', false));
+    await step(async () => params().disarm());
+    expect(params().values.overwrite).toBe(true);
+    await unmount();
+  });
+
   it('still starts a fresh form with the destructive opt-in off', async () => {
     localStorage.setItem('k', JSON.stringify({ overwrite: true }));
     const { params, unmount } = await mount({ storageKey: 'k' });
