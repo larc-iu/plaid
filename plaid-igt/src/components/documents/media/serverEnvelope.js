@@ -24,9 +24,10 @@ const MAGIC = 'PLWE';
 const FORMAT_VERSION = 2;
 const HEADER_BYTES = 32;
 const BLOCK_BUCKETS = 2000;
-// The stretch from the start drawn as soon as it is in, outside the redraw
-// cadence: 20 seconds, 2000 px at the zoom the timeline opens at (100 px a
-// second), wider than the timeline on any common screen.
+// The stretch from the start drawn block by block as it comes, outside the
+// redraw cadence: 20 seconds, 2000 px at the zoom the timeline opens at (100
+// px a second), wider than the timeline on any common screen. Each of these
+// drawings is of 20 seconds at most, so they cost little.
 const FIRST_SCREEN_BUCKETS = 20000;
 
 /** The `v` of a versioned media URL (the document's `mediaUrl`), or null. */
@@ -178,10 +179,10 @@ export const parseServerEnvelope = (buffer, perChannel = false) => {
  * none. The reading is what the waveform's placeholder reads, as for the
  * whole-file read (recordingRead.js): `subscribe(listener)` and `get()` for
  * `{loaded, total, done, failed, partial}`, `partial` the envelope so far
- * (`{envelope, envelopes}`, each `{peaks, level, filled}`). The first block
- * is shown as soon as it is in, and again the first 20 seconds, the screen
- * the timeline opens on; then the bar moves once a second and the waveform so
- * far is drawn again at most every two seconds, as for the recording. `envelope` resolves to the whole envelope, or null when there
+ * (`{envelope, envelopes}`, each `{peaks, level, filled}`). Each block of the
+ * first 20 seconds, the screen the timeline opens on, is shown as soon as it
+ * is in; then the bar moves once a second and the waveform so far is drawn
+ * again at most every two seconds, as for the recording. `envelope` resolves to the whole envelope, or null when there
  * was none, it was not one this reads, or the read failed or was stopped
  * (`stop()`): the tab then reads the recording.
  */
@@ -253,13 +254,8 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
       controller.abort();
       return;
     }
-    // The first block at once, and the first screen once it is all in.
-    const filled = arriving.filled;
-    if (
-      (before === 0 && filled > 0) ||
-      (before < FIRST_SCREEN_BUCKETS && filled >= FIRST_SCREEN_BUCKETS)
-    )
-      show(true);
+    // The first screen block by block.
+    if (before < FIRST_SCREEN_BUCKETS && arriving.filled > before) show(true);
     else showSoon();
   };
 

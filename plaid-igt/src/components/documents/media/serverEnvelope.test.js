@@ -156,7 +156,7 @@ describe('readServerEnvelope', () => {
   };
   const upTo = (buckets) => 32 + 4 * buckets;
 
-  it('shows the first block and the first screen at once, then every two seconds', async () => {
+  it('shows each block of the first screen at once, then every two seconds', async () => {
     vi.useFakeTimers();
     const file = mono(60000);
     let onChunk;
@@ -173,9 +173,9 @@ describe('readServerEnvelope', () => {
     onChunk(file.subarray(0, upTo(2000)));
     expect(filled()).toBe(2000);
     expect(reading.get().total).toBe(file.length);
-    onChunk(file.subarray(upTo(2000), upTo(18000)));
-    expect(filled()).toBe(2000);
-    onChunk(file.subarray(upTo(18000), upTo(20000)));
+    onChunk(file.subarray(upTo(2000), upTo(18000) - 1));
+    expect(filled()).toBe(16000);
+    onChunk(file.subarray(upTo(18000) - 1, upTo(20000)));
     expect(filled()).toBe(20000);
     onChunk(file.subarray(upTo(20000), upTo(40000)));
     vi.advanceTimersByTime(1000);
