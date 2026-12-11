@@ -133,13 +133,14 @@ export function MediaHelp() {
           ),
           t('the bin deletes a segment and its text, asking first when the text has annotations'),
           tx('{keys} to do the same from the row', { keys: chord('media.deleteRow') }),
+          t('on a Mac laptop, Del is fn+⌫ and F2 may need fn'),
         ]}
       />
       <Row
         label={t('Times')}
         clauses={[
           t('click a start or end to edit it as boxes of digits'),
-          tx('{keys} to edit the start of the row', { keys: chord('media.editTimes') }),
+          tx("{keys} to edit the row's times", { keys: chord('media.editTimes') }),
           tx('{tab} from the start to the end', { tab: TAB }),
           t('type into the box under the caret'),
           tx('{left} {right} to move between boxes', { left: LEFT, right: RIGHT }),

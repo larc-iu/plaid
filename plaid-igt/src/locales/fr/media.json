@@ -322,7 +322,8 @@
   "The two segments are from different channels.": "Les deux segments viennent de canaux différents.",
   "a segment of one word, or with the caret at an end of its text, splits in time, and the half with no words becomes a proposal": "un segment d’un seul mot, ou avec le curseur à un bout de son texte, se coupe dans le temps, et la moitié sans mots devient une proposition",
   "{keys} to do the same from the row": "{keys} pour faire de même depuis la ligne",
-  "{keys} to edit the start of the row": "{keys} pour modifier le début de la ligne",
+  "{keys} to edit the row's times": "{keys} pour modifier les temps de la ligne",
+  "on a Mac laptop, Del is fn+⌫ and F2 may need fn": "sur un portable Mac, Del est fn+⌫ et F2 peut demander fn",
   "{tab} from the start to the end": "{tab} du début à la fin",
   "Segment {n} start, {time}": "Début du segment {n}, {time}",
   "Segment {n} end, {time}": "Fin du segment {n}, {time}"

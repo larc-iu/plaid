@@ -2155,6 +2155,7 @@ The Validation tab lists any morpheme that looks like a zero written another way
 = Keyboard Shortcuts
 
 Every shortcut that takes Ctrl also takes Cmd on a Mac, and Alt is the Option key there.
+On a Mac laptop, Delete is fn+⌫ and F2 may need fn.
 
 The tables below give the shortcuts as they come.
 You can change most of them under **Profile**, in **Keyboard shortcuts**: choose **Change** beside an action and press the keys you want.
