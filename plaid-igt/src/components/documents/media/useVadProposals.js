@@ -1,12 +1,4 @@
-import {
-  startTransition,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { speechProbabilities } from '../../../domain/vad/speechProbabilities.js';
 import { speechTimestamps, toSeconds } from '../../../domain/vad/speechTimestamps.js';
 import { detectorParams } from './detectSpeechBuiltin.js';
@@ -300,14 +292,13 @@ export function useVadProposals({
           }
           results.push({ ...result, channel: run.channel, speaker: run.speaker || undefined });
         }
-        // A long recording's proposals are a thousand rows: drawn as a
-        // transition, React draws them in slices between which the page
-        // still answers, not in one long task.
-        startTransition(() => {
-          setAnalysis(results);
-          setMadeBy(methodRef.current);
-          setStatus('ready');
-        });
+        // An ordinary update, not a transition, long as it is to draw a
+        // thousand rows: while a transition waits, the old proposals are on
+        // screen, and a split or merge of one (reshape) would keep a list over
+        // this run's, as leaving the tab would drop this run's unsaved.
+        setAnalysis(results);
+        setMadeBy(methodRef.current);
+        setStatus('ready');
       } catch (e) {
         console.error('Speech detection failed:', e);
         // A run another run replaced does not get to speak: the tab belongs to
