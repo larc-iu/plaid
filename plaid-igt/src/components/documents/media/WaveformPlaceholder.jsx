@@ -147,9 +147,10 @@ export function WaveformPlaceholder({
           />
         ))}
       </div>
-      {/* In the corner of the stretch on screen, wherever it is scrolled to.
-          Over the segments when it holds Try again, so it can be pressed. */}
-      <div style={{ ...layer, zIndex: failed ? 3 : 1 }}>
+      {/* In the corner of the stretch on screen, wherever it is scrolled to,
+          over the segments and their handles (so it can be read, and Try again
+          pressed) and under the playhead. Only Try again takes the pointer. */}
+      <div style={{ ...layer, zIndex: 6 }}>
         <div
           className="sticky flex w-max items-center gap-2 rounded-sm bg-card/90 px-1.5 py-0.5 text-xs text-muted-foreground"
           style={{ left: 6, marginLeft: 6, marginTop: 4 }}
