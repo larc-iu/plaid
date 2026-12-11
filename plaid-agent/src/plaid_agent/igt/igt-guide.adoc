@@ -388,6 +388,11 @@ Proposals are kept with the document, so they can be transcribed another day, by
 **Detect** replaces them.
 Detection leaves alone any stretch that already has a segment, so you can run it again after using some of what it proposed.
 
+**Detect** closes the dialog once the run has started, and the banner at the top of the document shows it, with **Stop** (see <<_a_service_run>>).
+The document stays editable meanwhile, and the proposals already there stay until the run brings its own.
+When the run ends, a message says how many proposals it made, or that it found no speech.
+Reopened, the dialog says how many proposals there are and which method made them.
+
 The built-in detector's options change what is proposed:
 
 * **Speech threshold**: how sure the model must be before a moment counts as speech. Raise it on a noisy recording.
@@ -1644,14 +1649,17 @@ The Assistant is a service too (see <<_assistant>>).
 
 Every service run works the same way.
 A button in the header of the panel its results land in opens a dialog with the **Method** to use, that method's options, and the button that starts the run.
-The dialog closes when the run starts.
+The dialog closes once the run has started.
+When the run cannot start, for instance because its service is not running, the dialog stays open and says why.
 
 A run that writes to the document makes it read-only until it finishes, and only one such run goes at a time.
 A banner at the top of the document shows the run on every tab: its progress, what it is doing and how long it has been going.
 **Stop** on the banner ends a run, and whatever it wrote stays.
+A message says how the run ended.
 
 A run also outlives the page that started it: reopen the document and the run is picked up where it got to.
-Speech detection writes nothing, so it can run while you work, and its dialog shows its progress and **Stop** instead of the banner.
+Speech detection is the exception.
+It writes nothing, so the document stays editable while it runs, and leaving the **Media** tab stops it.
 
 The messages a stopped run leaves are in the reference chapter, under <<_ref_services>>.
 
@@ -2400,6 +2408,7 @@ Speakers go on channels only at upload, so to have them back the recording is up
 === Proposals
 
 Speech-detection proposals stay with the document whatever method is chosen, and whether or not the service that made them is running.
+A detection run that is stopped, fails, or is left by leaving the **Media** tab leaves the proposals as they were.
 
 [[_ref_analyze]]
 == Analyze
