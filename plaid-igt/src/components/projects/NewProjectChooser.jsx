@@ -48,7 +48,7 @@ const OPTIONS = [
     icon: AudioLines,
     title: msg('Import from ELAN, Praat or subtitles'),
     description: msg(
-      'Create a project from a set of ELAN annotation files (.eaf), Praat TextGrids or subtitles (.srt, .vtt): each file becomes a document, with its tiers, speakers, and time alignment. A tier must mean the same thing in every file.',
+      'Create a project from a set of ELAN annotation files (.eaf), Praat TextGrids or subtitles (.srt, .vtt): each file becomes a document, with its tiers, speakers, and time alignment.',
     ),
   },
   {

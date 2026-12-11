@@ -168,7 +168,7 @@ export const ImportElanProject = () => {
       <div className="flex flex-col gap-6">
         <ImportHeader title={t('Import from ELAN, Praat or subtitles')}>
           {tx(
-            'Create a project from a set of <a>ELAN</a> annotation files, Praat TextGrids or subtitles (.srt, .vtt). Every file becomes one document. A tier must mean the same thing in every file.',
+            'Create a project from a set of <a>ELAN</a> annotation files, Praat TextGrids or subtitles (.srt, .vtt). Every file becomes one document.',
             {
               a: (c) => (
                 <a
