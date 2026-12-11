@@ -168,6 +168,20 @@ describe('a transcript row and the segment it holds', () => {
     await r.unmount();
   });
 
+  it('turns its play button on once the recording can play, without drawing the row again', async () => {
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const shared = makeOps({ mediaReady: false });
+    const r = await renderComponent(element(doc, shared));
+    const plays = () => [...r.container.querySelectorAll('button[aria-label="Play segment"]')];
+    expect(plays()).toHaveLength(2);
+    expect(plays().every((b) => b.disabled)).toBe(true);
+    renders.length = 0;
+    await r.rerender(element(doc, { ...shared, mediaReady: true }));
+    expect(plays().every((b) => !b.disabled)).toBe(true);
+    expect(renders).toEqual([]);
+    await r.unmount();
+  });
+
   it('renders again when its text, times, speaker, provenance, playback mark or read-only state change', async () => {
     const ops = makeOps();
     const doc = makeDoc({ body: 'ab cd', tokens: before });

@@ -1,6 +1,8 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -276,6 +278,24 @@ const segmentCellOptions = (doc) => {
   };
 };
 
+// Whether the recording can be played yet, for the rows' play buttons alone.
+// It turns true once the player has read the file's header, and as a prop of
+// every row it drew the whole transcript again at that moment, a second or so
+// after it first showed: through this, only the buttons are drawn again.
+const CanPlay = createContext(false);
+const RowPlayButton = ({ playing, onClick }) => (
+  <Button
+    variant="ghost"
+    size="icon"
+    className="h-8 w-8"
+    aria-label={playing ? t('Pause segment') : t('Play segment')}
+    onClick={onClick}
+    disabled={!useContext(CanPlay)}
+  >
+    {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+  </Button>
+);
+
 const SegmentRow = memo(function SegmentRow({
   segmentId,
   metadata,
@@ -283,7 +303,6 @@ const SegmentRow = memo(function SegmentRow({
   text,
   active,
   playing,
-  canPlay,
   playback,
   readOnly,
   duration,
@@ -640,18 +659,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
 
       <div className={cn(ROW_BUTTONS, 'flex items-center gap-0.5')}>
-        {playback && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            aria-label={playing ? t('Pause segment') : t('Play segment')}
-            onClick={playToggle}
-            disabled={!canPlay}
-          >
-            {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          </Button>
-        )}
+        {playback && <RowPlayButton playing={playing} onClick={playToggle} />}
         {!readOnly && (
           <Popover
             open={!!askText}
@@ -718,7 +726,6 @@ const ProposalRow = memo(function ProposalRow({
   proposal,
   active,
   playing,
-  canPlay,
   onFocusRow,
   onAccept,
   onAdvance,
@@ -894,16 +901,7 @@ const ProposalRow = memo(function ProposalRow({
         onBlur={commit}
       />
       <div className={cn(ROW_BUTTONS, 'flex gap-1')}>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          aria-label={playing ? t('Pause segment') : t('Play segment')}
-          onClick={() => onPlayToggle(proposal)}
-          disabled={!canPlay}
-        >
-          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-        </Button>
+        <RowPlayButton playing={playing} onClick={() => onPlayToggle(proposal)} />
         <Button
           variant="ghost"
           size="icon"
@@ -1534,7 +1532,6 @@ export const TranscriptList = memo(function TranscriptList({
             text={sliceBody(row.token.begin, row.token.end)}
             active={row.token.id === activeId}
             playing={row.token.id === playingId}
-            canPlay={canPlay}
             playback={playback}
             readOnly={readOnly}
             duration={duration}
@@ -1558,7 +1555,6 @@ export const TranscriptList = memo(function TranscriptList({
             proposal={row.proposal}
             active={row.proposal.id === activeId}
             playing={row.proposal.id === playingId}
-            canPlay={canPlay}
             onFocusRow={handleFocusProposal}
             onAccept={handleAccept}
             onAdvance={handleAdvance}
@@ -1576,7 +1572,6 @@ export const TranscriptList = memo(function TranscriptList({
       sliceBody,
       activeId,
       playingId,
-      canPlay,
       playback,
       readOnly,
       duration,
@@ -1708,7 +1703,7 @@ export const TranscriptList = memo(function TranscriptList({
                 )}
           </p>
         )}
-        {rowElements}
+        <CanPlay.Provider value={canPlay}>{rowElements}</CanPlay.Provider>
       </div>
       {!readOnly && (
         <div className="mt-1.5">
