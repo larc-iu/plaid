@@ -138,16 +138,17 @@ describe('transcribeNotice', () => {
     );
   });
 
-  it('says that machine segments beside a kept one stay, so no speech loses its text', () => {
+  it('says how many stretches beside a kept segment now have no text', () => {
     expect(
       transcribeNotice({
-        segmentsAdded: 0,
+        segmentsAdded: 4,
+        segmentsReplaced: 5,
         segmentsKept: 1,
-        segmentsHeld: 2,
+        segmentsGaps: 2,
         segmentsSkipped: 3,
       }).message,
     ).toBe(
-      'Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). Left 2 more segments alone so that no speech loses its text.',
+      'Added 4 segments. Replaced 5 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). 2 stretches beside kept segments now have no text.',
     );
   });
 

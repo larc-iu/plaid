@@ -356,7 +356,9 @@ A segment you made, confirmed or changed in its row is left as it is, and so is 
 A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
 The new segment over a segment left as it is is left out, and the message after the run counts them.
 
-So that no stretch of speech loses its text, the machine segments under a new segment that is left out stay too, and so does any segment under a new segment that runs over one of those.
+Every other new segment is written, with the machine segments under it replaced.
+So beside a kept segment, machine text under a new segment that is left out may go when a neighbouring new segment replaces it, and that stretch then has no text.
+Only machine text nobody checked is lost this way, and the message after the run counts these stretches.
 The option **Overwrite human-edited annotations** replaces the segments a person made, checked or annotated, and those that share a sentence.
 Text between segments, such as a note or a title line, and line breaks stay where they are.
 
