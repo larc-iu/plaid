@@ -453,7 +453,7 @@ export default {
     },
     'document.untokenized': {
       carried: 'changed',
-      how: 'Each sentence is a <phrase> whose text is written as token.untokenizedText says, since no word covers any of it: its runs of letters read back as words nobody analyzed, so the document comes back with words.',
+      how: 'Each sentence is a <phrase> whose whole text, trimmed, is one <word><item type="punct">, since no word covers any of it.',
     },
     'document.sameFileName': {
       carried: true,
@@ -508,7 +508,7 @@ export default {
     'token.ignoredWord': { carried: true, where: 'flextext <word><item type="punct">' },
     'token.untokenizedText': {
       carried: 'changed',
-      how: 'A whitespace-delimited run of text between words that holds anything but punctuation and symbols is written as a <word><item type="txt"> with no morphemes, and reads back as a word nobody analyzed. The text between two such runs is one <word><item type="punct">, trimmed. A run of whitespace alone is not written.',
+      how: 'In a sentence that has words, a run of text with whitespace or the phrase’s edge on both sides that holds a character other than punctuation, symbols and format characters is written as a <word><item type="txt"> with no morphemes, its leading and trailing punctuation outside it, and reads back as a word nobody analyzed. The rest of the text between words, including a run that touches a word, is one <word><item type="punct"> per stretch, trimmed, which the reader joins to its neighbours by FLEx’s spacing rule. In a sentence with no words the whole text is one punctuation item (document.untokenized). A run of whitespace alone is not written.',
     },
     'token.orthographyValue': {
       carried: true,

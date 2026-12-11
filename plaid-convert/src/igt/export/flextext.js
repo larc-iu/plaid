@@ -324,15 +324,24 @@ function wordXml(indent, token, options, lex) {
 const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
 
 /**
- * Text no word covers. A whitespace run that holds anything but punctuation
- * and symbols is an unanalyzed word of its own, <item type="txt"> with no
- * morphemes, and the text between two such runs is one <item type="punct">,
- * trimmed, as a gap of punctuation alone always is. A run of letters written
- * as punctuation was joined to the word before it when FLEx or the import
- * rebuilt the phrase, so "miro talu" with "talu" outside every word read back
- * as "mirotalu".
+ * Text no word covers, written as one trimmed <item type="punct"> (FLEx's
+ * spacing rule and our reader join it to its neighbours), with one exception.
+ * In a sentence that has words, a run with whitespace or the phrase's edge on
+ * both sides that holds a letter, digit or other word character is an
+ * unanalyzed word of its own, <item type="txt"> with no morphemes, its leading
+ * and trailing punctuation left outside it. Written as punctuation, such a run
+ * was joined to the word before it when FLEx or the import rebuilt the phrase,
+ * so "miro talu" with "talu" outside every word read back as "mirotalu".
+ *
+ * A run that touches a word ("g" between "tan" and "at" in "tangat") stays
+ * punctuation, so it is joined back where it was. So does every gap of a
+ * sentence with no words, which comes back as it went out, and a run of
+ * format characters alone (U+200F, U+200D).
+ *
+ * `edges`: whether the gap begins at the phrase's start and ends at its end,
+ * and whether the sentence has words.
  */
-function gapXml(indent, content, options) {
+function gapXml(indent, content, options, { atStart, atEnd, hasWords }) {
   const text = String(content ?? '');
   const word = (type, value) => {
     const trimmed = value.trim();
@@ -343,12 +352,27 @@ function gapXml(indent, content, options) {
       `${indent}</word>`,
     ];
   };
+  if (!hasWords) return word('punct', text);
+  const chars = (s) => [...s];
   const lines = [];
   let from = 0;
   for (const run of text.matchAll(/\S+/gu)) {
-    if ([...run[0]].every(isPunct)) continue;
-    lines.push(...word('punct', text.slice(from, run.index)), ...word('txt', run[0]));
-    from = run.index + run[0].length;
+    const begin = run.index;
+    const end = begin + run[0].length;
+    const free = (begin > 0 || atStart) && (end < text.length || atEnd);
+    if (!free) continue;
+    // The run without its leading and trailing punctuation, by UTF-16 offset.
+    const cps = chars(run[0]);
+    let lead = 0;
+    while (lead < cps.length && isPunct(cps[lead])) lead++;
+    let trail = cps.length;
+    while (trail > lead && isPunct(cps[trail - 1])) trail--;
+    const core = cps.slice(lead, trail);
+    if (!core.some((c) => !/\p{Cf}/u.test(c))) continue;
+    const coreBegin = begin + cps.slice(0, lead).join('').length;
+    const coreEnd = coreBegin + core.join('').length;
+    lines.push(...word('punct', text.slice(from, coreBegin)), ...word('txt', core.join('')));
+    from = coreEnd;
   }
   lines.push(...word('punct', text.slice(from)));
   return lines;
@@ -382,10 +406,14 @@ function phraseXml(
   lines.push(...item(`${indent}  `, 'segnum', analysisLang(options), String(segnum)));
   lines.push(`${indent}  <words>`);
   const pieces = sentence.pieces || (sentence.tokens || []).map((t) => ({ type: 'token', ...t }));
-  for (const piece of pieces) {
+  const hasWords = pieces.some((p) => p.type === 'token');
+  pieces.forEach((piece, i) => {
     if (piece.type === 'token') lines.push(...wordXml(`${indent}    `, piece, options, lex));
-    else lines.push(...gapXml(`${indent}    `, piece.content, options));
-  }
+    else {
+      const edges = { atStart: i === 0, atEnd: i === pieces.length - 1, hasWords };
+      lines.push(...gapXml(`${indent}    `, piece.content, options, edges));
+    }
+  });
   lines.push(`${indent}  </words>`);
   for (const [field, type] of mappedFields(options, 'sentence')) {
     lines.push(

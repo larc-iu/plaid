@@ -331,11 +331,11 @@ describe('buildFlextextDocument', () => {
     expect(puncts[0].textContent).toBe('.');
   });
 
-  it('writes a run of letters no word covers as a word, and reads back the same words', () => {
-    // "talu" and "(kei)." are text the import left outside every word.
-    const body = 'miro talu (kei). seka . ,';
-    const word = (id, begin, content) => ({
-      id,
+  // One sentence over `body`, with a word at each [begin, content] and the
+  // text between them as gaps, as derive.js computes them.
+  const gapDoc = (body, words) => {
+    const tokens = words.map(([begin, content], i) => ({
+      id: `w${i}`,
       begin,
       end: begin + content.length,
       content,
@@ -344,35 +344,93 @@ describe('buildFlextextDocument', () => {
       annotations: {},
       vocabItem: null,
       morphemes: [],
-    });
-    const tokens = [word('w1', 0, 'miro'), word('w2', 17, 'seka')];
-    const doc = {
+    }));
+    const pieces = [];
+    let last = 0;
+    for (const t of tokens) {
+      if (t.begin > last) pieces.push({ type: 'gap', content: body.slice(last, t.begin) });
+      pieces.push({ type: 'token', ...t });
+      last = t.end;
+    }
+    if (last < body.length) pieces.push({ type: 'gap', content: body.slice(last) });
+    return {
       document: { id: 'd1', name: 'Gaps', mediaUrl: null, metadata: {} },
       body,
-      sortedSentences: [
-        makeSentence({
-          begin: 0,
-          end: body.length,
-          tokens,
-          pieces: [
-            { type: 'token', ...tokens[0] },
-            { type: 'gap', content: ' talu (kei). ' },
-            { type: 'token', ...tokens[1] },
-            { type: 'gap', content: ' . ,' },
-          ],
-        }),
-      ],
+      sortedSentences: [makeSentence({ begin: 0, end: body.length, tokens, pieces })],
       alignmentTokens: [],
     };
-    const xml = buildFlextextDocument([doc], FLEXTEXT_OPTIONS);
-    const dom = parse(xml);
-    const items = [...dom.querySelectorAll('word > item')].map(
+  };
+  const itemsOf = (xml) =>
+    [...parse(xml).querySelectorAll('word > item')].map(
       (i) => `${i.getAttribute('type')}:${i.textContent}`,
     );
-    expect(items).toEqual(['txt:miro', 'txt:talu', 'txt:(kei).', 'txt:seka', 'punct:. ,']);
-    const [para] = parseFlextext(xml, 'gaps.flextext').texts[0].paragraphs;
+  const readBack = (xml) => parseFlextext(xml, 'gaps.flextext').texts[0].paragraphs[0].content;
+
+  it('writes a spaced run of letters no word covers as a word, its punctuation outside it', () => {
+    // "talu" and "(kei)." are text the import left outside every word.
+    const xml = buildFlextextDocument(
+      [
+        gapDoc('miro talu (kei). seka . ,', [
+          [0, 'miro'],
+          [17, 'seka'],
+        ]),
+      ],
+      FLEXTEXT_OPTIONS,
+    );
+    expect(itemsOf(xml)).toEqual([
+      'txt:miro',
+      'txt:talu',
+      'punct:(',
+      'txt:kei',
+      'punct:).',
+      'txt:seka',
+      'punct:. ,',
+    ]);
     // The words come back as they were. Punctuation is spaced by FLEx's rule.
-    expect(para.content).toBe('miro talu (kei). seka. ,');
+    expect(readBack(xml)).toBe('miro talu (kei). seka. ,');
+  });
+
+  it('leaves a run that touches a word as punctuation, joined back where it was', () => {
+    // "tan" and "at" are words of "tangat", and "g" between them is not one.
+    const xml = buildFlextextDocument(
+      [
+        gapDoc('ma tangat masak.', [
+          [0, 'ma'],
+          [3, 'tan'],
+          [7, 'at'],
+          [10, 'masak'],
+        ]),
+      ],
+      FLEXTEXT_OPTIONS,
+    );
+    expect(itemsOf(xml)).toEqual([
+      'txt:ma',
+      'txt:tan',
+      'punct:g',
+      'txt:at',
+      'txt:masak',
+      'punct:.',
+    ]);
+    expect(readBack(xml)).toBe('ma tangat masak.');
+  });
+
+  it('writes a sentence with no words as one punctuation item, as it was', () => {
+    const xml = buildFlextextDocument([gapDoc('miro talu seka.', [])], FLEXTEXT_OPTIONS);
+    expect(itemsOf(xml)).toEqual(['punct:miro talu seka.']);
+    expect(readBack(xml)).toBe('miro talu seka.');
+  });
+
+  it('makes no word of a run of format characters', () => {
+    const xml = buildFlextextDocument(
+      [
+        gapDoc('miro \u200F seka', [
+          [0, 'miro'],
+          [7, 'seka'],
+        ]),
+      ],
+      FLEXTEXT_OPTIONS,
+    );
+    expect(itemsOf(xml)).toEqual(['txt:miro', 'punct:\u200F', 'txt:seka']);
   });
 
   it('lists languages with vernacular flags, deduped', () => {
