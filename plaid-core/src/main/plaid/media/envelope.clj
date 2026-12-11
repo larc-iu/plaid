@@ -168,7 +168,9 @@
 
 (defn bucket-count
   "How many buckets an envelope of a recording `frames` long at `rate` has:
-  bucketCount in waveform.js of the recording's length, frames over rate."
+  bucketCount in waveform.js of the recording's length, frames over rate.
+  Whole frames only: for a file cut off mid-frame Chrome's element can count
+  the partial frame, and its own path then draws one bucket more."
   ^long [^long frames ^long rate]
   (let [duration (/ (double frames) (double rate))
         duration (if (or (zero? duration) (Double/isNaN duration)) 1.0 duration)]
@@ -583,14 +585,19 @@
 
 (defn sweep-orphans!
   "Delete every file in the envelopes directory whose document `live?` does
-  not hold, named by the id its name starts with. Returns how many went."
+  not hold, named by the id its name starts with, and every staged `.tmp`
+  file, which a crash or a killed backfill can leave behind for a live
+  document. It runs at startup and shutdown only, when nothing is staging one.
+  Returns how many went."
   [media-dir live?]
   (let [dir (envelopes-dir media-dir)]
     (reduce (fn [n ^File f]
               (let [name (.getName f)
                     id (try (java.util.UUID/fromString (subs name 0 (min 36 (count name))))
                             (catch Exception _ nil))]
-                (if (and (.isFile f) (not (and id (live? id))) (.delete f))
+                (if (and (.isFile f)
+                         (or (.endsWith name ".tmp") (not (and id (live? id))))
+                         (.delete f))
                   (inc n)
                   n)))
             0

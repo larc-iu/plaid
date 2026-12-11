@@ -177,5 +177,7 @@
         (envelope/compute! dir (str dead) (io/file fixtures "pcm16-stereo.wav"))
         (spit (io/file (envelope/envelopes-dir dir) (str dead ".7.tmp")) "staged")
         (spit (io/file (envelope/envelopes-dir dir) "stray") "?")
-        (is (= 4 (envelope/sweep-orphans! dir #(= live %))))
+        (spit (io/file (envelope/envelopes-dir dir) (str live ".8.tmp")) "")
+        (spit (io/file (envelope/envelopes-dir dir) (str live ".backfill-12-0.tmp")) "")
+        (is (= 6 (envelope/sweep-orphans! dir #(= live %))))
         (is (= [(str live ".mix.gz")] (vec (.list (envelope/envelopes-dir dir)))))))))
