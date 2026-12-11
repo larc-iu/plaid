@@ -169,6 +169,10 @@ describe('readSubtitles, SubRip', () => {
 
   it('refuses a file with no cues', () => {
     expect(() => readSubtitles('hello\n\nworld\n', 'a.srt')).toThrow(SubtitleError);
+    // By name too: toThrow(undefined) would take any error.
+    expect(() => readSubtitles('hello\n\nworld\n', 'a.srt')).toThrow(
+      expect.objectContaining({ name: 'SubtitleError' }),
+    );
     expect(() => readSubtitles('', 'a.srt')).toThrow('a.srt holds no subtitle cues.');
   });
 });
