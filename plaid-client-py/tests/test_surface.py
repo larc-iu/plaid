@@ -211,6 +211,9 @@ PARAMS_EXEMPT = {
 JS_ONLY_PARAMS = {
     **dict.fromkeys([('messages.requestService', 'signal'), ('messages.attachServiceRequest', 'signal')],
                     'an AbortSignal, Python cancels with a CancelScope'),
+    **dict.fromkeys([('documents.mediaEnvelope', 'onChunk'), ('documents.mediaEnvelope', 'signal')],
+                    'a page draws the envelope as it arrives and stops the read when left, Python '
+                    'reads it whole'),
     **dict.fromkeys([('constructor', 'onAuthError'), ('login', 'onAuthError'),
                      ('redeemInvite', 'onAuthError')],
                     'a browser app sends the person back to login on a 401, Python raises PlaidAPIError'),
