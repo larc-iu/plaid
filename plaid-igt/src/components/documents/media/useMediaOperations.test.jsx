@@ -8,6 +8,7 @@ import {
 import { fakeRaf } from '@/test/fakeRaf.js';
 import { notifyError, notifyInfo, notifyWarning } from '@/utils/feedback';
 import { useMediaOperations } from './useMediaOperations.js';
+import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
 import { transcodeToMp3 } from '../../../domain/media/transcodeToMp3.js';
 
@@ -108,14 +109,15 @@ const mountMedia = async (opts = {}) => {
   const doc = opts.doc ?? withMedia('/api/v1/documents/doc-1/media?v=a');
   const client = opts.client ?? fakeClient({ documents: { mediaLink } });
   const locks = opts.locks ?? fakeWriteLock();
+  const runSlot = createRunSlot();
   doc.client = client;
   const h = await mountDocumentHook(useMediaOperations, {
     doc,
-    ctx: { client, acquireWriteLock: locks.acquire, canWrite: true },
+    ctx: { client, acquireWriteLock: locks.acquire, runSlot, canWrite: true },
     track,
     ...opts.extra,
   });
-  return Object.assign(h, { doc, client, locks });
+  return Object.assign(h, { doc, client, locks, runSlot });
 };
 
 const EMPTY = { url: null, loading: false, error: null };
@@ -746,35 +748,45 @@ describe('useMediaOperations: detecting speech', () => {
     const client = fakeClient({
       messages: {
         discoverServices: vi.fn(async () => SERVICES),
-        // A run that is still out there: nothing resolves it.
-        requestService: vi.fn(() => new Promise(() => {})),
+        // A run the service has taken and is still working on.
+        requestService: vi.fn((...args) => {
+          args[6]?.onAccepted?.('req-1');
+          return new Promise(() => {});
+        }),
       },
     });
     const h = await mountMedia({ client });
 
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    let first;
     await h.step(async () => {
-      h.api.handleDetectSpeech();
+      first = h.api.handleDetectSpeech();
       await settle();
     });
+    // Started: the dialog closes, and the banner shows it.
+    expect(await first).toBeNull();
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
     expect(h.api.isProcessing).toBe(true);
-    expect(h.api.detectRun.running).toBe(true);
+    expect(h.runSlot.get()?.label).toBe('Detect speech');
     expect(h.api.vad.status).toBe('running');
 
     // Asked again while the first is still out. `requestService` refuses and
     // returns nothing, so the dialog used to open a run, see no result, and
     // close it again without a word: the first run's own progress row went
-    // with it.
+    // with it. Now the second does not start, and its dialog says why.
+    let second;
     await h.step(async () => {
-      h.api.handleDetectSpeech();
+      second = h.api.handleDetectSpeech();
       await settle();
     });
 
+    expect(await second).toBe('Another service run is in progress.');
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
-    expect(h.api.detectRun.running).toBe(true);
+    expect(h.runSlot.get()?.label).toBe('Detect speech');
     expect(h.api.vad.status).toBe('running');
     await h.unmount();
+    // Leaving the tab stops it, and takes it off the banner.
+    expect(h.runSlot.get()).toBeNull();
   });
 
   // A service's proposals from a channel with no speaker carry their channel,
@@ -922,7 +934,9 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
       const client = fakeClient({
         messages: {
           discoverServices: vi.fn(async () => WITH_REGIONS),
-          requestService: vi.fn(async () => {
+          // The service took the request, then failed partway, or went quiet.
+          requestService: vi.fn(async (...args) => {
+            args[6]?.onAccepted?.('req-1');
             throw error;
           }),
         },

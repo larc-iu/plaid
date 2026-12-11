@@ -83,6 +83,17 @@ self.onmessage = async (event) => {
     cancelled = true;
     return;
   }
+  // Load the model, before the samples are ready: a run has started once it
+  // has, and a model that cannot load is said while its dialog is still open.
+  if (type === 'load') {
+    try {
+      await getSession();
+      self.postMessage({ type: 'ready' });
+    } catch (error) {
+      self.postMessage({ type: 'error', message: error?.message ?? String(error) });
+    }
+    return;
+  }
   if (type !== 'run') return;
   cancelled = false;
   try {

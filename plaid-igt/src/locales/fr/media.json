@@ -46,8 +46,6 @@
   "Deletes {links, plural, one {# vocabulary link} other {# vocabulary links}} that cross the split.": "Supprime {links, plural, one {# lien de vocabulaire qui traverse} other {# liens de vocabulaire qui traversent}} la coupure.",
   "Detect": "Détecter",
   "Detect speech": "Détecter la parole",
-  "Detecting speech, channel {n} ({i} of {total})…": "Détection de la parole, canal {n} ({i} sur {total})…",
-  "Detecting speech, {name} ({i} of {total})…": "Détection de la parole, {name} ({i} sur {total})…",
   "Detecting speech…": "Détection de la parole…",
   "Detection": "Détection",
   "Discard proposed segment": "Abandonner le segment proposé",
@@ -326,5 +324,7 @@
   "on a Mac laptop, Del is fn+⌫ and F2 may need fn": "sur un portable Mac, Del est fn+⌫ et F2 peut demander fn",
   "{tab} from the start to the end": "{tab} du début à la fin",
   "Segment {n} start, {time}": "Début du segment {n}, {time}",
-  "Segment {n} end, {time}": "Fin du segment {n}, {time}"
+  "Segment {n} end, {time}": "Fin du segment {n}, {time}",
+  "The recording has not loaded.": "L’enregistrement n’est pas chargé.",
+  "Detect closes the dialog once the run has started, and the banner at the top shows it, with Stop": "Détecter ferme la boîte de dialogue une fois la détection lancée, et le bandeau en haut l’affiche, avec Arrêter"
 }

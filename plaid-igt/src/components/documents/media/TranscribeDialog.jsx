@@ -7,12 +7,14 @@ import { regionCount } from './transcribeRegions.js';
 import { t } from '@ui/lib/i18n.js';
 
 // Transcription: the button in the Transcript header and the dialog behind it.
+// The dialog closes once the service has taken the request, and the banner
+// over the document shows the run. Refused before then (the service is not
+// running, the server says no), it stays open and says why.
 // Results are segments with text, which is what the transcript itself shows,
 // so the dialog carries the method and its options, and, on a recording with
 // a speaker on each channel, the channels to transcribe, one request each.
 // Speech detection by a service takes no write lock, so its run is said here
-// (`isProcessing`) and keeps Run disabled: refused after Run, the dialog would
-// already be gone (REV-RUN-5). A method that takes regions fills the proposed
+// (`isProcessing`) and keeps Run disabled (REV-RUN-5). A method that takes regions fills the proposed
 // segments instead, and the dialog says how many (transcribeRegions.js). So
 // Run waits for the built-in detector too: while it runs, the proposals are
 // half replaced.
@@ -43,7 +45,7 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
           : t('Segments and their text are written to this document.')
       }
       spot={transcribeSpot}
-      onRun={() => handleTranscribe({ channels: channels.chosen })}
+      onLaunch={() => handleTranscribe({ channels: channels.chosen })}
       writeLock={writeLock}
       blockedHint={
         detecting && !writeLock

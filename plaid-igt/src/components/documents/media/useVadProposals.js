@@ -3,6 +3,7 @@ import { speechProbabilities } from '../../../domain/vad/speechProbabilities.js'
 import { speechTimestamps, toSeconds } from '../../../domain/vad/speechTimestamps.js';
 import { detectorParams } from './detectSpeechBuiltin.js';
 import { humanizeError } from '@ui/lib/errors.js';
+import { t } from '@ui/lib/i18n.js';
 import { mediaFingerprint } from '../../../domain/media/mediaFingerprint.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
 import { mayOverlap } from '../../../domain/alignmentTimes.js';
@@ -39,7 +40,8 @@ import { segmentTimeIndex } from './segmentTimeIndex.js';
 // of its proposals carries that channel's speaker. Two speakers' proposals may
 // overlap in time, as their segments may (alignmentTimes.js).
 
-// How often a run's progress is shown, in milliseconds.
+// How often a run's progress is passed on, in milliseconds. The model
+// reports many times a second.
 const PROGRESS_MS = 250;
 
 // A proposal as the cross-talk rule reads a segment.
@@ -137,19 +139,9 @@ export function useVadProposals({
   const [analysis, setAnalysis] = useState(null);
   const [serviceRegions, setServiceRegions] = useState(null); // [{timeBegin,timeEnd,speaker?}]
   const [status, setStatus] = useState('idle'); // idle | running | ready | error
-  const [progress, setProgress] = useState(0);
-  // Which channel a run is on: `{ index, total, speaker }` while it runs over
-  // several, else null.
-  const [step, setStep] = useState(null);
-  // The model reports its progress many times a second, and each report draws
-  // the tab again: it is shown at most every PROGRESS_MS, and at its end.
-  const progressShownAt = useRef(0);
-  const showProgress = useCallback((fraction) => {
-    const now = performance.now();
-    if (fraction < 1 && now - progressShownAt.current < PROGRESS_MS) return;
-    progressShownAt.current = now;
-    setProgress(fraction);
-  }, []);
+  // How many runs have landed their proposals, so the tab can say what one
+  // found once its proposals are drawn.
+  const [landed, setLanded] = useState(0);
   const [error, setError] = useState(null);
   const [dismissed, setDismissed] = useState(() => new Set());
   // The method that made what is shown, `{ key, name }`, or null.
@@ -249,46 +241,65 @@ export function useVadProposals({
   useEffect(() => () => abortRef.current?.abort(), []);
 
   // Back to whatever is actually on screen, for a run that ended without
-  // proposals of its own. Read through the setter rather than from `analysis`:
-  // a run started before the last one landed closed over an older value, and
-  // reported idle over proposals a linguist was looking at.
+  // proposals of its own: they are the ones there before it. Read through a
+  // ref, not from state: a run's closure holds the render it started in.
+  const foundRef = useRef(false);
   const settleToWhatIsThere = useCallback(() => {
-    setAnalysis((current) => {
-      setStatus(current ? 'ready' : 'idle');
-      return current;
-    });
+    setStatus(foundRef.current ? 'ready' : 'idle');
   }, []);
 
   // The built-in: decode, run the model, keep the probabilities. With
   // `channels` (`[{ channel, speaker }]`) the model listens to each chosen
   // channel in turn, and each one's proposals carry its speaker.
+  //
+  // The run has started once the model has loaded (`onStarted`). Before then
+  // nothing on the tab changes, and a failure is the launch's: it comes back
+  // as `{ started: false, error }`. Once started, the proposals on screen stay
+  // until the run lands its own, so a run stopped or failed leaves them as
+  // they were. `onStep(i)` names the channel a run over several is on, and
+  // `onProgress` gets that channel's fraction, at most every PROGRESS_MS: they
+  // go to the banner, never into this hook's state, so the tab is not drawn
+  // again for them. Answers `{ started, outcome, error }`, the outcome being
+  // done, stopped or failed.
   const detect = useCallback(
-    async ({ channels = null } = {}) => {
-      if (!mediaBlob) return;
+    async ({ channels = null, onStarted, onStep, onProgress } = {}) => {
+      if (!mediaBlob) {
+        return { started: false, outcome: 'failed', error: t('The recording has not loaded.') };
+      }
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
-      setStatus('running');
-      progressShownAt.current = 0;
-      setProgress(0);
-      setStep(null);
-      setError(null);
-      setDismissed(new Set());
-      setServiceRegions(null);
+      let started = false;
+      const start = () => {
+        if (started) return;
+        started = true;
+        setStatus('running');
+        setError(null);
+        onStarted?.();
+      };
+      let shownAt = 0;
+      const progress = (fraction) => {
+        const now = performance.now();
+        if (fraction < 1 && now - shownAt < PROGRESS_MS) return;
+        shownAt = now;
+        onProgress?.(fraction);
+      };
       const runs = channels?.length ? channels : [{ channel: null, speaker: undefined }];
       try {
         const results = [];
         for (const [i, run] of runs.entries()) {
-          if (runs.length > 1) setStep({ index: i, total: runs.length, speaker: run.speaker });
+          if (runs.length > 1) onStep?.(i);
+          shownAt = 0;
           const result = await speechProbabilities(mediaBlob, {
-            onProgress: (f) => showProgress((i + f) / runs.length),
+            onReady: start,
+            onProgress: progress,
             signal: controller.signal,
             channel: run.channel,
           });
           // Stopped, replaced, or nothing found: the tab keeps whatever is on it.
           if (controller.signal.aborted || !result) {
-            settleToWhatIsThere();
-            return;
+            if (abortRef.current === controller) settleToWhatIsThere();
+            return { started, outcome: 'stopped' };
           }
           results.push({ ...result, channel: run.channel, speaker: run.speaker || undefined });
         }
@@ -296,28 +307,36 @@ export function useVadProposals({
         // thousand rows: while a transition waits, the old proposals are on
         // screen, and a split or merge of one (reshape) would keep a list over
         // this run's, as leaving the tab would drop this run's unsaved.
+        // Detect starts fresh: what was found before, and what was discarded
+        // of it, give way to this run's.
         setAnalysis(results);
+        setServiceRegions(null);
+        setDismissed(new Set());
         setMadeBy(methodRef.current);
         setStatus('ready');
+        setLanded((n) => n + 1);
+        return { started, outcome: 'done' };
       } catch (e) {
         console.error('Speech detection failed:', e);
         // A run another run replaced does not get to speak: the tab belongs to
         // the one that replaced it, whichever of them lands first.
-        if (abortRef.current !== controller) return;
+        if (abortRef.current !== controller) return { started, outcome: 'stopped' };
         // A run the reader stopped does not either. Tearing a worker down
         // mid-run can come back as an error rather than as a cancellation, and
         // that is not a failure anybody needs to hear about.
         if (controller.signal.aborted) {
           settleToWhatIsThere();
-          return;
+          return { started, outcome: 'stopped' };
         }
-        setError(humanizeError(e));
-        setStatus('error');
-      } finally {
-        if (abortRef.current === controller) setStep(null);
+        const said = humanizeError(e);
+        if (started) {
+          setError(said);
+          setStatus('error');
+        }
+        return { started, outcome: 'failed', error: said };
       }
     },
-    [mediaBlob, settleToWhatIsThere, showProgress],
+    [mediaBlob, settleToWhatIsThere],
   );
 
   // A `detect-speech` service's regions, taken as proposals like the model's.
@@ -340,12 +359,13 @@ export function useVadProposals({
     setMadeBy(methodRef.current);
     setStatus('ready');
     setError(null);
+    setLanded((n) => n + 1);
   }, []);
 
+  // A service has taken the request: the run has started.
   const beginServiceRun = useCallback(() => {
     setStatus('running');
     setError(null);
-    setProgress(0);
   }, []);
 
   const failRun = useCallback((message) => {
@@ -359,11 +379,8 @@ export function useVadProposals({
   // then say "No speech found". The run just ends and everything stays put.
   const abandonServiceRun = useCallback(() => {
     setError(null);
-    setServiceRegions((regions) => {
-      setStatus(regions ? 'ready' : 'idle');
-      return regions;
-    });
-  }, []);
+    settleToWhatIsThere();
+  }, [settleToWhatIsThere]);
 
   const cancel = useCallback(() => abortRef.current?.abort(), []);
 
@@ -393,7 +410,8 @@ export function useVadProposals({
     soonRef.current = true;
     setAnalysis(null);
     setServiceRegions(next.length ? next : null);
-    setStatus(next.length ? 'ready' : 'idle');
+    // A run going on goes on: its proposals replace these when they land.
+    setStatus((now) => (now === 'running' ? now : next.length ? 'ready' : 'idle'));
     setError(null);
   }, []);
 
@@ -458,6 +476,7 @@ export function useVadProposals({
   }, [found, dismissed, alignmentTokens]);
 
   regionsRef.current = regions;
+  foundRef.current = !!found;
 
   // Keep what was found, so leaving the tab is not the end of the segmentation.
   // A proposal that has BECOME a segment is not filtered out here: the segment
@@ -507,8 +526,7 @@ export function useVadProposals({
       // The method that made what is shown, `{ key, name }`, or null.
       madeBy,
       status,
-      progress,
-      step,
+      landed,
       error,
       detect,
       acceptServiceRegions,
@@ -528,8 +546,7 @@ export function useVadProposals({
       canKeep,
       madeBy,
       status,
-      progress,
-      step,
+      landed,
       error,
       detect,
       acceptServiceRegions,

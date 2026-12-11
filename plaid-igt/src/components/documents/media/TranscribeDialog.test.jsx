@@ -53,6 +53,16 @@ describe('TranscribeDialog', async () => {
     expect(props.blockedHint).toBe('Speech detection is running. One run at a time on a document.');
   });
 
+  it('launches through onLaunch with the chosen channels, and answers what the run answers', async () => {
+    const ops = mediaOps({
+      handleTranscribe: vi.fn(async () => 'Whisper is not running on this project.'),
+    });
+    const props = await shown(ops);
+    expect(props.onRun).toBeUndefined();
+    expect(await props.onLaunch()).toBe('Whisper is not running on this project.');
+    expect(ops.handleTranscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('waits while a detection service runs', async () => {
     expect((await shown(mediaOps({ isProcessing: true }))).blocked).toBe(true);
   });

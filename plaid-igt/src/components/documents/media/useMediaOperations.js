@@ -14,7 +14,6 @@ import {
 import { recordingChangeNotice } from './recordingChange.js';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useServiceSpot } from '@ui/hooks/useServiceSpot.js';
-import { useRunProgress, useMirroredProgress } from '@ui/hooks/useRunProgress.js';
 import { transcodeToMp3 } from '../../../domain/media/transcodeToMp3.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { hasLoss } from '@ui/domain/annotationLoss.js';
@@ -31,6 +30,7 @@ import {
   withRegion,
 } from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
+import { detectionSummary } from './detectionSummary.js';
 import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
@@ -104,6 +104,30 @@ const RELINK_INTERVAL_MS = 5 * 60 * 1000;
 // already handed back as editable, with its baseline wiped ready for them.
 const TRANSCRIBE_TIMEOUT_MS = 60 * 60 * 1000;
 
+// The launch of a run, for its dialog (ServiceRunDialog's `onLaunch`):
+// `started` settles once, with null when the run has started and with the
+// reason when it did not. Settling again does nothing.
+const launchOf = () => {
+  let resolve;
+  const started = new Promise((r) => {
+    resolve = r;
+  });
+  const launch = {
+    started,
+    settled: false,
+    settle: (reason = null) => {
+      if (launch.settled) return;
+      launch.settled = true;
+      resolve(reason);
+    },
+  };
+  return launch;
+};
+
+// A channel of a recording with a speaker on each, by its speaker, as a step
+// of a run over several.
+const channelName = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
+
 // Per-user listening preferences. They shape how the recording is heard, not
 // what is stored, so they live in the browser like the copy-as-IGT favorite.
 const RATE_KEY = 'plaid_igt_playback_rate';
@@ -152,7 +176,7 @@ const parseBool = (raw) => (raw === 'true' ? true : raw === 'false' ? false : un
 // write in flight, with a toast and a reload on error). The returned object is the
 // single source the timeline + player read from.
 export const useMediaOperations = () => {
-  const { doc, client, acquireWriteLock, canWrite, readOnly } = useDocumentCtx();
+  const { doc, client, acquireWriteLock, runSlot, canWrite, readOnly } = useDocumentCtx();
   useDocumentModel(doc);
   const confirm = useConfirm();
 
@@ -244,8 +268,6 @@ export const useMediaOperations = () => {
     requestService,
     cancelRequest,
     hasServices,
-    progressPercent,
-    progressMessage,
   } = useServiceRequest(client);
 
   // The two integration spots on this tab. Both offer whatever services are
@@ -264,17 +286,6 @@ export const useMediaOperations = () => {
     services: availableServices,
     builtins: detectBuiltins,
     storageId: 'detect_speech',
-  });
-
-  // Speech detection's run clock. It takes no lock, so it has no banner, and
-  // its dialog shows it. A transcription is shown by the banner (its lock).
-  const detectRun = useRunProgress();
-  // A detect-speech SERVICE reports over the same channel; the built-in model
-  // reports its own fraction, mirrored just below where `vad` is built.
-  useMirroredProgress(detectRun, {
-    percent: progressPercent,
-    message: progressMessage,
-    active: detectRun.running && !!detectSpot.service,
   });
 
   // The media endpoint needs auth, and a <video src> can't carry an
@@ -635,23 +646,17 @@ export const useMediaOperations = () => {
     saved: doc.storedMetadata[VAD_METADATA_KEY] ?? null,
     onPersist: canWrite ? persistCuts : null,
   });
-  useMirroredProgress(detectRun, {
-    percent: vad.progress > 0 ? vad.progress * 100 : null,
-    message: !vad.step
-      ? t('Detecting speech…')
-      : vad.step.speaker
-        ? t('Detecting speech, {name} ({i} of {total})…', {
-            name: vad.step.speaker,
-            i: vad.step.index + 1,
-            total: vad.step.total,
-          })
-        : t('Detecting speech, channel {n} ({i} of {total})…', {
-            n: vad.step.index + 1,
-            i: vad.step.index + 1,
-            total: vad.step.total,
-          }),
-    active: detectRun.running && !detectSpot.service,
-  });
+  // What a run of speech detection found, said once its proposals are drawn:
+  // a run lands them in one update, and its count is what the transcript
+  // shows. Nothing found, or nothing left to propose, warns.
+  const landedSeen = useRef(vad.landed);
+  useEffect(() => {
+    if (vad.landed === landedSeen.current) return;
+    landedSeen.current = vad.landed;
+    const { found, text } = detectionSummary(vad, detectSpot.options);
+    if (found) notifySuccess(text, t('Speech detection complete'));
+    else notifyWarning(text, t('Speech detection'));
+  }, [vad, detectSpot.options]);
 
   // Media playback operations. This is the player's ref callback, so it runs
   // at commit with the element, and again with null when the element goes.
@@ -1022,38 +1027,29 @@ export const useMediaOperations = () => {
   // (transcribeRegions.js), and fills them at their own times.
   const proposals = vad.proposals;
   const handleTranscribe = useCallback(
-    async ({ channels = null } = {}) => {
+    ({ channels = null } = {}) => {
       const service = transcribeSpot.service;
-      if (!service) return;
+      if (!service)
+        return Promise.resolve(t('No transcription service is online for this project.'));
       const runs = channels?.length ? channels : [null];
-      const nameOf = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
       // Read once, as the run starts: the proposals it fills.
       const regionsOf = (run) => regionsFor(service, proposals, run);
 
       const serviceId = service.serviceId;
       const documentId = doc.document.id;
 
-      if (!documentId) {
-        notifyError(t('This document could not be found.'), t('Failed to transcribe'));
-        return;
-      }
+      if (!documentId) return Promise.resolve(t('This document could not be found.'));
 
       // One service run at a time. `requestService` refuses a second one and
       // returns nothing, and it used to do so AFTER the baseline had been wiped
       // to make room for a transcript that was never asked for. Speech detection
       // by a service is the run this one can collide with: it takes no write
       // lock, so the lock is not what keeps the two apart.
-      if (isProcessing) {
-        notifyError(t('Another service run is in progress.'), t('Transcribe'));
-        return;
-      }
+      if (isProcessing) return Promise.resolve(t('Another service run is in progress.'));
 
       // Block on unmet required service arguments before doing any work.
       const missing = Object.values(transcribeSpot.params.errors);
-      if (missing.length) {
-        notifyError(missing[0], t('Missing required option'));
-        return;
-      }
+      if (missing.length) return Promise.resolve(missing[0]);
 
       // The request goes on the document as it is: the service puts each new
       // segment into the text in time order, skips a segment whose times
@@ -1069,132 +1065,166 @@ export const useMediaOperations = () => {
       // The banner over the document shows the run, a step per channel.
       const lock = acquireWriteLock(t('Transcribe'), {
         onCancel: stopTranscribe,
-        steps: runs.length > 1 ? runs.map(nameOf) : null,
+        steps: runs.length > 1 ? runs.map(channelName) : null,
       });
-      if (!lock) return;
-      let stillOut = false; // the request survived our giving up on it
-      let stopped = false;
-      let asked = false; // the service was asked, so its answer ends the run
-      let onStop;
-      const stopping = new Promise((resolve) => {
-        onStop = resolve;
-      });
-      transcribeStopRef.current = () => {
-        stopped = true;
-        onStop();
-      };
-      try {
-        // Every write the ASR service makes is ONE logical operation in the
-        // audit log: the open operation propagates to the service via the
-        // request.
-        // It is a service run naming the service, which the service's writes
-        // keep when they join it.
-        // i18n-ignore: the audit label, sent to the server
-        const label = `Transcribe audio (${service.serviceName || serviceId})`;
-        // The client holds one open operation, and an edit still saving holds
-        // one: opened now, this run's would join it and be recorded as that
-        // edit. The lock keeps new edits out, so the wait is for those already
-        // made.
-        await Promise.race([doc.whenSaved(), stopping]);
-        if (stopped) {
-          notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
-          return;
-        }
-        await doc.client.withOperation(
-          label,
-          async () => {
-            if (stopped) return;
-            lock.report({ message: t('Starting the service…') });
-            asked = true;
-
-            for (const [i, run] of runs.entries()) {
+      if (!lock) return Promise.resolve(t('Another service run is in progress.'));
+      // The run has started once the service has taken its first request. A
+      // request refused before then is the launch's to say, in the dialog, so
+      // it says nothing itself.
+      const launch = launchOf();
+      let accepted = false;
+      const run = async () => {
+        let stillOut = false; // the request survived our giving up on it
+        let stopped = false;
+        let asked = false; // the service was asked, so its answer ends the run
+        let onStop;
+        const stopping = new Promise((resolve) => {
+          onStop = resolve;
+        });
+        transcribeStopRef.current = () => {
+          stopped = true;
+          onStop();
+        };
+        try {
+          // Every write the ASR service makes is ONE logical operation in the
+          // audit log: the open operation propagates to the service via the
+          // request.
+          // It is a service run naming the service, which the service's writes
+          // keep when they join it.
+          // i18n-ignore: the audit label, sent to the server
+          const label = `Transcribe audio (${service.serviceName || serviceId})`;
+          // The client holds one open operation, and an edit still saving holds
+          // one: opened now, this run's would join it and be recorded as that
+          // edit. The lock keeps new edits out, so the wait is for those already
+          // made.
+          await Promise.race([doc.whenSaved(), stopping]);
+          if (stopped) {
+            launch.settle();
+            notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
+            return;
+          }
+          await doc.client.withOperation(
+            label,
+            async () => {
               if (stopped) return;
-              if (runs.length > 1) lock.step(i);
-              // A channel's notice names its speaker, since each channel is a
-              // run of its own and says its own counts.
-              const notice = (result) => {
-                const said = transcribeNotice(result);
-                return said && run
-                  ? {
-                      ...said,
-                      message: t('{name}: {message}', { name: nameOf(run), message: said.message }),
-                    }
-                  : said;
-              };
-              const regions = regionsOf(run);
-              const result = await requestService(
-                project.id,
-                documentId,
-                serviceId,
-                {
-                  // User-controlled arguments declared by the service, spread FIRST so
-                  // the fixed layer/doc params below always win over any same-named arg.
-                  ...transcribeSpot.params.coerced(),
-                  documentId: documentId,
-                  textLayerId: primaryTextLayer.id,
-                  alignmentTokenLayerId: alignmentTokenLayer.id,
-                  sentenceTokenLayerId: sentenceTokenLayer.id,
-                  ...(run ? { channel: run.channel, speaker: run.speaker || '' } : {}),
-                  ...(regions.length ? { regions } : {}),
-                },
-                {
-                  successMessage: t('Transcription complete'),
-                  // A stop during one long proposal can lose what was heard
-                  // before it, so only what was written is promised.
-                  stoppedMessage: t(
-                    'Stopped partway. Segments written before the stop are in the document.',
-                  ),
-                  notice,
-                  errorTitle: t('Failed to transcribe'),
-                  stoppedTitle: t('Transcribe'),
-                  // Written down before submitting, so a reload can still find it.
-                  onRequestId: (requestId) =>
-                    writeRunRecord(documentId, {
-                      requestId,
-                      projectId: project.id,
-                      label: t('Transcribe'),
-                      task: TASKS.TRANSCRIBE,
-                    }),
-                  timeout: TRANSCRIBE_TIMEOUT_MS,
-                  // The operation opened above, for this run.
-                  inOperation: true,
-                  onProgress: lock.onProgress,
-                },
-              );
-              // A stopped channel ends the run: the channels after it are not asked.
-              if (!result || result.stopped === true) return;
-            }
-          },
-          { kind: 'service-run', ref: serviceSource(serviceId) },
-        );
-        if (!asked) {
-          notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
-          return;
-        }
+              lock.report({ message: t('Starting the service…') });
+              asked = true;
 
-        // A full reload of a freshly transcribed document is seconds of work
-        // with nothing else on screen to show for it, so it is named like any
-        // other step rather than left as dead air.
-        lock.report({ percent: null, message: t('Loading the transcript…') });
-        await reloadAfterRun(() => doc.reload());
-      } catch (error) {
-        console.error('Transcription failed:', error);
-        // `pending` means the request is still out there. The client stopped
-        // waiting and the service did not stop working, so keep the record for
-        // a reload to rejoin.
-        stillOut = error?.pending === true;
-        // A run that failed partway may have written what it did before the
-        // failure (the proposed segments transcribed so far, or the channels
-        // before the one that failed), so the document is read again.
-        if (asked && !stillOut) {
+              for (const [i, run] of runs.entries()) {
+                if (stopped) return;
+                if (runs.length > 1) lock.step(i);
+                // A channel's notice names its speaker, since each channel is a
+                // run of its own and says its own counts.
+                const notice = (result) => {
+                  const said = transcribeNotice(result);
+                  return said && run
+                    ? {
+                        ...said,
+                        message: t('{name}: {message}', {
+                          name: channelName(run),
+                          message: said.message,
+                        }),
+                      }
+                    : said;
+                };
+                const regions = regionsOf(run);
+                const result = await requestService(
+                  project.id,
+                  documentId,
+                  serviceId,
+                  {
+                    // User-controlled arguments declared by the service, spread FIRST so
+                    // the fixed layer/doc params below always win over any same-named arg.
+                    ...transcribeSpot.params.coerced(),
+                    documentId: documentId,
+                    textLayerId: primaryTextLayer.id,
+                    alignmentTokenLayerId: alignmentTokenLayer.id,
+                    sentenceTokenLayerId: sentenceTokenLayer.id,
+                    ...(run ? { channel: run.channel, speaker: run.speaker || '' } : {}),
+                    ...(regions.length ? { regions } : {}),
+                  },
+                  {
+                    successMessage: t('Transcription complete'),
+                    // A stop during one long proposal can lose what was heard
+                    // before it, so only what was written is promised.
+                    stoppedMessage: t(
+                      'Stopped partway. Segments written before the stop are in the document.',
+                    ),
+                    notice,
+                    errorTitle: t('Failed to transcribe'),
+                    stoppedTitle: t('Transcribe'),
+                    // Written down before submitting, so a reload can still find it.
+                    onRequestId: (requestId) =>
+                      writeRunRecord(documentId, {
+                        requestId,
+                        projectId: project.id,
+                        label: t('Transcribe'),
+                        task: TASKS.TRANSCRIBE,
+                      }),
+                    onAccepted: () => {
+                      accepted = true;
+                      launch.settle();
+                    },
+                    quiet: () => !accepted,
+                    timeout: TRANSCRIBE_TIMEOUT_MS,
+                    // The operation opened above, for this run.
+                    inOperation: true,
+                    onProgress: lock.onProgress,
+                  },
+                );
+                // Refused by the request hook, which runs one request at a time.
+                if (!result && !accepted) {
+                  launch.settle(t('Another service run is in progress.'));
+                  asked = false;
+                  return;
+                }
+                // A stopped channel ends the run: the channels after it are not asked.
+                if (!result || result.stopped === true) return;
+              }
+            },
+            { kind: 'service-run', ref: serviceSource(serviceId) },
+          );
+          if (!asked) {
+            if (launch.settled) return;
+            launch.settle();
+            notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
+            return;
+          }
+
+          // A full reload of a freshly transcribed document is seconds of work
+          // with nothing else on screen to show for it, so it is named like any
+          // other step rather than left as dead air.
           lock.report({ percent: null, message: t('Loading the transcript…') });
-          await doc.reload().catch((e) => console.error('Could not reload after a run:', e));
+          await reloadAfterRun(() => doc.reload());
+        } catch (error) {
+          console.error('Transcription failed:', error);
+          // Refused before the service took it: nothing was written, and the
+          // dialog, still open, says why.
+          if (!accepted) {
+            launch.settle(error?.said || humanizeError(error));
+            stillOut = error?.pending === true;
+            return;
+          }
+          // `pending` means the request is still out there. The client stopped
+          // waiting and the service did not stop working, so keep the record for
+          // a reload to rejoin.
+          stillOut = error?.pending === true;
+          // A run that failed partway may have written what it did before the
+          // failure (the proposed segments transcribed so far, or the channels
+          // before the one that failed), so the document is read again.
+          if (asked && !stillOut) {
+            lock.report({ percent: null, message: t('Loading the transcript…') });
+            await doc.reload().catch((e) => console.error('Could not reload after a run:', e));
+          }
+        } finally {
+          if (!stillOut) clearRunRecord(documentId);
+          transcribeStopRef.current = null;
+          lock.release();
+          launch.settle();
         }
-      } finally {
-        if (!stillOut) clearRunRecord(documentId);
-        transcribeStopRef.current = null;
-        lock.release();
-      }
+      };
+      run();
+      return launch.started;
     },
     [
       doc,
@@ -1212,105 +1242,165 @@ export const useMediaOperations = () => {
   // that land in the same proposal list. Either way nothing is written until
   // somebody types into a proposal, so this run takes NO write lock — typing
   // into a proposal IS how it is accepted, and locking would break the gesture
-  // the feature exists for.
+  // the feature exists for. Its banner is the run slot's, which leaves the
+  // document editable.
   // `channels` (`[{ channel, speaker }]`) is the chosen channels of a
   // recording with a speaker on each: the built-in listens to each on its
   // own, and a service is asked once per channel, with `channel` and
   // `speaker` beside the ids, and its regions take that speaker. Null runs
   // the whole recording as it always did.
+  //
+  // The run has started once the model has loaded, or once the service has
+  // taken the request. Answers a promise of that, for the dialog
+  // (`launchOf`). How the run ended is said here, in one toast, whichever
+  // method ran: what it found (the effect on `vad.landed` above), that it
+  // stopped, or why it failed.
+  //
+  // Leaving the tab stops it, by either method, and nothing is said: the
+  // built-in's worker goes with the tab, and a service's regions would have
+  // nowhere to land.
+  const detection = useRef(null); // { holder, left, service } of the run going on
+  const cancelRef = useRef(cancelRequest);
+  cancelRef.current = cancelRequest;
+  useEffect(
+    () => () => {
+      const run = detection.current;
+      if (!run) return;
+      run.left = true;
+      run.holder?.end();
+      if (run.service) cancelRef.current();
+    },
+    [],
+  );
   const handleDetectSpeech = useCallback(
-    async ({ channels = null } = {}) => {
+    ({ channels = null } = {}) => {
       const service = detectSpot.service;
+      const runs = channels?.length ? channels : [null];
+      const launch = launchOf();
+      const run = { holder: null, left: false, service: !!service };
+      // On the banner once started, with Stop, a step per channel.
+      const show = (onCancel) => {
+        run.holder = runSlot.show(t('Detect speech'), {
+          onCancel,
+          steps: runs.length > 1 ? runs.map(channelName) : null,
+        });
+        run.holder?.report({ message: t('Detecting speech…') });
+        launch.settle();
+      };
+      const end = () => {
+        run.holder?.end();
+        if (detection.current === run) detection.current = null;
+        launch.settle();
+      };
+      const stoppedNotice = () =>
+        notifyInfo(t('Stopped. The proposals on the document are unchanged.'), t('Detect speech'));
+
       if (!service) {
-        detectRun.start([t('Detect speech')]);
-        try {
-          await vad.detect({ channels });
-        } finally {
-          detectRun.finish();
-        }
-        return;
-      }
-      // One service run at a time, the same guard Transcribe carries. Without
-      // it the dialog opened its progress row and the proposal list went to
-      // "running", `requestService` refused and returned nothing, and the run
-      // ended a beat later saying nothing at all.
-      if (isProcessing) {
-        notifyError(t('Another service run is in progress.'), t('Detect speech'));
-        return;
+        detection.current = run;
+        vad
+          .detect({
+            channels,
+            onStarted: () => show(vad.cancel),
+            onStep: (i) => run.holder?.step(i),
+            onProgress: (fraction) => run.holder?.report({ percent: fraction * 100 }),
+          })
+          .then(({ started, outcome, error }) => {
+            // Not started: the dialog says why, and nothing changed.
+            if (!started) launch.settle(error ?? null);
+            end();
+            if (!started || run.left) return;
+            if (outcome === 'stopped') stoppedNotice();
+            else if (outcome === 'failed') notifyError(error, t('Failed to detect speech'));
+          });
+        return launch.started;
       }
 
+      // One service run at a time, the same guard Transcribe carries.
+      if (isProcessing) return Promise.resolve(t('Another service run is in progress.'));
       const missing = Object.values(detectSpot.params.errors);
-      if (missing.length) {
-        notifyError(missing[0], t('Missing required option'));
-        return;
-      }
-      const runs = channels?.length ? channels : [null];
-      detectRun.start(
-        runs.length > 1
-          ? runs.map((c) => c.speaker || t('Channel {n}', { n: c.channel + 1 }))
-          : [t('Detect speech')],
-      );
-      vad.beginServiceRun();
-      try {
-        const regions = [];
-        for (const [i, run] of runs.entries()) {
-          if (runs.length > 1) detectRun.step(i);
-          const result = await requestService(
-            project.id,
-            doc.document.id,
-            service.serviceId,
-            {
-              ...detectSpot.params.coerced(),
-              documentId: doc.document.id,
-              projectId: project.id,
-              ...(run ? { channel: run.channel, speaker: run.speaker || '' } : {}),
-            },
-            {
-              successTitle: t('Speech detection complete'),
-              successMessage: t('{name} finished.', { name: service.serviceName }),
-              errorTitle: t('Failed to detect speech'),
-              errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-              stoppedTitle: t('Speech detection'),
-              // Detection writes nothing: a segment is a stretch of the baseline
-              // and cannot exist without text, so there is nothing to have kept.
-              stoppedMessage: t('Stopped. The proposals on the document are unchanged.'),
-              // And it writes down no run, so a reload would find nothing to rejoin.
-              lostMessage: t('Lost contact with the service.'),
-            },
-          );
-          // A stopped run carries no regions, and a refused one is not a result at
-          // all. Either taken as an empty list would read as "no speech found" and
-          // wipe the proposals the document already had.
-          if (!result || result.stopped === true) {
-            vad.abandonServiceRun();
+      if (missing.length) return Promise.resolve(missing[0]);
+
+      detection.current = run;
+      let accepted = false;
+      const ask = async () => {
+        try {
+          const regions = [];
+          for (const [i, channel] of runs.entries()) {
+            if (runs.length > 1) run.holder?.step(i);
+            const result = await requestService(
+              project.id,
+              doc.document.id,
+              service.serviceId,
+              {
+                ...detectSpot.params.coerced(),
+                documentId: doc.document.id,
+                projectId: project.id,
+                ...(channel ? { channel: channel.channel, speaker: channel.speaker || '' } : {}),
+              },
+              {
+                errorMessage: t('{name} reported an error.', { name: service.serviceName }),
+                // Detection writes nothing, and writes down no run, so a reload
+                // would find nothing to rejoin.
+                lostMessage: t('Lost contact with the service.'),
+                // Said here, as the built-in's ending is.
+                quiet: () => true,
+                onAccepted: () => {
+                  if (accepted) return;
+                  accepted = true;
+                  vad.beginServiceRun();
+                  show(cancelRequest);
+                },
+                onProgress: (event) => run.holder?.onProgress(event),
+              },
+            );
+            // A stopped run carries no regions, and a refused one is not a result at
+            // all. Either taken as an empty list would read as "no speech found" and
+            // wipe the proposals the document already had.
+            if (!result || result.stopped === true) {
+              // Refused by the request hook, which runs one request at a time.
+              if (!accepted) launch.settle(t('Another service run is in progress.'));
+              vad.abandonServiceRun();
+              if (accepted && !run.left) stoppedNotice();
+              return;
+            }
+            // A detect-speech service RETURNS its regions and writes nothing: a
+            // segment is a stretch of the baseline and cannot exist without text.
+            // A channel's regions take the channel's speaker unless the service
+            // named one, and the channel itself, as the built-in's do: one from
+            // a channel with no speaker then starts with none (H2-3-2).
+            for (const s of result.segments ?? []) {
+              regions.push({
+                timeBegin: s.timeBegin,
+                timeEnd: s.timeEnd,
+                speaker: s.speaker || channel?.speaker || undefined,
+                ...(channel ? { channel: channel.channel } : {}),
+              });
+            }
+          }
+          if (!run.left) vad.acceptServiceRegions(regions);
+        } catch (error) {
+          const said = error?.said || humanizeError(error);
+          // Refused before the service took it: the dialog says why.
+          if (!accepted) {
+            launch.settle(said);
             return;
           }
-          // A detect-speech service RETURNS its regions and writes nothing: a
-          // segment is a stretch of the baseline and cannot exist without text.
-          // A channel's regions take the channel's speaker unless the service
-          // named one, and the channel itself, as the built-in's do: one from
-          // a channel with no speaker then starts with none (H2-3-2).
-          for (const s of result.segments ?? []) {
-            regions.push({
-              timeBegin: s.timeBegin,
-              timeEnd: s.timeEnd,
-              speaker: s.speaker || run?.speaker || undefined,
-              ...(run ? { channel: run.channel } : {}),
-            });
-          }
+          // A lost connection is not a failed detection: the run may still be
+          // out there, and the proposals already on the document are untouched
+          // either way.
+          if (error?.pending) vad.abandonServiceRun();
+          else vad.failRun(said);
+          if (run.left) return;
+          if (error?.pending) notifyWarning(said, t('Detect speech'));
+          else notifyError(said, t('Failed to detect speech'));
+        } finally {
+          end();
         }
-        vad.acceptServiceRegions(regions);
-      } catch (error) {
-        // A lost connection is not a failed detection: the run may still be out
-        // there, and the proposals already on the document are untouched either
-        // way. The request hook has said so, so leave the dialog as it was.
-        if (error?.pending) vad.abandonServiceRun();
-        else vad.failRun(error?.message ?? String(error));
-      } finally {
-        detectRun.finish();
-      }
+      };
+      ask();
+      return launch.started;
     },
-    [detectSpot, detectRun, vad, requestService, isProcessing, project, doc],
+    [detectSpot, vad, runSlot, requestService, cancelRequest, isProcessing, project, doc],
   );
 
   // Deleting a segment takes its text with it by default: a segment IS its
@@ -1703,10 +1793,9 @@ export const useMediaOperations = () => {
     pixelsPerSecond,
     setPixelsPerSecond,
 
-    // Service spots (method + options), and speech detection's run clock
+    // Service spots (method + options)
     transcribeSpot,
     detectSpot,
-    detectRun,
     isProcessing,
 
     // Upload state

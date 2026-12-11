@@ -175,6 +175,7 @@ const DocumentBody = ({ tab, context }) => {
     comments,
     writeLockHeld,
     acquireWriteLock,
+    runSlot,
     assistantAvailable,
     goToTab,
   } = context;
@@ -247,6 +248,8 @@ const DocumentBody = ({ tab, context }) => {
         canManage: permissions.canManage,
         writeLock: writeLockHeld,
         acquireWriteLock,
+        // The banner of a run that holds no lock (speech detection).
+        runSlot,
         assistantOnline: !!assistantAvailable,
         // How a tab sends the reader to another tab. AnalyzeIsland hands it
         // to the island, which is not React and has no context to read.

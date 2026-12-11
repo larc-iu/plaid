@@ -185,6 +185,9 @@ export function MediaHelp() {
             'the waveform button in the Recording header proposes where the utterances are, in the browser',
           ),
           t(
+            'Detect closes the dialog once the run has started, and the banner at the top shows it, with Stop',
+          ),
+          t(
             'a proposal is dashed on the timeline and dashed in the transcript, and holds no text yet',
           ),
           tx('typing into one makes it a segment, saved by {enter} or by moving on', {

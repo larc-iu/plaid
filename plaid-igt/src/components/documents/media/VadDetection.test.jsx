@@ -1,6 +1,8 @@
 // The Speech detection dialog's footer: Discard is offered only when a run
 // left proposals or discards to throw away. Detect starts fresh, and the
 // dialog says so when there are discarded proposals it would bring back.
+// Detect closes the dialog once the run has started, and leaves it open with
+// the reason when it did not.
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { VadDetection } from './VadDetection.jsx';
@@ -8,8 +10,7 @@ import { VadDetection } from './VadDetection.jsx';
 const mediaOps = (vad) => ({
   vad: { proposals: [], status: 'ready', error: null, cancel: vi.fn(), clear: vi.fn(), ...vad },
   detectSpot: { options: [], service: null },
-  detectRun: { running: false },
-  handleDetectSpeech: vi.fn(),
+  handleDetectSpeech: vi.fn(async () => null),
   cancelRequest: vi.fn(),
   channelSpeakers: null,
   channelCount: null,
@@ -65,5 +66,47 @@ describe('the Speech detection dialog', () => {
       madeBy: { key: 'service:h3:detect', name: 'Scripted detector' },
     });
     expect(text).toContain('2 proposed segments from “Scripted detector”');
+  });
+});
+
+describe('Detect', () => {
+  const open = async (ops) => {
+    const r = await renderComponent(<VadDetection mediaOps={ops} />);
+    await r.step(() => document.querySelector('button[aria-label="Detect speech"]').click());
+    return r;
+  };
+  const detect = () =>
+    [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent.trim() === 'Detect',
+    );
+
+  it('closes the dialog once the run has started', async () => {
+    const ops = mediaOps({ status: 'idle' });
+    const r = await open(ops);
+    await r.step(async () => detect().click());
+    expect(ops.handleDetectSpeech).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBe(null);
+    await r.unmount();
+  });
+
+  it('stays open with the reason when the run did not start', async () => {
+    const ops = mediaOps({ status: 'idle' });
+    ops.handleDetectSpeech = vi.fn(async () => 'The recording has not loaded.');
+    const r = await open(ops);
+    await r.step(async () => detect().click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog).not.toBe(null);
+    expect(dialog.querySelector('[role="alert"]').textContent).toBe(
+      'The recording has not loaded.',
+    );
+    await r.unmount();
+  });
+
+  it('turns the button and does not open the dialog while a run goes on', async () => {
+    const r = await renderComponent(<VadDetection mediaOps={mediaOps({ status: 'running' })} />);
+    const button = document.querySelector('button[aria-label="Detect speech"]');
+    expect(button.disabled).toBe(true);
+    expect(button.querySelector('svg.animate-spin')).not.toBe(null);
+    await r.unmount();
   });
 });
