@@ -123,6 +123,100 @@ test('Transcribe sends the proposed segments to a service that takes them, and s
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
 });
 
+// While the server has not yet taken the run, the dialog waits with its verb
+// turning: it does not say that its own run blocks it, and the banner, whose
+// Stop the dialog would cover, is not up behind it.
+test('Transcribe waits in its dialog for the server to take the run, then shows the banner', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  let release;
+  const held = new Promise((r) => {
+    release = r;
+  });
+  await page.route(/\/services\/[^/]+\/requests/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const before = seen.length;
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
+  await page.waitForTimeout(1000);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toContainText('One run at a time');
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+
+  release();
+  await expect(dialog).toHaveCount(0, { timeout: 15000 });
+  await expect.poll(() => seen.length, { timeout: 15000 }).toBe(before + 1);
+  await expect(page.getByText('No speech found in the proposed segments.')).toBeVisible({
+    timeout: 15000,
+  });
+  await page.unroute(/\/services\/[^/]+\/requests/);
+});
+
+// A request lost on its way to the server never started: the dialog says what
+// the network did, not that the run goes on.
+test('Transcribe says the server could not be reached when its request is lost on the way', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await page.route(/\/services\/[^/]+\/requests/, (route) => route.abort('connectionreset'));
+  const before = seen.length;
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Failed to reach the server. Check your connection and try again.',
+    { timeout: 20000 },
+  );
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+  expect(seen.length).toBe(before);
+  // No run is kept for a reload to look for.
+  expect(
+    await page.evaluate(
+      (id) =>
+        Object.keys(sessionStorage)
+          .concat(Object.keys(localStorage))
+          .filter((k) => k.includes(id)),
+      documentId,
+    ),
+  ).toEqual([]);
+  await page.unroute(/\/services\/[^/]+\/requests/);
+});
+
+// The built-in detector has started when Detect is pressed: the model loads on
+// the banner, with its clock and Stop, so a model that never comes is stopped
+// there, and the proposals stay as they were.
+test('speech detection loads its model on the banner, and Stop ends a model that never comes', async ({
+  page,
+}) => {
+  await page.context().route(/silero_vad_16k.*\.onnx/, () => {});
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await page.getByRole('button', { name: 'Detect speech' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech detection' });
+  await dialog.getByRole('button', { name: 'Detect', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const banner = page.locator('[data-run-banner]');
+  await expect(banner).toContainText('Detect speech');
+  await expect(banner.getByRole('status')).toHaveText('Loading the speech model…');
+  await expect(banner).toContainText('0:02', { timeout: 10000 });
+  await banner.getByRole('button', { name: 'Stop' }).click();
+  await expect(banner).toHaveCount(0, { timeout: 3000 });
+  await expect(
+    page.getByText('Stopped. The proposals on the document are unchanged.'),
+  ).toBeVisible();
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
+});
+
 // A run that cannot start leaves its dialog open and says why. Here the service
 // goes away between the dialog opening and Transcribe.
 test('Transcribe stays open and says why when its service has gone', async ({ page }) => {
@@ -150,6 +244,8 @@ test('Transcribe stays open and says why when its service has gone', async ({ pa
     { timeout: 15000 },
   );
   await expect(dialog).toBeVisible();
-  expect(seen).toHaveLength(1);
+  const before = seen.length;
+  await page.waitForTimeout(500);
+  expect(seen.length).toBe(before);
   await expect(page.locator('[data-run-banner]')).toHaveCount(0);
 });
