@@ -197,10 +197,15 @@ counts them all. An item is keyed by its tier's place in the tree. Where tree
 shapes make two or more items of one place, every one of them is keyed by the
 place and then the role suggested for it in brackets, as `Paragraph:default
 (off)` and `Paragraph:default (utterance)`, and none by the place alone. A
-key therefore never names an item of another role, whatever the order or the
-number of the files. An answer given to an item holds as files are added or
+bracketed key therefore never names an item of another role, whatever the
+number of the files. Tree shapes with equally many files are read in the
+order of their first file name, so the keys do not depend on the order the
+files are given in. An answer given to an item holds as files are added or
 removed while its key is there. A key that is gone is refused, so an answer
-saved with a bare key is refused once its place has several items.
+saved with a bare key is refused once its place has several items. The review
+screens follow the same rule: when adding or removing files turns a place's
+one item into several, or several into one, a role or field name chosen on it
+is dropped, and the items show their suggestions.
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.

@@ -627,6 +627,32 @@ describe('a batch whose files differ', () => {
     ]);
   });
 
+  it('keys a row joined from two places the same in either file order', () => {
+    // As in LSE RADIS: a role tier under the sentences in one tree shape and
+    // under the translation in another, one row by role and name. Its key is
+    // the place of the shape read first, and shapes of equal size are read in
+    // the order of their first file name.
+    const direct = (name) =>
+      file(name, [
+        { id: 'tx', type: 'utt', values: SENTENCES },
+        { id: 'Rol', type: 'free', parent: 'tx', values: ['a', 'b'] },
+      ]);
+    const nested = (name) =>
+      file(name, [
+        { id: 'tx', type: 'utt', values: SENTENCES },
+        { id: 'ft', type: 'free', parent: 'tx', values: TRANSLATIONS },
+        { id: 'Rol', type: 'note', parent: 'ft', values: ['c', 'd'] },
+      ]);
+    const rows = (batch) =>
+      compareSchemas(batch).nodes.map((n) => [n.key, n.fileCount, n.parentKey]);
+    const one = rows([direct('a.eaf'), nested('b.eaf')]);
+    expect(rows([nested('b.eaf'), direct('a.eaf')])).toEqual(one);
+    expect(one.filter(([key]) => key.includes('Rol'))).toEqual([['tx:utt/Rol:free', 2, 'tx:utt']]);
+    // So with two files a shape, given in any order.
+    const two = rows([direct('a.eaf'), direct('c.eaf'), nested('b.eaf'), nested('d.eaf')]);
+    expect(rows([nested('d.eaf'), direct('c.eaf'), nested('b.eaf'), direct('a.eaf')])).toEqual(two);
+  });
+
   it('names at most twenty of the rows elsewhere, and counts them all, however many names', () => {
     // A sentence tier of its own name in each of sixty files.
     const result = compareSchemas(

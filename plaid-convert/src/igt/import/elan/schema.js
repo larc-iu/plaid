@@ -602,7 +602,12 @@ export function compareSchemas(files, canonical = null) {
       }
     }
   }
-  const list = [...groups.values()].sort((a, b) => b.files.length - a.files.length);
+  // Largest first, and of equal size by first file name, so that nothing
+  // hangs on the order the files were given in.
+  const firstName = (group) => group.files.map((f) => f.fileName).sort(byCodePoint)[0];
+  const list = [...groups.values()].sort(
+    (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
+  );
   for (const group of list) group.roles = suggestRoles(group.nodes);
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
