@@ -1414,6 +1414,22 @@ On the reading side, `provState` / `prov_state` tells which of the four states a
 Word and sentence tokens are not stamped.
 The run's entry in the audit log says what made them.
 
+=== Splits, merges and typed text
+
+A word or sentence that a person makes, splits or merges carries no mark.
+Only a token that already carries a mark is stamped by a split or a merge, with the writer's edit stamp: a verifier's confirms it, and a contributor's marks it contributed.
+In a merge, the token kept first takes the mark of the input that most needs review.
+A new sentence that holds only text a person typed carries no mark, even when it is cut out of a machine-made sentence.
+The rest of that sentence keeps its own mark.
+
+When a merge joins two values of a layer that holds one span per token, the joined value takes the provenance of the input that most needs review.
+That is unverified machine work first, then contributed work, then any value that carries a mark.
+`provProb` is dropped when the joined value differs from that input's value.
+A contributor's merge then marks the joined value contributed, as any edit of theirs does.
+
+Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed.
+A verifier who retypes a machine segment's words on Plaid IGT's Baseline tab makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
+
 == Reconciliation Across Apps
 
 In <<Data Integrity>>, we discussed various ways of maintaining app-specific data model invariants _within_ a certain app.
