@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { decodeShared } from '../../../domain/vad/sharedDecode.js';
@@ -143,12 +143,17 @@ export function useWaveform({ mediaBlob, mediaKey, duration, perChannel = false 
   }, [mediaBlob, mediaKey, duration, perChannel]);
 
   const current = state.blob === mediaBlob ? state.drawn : null;
-  return {
-    envelope: current?.envelope ?? null,
-    envelopes: current?.envelopes ?? null,
-    channelCount: current?.channelCount ?? null,
-    loading: !!mediaBlob && !!duration && !current,
-  };
+  const envelope = current?.envelope ?? null;
+  const envelopes = current?.envelopes ?? null;
+  const channelCount = current?.channelCount ?? null;
+  const loading = !!mediaBlob && !!duration && !current;
+  // The same object while nothing in it changed: it rides on the tab's
+  // mediaOps, and a new one each render drew the player, the timeline and
+  // the transcript again whenever the media hook did.
+  return useMemo(
+    () => ({ envelope, envelopes, channelCount, loading }),
+    [envelope, envelopes, channelCount, loading],
+  );
 }
 
 /**

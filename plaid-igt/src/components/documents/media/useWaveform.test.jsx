@@ -122,6 +122,21 @@ describe('the timeline waveform', () => {
     await view.unmount();
   });
 
+  it('hands back the same object across renders until something in it changes', async () => {
+    const blob = recording();
+    const view = await renderComponent(<Probe blob={blob} pixelsPerSecond={200} />);
+    const loading = api;
+    await view.rerender(<Probe blob={blob} pixelsPerSecond={100} />);
+    expect(api).toBe(loading);
+    await view.step(() => decodes[0].finish(decoded([1, 2, 3])));
+    await settle(view);
+    const drawn = api;
+    expect(drawn).not.toBe(loading);
+    await view.rerender(<Probe blob={blob} pixelsPerSecond={200} />);
+    expect(api).toBe(drawn);
+    await view.unmount();
+  });
+
   it('never draws a decode the recording has moved on from', async () => {
     const first = recording();
     const second = recording();
