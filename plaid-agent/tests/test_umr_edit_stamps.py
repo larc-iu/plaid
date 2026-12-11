@@ -57,3 +57,36 @@ def test_a_persons_node_stays_theirs_under_every_approval_but_a_contributors(too
 def test_a_machine_node_is_confirmed_by_a_verifier_and_left_unverified_otherwise(tool, args, span):
     assert _stamps(_approve(tool, args, 'verified', machine=True)[span]) == {'provConfirmed': True}
     assert _stamps(_approve(tool, args, 'unverified', machine=True)[span]) == {}
+
+
+# A concept and an attribute changed on one node in one plan: the edit stamp
+# is worked out from the node as the plan has written it, so it never
+# leaves a confirmation on a mark the concept's restamp took off
+# (REV-PROVFIX R2-N1).
+BOTH = {'document': 'Story', 'sentence': 1,
+        'text': '(s1b / bark-01 :aspect performance\n    :ARG0 (s1d / cat :refer-number plural))'}
+
+
+@pytest.mark.parametrize('mode', ['verified', 'human', 'unverified', 'contributed', 'machine'])
+@pytest.mark.parametrize('machine', [True, False])
+def test_a_concept_and_an_attribute_on_one_node_leave_a_whole_stamp(mode, machine):
+    from plaid_client.metadata_ops import apply_metadata_ops
+    raw = copy.deepcopy(document_raw())
+    concepts = raw['text_layers'][0]['token_layers'][2]['span_layers'][0]
+    if machine:
+        for s in concepts['spans']:
+            s['metadata'] = {**s['metadata'], **MACHINE}
+    md = copy.deepcopy(next(s for s in concepts['spans'] if s['id'] == 'mc-d')['metadata'])
+    client = umr_client(documents={'umr1': raw})
+    ws = umr_ws(client)
+    out = call_tool(ws, 'apply_penman', BOTH)
+    assert out.startswith('Planned'), out
+    kinds = {o['kind'] for o in ws.plan_payload()['ops']}
+    assert {'set_concept', 'set_attrs'} <= kinds, kinds
+    execute_plan(client, ws.plan_payload()['ops'], source='service:umr:assist:x', label='L', project=ws.project,
+                 stamp_mode=mode, contributor=ANN if mode == 'contributed' else None,
+                 detail={'job': 'j-1'} if mode == 'machine' else None)
+    for i, ops in client.patches('spans'):
+        if i == 'mc-d':
+            md = apply_metadata_ops(md, ops)
+    assert not (md.get('provConfirmed') and not md.get('prov')), md

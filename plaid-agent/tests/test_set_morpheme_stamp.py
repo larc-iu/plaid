@@ -178,3 +178,25 @@ def test_a_type_change_never_makes_a_persons_morpheme_machine_work(mode, contrib
         assert patch['prov'] == 'contributed', patch
     else:
         assert patch == {'morphType': 'root'}, patch
+
+
+# Two changes to one morpheme in one plan (its form and its type) are
+# stamped from the morpheme as the plan has written it so far, so the second
+# never leaves a confirmation on a mark the first took off (REV-PROVFIX
+# R2-N1).
+@pytest.mark.parametrize('mode,contributor', MODES)
+@pytest.mark.parametrize('stored', [MACHINE, {}, CHECKED])
+def test_a_form_and_a_type_in_one_plan_leave_a_whole_stamp(mode, contributor, stored):
+    from plaid_client.metadata_ops import apply_metadata_ops
+    w = fake_ws(FakeClient(documents={'d1': _one_morpheme(stored)}))
+    out = call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'form': 'Ali-de', 'type': 'root'})
+    assert 'Planned' in out, out
+    w.client.calls.clear()
+    execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,
+                 contributor=contributor, detail={'job': 'j-1'} if mode == 'machine' else None)
+    md = {'form': 'Ali-di', **stored}
+    for tid, ops in w.client.patches('tokens'):
+        if tid == 'm-1a':
+            md = apply_metadata_ops(md, ops)
+    assert md['form'] == 'Ali-de' and md['morphType'] == 'root', md
+    assert not (md.get('provConfirmed') and not md.get('prov')), md

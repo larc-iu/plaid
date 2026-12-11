@@ -94,7 +94,9 @@ class Context:
         or contributed work and leaves a person's alone, a contributor's
         makes it theirs, and "Approve as unverified" writes none, so a
         person's node never becomes replaceable machine work."""
-        stamp = self.stamps.edit_stamp(self.metadata_now(op['document_id'], entity_id))
+        resource = 'relations' if entity_id == op.get('relation_id') else 'spans'
+        held = self.b.held_now(resource, entity_id, self.metadata_now(op['document_id'], entity_id))
+        stamp = self.stamps.edit_stamp(held)
         return metadata_ops(stamp) if stamp else []
 
     def constant_now(self, document_id: str, var: str) -> Optional[str]:
