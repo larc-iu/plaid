@@ -301,6 +301,13 @@ const documentSteps = [
 
 const tokenSteps = [
   {
+    keys: ['token.segmentedWord'],
+    // Changed only by what the strips already take: the morphemes of a word
+    // the project skips (token.ignoredWord) and a morpheme with no form
+    // (token.morphemeFormEmpty).
+    apply() {},
+  },
+  {
     keys: [
       'token.unanalyzedWord',
       'token.singleStoredMorpheme',

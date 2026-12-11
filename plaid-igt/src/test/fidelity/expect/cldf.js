@@ -639,6 +639,12 @@ export default {
       },
     },
     {
+      keys: ['span.wordValue'],
+      // Changed only by what the token.ignoredWord strip already takes: a
+      // value on a word the project skips goes with the word.
+      apply() {},
+    },
+    {
       keys: ['span.multiToken'],
       // One annotation per token, all with the value. Two annotations of one
       // field never share a token (the field's single-span rule).
