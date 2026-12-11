@@ -246,6 +246,7 @@ Any other file the browser cannot play is refused, as in `story.wav cannot be pl
 Convert such a file to MP3 or PCM WAV with an audio editor first.
 
 The player is one row at the top of the tab, with **Detect speech**, **Transcribe**, the keyboard help and the trash for the recording at its end.
+With the seek bar focused, **Home** and **End** go to the start and the end of the recording.
 A video shows beside the transcript on a wide screen and above the player on a narrow one.
 The tab fits the window, and the transcript scrolls inside its own box.
 
@@ -296,6 +297,7 @@ Every segment is a row you can edit:
 * **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment. Both work from an open time too.
 
 While the caret is in no row, the rows follow playback, so a seek or a click on the timeline brings the row playback is in into view.
+After you scroll the rows by hand, they stop following until the next seek or the next press of play.
 A row emptied of its text is put back, with a message, since a segment is deleted with its trash.
 
 Splitting and merging segments leaves the words, their annotations and the sentences unchanged, so two segments in different sentences do not merge.
@@ -334,7 +336,7 @@ When its text carries annotations, it asks first:
 === Segments and sentences
 
 Segments typed in the transcript go onto one line of the baseline.
-**Split at segments** on the Tokenize tab makes each of them a sentence, and the transcript links to it.
+**Split at segments** on the Tokenize tab makes each of them a sentence.
 
 === Machine transcription
 
@@ -361,9 +363,9 @@ The timeline shows the same segments against the waveform.
 You work on it with the mouse:
 
 * Click a segment or a proposal to select it. Its row is marked and scrolled into view, and playback moves to where you clicked, or the segment plays when **Play segment on entry** is on.
-* Press **Enter**, or click the row, to type in it. The click on the timeline leaves the caret where it was.
-* Drag across the timeline to mark a stretch for a new segment.
-* Drag an edge of a segment or a proposal to trim it. Its times show as you drag.
+* Press **Enter**, or click the row, to type in it. A click on the timeline takes the caret out of the row it was in, so a single key acts on the block rather than typing.
+* Drag across the timeline to mark a stretch for a new segment. **Shift+Space** in the **New segment** row plays it.
+* Drag an edge of a segment or a proposal to trim it. Its times show as you drag. Where two blocks touch, grab just left of the line to move the earlier one's end, and just right of it to move the later one's start. A proposal's edge stops at a segment.
 * Click the ruler, or a stretch with no segment, to move playback there.
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
 
@@ -375,7 +377,9 @@ For a selected segment or proposal it also has **Split**, at playback, and **Mer
 With a segment or a proposal selected and the caret in no text box, single keys act on it.
 **S** splits it at playback, **M** merges it with the next row, and **Shift+M** merges it with the previous one.
 **Alt+↑** and **Alt+↓** go into the row before or after it, or before or after playback when nothing is selected.
-**Space** plays and pauses the recording, even on a button you have just clicked.
+**Space** plays and pauses the recording, and **Shift+Space** plays the selection, even on a button you have just clicked.
+
+These keys act only while the focus is in the Media tab, not in the app's header or the assistant's panel.
 You can change them under **Profile**, in **Keyboard shortcuts**, like the others.
 
 === Zoom and position
@@ -383,6 +387,7 @@ You can change them under **Profile**, in **Keyboard shortcuts**, like the other
 A document opens at 100 pixels a second, with playback a quarter of the way in from the left.
 After that it opens where you left it, at the zoom you left it at, and playback goes on from where it stopped.
 The zoom buttons halve and double the zoom, and **Fit** shows the whole recording across the width.
+A recording longer than about five minutes does not fit, and **Fit** shows it at 4 pixels a second, the furthest the timeline zooms out.
 Both are kept per document, in this browser.
 
 === New segments from the timeline
