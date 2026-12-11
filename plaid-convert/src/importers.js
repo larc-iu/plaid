@@ -567,7 +567,9 @@ function reviewElan(source, answers, { mint }) {
   });
   const names = answers.given('fieldNames', {
     type: 'each',
-    label: message('The field or orthography each tier becomes'),
+    label: message(
+      'The field or orthography each tier becomes, and the field a sentence tier keeps its values in when its text is from its words',
+    ),
     items: rows.map(({ key, label }) => ({ key, label })),
     value: before.fieldNames,
     name: true,
@@ -695,6 +697,7 @@ function reviewElan(source, answers, { mint }) {
   }
   // The tiers given no role, by their values, as the review screen counts them.
   const skipped = build?.stats.skipped ?? [];
+  const replaced = build?.stats.keptReplaced ?? { values: 0, fields: [] };
   const notRead = counted([
     {
       id: 'tiersOff',
@@ -702,6 +705,9 @@ function reviewElan(source, answers, { mint }) {
       tiers: skipped.length,
       details: skipped.map((t) => ({ label: t.label, count: t.values })),
     },
+    // A sentence tier's value kept as a field that a field tier of the same
+    // name has a value for too: the field tier's is imported.
+    { id: 'keptReplaced', count: replaced.values, fields: replaced.fields.length },
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

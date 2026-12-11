@@ -1981,19 +1981,30 @@ describe('a FLEx text brought in with ELAN', () => {
     const media = { byFile: new Map(), tracks: new Map() };
     const build = sessionBuild(s, { media });
     const [[key, from]] = Object.entries(build.textFrom);
-    expect(from).toEqual({ value: TEXT_FROM.WORDS, suggested: TEXT_FROM.WORDS, chosen: false });
+    expect(from).toEqual({
+      value: TEXT_FROM.WORDS,
+      suggested: TEXT_FROM.WORDS,
+      chosen: false,
+      keepsField: true,
+    });
     expect(build.documents[0].body).toBe('Joy walked\n[0] sat.');
-    // The phrase line is kept as a field named after its tier.
-    expect(build.documents[0].sentences[1].fields['A_phrase-txt-qaa-x-dim']).toBe('sat');
+    // The phrase line is kept as a field, named as the FLEx importer names
+    // its siblings, and a person may name it otherwise.
+    expect(s.fieldNames[key]).toBe('Text');
+    expect(build.documents[0].sentences[1].fields.Text).toBe('sat');
+    const renamed = sessionBuild(setName(s, key, 'Phrase'), { media });
+    expect(renamed.documents[0].sentences[1].fields.Phrase).toBe('sat');
+    expect(renamed.schema.fields.map((f) => f.name)).toContain('Phrase');
     s = setTextFrom(s, key, TEXT_FROM.TIER);
     const own = sessionBuild(s, { media });
     expect(own.textFrom[key]).toEqual({
       value: TEXT_FROM.TIER,
       suggested: TEXT_FROM.WORDS,
       chosen: true,
+      keepsField: true,
     });
     expect(own.documents[0].body).toBe('Joy walked\nsat');
-    expect('A_phrase-txt-qaa-x-dim' in own.documents[0].sentences[1].fields).toBe(false);
+    expect('Text' in own.documents[0].sentences[1].fields).toBe(false);
   });
 
   it('reads a field below the segment number, and names the fields as the FLEx importer does', () => {
@@ -2029,7 +2040,8 @@ describe('a FLEx text brought in with ELAN', () => {
     const doc = buildElanDocuments(parsed, nodes, roles, fromWords(nodes, roles)).documents[0];
     expect(doc.alignments).toEqual([]);
     expect(doc.warnings.some((w) => /placeholders/.test(w))).toBe(true);
-    // Read from the phrase line, the times are the file's, whatever its tier names.
+    // Read from the phrase line, the times are the file's, whatever its tier
+    // names.
     const own = buildElanDocuments(parsed, nodes, roles).documents[0];
     expect(own.alignments).toHaveLength(2);
   });
@@ -2074,6 +2086,15 @@ describe('a batch of FLEx texts exported in different shapes', () => {
       TEXT_FROM.WORDS,
     ]);
     expect(build.documents.map((d) => d.body)).toEqual(Array(4).fill('Joy walked\n[0] sat.'));
+    // A segment number is not kept as a field, in the files of either shape.
+    expect(Object.values(build.textFrom).map((t) => t.keepsField)).toEqual([true, false]);
+    const kept = build.documents.map((d) => Object.keys(d.sentences[0].fields).sort());
+    expect(kept).toEqual([
+      ['Mood', 'Text', 'Translation'],
+      ['Mood', 'Text', 'Translation'],
+      ['Mood', 'Translation'],
+      ['Mood', 'Translation'],
+    ]);
   });
 
   it('builds every file as it would be built alone', () => {
@@ -2194,6 +2215,7 @@ describe('a top tier of ids over the words', () => {
       value: TEXT_FROM.WORDS,
       suggested: TEXT_FROM.WORDS,
       chosen: false,
+      keepsField: true,
     });
     const [doc] = build.documents;
     expect(doc.body).toBe('ko lotupa seri\npa mi');
@@ -2230,17 +2252,66 @@ describe('a top tier of ids over the words', () => {
     const [doc] = sessionBuild(s, { media }).documents;
     expect(doc.body).toBe('ko lotupa seri\nk02');
     expect(doc.sentences).toHaveLength(2);
-    expect(doc.sentences[1].fields).toEqual({ ref: 'k02', tx: 'pa mi.', ft: 'four five' });
+    // Its value is its text, and not a field as well.
+    expect(doc.sentences[1].fields).toEqual({ tx: 'pa mi.', ft: 'four five' });
   });
 
-  it('keeps one field where a field tier has the name of the sentence tier', () => {
+  it('gives a sentence whose only word is blank its own value and no words', () => {
+    const blank = idTopFile().replace('>pa<', '><').replace('>mi<', '><');
+    let s = adoptBatch(emptySession(), [readEaf(blank, 'k.eaf')]);
+    const key = (name) => s.comparison.nodes.find((n) => n.baseName === name).key;
+    s = setRole(s, key('ref'), ROLES.UTTERANCE);
+    s = setRole(s, key('wd'), ROLES.WORD);
+    s = setTextFrom(s, key('ref'), TEXT_FROM.WORDS);
+    const [doc] = sessionBuild(s, { media }).documents;
+    expect(doc.body).toBe('ko lotupa seri\nk02');
+    expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual(['ko', 'lotupa', 'seri']);
+    expect(doc.words.every((w) => w.sentenceIndex === 0)).toBe(true);
+  });
+
+  it('keeps one field where a field tier has the name of the sentence tier, and says so', () => {
     const { s, ref } = mapped();
     const tx = s.comparison.nodes.find((n) => n.baseName === 'tx').key;
     const build = sessionBuild(setName(s, tx, 'ref'), { media });
     expect(build.schema.fields.map((f) => f.name)).toEqual(['ref', 'ft']);
-    // The same field: the field tier's value comes after the sentence tier's.
+    // The same field: the field tier's value is imported, and the sentence
+    // tier's it replaces is counted.
     expect(build.documents[0].sentences[0].fields.ref).toBe('ko lotupa, seri.');
+    expect(english(build.documents[0].warnings)).toContainEqual(
+      expect.stringMatching(
+        /^2 sentences have values both in the sentence tier and in the field tier “ref”/,
+      ),
+    );
     expect(build.textFrom[ref].value).toBe(TEXT_FROM.WORDS);
+  });
+
+  it('counts a word as found only where the text has it as a whole word', () => {
+    // Ids that hold every letter of one-letter words.
+    const ids = idTopFile()
+      .replace('>k01<', '>abc_x_001<')
+      .replace('>k02<', '>abc_x_002<')
+      .replace('>ko<', '>a<')
+      .replace('>lotupa<', '>b<')
+      .replace('>seri<', '>c<')
+      .replace('>pa<', '>x<')
+      .replace('>mi<', '>a<');
+    let s = adoptBatch(emptySession(), [readEaf(ids, 'k.eaf')]);
+    const key = (name) => s.comparison.nodes.find((n) => n.baseName === name).key;
+    s = setRole(s, key('ref'), ROLES.UTTERANCE);
+    s = setRole(s, key('wd'), ROLES.WORD);
+    const read = buildElanBatch(s.comparison, s.roles).stats.textRead;
+    expect(read[key('ref')]).toEqual({ words: 5, found: 0 });
+    expect(sessionBuild(s, { media }).textFrom[key('ref')].suggested).toBe(TEXT_FROM.WORDS);
+  });
+
+  it('builds once for a name typed, the suggestion read once for the files and roles', () => {
+    const { s, ref } = mapped();
+    const tx = s.comparison.nodes.find((n) => n.baseName === 'tx').key;
+    sessionBuild(s, { media });
+    const named = sessionBuild(setName(s, tx, 'tx2'), { media });
+    // The second build reads nothing as it stands: no count of the text read.
+    expect(named.stats.textRead).toEqual({});
+    expect(named.textFrom[ref].suggested).toBe(TEXT_FROM.WORDS);
   });
 
   it('asks nothing where no tier is the words', () => {
@@ -2248,6 +2319,57 @@ describe('a top tier of ids over the words', () => {
     const wd = s.comparison.nodes.find((n) => n.baseName === 'wd').key;
     s = setRole(s, wd, ROLES.OFF);
     expect(sessionBuild(s, { media }).textFrom).toEqual({});
+  });
+
+  it('asks nothing of a sentence tier with no words below it', () => {
+    const pauses = idTopFile().replace(
+      '</ANNOTATION_DOCUMENT>',
+      '<TIER TIER_ID="pause" LINGUISTIC_TYPE_REF="ref"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="p1" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>#</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER></ANNOTATION_DOCUMENT>',
+    );
+    let s = adoptBatch(emptySession(), [readEaf(pauses, 'k.eaf')]);
+    const key = (name) => s.comparison.nodes.find((n) => n.baseName === name).key;
+    s = setRole(s, key('ref'), ROLES.UTTERANCE);
+    s = setRole(s, key('pause'), ROLES.UTTERANCE);
+    s = setRole(s, key('wd'), ROLES.WORD);
+    expect(Object.keys(sessionBuild(s, { media }).textFrom)).toEqual([key('ref')]);
+  });
+});
+
+describe('a time segment with an unaligned side', () => {
+  it('spaces an unaligned slot between the times beside it, as ELAN shows it, not at 0 s', () => {
+    // As ELAN writes a subdivision: the segments share their utterance's
+    // slots, and the slot between two segments may have no time.
+    const ann = (id, value, s1, s2) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const slots = [
+      ['ts1', 0],
+      ['ts2', 1000],
+      ['ts3', 2000],
+      ['ts4', 3000],
+      ['ts5', null],
+      ['ts6', 5000],
+    ];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots.map(([id, v]) => `<TIME_SLOT TIME_SLOT_ID="${id}"${v === null ? '' : ` TIME_VALUE="${v}"`}/>`).join('')}</TIME_ORDER>
+<TIER TIER_ID="u" LINGUISTIC_TYPE_REF="u">${ann('u1', 'ko lo', 'ts1', 'ts3')}${ann('u2', 'pa mi', 'ts4', 'ts6')}</TIER>
+<TIER TIER_ID="seg" LINGUISTIC_TYPE_REF="seg" PARENT_REF="u">${ann('s1', 'ko', 'ts1', 'ts2')}${ann('s2', 'lo', 'ts2', 'ts3')}${ann('s3', 'pa', 'ts4', 'ts5')}${ann('s4', 'mi', 'ts5', 'ts6')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="seg" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    const parsed = [readEaf(xml, 'seg.eaf')];
+    const { nodes } = compareSchemas(parsed);
+    const key = (name) => nodes.find((n) => n.baseName === name).key;
+    const roles = { [key('u')]: ROLES.UTTERANCE, [key('seg')]: ROLES.ALIGNMENT };
+    const [doc] = buildElanDocuments(parsed, nodes, roles).documents;
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
+      [0, 1],
+      [1, 2],
+      [3, 4],
+      [4, 5],
+    ]);
+    expect(doc.warnings.some((w) => /overlaps/.test(w))).toBe(false);
   });
 });
 

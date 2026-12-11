@@ -65,6 +65,15 @@ export const NAMED_ROLES = new Set([
 ]);
 
 /** The scope a field role writes to, for looking a name up among the project's. */
+/**
+ * A FLEx segment-number tier, from ELAN's FLEx import. A segment number is the
+ * sentence's position, which the document keeps, so it is never a field.
+ */
+export const isSegmentNumberTier = (node) => {
+  const flex = parseElanFlexTierName(node.baseName);
+  return flex?.level === 'phrase' && flex.itemType === 'segnum';
+};
+
 export const SCOPE_OF_ROLE = {
   [ROLES.SENTENCE_FIELD]: 'Sentence',
   [ROLES.WORD_FIELD]: 'Word',
@@ -822,8 +831,7 @@ export function suggestRoles(nodes) {
   for (const node of nodes) {
     if (roles[node.key] !== ROLES.OFF) continue;
     const flex = parseElanFlexTierName(node.baseName);
-    // A segment number is the sentence's position, which the document keeps.
-    if (flex?.level === 'phrase' && flex.itemType === 'segnum') continue;
+    if (isSegmentNumberTier(node)) continue;
     const scope = scopeOfAnchor(node);
     const spelling = flex?.level === 'word' && flex.itemType === 'txt';
     if ((spelling || hintFor(node) === ROLES.ORTHOGRAPHY) && scope === ROLES.WORD_FIELD) {

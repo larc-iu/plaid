@@ -34,7 +34,14 @@ import {
   composeOnEdges,
   placingSpelling,
 } from '../align.js';
-import { ROLES, nodeLabel, groupRoles, groupValues, namedFiles } from './schema.js';
+import {
+  ROLES,
+  nodeLabel,
+  groupRoles,
+  groupValues,
+  isSegmentNumberTier,
+  namedFiles,
+} from './schema.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { joinPhrase } from '../flex/flextextParser.js';
 import {
@@ -63,6 +70,10 @@ import { FormatError, message } from '../../../messages.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
+// A letter, mark, digit or joiner ("_") at the end or start of a string: a
+// word, or an id, goes on.
+const ENDS_IN_WORD = /[\p{L}\p{M}\p{N}\p{Pc}]$/u;
+const STARTS_IN_WORD = /^[\p{L}\p{M}\p{N}\p{Pc}]/u;
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
@@ -71,6 +82,53 @@ const toSeconds = (ms) => Math.round(ms) / 1000;
 // millisecond, else its milliseconds.
 const beginOf = (ann) => ann.beginSeconds ?? toSeconds(ann.beginMs);
 const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
+// One side's time, or null where the file gives it none.
+const timeOf = (ann, side) => {
+  const seconds = ann[`${side}Seconds`];
+  const ms = ann[`${side}Ms`];
+  return seconds ?? (ms == null ? null : toSeconds(ms));
+};
+
+/**
+ * The times of an utterance's segments, in order, as `[begin, end]` each. A
+ * time subdivision may leave the slot between two segments unaligned, which
+ * ELAN shows evenly spaced between the times either side of it, and so it is
+ * here. The utterance's own times stand at either end. Read as 0 s, such a
+ * side overlapped every utterance before it.
+ */
+function segmentSides(segments, utterance) {
+  // A side with no time shares its point with the side of the segment
+  // beside it, as the two share one slot.
+  const points = [];
+  const at = segments.map((seg, i) => {
+    const begin = timeOf(seg, 'begin');
+    const before = points[points.length - 1];
+    let b;
+    if (i > 0 && (begin == null || before.t == null)) {
+      before.t ??= begin;
+      b = before;
+    } else {
+      b = { t: begin };
+      points.push(b);
+    }
+    const e = { t: timeOf(seg, 'end') };
+    points.push(e);
+    return [b, e];
+  });
+  if (points.length) {
+    points[0].t ??= timeOf(utterance, 'begin') ?? 0;
+    points[points.length - 1].t ??= timeOf(utterance, 'end') ?? 0;
+  }
+  for (let i = 1; i < points.length - 1; i += 1) {
+    if (points[i].t != null) continue;
+    let j = i;
+    while (points[j].t == null) j += 1;
+    const from = points[i - 1].t;
+    const step = (points[j].t - from) / (j - i + 1);
+    for (let k = i; k < j; k += 1) points[k].t = toSeconds((from + step * (k - i + 1)) * 1000);
+  }
+  return at.map(([b, e]) => [b.t, e.t]);
+}
 
 // HEADER properties ELAN maintains for itself. They are not annotation and a
 // user would only ever see them as noise in the document metadata panel.
@@ -673,6 +731,10 @@ export function buildElanBatch(comparison, roles, options = {}) {
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
       textRead,
+      keptReplaced: {
+        values: stats.reduce((n, s) => n + s.keptReplaced.values, 0),
+        fields: [...new Set(stats.flatMap((s) => s.keptReplaced.fields))].sort(byCodePoint),
+      },
       speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
@@ -767,12 +829,14 @@ function buildGroup(files, nodes, roles, options = {}) {
   // The sentence tiers whose text is written from their words, as the
   // person chose or took the suggestion (session.js sessionBuild). Only
   // where some tier is the words. Their own values are kept as a sentence
-  // field named after the tier (keptFieldName).
+  // field, named as a field tier is (nameOf), except a segment-number tier's,
+  // which the review leaves out as a field too (schema.js suggestRoles).
   const fromWordsKeys = new Set(wordNodes.length ? (options.textFromWords ?? []) : []);
   const fromWordsNodes = utteranceNodes.filter((n) => fromWordsKeys.has(n.key));
   const fromWordsTiers = new Set(fromWordsNodes.flatMap((n) => n.tierIds));
+  const keptNodes = fromWordsNodes.filter((n) => !isSegmentNumberTier(n));
+  const keptTiers = new Set(keptNodes.flatMap((n) => n.tierIds));
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
-  const keptFieldName = (node) => nameKey(defaultFieldName(node)).trim();
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
   // from just below the anchor down to the field itself.
@@ -795,7 +859,7 @@ function buildGroup(files, nodes, roles, options = {}) {
   // A field nobody named is called what the review screen would have offered:
   // the FLEx importer's name for a FieldWorks-shaped tier, else the tier's.
   const fieldWorksNames = fieldWorksFieldNames(
-    [...sentFieldNodes, ...wordFieldNodes, ...morphFieldNodes].map((node) => ({
+    [...keptNodes, ...sentFieldNodes, ...wordFieldNodes, ...morphFieldNodes].map((node) => ({
       key: node.key,
       name: defaultFieldName(node),
     })),
@@ -815,6 +879,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     // the word tier under its sentences and how many of them are found, in
     // order, in the sentence's text. What the text's source is suggested by.
     textRead: {},
+    // The kept values of a sentence tier written from its words that a
+    // field tier of the same name replaced, and the fields.
+    keptReplaced: { values: 0, fields: new Set() },
   };
 
   // What the mapping leaves behind. A tier with no role is silently dropped
@@ -926,8 +993,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     // One phrase's text and its words, from the word tier. A word with no
     // text of its own whose annotation directly below holds only punctuation
     // is punctuation (FLEx's, which ELAN's import writes on a tier below the
-    // word): it goes into the text as punctuation and is not a word. Word spans are where the
-    // join put each word, found in order, so nothing is matched.
+    // word): it goes into the text as punctuation and is not a word. Word
+    // spans are where the join put each word, found in order, so nothing is
+    // matched.
     const rebuildFromWords = (uttAnn, uttTier) => {
       const pieces = [];
       const words = [];
@@ -1072,7 +1140,9 @@ function buildGroup(files, nodes, roles, options = {}) {
           continue;
         }
         const speaker = tier.participant || speakerOfTier.get(tier.id) || null;
-        utterances.push({ ann, tier, speaker, rebuilt });
+        // A sentence of such a tier with no words takes its own value as its
+        // text, and has no words: its value is not lined up with a blank word.
+        utterances.push({ ann, tier, speaker, rebuilt, ownText: fromWords && !rebuilt });
       }
     }
     if (blankUtterances.length) {
@@ -1120,7 +1190,8 @@ function buildGroup(files, nodes, roles, options = {}) {
           .trim(),
       );
     // The words a sentence tier holds and how many of their forms its text
-    // spells, each found after the one before it, case aside.
+    // spells, each a whole word (no letter, mark or digit on either side)
+    // found after the one before it, case aside.
     const countFound = (key, text, forms) => {
       const read = stats.textRead[key] ?? { words: 0, found: 0 };
       const folded = text.normalize('NFC').toLowerCase();
@@ -1129,7 +1200,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (!form) continue;
         read.words += 1;
         const want = form.normalize('NFC').toLowerCase();
-        const i = folded.indexOf(want, at);
+        let i = folded.indexOf(want, at);
+        while (
+          i >= 0 &&
+          (ENDS_IN_WORD.test(folded.slice(0, i)) ||
+            STARTS_IN_WORD.test(folded.slice(i + want.length)))
+        ) {
+          i = folded.indexOf(want, i + 1);
+        }
         if (i < 0) continue;
         read.found += 1;
         at = i + want.length;
@@ -1177,6 +1255,8 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     // --- sentences, words, morphemes ---------------------------------------
     const sentences = [];
+    // Sentences whose kept value a field tier of the same name replaced.
+    const keptOverwritten = { sentences: 0, fields: new Set() };
     const words = [];
     const alignments = [];
     // The utterance each segment is in, by number, for the time rule's warnings.
@@ -1188,15 +1268,28 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     pieces.forEach((piece, si) => {
       const fields = {};
-      // The own value of a sentence tier written from its words. A field
-      // tier of the same name is the same field, and its value comes after.
-      if (fromWordsTiers.has(piece.tier.id)) {
+      // The own value of a sentence tier written from its words, when the
+      // words made the text. A field tier of the same name is the same field:
+      // its value is written after, and a sentence where both have one is
+      // counted and said (keptOverwritten).
+      let kept = null;
+      if (piece.rebuilt && keptTiers.has(piece.tier.id)) {
         const own = String(piece.ann.value ?? '').trim();
-        if (own) fields[keptFieldName(nodeOfTier.get(piece.tier.id))] = own;
+        kept = nameOf(nodeOfTier.get(piece.tier.id));
+        if (own) fields[kept] = own;
+        else kept = null;
       }
       for (const node of sentFieldNodes) {
         const v = fieldValueOn(piece.ann, piece.tier, node);
-        if (v) fields[nameOf(node)] = v;
+        if (!v) continue;
+        const name = nameOf(node);
+        if (name === kept && fields[name] !== v) {
+          keptOverwritten.sentences += 1;
+          keptOverwritten.fields.add(name);
+          stats.keptReplaced.values += 1;
+          stats.keptReplaced.fields.add(name);
+        }
+        fields[name] = v;
       }
       sentences.push({ begin: toCp(piece.beginU16), end: toCp(piece.sentEndU16), fields });
       if (piece.speaker) stats.speakers.add(piece.speaker);
@@ -1230,10 +1323,11 @@ function buildGroup(files, nodes, roles, options = {}) {
         // once for the utterance.
         let placed = 0;
         let badTimes = 0;
+        const sides = segmentSides(segments, piece.ann);
         segments.forEach((seg, i) => {
           const span = spans[i];
           if (!span || span.beginU16 >= span.endU16) return;
-          const times = { timeBegin: beginOf(seg), timeEnd: endOf(seg) };
+          const times = { timeBegin: sides[i][0], timeEnd: sides[i][1] };
           if (timeProblem(times)) {
             badTimes += 1;
             return;
@@ -1288,7 +1382,9 @@ function buildGroup(files, nodes, roles, options = {}) {
       // transcription and a translation, nothing else).
       let wordSpans;
       let wordAnns = [];
-      if (piece.rebuilt) {
+      if (piece.ownText) {
+        wordSpans = [];
+      } else if (piece.rebuilt) {
         wordAnns = piece.rebuilt.words.map((w) => w.ann);
         wordSpans = piece.rebuilt.words.map((w) => ({
           beginU16: piece.beginU16 + w.at,
@@ -1420,6 +1516,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    if (keptOverwritten.sentences) {
+      docWarnings.push(
+        message(
+          '{n, plural, one {# sentence has a value} other {# sentences have values}} both in the sentence tier and in the field tier “{fields}”, which name one field. The field tier’s value is imported, not the sentence tier’s.',
+          { n: keptOverwritten.sentences, fields: [...keptOverwritten.fields].join('”, “') },
+        ),
+      );
+    }
 
     // ELAN's FLEx import has no recording to align to and gives each phrase
     // a stretch of whole seconds instead. Times like that are placeholders,
@@ -1546,7 +1650,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // does (`Transcription-txt-oni`): the language documented.
       baselineLang: parseFlexTierName(nodeLabel(utteranceNodes[0]))?.ws ?? null,
       fields: dedupeFields([
-        ...fieldsOf(fromWordsNodes, 'Sentence', keptFieldName),
+        ...fieldsOf(keptNodes, 'Sentence'),
         ...fieldsOf(sentFieldNodes, 'Sentence'),
         ...fieldsOf(wordFieldNodes, 'Word'),
         ...fieldsOf(morphFieldNodes, 'Morpheme'),
@@ -1558,6 +1662,10 @@ function buildGroup(files, nodes, roles, options = {}) {
     },
     stats: {
       ...stats,
+      keptReplaced: {
+        values: stats.keptReplaced.values,
+        fields: [...stats.keptReplaced.fields].sort(byCodePoint),
+      },
       speakers: [...stats.speakers].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))

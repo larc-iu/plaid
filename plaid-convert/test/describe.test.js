@@ -255,8 +255,16 @@ group('a changed answer does what the screen does with it', () => {
     expect(words.notRead).toEqual([]);
     const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: roles });
     expect(textOf(out)).toMatch(/ko\s+lotupa\s+seri/);
-    // The ids are kept as a sentence field named after their tier.
+    // The ids are kept as a sentence field, named after their tier unless
+    // fieldNames names it otherwise.
     expect(textOf(out)).toContain('k01');
+    expect(described.choices.fieldNames.value[ref]).toBe('ref');
+    const renamed = await convert(files, {
+      from: 'eaf',
+      to: 'elan',
+      choices: changed(described, { fieldNames: { [ref]: 'kept id' } }),
+    });
+    expect(textOf(renamed)).toContain('TIER_ID="kept id"');
     const own = await convert(files, {
       from: 'eaf',
       to: 'plaintext',

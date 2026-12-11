@@ -2473,6 +2473,12 @@ export const NOT_READ_COPY = {
       '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read.',
     ),
   },
+  keptReplaced: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} of a sentence tier not read: a field tier of the same name has a value in {n, plural, one {that sentence} other {those sentences}}, and it is imported.',
+    ),
+  },
   textsOff: { unit: 'text', sentence: msg('{n, plural, one {# text} other {# texts}} not read.') },
   writingSystemsOff: {
     unit: 'writingSystem',

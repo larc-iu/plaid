@@ -22,6 +22,7 @@ import {
   nodeLabel,
   ROLES,
   SCOPE_OF_ROLE,
+  isSegmentNumberTier,
 } from './schema.js';
 import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
 import { fieldWorksFieldNames, parseElanFlexTierName } from './tierNaming.js';
@@ -65,15 +66,53 @@ export const readAnnotationFile = async (file) =>
       ? readSubtitles(await readTextFile(file, file.name), file.name)
       : readEaf(await readTextFile(file, file.name), file.name);
 
-/** One entry per node in a field role, as the tier-naming helpers take them. */
+/**
+ * Whether a sentence tier whose text comes from its words keeps its own
+ * values as a sentence field: all do but a segment-number tier, which the
+ * review leaves out as a field too.
+ */
+export const keepsField = (node) => !isSegmentNumberTier(node);
+
+/**
+ * One entry per node in a field role, as the tier-naming helpers take them,
+ * and one per sentence row that would keep its values as a field, named by
+ * the same rule in case its text is from the words.
+ */
 export const fieldTierEntries = (nodes, roles) =>
   nodes
     .map((node) => ({
       key: node.key,
       name: defaultFieldName(node),
-      scope: SCOPE_OF_ROLE[roles[node.key]],
+      scope:
+        SCOPE_OF_ROLE[roles[node.key]] ??
+        (roles[node.key] === ROLES.UTTERANCE && keepsField(node) ? 'Sentence' : undefined),
     }))
     .filter((e) => e.scope);
+
+/** Whether some row below the sentence row `node` is the words. */
+const wordsBelow = (nodes, roles, node) => {
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  return nodes.some((n) => {
+    if (roles[n.key] !== ROLES.WORD) return false;
+    for (let up = byKey.get(n.parentKey); up; up = byKey.get(up.parentKey)) {
+      if (up.key === node.key) return true;
+    }
+    return false;
+  });
+};
+
+// What the build that reads every sentence tier as it stands found, by the
+// schema and the roles it was read with: the suggestion depends on nothing
+// else, so a name typed or a text source chosen does not read it again.
+const textReadCache = new WeakMap();
+const textReadOf = (s, options) => {
+  const rolesKey = JSON.stringify(s.roles);
+  const cached = textReadCache.get(s.comparison);
+  if (cached?.rolesKey === rolesKey) return { read: cached.read, build: null };
+  const build = buildElanBatch(s.comparison, s.roles, options);
+  textReadCache.set(s.comparison, { rolesKey, read: build.stats.textRead });
+  return { read: build.stats.textRead, build };
+};
 
 /**
  * A new project's fields: a FieldWorks-shaped tier is named as the FLEx
@@ -343,7 +382,9 @@ export const undecidedNearMisses = (s) =>
  * suggests from a first build that reads every sentence tier's own values,
  * which is the build when no text comes from the words. The build
  * says what it took in `textFrom`, by row key, `{value, suggested, chosen}`,
- * one entry for each sentence row, none where no tier is the words.
+ * `keepsField` says whether its own values are then kept as a sentence field
+ * (keepsField), named by its `fieldNames` entry. One entry for each sentence
+ * row with a row of words below it, none where there is none.
  *
  * @param options.recordMediaName  write the recording's name the file gives
  *   into each document's metadata.
@@ -364,23 +405,27 @@ export function sessionBuild(
     ignoredTokens,
   };
   const rows = s.comparison.nodes;
-  const sentences = rows.filter((n) => s.roles[n.key] === ROLES.UTTERANCE);
-  if (!rows.some((n) => s.roles[n.key] === ROLES.WORD)) {
+  const sentences = rows.filter(
+    (n) => s.roles[n.key] === ROLES.UTTERANCE && wordsBelow(rows, s.roles, n),
+  );
+  if (!sentences.length) {
     return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
   }
   const chosen = s.textFrom ?? {};
   // Every tier read as it stands: what the suggestion goes by.
-  const first = buildElanBatch(s.comparison, s.roles, options);
+  const first = textReadOf(s, options);
   const textFrom = Object.fromEntries(
     sentences.map((n) => {
-      const suggested = suggestTextFrom(n, first.stats.textRead[n.key]);
+      const suggested = suggestTextFrom(n, first.read[n.key]);
       const isChosen = Object.hasOwn(chosen, n.key);
-      return [n.key, { value: isChosen ? chosen[n.key] : suggested, suggested, chosen: isChosen }];
+      const value = isChosen ? chosen[n.key] : suggested;
+      return [n.key, { value, suggested, chosen: isChosen, keepsField: keepsField(n) }];
     }),
   );
   const fromWords = Object.keys(textFrom).filter((k) => textFrom[k].value === TEXT_FROM.WORDS);
-  const build = !fromWords.length
-    ? first
-    : buildElanBatch(s.comparison, s.roles, { ...options, textFromWords: fromWords });
+  const build =
+    !fromWords.length && first.build
+      ? first.build
+      : buildElanBatch(s.comparison, s.roles, { ...options, textFromWords: fromWords });
   return { ...build, textFrom };
 }

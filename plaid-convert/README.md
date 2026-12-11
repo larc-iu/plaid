@@ -212,15 +212,19 @@ screens follow the same rule: when adding or removing files turns a place's
 one item into several, or several into one, a role or field name chosen on it
 is dropped, and the items show their suggestions.
 
-Where some tier is the words, `textFrom` asks of each sentence item where its
-text comes from: `tier`, its own values, or `words`, its words joined as FLEx
-joins a phrase. The suggestion is `words` when fewer than half of the words'
-forms are found, in order, in the sentences' own values, as in a tier of ids
-or segment numbers, and for a tier named as ELAN names a phrase of a FLEx
-text. It is `tier` otherwise. With `words`, the tier's own values are kept
-as a sentence field named after the tier, which is the same field as a
-sentence field of that name, and a sentence with no words takes its own
-value as its text.
+Where a sentence item has words below it, `textFrom` asks where its text
+comes from: `tier`, its own values, or `words`, its words joined as FLEx joins
+a phrase. The suggestion is `words` when fewer than half of the words' forms
+are found as whole words, in order, in the sentences' own values, as in a tier
+of ids or segment numbers, and for a tier named as ELAN names a phrase of a
+FLEx text. It is `tier` otherwise. With `words`, the tier's own values are
+kept as a sentence field, which `fieldNames` names for the sentence item as it
+names a field item's, except a FLEx segment-number tier's, which is not kept.
+A sentence with no words takes its own value as its text, with no words and
+no field. The kept field is the same field as a sentence field item of that
+name. Where both have a value in one sentence, the field item's is imported,
+and the sentence item's values so lost are counted in `notRead`
+(`keptReplaced`).
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
