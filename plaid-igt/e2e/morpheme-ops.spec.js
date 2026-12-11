@@ -26,7 +26,12 @@ test.afterEach(async () => {
   const [word] = [...layer('word').tokens].sort((a, b) => a.begin - b.begin);
   for (const m of layer('morpheme').tokens) {
     const inWord = m.begin >= word.begin && m.end <= word.end;
-    if (inWord && Object.keys(m.metadata || {}).length) await client.tokens.deleteMetadata(m.id);
+    if (!inWord || !Object.keys(m.metadata || {}).length) continue;
+    // A write the page still had in flight can delete the morpheme between the
+    // read above and this call. One that is gone has nothing left to put back.
+    await client.tokens.deleteMetadata(m.id).catch((e) => {
+      if (e.status !== 404) throw e;
+    });
   }
 });
 
