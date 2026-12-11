@@ -496,7 +496,7 @@ export default {
     'token.segmentedWord': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back, unless no field holds a value on any of its morphemes and their forms joined by their joints spell the word’s text ("nak" and "kinkin" in nak-kinkin). Analyzed_Word cannot tell that from a word nobody analyzed whose text holds a joint, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES).',
+      how: 'Comes back, unless no field holds a value on any of its morphemes and their forms joined by their joints spell the word’s text ("nak" and "kinkin" in nak-kinkin). Analyzed_Word cannot tell that from a word nobody analyzed whose text holds a joint, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES). A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
     },
     'token.singleStoredMorpheme': {
       carried: 'changed',

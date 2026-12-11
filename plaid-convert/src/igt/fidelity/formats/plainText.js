@@ -279,12 +279,14 @@ export default {
       'Metadata the app does not define is not an annotation tier.',
     ),
     'token.segmentedWord': {
-      carried: true,
-      where: 'the segmented word line, the morpheme forms joined with - and =',
+      carried: 'changed',
+      drops: true,
+      how: 'The morpheme forms are on the segmented word line, joined with - and =. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.',
     },
     'token.singleStoredMorpheme': {
-      carried: true,
-      where: "the morpheme's form on the segmented word line",
+      carried: 'changed',
+      drops: true,
+      how: "The morpheme's form is on the segmented word line. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.",
     },
     'token.unanalyzedWord': {
       carried: 'changed',

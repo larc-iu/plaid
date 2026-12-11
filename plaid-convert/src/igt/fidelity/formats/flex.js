@@ -526,12 +526,14 @@ export default {
       why: 'A .flextext word holds items, morphemes and a guid, nothing else.',
     },
     'token.segmentedWord': {
-      carried: true,
-      where: 'flextext <word><morphemes> with one <morph> per morpheme, in order',
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back from flextext <word><morphemes>, one <morph> per morpheme, in order. A word the project’s ignored-tokens rule skips is written as <item type="punct"> and its morphemes stay behind (token.ignoredWord).',
     },
     'token.singleStoredMorpheme': {
-      carried: true,
-      where: 'flextext <word><morphemes> with one <morph>',
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back from flextext <word><morphemes> with one <morph>. A word the project’s ignored-tokens rule skips is written as <item type="punct"> and its morpheme stays behind (token.ignoredWord).',
     },
     'token.unanalyzedWord': {
       carried: 'changed',

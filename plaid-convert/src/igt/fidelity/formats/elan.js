@@ -441,11 +441,15 @@ export default {
         'user, 2026-09-17: metadata no field declares is exported by no format except the native archive',
     },
     'token.wordExtraMetadata': NO_ANNOTATION_METADATA,
-    'token.segmentedWord': carried,
+    'token.segmentedWord': {
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back, one annotation per morpheme on the Morph tier under its word. A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
+    },
     'token.singleStoredMorpheme': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back, unless its form (or, with no form, its word’s text) is then the word’s text and no field holds a value on it once trimmed. The import reads such a morpheme as no analysis, and its word comes back unanalyzed (token.unanalyzedWord).',
+      how: 'Comes back, unless its form (or, with no form, its word’s text) is then the word’s text and no field holds a value on it once trimmed. The import reads such a morpheme as no analysis, and its word comes back unanalyzed (token.unanalyzedWord). A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
     },
     'token.unanalyzedWord': {
       carried: 'changed',

@@ -291,7 +291,7 @@ describe('a conversion measures what its output reads back as', () => {
   it('eaf to elan', async () => {
     const [report] = (await convert(ALL().eaf, { from: 'eaf', to: 'elan' })).losses.targets;
     expect(report.measured).toBe(true);
-    expect(report.summary).toMatchObject({ changed: 12, dropped: 0 });
+    expect(report.summary).toMatchObject({ changed: 13, dropped: 0 });
   });
 
   it('srt to vtt', async () => {
