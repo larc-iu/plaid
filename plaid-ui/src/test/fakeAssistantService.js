@@ -198,7 +198,8 @@ export const fakeAssistantService = (
         createdAt: meta?.createdAt || now(),
         ...(meta || {}),
         updatedAt: now(),
-        turns: asked.display.filter((d) => d.kind === 'user').length,
+        // As the service's `user_turns`: Plaid's question (`auto`) is not a turn.
+        turns: asked.display.filter((d) => d.kind === 'user' && !d.auto).length,
         serviceId: meta?.serviceId || sid,
         pending: { kind: 'turn', requestId: `req-${ops.length}`, serviceId: sid, startedAt: now() },
       });
