@@ -84,7 +84,6 @@ import {
 import {
   newHalfMetadata,
   newHalfOps,
-  provenanceOf,
   survivingProvenance,
   survivorPatch,
 } from '../tokenReshape.js';
@@ -118,9 +117,11 @@ const pushAlignmentToken = (infoNext, token) => {
 // The sentence cuts a new segment's write makes (`newSegmentSentenceCuts`),
 // shown on the sentences as its insert left them, each as the server makes
 // it: the sentence cut keeps its id and what is on it, on the piece after the
-// cut with `keep: 'right'`, else on the piece before, and the other piece is
-// new under the cut's id with the provenance the layer's `preserveOnSplit`
-// copies (tokenReshape.js). A cut whose sentence is not there to cut is left
+// cut with `keep: 'right'`, else on the piece before. The other piece is new
+// under the cut's id. It holds only the text the person typed, so it is
+// theirs: `cut.metadata` is the writer's create stamp (none for a verifier,
+// `contributed` for a contributor), which the batch writes over whatever
+// provenance the server copied onto it (`newHalfOps`). A cut whose sentence is not there to cut is left
 // out: the server refuses the write, and the document is read again.
 const showSentenceCuts = (infoNext, textId, cuts) => {
   const layer = infoNext.sentenceTokenLayer;
@@ -130,12 +131,11 @@ const showSentenceCuts = (infoNext, textId, cuts) => {
       (tok) => settledId(tok.id) === settledId(cut.of) && tok.begin < cut.at && cut.at < tok.end,
     );
     if (!hit) continue;
-    const provenance = provenanceOf(hit.metadata);
     const piece = {
       id: cut.id,
       text: textId,
       ...(cut.keep ? { begin: hit.begin, end: cut.at } : { begin: cut.at, end: hit.end }),
-      metadata: provenance,
+      metadata: { ...(cut.metadata || {}) },
     };
     if (cut.keep) hit.begin = cut.at;
     else hit.end = cut.at;
@@ -1611,7 +1611,11 @@ export const alignmentMutations = {
         ...plan.token,
         metadata: plan.metadata ?? metadata,
       },
-      cuts: plan.cuts ?? [],
+      // The new text's sentence is made by the person writing: it takes the
+      // stamp of what they create, as the segment does, not the stamp of an
+      // edit of the sentence it was cut from (a verifier's edit of machine
+      // material confirms it, which would still call typed text machine-made).
+      cuts: (plan.cuts ?? []).map((cut) => ({ ...cut, metadata: this.createStamp ?? null })),
       seeded: plan.seeded?.map((s) => ({ ...s, text: textId })) ?? null,
     });
     const show = (m) => (next, infoNext, vocabs) => {
@@ -1662,12 +1666,14 @@ export const alignmentMutations = {
             })),
           );
         }
-        // Each cut under the id shown, the one before it seen by the next.
+        // Each cut under the id shown, then the new piece's stamp.
         for (const cut of m.cuts) {
           b.tokens.split(settledId(cut.of), cut.at, undefined, {
             id: cut.id,
             ...(cut.keep ? { keep: cut.keep } : {}),
           });
+          const ops = newHalfOps(cut.original, cut.metadata);
+          if (ops.length) b.tokens.patchMetadata(cut.id, ops);
         }
         // Last, so the results above keep their places.
         sendPlaceholders(b, placeholders);

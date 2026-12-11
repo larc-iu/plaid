@@ -93,6 +93,14 @@ export function sentenceOfSegment(sentences, body, segment) {
  * new segment's extent and `inserted` the extent of the text the insert
  * added, its padding included, all in code points.
  *
+ * When the new text lands inside a sentence with older text on both sides
+ * of it, the sentences are left as they are (Luke, 2026-12-11): a cut there
+ * would make three sentences out of one shaped by hand, could cut relations
+ * between its words, and would leave its translation on a part of it. So a
+ * cut only ever separates the new text from older text on one side, at the
+ * end, at the front, or between two sentences, and nothing on the older
+ * text is cut.
+ *
  * A cut is taken as Split at segments takes a segment's start
  * (`splitPointsFromSegments`): strictly inside a sentence and never inside a
  * word. A cut that would leave a sentence of whitespace alone is not taken.
@@ -103,11 +111,12 @@ export function sentenceOfSegment(sentences, body, segment) {
  * Otherwise the piece before the cut keeps the sentence, as any split.
  *
  * `ids` are the ids of the sentences the cuts make, taken in order. Answers
- * `{ cuts, sentences }`: each cut `{ of, at, keep, id }` (`of` the sentence
- * cut, `keep` 'right' or null) and the sentences after them, in order. With
+ * `{ cuts, sentences }`: each cut `{ of, at, keep, id, original }` (`of` the
+ * sentence cut, `keep` 'right' or null, `original` its metadata) and the sentences after them, in order. With
  * no sentences at all there is nothing to cut: `cuts` is empty and
  * `sentences` is the partition to make, the piece holding the segment's
- * text under the first id.
+ * text under the first id, or one sentence over the body when older text is
+ * on both sides of the new text.
  */
 export function newSegmentSentenceCuts({ sentences, words, body, segment, inserted, ids }) {
   const cps = Array.from(body ?? '');
@@ -130,6 +139,14 @@ export function newSegmentSentenceCuts({ sentences, words, body, segment, insert
   };
   let after = segment.end;
   while (after < length && isSpace(cps[after])) after += 1;
+  // Older text on both sides of the new text, in the sentence it lands in.
+  const home = current.find((s) => s.begin <= segment.begin && segment.begin < s.end);
+  const older = (a, z) => !onlyNew(a, z);
+  if (home && older(home.begin, segment.begin) && older(after, home.end)) {
+    return fresh
+      ? { cuts: [], sentences: [{ id: ids[0], begin: 0, end: length }] }
+      : { cuts: [], sentences: current };
+  }
   const cuts = [];
   for (const at of [segment.begin, after]) {
     if (!(at > 0 && at < length)) continue;
@@ -143,7 +160,7 @@ export function newSegmentSentenceCuts({ sentences, words, body, segment, insert
     if (blank(hit.begin, at) || blank(at, hit.end)) continue;
     const id = fresh ? null : ids[cuts.length];
     const keep = !fresh && !made.has(hit.id) && onlyNew(hit.begin, at) ? 'right' : null;
-    cuts.push({ of: hit.id, at, keep, id });
+    cuts.push({ of: hit.id, at, keep, id, original: hit.metadata ?? null });
     made.add(id);
     const left = { ...hit, end: at };
     const right = { ...hit, begin: at };

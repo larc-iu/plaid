@@ -137,7 +137,7 @@ describe('a new segment on a document with sentences', () => {
     ]);
   });
 
-  it('between two segments in one sentence: the sentence is cut in three, its translation on the first piece', async () => {
+  it('between two segments in one sentence: older text on both sides, so the sentences are left as they are', async () => {
     const raw = twoSentences();
     // One sentence over both segments.
     sentL(raw).tokens = [{ id: 's-1', text: 'text-1', begin: 0, end: 20 }];
@@ -148,14 +148,9 @@ describe('a new segment on a document with sentences', () => {
     await idle(doc);
     expect(server.body).toBe('Alpha one. Mid Beta two.');
     expect(sentencesOf(server.stored)).toEqual([
-      { text: 'Alpha one. ', tr: ['T-both'] },
-      { text: 'Mid ', tr: [] },
-      { text: 'Beta two.', tr: [] },
+      { text: 'Alpha one. Mid Beta two.', tr: ['T-both'] },
     ]);
-    const cuts = server.sent[0].ops.filter((o) => o.kind === 'tokens.split').map((o) => o.args);
-    // The second cut is of the piece the first made.
-    expect(cuts.map((c) => c[1])).toEqual([11, 15]);
-    expect(cuts[1][0]).toBe(cuts[0][3].id);
+    expect(server.sent[0].ops.map((o) => o.kind)).toEqual(['texts.update', 'tokens.create']);
     consistent(server, doc);
   });
 
@@ -197,22 +192,57 @@ describe('a new segment on a document with sentences', () => {
     eachSegmentItsSentence(doc);
   });
 
-  it('a new sentence holds the provenance its layer keeps across a split, and the old one keeps its own', async () => {
+  // Provenance follows the material: the new text's sentence is wholly what
+  // the person typed, so it is theirs, whatever the sentence it was cut from
+  // carries. The sentence holding the older text keeps its own stamp.
+  const machineSecond = () => {
     const raw = twoSentences();
     const layer = sentL(raw);
     layer.config.plaid.preserveOnSplit = [PROV.key];
-    layer.tokens[1].metadata = { [PROV.key]: PROV.MACHINE, note: 'kept' };
-    const server = segmentServer(raw);
+    layer.tokens[1].metadata = { [PROV.key]: PROV.INFERRED, note: 'kept' };
+    return raw;
+  };
+
+  it('a new sentence cut from a machine-made one is the person’s, and the old one keeps its stamp', async () => {
+    const server = segmentServer(machineSecond());
     const doc = open(server);
     await doc.createAlignment({ text: 'Gamma', timeBegin: 8, timeEnd: 9 });
     const shown = [...sentL(doc._raw).tokens].map((t) => t.metadata ?? {});
     await idle(doc);
-    expect(sentL(server.stored).tokens.map((t) => t.metadata ?? {})).toEqual(shown);
-    expect(shown.at(-1)).toEqual({ [PROV.key]: PROV.MACHINE });
+    const stored = (raw) =>
+      [...sentL(raw).tokens].sort((a, b) => a.begin - b.begin).map((t) => t.metadata ?? {});
+    expect(stored(server.stored)).toEqual(stored(doc._raw));
+    expect(shown.at(-1)).toEqual({});
+    expect(stored(server.stored).at(-1)).toEqual({});
     expect(sentL(server.stored).tokens.find((s) => s.id === 's-2').metadata).toEqual({
-      [PROV.key]: PROV.MACHINE,
+      [PROV.key]: PROV.INFERRED,
       note: 'kept',
     });
+    // The stamp is written in the same batch as the cut.
+    expect(server.sent).toHaveLength(1);
+    expect(server.sent[0].ops.map((o) => o.kind)).toEqual([
+      'texts.update',
+      'tokens.create',
+      'tokens.split',
+      'tokens.patchMetadata',
+    ]);
+  });
+
+  it('for a contributor, the new sentence is marked contributed', async () => {
+    const server = segmentServer(machineSecond());
+    const doc = makeIgtDoc({
+      raw: structuredClone(server.stored),
+      client: server.client,
+      user: { id: 'c@x.org' },
+      project: { id: 'proj-1', vocabs: [], config: { plaid: { review: { users: ['c@x.org'] } } } },
+    });
+    doc._writes._retryDelay = () => 2;
+    expect(doc.isContributor).toBe(true);
+    await doc.createAlignment({ text: 'Gamma', timeBegin: 8, timeEnd: 9 });
+    await idle(doc);
+    const last = [...sentL(server.stored).tokens].sort((a, b) => a.begin - b.begin).at(-1);
+    expect(last.metadata?.[PROV.key]).toBe(PROV.CONTRIBUTED);
+    expect(sentL(doc._raw).tokens.find((t) => t.id === last.id).metadata).toEqual(last.metadata);
   });
 });
 
@@ -376,7 +406,7 @@ describe('newSegmentSentenceCuts', () => {
       inserted: { begin: 1, end: 3 },
       ids,
     });
-    expect(out.cuts).toEqual([{ of: 's1', at: 2, keep: null, id: 'n1' }]);
+    expect(out.cuts).toEqual([{ of: 's1', at: 2, keep: null, id: 'n1', original: null }]);
     expect(out.sentences.map((s) => [s.id, s.begin, s.end])).toEqual([
       ['s1', 0, 2],
       ['n1', 2, 3],
