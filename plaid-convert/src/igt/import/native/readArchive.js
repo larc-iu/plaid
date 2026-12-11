@@ -91,7 +91,14 @@ export function readNativeFiles(entries) {
       text = typeof entries[path] === 'string' ? entries[path] : decodeText(entries[path]);
     } catch (e) {
       if (e instanceof NotUtf8FileError)
-        throw new ArchiveError(message('{path} is not UTF-8.', { path }));
+        throw new ArchiveError(
+          e.nul
+            ? message(
+                '{name} holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
+                { name: path },
+              )
+            : message('{path} is not UTF-8.', { path }),
+        );
       throw e;
     }
     try {

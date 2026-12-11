@@ -31,6 +31,8 @@ export class NotUtf8FileError extends FormatError {
           : message('This file is not UTF-8. Save it as UTF-8 and import it again.'),
     );
     this.name = 'NotUtf8FileError';
+    // Whether a NUL was the cause, for a caller that words its own message.
+    this.nul = nul;
   }
 }
 

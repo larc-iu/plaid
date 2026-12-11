@@ -67,6 +67,18 @@ describe('readNativeArchive', () => {
     expect(() => readNativeArchive(bytes)).toThrow('vocabularies/Lex.json is not UTF-8.');
   });
 
+  it('refuses an entry that holds a NUL as holding one, naming it', () => {
+    const bytes = zipOf({
+      'project.json': JSON.stringify(MANIFEST),
+      'vocabularies/Lex.json': new Uint8Array([...enc.encode('{"id":"v1"'), 0x00, 0x7d]),
+      'documents/A.json': '{"id":"d1"}',
+    });
+    expect(() => readNativeArchive(bytes)).toThrow(ArchiveError);
+    expect(() => readNativeArchive(bytes)).toThrow(
+      'vocabularies/Lex.json holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
+    );
+  });
+
   it('refuses two vocabularies with one name', () => {
     const manifest = {
       ...MANIFEST,
