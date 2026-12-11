@@ -74,7 +74,7 @@ LEXICON_RETURNS = '''\
 
 IGT_HELP = '''
 THE SHAPE load(document) RETURNS:
-  {"id", "name", "metadata": {...}, "segments": [{"start": 12.3, "end": 15.0, "speaker": "...", "text": "..."}, ...],
+  {"id", "name", "metadata": {...}, "segments": [{"start": 12.3, "end": 15.0, "speaker": "...", "text": "...", "review": "machine"}, ...],
    "sentences": [
      {"ref": "s3", "text": "...", "time": [12.3, 15.0] or None, "fields": {"Translation": "...", ...}, "words": [
         {"ref": "s3.w2", "surface": "...", "orthographies": {"<name>": "..."}, "fields": {"<word field>": "..."},
@@ -86,7 +86,7 @@ THE SHAPE load(document) RETURNS:
   morpheme field is written "Gloss (Word)" and "Gloss (Morpheme)"). A missing value is "". review names,
   per field, who made the value and whether it has been confirmed. "segmented" says whether the word is
   segmented into morphemes: an unsegmented word still lists one morpheme, its whole form. "segments" is the time alignment, in seconds
-  (empty without one); a sentence's "time" spans the segments inside it, or the one segment around it.
+  (empty without one), each with who made its transcript in "review"; a sentence's "time" spans the segments inside it, or the one segment around it.
   recording(document) -> the length in seconds of the document's recording, None without one or when its
   length cannot be read. Minutes transcribed: sum(g["end"] - g["start"] for g in load(d)["segments"]).
 
@@ -171,8 +171,8 @@ def view(doc: IgtDoc, project: Optional[IgtProject] = None) -> Dict[str, Any]:
                           'fields': {name: sp.value or '' for name, sp in s.fields.items()},
                           'words': words})
     return {'id': doc.id, 'name': doc.name, 'metadata': dict(doc.metadata or {}),
-            'segments': [{'start': g.start, 'end': g.stop, 'speaker': g.speaker, 'text': g.text}
-                         for g in doc.segments],
+            'segments': [{'start': g.start, 'end': g.stop, 'speaker': g.speaker, 'text': g.text,
+                          'review': prov_state(g.metadata)} for g in doc.segments],
             'sentences': sentences}
 
 

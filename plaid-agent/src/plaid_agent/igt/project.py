@@ -664,17 +664,27 @@ class IgtDoc:
     def quoted(self) -> str:
         return self.label or plain_quote(self.name)
 
-    def sentence_time(self, s: 'Sentence') -> Optional[Tuple[float, float]]:
-        """(start, end) seconds of a sentence: over the segments wholly
-        inside it, else the one segment that contains it, else None. The rule
-        the ELAN export uses (plaid-igt domain/sentenceSegments.js ``sentenceTiming``)."""
+    def sentence_segments(self, s: 'Sentence') -> List['Segment']:
+        """The segments a sentence's time is read from: those wholly inside
+        it, else the one segment that contains it, else none. The rule the
+        ELAN export uses (plaid-igt domain/sentenceSegments.js ``sentenceTiming``)."""
         inside = [g for g in self.segments if g.begin >= s.begin and g.end <= s.end]
         if inside:
-            return min(g.start for g in inside), max(g.stop for g in inside)
+            return inside
         around = [g for g in self.segments if g.begin <= s.begin and g.end >= s.end]
-        if len(around) == 1:
-            return around[0].start, around[0].stop
-        return None
+        return around if len(around) == 1 else []
+
+    def sentence_time(self, s: 'Sentence') -> Optional[Tuple[float, float]]:
+        """(start, end) seconds of a sentence, over ``sentence_segments``, or None."""
+        held = self.sentence_segments(s)
+        return (min(g.start for g in held), max(g.stop for g in held)) if held else None
+
+    def transcript_mark(self, s: 'Sentence') -> str:
+        """The review mark of a sentence's transcript: ``~`` when a segment
+        its time is read from is unconfirmed machine output, else ``^`` when
+        one is a contributor's (PROVAUDIT B5)."""
+        marks = {review_mark(g.metadata) for g in self.sentence_segments(s)}
+        return UNVERIFIED if UNVERIFIED in marks else CONTRIBUTED if CONTRIBUTED in marks else ''
 
     def word_count(self):
         return sum(len(s.words) for s in self.sentences)
@@ -1175,12 +1185,15 @@ def _hidden_morphemes_word(w: Word, project: IgtProject, parts: List[str], sente
 
 
 def render_sentence(s: Sentence, project: IgtProject, view: Optional[View] = None,
-                    time: Optional[Tuple[float, float]] = None, name: Callable[['Link'], str] = link_form) -> str:
+                    time: Optional[Tuple[float, float]] = None, name: Callable[['Link'], str] = link_form,
+                    time_mark: str = '') -> str:
     """A sentence, its fields and a line per word. A ``view`` that names
     only sentence fields leaves the word lines out. ``time``: where the
-    sentence is in the recording (``IgtDoc.sentence_time``), shown after it."""
+    sentence is in the recording (``IgtDoc.sentence_time``), shown after it
+    with ``time_mark``, the review mark of its transcript
+    (``IgtDoc.transcript_mark``)."""
     from .media import at_time
-    lines = [f'[s{s.index}] {s.text}' + (f' @{at_time(time[0])}-{at_time(time[1])}' if time else '')]
+    lines = [f'[s{s.index}] {s.text}' + (f' @{at_time(time[0])}-{at_time(time[1])}{time_mark}' if time else '')]
     for f in project.fields_by_scope('Sentence'):
         sp = s.fields.get(f.name) if view is None or view.shows(f) else None
         if sp and sp.value != '':
@@ -1269,7 +1282,8 @@ def render_document(doc: IgtDoc, project: IgtProject, start: int = 1, end: Optio
     used = len(head) + sum(len(x) + 1 for x in format_lines) + 250  # the showing line and the trailing note
     for i in wanted:
         s = doc.sentences[i - 1]
-        text = render_sentence(s, project, view, doc.sentence_time(s) if doc.segments else None, name)
+        text = render_sentence(s, project, view, doc.sentence_time(s) if doc.segments else None, name,
+                               doc.transcript_mark(s) if doc.segments else '')
         if budget is not None and rendered and used + len(text) + 1 > budget:
             break
         rendered.append(text)
@@ -1303,7 +1317,8 @@ def time_head(doc: IgtDoc, recording: Optional[Tuple[bool, Optional[float]]] = N
     if doc.segments:
         secs = sum(g.stop - g.start for g in doc.segments)
         bits.append(f'{len(doc.segments)} time-aligned segment{"s" if len(doc.segments) != 1 else ""}, '
-                    f'{clock(secs)} transcribed; @start-end after a sentence is where it is in the recording')
+                    f'{clock(secs)} transcribed; @start-end after a sentence is where it is in the recording, '
+                    f'and a mark after it is that of its transcript')
     return (' | ' + '; '.join(bits)) if bits else ''
 
 

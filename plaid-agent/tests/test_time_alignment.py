@@ -95,7 +95,7 @@ def test_a_read_shows_where_each_sentence_is_in_the_recording(monkeypatch):
     out = for_model(call_tool(w, 'read_document', {'document': 'Text 1'}))
     head = out.splitlines()[0]
     assert head.endswith('recording 2:05; 3 time-aligned segments, 0:04 transcribed; @start-end after a sentence '
-                         'is where it is in the recording'), head
+                         'is where it is in the recording, and a mark after it is that of its transcript'), head
     assert '[s1] Ali-di gam akuna. @0:00.5-0:03.2' in out or '[s1] Ali-di gam akuna. @0:00.5-0:03.3' in out
     assert '[s2] Gam-ar. @0:04.0-0:05.0' in out
 
