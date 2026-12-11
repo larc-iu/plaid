@@ -148,6 +148,7 @@ test('segments with no speaker overlap on purpose and are given placeholders', a
 
   // "s2"'s end, 2.500, typed to 3.500, over "g1" (about 2.7 to 3 s) and "s3"
   // (3 to 4 s). "s2" starts first and is Speaker 1, the other two Speaker 2.
+  await page.getByRole('button', { name: /^Segment 2 end,/ }).click();
   const end = page.getByLabel('Segment 2 end seconds');
   await end.click();
   await end.fill('03');

@@ -192,5 +192,5 @@ test("refuses to merge across speakers, and keeps the other speaker's turn", asy
   await expect(page.getByText('The two segments have different speakers.').first()).toBeVisible();
   await expect(page.getByLabel('Proposed segment at 0:04.000, text')).toBeVisible();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/merge-speakers-refused.png` });
-  await expect(page.getByLabel('Segment 1 end seconds')).toHaveValue('03');
+  await expect(page.getByRole('button', { name: /^Segment 1 end,/ })).toHaveText(/^0:03\./);
 });

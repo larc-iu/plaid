@@ -103,27 +103,49 @@ test('the transcript adds a segment at the playhead and Enter saves an edit', as
   await fresh.press('Enter');
   const row = page.getByLabel('Segment 1 text');
   await expect(row).toHaveValue('hello there', { timeout: 15000 });
-  const start = page.getByRole('group', { name: 'Segment 1 start' });
-  const end = page.getByRole('group', { name: 'Segment 1 end' });
-  await expect(start).toHaveAttribute('data-value', '0:00.000');
-  await expect(end).toHaveAttribute('data-value', '0:05.000');
+  // The times are text until one is clicked, or F2 is pressed in the row.
+  const start = page.getByRole('button', { name: /^Segment 1 start,/ });
+  const end = page.getByRole('button', { name: /^Segment 1 end,/ });
+  await expect(start).toHaveText('0:00.000');
+  await expect(end).toHaveText('0:05.000');
+  await expect(page.getByRole('group', { name: 'Segment 1 end' })).toHaveCount(0);
   await expect(fresh).toHaveValue('');
 
   // A boundary nudged by keyboard in its milliseconds box is saved when the
-  // time is left, and survives a reload: the patch went to the server.
+  // time is left, and survives a reload: the patch went to the server. Tab
+  // from the end closes the boxes and puts the focus in the row's text.
+  await end.click();
+  const endGroup = page.getByRole('group', { name: 'Segment 1 end' });
   const endMs = page.getByLabel('Segment 1 end milliseconds');
   await endMs.focus();
   await endMs.press('ArrowDown');
-  await expect(end).toHaveAttribute('data-value', '0:04.990');
+  await expect(endGroup).toHaveAttribute('data-value', '0:04.990');
   await endMs.press('Tab');
-  await expect(end).toHaveAttribute('data-value', '0:04.990');
+  await expect(endGroup).toHaveCount(0);
+  await expect(end).toHaveText('0:04.990');
+  await expect(row).toBeFocused();
   await openMedia(page);
-  await expect(page.getByRole('group', { name: 'Segment 1 end' })).toHaveAttribute(
-    'data-value',
-    '0:04.990',
-    { timeout: 15000 },
-  );
+  await expect(page.getByRole('button', { name: /^Segment 1 end,/ })).toHaveText('0:04.990', {
+    timeout: 15000,
+  });
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('hello there');
+
+  // A row's Tab stops are its speaker and its text. F2 opens the start's
+  // boxes, Tab goes on to the end's, and Tab from the end comes back.
+  const speaker = page.getByLabel('Segment 1 speaker');
+  await speaker.focus();
+  await speaker.press('Tab');
+  await expect(row).toBeFocused();
+  await row.press('Tab');
+  await expect(page.getByLabel('New segment speaker')).toBeFocused();
+  await row.focus();
+  await row.press('F2');
+  await expect(page.getByLabel('Segment 1 start milliseconds')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Segment 1 end milliseconds')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(row).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Segment 1 start' })).toHaveCount(0);
 
   // A click on the segment in the timeline lands in its transcript row, with
   // no popover in the way, and the page itself does not move: only the
@@ -279,8 +301,8 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('the quick brown', {
     timeout: 15000,
   });
-  const start = page.getByRole('group', { name: 'Segment 1 start' });
-  await expect(start).toHaveAttribute('data-value', /^0:0[01]\./);
+  const start = page.getByRole('button', { name: /^Segment 1 start,/ });
+  await expect(start).toHaveText(/^0:0[01]\./);
   await expect.poll(bodyNow).toBe(bodyAfter);
 
   // Deleting it takes those words out of the baseline too.
