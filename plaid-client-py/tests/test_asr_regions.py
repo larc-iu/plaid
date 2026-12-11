@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from plaid_client.service import Refusal, ServiceCancelled  # noqa: E402
-from plaid_client.workflows.asr import (SHORTEST_REGION_S, Alignment, Region,  # noqa: E402
+from plaid_client.workflows.asr import (SHORTEST_REGION_S, Alignment, Region, Written,  # noqa: E402
                                         RegionsPartlyDone,
                                         SamplesRecording, WavRecording, apart, read_regions,
                                         transcribe_regions)
@@ -173,7 +173,7 @@ def _writer():
 
     def write(alignments):
         written.append(list(alignments))
-        return len(alignments)
+        return Written(added=len(alignments))
     write.written = written
     return write
 
@@ -193,7 +193,7 @@ def test_each_region_gets_its_own_text_at_its_own_times(tmp_path):
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper(),
                                 speaker='Ben')
-    assert result == (3, 3, 0, 0, None)
+    assert result == (Written(added=3), 3, 0, 0, None)
     [segments] = write.written
     assert [(s.text, s.start, s.end) for s in segments] == [
         ('one two', 1, 2), ('three', 3, 4.5), ('four', 6, 7)]
@@ -208,7 +208,7 @@ def test_a_region_heard_as_nothing_stays_out_and_is_counted(tmp_path):
     hear = _hearing([[], [], [piece('four')]])
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
-    assert result == (1, 1, 2, 0, None)
+    assert result == (Written(added=1), 1, 2, 0, None)
     assert [s.text for s in write.written[0]] == ['four']
 
 
@@ -216,7 +216,7 @@ def test_nothing_heard_writes_nothing(tmp_path):
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, _hearing([[], [], []]), write,
                                 str(tmp_path), _Helper())
-    assert result == (0, 0, 3, 0, None)
+    assert result == (Written(added=0), 0, 3, 0, None)
     assert write.written == []
 
 
@@ -225,7 +225,7 @@ def test_a_region_past_the_end_of_the_recording_is_not_handed_to_the_model(tmp_p
     write = _writer()
     result = transcribe_regions(_recording(), [Region(1, 2), Region(10, 11)], hear, write,
                                 str(tmp_path), _Helper())
-    assert result == (1, 1, 1, 0, None)
+    assert result == (Written(added=1), 1, 1, 0, None)
     assert len(hear.calls) == 1
 
 
@@ -243,7 +243,7 @@ def test_a_failure_says_what_was_written_not_what_was_heard(tmp_path):
     # time), then the next clip failed.
     hear = _hearing([[piece('one')], RuntimeError('boom')])
     with pytest.raises(RegionsPartlyDone) as raised:
-        transcribe_regions(_recording(), REGIONS[:2], hear, lambda alignments: 0,
+        transcribe_regions(_recording(), REGIONS[:2], hear, lambda alignments: Written(),
                            str(tmp_path), _Helper())
     assert str(raised.value) == '0 of 2 segments were transcribed and written. boom'
 
@@ -254,7 +254,7 @@ def test_text_with_no_letter_and_no_digit_is_heard_as_nothing(tmp_path):
     hear = _hearing([[piece('...')], [piece('\u200b')], [blank]])
     write = _writer()
     result = transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path), _Helper())
-    assert result == (0, 0, 3, 0, None)
+    assert result == (Written(added=0), 0, 3, 0, None)
     assert write.written == []
 
 
@@ -262,7 +262,7 @@ def test_a_word_in_any_script_or_a_number_is_heard(tmp_path):
     hear = _hearing([[piece('...ŋa?')], [piece('٣')], [piece('漢')]])
     write = _writer()
     assert transcribe_regions(_recording(), REGIONS, hear, write, str(tmp_path),
-                              _Helper()) == (3, 3, 0, 0, None)
+                              _Helper()) == (Written(added=3), 3, 0, 0, None)
 
 
 def test_a_failure_before_anything_was_heard_is_raised_as_it_is(tmp_path):
@@ -307,7 +307,7 @@ def test_a_region_under_a_second_is_not_heard_and_one_of_a_second_is(tmp_path):
     write = _writer()
     result = transcribe_regions(_recording(), [Region(1, 1.99), Region(3, 4)], hear, write,
                                 str(tmp_path), _Helper())
-    assert (result.written, result.heard, result.empty, result.short) == (1, 1, 0, 1)
+    assert (result.written.added, result.heard, result.empty, result.short) == (1, 1, 0, 1)
     assert [(s.start, s.end) for s in write.written[0]] == [(3, 4)]
     assert len(hear.calls) == 1
     assert SHORTEST_REGION_S == 1.0

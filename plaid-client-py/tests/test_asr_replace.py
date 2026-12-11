@@ -1,0 +1,366 @@
+"""Which segments a transcription run replaces (workflows/asr/replace.py),
+and what the processor sends for it.
+
+The write contract for segments: a heard segment over a machine segment
+nobody has checked replaces it, a segment a person made or checked, or one
+with a person's work on its text, is left alone unless the run says
+``overwrite``, and a segment whose text cannot be taken out alone is left
+alone whatever it says. What the core then does with the batch is checked on
+a real core by plaid-agent's ``test_transcribe_replace_live.py``.
+
+Run::
+
+    cd plaid-client-py && python -m pytest tests/test_asr_replace.py -q
+"""
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+
+from plaid_client import testing  # noqa: E402
+from plaid_client.provenance import stamp_contributed, stamp_inferred  # noqa: E402
+from plaid_client.service import locked_for_writes  # noqa: E402
+from plaid_client.workflows.asr import Alignment, AlignmentProcessor, Written, written_counts  # noqa: E402
+from plaid_client.workflows.asr.replace import plan_replacements  # noqa: E402
+
+TEXT_LAYER, ALIGN, SENT, WORD, MORPH = 'text-layer', 'align', 'sent', 'word', 'morph'
+MACHINE = stamp_inferred('service:asr:test')
+
+
+def _layer(body, *, segments=(), sentences=None, words=None, morphs=(), glosses=(), translations=(),
+           links=(), relations=()):
+    """A text layer over ``body``. ``segments`` are ``(text, t0, t1, metadata)``
+    found in the body in order. Sentences default to the transcribed layout
+    (from the end of the segment before to the end of each segment, the rest
+    to the last), words to each run of letters."""
+    import re
+    spans, pos = [], 0
+    for i, (text, t0, t1, meta) in enumerate(segments):
+        b = body.index(text, pos)
+        pos = b + len(text)
+        spans.append({'id': f'a{i}', 'begin': b, 'end': pos,
+                      'metadata': {'timeBegin': t0, 'timeEnd': t1, **meta}})
+    if sentences is None:
+        sentences, start = [], 0
+        for s in spans:
+            sentences.append((start, s['end']))
+            start = s['end']
+        if start < len(body):
+            sentences.append((start, len(body)))
+    if words is None:
+        words = [(m.start(), m.end()) for m in re.finditer(r'\S+', body)]
+    return {
+        'id': TEXT_LAYER,
+        'text': {'id': 'text-1', 'body': body},
+        'token_layers': [
+            {'id': ALIGN, 'tokens': spans},
+            {'id': SENT, 'overlap_mode': 'partitioning',
+             'tokens': [{'id': f's{i}', 'begin': b, 'end': e} for i, (b, e) in enumerate(sentences)],
+             'span_layers': [{'id': 'tr', 'spans': list(translations), 'relation_layers': []}]},
+            {'id': WORD, 'parent_token_layer': SENT,
+             'tokens': [{'id': f'w{i}', 'begin': b, 'end': e, **({'metadata': m} if m else {})}
+                        for i, (b, e, *rest) in enumerate(words) for m in [rest[0] if rest else None]],
+             'span_layers': [{'id': 'pos', 'spans': [], 'relation_layers': [
+                 {'id': 'rel', 'relations': list(relations)}]}],
+             'vocabs': [{'id': 'v', 'vocab_links': list(links)}]},
+            {'id': MORPH, 'parent_token_layer': WORD,
+             'tokens': [{'id': f'm{i}', 'begin': b, 'end': e, 'metadata': meta}
+                        for i, (b, e, meta) in enumerate(morphs)],
+             'span_layers': [{'id': 'gloss', 'spans': list(glosses), 'relation_layers': []}]},
+        ],
+    }
+
+
+def _heard(text, start, end, speaker=None):
+    return {'text': text, 'start': start, 'end': end, 'metadata': {'speaker': speaker} if speaker else {}}
+
+
+def _plan(layer, heard, overwrite=False):
+    segments = layer['token_layers'][0]['tokens']
+    return plan_replacements(heard, segments, layer, layer['text']['body'],
+                             sentence_layer_id=SENT, overwrite=overwrite)
+
+
+def _tokens(layer, layer_id):
+    return next(tl for tl in layer['token_layers'] if tl['id'] == layer_id)['tokens']
+
+
+THREE = 'uno dos tres cuatro'
+THREE_SEGMENTS = [('uno dos', 0.0, 1.0, MACHINE), ('tres', 1.0, 2.0, MACHINE), ('cuatro', 2.0, 3.0, MACHINE)]
+
+
+# --- the write contract -------------------------------------------------------
+
+def test_an_unchecked_machine_segment_is_replaced_with_its_text():
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)])
+    assert [t['text'] for t in plan.write] == ['three']
+    assert [s['id'] for s in plan.deleted] == ['a1']
+    # Its text with the space before it: the sentence " tres" goes whole.
+    assert plan.cuts == [(7, 12)]
+    after = plan.text_layer
+    assert after['text']['body'] == 'uno dos cuatro'
+    assert [(t['begin'], t['end']) for t in _tokens(after, SENT)] == [(0, 7), (7, 14)]
+    assert [t['id'] for t in _tokens(after, ALIGN)] == ['a0', 'a2']
+    assert plan.counts == Written(added=1, replaced=1)
+
+
+@pytest.mark.parametrize('stamp, why', [
+    ({}, 'a person typed it'),
+    ({**MACHINE, 'provConfirmed': True}, 'a verifier moved an edge or changed the speaker'),
+    (stamp_contributed('u1'), 'a contributor touched it'),
+])
+def test_a_segment_a_person_made_or_checked_is_kept_and_the_heard_one_left_out(stamp, why):
+    layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, MACHINE), ('tres', 1.0, 2.0, stamp),
+                                    ('cuatro', 2.0, 3.0, MACHINE)])
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)])
+    assert plan.write == [] and plan.deleted == [] and plan.cuts == [], why
+    assert plan.counts == Written(kept=1, skipped=1)
+
+
+@pytest.mark.parametrize('what', ['gloss', 'word field', 'link', 'relation', 'translation', 'orthography'])
+def test_a_machine_segment_with_a_persons_work_on_its_text_is_kept(what):
+    # "tres" is w2 at 8..12, its sentence s1 at 7..12.
+    kwargs = {}
+    if what == 'gloss':
+        kwargs = dict(morphs=[(8, 12, {})], glosses=[{'id': 'g', 'tokens': ['m0'], 'value': 'three'}])
+    elif what == 'word field':
+        kwargs = dict(words=[(0, 3), (4, 7), (8, 12, {'form': 'tres'}), (13, 19)])
+    elif what == 'link':
+        kwargs = dict(links=[{'id': 'l', 'tokens': ['w2'], 'vocab_item': {'id': 'e'}}])
+    elif what == 'relation':
+        kwargs = dict(relations=[{'id': 'r', 'source': 'x', 'target': 'y'}])
+    elif what == 'translation':
+        kwargs = dict(translations=[{'id': 't', 'tokens': ['s1'], 'value': 'three'}])
+    elif what == 'orthography':
+        kwargs = dict(words=[(0, 3), (4, 7), (8, 12, {'orthography:IPA': 'tɾes'}), (13, 19)])
+    layer = _layer(THREE, segments=THREE_SEGMENTS, **kwargs)
+    if what == 'relation':
+        # A person's relation between two machine spans on the word.
+        pos = layer['token_layers'][2]['span_layers'][0]
+        pos['spans'] = [{'id': 'x', 'tokens': ['w2'], 'value': 'N', 'metadata': MACHINE},
+                        {'id': 'y', 'tokens': ['w3'], 'value': 'N', 'metadata': MACHINE}]
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)])
+    assert plan.counts == Written(kept=1, skipped=1), what
+    assert plan.deleted == []
+
+
+def test_machine_work_on_its_text_does_not_keep_it():
+    layer = _layer(THREE, segments=THREE_SEGMENTS,
+                   morphs=[(8, 12, {'form': 'tres', **MACHINE})],
+                   glosses=[{'id': 'g', 'tokens': ['m0'], 'value': 'three', 'metadata': MACHINE}],
+                   links=[{'id': 'l', 'tokens': ['m0'], 'vocab_item': {'id': 'e'}, 'metadata': MACHINE}],
+                   translations=[{'id': 't', 'tokens': ['s1'], 'value': 'three', 'metadata': MACHINE}])
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)])
+    assert plan.counts == Written(added=1, replaced=1)
+
+
+def test_a_persons_work_beside_the_segment_does_not_keep_it():
+    layer = _layer(THREE, segments=THREE_SEGMENTS,
+                   translations=[{'id': 't', 'tokens': ['s0'], 'value': 'one two'},
+                                 {'id': 't2', 'tokens': ['s2'], 'value': 'four'}])
+    assert _plan(layer, [_heard('three', 1.0, 2.0)]).counts == Written(added=1, replaced=1)
+
+
+def test_a_persons_translation_on_a_sentence_the_segment_shares_keeps_it():
+    # One sentence over the three segments: deleting "tres" changes the
+    # text a person translated.
+    layer = _layer(THREE, segments=THREE_SEGMENTS, sentences=[(0, 19)],
+                   translations=[{'id': 't', 'tokens': ['s0'], 'value': 'one two three four'}])
+    assert _plan(layer, [_heard('three', 1.0, 2.0)]).counts == Written(kept=1, skipped=1)
+
+
+@pytest.mark.parametrize('stamp', [{}, {**MACHINE, 'provConfirmed': True}, stamp_contributed('u1')])
+def test_overwrite_replaces_a_persons_segment_too(stamp):
+    layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, MACHINE), ('tres', 1.0, 2.0, stamp),
+                                    ('cuatro', 2.0, 3.0, MACHINE)],
+                   morphs=[(8, 12, {})], glosses=[{'id': 'g', 'tokens': ['m0'], 'value': 'three'}])
+    plan = _plan(layer, [_heard('three', 1.0, 2.0)], overwrite=True)
+    assert plan.counts == Written(added=1, replaced=1)
+    assert [t['id'] for t in _tokens(plan.text_layer, MORPH)] == []
+
+
+def test_a_gap_is_filled_and_nothing_is_deleted():
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    plan = _plan(layer, [_heard('cinco', 3.5, 4.0)])
+    assert plan.counts == Written(added=1)
+    assert plan.cuts == [] and plan.text_layer['text']['body'] == THREE
+
+
+def test_another_speakers_segment_is_not_in_the_way():
+    layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, {**MACHINE, 'speaker': 'Ana'}),
+                                    ('tres', 1.0, 2.0, MACHINE), ('cuatro', 2.0, 3.0, MACHINE)])
+    plan = _plan(layer, [_heard('hola', 0.2, 0.8, 'Ben')])
+    assert plan.counts == Written(added=1)
+
+
+def test_the_same_speaker_over_a_machine_segment_replaces_it():
+    layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, {**MACHINE, 'speaker': 'Ana'}),
+                                    ('tres', 1.0, 2.0, MACHINE), ('cuatro', 2.0, 3.0, MACHINE)])
+    assert _plan(layer, [_heard('one two', 0.0, 1.0, 'Ana')]).counts == Written(added=1, replaced=1)
+
+
+# --- a second run --------------------------------------------------------------
+
+def test_a_second_identical_run_changes_nothing():
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    plan = _plan(layer, [_heard('uno dos', 0.0, 1.0), _heard('tres', 1.0, 2.0), _heard(' cuatro ', 2.0, 3.0)])
+    assert plan.counts == Written(unchanged=3)
+    assert plan.write == [] and plan.cuts == []
+
+
+@pytest.mark.parametrize('heard', [
+    _heard('tres', 1.0, 1.9),          # another end
+    _heard('tres', 1.0, 2.0, 'Ana'),   # a speaker named
+    _heard('Tres', 1.0, 2.0),          # another text
+])
+def test_a_segment_heard_any_other_way_is_replaced(heard):
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    assert _plan(layer, [heard]).counts == Written(added=1, replaced=1)
+
+
+def test_a_segment_heard_as_it_stands_is_written_again_when_another_heard_one_takes_it():
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    plan = _plan(layer, [_heard('tres', 1.0, 2.0), _heard('y', 1.5, 2.5)])
+    # "y" overlaps "tres" and "cuatro", which both go, so "tres" is written again.
+    assert plan.counts == Written(added=2, replaced=2)
+
+
+def test_a_heard_segment_over_a_kept_and_a_replaceable_one_is_left_out_and_deletes_nothing():
+    layer = _layer(THREE, segments=[('uno dos', 0.0, 1.0, MACHINE), ('tres', 1.0, 2.0, {}),
+                                    ('cuatro', 2.0, 3.0, MACHINE)])
+    plan = _plan(layer, [_heard('x', 0.5, 1.5)])
+    assert plan.counts == Written(kept=1, skipped=1)
+    assert plan.deleted == []
+
+
+# --- stretches that cannot be taken out alone ---------------------------------
+
+def test_a_word_that_runs_past_the_segment_keeps_it_whatever_overwrite_says():
+    body = 'aaabbb ccc'
+    layer = _layer(body, segments=[('aaa', 0, 1, MACHINE), ('bbb', 1, 2, MACHINE), ('ccc', 2, 3, MACHINE)],
+                   sentences=[(0, 10)], words=[(0, 6), (7, 10)])
+    for overwrite in (False, True):
+        plan = _plan(layer, [_heard('B', 1, 2)], overwrite=overwrite)
+        assert plan.counts == Written(tangled=1, skipped=1)
+
+
+def test_a_sentence_left_as_spaces_on_the_left_takes_the_space_after_instead():
+    # Tokenize's layout: each sentence holds the space after it.
+    body = 'aaa bbb ccc'
+    layer = _layer(body, segments=[('aaa', 0, 1, MACHINE), ('bbb', 1, 2, MACHINE), ('ccc', 2, 3, MACHINE)],
+                   sentences=[(0, 4), (4, 8), (8, 11)])
+    plan = _plan(layer, [_heard('B', 1, 2)])
+    assert plan.cuts == [(4, 8)]
+    assert plan.text_layer['text']['body'] == 'aaa ccc'
+    assert [(t['begin'], t['end']) for t in _tokens(plan.text_layer, SENT)] == [(0, 4), (4, 7)]
+
+
+def test_a_sentence_left_as_spaces_either_way_keeps_the_segment():
+    body = 'aaa  bbb  ccc'
+    layer = _layer(body, segments=[('aaa', 0, 1, MACHINE), ('bbb', 1, 2, MACHINE), ('ccc', 2, 3, MACHINE)],
+                   sentences=[(0, 4), (4, 9), (9, 13)])
+    assert _plan(layer, [_heard('B', 1, 2)]).counts == Written(tangled=1, skipped=1)
+
+
+def test_the_first_the_last_and_the_only_segment_take_the_whitespace_on_both_sides():
+    layer = _layer(' uno dos ', segments=[('uno', 0, 1, MACHINE), ('dos', 1, 2, MACHINE)])
+    assert _plan(layer, [_heard('one', 0, 1)]).cuts == [(0, 5)]
+    assert _plan(layer, [_heard('two', 1, 2)]).cuts == [(4, 9)]
+    only = _layer('solo', segments=[('solo', 0, 1, MACHINE)])
+    plan = _plan(only, [_heard('alone', 0, 1)])
+    assert plan.cuts == [(0, 4)] and plan.text_layer['text']['body'] == ''
+    assert _tokens(plan.text_layer, SENT) == []
+
+
+def test_neighbours_are_taken_out_right_to_left_each_in_the_body_the_one_before_left():
+    layer = _layer('aaa bbb ccc ddd', segments=[('aaa', 0, 1, MACHINE), ('bbb', 1, 2, MACHINE),
+                                                ('ccc', 2, 3, MACHINE), ('ddd', 3, 4, MACHINE)])
+    plan = _plan(layer, [_heard('X', 0.5, 1.5), _heard('Y', 1.5, 2.5)])
+    assert plan.counts == Written(added=2, replaced=3)
+    assert plan.cuts == [(7, 11), (3, 7), (0, 4)]
+    assert plan.text_layer['text']['body'] == 'ddd'
+    assert [(t['begin'], t['end']) for t in _tokens(plan.text_layer, SENT)] == [(0, 3)]
+
+
+def test_written_counts_name_every_count_for_the_result():
+    assert written_counts(Written(added=2, replaced=1, kept=3, tangled=4, unchanged=5, skipped=6), 7) == {
+        'segments_added': 2, 'segments_replaced': 1, 'segments_kept': 3, 'segments_tangled': 4,
+        'segments_unchanged': 5, 'segments_skipped': 13}
+
+
+# --- what the processor sends --------------------------------------------------
+
+def _document(layer):
+    return {'id': 'd1', 'version': 3, 'text_layers': [layer]}
+
+
+def _write(layer, alignments, **kwargs):
+    client = testing.FakeClient([_document(layer)])
+    with locked_for_writes(client, 'd1'):
+        written = AlignmentProcessor().process_alignments(
+            client, 'd1', alignments, TEXT_LAYER, ALIGN, SENT, testing.Helper(),
+            prov_source='service:asr:test', **kwargs)
+    return client, written
+
+
+def _sent(client):
+    out = []
+    for kind, payload in client.calls:
+        args = payload['args'] if isinstance(payload, dict) and 'args' in payload else payload
+        if kind == 'tokens.bulk_delete':
+            out.append(('bulk_delete', list(payload)))
+        elif kind == 'texts.update':
+            out.append(('text_update', [(op['type'], op['index'], op['value']) for op in args[1]]))
+        elif kind == 'tokens.bulk_create':
+            out.append(('bulk_create', [(op['begin'], op['end']) for op in payload]))
+        elif kind == 'tokens.split':
+            out.append(('split', args[0], args[1]))
+    return out
+
+
+def test_the_replaced_segment_goes_first_then_its_text_then_the_new_text_in_one_batch():
+    layer = _layer(THREE, segments=THREE_SEGMENTS)
+    client, written = _write(layer, [Alignment('three', 1.0, 2.0)])
+    assert written == Written(added=1, replaced=1)
+    assert _sent(client) == [
+        ('bulk_delete', ['a1']),
+        ('text_update', [('delete', 7, 5)]),
+        # Placed in "uno dos cuatro", after "uno dos".
+        ('text_update', [('insert', 7, ' three')]),
+        ('bulk_create', [(8, 13)]),
+        ('split', 's0', 7),
+    ]
+    assert len(client.batches) == 1
+
+
+def test_a_run_that_replaces_nothing_sends_no_delete():
+    layer = _layer(THREE, segments=[(t, a, b, {}) for t, a, b, _ in THREE_SEGMENTS])
+    client, written = _write(layer, [Alignment('three', 1.0, 2.0)])
+    assert written == Written(kept=1, skipped=1)
+    assert _sent(client) == []
+
+
+def test_overwrite_is_passed_through():
+    layer = _layer(THREE, segments=[(t, a, b, {}) for t, a, b, _ in THREE_SEGMENTS])
+    client, written = _write(layer, [Alignment('three', 1.0, 2.0)], overwrite=True)
+    assert written == Written(added=1, replaced=1)
+    assert _sent(client)[0] == ('bulk_delete', ['a1'])
+
+
+def test_a_refused_placement_sends_nothing_the_delete_it_would_make_included():
+    # The document's segments are out of time order in the text, so the
+    # heard segment at 3.5 s has no place: refused before anything is sent.
+    layer = _layer('aaaaa bbbbb ccc', segments=[('aaaaa', 5.0, 6.0, MACHINE), ('bbbbb', 1.0, 2.0, {}),
+                                                ('ccc', 3.0, 4.0, MACHINE)])
+    client = testing.FakeClient([_document(layer)])
+    with pytest.raises(ValueError) as caught:
+        with locked_for_writes(client, 'd1'):
+            AlignmentProcessor().process_alignments(
+                client, 'd1', [Alignment('new', 3.5, 4.5)], TEXT_LAYER, ALIGN, SENT, testing.Helper(),
+                prov_source='service:asr:test')
+    assert 'time order' in str(caught.value)
+    assert _sent(client) == []

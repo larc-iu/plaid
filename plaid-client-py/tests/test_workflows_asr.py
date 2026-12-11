@@ -111,8 +111,7 @@ def _run(client, helper=None):
 
 def test_a_transcription_is_stamped_machine_made_and_lands_in_one_batch():
     client = _FakeClient([_document('')])
-    created = _run(client)
-    assert created == 1
+    assert _run(client).added == 1
     writes = [c for c in client.calls_made if c[0] in ('text_update', 'bulk_create', 'bulk_delete')]
     kinds = [c[0] for c in writes]
     assert kinds[0] == 'text_update'
@@ -131,7 +130,7 @@ def test_a_persons_sentence_work_stays_and_the_new_segment_is_split_out():
     human = {'id': 'sp1', 'tokens': ['s0'], 'value': 'a note', 'metadata': {}}
     client = _FakeClient([_document('already here', sentences=[(0, 12)],
                                     align=[(0, 12, 5.0, 6.0)], sentence_spans=[human])])
-    assert _run(client) == 1
+    assert _run(client).added == 1
     assert not any(c[0] == 'bulk_delete' for c in client.calls_made)
     [split] = [c for c in client.calls_made if c[0] == 'split']
     assert split[1:3] == ('s0', 11)  # "hello there" put before "already here"
@@ -166,7 +165,7 @@ def test_a_segment_in_time_order_is_written():
                                     align=[(0, 5, 1.0, 2.0), (6, 11, 5.0, 6.0)])])
     assert _held_alignments(
         client, 'd1', [Alignment(text='new', start=3.0, end=4.0)],
-        TEXT_LAYER, ALIGN_LAYER, SENTENCE_LAYER, testing.Helper(), prov_source='service:asr:test') == 1
+        TEXT_LAYER, ALIGN_LAYER, SENTENCE_LAYER, testing.Helper(), prov_source='service:asr:test').added == 1
 
 
 def test_segments_the_model_gives_out_of_order_are_written_in_time_order():
@@ -178,7 +177,7 @@ def test_segments_the_model_gives_out_of_order_are_written_in_time_order():
     n = _held_alignments(
         client, 'd1', [Alignment(text=f'w{s}', start=s, end=s + 0.1) for s in starts],
         TEXT_LAYER, ALIGN_LAYER, SENTENCE_LAYER, testing.Helper(), prov_source='service:asr:test')
-    assert n == 5
+    assert n.added == 5
     made = next(c[1] for c in client.calls_made if c[0] == 'bulk_create' and c[1][0]['token_layer_id'] == ALIGN_LAYER)
     by_pos = sorted(made, key=lambda t: t['begin'])
     assert [t['metadata']['timeBegin'] for t in by_pos] == sorted(starts)
@@ -220,7 +219,7 @@ def test_another_speakers_segment_over_the_same_time_is_written_with_its_speaker
     n = _held_alignments(client, 'd1', [_spoken('Ben', 0.5, 1.5)],
                          TEXT_LAYER, ALIGN_LAYER, SENTENCE_LAYER, testing.Helper(),
                          prov_source='service:asr:test')
-    assert n == 1
+    assert n.added == 1
     made = next(c[1] for c in client.calls_made
                 if c[0] == 'bulk_create' and c[1][0]['token_layer_id'] == ALIGN_LAYER)
     assert made[0]['metadata']['speaker'] == 'Ben'
@@ -239,5 +238,5 @@ def test_a_segment_that_could_not_stand_beside_the_existing_one_is_skipped(exist
     n = _held_alignments(client, 'd1', [_spoken(new, 0.5, 1.5)],
                          TEXT_LAYER, ALIGN_LAYER, SENTENCE_LAYER, testing.Helper(),
                          prov_source='service:asr:test')
-    assert n == 0
+    assert (n.added, n.kept, n.skipped) == (0, 1, 1)
     assert [c for c in client.calls_made if c[0] in ('text_update', 'bulk_create')] == []

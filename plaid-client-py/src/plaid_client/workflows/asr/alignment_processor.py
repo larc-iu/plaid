@@ -19,16 +19,8 @@ from plaid_client.workflows.igt.config import read_tokenize_new_text
 from plaid_client.workflows.igt.word_breaks import is_js_space
 
 from .asr_model import Alignment
-
-
-def may_overlap(speaker_a, speaker_b) -> bool:
-    """The cross-talk rule, as the app has it (alignmentTimes.js): two
-    segments may share a stretch of time only when both carry a speaker and
-    the speakers differ. One voice cannot overlap itself, and an unlabelled
-    segment cannot be told from its neighbour."""
-    a = (speaker_a or '').strip()
-    b = (speaker_b or '').strip()
-    return a != '' and b != '' and a != b
+from .replace import Written, plan_replacements
+from .times import may_overlap  # noqa: F401  (re-exported: the cross-talk rule)
 
 
 # Media download budgets. Both are STALL budgets, not caps on the transfer:
@@ -59,12 +51,17 @@ class AlignmentProcessor:
                           text_layer_id: str, alignment_token_layer_id: str,
                           sentence_token_layer_id: Optional[str], response_helper,
                           prov_source: Optional[str] = None,
-                          lock_percent: int = 2, word_token_layer_id: Optional[str] = None) -> int:
+                          lock_percent: int = 2, word_token_layer_id: Optional[str] = None,
+                          overwrite: bool = False) -> Written:
         """
         Process ASR alignments and update the Plaid document.
 
-        Alignment tokens are insertion-only and time-collision-aware: existing
-        ones are never modified or deleted. Neither are sentences: each new
+        A heard segment over a segment already here (in time, by the
+        cross-talk rule) replaces it when that segment is machine-made,
+        unchecked and holds nothing a person made or checked, and is left out
+        otherwise, unless ``overwrite`` (``replace.py`` has the rules). Every
+        other segment is left as it is. A replaced segment goes with its text
+        and what lies wholly on it. No other sentence is deleted: each new
         segment's sentence is split out of the sentences there
         (``_update_sentence_partitioning``), so the words nested in them and
         every annotation stay.
@@ -90,9 +87,11 @@ class AlignmentProcessor:
                 text" gives it, which the server makes for the text write
                 (``tokenize_layer``), none when that layer's config has it
                 off.
+            overwrite: The run's opt-in to replace segments a person made or
+                checked, and those with a person's work on their text, too.
 
         Returns:
-            Number of new alignment tokens created
+            A :class:`Written`: the segments added, replaced and left alone.
         """
         # The caller holds the document for the whole run
         # (plaid_client.service.locked_for_writes), from its first read through
@@ -112,14 +111,11 @@ class AlignmentProcessor:
             for alignment in alignments
         ), key=lambda t: t['start'])
 
-        # Create time alignment tokens (preserve existing ones)
-        tokens_created = self._create_time_alignment_tokens(
+        return self._create_time_alignment_tokens(
             client, document_id, transcriptions, text_layer_id,
             alignment_token_layer_id, sentence_token_layer_id, response_helper,
-            prov_source=prov_source, word_token_layer_id=word_token_layer_id
-        )
-
-        return tokens_created
+            prov_source=prov_source, word_token_layer_id=word_token_layer_id,
+            overwrite=overwrite)
     
     def download_media_file(self, client, document_id: str, temp_dir: str, on_progress=None) -> str:
         """
@@ -169,8 +165,10 @@ class AlignmentProcessor:
                                      text_layer_id: str, alignment_token_layer_id: str,
                                      sentence_token_layer_id: Optional[str], response_helper,
                                      prov_source: Optional[str] = None,
-                                     word_token_layer_id: Optional[str] = None) -> int:
-        """Create time alignment tokens from transcription results, preserving existing work"""
+                                     word_token_layer_id: Optional[str] = None,
+                                     overwrite: bool = False) -> Written:
+        """Create time alignment tokens from transcription results, replacing
+        only what the write contract lets a run replace (``replace.py``)."""
         # Get document with full token information
         response_helper.progress(75, "Reading the document…")
         document = client.documents.get(document_id, include_body=True)
@@ -209,45 +207,42 @@ class AlignmentProcessor:
             text_id = text_result["id"]
             current_text = ""
         
-        response_helper.progress(78, "Skipping segments that overlap existing ones…")
-        
-        # Step 1: Filter out transcriptions that have time collisions. A
-        # segment over the same stretch as an existing one is skipped unless
-        # the two could stand together (the cross-talk rule, `may_overlap`):
-        # a channel's transcription carries its speaker, and the other
-        # speaker's segments are not in its way.
-        non_colliding_transcriptions = []
-        for trans in transcriptions:
-            trans_start = trans['start']
-            trans_end = trans['end']
-            trans_speaker = (trans.get('metadata') or {}).get('speaker')
-            
-            # Check for time overlap with existing alignment tokens
-            has_collision = False
-            for existing_token in existing_alignment_tokens:
-                existing_meta = existing_token.get("metadata", {})
-                existing_start = existing_meta.get("timeBegin", 0)
-                existing_end = existing_meta.get("timeEnd", 0)
-                
-                # Check for overlap: not (trans_end <= existing_start or trans_start >= existing_end)
-                if not (trans_end <= existing_start or trans_start >= existing_end):
-                    if may_overlap(trans_speaker, existing_meta.get("speaker")):
-                        continue
-                    has_collision = True
-                    break
-            
-            if not has_collision:
-                non_colliding_transcriptions.append(trans)
-        
-        response_helper.progress(82, f"Adding {len(non_colliding_transcriptions)} segment{'' if len(non_colliding_transcriptions) == 1 else 's'}…")
-        
-        # Step 2 & 3: For each non-colliding transcription, update text and create tokens
+        response_helper.progress(78, "Comparing with the segments already here…")
+
+        # Step 1: Which heard segments are written, and which segments
+        # already here go for them (the write contract, replace.py). Text
+        # with nothing in it is no segment.
+        heard = [t for t in transcriptions
+                 if unicodedata.normalize('NFC', t['text'] or '').strip()]
+        plan = plan_replacements(heard, existing_alignment_tokens, text_layer, current_text,
+                                 sentence_layer_id=sentence_token_layer_id, overwrite=overwrite)
+        to_write = plan.write
+        cuts = plan.cuts
+        deleted_ids = [t["id"] for t in plan.deleted]
+        if cuts:
+            # Everything below is placed in the document as the deletes
+            # leave it, and sent after them in the same batch.
+            text_layer = plan.text_layer
+            document = {**document, "text_layers": [text_layer if tl["id"] == text_layer_id else tl
+                                                     for tl in document["text_layers"]]}
+            current_text = (text_layer.get("text") or {}).get("body") or ""
+            gone = set(deleted_ids)
+            alignment_token_layer = next((tl for tl in text_layer.get("token_layers", [])
+                                          if tl["id"] == alignment_token_layer_id), None)
+            existing_alignment_tokens = sorted(
+                (t for t in (alignment_token_layer or {}).get("tokens", []) if t["id"] not in gone),
+                key=lambda t: t.get("metadata", {}).get("timeBegin", 0))
+        counts = plan.counts
+        if counts.replaced:
+            response_helper.progress(80, f"Replacing {counts.replaced} segment{'' if counts.replaced == 1 else 's'}…")
+
+        # Step 2 & 3: For each heard segment written, update text and create tokens
         new_alignment_tokens = []
         
         # We'll need to track text changes to update positions correctly
         text_modifications = []  # List of (position, old_length, new_text) tuples
         
-        for trans in non_colliding_transcriptions:
+        for trans in to_write:
             # Composed, as the server stores text, so the segment is measured
             # on the text that is stored.
             segment_text = unicodedata.normalize('NFC', trans['text']).strip()
@@ -325,9 +320,10 @@ class AlignmentProcessor:
             self._write(client, document, text_id, text_modifications, new_alignment_tokens,
                         self._tokenize_layer(text_layer, word_token_layer_id),
                         existing_alignment_tokens, current_text, new_text,
-                        sentence_token_layer_id, response_helper)
+                        sentence_token_layer_id, response_helper,
+                        deleted_ids=deleted_ids, cuts=cuts)
 
-        return len(new_alignment_tokens)
+        return counts
 
     @staticmethod
     def _pad(current_text: str, text_modifications: List[Dict]) -> None:
@@ -362,12 +358,22 @@ class AlignmentProcessor:
 
     def _write(self, client, document, text_id, text_modifications, new_alignment_tokens, tokenize_layer,
                existing_alignment_tokens, current_text, new_text, sentence_token_layer_id,
-               response_helper):
-        """The run's one batch: the text, with the words the server makes for
-        it on ``tokenize_layer``, the segments and the sentences."""
+               response_helper, deleted_ids=(), cuts=()):
+        """The run's one batch: the segments it replaces deleted with their
+        text (``cuts``, in the body as the delete before each left it), then
+        the new text, with the words the server makes for it on
+        ``tokenize_layer``, the segments and the sentences. ``document`` and
+        ``current_text`` are as the deletes leave them."""
         # Begin atomic batch operation
         response_helper.progress(88, "Saving…")
         with client.batched() as b:
+            if deleted_ids:
+                # The segments first, then their text, which takes the words,
+                # morphemes and sentences wholly on it with what hangs on
+                # them. A text save of its own, so the save of the new text
+                # finds the sentences as these deletes leave them.
+                b.tokens.bulk_delete(list(deleted_ids))
+                b.texts.update(text_id, [{"type": "delete", "index": x, "value": y - x} for x, y in cuts])
 
             # Build explicit insert ops rather than passing the full new_text
             # string. Passing a string would make the server run an editscript

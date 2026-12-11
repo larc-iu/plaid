@@ -46,8 +46,9 @@ from typing import Callable, List, NamedTuple, Optional
 from plaid_client.service import Refusal, ServiceCancelled, progress_heartbeat, requester_message
 
 from .asr_model import Alignment
+from .replace import Written
 from .channels import WAV_FLOAT, WAV_PCM, _decode, _read_wav_header, _write_mono_wav
-from .alignment_processor import may_overlap
+from .times import may_overlap
 
 
 #: The shortest region handed to a model, in seconds. A shorter one stays a
@@ -213,11 +214,12 @@ class RegionsPartlyDone(RuntimeError):
 
 
 class RegionsHeard(NamedTuple):
-    """What a run over regions did: what ``write`` answered, the regions that
-    gave text, those that gave none, those shorter than
+    """What a run over regions did: what ``write`` answered (a
+    :class:`Written`, empty when nothing was written), the regions that gave
+    text, those that gave none, those shorter than
     ``SHORTEST_REGION_S``, and the language every clip was heard in (None
     when none was named and the model detects none)."""
-    written: int
+    written: Written
     heard: int
     empty: int
     short: int
@@ -226,7 +228,7 @@ class RegionsHeard(NamedTuple):
 
 def transcribe_regions(recording, regions: List[Region],
                        hear: Callable[[str, Optional[str]], List[Alignment]],
-                       write: Callable[[List[Alignment]], int], temp_dir: str, response_helper,
+                       write: Callable[[List[Alignment]], Written], temp_dir: str, response_helper,
                        *, speaker: Optional[str] = None, percent_from: int = 40,
                        percent_to: int = 70, detail_key: str = 'provDetail',
                        language: Optional[str] = None,
@@ -287,8 +289,8 @@ def transcribe_regions(recording, regions: List[Region],
         if isinstance(error, ServiceCancelled):
             raise
         raise RegionsPartlyDone(
-            f'{written} of {total} segments were transcribed and written. '
+            f'{written.added} of {total} segments were transcribed and written. '
             f'{requester_message(error)}') from error
-    written = write(heard) if heard else 0
+    written = write(heard) if heard else Written()
     return RegionsHeard(written, len(heard), empty, short, language)
 

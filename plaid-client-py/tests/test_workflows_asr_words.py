@@ -287,7 +287,7 @@ def test_a_document_with_no_text_yet_gets_one_and_its_sentences():
     doc = _with_words(_document(''))
     doc['text_layers'][0]['text'] = None
     client = _FakeClient([doc])
-    assert _run(client, [Alignment(text='a b', start=0.0, end=1.0), Alignment(text='c', start=1.0, end=2.0)]) == 2
+    assert _run(client, [Alignment(text='a b', start=0.0, end=1.0), Alignment(text='c', start=1.0, end=2.0)]).added == 2
     assert ('text_create', '') in client.calls_made
     doc['text_layers'][0]['text'] = {'id': 'text-1', 'body': ''}
     after = _replay(doc, client.calls_made)
