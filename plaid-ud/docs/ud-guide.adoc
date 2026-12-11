@@ -611,7 +611,7 @@ A plan that cannot be applied as it stands says so on its card:
 | Card | What happened
 
 | **Out of date**
-| A sentence the plan changes has been edited since it was made. The plan can only be discarded. Ask again to have it planned on the current text.
+| A sentence the plan changes has been edited since it was made, and the plan is refused. The assistant is then asked once for a new plan on the current text, which waits for approval like any other.
 
 | **Replaced**
 | You asked for a new plan while this one was still waiting.

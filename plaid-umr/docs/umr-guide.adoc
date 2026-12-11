@@ -542,7 +542,7 @@ A plan that cannot be applied as it stands says so on its card:
 | Card | What happened
 
 | **Out of date**
-| A sentence the plan changes has been edited since it was made, and the plan can no longer be approved. Ask again to have it planned on the current text.
+| A sentence the plan changes has been edited since it was made, and the plan can no longer be approved. The assistant is then asked once for a new plan on the current text, which waits for approval like any other.
 
 | **Partly applied**
 | The plan stopped partway. The assistant can be asked to finish it.
