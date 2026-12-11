@@ -164,30 +164,26 @@ function isPerWordColumn(examples, name) {
  * Heuristic import options for a dataset: whether the gloss is morpheme- or
  * word-scoped, and what to do with each custom column.
  *
- * Gloss scope is read from the data rather than guessed: morpheme scope only
- * when some row actually has a word whose form and gloss split into the same
- * number of pieces (LGR_Conformance says so too, when the dataset states it,
- * but many do not).
+ * Gloss scope is what the dataset states, and read from the data only when it
+ * states nothing. A dataset whose rows state an LGR_Conformance glosses
+ * morphemes when some row says MORPHEME_ALIGNED and words when none does. One
+ * that states none glosses morphemes when some row has a word whose form and
+ * gloss split into the same number of pieces. Our own export states it on
+ * every row with words (lgrConformance in export/cldf.js).
  */
 export function deriveImportOptions(dataset) {
   const examples = dataset.components?.ExampleTable;
-  let morphemeAligned = false;
-  for (const row of examples?.rows || []) {
-    if (cell(examples, row, 'lgrConformance') === 'MORPHEME_ALIGNED') {
-      morphemeAligned = true;
-      break;
-    }
+  const rows = examples?.rows || [];
+  const stated = rows.map((row) => cell(examples, row, 'lgrConformance')).filter((c) => c !== '');
+  const splits = (row) => {
     const words = list(examples, row, 'analyzedWord');
     const glosses = list(examples, row, 'gloss');
-    const hit = words.some((w, i) => {
+    return words.some((w, i) => {
       const wp = splitAnalyzed(w).length;
       return wp > 1 && wp === splitAnalyzed(glosses[i] ?? '').length;
     });
-    if (hit) {
-      morphemeAligned = true;
-      break;
-    }
-  }
+  };
+  const morphemeAligned = stated.length ? stated.includes('MORPHEME_ALIGNED') : rows.some(splits);
 
   // How the examples split into texts. CLDF's own answer is
   // contributionReference, but a dataset without a ContributionTable often

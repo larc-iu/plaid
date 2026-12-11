@@ -45,6 +45,72 @@ describe('document metadata', () => {
   });
 });
 
+describe('the scope of the gloss', () => {
+  const body = 'miro talu';
+  const word = (id, begin, content, gloss, wordGloss) => ({
+    id,
+    begin,
+    end: begin + content.length,
+    content,
+    metadata: {},
+    annotations: wordGloss ? { Gloss: { value: wordGloss } } : {},
+    orthographies: {},
+    morphemes: gloss
+      ? gloss.map(([form, value], i) => ({
+          id: `${id}m${i}`,
+          begin,
+          end: begin + content.length,
+          content: form,
+          metadata: { form },
+          annotations: { Gloss: { value } },
+        }))
+      : [],
+  });
+  const doc = (tokens) => ({
+    document: { id: 'd1', name: 'Scope', mediaUrl: null, metadata: {} },
+    body,
+    sortedSentences: [makeSentence({ begin: 0, end: body.length, tokens })],
+    alignmentTokens: [],
+  });
+
+  it('keeps morpheme glosses on morphemes when no word has two morphemes', () => {
+    const tokens = [
+      word('w1', 0, 'miro', [['miro', 'stone']]),
+      word('w2', 5, 'talu', [['talu', 'fall']]),
+    ];
+    const { build } = exportThenRead([doc(tokens)]);
+    const [d] = build.documents;
+    expect(d.words.map((w) => w.morphemes.map((m) => m.fields.Gloss))).toEqual([
+      ['stone'],
+      ['fall'],
+    ]);
+    expect(d.words.map((w) => w.fields.Gloss ?? null)).toEqual([null, null]);
+  });
+
+  it('keeps word glosses on words when they split like the analysis', () => {
+    const tokens = [
+      word(
+        'w1',
+        0,
+        'miro',
+        [
+          ['mi', ''],
+          ['ro', ''],
+        ],
+        'stone-PL',
+      ),
+      word('w2', 5, 'talu', null, 'fall'),
+    ];
+    const { build } = exportThenRead([doc(tokens)], {
+      ...OPTIONS,
+      glossScope: 'word',
+    });
+    const [d] = build.documents;
+    expect(d.words.map((w) => w.fields.Gloss)).toEqual(['stone-PL', 'fall']);
+    expect(d.words[0].morphemes.map((m) => m.fields.Gloss ?? null)).toEqual([null, null]);
+  });
+});
+
 describe('words that share a whitespace run', () => {
   // "medio-día": the tokenizer made two words of one run, and "medio" is
   // segmented as an underlying form that does not occur in the text.
@@ -272,8 +338,13 @@ describe('a word that begins inside a character', () => {
       'caf\u00e9',
     ]);
     expect(d.words.every((w) => w.end > w.begin)).toBe(true);
-    // an unsegmented word's gloss is the word's
-    expect(d.words.map((w) => w.fields.Gloss)).toEqual(['go', 'H', 'there', 'coffee']);
+    // a gloss of one-morpheme words stays on the morphemes
+    expect(d.words.map((w) => w.morphemes.map((m) => m.fields.Gloss))).toEqual([
+      ['go'],
+      ['H'],
+      ['there'],
+      ['coffee'],
+    ]);
     expect(d.tokenEdges).toContain(2);
     expect(build.warnings.join('\n')).not.toMatch(/aligned by position/);
   });

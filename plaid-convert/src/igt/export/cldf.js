@@ -28,6 +28,7 @@
 // documents and returns file contents.
 
 import { morphFormOf, joinMorphemeTexts } from '../domain/igtExport.js';
+import { splitAnalyzed } from '../import/align.js';
 import {
   buildHomographNumbers,
   buildItemNumbers,
@@ -201,23 +202,28 @@ const glossOf = (token, field, scope) => {
 };
 
 /**
- * The row's Leipzig conformance, computed rather than asserted. Both lists are
- * built from the same token array, so they are always equal-length: that IS
- * word alignment. Morpheme alignment additionally needs every joint in the
- * word line to have a counterpart in the gloss line, which holds only when
- * every morpheme of every segmented word is glossed. A half-glossed sentence
- * claims neither.
+ * The row's Leipzig conformance, which also says what the Gloss column holds:
+ * the import believes it (deriveImportOptions). Both lines are built from the
+ * same token array, so they are always equal-length: that IS word alignment.
+ * A gloss of words is WORD_ALIGNED, whatever its values spell. A gloss of
+ * morphemes is MORPHEME_ALIGNED when the gloss of every analyzed word splits
+ * into as many pieces as its analysis, counted on the two lines as written, so
+ * a word of one morpheme and an empty piece between two joints both count. A
+ * word nobody analyzed has an empty slot and no analysis to align. A word of
+ * two or more morphemes none of which is glossed also has an empty slot, and
+ * leaves its row WORD_ALIGNED.
  */
-function lgrConformance(tokens, field, scope) {
+function lgrConformance(tokens, analyzed, glosses, field, scope) {
   if (!tokens.length) return '';
-  if (scope === 'morpheme' && field) {
-    const segmented = tokens.filter((t) => (t.morphemes || []).length > 1);
-    const allGlossed = segmented.every((t) =>
-      (t.morphemes || []).every((m) => String(m.annotations?.[field]?.value ?? '').trim() !== ''),
+  const aligned =
+    scope === 'morpheme' &&
+    !!field &&
+    tokens.every(
+      (t, i) =>
+        !(t.morphemes || []).length ||
+        splitAnalyzed(analyzed[i]).length === splitAnalyzed(glosses[i]).length,
     );
-    if (segmented.length && allGlossed) return 'MORPHEME_ALIGNED';
-  }
-  return 'WORD_ALIGNED';
+  return aligned ? 'MORPHEME_ALIGNED' : 'WORD_ALIGNED';
 }
 
 /**
@@ -585,7 +591,7 @@ export function buildCldfDataset({
         Gloss: glosses.join('\t'),
         Translated_Text: translated,
         Meta_Language_ID: hasMeta ? metaId : '',
-        LGR_Conformance: lgrConformance(tokens, o.glossField, o.glossScope),
+        LGR_Conformance: lgrConformance(tokens, analyzed, glosses, o.glossField, o.glossScope),
         Comment: o.commentField ? (sentence.annotations?.[o.commentField]?.value ?? '') : '',
         Contribution_ID: contributionId,
         Position: String(i + 1),

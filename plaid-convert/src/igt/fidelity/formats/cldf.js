@@ -573,7 +573,7 @@ export default {
     'span.morphemeValue': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back as it was, unless the value spells a "-" or a "=" (the joints in the gloss line) or the word it is on has a morpheme that does. A gloss line that does not segment into as many pieces as the word line is not imported at all, and the word keeps only its own gloss.',
+      how: 'Comes back as it was, unless the value spells a "-" or a "=" (the joints in the gloss line) or the word it is on has a morpheme that does. A gloss line that does not segment into as many pieces as the word line is not imported at all, and the word keeps only its own gloss. The export marks a sentence MORPHEME_ALIGNED unless one of its words has such a gloss line, or has two or more morphemes and no gloss on any of them, and the import reads the Gloss column as morpheme glosses when one sentence is marked so. When none is, every value in the field bound to Gloss comes back on its word, the values of one word joined as the gloss line wrote them.',
     },
     'span.multiToken': {
       carried: 'changed',

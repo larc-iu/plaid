@@ -230,16 +230,45 @@ describe('buildCldfDataset — examples', () => {
     );
   });
 
-  it('reports MORPHEME_ALIGNED only when every segmented word is fully glossed', () => {
+  it('reports MORPHEME_ALIGNED when every word’s gloss splits like its analysis', () => {
     const { files } = build();
     expect(table(files, 'examples.csv')[0].LGR_Conformance).toBe('MORPHEME_ALIGNED');
 
-    // Blank one morpheme's gloss: the joint in the word line now has no
-    // counterpart in the gloss line.
+    // One blank gloss in a word of two morphemes: "dog=" still has a piece
+    // for each morpheme.
     const doc = makeFixtureDoc();
     doc.sortedSentences[0].tokens[0].morphemes[1].annotations.Gloss = { value: '' };
     const partial = build({ documents: [{ igtDoc: doc }] });
-    expect(table(partial.files, 'examples.csv')[0].LGR_Conformance).toBe('WORD_ALIGNED');
+    const [row] = table(partial.files, 'examples.csv');
+    expect(row.Gloss.split('\t')[0]).toBe('dog=');
+    expect(row.LGR_Conformance).toBe('MORPHEME_ALIGNED');
+
+    // Both blank: the word's gloss is an empty slot, one piece for two.
+    doc.sortedSentences[0].tokens[0].morphemes[0].annotations.Gloss = { value: '' };
+    const bare = build({ documents: [{ igtDoc: doc }] });
+    expect(table(bare.files, 'examples.csv')[0].LGR_Conformance).toBe('WORD_ALIGNED');
+  });
+
+  it('reports MORPHEME_ALIGNED for morpheme glosses when no word has two morphemes', () => {
+    const doc = makeFixtureDoc();
+    const word = doc.sortedSentences[0].tokens[0];
+    word.morphemes = [{ ...word.morphemes[0], metadata: { form: 'perros' } }];
+    const { files } = build({ documents: [{ igtDoc: doc }] });
+    const [row] = table(files, 'examples.csv');
+    expect(row.Analyzed_Word).toBe('perros\tcorren');
+    expect(row.LGR_Conformance).toBe('MORPHEME_ALIGNED');
+  });
+
+  it('reports WORD_ALIGNED for word glosses, even ones that split like the analysis', () => {
+    const doc = makeFixtureDoc();
+    doc.sortedSentences[0].tokens[0].annotations.WordGloss = { value: 'dog-PL' };
+    const { files } = build({
+      documents: [{ igtDoc: doc }],
+      options: { ...OPTIONS, glossField: 'WordGloss', glossScope: 'word' },
+    });
+    const [row] = table(files, 'examples.csv');
+    expect(row.Gloss.split('\t')[0]).toBe('dog-PL');
+    expect(row.LGR_Conformance).toBe('WORD_ALIGNED');
   });
 
   it('falls back to the token content for words with no morphemes', () => {

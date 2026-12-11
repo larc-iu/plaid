@@ -547,6 +547,22 @@ describe('deriveImportOptions', () => {
     expect(deriveImportOptions(ds).glossScope).toBe('Morpheme');
   });
 
+  it('believes a dataset that states only WORD_ALIGNED, however its glosses split', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,LGR_Conformance\r\n1,perros,perro=s,dog=PL,WORD_ALIGNED\r\n',
+      [...BASIC_COLUMNS, col('LGR_Conformance', 'lgrConformance')],
+    );
+    expect(deriveImportOptions(ds).glossScope).toBe('Word');
+  });
+
+  it('reads the data when no row states a conformance', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,LGR_Conformance\r\n1,perros,perro=s,dog=PL,\r\n',
+      [...BASIC_COLUMNS, col('LGR_Conformance', 'lgrConformance')],
+    );
+    expect(deriveImportOptions(ds).glossScope).toBe('Morpheme');
+  });
+
   it('recognizes our own exporter’s prefixes and leaves foreign columns off', () => {
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss,Word_POS,Sentence_Note,Orthography_IPA,Whatever,Plaid_ID\r\n' +
