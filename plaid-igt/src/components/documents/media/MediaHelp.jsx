@@ -141,10 +141,14 @@ function MediaHelp() {
           ),
           tx('{esc} there lets the stretch go', { esc: ESC }),
           t('Existing text, at its end, makes the segment from words already in the baseline'),
+          t(
+            "a new segment's text is a sentence of its own, and Existing text leaves the sentences as they are",
+          ),
           tx('{keys} to split the segment at playback, its text between the words at the caret', {
             keys: chord('media.split'),
           }),
           tx('{keys} to merge it with the next', { keys: chord('media.merge') }),
+          t('a segment whose text is all of one sentence splits and merges that sentence with it'),
           t(
             'a segment of one word, or with the caret at an end of its text, splits in time, and the half with no words becomes a proposal',
           ),

@@ -315,6 +315,8 @@
   "the last row adds a segment at {enter}, over the stretch marked on the timeline, or else from the end of the previous one to playback": "la dernière ligne ajoute un segment avec {enter}, sur la portion marquée sur la frise, sinon de la fin du précédent jusqu’à la lecture",
   "{esc} there lets the stretch go": "{esc} y abandonne la portion",
   "Existing text, at its end, makes the segment from words already in the baseline": "Texte existant, à sa fin, fait le segment avec des mots déjà dans le texte de base",
+  "a new segment's text is a sentence of its own, and Existing text leaves the sentences as they are": "le texte d’un nouveau segment est une phrase à lui seul, et Texte existant laisse les phrases telles quelles",
+  "a segment whose text is all of one sentence splits and merges that sentence with it": "un segment dont le texte est toute une phrase coupe et fusionne cette phrase avec lui",
   "drag to mark a stretch for the new-segment row, which takes the caret ({shift}+arrows select words in Existing text)": "faites glisser pour marquer une portion pour la ligne du nouveau segment, qui prend le curseur ({shift}+flèches pour sélectionner des mots dans Texte existant)",
   "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal": "l’en-tête de la frise montre la sélection, avec Couper à la lecture et Fusionner avec le suivant pour un segment ou une proposition",
   "split and merge a proposal by the same keys and buttons as a segment": "couper et fusionner une proposition avec les mêmes touches et les mêmes boutons qu’un segment",
