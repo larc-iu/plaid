@@ -97,7 +97,7 @@ export default timedList({
     },
     'span.sentenceValue': {
       carried: 'changed',
-      how: 'Comes back, with the values of the other tiers that come back as sentence fields (layers.fieldSentence).',
+      how: 'Comes back for every sentence with a time-aligned segment wholly inside it, with the values of the other tiers that come back as sentence fields (layers.fieldSentence). A sentence with none is left out with its field values.',
     },
   },
 });
