@@ -1,0 +1,458 @@
+// A transcript row's Tab stops and the ways to everything that is not one
+// (Luke 2026-12-11): Tab and Shift+Tab stop on the speaker and the text only.
+// The times are plain text that a click or F2 opens as digit boxes, the play
+// button is Shift+Space and the trash and × are Alt+Delete. A reader's row
+// keeps its play button as its one stop, since it has nothing else.
+import { describe, it, expect, vi } from 'vitest';
+import { renderComponent, all } from '@ui/test/renderComponent.jsx';
+import { DocumentProvider } from '../contexts/DocumentContext.jsx';
+import { TranscriptList } from './TranscriptList.jsx';
+import { settle } from '@/domain/test-helpers.js';
+import { createPlaybackClock } from './playbackClock.js';
+
+function makeDoc(over = {}) {
+  return {
+    body: 'the cat',
+    isSaving: false,
+    dataVersion: 0,
+    alignmentTokens: [
+      { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.5, speaker: 'Ana' } },
+      { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 1.5, timeEnd: 3 } },
+    ],
+    knownSpeakers: ['Ana'],
+    subscribe: () => () => {},
+    getSnapshot: () => 0,
+    cellWrite: (fn) => Promise.resolve(fn()).then((value) => ({ landed: true, value })),
+    editAlignment: vi.fn(async () => true),
+    segmentEditLoss: vi.fn(() => ({
+      stretches: [],
+      loss: { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } },
+    })),
+    updateAlignmentSpeaker: vi.fn(async () => true),
+    updateAlignmentBounds: vi.fn(async () => true),
+    createAlignment: vi.fn(async () => true),
+    segmentDeleteLoss: vi.fn(() => ({
+      annotations: 0,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    })),
+    ...over,
+  };
+}
+
+const makeOps = (over = {}) => {
+  const clock = createPlaybackClock();
+  clock.set(9);
+  return {
+    mediaReady: true,
+    duration: 10,
+    getCurrentTime: () => null,
+    segmentFocusRequest: null,
+    isPlaying: false,
+    playingNow: () => false,
+    playingSelection: null,
+    selection: null,
+    setSelection: vi.fn(),
+    setPopoverOpened: vi.fn(),
+    playRange: vi.fn(),
+    playRangeFromHere: vi.fn(),
+    pausePlayback: vi.fn(),
+    togglePlayback: vi.fn(),
+    autoPlayOnFocus: false,
+    setAutoPlayOnFocus: vi.fn(),
+    handleDeleteAlignment: vi.fn(),
+    playbackRate: 1,
+    handlePlaybackRateChange: vi.fn(),
+    vad: { proposals: [], dismiss: vi.fn() },
+    ...over,
+    clock,
+  };
+};
+
+const element = (doc, ops, { readOnly = false, dir } = {}) => (
+  <DocumentProvider value={{ doc, readOnly }}>
+    <div dir={dir}>
+      <TranscriptList mediaOps={ops} readOnly={readOnly} />
+    </div>
+  </DocumentProvider>
+);
+
+const press = (el, key, init = {}) => {
+  const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(ev);
+  return ev;
+};
+const setValue = (el, value) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+
+// What Tab and Shift+Tab stop on, in order: every control the browser would
+// put in the sequence.
+const tabStops = (root) =>
+  all(root, 'input, textarea, button, [tabindex]')
+    .filter((el) => el.tabIndex >= 0 && !el.disabled)
+    .map((el) => el.getAttribute('aria-label') ?? el.id);
+const rowOf = (root, id) => root.querySelector(`[data-segment-id="${id}"]`);
+const text = (root, n) => root.querySelector(`textarea[aria-label="Segment ${n} text"]`);
+const speaker = (root, n) => root.querySelector(`input[aria-label="Segment ${n} speaker"]`);
+const timeText = (root, n, which) =>
+  root.querySelector(`[role="button"][aria-label^="Segment ${n} ${which},"]`);
+const group = (root, n, which) =>
+  root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`);
+const box = (root, n, which, unit) =>
+  root.querySelector(`input[aria-label="Segment ${n} ${which} ${unit}"]`);
+const clickTime = (root, n, which) => {
+  const el = timeText(root, n, which);
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  el.dispatchEvent(down);
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  return down;
+};
+
+describe('a transcript row on the keyboard', () => {
+  it('stops Tab on the speaker and the text of each row, and nothing else in it', async () => {
+    const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
+    const r = await renderComponent(
+      element(makeDoc(), makeOps({ vad: { proposals, dismiss: vi.fn() } })),
+    );
+    expect(tabStops(rowOf(r.container, 'a'))).toEqual(['Segment 1 speaker', 'Segment 1 text']);
+    expect(tabStops(rowOf(r.container, 'vad-1'))).toEqual([
+      'Proposed segment at 0:04.000, speaker',
+      'Proposed segment at 0:04.000, text',
+    ]);
+    // The whole list in order, the new-segment row last: Tab from the last
+    // row's text goes there, and Shift+Tab from the first speaker leaves the
+    // rows for the header above them.
+    expect(tabStops(r.container)).toEqual([
+      'transcript-play-on-focus',
+      'Segment 1 speaker',
+      'Segment 1 text',
+      'Segment 2 speaker',
+      'Segment 2 text',
+      'Proposed segment at 0:04.000, speaker',
+      'Proposed segment at 0:04.000, text',
+      'New segment speaker',
+      'New segment text',
+    ]);
+    // What is not a stop still has a name and its key, for a screen reader.
+    const row = rowOf(r.container, 'a');
+    expect(row.querySelector('button[aria-label="Play segment"]').tabIndex).toBe(-1);
+    expect(
+      row.querySelector('button[aria-label="Delete segment"]').getAttribute('aria-keyshortcuts'),
+    ).toBe('Alt+Delete');
+    expect(timeText(r.container, 1, 'start').getAttribute('aria-keyshortcuts')).toBe('F2');
+    expect(timeText(r.container, 1, 'end').tabIndex).toBe(-1);
+    await r.unmount();
+  });
+
+  it('keeps the same stops in a right-to-left document', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps(), { dir: 'rtl' }));
+    expect(tabStops(rowOf(r.container, 'b'))).toEqual(['Segment 2 speaker', 'Segment 2 text']);
+    await r.step(() => text(r.container, 2).focus());
+    await r.step(() => press(text(r.container, 2), 'F2'));
+    expect(r.container.querySelector('[dir="rtl"]').contains(group(r.container, 2, 'start'))).toBe(
+      true,
+    );
+    await r.step(() => press(document.activeElement, 'Tab', { shiftKey: true }));
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('leaves a reader its play buttons as the only stops, and its times as text', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps(), { readOnly: true }));
+    expect(tabStops(r.container)).toEqual([
+      'transcript-play-on-focus',
+      'Play segment',
+      'Play segment',
+    ]);
+    expect(all(r.container, '[data-time-edit]')).toHaveLength(0);
+    expect(rowOf(r.container, 'a').textContent).toContain('0:01.500');
+    // A click on a time opens nothing.
+    const time = [...rowOf(r.container, 'a').querySelectorAll('span')].find(
+      (s) => s.textContent === '0:00.000',
+    );
+    await r.step(() => time.click());
+    expect(all(r.container, 'input')).toHaveLength(0);
+    await r.unmount();
+  });
+});
+
+describe("a row's times", () => {
+  it('F2 in the text opens the start, Tab goes on to the end, and Tab from the end closes and goes back', async () => {
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 2).focus());
+    const f2 = press(text(r.container, 2), 'F2');
+    expect(f2.defaultPrevented).toBe(true);
+    await settle();
+    await r.step(() => {});
+    // The start's milliseconds box has the caret.
+    expect(document.activeElement).toBe(box(r.container, 2, 'start', 'milliseconds'));
+    expect(group(r.container, 2, 'end')).not.toBeNull();
+    // The other rows stay text.
+    expect(group(r.container, 1, 'start')).toBeNull();
+
+    // Tab from the start is the browser's: on to the end's one stop.
+    const tab = press(document.activeElement, 'Tab');
+    expect(tab.defaultPrevented).toBe(false);
+    const endMs = box(r.container, 2, 'end', 'milliseconds');
+    expect(endMs.tabIndex).toBe(0);
+    await r.step(() => endMs.focus());
+    await r.step(() => setValue(endMs, '500'));
+    // Tab from the end leaves the pair: it saves, as leaving a box does, and
+    // the focus is back in the text.
+    let out;
+    await r.step(async () => {
+      out = press(endMs, 'Tab');
+      await settle();
+    });
+    expect(out.defaultPrevented).toBe(true);
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', { timeBegin: 1.5, timeEnd: 3.5 });
+    expect(group(r.container, 2, 'start')).toBeNull();
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('F2 in the speaker opens the start, and Escape puts it back and returns to the speaker', async () => {
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => speaker(r.container, 1).focus());
+    await r.step(() => press(speaker(r.container, 1), 'F2'));
+    const s = box(r.container, 1, 'start', 'seconds');
+    await r.step(() => s.focus());
+    await r.step(() => setValue(s, '01'));
+    expect(group(r.container, 1, 'start').dataset.value).toBe('0:01.000');
+    await r.step(() => press(document.activeElement, 'Escape'));
+    expect(group(r.container, 1, 'start')).toBeNull();
+    expect(timeText(r.container, 1, 'start').textContent).toBe('0:00.000');
+    expect(document.activeElement).toBe(speaker(r.container, 1));
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('Shift+Tab from the start closes the pair and goes back', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(() => press(text(r.container, 1), 'F2'));
+    let back;
+    await r.step(() => {
+      back = press(document.activeElement, 'Tab', { shiftKey: true });
+    });
+    expect(back.defaultPrevented).toBe(true);
+    expect(group(r.container, 1, 'start')).toBeNull();
+    expect(document.activeElement).toBe(text(r.container, 1));
+    await r.unmount();
+  });
+
+  it('a click opens the time clicked, leaves the focus where it was until then, and Enter goes back there', async () => {
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => speaker(r.container, 2).focus());
+    let down;
+    await r.step(() => {
+      down = clickTime(r.container, 2, 'end');
+    });
+    // The press itself moves no focus: the speaker is not left before the
+    // boxes take it.
+    expect(down.defaultPrevented).toBe(true);
+    expect(group(r.container, 2, 'end').contains(document.activeElement)).toBe(true);
+    const s = box(r.container, 2, 'end', 'seconds');
+    await r.step(() => s.focus());
+    await r.step(() => setValue(s, '04'));
+    await r.step(async () => {
+      press(document.activeElement, 'Enter');
+      await settle();
+    });
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', { timeBegin: 1.5, timeEnd: 4 });
+    expect(group(r.container, 2, 'end')).toBeNull();
+    expect(document.activeElement).toBe(speaker(r.container, 2));
+    await r.unmount();
+  });
+
+  it('a click from outside the row goes back to its text', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(() => clickTime(r.container, 2, 'start'));
+    await r.step(() => press(document.activeElement, 'Escape'));
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('closes where the focus went when it goes elsewhere, and saves', async () => {
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => clickTime(r.container, 2, 'start'));
+    const s = box(r.container, 2, 'start', 'seconds');
+    await r.step(() => s.focus());
+    await r.step(() => setValue(s, '02'));
+    await r.step(async () => {
+      text(r.container, 1).focus();
+      await settle();
+    });
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', { timeBegin: 2.5, timeEnd: 3 });
+    expect(group(r.container, 2, 'start')).toBeNull();
+    expect(document.activeElement).toBe(text(r.container, 1));
+    await r.unmount();
+  });
+
+  it('a time reached by a screen reader opens on Enter', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const time = timeText(r.container, 1, 'end');
+    await r.step(() => time.focus());
+    await r.step(() => press(time, 'Enter'));
+    expect(group(r.container, 1, 'end').contains(document.activeElement)).toBe(true);
+    await r.unmount();
+  });
+
+  it('going back to the row plays nothing, even with Play segment on entry', async () => {
+    const ops = makeOps({ autoPlayOnFocus: true });
+    const r = await renderComponent(element(makeDoc(), ops));
+    await r.step(() => text(r.container, 1).focus());
+    expect(ops.playRange).toHaveBeenCalledTimes(1);
+    await r.step(() => press(text(r.container, 1), 'F2'));
+    await r.step(() => press(document.activeElement, 'Escape'));
+    expect(document.activeElement).toBe(text(r.container, 1));
+    expect(ops.playRange).toHaveBeenCalledTimes(1);
+    // The stretch selected is the segment's, as on any entry.
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 0, end: 1.5 });
+    await r.unmount();
+  });
+
+  it('closes on Enter as soon as the time shows, before the server answers', async () => {
+    const doc = makeDoc();
+    doc.updateAlignmentBounds = vi.fn(() => {
+      doc.dataVersion += 1;
+      return new Promise(() => {});
+    });
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 2).focus());
+    await r.step(() => press(text(r.container, 2), 'F2'));
+    await r.step(() => press(document.activeElement, 'ArrowUp'));
+    await r.step(async () => {
+      press(document.activeElement, 'Enter');
+      await settle();
+    });
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', { timeBegin: 1.51, timeEnd: 3 });
+    expect(group(r.container, 2, 'start')).toBeNull();
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('F2 opens nothing in a proposal or the new-segment row', async () => {
+    const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
+    const r = await renderComponent(
+      element(makeDoc(), makeOps({ vad: { proposals, dismiss: vi.fn() } })),
+    );
+    const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+    await r.step(() => prop.focus());
+    expect(press(prop, 'F2').defaultPrevented).toBe(false);
+    const fresh = r.container.querySelector('textarea[aria-label="New segment text"]');
+    await r.step(() => fresh.focus());
+    expect(press(fresh, 'F2').defaultPrevented).toBe(false);
+    expect(all(r.container, '[role="group"]')).toHaveLength(0);
+    await r.unmount();
+  });
+});
+
+describe('Alt+Delete in a row', () => {
+  it('deletes the segment with its text and moves on to the next row', async () => {
+    const ops = makeOps();
+    const r = await renderComponent(element(makeDoc(), ops));
+    await r.step(() => speaker(r.container, 1).focus());
+    let key;
+    await r.step(async () => {
+      key = press(speaker(r.container, 1), 'Delete', { altKey: true });
+      await settle();
+    });
+    expect(key.defaultPrevented).toBe(true);
+    expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('a', {
+      deleteText: true,
+      asked: expect.objectContaining({ annotations: 0 }),
+    });
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('asks first when the text is annotated, and Escape goes back to the text', async () => {
+    const doc = makeDoc();
+    doc.segmentDeleteLoss.mockReturnValue({
+      annotations: 2,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    });
+    const ops = makeOps();
+    const r = await renderComponent(element(doc, ops));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(async () => {
+      press(text(r.container, 1), 'Delete', { altKey: true });
+      await settle();
+    });
+    const pop = document.querySelector('[role="dialog"]');
+    expect(pop.textContent).toContain('2 annotations on this text.');
+    expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+    // The question has the focus, on the answer that keeps the text.
+    expect(document.activeElement.textContent).toBe('Keep text');
+    await r.step(() => press(document.activeElement, 'Escape'));
+    // The question closes, and then gives the focus back, a task later.
+    await r.step(() => new Promise((done) => setTimeout(done, 20)));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(text(r.container, 1));
+    expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('an answer to that question deletes and moves on to the next row', async () => {
+    const doc = makeDoc();
+    doc.segmentDeleteLoss.mockReturnValue({
+      annotations: 2,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    });
+    const ops = makeOps();
+    const r = await renderComponent(element(doc, ops));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(async () => {
+      press(text(r.container, 1), 'Delete', { altKey: true });
+      await settle();
+    });
+    const del = [...document.querySelectorAll('[role="dialog"] button')].find(
+      (b) => b.textContent === 'Delete text',
+    );
+    await r.step(() => del.click());
+    await r.step(() => new Promise((done) => setTimeout(done, 20)));
+    expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('a', {
+      deleteText: true,
+      asked: expect.objectContaining({ annotations: 2 }),
+    });
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('discards a proposal, what was typed into it too, and moves on to the next row', async () => {
+    const dismiss = vi.fn();
+    const proposals = [{ id: 'vad-1', timeBegin: 1, timeEnd: 1.4 }];
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps({ vad: { proposals, dismiss } })));
+    const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+    await r.step(() => prop.focus());
+    await r.step(() => setValue(prop, 'typed'));
+    await r.step(async () => {
+      press(prop, 'Delete', { altKey: true });
+      await settle();
+    });
+    expect(dismiss).toHaveBeenCalledWith('vad-1');
+    expect(doc.createAlignment).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(text(r.container, 2));
+    await r.unmount();
+  });
+
+  it('Delete without Alt is the text box’s own', async () => {
+    const ops = makeOps();
+    const r = await renderComponent(element(makeDoc(), ops));
+    await r.step(() => text(r.container, 1).focus());
+    expect(press(text(r.container, 1), 'Delete').defaultPrevented).toBe(false);
+    expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});

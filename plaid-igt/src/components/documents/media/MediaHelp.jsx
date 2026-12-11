@@ -117,7 +117,7 @@ export function MediaHelp() {
             next: chord('media.nextRow'),
           }),
           tx('{esc} to put the row back', { esc: ESC }),
-          tx('{tab} next field', { tab: TAB }),
+          tx('{tab} between the speaker and the text', { tab: TAB }),
           tx(
             'the last row adds a segment from the end of the previous one to playback at {enter}',
             {
@@ -132,12 +132,15 @@ export function MediaHelp() {
             'a segment of one word, or with the caret at an end of its text, splits in time, and the half with no words becomes a proposal',
           ),
           t('the bin deletes a segment and its text, asking first when the text has annotations'),
+          tx('{keys} to do the same from the row', { keys: chord('media.deleteRow') }),
         ]}
       />
       <Row
         label={t('Times')}
         clauses={[
-          t("a segment's start and end are boxes of digits"),
+          t('click a start or end to edit it as boxes of digits'),
+          tx('{keys} to edit the start of the row', { keys: chord('media.editTimes') }),
+          tx('{tab} from the start to the end', { tab: TAB }),
           t('type into the box under the caret'),
           tx('{left} {right} to move between boxes', { left: LEFT, right: RIGHT }),
           tx('{up} {down} to step the box (milliseconds by 10, {shift}+ by 100)', {
@@ -186,7 +189,7 @@ export function MediaHelp() {
           tx('typing into one makes it a segment, saved by {enter} or by moving on', {
             enter: ENTER,
           }),
-          tx('{x} to discard it', { x: TIMES }),
+          tx('{x} or {keys} to discard it', { x: TIMES, keys: chord('media.deleteRow') }),
           t('split and merge a proposal by the same keys and card as a segment'),
           t("the dialog's settings re-propose without running the model again"),
           t('proposals are kept with the document until Discard'),

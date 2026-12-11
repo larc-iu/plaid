@@ -112,6 +112,17 @@ const timeGroup = (root, n, which) =>
   root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`);
 const timeBox = (root, n, which, unit) =>
   root.querySelector(`input[aria-label="Segment ${n} ${which} ${unit}"]`);
+// A row's start or end at rest: plain text, named with its value.
+const timeText = (root, n, which) =>
+  root.querySelector(`[role="button"][aria-label^="Segment ${n} ${which},"]`);
+// A click on a time, as the mouse makes it: the press, then the click.
+const clickTime = (root, n, which) => {
+  const el = timeText(root, n, which);
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  el.dispatchEvent(down);
+  el.click();
+  return down;
+};
 
 describe('TranscriptList', () => {
   it('marks the row playback is in, following the clock', async () => {
@@ -134,8 +145,13 @@ describe('TranscriptList', () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
     expect(rowTextareas(r.container).map((t) => t.value)).toEqual(['the', 'cat']);
-    const times = all(r.container, '[role="group"][data-value]').map((g) => g.dataset.value);
+    const times = all(r.container, '[data-time-edit]').map((g) => g.textContent);
     expect(times).toEqual(['0:00.000', '0:01.500', '0:01.500', '0:03.000']);
+    // Plain text, no boxes, until a time is opened.
+    expect(all(r.container, '[role="group"]')).toHaveLength(0);
+    expect(timeText(r.container, 2, 'start').getAttribute('aria-label')).toBe(
+      'Segment 2 start, 0:01.500',
+    );
     expect(all(r.container, 'input[aria-label="Segment 1 speaker"]')[0].value).toBe('Ana');
     expect(r.container.textContent).toContain('2 segments');
     await r.unmount();
@@ -228,6 +244,7 @@ describe('TranscriptList', () => {
     expect(document.activeElement).toBe(second);
     expect(ops.handlePlaybackRateChange).not.toHaveBeenCalled();
 
+    await r.step(() => clickTime(r.container, 2, 'start'));
     const ms = timeBox(r.container, 2, 'start', 'milliseconds');
     await r.step(() => ms.focus());
     await r.step(async () => {
@@ -673,9 +690,10 @@ describe('TranscriptList', () => {
   });
 
   describe('segment times', () => {
-    it('typing into the milliseconds box and pressing Enter saves the boundary in place', async () => {
+    it('typing into the milliseconds box and pressing Enter saves the boundary and closes the boxes', async () => {
       const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
       const r = await renderComponent(element(doc, makeOps()));
+      await r.step(() => clickTime(r.container, 2, 'end'));
       const ms = timeBox(r.container, 2, 'end', 'milliseconds');
       await r.step(() => ms.focus());
       await r.step(() => setValue(ms, '500'));
@@ -685,13 +703,17 @@ describe('TranscriptList', () => {
         await settle();
       });
       expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('b', { timeBegin: 1.5, timeEnd: 3.5 });
-      expect(document.activeElement).toBe(ms); // Enter keeps the caret, so a nudge can follow
+      // Closed, and the focus is in the row's text, where a click from
+      // outside the row puts it back.
+      expect(timeGroup(r.container, 2, 'end')).toBeNull();
+      expect(document.activeElement).toBe(rowTextareas(r.container)[1]);
       await r.unmount();
     });
 
     it('Up and Down step the box under the caret, carrying across boxes, and leaving saves', async () => {
       const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
       const r = await renderComponent(element(doc, makeOps()));
+      await r.step(() => clickTime(r.container, 2, 'end'));
       const ms = timeBox(r.container, 2, 'end', 'milliseconds');
       await r.step(() => ms.focus());
       await r.step(() => press(ms, 'ArrowUp'));
@@ -712,17 +734,23 @@ describe('TranscriptList', () => {
       await r.unmount();
     });
 
-    it('Escape puts a time back, and a letter never lands in a box', async () => {
+    it('Escape puts a time back and closes the boxes, and a letter never lands in a box', async () => {
       const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
       const r = await renderComponent(element(doc, makeOps()));
+      await r.step(() => clickTime(r.container, 2, 'start'));
       const s = timeBox(r.container, 2, 'start', 'seconds');
       await r.step(() => s.focus());
-      await r.step(() => setValue(s, '02'));
-      expect(timeGroup(r.container, 2, 'start').dataset.value).toBe('0:02.500');
-      await r.step(() => press(s, 'Escape'));
-      expect(timeGroup(r.container, 2, 'start').dataset.value).toBe('0:01.500');
       const letter = press(s, 'x');
       expect(letter.defaultPrevented).toBe(true);
+      await r.step(() => setValue(s, '02'));
+      expect(timeGroup(r.container, 2, 'start').dataset.value).toBe('0:02.500');
+      await r.step(async () => {
+        press(s, 'Escape');
+        await settle();
+      });
+      expect(timeGroup(r.container, 2, 'start')).toBeNull();
+      expect(timeText(r.container, 2, 'start').textContent).toBe('0:01.500');
+      expect(document.activeElement).toBe(rowTextareas(r.container)[1]);
       expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
       await r.unmount();
     });
@@ -734,7 +762,9 @@ describe('TranscriptList', () => {
       }));
       const doc = makeDoc({ body: 'the cat', tokens: ana });
       const r = await renderComponent(element(doc, makeOps({ duration: 4 })));
-      const tryValue = async (box, digits) => {
+      const tryValue = async ([n, which, unit], digits) => {
+        if (!timeGroup(r.container, n, which)) await r.step(() => clickTime(r.container, n, which));
+        const box = timeBox(r.container, n, which, unit);
         await r.step(() => box.focus());
         await r.step(() => setValue(box, digits));
         await r.step(async () => {
@@ -742,14 +772,17 @@ describe('TranscriptList', () => {
           await settle();
         });
       };
-      await tryValue(timeBox(r.container, 2, 'start', 'seconds'), '01'); // before the first ends (1.5)
-      await tryValue(timeBox(r.container, 1, 'end', 'seconds'), '02'); // into the second (starts 1.5)
-      await tryValue(timeBox(r.container, 2, 'end', 'seconds'), '05'); // past a 4 s recording
-      await tryValue(timeBox(r.container, 2, 'end', 'seconds'), '01'); // no length left
-      expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+      // A refused Enter leaves the boxes open, the stored time back in them.
+      // (0:01.500 typed as 0:00.500: 01 in the seconds would be no change.)
+      await tryValue([2, 'start', 'seconds'], '00'); // before the first ends (1.5)
       expect(timeGroup(r.container, 2, 'start').dataset.value).toBe('0:01.500');
+      await tryValue([1, 'end', 'seconds'], '02'); // into the second (starts 1.5)
       expect(timeGroup(r.container, 1, 'end').dataset.value).toBe('0:01.500');
+      await tryValue([2, 'end', 'seconds'], '05'); // past a 4 s recording
+      await tryValue([2, 'end', 'seconds'], '01'); // no length left
       expect(timeGroup(r.container, 2, 'end').dataset.value).toBe('0:03.000');
+      expect(timeGroup(r.container, 2, 'end').contains(document.activeElement)).toBe(true);
+      expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
       await r.unmount();
     });
 
@@ -759,6 +792,7 @@ describe('TranscriptList', () => {
       const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
       const r = await renderComponent(element(doc, makeOps({ duration: 4 })));
       // Ana's end, 1.500, typed to 2.500, into the unlabelled 1.5 to 3 s.
+      await r.step(() => clickTime(r.container, 1, 'end'));
       const box = timeBox(r.container, 1, 'end', 'seconds');
       await r.step(() => box.focus());
       await r.step(() => setValue(box, '02'));

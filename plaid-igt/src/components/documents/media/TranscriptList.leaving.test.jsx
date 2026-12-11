@@ -97,6 +97,7 @@ const ROW_TEXT = 'textarea[aria-label="Segment 1 text"]';
 const ROW_SPEAKER = 'input[aria-label="Segment 1 speaker"]';
 const PROPOSAL_TEXT = '[data-vad-proposal-row="vad-1"] textarea';
 const END_MS = 'input[aria-label="Segment 2 end milliseconds"]';
+const END_TEXT = '[role="button"][aria-label^="Segment 2 end,"]';
 
 describe('leaving the transcript with something typed', () => {
   it('the new-segment row asks on every way out while it holds text, and stops once it is saved', async () => {
@@ -169,6 +170,7 @@ describe('leaving the transcript with something typed', () => {
   it('a time typed into a box is saved when the transcript goes away, and a reload asks first', async () => {
     const doc = makeDoc();
     const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => q(r.container, END_TEXT).click());
     const ms = q(r.container, END_MS);
     await r.step(() => ms.focus());
     await r.step(() => setValue(ms, '500'));

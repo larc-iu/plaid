@@ -279,6 +279,26 @@ export const KEY_ACTIONS = [
     label: msg('Merge the segment with the next one'),
     keys: ['Alt+m'],
   },
+  {
+    // F2, as Analyze's respell: the key for "edit this" in a table. A row's
+    // times are plain text until it is pressed, and are not Tab stops.
+    id: 'media.editTimes',
+    scope: 'media',
+    group: 'media',
+    label: msg('Edit the start and end times of the segment'),
+    keys: ['F2'],
+  },
+  {
+    // Alt, as the row's other changes (Alt+Enter, Alt+M), since the row's
+    // trash and × are not Tab stops. Ctrl+Delete is the next word's delete on
+    // Windows and Linux. On a Mac Option+Delete is that, and Option+fn+Delete
+    // takes this one, in a transcript row only.
+    id: 'media.deleteRow',
+    scope: 'media',
+    group: 'media',
+    label: msg('Delete the segment, or discard the proposal'),
+    keys: ['Alt+Delete'],
+  },
   ...fixed(
     'media',
     'Enter',

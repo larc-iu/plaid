@@ -107,7 +107,7 @@ const press = (el, key, init = {}) => {
 };
 const rowTextareas = (root) => all(root, 'textarea[aria-label^="Segment"]');
 const timeOf = (root, n, which) =>
-  root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`).dataset.value;
+  root.querySelector(`[role="button"][aria-label^="Segment ${n} ${which},"]`).textContent;
 
 // "ab cd": segment a over "ab", b over "cd". An edit to a's text moves b's
 // offsets and leaves b's metadata the very object it was.

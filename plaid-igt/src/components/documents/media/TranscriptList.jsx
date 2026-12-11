@@ -113,6 +113,17 @@ const ROW_GRID =
   'grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 min-[520px]:grid-cols-[auto_minmax(6rem,8rem)_1fr_auto]';
 const ROW_TEXT = 'col-span-full row-start-2 min-[520px]:col-span-1 min-[520px]:row-start-auto';
 const ROW_BUTTONS = 'col-start-3 row-start-1 min-[520px]:col-start-auto min-[520px]:row-start-auto';
+// A row's start or end at rest: plain text, underlined on hover as the digit
+// boxes it opens are, and no Tab stop.
+const TIME_TEXT =
+  'w-fit cursor-text rounded-sm border-b border-transparent py-0.5 hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+
+// An action's first chord as aria-keyshortcuts spells one: `F2`, `Alt+Delete`.
+const ariaKeys = (id) =>
+  keys
+    .chords(id)[0]
+    .replace(/^Mod\+/, 'Control+')
+    .replace(/(^|\+)([a-z])$/, (_, sep, ch) => sep + ch.toUpperCase());
 
 const isPlayChord = (e) => keys.is('media.playSegment', e);
 
@@ -283,17 +294,90 @@ const segmentCellOptions = (doc) => {
 // every row it drew the whole transcript again at that moment, a second or so
 // after it first showed: through this, only the buttons are drawn again.
 const CanPlay = createContext(false);
-const RowPlayButton = ({ playing, onClick }) => (
+// Not a Tab stop where the row has a box to type in, whose Shift+Space plays.
+// A reader's row has none, so there it is the row's one stop.
+const RowPlayButton = ({ playing, onClick, tabbable = false }) => (
   <Button
     variant="ghost"
     size="icon"
     className="h-8 w-8"
     aria-label={playing ? t('Pause segment') : t('Play segment')}
+    aria-keyshortcuts={tabbable ? undefined : ariaKeys('media.playSegment')}
+    tabIndex={tabbable ? undefined : -1}
     onClick={onClick}
     disabled={!useContext(CanPlay)}
   >
     {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
   </Button>
+);
+
+// A segment row's start and end while they are edited: the digit boxes, opened
+// by a click on a time or by F2, one row at a time. Tab goes from the start to
+// the end, and Tab from the end, Shift+Tab from the start, Enter (saved) and
+// Escape close them and put the focus back where it was in the row. Focus
+// moved anywhere else closes them where it went. Each box saves as it is left,
+// as it always has.
+const RowTimes = ({ index, begin, end, duration, open, onCommit, onPlayToggle, onClose }) => {
+  const startRef = useRef(null);
+  const close = () => onClose(true);
+  return (
+    <div
+      data-time-editor=""
+      className="flex flex-col"
+      onKeyDown={(e) => {
+        if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+        // Tab from the end, or Shift+Tab from the start, leaves the pair.
+        if (e.shiftKey === !!startRef.current?.contains(e.target)) {
+          e.preventDefault();
+          close();
+        }
+      }}
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget)) return;
+        // Another window took the focus: it comes back to the box.
+        if (!e.relatedTarget && !document.hasFocus()) return;
+        onClose(false);
+      }}
+    >
+      <div ref={startRef}>
+        <TimecodeField
+          value={begin}
+          label={t('Segment {n} start', { n: index + 1 })}
+          duration={duration}
+          focusAt={open.which === 'begin' ? { x: open.x } : null}
+          onCommit={(seconds) => onCommit('begin', seconds)}
+          onPlayToggle={onPlayToggle}
+          onDone={close}
+        />
+      </div>
+      <div>
+        <TimecodeField
+          value={end}
+          label={t('Segment {n} end', { n: index + 1 })}
+          duration={duration}
+          focusAt={open.which === 'end' ? { x: open.x } : null}
+          onCommit={(seconds) => onCommit('end', seconds)}
+          onPlayToggle={onPlayToggle}
+          onDone={close}
+        />
+      </div>
+    </div>
+  );
+};
+
+// A segment row's start or end at rest, a button for a screen reader and the
+// mouse, opened by the list's one click handler (data-time-edit).
+const TimeText = ({ which, label, time, shortcut }) => (
+  <span
+    role="button"
+    tabIndex={-1}
+    data-time-edit={which}
+    aria-label={label}
+    aria-keyshortcuts={shortcut}
+    className={TIME_TEXT}
+  >
+    {time}
+  </span>
 );
 
 const SegmentRow = memo(function SegmentRow({
@@ -305,7 +389,10 @@ const SegmentRow = memo(function SegmentRow({
   playing,
   playback,
   readOnly,
-  duration,
+  editingTimes,
+  getDuration,
+  onCloseTimes,
+  onRefocus,
   onFocusRow,
   onCommit,
   onCommitTime,
@@ -330,6 +417,10 @@ const SegmentRow = memo(function SegmentRow({
   // its text, since a segment is its utterance. An annotated one asks whether
   // the text goes too, the same gate a word gets on the Tokenize tab.
   const [askText, setAskText] = useState(null);
+  // The question asked by the delete key rather than the trash: 'open', then
+  // 'chosen' once answered. Focus goes on to the next row after an answer,
+  // and back to the text when the question is closed unanswered.
+  const keyAsk = useRef(null);
   // The edit state lives in refs mirrored into state: the keydown that commits
   // and the blur that follows it (focus moves on Enter) run before React has
   // re-rendered, so a guard read from a closure would still see the old edit
@@ -451,6 +542,28 @@ const SegmentRow = memo(function SegmentRow({
 
   const playToggle = () => onPlayToggle(segmentId);
 
+  // Delete the segment, as its trash does.
+  const remove = (opts) => {
+    const keyed = keyAsk.current === 'open';
+    if (keyed) keyAsk.current = 'chosen';
+    setAskText(null);
+    onDelete(segmentId, opts);
+    if (keyed) onStep(rowBegin, 1);
+  };
+  // The same by the delete key, from the text or the speaker. The row is
+  // saved first, as for a split, then focus goes on to the next row.
+  const removeByKey = async () => {
+    if (!(await commit())) return;
+    const loss = lossFor(segmentId);
+    if (hasLoss(loss)) {
+      keyAsk.current = 'open';
+      setAskText(loss);
+      return;
+    }
+    onDelete(segmentId, { deleteText: true, asked: loss });
+    onStep(rowBegin, 1);
+  };
+
   // Split at playback, the text cut between the words at the caret (taken
   // before the save, which may trim the text), or merge with the next row.
   // The row is saved first, so what is split is what it shows.
@@ -471,6 +584,9 @@ const SegmentRow = memo(function SegmentRow({
     } else if (which) {
       e.preventDefault();
       reshape(which, which === 'media.split' ? caretInRow(e.target) : null);
+    } else if (keys.is('media.deleteRow', e)) {
+      e.preventDefault();
+      removeByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       // Enter on a row whose edit lost, with nothing typed since, sends that
@@ -506,6 +622,9 @@ const SegmentRow = memo(function SegmentRow({
     } else if (which) {
       e.preventDefault();
       reshape(which);
+    } else if (keys.is('media.deleteRow', e)) {
+      e.preventDefault();
+      removeByKey();
     } else if (isEnter(e)) {
       e.preventDefault();
       if (await commit()) textRef.current?.focus({ preventScroll: true });
@@ -549,21 +668,32 @@ const SegmentRow = memo(function SegmentRow({
             <span>{formatTime(rowBegin)}</span>
             <span>{formatTime(rowEnd)}</span>
           </>
+        ) : editingTimes ? (
+          <RowTimes
+            index={index}
+            begin={rowBegin}
+            end={rowEnd}
+            duration={getDuration()}
+            open={editingTimes}
+            onCommit={(which, seconds) => onCommitTime(segmentId, which, seconds)}
+            onPlayToggle={playToggle}
+            onClose={onCloseTimes}
+          />
         ) : (
           <>
-            <TimecodeField
-              value={rowBegin}
-              label={t('Segment {n} start', { n: index + 1 })}
-              duration={duration}
-              onCommit={(seconds) => onCommitTime(segmentId, 'begin', seconds)}
-              onPlayToggle={playToggle}
+            <TimeText
+              which="begin"
+              label={t('Segment {n} start, {time}', {
+                n: index + 1,
+                time: formatTime(rowBegin),
+              })}
+              time={formatTime(rowBegin)}
+              shortcut={ariaKeys('media.editTimes')}
             />
-            <TimecodeField
-              value={rowEnd}
-              label={t('Segment {n} end', { n: index + 1 })}
-              duration={duration}
-              onCommit={(seconds) => onCommitTime(segmentId, 'end', seconds)}
-              onPlayToggle={playToggle}
+            <TimeText
+              which="end"
+              label={t('Segment {n} end, {time}', { n: index + 1, time: formatTime(rowEnd) })}
+              time={formatTime(rowEnd)}
             />
           </>
         )}
@@ -659,7 +789,7 @@ const SegmentRow = memo(function SegmentRow({
       )}
 
       <div className={cn(ROW_BUTTONS, 'flex items-center gap-0.5')}>
-        {playback && <RowPlayButton playing={playing} onClick={playToggle} />}
+        {playback && <RowPlayButton playing={playing} onClick={playToggle} tabbable={readOnly} />}
         {!readOnly && (
           <Popover
             open={!!askText}
@@ -673,7 +803,10 @@ const SegmentRow = memo(function SegmentRow({
                 size="icon"
                 className="h-8 w-8 hover:text-destructive"
                 aria-label={t('Delete segment')}
+                aria-keyshortcuts={ariaKeys('media.deleteRow')}
+                tabIndex={-1}
                 onClick={() => {
+                  keyAsk.current = null;
                   const loss = lossFor(segmentId);
                   if (!hasLoss(loss)) onDelete(segmentId, { deleteText: true, asked: loss });
                   else setAskText(loss);
@@ -682,26 +815,25 @@ const SegmentRow = memo(function SegmentRow({
                 <Trash2 className="h-4 w-4" />
               </Button>
             </PopoverAnchor>
-            <PopoverContent align="end" className="w-72 text-sm">
+            <PopoverContent
+              align="end"
+              className="w-72 text-sm"
+              onCloseAutoFocus={(e) => {
+                if (!keyAsk.current) return;
+                e.preventDefault();
+                if (keyAsk.current === 'open') onRefocus(textRef.current);
+                keyAsk.current = null;
+              }}
+            >
               <p>{lossSentence(askText)}</p>
               <div className="mt-2 flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setAskText(null);
-                    onDelete(segmentId, { deleteText: false });
-                  }}
-                >
+                <Button size="sm" variant="outline" onClick={() => remove({ deleteText: false })}>
                   {t('Keep text')}
                 </Button>
                 <Button
                   size="sm"
                   variant="destructive"
-                  onClick={() => {
-                    setAskText(null);
-                    onDelete(segmentId, { deleteText: true, asked: askText });
-                  }}
+                  onClick={() => remove({ deleteText: true, asked: askText })}
                 >
                   {t('Delete text')}
                 </Button>
@@ -829,6 +961,13 @@ const ProposalRow = memo(function ProposalRow({
     } else if (which) {
       e.preventDefault();
       reshape(which, e.target);
+    } else if (keys.is('media.deleteRow', e)) {
+      // Discarded, with whatever was typed into it, and focus goes on to the
+      // next row. The × is not a Tab stop.
+      e.preventDefault();
+      draftRef.current = '';
+      onDiscard(proposal.id);
+      onStep?.(proposal.timeBegin, 1);
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
@@ -907,6 +1046,8 @@ const ProposalRow = memo(function ProposalRow({
           size="icon"
           className="h-8 w-8"
           aria-label={t('Discard proposed segment')}
+          aria-keyshortcuts={ariaKeys('media.deleteRow')}
+          tabIndex={-1}
           onClick={() => onDiscard(proposal.id)}
         >
           <X className="h-4 w-4" />
@@ -1111,7 +1252,6 @@ export const TranscriptList = memo(function TranscriptList({
     isPlaying,
     playingSelection,
     selection,
-    duration = 0,
     segmentFocusRequest,
     // The rows draw before the recording has loaded, and their play waits for
     // it, as the player's transport does.
@@ -1181,6 +1321,46 @@ export const TranscriptList = memo(function TranscriptList({
     else textRefs.current.delete(id);
   }, []);
 
+  // Focus put back in a row it never left (after its times were edited, or a
+  // delete's question closed) is no entry, and plays nothing.
+  const quietFocus = useRef(false);
+  const handleRefocus = useCallback((el) => {
+    if (!el?.isConnected) return;
+    quietFocus.current = true;
+    try {
+      el.focus({ preventScroll: true });
+    } finally {
+      quietFocus.current = false;
+    }
+  }, []);
+
+  // The one row whose times are open for editing, `{ id, which, x, back }`:
+  // the start or end the boxes open on, where it was clicked (null from the
+  // keyboard), and the speaker or text box focus goes back to.
+  const [timeEdit, setTimeEdit] = useState(null);
+  const timeEditRef = useRef(null);
+  timeEditRef.current = timeEdit;
+  const openTimes = useCallback((row, which, from, x = null) => {
+    const id = row.dataset.segmentId;
+    const back = from && row.contains(from) ? from : textRefs.current.get(id);
+    setTimeEdit({ id, which, x, back: back ?? null });
+  }, []);
+  const handleCloseTimes = useCallback(
+    (refocus) => {
+      const edit = timeEditRef.current;
+      if (!edit) return;
+      timeEditRef.current = null;
+      if (refocus) handleRefocus(edit.back);
+      setTimeEdit(null);
+    },
+    [handleRefocus],
+  );
+  // The boxes need the recording's length (an hours box past an hour), read
+  // as they open: as a prop of every row, its arrival drew every row again.
+  const getDuration = useCallback(() => opsRef.current.duration ?? 0, []);
+  // Where a press on a time found the focus, for the click that follows it.
+  const pressedFrom = useRef(null);
+
   // Bring a row to a quarter of the way down the transcript's own scroll box.
   // Only that box moves: scrolling the page as well (what scrollIntoView does)
   // dragged the recording controls and the timeline out of the viewport.
@@ -1201,7 +1381,7 @@ export const TranscriptList = memo(function TranscriptList({
       const range = { start: timeBeginOf(live), end: timeEndOf(live) };
       ops.setPopoverOpened(false);
       ops.setSelection(range);
-      if (ops.autoPlayOnFocus) ops.playRange(range);
+      if (ops.autoPlayOnFocus && !quietFocus.current) ops.playRange(range);
       revealRow(id);
     },
     [doc, revealRow],
@@ -1351,7 +1531,9 @@ export const TranscriptList = memo(function TranscriptList({
   // stays inside the recording, and does not run into a segment with the same
   // speaker. Anything else is refused with the reason, and the field goes
   // back. An unlabelled segment it comes to overlap, or this one, is given a
-  // placeholder speaker by the write (placeholderSpeakers.js).
+  // placeholder speaker by the write (placeholderSpeakers.js). True once the
+  // time shows, so an Enter closes the boxes without waiting for the server,
+  // whose refusal reloads the document and says why.
   const handleCommitTime = useCallback(
     async (id, which, seconds) => {
       const sorted = [...doc.alignmentTokens].sort(byTime);
@@ -1369,7 +1551,7 @@ export const TranscriptList = memo(function TranscriptList({
         notifyError(problem, t('Time not saved'));
         return false;
       }
-      return doc.updateAlignmentBounds(id, { timeBegin, timeEnd });
+      return shownOrRefused(doc, () => doc.updateAlignmentBounds(id, { timeBegin, timeEnd }));
     },
     [doc],
   );
@@ -1534,7 +1716,12 @@ export const TranscriptList = memo(function TranscriptList({
             playing={row.token.id === playingId}
             playback={playback}
             readOnly={readOnly}
-            duration={duration}
+            editingTimes={
+              timeEdit && settledId(timeEdit.id) === settledId(row.token.id) ? timeEdit : null
+            }
+            getDuration={getDuration}
+            onCloseTimes={handleCloseTimes}
+            onRefocus={handleRefocus}
             onFocusRow={handleFocusRow}
             onCommit={handleCommit}
             onCommitTime={handleCommitTime}
@@ -1574,7 +1761,10 @@ export const TranscriptList = memo(function TranscriptList({
       playingId,
       playback,
       readOnly,
-      duration,
+      timeEdit,
+      getDuration,
+      handleCloseTimes,
+      handleRefocus,
       handleFocusRow,
       handleCommit,
       handleCommitTime,
@@ -1680,6 +1870,20 @@ export const TranscriptList = memo(function TranscriptList({
         // claim it (a text box commits first, so it claims its own).
         onKeyDown={(e) => {
           if (e.defaultPrevented || isImeKey(e)) return;
+          // F2 in a segment row opens its start for editing. A time itself,
+          // reached by a screen reader, opens on Enter or Space.
+          const timeText = e.target.dataset?.timeEdit;
+          const opens =
+            keys.is('media.editTimes', e) ||
+            (timeText && !e.altKey && !e.ctrlKey && !e.metaKey && /^(Enter| )$/.test(e.key));
+          if (opens) {
+            const row = e.target.closest?.('[data-segment-id]');
+            if (readOnly || !row || 'vadProposalRow' in row.dataset) return;
+            if (e.target.closest('[data-time-editor]')) return;
+            e.preventDefault();
+            openTimes(row, timeText || 'begin', e.target);
+            return;
+          }
           const unit = unitStepOf(e);
           if (unit) {
             const row = e.target.closest?.('[data-row-time]');
@@ -1692,6 +1896,22 @@ export const TranscriptList = memo(function TranscriptList({
           if (!step) return;
           e.preventDefault();
           mediaOps.handlePlaybackRateChange(mediaOps.playbackRate + step * PLAYBACK_RATE_STEP * 5);
+        }}
+        // A row's times open on a click, through these two for every row. The
+        // press leaves the focus where it was, in the row's text or speaker,
+        // which is where it goes back to when the times close.
+        onMouseDown={(e) => {
+          if (e.button !== 0 || !e.target.closest?.('[data-time-edit]')) return;
+          e.preventDefault();
+          pressedFrom.current = document.activeElement;
+        }}
+        onClick={(e) => {
+          const time = e.target.closest?.('[data-time-edit]');
+          const row = time?.closest('[data-segment-id]');
+          const from = pressedFrom.current;
+          pressedFrom.current = null;
+          if (!row || readOnly) return;
+          openTimes(row, time.dataset.timeEdit, from, e.detail > 0 ? e.clientX : null);
         }}
       >
         {rows.length === 0 && (
