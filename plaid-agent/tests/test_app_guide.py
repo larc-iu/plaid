@@ -26,7 +26,10 @@ def test_a_topic_gives_that_part_as_the_guide_has_it():
     assert out.startswith('From the Plaid IGT user guide, "Media > Transcript":\n## Transcript')
     assert 'New segment' in out and '++++' not in out and ':toc:' not in out
     # A whole chapter carries its sections, and one too long for an answer lists them.
-    assert '## Timeline' in _call({'topic': 'Media'})
+    # The Media chapter has been either as it grew, so its Timeline is found both ways.
+    media = _call({'topic': 'Media'})
+    assert '## Timeline' in media or '"Timeline"' in media
+    assert _call({'topic': 'Timeline'}).startswith('From the Plaid IGT user guide, "Media > Timeline":\n## Timeline')
     out = _call({'topic': 'Assistant jobs'})
     assert len(out) <= guide.MAX_CHARS + 600 and 'Its parts, each asked for by name: "Setting up a job"' in out
 
