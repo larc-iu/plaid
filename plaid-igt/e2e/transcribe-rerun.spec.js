@@ -316,11 +316,9 @@ test("a second person's edit to a row a run replaces is not saved, and both end 
   }
 });
 
-// REV-RERUN S1. A correction typed on the Baseline tab does not stamp the
-// segment yet, so the next run replaces it. The provenance round (PROVFIX
-// B2) makes a Baseline retype stamp the segment as the same edit in its
-// Media row does. Switch this on (`test.fixme` to `test`) when it lands.
-test.fixme('a segment whose text a person corrected on Baseline is kept', async ({ page }) => {
+// REV-RERUN S1. A correction typed on the Baseline tab stamps the segment as
+// the same edit in its Media row does (PROVFIX), so the next run keeps it.
+test('a segment whose text a person corrected on Baseline is kept', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled({ timeout: 20_000 });
