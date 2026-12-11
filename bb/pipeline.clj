@@ -654,6 +654,11 @@
       ;; installs exactly what the tag says, never what is newest that day.
       ;; plaid-ui needs no step of its own: it is source-only, and each app's
       ;; `file:../plaid-ui` dependency links it in and compiles it from source.
+      ;; plaid-convert does: every app compiles its messages.js through
+      ;; plaid-ui's language layer, and the bundler resolves that file's
+      ;; intl-messageformat from plaid-convert's own node_modules.
+      (step "Install plaid-convert, whose source every SPA compiles")
+      (p/shell {:dir "plaid-convert"} "npm" "ci")
       (doseq [[app _] spa-apps]
         (step (str "Build " app " SPA"))
         (p/shell {:dir app} "npm" "ci")
