@@ -338,12 +338,13 @@ export const ImportElanDocuments = () => {
   const projectHref = `/projects/${projectId}`;
 
   // What a row's name does to the project, said on the row: a field or an
-  // orthography the project does not have yet is ADDED by the run.
-  const rowNote = (node) => {
+  // orthography the project does not have yet is ADDED by the run. `kept` is
+  // the scope of the field a sentence row keeps its values in, if it does.
+  const rowNote = (node, kept) => {
     const role = batch.roles[node.key];
     const name = (batch.fieldNames[node.key] ?? '').trim();
-    if (!name || !NAMED_ROLES.has(role)) return null;
-    const scope = SCOPE_OF_ROLE[role];
+    if (!name || !(kept || NAMED_ROLES.has(role))) return null;
+    const scope = kept ?? SCOPE_OF_ROLE[role];
     if (!scope) {
       return newOrthographies.includes(name) ? { text: t('new orthography') } : null;
     }
@@ -366,8 +367,9 @@ export const ImportElanDocuments = () => {
     )[node.key] ?? defaultFieldName(node);
 
   // The field a tier writes to: one of the project's, or a new one by name.
-  const renderFieldControl = (node) => {
-    const scope = SCOPE_OF_ROLE[batch.roles[node.key]];
+  // `kept` as rowNote's.
+  const renderFieldControl = (node, kept) => {
+    const scope = kept ?? SCOPE_OF_ROLE[batch.roles[node.key]];
     if (!scope) {
       // An orthography is a name on the word layer, not a field to pick.
       return (

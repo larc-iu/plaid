@@ -225,9 +225,12 @@ const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
  *
  * @param batch  the useElanBatch state
  * @param editable  false while a run is in flight
- * @param renderFieldControl  (node) => ReactNode for a tier in a named role
- * @param rowNote  (node) => {text, tone?}|null, what choosing this row's name
- *                 does to the project ("new field"), said on the row that does it
+ * @param renderFieldControl  (node, scope) => ReactNode for a tier in a named
+ *                 role, and for a sentence tier whose values are kept as a
+ *                 field when its text is from the words (scope 'Sentence')
+ * @param rowNote  (node, scope) => {text, tone?}|null, what choosing this row's
+ *                 name does to the project ("new field"), said on the row that
+ *                 does it
  */
 export const ElanTierReview = ({
   step = 2,
@@ -258,6 +261,26 @@ export const ElanTierReview = ({
   const isEmpty = (node) => !node.annotationCount && (roles[node.key] ?? ROLES.OFF) === ROLES.OFF;
   const emptyCount = nodes.filter(isEmpty).length;
   const shown = showEmpty ? nodes : nodes.filter((n) => !isEmpty(n));
+  // A sentence row whose text is from the words keeps its values as a
+  // sentence field, named as a field row's is.
+  const keptScope = (node) =>
+    roles[node.key] === ROLES.UTTERANCE &&
+    batch.textFrom?.[node.key]?.value === TEXT_FROM.WORDS &&
+    batch.textFrom[node.key].keepsField
+      ? 'Sentence'
+      : undefined;
+  const nameControl = (node, scope) =>
+    renderFieldControl ? (
+      renderFieldControl(node, scope)
+    ) : (
+      <Input
+        aria-label={t('Name for {name}', { name: shownNodeLabel(node) })}
+        value={fieldNames[node.key] ?? ''}
+        disabled={!editable}
+        onChange={(e) => batch.setName(node.key, e.target.value)}
+        className="h-8 w-40 shrink-0"
+      />
+    );
   return (
     <>
       {batch.nearMissGroups.length > 0 && (
@@ -312,9 +335,10 @@ export const ElanTierReview = ({
         <div className="flex flex-col gap-2">
           {shown.map((node) => (
             <div key={node.key} className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
+              {/* The controls wrap below the tier's name before they squeeze it. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <div
-                  className="min-w-0 flex-1 truncate text-sm"
+                  className="min-w-[12rem] flex-1 truncate text-sm"
                   style={{ paddingLeft: `${node.depth * 16}px` }}
                   title={[
                     node.tierIds.join(', '),
@@ -353,64 +377,56 @@ export const ElanTierReview = ({
                     )}
                   </span>
                 </div>
-                {NAMED_ROLES.has(roles[node.key]) &&
-                  (renderFieldControl ? (
-                    renderFieldControl(node)
-                  ) : (
-                    <Input
-                      aria-label={t('Name for {name}', { name: shownNodeLabel(node) })}
-                      value={fieldNames[node.key] ?? ''}
+                <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+                  {NAMED_ROLES.has(roles[node.key]) && nameControl(node)}
+                  {roles[node.key] === ROLES.UTTERANCE && batch.textFrom?.[node.key] && (
+                    <Select
+                      value={batch.textFrom[node.key].value}
                       disabled={!editable}
-                      onChange={(e) => batch.setName(node.key, e.target.value)}
-                      className="h-8 w-40 shrink-0"
-                    />
-                  ))}
-                {roles[node.key] === ROLES.UTTERANCE && batch.textFrom?.[node.key] && (
-                  <Select
-                    value={batch.textFrom[node.key].value}
-                    disabled={!editable}
-                    onValueChange={(v) => batch.setTextFrom(node.key, v)}
-                  >
-                    <SelectTrigger
-                      className="h-8 w-40 shrink-0"
-                      aria-label={t('Text of {name}', { name: shownNodeLabel(node) })}
+                      onValueChange={(v) => batch.setTextFrom(node.key, v)}
                     >
+                      <SelectTrigger
+                        className="h-8 w-auto shrink-0 gap-2"
+                        aria-label={t('Text of {name}', { name: shownNodeLabel(node) })}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={TEXT_FROM.TIER}>{t('Text from this tier')}</SelectItem>
+                        <SelectItem value={TEXT_FROM.WORDS}>{t('Text from the words')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {keptScope(node) && nameControl(node, keptScope(node))}
+                  <Select
+                    value={roles[node.key] ?? ROLES.OFF}
+                    disabled={!editable}
+                    onValueChange={(v) => batch.setRole(node.key, v)}
+                  >
+                    <SelectTrigger className="h-8 w-44 shrink-0">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={TEXT_FROM.TIER}>{t('Text from this tier')}</SelectItem>
-                      <SelectItem value={TEXT_FROM.WORDS}>{t('Text from the words')}</SelectItem>
+                      <SelectItem value={ROLES.OFF}>{t('Don’t import')}</SelectItem>
+                      {ROLE_GROUPS.map(([group, options]) => (
+                        <SelectGroup key={group}>
+                          <SelectLabel>{t(group)}</SelectLabel>
+                          {options.map(([value, label]) => (
+                            <SelectItem
+                              key={value}
+                              value={value}
+                              {...(value === ROLES.UTTERANCE && roles[node.key] === value
+                                ? choosingAgain(() => batch.setRole(node.key, value))
+                                : {})}
+                            >
+                              {t(label)}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ))}
                     </SelectContent>
                   </Select>
-                )}
-                <Select
-                  value={roles[node.key] ?? ROLES.OFF}
-                  disabled={!editable}
-                  onValueChange={(v) => batch.setRole(node.key, v)}
-                >
-                  <SelectTrigger className="h-8 w-44 shrink-0">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ROLES.OFF}>{t('Don’t import')}</SelectItem>
-                    {ROLE_GROUPS.map(([group, options]) => (
-                      <SelectGroup key={group}>
-                        <SelectLabel>{t(group)}</SelectLabel>
-                        {options.map(([value, label]) => (
-                          <SelectItem
-                            key={value}
-                            value={value}
-                            {...(value === ROLES.UTTERANCE && roles[node.key] === value
-                              ? choosingAgain(() => batch.setRole(node.key, value))
-                              : {})}
-                          >
-                            {t(label)}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    ))}
-                  </SelectContent>
-                </Select>
+                </div>
               </div>
               {(filesShown.has(node.key) || node.otherCount > 0) && (
                 <div
@@ -426,7 +442,7 @@ export const ElanTierReview = ({
                 </div>
               )}
               {(() => {
-                const note = rowNote?.(node);
+                const note = rowNote?.(node, keptScope(node));
                 return note ? (
                   <p
                     className={`pe-[11.5rem] text-end text-xs ${

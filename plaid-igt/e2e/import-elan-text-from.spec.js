@@ -4,8 +4,9 @@ import { makeClient, roleOf } from './fixtureProject.js';
 // A top tier of ids, the text one to one below it and the words below it in
 // time, as a DoReCo file has them, with made-up words. Once the words are
 // mapped, the sentence row says where its text comes from: from the words
-// on a new project, then from the tier itself when the same file is added to
-// it under another name. The project is deleted afterwards.
+// on a new project, with the ids kept in a field named on that row, then from
+// the tier itself when the same file is added to it under another name. The
+// project is deleted afterwards.
 
 const eaf = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -29,15 +30,13 @@ test.afterAll(async () => {
   }
 });
 
-// The role menu of a tier's row: the last combobox of the row, after the
-// text menu a sentence row has.
-const roleMenu = (page, tier) =>
-  page
-    .locator('div.flex.flex-col.gap-1', {
-      has: page.locator('span.font-medium', { hasText: new RegExp(`^${tier}$`) }),
-    })
-    .getByRole('combobox')
-    .last();
+// A tier's row, and its role menu: the last combobox of the row, after the
+// text menu and field a sentence row has.
+const rowOf = (page, tier) =>
+  page.locator('div.flex.flex-col.gap-1', {
+    has: page.locator('span.font-medium', { hasText: new RegExp(`^${tier}$`) }),
+  });
+const roleMenu = (page, tier) => rowOf(page, tier).getByRole('combobox').last();
 
 const choose = async (page, menu, option) => {
   await menu.click();
@@ -70,6 +69,7 @@ test('the text of a tier of ids is written from its words, or read from the tier
   await page.goto('/#/projects/import-elan');
   await mapWords(page, 'k.eaf');
   await expect(page.getByLabel('Text of ref')).toHaveText('Text from the words');
+  await page.getByLabel('Name for ref').fill('id');
   await page.getByLabel('Project name').fill(`elan text from ${Date.now()}`);
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
@@ -79,14 +79,12 @@ test('the text of a tier of ids is written from its words, or read from the tier
   projectId = href.split('/').pop();
   const [first] = await client.projects.listDocuments(projectId);
   expect(await bodyOf(client, first.id)).toBe('ko lotupa seri');
-  // The ids are kept, as a sentence field named after their tier.
+  // The ids are kept, as the sentence field named on their row.
   const project = await client.projects.get(projectId);
   const sentenceLayer = project.textLayers
     .flatMap((t) => t.tokenLayers)
     .find((l) => roleOf(l) === 'sentence');
-  expect(sentenceLayer.spanLayers.map((l) => l.name)).toEqual(
-    expect.arrayContaining(['ref', 'tx']),
-  );
+  expect(sentenceLayer.spanLayers.map((l) => l.name)).toEqual(expect.arrayContaining(['id', 'tx']));
 
   // Added to the project, the same file read from the tier itself.
   await page.goto(`/#/projects/${projectId}/import-elan`);
@@ -94,6 +92,11 @@ test('the text of a tier of ids is written from its words, or read from the tier
     page.getByRole('heading', { name: 'Add documents from ELAN, Praat or subtitles' }),
   ).toBeVisible();
   await mapWords(page, 'k2.eaf');
+  // Named after its tier, the kept field would be new, and the row says so
+  // until the project's own field is picked.
+  await expect(rowOf(page, 'ref').getByText('new field', { exact: true })).toBeVisible();
+  await choose(page, rowOf(page, 'ref').getByRole('combobox').nth(1), 'id');
+  await expect(rowOf(page, 'ref').getByText('new field', { exact: true })).toHaveCount(0);
   await choose(page, page.getByLabel('Text of ref'), 'Text from this tier');
   await expect(page.getByLabel('Text of ref')).toHaveText('Text from this tier');
   await page.getByRole('button', { name: 'Import', exact: true }).click();

@@ -97,22 +97,53 @@ describe('where the text of a sentence tier comes from', () => {
   const textBox = (container) =>
     buttons(container).find((b) => b.getAttribute('aria-label') === 'Text of Phrase');
 
+  const nameBox = (container) => container.querySelector('input[aria-label="Name for Phrase"]');
+  const withText = (from, over = {}) =>
+    batchWith({
+      nodes: [NODE, WORDS],
+      roles: { [NODE.key]: ROLES.UTTERANCE, [WORDS.key]: ROLES.WORD },
+      fieldNames: { [NODE.key]: 'Phrase' },
+      nearMissGroups: [],
+      undecidedNearMisses: [],
+      textFrom: {
+        [NODE.key]: { value: from, suggested: 'words', chosen: false, keepsField: true, ...over },
+      },
+      setTextFrom: vi.fn(),
+    });
+
   it('is asked on the sentence row when the build says where it comes from', async () => {
-    const setTextFrom = vi.fn();
+    view = await renderComponent(<ElanTierReview batch={withText('words')} editable />);
+    expect(textBox(view.container).textContent).toBe('Text from the words');
+  });
+
+  it('names the field the values are kept in, as a field row does, when from the words', async () => {
+    const batch = withText('words');
+    view = await renderComponent(<ElanTierReview batch={batch} editable />);
+    expect(nameBox(view.container).value).toBe('Phrase');
+    await view.unmount();
+    view = await renderComponent(<ElanTierReview batch={withText('tier')} editable />);
+    expect(nameBox(view.container)).toBeNull();
+    await view.unmount();
+    // A segment-number tier keeps no field, so it has no name.
+    const segnum = withText('words', { keepsField: false });
+    view = await renderComponent(<ElanTierReview batch={segnum} editable />);
+    expect(nameBox(view.container)).toBeNull();
+  });
+
+  it('gives the kept field the screen’s own field control and note', async () => {
+    const renderFieldControl = vi.fn(() => <span>field picker</span>);
+    const rowNote = vi.fn((node, scope) => (scope ? { text: 'new field' } : null));
     view = await renderComponent(
       <ElanTierReview
-        batch={batchWith({
-          nodes: [NODE, WORDS],
-          roles: { [NODE.key]: ROLES.UTTERANCE, [WORDS.key]: ROLES.WORD },
-          nearMissGroups: [],
-          undecidedNearMisses: [],
-          textFrom: { [NODE.key]: { value: 'words', suggested: 'words', chosen: false } },
-          setTextFrom,
-        })}
+        batch={withText('words')}
         editable
+        renderFieldControl={renderFieldControl}
+        rowNote={rowNote}
       />,
     );
-    expect(textBox(view.container).textContent).toBe('Text from the words');
+    expect(renderFieldControl).toHaveBeenCalledWith(NODE, 'Sentence');
+    expect(view.container.textContent).toContain('field picker');
+    expect(view.container.textContent).toContain('new field');
   });
 
   it('is not asked where no tier is the words', async () => {

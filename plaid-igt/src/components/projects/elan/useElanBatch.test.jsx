@@ -117,11 +117,24 @@ describe('useElanBatch where the text comes from', () => {
     await v.step(() => v.read().readFiles(picked(IDS)));
     const ref = keyOf(v.read(), 'ref');
     await v.step(() => v.read().setRole(keyOf(v.read(), 'wd'), ROLES.WORD));
-    expect(v.read().textFrom[ref]).toEqual({ value: 'words', suggested: 'words', chosen: false });
+    expect(v.read().textFrom[ref]).toEqual({
+      value: 'words',
+      suggested: 'words',
+      chosen: false,
+      keepsField: true,
+    });
     expect(v.read().build.documents[0].body).toBe('ko lotupa');
     expect(v.read().build.documents[0].sentences[0].fields).toEqual({ ref: 'k01' });
+    // The kept field is named on the sentence row, as a field row's is.
+    await v.step(() => v.read().setName(ref, 'id'));
+    expect(v.read().build.documents[0].sentences[0].fields).toEqual({ id: 'k01' });
     await v.step(() => v.read().setTextFrom(ref, 'tier'));
-    expect(v.read().textFrom[ref]).toEqual({ value: 'tier', suggested: 'words', chosen: true });
+    expect(v.read().textFrom[ref]).toEqual({
+      value: 'tier',
+      suggested: 'words',
+      chosen: true,
+      keepsField: true,
+    });
     expect(v.read().build.documents[0].body).toBe('k01');
     await v.unmount();
   });
