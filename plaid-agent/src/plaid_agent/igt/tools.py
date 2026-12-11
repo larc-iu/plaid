@@ -25,7 +25,7 @@ from ..core.keep import is_keep
 from ..core.bidi import plain_quote, qv
 from ..core.workspace import name_fold
 from ..core.scope import review_documents
-from ..core.plan import by_document, change_of, confirm_preview, held_changes, labelled
+from ..core.plan import by_document, change_of, confirm_preview, held_changes, held_of, labelled
 from ..core.provenance import unmark
 from ..core.refs import read_ref, same_form
 from ..core.tools import ADVICE, ToolError, kind_of, next_step
@@ -1869,7 +1869,7 @@ def t_set_morpheme(ws: Workspace, document: str, ref: str, form: Optional[str] =
         # respelling carried into the forms.
         staged.append({**morpheme_form_op(ws, doc, word_ref_, w, m, new), 'restamp': True})
     if type is not None:
-        op = {'kind': 'set_morph_type', 'morpheme_id': m.id, 'morph_type': t,
+        op = {'kind': 'set_morph_type', 'morpheme_id': m.id, 'morph_type': t, **held_of([m.metadata]),
               **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} (in {qv(w.surface)})',
                          'morpheme type ' + (f'{qv(m.morph_type)} → ' if m.morph_type else '= ')
                          + (qv(t) if t else '(cleared)'))}

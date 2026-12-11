@@ -56,6 +56,8 @@ wire's key recasing):
   rename_document {document_id, name}
   set_morpheme_form {morpheme_id, form, restamp?}   (a respelling carried into a morpheme's own form, with no restamp, as in
                    Bulk Edit, or with restamp true a direct correction of one morpheme, stamped as every rewrite is)
+  set_morph_type  {morpheme_id, morph_type, held?, ...}   (stamped as the editor's type change, by ``held``, the
+                   morpheme's provenance as read)
   split_word      {word_id, position, morpheme_ids, space?, held?}  (coincident morphemes deleted first, as the
                    editor does; the left part ends ``space`` before ``position``. held: the word's provenance as
                    read, absent when it has none, and both parts stamped by it as the editor's reshape is)
@@ -609,8 +611,12 @@ def _keep_type(ctx: Context, morpheme_id: str, morph_type: str, bulk: bool = Fal
 
 def _apply_set_morph_type(ctx: Context, op) -> int:
     # Only a direct correction stages one (set_morpheme), so it is stamped as
-    # the editor's setMorphemeType stamps it: the approved type is reviewed
-    # work, and a re-analysis without Overwrite leaves it alone. A type set
+    # the editor's setMorphemeType stamps it, by the edit stamp of the
+    # morpheme as read (``held``, ``Stamps.edit_stamp``): a verifier's
+    # approval confirms a machine morpheme and leaves a person's alone, a
+    # contributor's makes it their contribution, and an approval as
+    # unverified writes nothing on provenance, since a type is no value the
+    # assistant proposes. A type set
     # here is chosen, so the grid's record that "=" set one goes (R47).
     # A clear the morpheme's "=" types again (CL-9) writes the rule's type.
     morph_type = op.get('equals_type') or op.get('morph_type') or None
@@ -622,7 +628,7 @@ def _apply_set_morph_type(ctx: Context, op) -> int:
     ctx.b.update('tokens', _token(ctx, op, mid),
                  metadata=metadata_ops({'morphType': morph_type, EQUALS_TYPE_KEY: op.get('equals_type'),
                                         **({EQUALS_BEFORE_KEY: None} if mid in taken else {}),
-                                        **ctx.restamp()}))
+                                        **(ctx.stamps.edit_stamp(op.get('held') or {}) or {})}))
     for other in taken:
         if other != mid:
             ctx.b.update('tokens', other, metadata=metadata_ops({EQUALS_BEFORE_KEY: None}))

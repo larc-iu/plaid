@@ -1,8 +1,10 @@
 """An approved correction of one morpheme (set_morpheme) is stamped as the
 editor's updateMorphemeForm and setMorphemeType stamp it, so a corrected
 machine morpheme is reviewed work and a re-analysis without Overwrite leaves
-it alone. A respelling carried into a morpheme's form stays unstamped, as in
-Bulk Edit."""
+it alone. A type change is stamped as the editor's: a verifier's approval
+confirms a machine morpheme and leaves a person's alone, and an approval as
+unverified writes nothing on provenance (PROVAUDIT A2). A respelling carried
+into a morpheme's form stays unstamped, as in Bulk Edit."""
 
 from plaid_client.testing import as_fragment
 
@@ -64,3 +66,45 @@ def test_a_respelling_carried_into_a_morphemes_form_is_not_stamped():
     c = FakeClient(documents={'d1': machine_analysed()})
     execute_plan(c, ops, source=SOURCE, label='l')
     assert _token_patch(c, 'm-1b') == {'form': 'de'}
+
+
+def _one_morpheme(metadata):
+    """The fixture with w1 holding one morpheme, spelt as the word, with
+    ``metadata``."""
+    raw = document_raw()
+    for tl in raw['text_layers']:
+        for tk in tl['token_layers']:
+            tk['tokens'] = [t for t in tk.get('tokens', []) if t['id'] != 'm-1b']
+            for t in tk['tokens']:
+                if t['id'] == 'm-1a':
+                    t['metadata'] = {'form': 'Ali-di', **metadata}
+            for sl in tk.get('span_layers', []):
+                sl['spans'] = [sp for sp in sl.get('spans', []) if 'm-1b' not in (sp.get('tokens') or [])]
+            for v in tk.get('vocabs', []) or []:
+                v['vocab_links'] = [l for l in v.get('vocab_links', []) if 'm-1b' not in l['tokens']]
+    return raw
+
+
+def _type_patch(stored, mode, contributor=None):
+    w = fake_ws(FakeClient(documents={'d1': _one_morpheme(stored)}))
+    call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'type': 'root'})
+    w.client.calls.clear()
+    execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,
+                 contributor=contributor)
+    patch = _token_patch(w.client, 'm-1a')
+    assert patch.pop('morphTypeFromEquals', None) is None
+    return patch
+
+
+def test_a_type_change_leaves_a_persons_morpheme_a_persons_under_every_approval():
+    for mode in ('verified', 'unverified', 'human'):
+        patch = _type_patch({}, mode)
+        assert patch == {'morphType': 'root'}, mode
+
+
+def test_a_type_change_approved_as_verified_confirms_a_machine_morpheme_and_keeps_its_origin():
+    assert _type_patch(MACHINE, 'verified') == {'morphType': 'root', 'provConfirmed': True}
+
+
+def test_a_type_change_approved_as_unverified_writes_nothing_on_provenance():
+    assert _type_patch(MACHINE, 'unverified') == {'morphType': 'root'}

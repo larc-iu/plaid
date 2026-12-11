@@ -35,7 +35,7 @@ from . import opkind as ok
 from .opkind import MEMBER, ROW
 from plaid_client.services import UNKNOWN_OUTCOME, requester_message
 from plaid_client.provenance import (CONTRIBUTED_STATE, MACHINE, PROVENANCE_KEYS, PROV_CONFIRMED_KEY,
-                                     WriterPolicy, provenance_of, stamp_inferred,
+                                     VALUE_PROBS_KEY, WriterPolicy, provenance_of, stamp_inferred,
                                      survivor_patch)
 
 # How an approval is recorded. The card's two buttons (the owner's ruling,
@@ -831,6 +831,21 @@ class Stamps:
         # Every key goes: what an earlier producer recorded (its detail, its
         # probability) describes a value this write replaces.
         return {**CLEAR_PROV, **self.stamp()}
+
+    def edit_stamp(self, metadata) -> Optional[Dict[str, Any]]:
+        """What a structural change the plan makes (a morpheme's type) patches
+        onto the entity, or None: the editor's rule, the approver's
+        ``WriterPolicy.edit_stamp`` (a verifier's approval confirms machine or
+        contributed work and leaves a person's alone, a contributor's makes it
+        their contribution). "Approve as unverified" is about the values the
+        assistant proposes, and a structural change is no value, so it writes
+        nothing. A machine writer's is its own stamp, as for anything it
+        rewrites."""
+        if self.machine:
+            return self.restamp()
+        if self.unverified:
+            return None
+        return self.policy.edit_stamp(metadata)
 
     def reshape_stamp(self, metadata) -> Optional[Dict[str, Any]]:
         """What a split or merge of a word or sentence patches onto it, or
