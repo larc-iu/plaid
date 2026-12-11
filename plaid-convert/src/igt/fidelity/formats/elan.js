@@ -423,7 +423,7 @@ export default {
     'token.ignoredWord': {
       carried: false,
       kind: 'inherent',
-      why: 'The export reads a word the project skips as the text it covers, as every export but the native archive does (ruling 29), so it comes back as text no word covers (token.untokenizedText), with no morpheme.',
+      why: 'The export reads a word the project skips as the text it covers, as every export but the native archive does (ruling 29), so it comes back as text no word covers (token.untokenizedText), with no morpheme and no value.',
     },
     'token.untokenizedText': {
       carried: 'changed',
@@ -441,15 +441,11 @@ export default {
         'user, 2026-09-17: metadata no field declares is exported by no format except the native archive',
     },
     'token.wordExtraMetadata': NO_ANNOTATION_METADATA,
-    'token.segmentedWord': {
-      carried: 'changed',
-      drops: true,
-      how: 'Comes back, one annotation per morpheme on the Morph tier under its word. A morpheme with an empty form has no annotation (token.morphemeFormEmpty), so a word of two morphemes, one of them with no form, comes back with one. A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
-    },
+    'token.segmentedWord': carried,
     'token.singleStoredMorpheme': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back, unless its form (or, with no form, its word’s text) is then the word’s text and no field holds a value on it once trimmed. The import reads such a morpheme as no analysis, and its word comes back unanalyzed (token.unanalyzedWord). A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
+      how: 'Comes back, unless its form (or, with no form, its word’s text) is then the word’s text and no field holds a value on it once trimmed. The import reads such a morpheme as no analysis, and its word comes back unanalyzed (token.unanalyzedWord).',
     },
     'token.unanalyzedWord': {
       carried: 'changed',
@@ -535,11 +531,7 @@ export default {
 
     // Annotations (spans)
     'span.sentenceValue': TRIMMED_VALUE,
-    'span.wordValue': {
-      carried: 'changed',
-      drops: true,
-      how: `${TRIMMED_VALUE.how} A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).`,
-    },
+    'span.wordValue': TRIMMED_VALUE,
     'span.morphemeValue': TRIMMED_VALUE,
     'span.multiToken': {
       carried: false,

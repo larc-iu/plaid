@@ -120,6 +120,13 @@ export const DISAGREEMENTS = [
   },
   {
     from: 'native-main',
+    to: 'elan',
+    id: 'token.segmentedWord',
+    seenIn: 'kitchen sink',
+    why: 'Kept, but one word is segmented into a morpheme with an empty form and "-en", and ELAN writes no annotation for an empty form (token.morphemeFormEmpty, lost), so the word comes back with one morpheme and is no longer segmented.',
+  },
+  {
+    from: 'native-main',
     to: 'flextext',
     id: 'span.provSource',
     seenIn: 'kitchen sink',

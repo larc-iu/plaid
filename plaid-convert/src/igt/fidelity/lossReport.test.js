@@ -307,9 +307,8 @@ describe('targetLosses', () => {
       lost: 1,
       sentence: 'Links to a vocabulary: 1 kind of data lost.',
     });
-    // The largest losses, lost or kept only in part, lead, then the counts, of the files.
-    const largest = [...elan.lost, ...elan.dropped].sort((x, y) => y.count - x.count)[0];
-    expect(elan.sentence.startsWith(largest.sentence)).toBe(true);
+    // The largest losses lead, then the counts, of the files.
+    expect(elan.sentence.startsWith(elan.lost[0].sentence)).toBe(true);
     expect(elan.sentence).toMatch(
       /Of the \d+ kinds of data read from these files, this format keeps/,
     );
@@ -319,8 +318,7 @@ describe('targetLosses', () => {
   });
 
   it('tells a change that can drop instances, and measures what came back when it can', () => {
-    // CLDF may drop word glosses and morpheme breaks (those of a word the
-    // project skips, and more), and changes words.
+    // CLDF keeps word glosses, changes words, and may drop morpheme breaks.
     const f = [
       { id: 'span.wordValue', group: 'annotations', unit: 'annotation', count: 10 },
       { id: 'token.segmentedWord', group: 'words', unit: 'word', count: 5 },
@@ -328,12 +326,6 @@ describe('targetLosses', () => {
     ];
     const fromList = targetLosses(f, 'cldf');
     expect(fromList.dropped).toEqual([
-      {
-        ...f[0],
-        kept: null,
-        measured: false,
-        sentence: 'This format may not keep all of 10 word annotation values.',
-      },
       {
         ...f[1],
         kept: null,

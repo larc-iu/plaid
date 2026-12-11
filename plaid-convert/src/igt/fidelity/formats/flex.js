@@ -505,7 +505,10 @@ export default {
       why: 'A .flextext phrase has no link to another phrase.',
     },
     'token.word': { carried: true, where: 'flextext <word><item type="txt">' },
-    'token.ignoredWord': { carried: true, where: 'flextext <word><item type="punct">' },
+    'token.ignoredWord': {
+      carried: true,
+      where: 'flextext <word><item type="punct">, its morphemes and values not written (ruling 29)',
+    },
     'token.untokenizedText': {
       carried: 'changed',
       how: 'In a sentence that has words, a run of text with whitespace or the phrase’s edge on both sides that holds a character other than punctuation, symbols and format characters is written as a <word><item type="txt"> with no morphemes, its leading and trailing punctuation outside it, and reads back as a word nobody analyzed. The rest of the text between words, including a run that touches a word, is one <word><item type="punct"> per stretch, trimmed, which the reader joins to its neighbours by FLEx’s spacing rule. In a sentence with no words the whole text is one punctuation item (document.untokenized). A run of whitespace alone is not written.',
@@ -526,14 +529,12 @@ export default {
       why: 'A .flextext word holds items, morphemes and a guid, nothing else.',
     },
     'token.segmentedWord': {
-      carried: 'changed',
-      drops: true,
-      how: 'Comes back from flextext <word><morphemes>, one <morph> per morpheme, in order. A word the project’s ignored-tokens rule skips is written as <item type="punct"> and its morphemes stay behind (token.ignoredWord).',
+      carried: true,
+      where: 'flextext <word><morphemes> with one <morph> per morpheme, in order',
     },
     'token.singleStoredMorpheme': {
-      carried: 'changed',
-      drops: true,
-      how: 'Comes back from flextext <word><morphemes> with one <morph>. A word the project’s ignored-tokens rule skips is written as <item type="punct"> and its morpheme stays behind (token.ignoredWord).',
+      carried: true,
+      where: 'flextext <word><morphemes> with one <morph>',
     },
     'token.unanalyzedWord': {
       carried: 'changed',
@@ -639,11 +640,7 @@ export default {
       carried: true,
       where: 'flextext <phrase><item type="gls|lit|note"> after <words>',
     },
-    'span.wordValue': {
-      carried: 'changed',
-      drops: true,
-      how: 'Comes back from flextext <word><item type="gls|pos">. A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).',
-    },
+    'span.wordValue': { carried: true, where: 'flextext <word><item type="gls|pos">' },
     'span.morphemeValue': { carried: true, where: 'flextext <morph><item type="gls|msa">' },
     'span.multiToken': {
       carried: 'changed',

@@ -114,6 +114,25 @@ const morphemesByWord = (d) => {
   }
   return out;
 };
+// Whether the text at [begin, end) is a word the project's ignored-tokens rule
+// skips. Every export but the native archive reads such a word as text
+// (ruling 29), so what it carries is token.ignoredWord's to count, and the
+// features below count only the words the rule keeps.
+const skippedBy = (s, d) => {
+  const body = cps(baseline(d));
+  const rule = ignoredConfig(s);
+  return (begin, end) => isTokenIgnored(body.slice(begin, end).join(''), rule);
+};
+// morphemesByWord, less the words the ignored-tokens rule skips.
+const morphemesByKeptWord = (s, d) => {
+  const skipped = skippedBy(s, d);
+  const out = morphemesByWord(d);
+  for (const k of [...out.keys()]) {
+    const [begin, end] = k.split('-').map(Number);
+    if (skipped(begin, end)) out.delete(k);
+  }
+  return out;
+};
 const sentenceOfExtent = (d, begin, end) =>
   tokensIn(d, 'sentence').find((s) => s.begin <= begin && end <= s.end);
 
@@ -976,13 +995,13 @@ export const FEATURES = [
   },
   {
     key: 'token.segmentedWord',
-    what: 'a word split into two or more morphemes',
-    detect: (s) => sum(s, (d) => count([...morphemesByWord(d).values()], (n) => n >= 2)),
+    what: 'a word split into two or more morphemes, not one the ignored-tokens rule skips',
+    detect: (s) => sum(s, (d) => count([...morphemesByKeptWord(s, d).values()], (n) => n >= 2)),
   },
   {
     key: 'token.singleStoredMorpheme',
-    what: 'a word with exactly one stored morpheme',
-    detect: (s) => sum(s, (d) => count([...morphemesByWord(d).values()], (n) => n === 1)),
+    what: 'a word with exactly one stored morpheme, not one the ignored-tokens rule skips',
+    detect: (s) => sum(s, (d) => count([...morphemesByKeptWord(s, d).values()], (n) => n === 1)),
   },
   {
     key: 'token.unanalyzedWord',
@@ -1204,8 +1223,24 @@ export const FEATURES = [
   // Annotations (spans)
   ...['Sentence', 'Word', 'Morpheme'].map((scope) => ({
     key: `span.${scope.toLowerCase()}Value`,
-    what: `an annotation value at ${scope.toLowerCase()} scope`,
-    detect: (s) => count(allSpans(s), (sp) => scopeOf(s, sp.layer) === scope),
+    what:
+      scope === 'Word'
+        ? 'an annotation value at word scope, not on a word the ignored-tokens rule skips'
+        : `an annotation value at ${scope.toLowerCase()} scope`,
+    detect: (s) =>
+      sum(s, (d) => {
+        const skipped = skippedBy(s, d);
+        const onSkippedWord = (sp) =>
+          sp.tokens.some((k) => {
+            if (!k.startsWith('word:')) return false;
+            const [begin, end] = extentOf(k).split('-').map(Number);
+            return skipped(begin, end);
+          });
+        return count(
+          d.spans,
+          (sp) => scopeOf(s, sp.layer) === scope && !(scope === 'Word' && onSkippedWord(sp)),
+        );
+      }),
   })),
   {
     key: 'span.multiToken',

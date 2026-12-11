@@ -474,7 +474,7 @@ export default {
     'token.ignoredWord': {
       carried: false,
       kind: 'inherent',
-      why: 'The export reads a word the project skips as the text it covers, as every export but the native archive does (ruling 29), so it comes back as text no word covers (token.untokenizedText), with no morpheme.',
+      why: 'The export reads a word the project skips as the text it covers, as every export but the native archive does (ruling 29), so it comes back as text no word covers (token.untokenizedText), with no morpheme and no value.',
     },
     'token.untokenizedText': {
       carried: 'changed',
@@ -496,7 +496,7 @@ export default {
     'token.segmentedWord': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back, unless no field holds a value on any of its morphemes and their forms joined by their joints spell the word’s text ("nak" and "kinkin" in nak-kinkin). Analyzed_Word cannot tell that from a word nobody analyzed whose text holds a joint, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES). A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
+      how: 'Comes back, unless no field holds a value on any of its morphemes and their forms joined by their joints spell the word’s text ("nak" and "kinkin" in nak-kinkin). Analyzed_Word cannot tell that from a word nobody analyzed whose text holds a joint, and the import reads it as no analysis: the word comes back unanalyzed. The preset panel lists this loss (INHERENT_LOSSES).',
     },
     'token.singleStoredMorpheme': {
       carried: 'changed',
@@ -569,11 +569,7 @@ export default {
       carried: 'changed',
       how: 'Comes back on the same sentence. A value in a field carried as a custom column, which is every sentence field but the ones bound to Translated_Text and Comment, comes back trimmed of leading and trailing whitespace.',
     },
-    'span.wordValue': {
-      carried: 'changed',
-      drops: true,
-      how: 'Comes back as it was. A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).',
-    },
+    'span.wordValue': carried,
     'span.morphemeValue': {
       carried: 'changed',
       drops: true,

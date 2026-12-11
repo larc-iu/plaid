@@ -261,7 +261,8 @@ export default {
     },
     'token.ignoredWord': {
       carried: true,
-      where: 'a column of its own on the word lines, empty on the morpheme field lines',
+      where:
+        'a column of its own on the word lines, empty on the morpheme field lines, its morphemes and values not written (ruling 29)',
     },
     'token.untokenizedText': {
       carried: true,
@@ -279,14 +280,12 @@ export default {
       'Metadata the app does not define is not an annotation tier.',
     ),
     'token.segmentedWord': {
-      carried: 'changed',
-      drops: true,
-      how: 'The morpheme forms are on the segmented word line, joined with - and =. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.',
+      carried: true,
+      where: 'the segmented word line, the morpheme forms joined with - and =',
     },
     'token.singleStoredMorpheme': {
-      carried: 'changed',
-      drops: true,
-      how: "The morpheme's form is on the segmented word line. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.",
+      carried: true,
+      where: "the morpheme's form on the segmented word line",
     },
     'token.unanalyzedWord': {
       carried: 'changed',
@@ -370,9 +369,8 @@ export default {
         'a free line after the aligned lines, "Translation: value", when the value is not empty',
     },
     'span.wordValue': {
-      carried: 'changed',
-      drops: true,
-      how: "The value is in the cell under the word on that field's line. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.",
+      carried: true,
+      where: "the cell under the word on that field's line",
     },
     'span.morphemeValue': {
       carried: true,
