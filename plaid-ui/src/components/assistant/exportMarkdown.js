@@ -17,6 +17,7 @@ import {
   transitionLine,
   staleLine,
   stagedLine,
+  NEW_PLAN_ASKED,
 } from './planChanges.js';
 import { formatElapsed } from '../../hooks/useRunProgress.js';
 import { msg, t, tc } from '../../lib/i18n.js';
@@ -229,7 +230,10 @@ export const conversationToMarkdown = (conv, meta, { origin, projectId, projectN
   if (facts.length) out.push(facts.join(' · '), '');
   const display = conv?.display || [];
   display.forEach((d, i) => {
-    if (d.kind === 'user') {
+    if (d.kind === 'user' && d.auto) {
+      // Asked by the harness, not the reader (a plan refused as out of date).
+      out.push(`## ${t(NEW_PLAN_ASKED)}`, '', d.text || '', '');
+    } else if (d.kind === 'user') {
       out.push(`## ${t('You')}`, '');
       if (reachChanged(display, i)) {
         const line = d.projects?.length ? withProjects(d.projects) : homeOnly(projectName);

@@ -1112,6 +1112,11 @@ export const AssistantChat = ({
   const noticeHere = notice && notice.convId === active?.id ? notice : null;
   const stoppedHere = stoppedIn(stopped, active?.id);
   const applyingPlanId = busy === 'apply' ? jobFor(active?.id)?.planId || null : null;
+  // The newest plan, when it was refused as out of date and a turn runs now:
+  // the new plan asked for in its place is being made.
+  const lastPlanAt = display.findLastIndex((d) => d.plan);
+  const replanningAt =
+    busy === 'turn' && lastPlanAt >= 0 && display[lastPlanAt].replanned ? lastPlanAt : -1;
   // The plan the record says is being applied, with nothing here following
   // it: another tab's approval, or one whose assistant stopped and has not
   // yet been told so. Never offered as undecided meanwhile.
@@ -1243,6 +1248,7 @@ export const AssistantChat = ({
                   contributor={contributor}
                   busy={!!busy || applyingHere(d)}
                   applying={applyingHere(d)}
+                  replanning={i === replanningAt}
                   onDownloadFile={downloadFile}
                   onApprove={(opts) => approve(d.plan, opts, d.service)}
                   onDiscard={() => discard(i)}

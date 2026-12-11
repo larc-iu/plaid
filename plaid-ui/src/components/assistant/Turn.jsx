@@ -14,7 +14,7 @@ import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { fencedLines, linkifyCitations } from './citations.js';
 import { AttachmentChip } from './AttachmentChip.jsx';
 import { PlanCard } from './PlanCard.jsx';
-import { stagedLine } from './planChanges.js';
+import { NEW_PLAN_ASKED, stagedLine } from './planChanges.js';
 import { homeOnly, namedCitations } from './projectReach.js';
 import { AssistantMark } from './PlaidMarks.jsx';
 import { useExport } from './exportContext.js';
@@ -231,12 +231,38 @@ export const Turn = ({
   // An error item's kind in words, drawn before its line (the admin
   // Assistant tab names why each turn ended).
   errorKind = null,
+  // This reply's plan was refused as out of date and the new plan asked for
+  // in its place is being made now (PlanCard `replanning`).
+  replanning = false,
 }) => {
   const exporting = useExport();
   const shownFiles = exporting?.fileBody ?? null;
   // When this message was sent. An item with none shows no time, and the web
   // page export prints no per-message times.
   const at = exporting ? null : item.createdAt || null;
+  // A question the service asked the assistant itself, for a new plan after
+  // one was refused as out of date: not the reader's, so not drawn as theirs.
+  // Opened, it shows the words the model was given, whole.
+  if (item.kind === 'user' && item.auto) {
+    return (
+      <details className="text-xs text-muted-foreground" data-testid="auto-question">
+        <summary className="cursor-pointer select-none">
+          {t(NEW_PLAN_ASKED)}
+          {at && (
+            <span className="ml-2">
+              <MessageTime at={at} />
+            </span>
+          )}
+        </summary>
+        <div
+          dir="auto"
+          className="mt-1.5 whitespace-pre-wrap rounded-md border px-3 py-2 text-foreground"
+        >
+          {item.text}
+        </div>
+      </details>
+    );
+  }
   if (item.kind === 'user') {
     return (
       <div className="flex flex-col items-end gap-1">
@@ -502,6 +528,9 @@ export const Turn = ({
             unwritten={item.unwritten}
             unknown={!!item.unknown}
             reason={item.reason || null}
+            replanned={!!item.replanned}
+            replanning={replanning}
+            refused={item.refused?.message || null}
             recordedAsHuman={item.asHuman}
             recordedAsUnverified={!!item.asUnverified}
             recordedAsContribution={!!item.contributed}

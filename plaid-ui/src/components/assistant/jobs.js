@@ -267,6 +267,15 @@ export const followable = (p) => (p?.requestId && p.kind !== 'discard' ? p : nul
 // `recorded` says the service has the message in the record.
 const progressOf = (j) => (p) => {
   const msg = p?.message || '';
+  // The plan was refused as out of date and the service now asks the
+  // assistant for a new one in the same request (plaid-agent core/approval.py
+  // `_replan`): from here the job is a turn, and the record, which now says
+  // the plan was not applied and holds the question, is read again.
+  if (p?.replan && j.kind === 'apply') {
+    j.kind = 'turn';
+    j.replanned = true;
+    if (j.onReplan) j.onReplan();
+  }
   j.progress = msg;
   if (typeof p?.text === 'string') j.partial = p.text;
   if (Array.isArray(p?.trace)) j.trace = p.trace;
@@ -471,6 +480,19 @@ export const aboutOf = (where) =>
     ? { [`${where.kind}Id`]: where.id, [`${where.kind}Name`]: where.name ?? null }
     : null;
 
+// The record read again once an approval turned into a new plan's turn
+// (`replan`), so the card says the plan was not applied while the new one is
+// made.
+const rebaseOnReplan = (j, store) => () =>
+  readConv(store, j.id)
+    .then((read) => {
+      if (j.done) return;
+      j.conv = read.conv;
+      j.rebased = true;
+      notifyJob(j);
+    })
+    .catch(() => {});
+
 // Ask the service to answer a message. `conv` is the page's copy with the
 // message shown at its end (`asked`, a send), or as it stands (a retry, whose
 // rewind the service makes). The service appends the message and answers it;
@@ -626,6 +648,10 @@ export const WROTE_FIRST = msg(
 );
 
 export const applyToasts = (j, summary, { docked = false } = {}) => {
+  // Refused as out of date: the card says why, at the plan, from the record,
+  // and says when a new plan was asked for. What that turn came to is in the
+  // record too.
+  if (j.outcome?.kind === 'stale' || (j.replanned && !j.error?.pending)) return;
   // The app wrote its part (settings) and the approval that records it did
   // not go through: what stands is written, and approving again records it.
   if (j.wroteFirst && (j.error || j.outcome?.kind === 'refused') && !j.error?.pending) {
@@ -674,7 +700,11 @@ export const applyToasts = (j, summary, { docked = false } = {}) => {
 // reloads. A plan that landed did, and so may one that failed partway or lost
 // its answer. One refused before it began changed nothing.
 export const changesTheView = (j) =>
-  !!j.done && j.kind === 'apply' && !j.error?.pending && j.outcome?.kind !== 'refused';
+  !!j.done &&
+  j.kind === 'apply' &&
+  !j.error?.pending &&
+  j.outcome?.kind !== 'refused' &&
+  j.outcome?.kind !== 'stale';
 
 // Apply `plan`. What a plan writes is recorded as the button pressed says:
 // as unverified (`asUnverified`, the assistant's proposals) or as verified
@@ -713,6 +743,7 @@ export const startApply = ({
     tab,
     progress: t('Applying changes…'),
   });
+  j.onReplan = rebaseOnReplan(j, store);
   jobs.set(conv.id, j);
   j.promise = (async () => {
     j.client = client;
@@ -820,6 +851,7 @@ export const attachJob = ({ store, conv, meta, docked = false, tab = null }) => 
     progress: p.kind === 'apply' ? t('Applying changes…') : t('Thinking…'),
     startedAt: Date.parse(p.startedAt) || Date.now(),
   });
+  j.onReplan = rebaseOnReplan(j, store);
   jobs.set(conv.id, j);
   j.promise = (async () => {
     j.client = client;

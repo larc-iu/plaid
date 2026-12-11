@@ -18,7 +18,6 @@ import {
   ruleDocuments,
   ruleMoreLine,
   ruleTransitions,
-  staleLine,
   textRewrites,
   workReplaced,
 } from './planChanges.js';
@@ -46,6 +45,15 @@ export const PlanCard = ({
   // An out-of-date plan: why, in the service's words (what a rule matched
   // when planned and now, a document that changed).
   reason = null,
+  // An out-of-date plan the service asked the assistant to plan again
+  // (`replanned` on the record), and whether that new plan is being made
+  // now, by the turn running in this conversation.
+  replanned = false,
+  replanning = false,
+  // Why the last approval of this still undecided plan wrote nothing (a
+  // document locked elsewhere, a change the server refused), in the
+  // service's words, as the record keeps it (`refused`).
+  refused = null,
   // How a plan that wrote was approved, as the record keeps it.
   recordedAsHuman,
   recordedAsUnverified = false,
@@ -140,7 +148,9 @@ export const PlanCard = ({
         undecided && 'border-primary/40 bg-primary/5',
         status === 'applied' && 'border-success/40 bg-success/5',
         partial && 'border-warning/40 bg-warning/10',
-        (status === 'discarded' || stale || superseded) && 'opacity-60',
+        // An out-of-date plan stays legible until it is dismissed: why it was
+        // not applied is read at the place Approve was pressed.
+        (status === 'discarded' || (stale && dismissed) || superseded) && 'opacity-60',
       )}
     >
       {/* The summary wraps in its own column, so a badge keeps to the first
@@ -196,11 +206,6 @@ export const PlanCard = ({
             })}
           </span>
         </div>
-      )}
-      {stale && reason && (
-        <p className="mt-2 text-xs text-muted-foreground" data-testid="stale-reason">
-          {staleLine(reason)}
-        </p>
       )}
       {partial && (
         <p className="mt-2 text-xs text-muted-foreground">
@@ -342,19 +347,41 @@ export const PlanCard = ({
               : t('Show all {n, number}', { n: total })}
         </button>
       )}
-      {stale && !dismissed && !readOnly && (
-        <>
-          <p className="mt-2 text-xs text-muted-foreground">
+      {/* Where the buttons were, so it is read where Approve was pressed: a
+          fact in the card's own tone, not an alarm. The reason is the
+          service's sentence, as the record keeps it. */}
+      {stale && (
+        <div
+          role="status"
+          data-testid="stale-reason"
+          className="mt-2 rounded-md border bg-muted/60 px-3 py-2 text-sm text-foreground"
+        >
+          <p>
+            <span className="font-medium">{t('Not applied.')}</span>{' '}
             {reason
-              ? t('Ask the assistant to plan again.')
-              : t('Changed since this plan was made. Ask the assistant to plan again.')}
+              ? /[.!?]$/.test(reason)
+                ? reason
+                : `${reason}.`
+              : t('Changed since this plan was made.')}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={onDiscard} disabled={busy}>
-              <X className="h-4 w-4" /> {t('Discard')}
-            </Button>
-          </div>
-        </>
+          {replanned ? (
+            <p className="mt-1" data-testid="replan-line">
+              {replanning
+                ? t('The assistant is making a new plan.')
+                : t('The assistant was asked for a new plan.')}
+            </p>
+          ) : (
+            !dismissed &&
+            !readOnly && <p className="mt-1">{t('Ask the assistant to plan again.')}</p>
+          )}
+        </div>
+      )}
+      {stale && !dismissed && !readOnly && !replanned && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={onDiscard} disabled={busy}>
+            <X className="h-4 w-4" /> {t('Discard')}
+          </Button>
+        </div>
       )}
       {nothingToWrite && !readOnly && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -365,6 +392,15 @@ export const PlanCard = ({
             <X className="h-4 w-4" /> {t('Discard')}
           </Button>
         </div>
+      )}
+      {undecided && refused && !applying && (
+        <p
+          role="status"
+          data-testid="plan-refused"
+          className="mt-2 rounded-md border bg-muted/60 px-3 py-2 text-sm text-foreground"
+        >
+          {refused}
+        </p>
       )}
       {undecided && !nothingToWrite && !readOnly && (
         <div className="mt-2 flex flex-wrap items-center gap-2">

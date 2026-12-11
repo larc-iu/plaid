@@ -6,7 +6,7 @@
 // `adapter.changePlace`, listed in adapterContract.js). A change the service
 // could not locate falls back to its label whole.
 
-import { t } from '../../lib/i18n.js';
+import { msg, t } from '../../lib/i18n.js';
 
 export const ROWS_COLLAPSED = 12;
 
@@ -162,6 +162,11 @@ export const approvedLine = (recorded) => {
 
 // Why an out-of-date plan was refused, as the service said it, on the card and
 // in the exports.
+// The label of a question the service asked the assistant itself: a new plan,
+// after the plan before it was refused as out of date (plaid-agent
+// core/approval.py `_replan`). Its text is what the model was given.
+export const NEW_PLAN_ASKED = msg('New plan requested');
+
 export const staleLine = (reason) =>
   t('{reason} Nothing was written.', { reason: /[.!?]$/.test(reason) ? reason : `${reason}.` });
 
