@@ -160,9 +160,11 @@ export function documentsApi(client) {
      * @param {string} [options.version] - The `v` of the document's `mediaUrl`. With it the answer may be
      *   cached for a year, and it is null once the recording is replaced.
      * @param {boolean} [options.lanes] - Each channel's envelope too
+     * @param {number | null} [options.timeout] - This read's timeout in ms, in place of the client's. An hour's
+     *   envelope is 14 MB, more than 30 s on a slow line: null or 0 waits as long as it takes.
      * @returns {Promise<ArrayBuffer | null>}
      */
-    mediaEnvelope: async (documentId, { version, lanes } = {}) => {
+    mediaEnvelope: async (documentId, { version, lanes, timeout } = {}) => {
       try {
         return await client._request(
           "GET",
@@ -170,6 +172,7 @@ export function documentsApi(client) {
           {
             binaryResponse: true,
             queryParams: { v: version, lanes: lanes ? true : undefined },
+            timeout,
           },
         );
       } catch (e) {

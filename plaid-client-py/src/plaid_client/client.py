@@ -2012,7 +2012,7 @@ class DocumentsResource(_MetadataMethods, _Resource):
                              on_download_progress=on_progress, timeout=timeout)
 
     def media_envelope(self, document_id: str, *, version: str | None = None,
-                       lanes: bool = False) -> bytes | None:
+                       lanes: bool = False, timeout=_UNSET) -> bytes | None:
         """Get the waveform envelope core computed when the document's
         recording was stored, for a PCM WAV recording only: a little-endian
         binary file of a 32-byte header (``PLWE``, format version 1, channel
@@ -2029,10 +2029,13 @@ class DocumentsResource(_MetadataMethods, _Resource):
                 answer may be cached for a year, and it is None once the
                 recording is replaced.
             lanes: Each channel's envelope too
+            timeout: This read's timeout in seconds, in place of the
+                client's, as for ``get_media``. None or 0 waits as long as it
+                takes.
         """
         try:
             return self._request('GET', f'/api/v1/documents/{segment(document_id)}/media/envelope',
-                                 binary_response=True,
+                                 binary_response=True, timeout=timeout,
                                  query_params={'v': version, 'lanes': True if lanes else None})
         except PlaidAPIError as e:
             if e.status == 404:

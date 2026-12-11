@@ -146,7 +146,11 @@ describe("useMediaOperations: core's envelope", () => {
   it("draws core's envelope, asked at the recording's version, and reads no whole file", async () => {
     const mediaEnvelope = vi.fn(async () => ENVELOPE);
     const h = await mount({ mediaEnvelope });
-    expect(mediaEnvelope).toHaveBeenCalledWith('doc-1', { version: `17-${version}`, lanes: false });
+    expect(mediaEnvelope).toHaveBeenCalledWith('doc-1', {
+      version: `17-${version}`,
+      lanes: false,
+      timeout: 0,
+    });
     expect(h.api.waveform.envelope.peaks.length).toBeGreaterThan(0);
     expect(h.api.channelCount).toBe(2);
     expect(h.api.waveform.needsFile).toBe(false);

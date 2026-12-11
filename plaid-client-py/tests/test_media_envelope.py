@@ -54,3 +54,17 @@ def test_a_refusal_is_raised():
     with pytest.raises(PlaidAPIError) as e:
         client.documents.media_envelope('d1')
     assert e.value.status == 403
+
+
+def test_timeout_replaces_the_clients_for_this_read():
+    client, _ = _client(_envelope())
+    seen = []
+    real = client.documents._request
+
+    def spy(method, path, **kwargs):
+        seen.append(kwargs.get('timeout'))
+        return real(method, path, **kwargs)
+
+    client.documents._request = spy
+    client.documents.media_envelope('d1', timeout=0)
+    assert seen == [0]

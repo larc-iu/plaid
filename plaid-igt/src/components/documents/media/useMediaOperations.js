@@ -586,6 +586,9 @@ export const useMediaOperations = () => {
         ? client.documents.mediaEnvelope(documentId, {
             version: mediaVersionOf(mediaSrcUrl) ?? undefined,
             lanes: perChannel,
+            // An hour's is 14 MB, minutes on a slow line, and the waveform
+            // waits for it as it waited for the recording.
+            timeout: 0,
           })
         : Promise.resolve(null),
     [client, documentId, mediaSrcUrl],

@@ -66,3 +66,14 @@ test("a refusal is thrown", async () => {
     (e) => e.status === 403,
   );
 });
+
+test("timeout replaces the client's for this read", async () => {
+  const client = new PlaidClient("http://core", "tok");
+  const seen = [];
+  client._request = async (method, path, opts) => {
+    seen.push(opts);
+    return new ArrayBuffer(0);
+  };
+  await client.documents.mediaEnvelope("d1", { timeout: 0 });
+  assert.equal(seen[0].timeout, 0);
+});
