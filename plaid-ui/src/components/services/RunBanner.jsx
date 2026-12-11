@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { Button } from '../ui/button.jsx';
 import { Progress } from '../ui/progress.jsx';
@@ -18,8 +18,9 @@ import { t } from '../../lib/i18n.js';
 //
 // The props are the write lock's holder (useWriteLock): `steps` always names
 // at least one, `percent` null is unknown and pulses, `cancel` is Stop.
-// `paused` false leaves out "Editing paused.", for an assistant job, which
-// holds no write lock and leaves the document editable. `still` keeps the
+// `paused` false leaves out "Editing paused.", for an assistant job or a run
+// on the run slot (speech detection), which hold no write lock and leave the
+// document editable. `still` keeps the
 // icon from turning, for a job whose worker has gone silent.
 const Running = ({ className, ...rest }) => (
   <Loader2 className={cn(className, 'animate-spin')} {...rest} />
@@ -111,5 +112,18 @@ export function RunBanner({
         {place ? t('Step {i} of {n}. {message}', { ...step, message: said }) : said}
       </p>
     </Notice>
+  );
+}
+
+// The banner of a run that holds no write lock (runSlot.js), in its own box
+// beside the lock's: it reads the slot alone, so each report the run makes
+// draws this and nothing else. Nothing while the slot is empty.
+export function RunSlotBanner({ slot, className }) {
+  const shown = useSyncExternalStore(slot.subscribe, slot.get);
+  if (!shown) return null;
+  return (
+    <div className={className}>
+      <RunBanner {...shown} paused={false} />
+    </div>
   );
 }

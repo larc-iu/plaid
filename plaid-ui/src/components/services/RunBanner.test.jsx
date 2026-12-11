@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
-import { RunBanner } from './RunBanner.jsx';
+import { RunBanner, RunSlotBanner } from './RunBanner.jsx';
+import { createRunSlot } from '../../domain/runSlot.js';
 
 // The banner is the one place a run's progress shows. It is information, not a
 // warning (Luke, 2026-11-12: "red means error and this is not an error"): the
@@ -136,6 +137,41 @@ describe('RunBanner', () => {
     await view.rerender(at(false));
     expect(view.container.textContent).not.toContain('Editing paused.');
     expect(view.container.textContent).toMatch(/^Assistant job0:00/);
+    await view.unmount();
+  });
+});
+
+// A run that holds no lock (speech detection) shows through the run slot, in
+// the same banner, without "Editing paused.": the document stays editable.
+describe('RunSlotBanner', () => {
+  it('shows the run on the slot, follows its progress, and goes when it ends', async () => {
+    const slot = createRunSlot();
+    const onCancel = vi.fn();
+    const view = await renderComponent(<RunSlotBanner slot={slot} className="px-6" />);
+    expect(view.container.querySelector('[data-run-banner]')).toBe(null);
+
+    let run;
+    await view.step(() => {
+      run = slot.show('Detect speech', { onCancel });
+      run.report({ message: 'Detecting speech…' });
+    });
+    const banner = view.container.querySelector('[data-run-banner]');
+    expect(banner.getAttribute('data-tone')).toBe('info');
+    expect(banner.textContent).toContain('Detect speech');
+    expect(banner.textContent).not.toContain('Editing paused.');
+    expect(text(status(view))).toBe('Detecting speech…');
+    expect(bar(view).getAttribute('aria-valuenow')).toBe(null);
+
+    await view.step(() => run.report({ percent: 30 }));
+    expect(bar(view).getAttribute('aria-valuenow')).toBe('30');
+
+    const stop = [...banner.querySelectorAll('button')].find((b) => b.textContent === 'Stop');
+    await view.step(() => stop.click());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(text(status(view))).toBe('Stopping…');
+
+    await view.step(() => run.end());
+    expect(view.container.querySelector('[data-run-banner]')).toBe(null);
     await view.unmount();
   });
 });

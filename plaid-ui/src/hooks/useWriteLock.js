@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { holdRun } from './useSavingGuard.js';
-import { t } from '../lib/i18n.js';
+import { holderOf, startOf } from '../domain/runSlot.js';
 
 // The document's write lock, held while a service run is writing to it.
 //
@@ -13,7 +13,7 @@ import { t } from '../lib/i18n.js';
 // Only runs that WRITE take the lock. Speech detection does not: neither the
 // in-browser model nor a `detect-speech` service writes anything, and a
 // proposal becomes a segment by being typed into, so locking would break the
-// gesture the feature exists for.
+// gesture the feature exists for. Its banner is the run slot's (runSlot.js).
 //
 // The lock also carries the run's progress, because the banner it puts over
 // the document (RunBanner) is the one place a run shows: its dialog closes
@@ -79,33 +79,9 @@ export function useWriteLock() {
         if (released) return;
         setHeld((cur) => (cur ? { ...cur, ...patch } : cur));
       };
-      // What the worker reports. A percent left out stays as it was, and null
-      // means unknown. An empty message keeps the last real one.
-      const report = ({ percent, message } = {}) => {
-        const patch = {};
-        if (percent !== undefined) patch.percent = Number.isFinite(percent) ? percent : null;
-        if (message) patch.message = message;
-        if (Object.keys(patch).length) update(patch);
-      };
-      // Stop says so on the banner at once, for every run: a stop is answered
-      // at the worker's next checkpoint, which may be a while, and the banner
-      // is the only place the run shows (REV-RUN-2).
-      const cancel = onCancel
-        ? () => {
-            report({ percent: null, message: t('Stopping…') });
-            return onCancel();
-          }
-        : null;
-      setHeld({
-        label,
-        startedAt: Number.isFinite(startedAt) ? startedAt : Date.now(),
-        steps: steps?.length ? steps : [label],
-        stepIndex: 0,
-        // Unknown until the worker says otherwise, never 0%.
-        percent: null,
-        message: '',
-        cancel,
-      });
+      // What the worker reports, and the banner's Stop (runSlot.js).
+      const holder = holderOf(update, onCancel);
+      setHeld(startOf(label, { startedAt, steps, cancel: holder.cancel }));
       const release = () => {
         if (released) return; // a release called twice must not free a later run
         released = true;
@@ -117,13 +93,9 @@ export function useWriteLock() {
       holderRef.current = { onLeave, release };
       return {
         release,
-        // Move to step `index`. A step starts with its fraction unknown, and its
-        // name is the status line until the worker says something.
-        step: (index) => update({ stepIndex: index, percent: null, message: '' }),
-        report,
-        // A service's progress event, as a request's `onProgress`: one with no
-        // percent says the fraction is unknown.
-        onProgress: (event) => report({ percent: event?.percent ?? null, message: event?.message }),
+        step: holder.step,
+        report: holder.report,
+        onProgress: holder.onProgress,
       };
     },
     [],

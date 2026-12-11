@@ -17,7 +17,8 @@ import { useSavingGuard } from '../../hooks/useSavingGuard.js';
 import { useTabParam } from '../../hooks/useTabParam.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { useValidateOnOpen } from '../../hooks/useValidateOnOpen.js';
-import { RunBanner } from '../services/RunBanner.jsx';
+import { RunBanner, RunSlotBanner } from '../services/RunBanner.jsx';
+import { createRunSlot } from '../../domain/runSlot.js';
 import { canEditProject, canManageProject, canStopJob } from '../../domain/permissions.js';
 import { bannerProps, jobStoppable } from '../../domain/jobs.js';
 import { useActiveJob } from '../../hooks/useActiveJob.js';
@@ -241,6 +242,10 @@ const DocumentEditor = ({ app, documentClient }) => {
   // A run this page did not finish, picked back up: the service kept working
   // while the tab was away, and the result is still waiting.
   useResumedRun(client, doc, writeLock.acquire, app.runNotices);
+  // A run that writes nothing shows on the banner too, in the same place,
+  // and leaves the document editable: it holds no lock (runSlot.js). One
+  // store for the shell's life, read only by its banner.
+  const [runSlot] = useState(createRunSlot);
 
   // The project's assistant job, read while the document is open. It shows
   // the run banner on the document it is working in (bannerProps), and holds
@@ -560,6 +565,7 @@ const DocumentEditor = ({ app, documentClient }) => {
     services,
     writeLockHeld: writeLock.held,
     acquireWriteLock: writeLock.acquire,
+    runSlot,
     setChromeBusy,
     assistantAvailable,
     askAssistant,
@@ -664,6 +670,10 @@ const DocumentEditor = ({ app, documentClient }) => {
           )}
         </div>
       )}
+      <RunSlotBanner
+        slot={runSlot}
+        className={wide ? DOC_GUTTER : cn('max-w-[1320px]', DOC_GUTTER)}
+      />
 
       {app.tabs.long?.includes(tab) && isLongDocument(words) && (
         <div className={wide ? DOC_GUTTER : cn('max-w-[1320px]', DOC_GUTTER)}>
