@@ -1083,6 +1083,26 @@ describe('header lines (polish 2026-10-02, H8-BULK)', () => {
     expect(guessColumns(csv, FIELDS, humanize)).toMatchObject({ skip: 1, hasHeader: true });
   });
 
+  it('reads a wide header that names the form and one field as the header', () => {
+    // A CLDF EntryTable: most columns name no field, and the header still
+    // names the form and the part of speech.
+    const { rows } = parseTable(
+      'ID,Language_ID,Headword,Part_Of_Speech,Etymology,Register,Stem,Valency\nLX1,xx,miro,n,,,,\nLX2,xx,talu,v,,,,1\n',
+    );
+    expect(guessColumns(rows, FIELDS, humanize)).toEqual({
+      skip: 0,
+      hasHeader: true,
+      subHeader: false,
+      mapping: [IGNORE, IGNORE, FORM, 'pos', IGNORE, IGNORE, IGNORE, IGNORE],
+    });
+  });
+
+  it('reads a wide row that names one column as data', () => {
+    // One gloss that happens to be "word" is no header.
+    const { rows } = parseTable('kat\tword\tn\tkata\tx\nmiro\tstone\tn\tmira\ty\n');
+    expect(guessColumns(rows, FIELDS, humanize)).toMatchObject({ skip: 0, hasHeader: false });
+  });
+
   it('reads a row the user picks with the first-row bar, and as told by the checkbox (H8-BULK-3)', () => {
     const { rows } = parseTable(
       'Lamkang word list 2024\nLamkang\tEnglish\tPart of speech\nka\tI\tpron\n',

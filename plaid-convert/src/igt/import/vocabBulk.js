@@ -344,21 +344,26 @@ const HEADER_SCAN = 10;
 const nonBlankCells = (cells) => cells.filter((c) => String(c ?? '').trim() !== '');
 
 /**
- * Does a row read as a header? At least half of its non-blank cells name
- * something we know. A lone cell is a header only in a one-column table, and
- * only when it names the form: anything else is a title or a word. A row of
- * two or more cells names the form or two columns (`ka<TAB>meaning` is data).
- * `strict`, for a row the scan finds below the first, asks for both, since a
- * word list whose glosses happen to include "type" or "meaning" has a row
- * that reads as a header, and taking it would drop the rows above it.
+ * Does a row read as a header? Counted, never weighed against the row's width:
+ * two of its cells name a column (the form or a field), or, in a row of two
+ * cells, one names the form (`ka<TAB>meaning` is data). However many other
+ * cells it has: a dictionary's table has many columns no field is named for
+ * (a CLDF EntryTable's ID, Language_ID, Etymology), and its header still names
+ * the form and the part of speech. A lone cell is a header only in a
+ * one-column table, and only when it names the form: anything else is a title
+ * or a word. `strict`, for a row the scan finds below the first, asks for the
+ * form and one other column, since a word list whose glosses happen to include
+ * "type" or "meaning" has a row that reads as a header, and taking it would
+ * drop the rows above it.
  */
 const readsAsHeader = (ranked, cells, colCount, strict) => {
   const nonBlank = nonBlankCells(cells).length;
   const matched = ranked.filter(Boolean).length;
   const hasForm = ranked.some((m) => m?.target === FORM);
-  if (!matched || matched * 2 < nonBlank) return false;
+  if (!matched) return false;
   if (nonBlank === 1) return colCount === 1 && hasForm;
-  return strict ? hasForm && matched >= 2 : hasForm || matched >= 2;
+  if (strict) return hasForm && matched >= 2;
+  return matched >= 2 || (hasForm && nonBlank === 2);
 };
 
 // A line of machine keys, as some exports put under the human header
