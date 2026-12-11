@@ -2640,6 +2640,7 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
     b = at(b)
     forms = _followed_forms(project, before, stored_tl, people_kept=stamps is not None and stamps.machine)
     sents = sorted((t['begin'], t['end'], t['id']) for t in (sent_layer or {}).get('tokens') or [])
+    sent_marks = {t['id']: t.get('metadata') for t in (sent_layer or {}).get('tokens') or []}
     seeded: List[Dict[str, Any]] = []
     if not sents:
         # A text with no sentence (an empty one, or an edit that took them
@@ -2656,7 +2657,12 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
             continue
         sb, se, sid = hit
         made = new_id()
-        splits.append((sid, p, made))
+        # The new piece takes what the server copies from the sentence cut
+        # (preserveOnSplit). One that holds only the text typed is a
+        # sentence the writer made, which carries no mark, as the Media
+        # tab's cut for a new segment's text (PROVAUDIT B1).
+        marked = any(k in (sent_marks.get(sid) or {}) for k in CLEAR_PROV)
+        splits.append((sid, p, made, marked and not new_body[region_end:se].strip()))
         sents.remove(hit)
         sents.extend([(sb, p, sid), (p, se, made)])
         sents.sort()
@@ -2675,8 +2681,10 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                 fb.tokens.bulk_update(retyped[i:i + FORM_CHUNK])
             if seeded:
                 fb.tokens.bulk_create(seeded)
-            for sid, p, made in splits:
+            for sid, p, made, typed in splits:
                 fb.tokens.split(sid, p, id=made)
+                if typed:
+                    fb.tokens.patch_metadata(made, metadata_ops(CLEAR_PROV))
             if spans:
                 if spans['delete']:
                     fb.spans.bulk_delete(spans['delete'])
