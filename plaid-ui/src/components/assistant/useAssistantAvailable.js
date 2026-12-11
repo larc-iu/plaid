@@ -27,9 +27,9 @@ import { t } from '../../lib/i18n.js';
 // one's requests but its runner's (`servesYou`), so it is not offered.
 //
 // And only one that writes the conversation record itself, taking a request
-// for each thing the reader does (`extras.record` 3, plaid_agent/core/ops.py):
+// for each thing the reader does (`extras.record` 4, plaid_agent/core/ops.py):
 // this page writes none of it. The assistants are restarted with a deploy.
-const RECORD_PROTOCOL = 3;
+const RECORD_PROTOCOL = 4;
 
 export const assistantsAmong = (services, app) =>
   filterServicesByTask(services || [], TASKS.ASSIST).filter(

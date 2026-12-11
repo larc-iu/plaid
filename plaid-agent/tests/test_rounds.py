@@ -359,9 +359,9 @@ def test_a_dead_turns_rounds_are_kept_until_the_conversation_goes(monkeypatch):
     assert not [k for (_u, k) in client.user_data.store if ':round:' in k]
 
 
-def test_the_page_protocol_is_three():
+def test_the_page_protocol_is_four():
     from plaid_agent.core.ops import RECORD_PROTOCOL
-    assert RECORD_PROTOCOL == 3
+    assert RECORD_PROTOCOL == 4
     assert build_meta  # imported for the store helpers above
     assert TurnResult
     assert service_mod

@@ -31,7 +31,7 @@ export const SERVICE = {
   serviceId: 'igt:assist:one',
   serviceName: 'Assistant one',
   online: true,
-  extras: { tasks: ['assist'], app: 'igt', record: 3, model: 'sonnet' },
+  extras: { tasks: ['assist'], app: 'igt', record: 4, model: 'sonnet' },
 };
 
 export const META = {

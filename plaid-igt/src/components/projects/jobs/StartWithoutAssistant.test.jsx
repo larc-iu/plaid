@@ -14,7 +14,7 @@ const { StartWithoutAssistant } = await import('./StartJobDialog.jsx');
 const ASSISTANT = {
   serviceId: 'igt:assist:m',
   online: true,
-  extras: { tasks: ['assist'], app: 'igt', record: 3 },
+  extras: { tasks: ['assist'], app: 'igt', record: 4 },
 };
 
 const clientOf = (services = [ASSISTANT]) => ({

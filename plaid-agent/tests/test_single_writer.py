@@ -76,7 +76,7 @@ def test_a_request_with_no_op_is_from_an_old_page_and_is_refused_with_a_reload_l
 def test_the_service_says_it_takes_ops():
     import inspect
     from plaid_agent.core.ops import RECORD_PROTOCOL
-    assert RECORD_PROTOCOL == 3
+    assert RECORD_PROTOCOL == 4
     assert "self.extras['record'] = RECORD_PROTOCOL" in inspect.getsource(service_mod.BaseAssistantService.setup)
 
 
