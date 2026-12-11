@@ -89,8 +89,11 @@ const EMPTY = [];
 // browser's every frame walks the whole page, and a recording with speech
 // detection run has a thousand rows: drawing them all every frame of playback
 // was most of what a frame cost. The rows stay in the page, so focus, find
-// and screen readers reach them as before.
-const ROW_OFFSCREEN = '[content-visibility:auto] [contain-intrinsic-size:auto_2.75rem]';
+// and screen readers reach them as before. A skipped row keeps the height of
+// a one-line row by its min-height: Chrome ignores contain-intrinsic-size on
+// a grid, and skipped rows were 10 px tall, so a scroll to a row far down a
+// long transcript landed hundreds of rows off (REV M4).
+const ROW_OFFSCREEN = '[content-visibility:auto] min-h-11';
 // The row of the segment or proposal selected (on the timeline, or by moving
 // into the row): a ring, apart from the playback mark, which is its colour.
 const ROW_SELECTED = 'ring-2 ring-ring/70';
@@ -1604,8 +1607,9 @@ export const TranscriptList = memo(function TranscriptList({
   // A row a quarter of the way down the box. Rows off screen are laid out at
   // an estimated height until they are first drawn, so the first scroll on a
   // long transcript lands short (REV M4): the place is measured again on the
-  // next frames, once the rows around it have their real height, until it
-  // holds.
+  // next four frames, once the rows around it have their real height. The box
+  // does no scroll anchoring, which moved the rows again after the last
+  // measure as the rows drawn changed height.
   const revealFrame = useRef(0);
   const revealRow = useCallback((id, { onlyIfHidden = false } = {}) => {
     const box = listRef.current;
@@ -1616,19 +1620,16 @@ export const TranscriptList = memo(function TranscriptList({
     const offset = offsetOf(row);
     if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) return;
     const place = (r) => {
-      const want = box.clientHeight * 0.25;
-      const off = offsetOf(r);
-      const before = box.scrollTop;
-      box.scrollTop = Math.max(0, off + before - want);
-      return box.scrollTop !== before;
+      box.scrollTop = Math.max(0, offsetOf(r) + box.scrollTop - box.clientHeight * 0.25);
     };
     place(row);
     cancelAnimationFrame(revealFrame.current);
     let left = 4;
     const settle = () => {
       const r = find();
-      if (!r || !listRef.current || !place(r) || --left === 0) return;
-      revealFrame.current = requestAnimationFrame(settle);
+      if (!r || !listRef.current) return;
+      place(r);
+      if (--left > 0) revealFrame.current = requestAnimationFrame(settle);
     };
     revealFrame.current = requestAnimationFrame(settle);
   }, []);
@@ -2213,7 +2214,7 @@ export const TranscriptList = memo(function TranscriptList({
           timeline picks scroll their row into view. */}
       <div
         ref={listRef}
-        className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1"
+        className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1 [overflow-anchor:none]"
         // Caught here rather than in each row's own handler: keydown bubbles,
         // so one listener covers the text, the speaker and both time boxes of
         // every row, present and proposed, and adding a row cannot forget it.
