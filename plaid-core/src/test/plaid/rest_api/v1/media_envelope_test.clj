@@ -3,7 +3,9 @@
   when a PCM WAV recording is stored (`plaid.media.envelope`). Its life is
   the recording's: an upload makes it, a replacement remakes or removes it,
   a copy carries it, and every delete takes it. It is read as the recording
-  is, by the same people, with the same `?v=` and media token."
+  is, by the same people, with the same `?v=` and media token. It is kept
+  gzipped and sent so to a client that takes gzip, and unpacked to one that
+  does not (a ring mock request sends no Accept-Encoding)."
   (:require [clojure.java.io :as io]
             [plaid.fixtures :as fix]
             [clojure.test :refer [deftest is testing use-fixtures]]
@@ -12,6 +14,7 @@
                                     user2-request with-clean-db api-call]]
             [plaid.media.envelope :as envelope]
             [plaid.media.storage :as media]
+            [plaid.server.middleware :as middleware]
             [plaid.server.config :as config]
             [plaid.test-helpers :refer [delete-tree! create-test-project create-test-document
                                         mp3-file add-project-reader]]
@@ -69,7 +72,9 @@
    (let [resp (rest-handler (request-fn :get (str (envelope-path did) query)))]
      (cond-> resp (= 200 (:status resp)) (assoc :bytes (body-bytes resp))))))
 
-(defn- envelope-file [did] (envelope/envelope-file (media/get-media-dir) did))
+(defn- envelope-file
+  ([did] (envelope-file did false))
+  ([did lanes?] (envelope/envelope-file (media/get-media-dir) did lanes?)))
 
 (defn- peaks-of
   "The peaks of a fixture's .peaks file: everything past the header, which
@@ -77,7 +82,17 @@
   [^bytes b]
   (vec (Arrays/copyOfRange b 32 (alength b))))
 
-(defn- fixture-peaks [name n]
+(defn- lanes-of [^bytes b]
+  (.getShort (doto (java.nio.ByteBuffer/wrap b) (.order java.nio.ByteOrder/LITTLE_ENDIAN)) 8))
+
+(defn- gunzip ^bytes [^bytes b]
+  (with-open [in (java.util.zip.GZIPInputStream. (java.io.ByteArrayInputStream. b))]
+    (.readAllBytes in)))
+
+(defn- fixture-peaks
+  "`n` bytes of a fixture envelope's peaks. A fixture of fewer than 2000
+  buckets is one block, so its first peaks are the averaged ones."
+  [name n]
   (let [b (Files/readAllBytes (.toPath (io/file fixtures name)))]
     (subvec (peaks-of b) 0 n)))
 
@@ -99,10 +114,12 @@
         (is (= 200 (:status resp)))
         (testing "the header and the averaged envelope, with no lanes unless asked"
           (is (= (+ 32 (* 4 buckets)) (alength ^bytes (:bytes resp))))
+          (is (zero? (lanes-of (:bytes resp))))
           (is (= (fixture-peaks "pcm16-stereo.peaks" (* 4 buckets)) (peaks-of (:bytes resp)))))
         (testing "with lanes=true, each channel's too"
           (let [lanes (get-envelope admin-request did (str "?v=" version "&lanes=true"))]
             (is (= (+ 32 (* 3 4 buckets)) (alength ^bytes (:bytes lanes))))
+            (is (= 2 (lanes-of (:bytes lanes))))
             (is (= (fixture-peaks "pcm16-stereo.peaks" (* 3 4 buckets)) (peaks-of (:bytes lanes))))
             (is (not= (get-in resp [:headers "ETag"]) (get-in lanes [:headers "ETag"])))))
         (testing "binary, cached for a year as the versioned recording is"
@@ -118,6 +135,42 @@
             (is (not= "private, max-age=31536000, immutable" (get-in bare [:headers "Cache-Control"])))))
         (testing "a v naming another recording is 404"
           (is (= 404 (:status (get-envelope admin-request did "?v=1-2")))))))))
+
+(deftest it-is-sent-gzipped-as-it-is-kept
+  (with-media-dir*
+    (fn []
+      (let [[_ did] (doc-with-wav! "pcm16-stereo.wav")
+            version (media/media-version did)
+            gz-get (fn [query & [etag]]
+                     (rest-handler (cond-> (-> (admin-request :get (str (envelope-path did) query))
+                                               (mock/header "accept-encoding" "gzip, deflate, br"))
+                                     etag (mock/header "if-none-match" etag))))]
+        (doseq [[query lanes?] [[(str "?v=" version) false] [(str "?v=" version "&lanes=true") true]]]
+          (testing (if lanes? "with lanes" "without lanes")
+            (let [resp (gz-get query)
+                  sent (body-bytes resp)
+                  kept (Files/readAllBytes (.toPath (envelope-file did lanes?)))
+                  plain (get-envelope admin-request did query)]
+              (is (= 200 (:status resp)))
+              (is (= "gzip" (get-in resp [:headers "Content-Encoding"])))
+              (is (= "Accept-Encoding" (get-in resp [:headers "Vary"])))
+              (testing "the file as it is kept, its length the gzipped one"
+                (is (Arrays/equals kept sent))
+                (is (= (str (alength kept)) (str (get-in resp [:headers "Content-Length"])))))
+              (testing "unpacked, what a client without gzip gets"
+                (is (nil? (get-in plain [:headers "Content-Encoding"])))
+                (is (Arrays/equals ^bytes (:bytes plain) (gunzip sent))))
+              (testing "its own ETag, and 304 for it"
+                (let [etag (get-in resp [:headers "ETag"])]
+                  (is (re-find #"-gz\"$" etag))
+                  (is (= 304 (:status (gz-get query etag))))
+                  (testing "not for the unpacked one's"
+                    (is (= 200 (:status (gz-get query (get-in plain [:headers "ETag"]))))))))
+              (testing "core's response gzip leaves it alone"
+                (let [wrapped ((middleware/wrap-gzip-response (constantly resp))
+                               {:headers {"accept-encoding" "gzip"}})]
+                  (is (identical? (:body resp) (:body wrapped)))
+                  (is (= (:headers resp) (:headers wrapped))))))))))))
 
 (deftest no-envelope-is-404
   (with-media-dir*
@@ -181,9 +234,11 @@
           (let [d2 (create-test-document admin-request pid "Another")]
             (is (= 201 (:status (upload-wav! d2 "pcm24-stereo.wav"))))
             (is (.exists (envelope-file d2)))
+            (is (.exists (envelope-file d2 true)))
             (is (= 204 (:status (api-call admin-request {:method :delete
                                                          :path (str "/api/v1/projects/" pid)}))))
-            (is (not (.exists (envelope-file d2))))))
+            (is (not (.exists (envelope-file d2))))
+            (is (not (.exists (envelope-file d2 true))))))
         (testing "an envelope whose document is gone is swept"
           (let [stray (envelope-file (java.util.UUID/randomUUID))]
             (spit stray "stray")
