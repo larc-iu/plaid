@@ -73,7 +73,7 @@ const fillPeaks = (peaks, channels, length, from, to) => {
 // sample of a long one. An hour's million were sorted whole, a tenth of a
 // second with the page frozen, for a percentile a sample gives as well.
 const LEVEL_SAMPLE = 50_000;
-const levelOf = (peaks) => {
+export const levelOf = (peaks) => {
   const step = Math.max(1, Math.floor(peaks.length / LEVEL_SAMPLE));
   const sample = new Float32Array(Math.ceil(peaks.length / step));
   for (let i = 0, k = 0; i < peaks.length; i += step, k += 1) sample[k] = peaks[i];
@@ -146,6 +146,12 @@ const sampleOf = ({ tag, bitsPerSample }) => {
  * for and there is more than one, else null. Null for a coding it cannot
  * read, or once `cancelled()` says the recording is no longer wanted.
  *
+ * `onSlice(from, to, mono, lanes)`, when given, is told each time buckets
+ * `from` to `to` are final, with the arrays being filled: a recording read as
+ * it arrives can be drawn as far as it has come. `slice` is how many buckets
+ * are read at once. Each bucket is reduced from its own frames alone, so the
+ * envelope is the same whatever the slice.
+ *
  * @returns {Promise<{envelope: {peaks: Float32Array, level: number},
  *   envelopes: Array<{peaks: Float32Array, level: number}>|null,
  *   channelCount: number}|null>}
@@ -154,7 +160,13 @@ export const peaksOfPcmWav = async (
   read,
   info,
   duration,
-  { perChannel = false, pause = nextTask, cancelled = () => false } = {},
+  {
+    perChannel = false,
+    pause = nextTask,
+    cancelled = () => false,
+    onSlice = null,
+    slice = BUCKETS_PER_SLICE,
+  } = {},
 ) => {
   const sample = sampleOf(info);
   const { channels, blockAlign, dataOffset, dataSize } = info;
@@ -169,8 +181,8 @@ export const peaksOfPcmWav = async (
       ? Array.from({ length: channels }, () => new Float32Array(mono.length))
       : null;
   const per = frames / mono.length;
-  for (let from = 0; from < mono.length; from += BUCKETS_PER_SLICE) {
-    const to = Math.min(mono.length, from + BUCKETS_PER_SLICE);
+  for (let from = 0; from < mono.length; from += slice) {
+    const to = Math.min(mono.length, from + slice);
     // The frames under buckets `from` to `to`, as fillPeaks takes them.
     const first = Math.floor(from * per);
     const last = Math.min(frames, Math.max(Math.floor((to - 1) * per) + 1, Math.floor(to * per)));
@@ -197,6 +209,7 @@ export const peaksOfPcmWav = async (
       }
       mono[i] = peak;
     }
+    onSlice?.(from, to, mono, lanes);
     if (to < mono.length) {
       await pause();
       if (cancelled()) return null;
@@ -215,7 +228,8 @@ export const peaksOfPcmWav = async (
  * TIMELINE's pixels, so the slice of the envelope is the slice of the
  * recording under that stretch, and a bar lands on the time it belongs to.
  * `height` is the lane's, the whole track unless the track is split into a
- * lane per channel.
+ * lane per channel. `filled` is how many buckets hold their peak yet, from
+ * the start (all of them unless given): no bar is made past it.
  */
 export const barsFor = ({
   peaks,
@@ -225,6 +239,7 @@ export const barsFor = ({
   timelineWidth,
   drawWidth,
   height = TIMELINE_HEIGHT,
+  filled = peaks?.length ?? 0,
 }) => {
   if (!peaks?.length || !(timelineWidth > 0) || !(drawWidth > 0)) return [];
   const available = (height * WAVEFORM_AVAILABLE_HEIGHT) / TIMELINE_HEIGHT;
@@ -237,7 +252,8 @@ export const barsFor = ({
   const bars = [];
   for (let i = 0; i < count; i += 1) {
     const start = Math.max(0, Math.floor(from + i * per));
-    const end = Math.min(peaks.length, Math.max(start + 1, Math.floor(from + (i + 1) * per)));
+    if (start >= filled) break;
+    const end = Math.min(filled, Math.max(start + 1, Math.floor(from + (i + 1) * per)));
     let peak = 0;
     for (let j = start; j < end; j += 1) if (peaks[j] > peak) peak = peaks[j];
     const barHeight = Math.max(MIN_BAR_HEIGHT, Math.min(1, peak / level) * available);

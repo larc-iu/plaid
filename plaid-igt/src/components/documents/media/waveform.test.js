@@ -107,6 +107,26 @@ describe('barsFor', () => {
     for (const bar of bars) expect(bar.y + bar.height / 2).toBeCloseTo(50, 5);
   });
 
+  it('draws only as far as the envelope is filled, and that stretch as the whole would', () => {
+    // The first second of three is in: bars over its pixels, none after.
+    const all = barsFor({ peaks, level, left: 0, width: 900, timelineWidth: 900, drawWidth: 900 });
+    const some = barsFor({
+      peaks,
+      level,
+      left: 0,
+      width: 900,
+      timelineWidth: 900,
+      drawWidth: 900,
+      filled: peaks.length / 3,
+    });
+    expect(some.length).toBeGreaterThan(0);
+    expect(Math.max(...some.map((b) => b.x))).toBeLessThan(300);
+    expect(some).toEqual(all.slice(0, some.length));
+    expect(
+      barsFor({ peaks, level, left: 0, width: 900, timelineWidth: 900, drawWidth: 900, filled: 0 }),
+    ).toEqual([]);
+  });
+
   it('is empty rather than throwing when there is nothing to draw', () => {
     expect(
       barsFor({ peaks: null, level: 1, left: 0, width: 10, timelineWidth: 10, drawWidth: 10 }),
