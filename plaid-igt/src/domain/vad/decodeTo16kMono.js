@@ -13,6 +13,7 @@
 // average is all anything needs.
 
 import { t } from '@ui/lib/i18n.js';
+import { nextTask } from '../nextTask.js';
 
 const OfflineCtx = () =>
   typeof window !== 'undefined' && (window.OfflineAudioContext || window.webkitOfflineAudioContext);
@@ -22,13 +23,22 @@ export const TARGET_RATE = 16000;
 const channelsOf = (buffer) =>
   Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
 
-const mixToMono = (channels) => {
+// The channels' mean, a slice at a time with the page handed back between
+// slices: an hour of stereo in one go was half a second in which the tab
+// answered nothing, typing in a transcript row included. A slice is a
+// million samples, about a minute of the recording and a few milliseconds.
+const MIX_SLICE = 1 << 20;
+export const mixToMono = async (channels, { pause = nextTask, slice = MIX_SLICE } = {}) => {
   if (channels.length === 1) return channels[0];
   const mono = new Float32Array(channels[0].length);
-  for (const channel of channels) {
-    for (let i = 0; i < mono.length; i++) mono[i] += channel[i];
+  for (let from = 0; from < mono.length; from += slice) {
+    const to = Math.min(mono.length, from + slice);
+    for (const channel of channels) {
+      for (let i = from; i < to; i++) mono[i] += channel[i];
+    }
+    for (let i = from; i < to; i++) mono[i] /= channels.length;
+    if (to < mono.length) await pause();
   }
-  for (let i = 0; i < mono.length; i++) mono[i] /= channels.length;
   return mono;
 };
 
@@ -71,7 +81,7 @@ export async function decodeTo16k(blob, { perChannel = false, signal } = {}) {
       ? samples
       : resampleMono(samples, decoded.sampleRate, TARGET_RATE);
   const channels = channelsOf(decoded);
-  const mono = await at16k(mixToMono(channels));
+  const mono = await at16k(await mixToMono(channels));
   const kept = perChannel && channels.length > 1 ? await Promise.all(channels.map(at16k)) : null;
   return { mono, channels: kept, channelCount: channels.length };
 }

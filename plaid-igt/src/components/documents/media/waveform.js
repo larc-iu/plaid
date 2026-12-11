@@ -10,6 +10,8 @@
 // sharp. So only the stretch on screen is drawn, and a window of a few
 // thousand pixels is nowhere near the cap.
 
+import { nextTask } from '../../../domain/nextTask.js';
+
 export const TIMELINE_HEIGHT = 100;
 const WAVEFORM_AVAILABLE_HEIGHT = 90;
 const MIN_BAR_HEIGHT = 2;
@@ -206,19 +208,6 @@ export const peaksOfPcmWav = async (
     channelCount: channels,
   };
 };
-
-// The next task, through a message rather than a timer: a tab in the
-// background runs a chain of zero timers once a second, which made a long
-// recording's envelope take most of a minute there.
-const nextTask = () =>
-  new Promise((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      resolve();
-    };
-    channel.port2.postMessage(null);
-  });
 
 /**
  * The bars for one window: each is `{x, y, width, height}` in the drawn
