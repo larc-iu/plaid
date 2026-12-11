@@ -352,12 +352,11 @@ const identityOf = (node, role, sentencesByRole) => {
  * files in the batch's order and `fileCount` counts them. `aliases` are the
  * other names the sentences go by when they join by role alone.
  *
- * A row is keyed by the node it was made from. Where an earlier row has that
- * key, the role suggested for it follows in brackets, `Paragraph:default
- * (utterance)`, and again for as long as the key is taken, so no two rows
- * share a key whatever a tier is named. A choice made on a row holds while
- * files come and go, as long as the suggestion for it holds, and the
- * suggestion is made from the files of its tree shape together.
+ * A row is keyed by the place in the tree it was made from (keyRows): the
+ * bare place where it is that place's one row, the place and its suggested
+ * role, `Paragraph:default (utterance)`, on every row where the place has
+ * several. A key therefore never names a row of another role, whatever the
+ * sizes or the order of the files.
  *
  * `apart` is set where the sentences, words or morphemes of some files are
  * one row and those of other files another (splitRoles). A node under such a
@@ -401,8 +400,8 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
           row.aliases.push(node.baseName);
         }
       } else {
-        let key = node.key;
-        while (rows.has(key)) key = `${key} (${role})`;
+        // Named for good by keyRows, once every row is made.
+        const key = `\u0000${rows.size}`;
         row = {
           ...node,
           key,
@@ -426,7 +425,45 @@ function joinGroups(groups, sentencesByRole, order, apart = false) {
     }
   });
   for (const row of rows.values()) row.files.sort((a, b) => order.get(a) - order.get(b));
-  return { rows: orderTree([...rows.values()]), suggested };
+  return keyRows(rows, madeFrom, suggested, groups);
+}
+
+/**
+ * Give each row its key, a fixed rule of its place and its suggested role.
+ * A place with one row is keyed by the place, `ID:utt`. A place with several
+ * rows keys every one of them with its role, `ID:utt (off)` and `ID:utt
+ * (utterance)`, so no row of such a place has the bare key and nothing hangs
+ * on which tree shape is the largest or which file came first. A saved bare
+ * key whose place now has several rows names no row and is refused. Should a
+ * key still be taken (two rows of one place and one role, under split
+ * parents, or a type named like a role in brackets), the role is added again.
+ */
+function keyRows(rows, madeFrom, suggested, groups) {
+  const rowsAt = new Map();
+  for (const tmp of rows.keys()) {
+    const place = madeFrom.get(tmp);
+    rowsAt.set(place, (rowsAt.get(place) ?? 0) + 1);
+  }
+  const keyOf = new Map();
+  const taken = new Set();
+  for (const tmp of rows.keys()) {
+    const place = madeFrom.get(tmp);
+    const role = suggested[tmp];
+    let key = rowsAt.get(place) > 1 ? `${place} (${role})` : place;
+    while (taken.has(key)) key = `${key} (${role})`;
+    taken.add(key);
+    keyOf.set(tmp, key);
+  }
+  const named = {};
+  for (const [tmp, row] of rows) {
+    row.key = keyOf.get(tmp);
+    if (row.parentKey != null) row.parentKey = keyOf.get(row.parentKey);
+    named[row.key] = suggested[tmp];
+  }
+  for (const group of groups) {
+    for (const [nodeKey, tmp] of group.rowOf) group.rowOf.set(nodeKey, keyOf.get(tmp));
+  }
+  return { rows: orderTree([...rows.values()]), suggested: named };
 }
 
 /**

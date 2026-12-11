@@ -491,6 +491,142 @@ describe('a batch whose files differ', () => {
     }
   });
 
+  // REV2-TIERGATE S1: three files with Pause filled, two with ID filled and
+  // a third tier. Each shape suggests its own sentences.
+  const pausedFile = (name) =>
+    file(name, [
+      { id: 'ID', type: 'utt', values: ['1', '2'] },
+      { id: 'Pause', type: 'utt', values: ['uh', 'um', 'hm'] },
+    ]);
+  const notedFile = (name, values) =>
+    file(name, [
+      { id: 'ID', type: 'utt', values },
+      { id: 'Pause', type: 'utt', values: ['uh'] },
+      { id: 'Extra', type: 'utt', values: ['x'] },
+    ]);
+  const fiveFiles = () => [
+    pausedFile('p1.eaf'),
+    pausedFile('p2.eaf'),
+    pausedFile('p3.eaf'),
+    notedFile('n1.eaf', ['uno dos']),
+    notedFile('n2.eaf', ['tres cuatro']),
+  ];
+  const rowOf = (s, name, file) =>
+    s.comparison.nodes.find((n) => n.baseName === name && n.files.includes(file)).key;
+
+  it('gives every row its new suggestion when files are removed, never an old role', () => {
+    let s = adoptBatch(emptySession(), fiveFiles());
+    expect(s.roles[rowOf(s, 'ID', 'n1.eaf')]).toBe(ROLES.UTTERANCE);
+    expect(s.roles[rowOf(s, 'Pause', 'n1.eaf')]).toBe(ROLES.OFF);
+    s = removeFile(s, 'p1.eaf');
+    s = removeFile(s, 'p2.eaf');
+    // Now the noted files are the larger shape. Their rows are as a fresh
+    // pick of the same three files suggests.
+    const fresh = adoptBatch(emptySession(), fiveFiles().slice(2));
+    expect(s.roles).toEqual(fresh.roles);
+    expect(s.roles[rowOf(s, 'ID', 'n1.eaf')]).toBe(ROLES.UTTERANCE);
+    expect(s.roles[rowOf(s, 'Pause', 'n1.eaf')]).toBe(ROLES.OFF);
+    expect(validateBatch(s.comparison, s.roles)).toEqual([]);
+    expect(sessionBuild(s, { media: matchMediaFiles(s.files, []) }).stats.sentences).toBe(5);
+  });
+
+  it('carries a choice onto the row of the same key only, as files are picked again', () => {
+    let s = adoptBatch(emptySession(), fiveFiles());
+    s = setRole(s, rowOf(s, 'ID', 'p1.eaf'), ROLES.UTTERANCE);
+    s = setRole(s, rowOf(s, 'Pause', 'p1.eaf'), ROLES.OFF);
+    const more = [...fiveFiles(), notedFile('n3.eaf', ['cinco']), notedFile('n4.eaf', ['seis'])];
+    s = adoptBatch(s, more);
+    // The paused files keep what was chosen, now that the noted files are
+    // the larger shape, and the noted files take their own suggestion.
+    expect(s.roles[rowOf(s, 'ID', 'p1.eaf')]).toBe(ROLES.UTTERANCE);
+    expect(s.roles[rowOf(s, 'Pause', 'p1.eaf')]).toBe(ROLES.OFF);
+    expect(s.roles[rowOf(s, 'ID', 'n1.eaf')]).toBe(ROLES.UTTERANCE);
+    expect(s.roles[rowOf(s, 'Pause', 'n1.eaf')]).toBe(ROLES.OFF);
+    // So too when the files are removed one by one.
+    for (const gone of ['p1.eaf', 'p2.eaf', 'n1.eaf']) {
+      s = removeFile(s, gone);
+      expect(s.roles[rowOf(s, 'ID', 'p3.eaf')]).toBe(ROLES.UTTERANCE);
+      expect(s.roles[rowOf(s, 'Pause', 'p3.eaf')]).toBe(ROLES.OFF);
+      expect(s.roles[rowOf(s, 'ID', 'n2.eaf')]).toBe(ROLES.UTTERANCE);
+    }
+  });
+
+  it('suggests anew when files come and go, never carrying a suggestion', () => {
+    // One tree shape, whose counts are pooled: with b.eaf, ID holds more
+    // annotations and is the sentences, without it Pause does.
+    const counted = (name, ids, pauses) =>
+      file(name, [
+        { id: 'ID', type: 'utt', values: ids },
+        { id: 'Pause', type: 'utt', values: pauses },
+      ]);
+    const a = () => [
+      counted('a1.eaf', ['1'], ['uh', 'um', 'hm']),
+      counted('a2.eaf', ['2'], ['ah', 'oh', 'eh']),
+    ];
+    const b = counted('b.eaf', ['1', '2', '3', '4', '5', '6', '7', '8', '9'], ['uh']);
+    let s = adoptBatch(emptySession(), [...a(), b]);
+    expect(s.roles['ID:utt']).toBe(ROLES.UTTERANCE);
+    s = removeFile(s, 'b.eaf');
+    expect(s.roles['ID:utt']).toBe(ROLES.OFF);
+    expect(s.roles['Pause:utt']).toBe(ROLES.UTTERANCE);
+    // A choice made is kept on its key, as the suggestion changes under it.
+    s = setRole(s, 'ID:utt', ROLES.UTTERANCE);
+    s = setRole(s, 'Pause:utt', ROLES.OFF);
+    s = adoptBatch(s, a());
+    expect(s.roles['ID:utt']).toBe(ROLES.UTTERANCE);
+    expect(s.roles['Pause:utt']).toBe(ROLES.OFF);
+  });
+
+  it('drops a choice whose key is gone, and the row takes its suggestion', () => {
+    // The paused files alone: ID and Pause are one row each, bare keys.
+    let s = adoptBatch(emptySession(), fiveFiles().slice(0, 3));
+    expect(s.comparison.nodes.map((n) => n.key)).toEqual(['ID:utt', 'Pause:utt']);
+    s = setRole(s, 'ID:utt', ROLES.UTTERANCE);
+    s = setRole(s, 'Pause:utt', ROLES.OFF);
+    // With a noted file each place has two rows, keyed by role, so neither
+    // bare key is a row and both choices are dropped.
+    s = adoptBatch(s, fiveFiles().slice(0, 4));
+    expect(s.rolesChosen.size).toBe(0);
+    expect(s.roles[rowOf(s, 'ID', 'p1.eaf')]).toBe(ROLES.OFF);
+    expect(s.roles[rowOf(s, 'Pause', 'p1.eaf')]).toBe(ROLES.UTTERANCE);
+    // And a choice dropped stays dropped once the key comes back.
+    s = adoptBatch(s, fiveFiles().slice(0, 3));
+    expect(s.roles['ID:utt']).toBe(ROLES.OFF);
+  });
+
+  it('joins a tier to the row made from its own place, so the note under ftA is one row in every file', () => {
+    // The largest shape has a note n under ftA and under ftB (n@A and n@B,
+    // one base name). Two smaller shapes have only ftA's n. Each of their n
+    // could join either row, and joins the one from ftA, its own place.
+    const big = (name) =>
+      file(name, [
+        { id: 'tx', type: 'utt', values: SENTENCES },
+        { id: 'ftA', type: 'free', parent: 'tx', values: TRANSLATIONS },
+        { id: 'n@A', type: 'note', parent: 'ftA', values: ['a', 'b'] },
+        { id: 'ftB', type: 'free', parent: 'tx', values: TRANSLATIONS },
+        { id: 'n@B', type: 'note', parent: 'ftB', values: ['c', 'd'] },
+      ]);
+    const small = (name, extra) =>
+      file(name, [
+        { id: 'tx', type: 'utt', values: SENTENCES },
+        { id: 'ftA', type: 'free', parent: 'tx', values: TRANSLATIONS },
+        { id: 'n@A', type: 'note', parent: 'ftA', values: ['a', 'b'] },
+        { id: extra, type: 'free', parent: 'tx', values: TRANSLATIONS },
+      ]);
+    const result = compareSchemas([
+      big('a.eaf'),
+      big('b.eaf'),
+      big('c.eaf'),
+      small('d.eaf', 'x'),
+      small('e.eaf', 'y'),
+    ]);
+    const notes = result.nodes.filter((n) => n.baseName === 'n');
+    expect(notes.map((n) => [n.key, n.fileCount])).toEqual([
+      ['tx:utt/ftA:free/n:note', 5],
+      ['tx:utt/ftB:free/n:note', 3],
+    ]);
+  });
+
   it('names at most twenty of the rows elsewhere, and counts them all, however many names', () => {
     // A sentence tier of its own name in each of sixty files.
     const result = compareSchemas(
@@ -529,7 +665,7 @@ describe('a batch whose files differ', () => {
     s = setRole(s, field.key, ROLES.OFF);
     expect(s.roles[words.key]).toBe(ROLES.WORD);
     expect(s.roles[field.key]).toBe(ROLES.OFF);
-    expect([...s.rolesChosen]).toEqual(['b.eaf\u0000w']);
+    expect([...s.rolesChosen]).toEqual([field.key]);
   });
 });
 
@@ -540,6 +676,18 @@ describe('the package with files that differ', () => {
     ...options,
   });
   const bytesOf = (name, tiers) => ({ name, bytes: strToU8(eafOf(tiers)) });
+  // Two tree shapes of one place: Pause filled, or a note on ID.
+  const paused = (name) =>
+    bytesOf(name, [
+      { id: 'ID', type: 'utt', values: ['1', '2'] },
+      { id: 'Pause', type: 'utt', values: ['uh', 'um', 'hm'] },
+    ]);
+  const noted = (name) =>
+    bytesOf(name, [
+      { id: 'ID', type: 'utt', values: ['1', '2'] },
+      { id: 'N', type: 'note', parent: 'ID', values: ['a', 'b'] },
+      { id: 'Pause', type: 'utt', values: ['uh'] },
+    ]);
   const files = () => [
     bytesOf('a.eaf', plain({ sentences: 'Phrase' })),
     bytesOf('b.eaf', plain({ sentences: 'Phrase' })),
@@ -604,58 +752,76 @@ describe('the package with files that differ', () => {
     }
   });
 
-  it('keys a second row of one place by the role suggested for it, while that holds', async () => {
+  it('keys every row of a place with several by its suggested role, whichever shape is larger', async () => {
     // In the files with Pause filled, Pause is the sentences and ID is left
     // out. In the files with a note on ID, Pause is short and ID is the
-    // sentences. Both trees have ID:utt and Pause:utt, so the rows of the
-    // smaller tree shape are keyed with their role.
-    const paused = (name) =>
-      bytesOf(name, [
-        { id: 'ID', type: 'utt', values: ['1', '2'] },
-        { id: 'Pause', type: 'utt', values: ['uh', 'um', 'hm'] },
-      ]);
-    const noted = (name) =>
-      bytesOf(name, [
-        { id: 'ID', type: 'utt', values: ['1', '2'] },
-        { id: 'N', type: 'note', parent: 'ID', values: ['a', 'b'] },
-        { id: 'Pause', type: 'utt', values: ['uh'] },
-      ]);
+    // sentences. Both trees have ID:utt and Pause:utt, two rows each, so
+    // every one of them is keyed with its role and none has the bare key.
     const rows = async (batch, choices) =>
       (await describeImport(batch, given({ from: 'eaf', choices }))).choices.roles;
-    const three = [paused('p1.eaf'), paused('p2.eaf'), paused('p3.eaf'), noted('n1.eaf')];
-    const roles = await rows(three);
-    expect(roles.items.map((i) => [i.key, roles.value[i.key]])).toEqual([
-      ['ID:utt', ROLES.OFF],
-      ['Pause:utt', ROLES.UTTERANCE],
+    const keyed = (roles) =>
+      roles.items.map((i) => [i.key, roles.value[i.key]]).sort(([a], [b]) => (a < b ? -1 : 1));
+    const both = [
+      ['ID:utt (off)', ROLES.OFF],
       ['ID:utt (utterance)', ROLES.UTTERANCE],
       ['ID:utt/N:note', ROLES.SENTENCE_FIELD],
       ['Pause:utt (off)', ROLES.OFF],
-    ]);
-    for (const { key } of roles.items) expect(key).toMatch(/^[\x20-\x7e]+$/);
-    // A choice on a row of the smaller shape holds with a file more or less,
-    // so long as the files with Pause filled stay the larger shape.
+      ['Pause:utt (utterance)', ROLES.UTTERANCE],
+    ];
+    const three = [paused('p1.eaf'), paused('p2.eaf'), paused('p3.eaf'), noted('n1.eaf')];
+    const flipped = [paused('p1.eaf'), noted('n1.eaf'), noted('n2.eaf')];
+    expect(keyed(await rows(three))).toEqual(both);
+    for (const { key } of (await rows(three)).items) expect(key).toMatch(/^[\x20-\x7e]+$/);
+    // The same keys with the same roles once the other shape is the larger.
+    expect(keyed(await rows(flipped))).toEqual(both);
+    // A choice on a row holds whichever shape is the larger.
     const choices = { roles: { value: { 'ID:utt (utterance)': ROLES.OFF } } };
-    for (const batch of [
-      three,
-      three.slice(1),
-      [...three, noted('n2.eaf')],
-      [...three.slice(1), noted('n2.eaf')],
-    ]) {
+    for (const batch of [three, three.slice(1), [...three, noted('n2.eaf')], flipped]) {
       expect((await rows(batch, choices)).value['ID:utt (utterance)']).toBe(ROLES.OFF);
     }
-    // Once the files with a note on ID are the larger shape, their rows have
-    // the bare keys and the others take their role, so the saved key names
-    // no row and the choice is refused.
-    const flipped = [paused('p1.eaf'), noted('n1.eaf'), noted('n2.eaf')];
-    const after = await rows(flipped);
-    expect(after.items.map((i) => i.key)).toEqual([
-      'ID:utt',
-      'ID:utt/N:note',
-      'Pause:utt',
-      'ID:utt (off)',
-      'Pause:utt (utterance)',
-    ]);
-    await expect(rows(flipped, choices)).rejects.toThrow(/there is no "ID:utt \(utterance\)"/);
+    // The paused files' sentences stay Pause: the choice reached no other row.
+    expect((await rows(flipped, choices)).value['Pause:utt (utterance)']).toBe(ROLES.UTTERANCE);
+  });
+
+  it('gives a tie of two shapes the same keys in either file order', async () => {
+    const rows = async (batch) =>
+      (await describeImport(batch, given({ from: 'eaf' }))).choices.roles;
+    const keyed = (roles) =>
+      roles.items.map((i) => [i.key, roles.value[i.key]]).sort(([a], [b]) => (a < b ? -1 : 1));
+    const one = await rows([paused('p1.eaf'), noted('n1.eaf')]);
+    const other = await rows([noted('n1.eaf'), paused('p1.eaf')]);
+    expect(keyed(one)).toEqual(keyed(other));
+    expect(one.items.map((i) => i.key)).not.toContain('ID:utt');
+    // The same in the table itself.
+    const keysOf = (batch) =>
+      compareSchemas(batch.map(({ name, bytes }) => readEaf(strFromU8(bytes), name)))
+        .nodes.map((n) => n.key)
+        .sort();
+    expect(keysOf([paused('p1.eaf'), noted('n1.eaf')])).toEqual(
+      keysOf([noted('n1.eaf'), paused('p1.eaf')]),
+    );
+  });
+
+  it('refuses a bare key whose place now has several rows', async () => {
+    // Saved for the paused files alone, where ID and Pause have one row each.
+    const saved = { roles: { value: { 'ID:utt': ROLES.UTTERANCE, 'Pause:utt': ROLES.OFF } } };
+    const alone = [paused('p1.eaf'), paused('p2.eaf')];
+    const roles = (await describeImport(alone, given({ from: 'eaf', choices: saved }))).choices
+      .roles;
+    expect(roles.value['ID:utt']).toBe(ROLES.UTTERANCE);
+    // With the noted files the places have two rows each, and neither bare
+    // key names one of them, whatever shape is the larger.
+    for (const batch of [
+      [...alone, noted('n1.eaf')],
+      [paused('p1.eaf'), noted('n1.eaf'), noted('n2.eaf')],
+    ]) {
+      await expect(describeImport(batch, given({ from: 'eaf', choices: saved }))).rejects.toThrow(
+        /there is no "ID:utt"/,
+      );
+      await expect(
+        convert(batch, given({ from: 'eaf', to: 'plaintext', choices: saved })),
+      ).rejects.toThrow(/there is no "ID:utt"/);
+    }
   });
 
   it('says before the import which files have no sentences, and converts them', async () => {

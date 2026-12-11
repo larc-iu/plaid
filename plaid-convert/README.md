@@ -193,12 +193,14 @@ some files and another in the rest, and a tier under such an item is an item
 under it. An item says in `about.fileCount` how many files have it, and one
 in only some files names them in `about.files`. `about.others` lists up to
 twenty items that hold its tier in the other files, and `about.otherCount`
-counts them all. An item is keyed by its tier's place in the tree. Where two
-tree shapes make two items of one place, the second is keyed by the place and
-then the role suggested for it in brackets, as `Paragraph:default
-(utterance)`. An answer given to an item holds as files are added or removed,
-as long as the suggestion holds. The suggestion is made from all the files of
-one tree shape, so adding or removing files can change it.
+counts them all. An item is keyed by its tier's place in the tree. Where tree
+shapes make two or more items of one place, every one of them is keyed by the
+place and then the role suggested for it in brackets, as `Paragraph:default
+(off)` and `Paragraph:default (utterance)`, and none by the place alone. A
+key therefore never names an item of another role, whatever the order or the
+number of the files. An answer given to an item holds as files are added or
+removed while its key is there. A key that is gone is refused, so an answer
+saved with a bare key is refused once its place has several items.
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.

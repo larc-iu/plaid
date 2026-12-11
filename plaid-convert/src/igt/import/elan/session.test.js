@@ -116,7 +116,8 @@ describe('adopting a batch', () => {
     s = adoptBatch(s, [readEaf(TREE, 'again.eaf')]);
     expect(roleOf(s, 'ft')).toBe(ROLES.OFF);
     expect(nameOf(s, 'tx')).toBe('Text');
-    expect(s.rolesChosen.size).toBe(0);
+    expect([...s.rolesChosen]).toEqual([keyOf(s, 'ft')]);
+    expect([...s.namesChosen]).toEqual([keyOf(s, 'tx')]);
   });
 
   it('gives files whose sentence tiers are named differently a row each, and builds both', () => {
@@ -197,7 +198,7 @@ describe('giving a tier a role', () => {
     const before = { ...s.roles };
     s = setRole(s, keyOf(s, 'ft'), ROLES.OFF);
     expect(s.roles).toEqual({ ...before, [keyOf(s, 'ft')]: ROLES.OFF });
-    expect([...s.rolesChosen]).toEqual(['story.eaf\u0000ft']);
+    expect([...s.rolesChosen]).toEqual([keyOf(s, 'ft')]);
   });
 
   // A translation tier before its transcription, on the same intervals, as a

@@ -75,10 +75,11 @@ export const fieldTierEntries = (nodes, roles) =>
 export const newFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEntries(nodes, roles));
 
 /**
- * A session with no files read. `roles` and `fieldNames` are by node key,
- * `rolesChosen` the tiers (refs) whose role a person chose rather than took from
- * the suggestion, `nearMissChoices` the decision for each near-miss group by
- * its fold ('separate', or the name both are merged as).
+ * A session with no files read. `roles` and `fieldNames` are by row key,
+ * `rolesChosen` and `namesChosen` the row keys whose role or field name a
+ * person chose rather than took from the suggestion, `nearMissChoices` the
+ * decision for each near-miss group by its fold ('separate', or the name both
+ * are merged as).
  */
 export const emptySession = () => ({
   files: null,
@@ -88,12 +89,15 @@ export const emptySession = () => ({
   roles: {},
   rolesChosen: new Set(),
   fieldNames: {},
+  namesChosen: new Set(),
 });
 
 /**
- * Adopt a schema: suggest the roles and field names for it, keeping whatever
- * was already chosen for nodes that survive. A merge changes node keys, so the
- * mapping is rebuilt rather than carried over wholesale.
+ * Adopt a schema: suggest the roles and field names for it anew, and keep a
+ * role or name a person chose only on a row with the very same key. A row's
+ * key says its place and, where the place has several rows, its suggested
+ * role (compareSchemas), so a choice never passes to a row of another role.
+ * A choice whose key is gone is dropped, and a suggestion is never carried.
  *
  * @param options.skipEmptyTiers  give a tier with no annotations no role. A
  *   corpus template carries tiers nobody has filled in yet, and in a project
@@ -109,15 +113,21 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
   if (skipEmptyTiers) {
     for (const n of result.nodes) if (!n.annotationCount) roleOf[n.key] = ROLES.OFF;
   }
+  const keys = new Set(result.nodes.map((n) => n.key));
+  const rolesChosen = new Set([...s.rolesChosen].filter((k) => keys.has(k)));
+  const namesChosen = new Set([...s.namesChosen].filter((k) => keys.has(k)));
   const roles = { ...roleOf };
-  for (const n of result.nodes) if (s.roles[n.key] !== undefined) roles[n.key] = s.roles[n.key];
+  for (const k of rolesChosen) roles[k] = s.roles[k];
   // Named from the SUGGESTED roles, not the ones an empty tier is forced to:
   // switching one on later should find its field already chosen.
   const placed = namesFor?.(result.nodes, suggested) ?? {};
   const fieldNames = Object.fromEntries(
-    result.nodes.map((n) => [n.key, s.fieldNames[n.key] ?? placed[n.key] ?? defaultFieldName(n)]),
+    result.nodes.map((n) => [
+      n.key,
+      namesChosen.has(n.key) ? s.fieldNames[n.key] : (placed[n.key] ?? defaultFieldName(n)),
+    ]),
   );
-  return { ...s, comparison: result, roles, fieldNames };
+  return { ...s, comparison: result, roles, rolesChosen, fieldNames, namesChosen };
 }
 
 /**
@@ -130,7 +140,6 @@ export function adoptBatch(s, parsed, options) {
     {
       ...s,
       files: parsed,
-      rolesChosen: new Set(),
       nearMissGroups: result.nearMisses,
       nearMissChoices: {},
     },
@@ -194,7 +203,6 @@ export function removeFile(s, fileName, options) {
 export function setRole(s, key, role) {
   const nodes = s.comparison?.nodes ?? [];
   const node = nodes.find((n) => n.key === key);
-  const rolesChosen = node ? new Set([...s.rolesChosen, ...node.refs]) : s.rolesChosen;
   const files = s.files;
   // Only in the files of the row: another file's tier of the same name may
   // be another row.
@@ -203,15 +211,24 @@ export function setRole(s, key, role) {
       ? files.map((f) => preferTiers(f, tierIdsIn(node, f.fileName)))
       : files;
   if (flipped.every((f, i) => f === files[i])) {
-    return { ...s, rolesChosen, roles: { ...s.roles, [key]: role } };
+    return {
+      ...s,
+      rolesChosen: node ? new Set([...s.rolesChosen, key]) : s.rolesChosen,
+      roles: { ...s.roles, [key]: role },
+    };
   }
-  // Roles and names by tier, file and id (refOf), which a re-read keeps.
+  // Roles and names by tier, file and id (refOf), which a re-read keeps, and
+  // the tiers whose role or name was chosen BEFORE this pick.
   const roleOf = new Map();
   const nameOf = new Map();
+  const roleChosen = new Set();
+  const nameChosen = new Set();
   for (const n of nodes) {
     for (const ref of n.refs) {
       roleOf.set(ref, s.roles[n.key]);
       nameOf.set(ref, s.fieldNames[n.key]);
+      if (s.rolesChosen.has(n.key)) roleChosen.add(ref);
+      if (s.namesChosen.has(n.key)) nameChosen.add(ref);
     }
   }
   // What each moved tier now hangs under.
@@ -224,9 +241,8 @@ export function setRole(s, key, role) {
       }
       const ref = refOf(f.fileName, tier.id);
       const had = roleOf.get(ref);
-      // Chosen BEFORE this pick: the tier picked now is in `rolesChosen` too,
-      // and it is set to the sentences below whatever it was.
-      if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || s.rolesChosen.has(ref))) return;
+      // The tier picked now is set to the sentences below whatever it was.
+      if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || roleChosen.has(ref))) return;
       roleOf.set(
         ref,
         f.linguisticTypes[tier.typeRef]?.constraint === 'Symbolic_Association'
@@ -237,9 +253,15 @@ export function setRole(s, key, role) {
   });
   for (const ref of node.refs) roleOf.set(ref, ROLES.UTTERANCE);
   const result = compareSchemas(flipped, canonicalOf(s.nearMissChoices));
+  // The files are the same, so a re-read row's role and name are those of
+  // its first tier, and chosen where that tier's were.
+  const picked = (n) => n.refs.some((ref) => chosen.has(ref));
   return {
     ...s,
-    rolesChosen,
+    rolesChosen: new Set(
+      result.nodes.filter((n) => picked(n) || roleChosen.has(n.refs[0])).map((n) => n.key),
+    ),
+    namesChosen: new Set(result.nodes.filter((n) => nameChosen.has(n.refs[0])).map((n) => n.key)),
     files: flipped,
     comparison: result,
     // A row that holds a tier of the one picked takes the pick, whatever its
@@ -247,7 +269,7 @@ export function setRole(s, key, role) {
     roles: Object.fromEntries(
       result.nodes.map((n) => [
         n.key,
-        n.refs.some((ref) => chosen.has(ref))
+        picked(n)
           ? ROLES.UTTERANCE
           : (roleOf.get(n.refs[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF),
       ]),
@@ -259,7 +281,11 @@ export function setRole(s, key, role) {
 }
 
 /** Name the field (or orthography) a tier becomes. */
-export const setName = (s, key, name) => ({ ...s, fieldNames: { ...s.fieldNames, [key]: name } });
+export const setName = (s, key, name) => ({
+  ...s,
+  fieldNames: { ...s.fieldNames, [key]: name },
+  namesChosen: new Set([...s.namesChosen, key]),
+});
 
 /** What refuses the mapping as it stands (validateBatch). */
 export const sessionProblems = (s) => (s.comparison ? validateBatch(s.comparison, s.roles) : []);
