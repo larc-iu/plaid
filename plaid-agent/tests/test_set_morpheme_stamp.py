@@ -7,6 +7,7 @@ unverified writes nothing on provenance (PROVAUDIT A2). A respelling carried
 into a morpheme's form is stamped as Bulk Edit stamps a respell, so the
 respelled form is the person's (A4)."""
 
+import pytest
 from plaid_client.testing import as_fragment
 
 from fixtures import FakeClient, document_raw, fake_ws
@@ -91,7 +92,7 @@ def _type_patch(stored, mode, contributor=None):
     call_tool(w, 'set_morpheme', {'document': 'd1', 'ref': 's1.w1.m1', 'type': 'root'})
     w.client.calls.clear()
     execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,
-                 contributor=contributor)
+                 contributor=contributor, detail={'job': 'j-1'} if mode == 'machine' else None)
     patch = _token_patch(w.client, 'm-1a')
     assert patch.pop('morphTypeFromEquals', None) is None
     return patch
@@ -116,7 +117,7 @@ def _respell_patch(stored, mode, contributor=None):
     assert 'Planned' in call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Ali-de'})
     w.client.calls.clear()
     execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,
-                 contributor=contributor)
+                 contributor=contributor, detail={'job': 'j-1'} if mode == 'machine' else None)
     return _token_patch(w.client, 'm-1a')
 
 
@@ -141,3 +142,39 @@ def test_a_respelling_of_a_persons_form_writes_no_mark_for_a_verifier():
 def test_a_respelling_approved_as_unverified_is_the_assistants_value():
     patch = _respell_patch(FORMS, 'unverified')
     assert patch['prov'] == 'inferred' and patch['provSource'] == SOURCE and not patch.get('provConfirmed')
+
+
+# A person's form, and a checked one, stay as they are under "Approve as
+# unverified" and under a job: those modes restamp only unchecked machine
+# work (PROVFIX fix round, S1). A verifier's approval leaves a person's form
+# plain, a contributor's marks it theirs.
+MODES = [('verified', None), ('human', None), ('unverified', None), ('machine', None), ('contributed', 'bob@x.com')]
+CHECKED = {**MACHINE, 'provConfirmed': True}
+
+
+@pytest.mark.parametrize('mode,contributor', MODES)
+def test_a_respelling_never_makes_a_persons_form_machine_work(mode, contributor):
+    patch = _respell_patch({}, mode, contributor)
+    if mode == 'contributed':
+        assert patch['prov'] == 'contributed', patch
+    else:
+        assert patch == {'form': 'Ali-de'}, patch
+
+
+@pytest.mark.parametrize('mode', ['unverified', 'machine'])
+def test_a_respelling_leaves_a_checked_form_checked_under_unverified_and_a_job(mode):
+    assert _respell_patch(CHECKED, mode) == {'form': 'Ali-de'}
+
+
+def test_a_jobs_respelling_of_a_machine_form_is_the_jobs():
+    patch = _respell_patch(FORMS, 'machine')
+    assert patch['prov'] == 'inferred' and patch['provDetail'] == {'job': 'j-1'}, patch
+
+
+@pytest.mark.parametrize('mode,contributor', MODES)
+def test_a_type_change_never_makes_a_persons_morpheme_machine_work(mode, contributor):
+    patch = _type_patch({}, mode, contributor)
+    if mode == 'contributed':
+        assert patch['prov'] == 'contributed', patch
+    else:
+        assert patch == {'morphType': 'root'}, patch

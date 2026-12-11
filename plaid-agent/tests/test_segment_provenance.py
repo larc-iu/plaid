@@ -7,6 +7,8 @@ words it did not change keeps its mark."""
 
 import copy
 
+import pytest
+
 from fixtures import FakeClient, fake_ws
 from test_retype_word_refs import _Server
 from test_time_alignment import ALIGN, _aligned
@@ -110,3 +112,44 @@ def test_a_respell_in_a_document_with_no_segments_writes_the_text_alone():
     execute_plan(c, copy.deepcopy(w.plan_payload()['ops']), source='s', label='l', project=w.project,
                  stamp_mode='verified')
     assert [k for k in c.kinds if k not in ('operation', 'read')] == ['texts.update']
+
+
+# A person's segment stays theirs under "Approve as unverified" and under a
+# job: those modes restamp only unchecked machine work, and never put the
+# job's id on a person's segment (PROVFIX fix round, S1).
+MODES = [('verified', None), ('human', None), ('unverified', None), ('machine', None), ('contributed', 'bob@x.com')]
+
+
+def _persons(tool, args, mode, contributor):
+    c = _client({})
+    if tool == 'retype_sentence':
+        _Server(c, WORDS)
+    w = fake_ws(c)
+    out = call_tool(w, tool, args)
+    assert out.startswith('Planned'), out
+    execute_plan(c, copy.deepcopy(w.plan_payload()['ops']), source='service:igt:assist:x', label='l',
+                 project=w.project, stamp_mode=mode, contributor=contributor,
+                 detail={'job': 'j-1'} if mode == 'machine' else None)
+    return dict(c.patches('tokens')).get('a-1')
+
+
+@pytest.mark.parametrize('mode,contributor', MODES)
+@pytest.mark.parametrize('tool,args', [
+    ('respell', {'document': 'd1', 'ref': 's1.w2', 'new_text': 'gham'}),
+    ('retype_sentence', {'document': 'd1', 'ref': 's1', 'text': 'Ali-di gum akuna.'})])
+def test_a_persons_segment_is_never_made_machine_work(tool, args, mode, contributor):
+    patch = _persons(tool, args, mode, contributor)
+    if mode == 'contributed':
+        assert {'op': 'set', 'path': ['prov'], 'value': 'contributed'} in patch, patch
+    else:
+        assert patch is None, patch
+
+
+def test_a_jobs_respell_of_a_machine_segment_is_the_jobs():
+    c = _client({'a-1': MACHINE})
+    w = fake_ws(c)
+    call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w2', 'new_text': 'gham'})
+    execute_plan(c, copy.deepcopy(w.plan_payload()['ops']), source='service:igt:assist:x', label='l',
+                 project=w.project, stamp_mode='machine', detail={'job': 'j-1'})
+    patch = dict(c.patches('tokens'))['a-1']
+    assert {'op': 'set', 'path': ['provDetail'], 'value': {'job': 'j-1'}} in patch, patch

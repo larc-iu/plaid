@@ -35,7 +35,7 @@ from . import opkind as ok
 from .opkind import MEMBER, ROW
 from plaid_client.services import UNKNOWN_OUTCOME, requester_message
 from plaid_client.provenance import (CONTRIBUTED_STATE, MACHINE, PROVENANCE_KEYS, PROV_CONFIRMED_KEY,
-                                     VALUE_PROBS_KEY, WriterPolicy, provenance_of, stamp_inferred,
+                                     VALUE_PROBS_KEY, WriterPolicy, prov_state, provenance_of, stamp_inferred,
                                      survivor_patch)
 
 # How an approval is recorded. The card's two buttons (the owner's ruling,
@@ -839,13 +839,21 @@ class Stamps:
         contributed work and leaves a person's alone, a contributor's makes it
         their contribution). "Approve as unverified" is about the values the
         assistant proposes, and a structural change is no value, so it writes
-        nothing. A machine writer's is its own stamp, as for anything it
-        rewrites."""
+        nothing. A machine writer (a job) restamps only what is already
+        unchecked machine work and writes nothing on anything else, so a
+        person's or a checked entity never becomes the job's
+        (:meth:`_machine_only`)."""
         if self.machine:
-            return self.restamp()
+            return self._machine_only(metadata)
         if self.unverified:
             return None
         return self.policy.edit_stamp(metadata)
+
+    def _machine_only(self, metadata) -> Optional[Dict[str, Any]]:
+        """The approval's own stamp on an entity that is unchecked machine
+        work, and None on anything else: a person's, a contributor's or a
+        checked entity is left as it is."""
+        return self.restamp() if prov_state(metadata or {}) == MACHINE else None
 
     def value_edit_stamp(self, metadata, changes: bool, value=None,
                          probs_key: str = VALUE_PROBS_KEY) -> Optional[Dict[str, Any]]:
@@ -853,11 +861,13 @@ class Stamps:
         carried into a form) patches onto the entity: the editor's
         rule (``WriterPolicy.value_edit_stamp``), as Bulk Edit stamps it, so a
         verifier's change makes the value theirs and a contributor's marks it
-        contributed. "Approve as unverified" and a machine writer stamp it as
-        the assistant's own value, as any value the plan rewrites
-        (:meth:`restamp`)."""
+        contributed. "Approve as unverified" and a machine writer (a job)
+        stamp it as the assistant's own value only where it is already
+        unchecked machine work, and write nothing on anything else, so a
+        person's form or segment is never made machine work
+        (:meth:`_machine_only`)."""
         if self.machine or self.unverified:
-            return self.restamp()
+            return self._machine_only(metadata)
         return self.policy.value_edit_stamp(metadata, changes=changes, value=value, probs_key=probs_key)
 
     def reshape_stamp(self, metadata) -> Optional[Dict[str, Any]]:
