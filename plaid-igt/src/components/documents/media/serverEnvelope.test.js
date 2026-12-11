@@ -173,15 +173,15 @@ describe('readServerEnvelope', () => {
     onChunk(file.subarray(0, upTo(2000)));
     expect(filled()).toBe(2000);
     expect(reading.get().total).toBe(file.length);
-    onChunk(file.subarray(upTo(2000), upTo(28000)));
+    onChunk(file.subarray(upTo(2000), upTo(18000)));
     expect(filled()).toBe(2000);
-    onChunk(file.subarray(upTo(28000), upTo(30000)));
-    expect(filled()).toBe(30000);
-    onChunk(file.subarray(upTo(30000), upTo(40000)));
+    onChunk(file.subarray(upTo(18000), upTo(20000)));
+    expect(filled()).toBe(20000);
+    onChunk(file.subarray(upTo(20000), upTo(40000)));
     vi.advanceTimersByTime(1000);
     // The bar moves, the waveform waits for its two seconds.
     expect(reading.get().loaded).toBe(upTo(40000));
-    expect(filled()).toBe(30000);
+    expect(filled()).toBe(20000);
     vi.advanceTimersByTime(1000);
     expect(filled()).toBe(40000);
     onChunk(file.subarray(upTo(40000)));

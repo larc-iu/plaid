@@ -25,9 +25,9 @@ const FORMAT_VERSION = 2;
 const HEADER_BYTES = 32;
 const BLOCK_BUCKETS = 2000;
 // The stretch from the start drawn as soon as it is in, outside the redraw
-// cadence: 30 seconds, wider than the screen at the zoom the timeline opens
-// at (100 px a second).
-const FIRST_SCREEN_BUCKETS = 30000;
+// cadence: 20 seconds, 2000 px at the zoom the timeline opens at (100 px a
+// second), wider than the timeline on any common screen.
+const FIRST_SCREEN_BUCKETS = 20000;
 
 /** The `v` of a versioned media URL (the document's `mediaUrl`), or null. */
 export const mediaVersionOf = (mediaUrl) => {
@@ -179,7 +179,7 @@ export const parseServerEnvelope = (buffer, perChannel = false) => {
  * whole-file read (recordingRead.js): `subscribe(listener)` and `get()` for
  * `{loaded, total, done, failed, partial}`, `partial` the envelope so far
  * (`{envelope, envelopes}`, each `{peaks, level, filled}`). The first block
- * is shown as soon as it is in, and again the first 30 seconds, the screen
+ * is shown as soon as it is in, and again the first 20 seconds, the screen
  * the timeline opens on; then the bar moves once a second and the waveform so
  * far is drawn again at most every two seconds, as for the recording. `envelope` resolves to the whole envelope, or null when there
  * was none, it was not one this reads, or the read failed or was stopped
