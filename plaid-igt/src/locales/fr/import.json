@@ -71,8 +71,8 @@
   "One document per example": "Un document par exemple",
   "One text for everything": "Un seul texte pour tout",
   "Parts of speech in another writing system": "Parties du discours dans un autre système d’écriture",
-  "Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on the utterance tier.": "{n, plural, one {# annotation vide ignorée} other {# annotations vides ignorées}} sur le tier des énoncés.",
-  "Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on the utterance tier.": "{n, plural, one {# annotation ignorée} other {# annotations ignorées}} sous des annotations vides du tier des énoncés.",
+  "Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.": "{n, plural, one {# annotation vide ignorée} other {# annotations vides ignorées}} sur {tierCount, plural, one {le tier} other {les tiers}} {tiers} dans {file}.",
+  "Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.": "{n, plural, one {# annotation ignorée} other {# annotations ignorées}} sous des annotations vides {tierCount, plural, one {du tier} other {des tiers}} {tiers} dans {file}.",
   "Skipped {n, plural, one {# empty word that is} other {# empty words that are}} not punctuation.": "{n, plural, one {# mot vide ignoré, qui n’est pas de la ponctuation} other {# mots vides ignorés, qui ne sont pas de la ponctuation}}.",
   "Speakers": "Locuteurs",
   "Substrate token layers missing. Project setup incomplete": "Couches de tokens de base absentes. Configuration du projet incomplète",
@@ -303,5 +303,6 @@
   "A row that matches several entries": "Une ligne qui correspond à plusieurs entrées",
   "{files} and {n} more": "{files} et {n} autres",
   "{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucun tier associé à Phrases : {files}.",
+  "{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucune phrase : {files}.",
   "{problem} In {n} of {total} files: {files}.": "{problem} {n, plural, one {Dans # fichier sur {total}} other {Dans # fichiers sur {total}}} : {files}."
 }

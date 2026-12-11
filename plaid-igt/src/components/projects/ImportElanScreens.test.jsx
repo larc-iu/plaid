@@ -80,6 +80,38 @@ const BATCH = () => [
   new File([eaf('utterance')], 'c.eaf'),
 ];
 
+// Two top tiers, ID and Pause, Pause filled or left blank: one tree shape,
+// so a batch suggests Pause, the tier of more annotations, as the sentences
+// of every file.
+const pauses = (values) => {
+  const slots = values
+    .map(
+      (_, i) =>
+        `<TIME_SLOT TIME_SLOT_ID="t${i}a" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="t${i}b" TIME_VALUE="${i * 1000 + 900}"/>`,
+    )
+    .join('');
+  const tier = (id, vs) =>
+    `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${vs
+      .map(
+        (v, i) =>
+          `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="t${i}a" TIME_SLOT_REF2="t${i}b"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+      )
+      .join('')}</TIER>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+${tier('ID', ['1', '2'])}
+${tier('Pause', values)}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+};
+const PAUSES = () => [
+  new File([pauses(['uh', 'um', 'hm'])], 'x.eaf'),
+  new File([pauses(['ah', 'oh', 'eh'])], 'y.eaf'),
+  new File([pauses(['', '', ''])], 'z.eaf'),
+];
+
 let view;
 afterEach(async () => {
   await view?.unmount();
@@ -138,6 +170,33 @@ describe('ImportElanProject with files that differ', () => {
     await choose([...BATCH().slice(0, 2), new File([blank], 'c.eaf')]);
     expect(text()).toContain('1 of 3 files has no tier mapped to Sentences: c.eaf.');
     expect(importButton().disabled).toBe(true);
+  });
+});
+
+describe('a file that will import with no sentences', () => {
+  it('is named before the import on a new project, and does not stop it', async () => {
+    view = await renderComponent(
+      <MemoryRouter>
+        <ImportElanProject />
+      </MemoryRouter>,
+    );
+    await choose(PAUSES());
+    expect(text()).toContain('1 of 3 files has no sentences: z.eaf.');
+    expect(importButton().disabled).toBe(false);
+  });
+
+  it('is named before the import into a project, and does not stop it', async () => {
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanDocuments />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+    await choose(PAUSES());
+    expect(text()).toContain('1 of 3 files has no sentences: z.eaf.');
+    expect(importButton().disabled).toBe(false);
   });
 });
 

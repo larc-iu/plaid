@@ -201,7 +201,7 @@
   "from {s} s": "à partir de {s} s",
   "has Analysis {i}": "a l’analyse {i}",
   "in this project as <a>{name}</a>": "dans ce projet sous le nom <a>{name}</a>",
-  "in {n} of {total} files": "dans {n} fichiers sur {total}",
+  "in {n} of {total} files": "dans {n, plural, one {# fichier} other {# fichiers}} sur {total}",
   "is exactly (same case)": "est exactement (même casse)",
   "links: {forms}": "liens : {forms}",
   "looks like a zero morph written another way": "ressemble à un morphe zéro écrit autrement",
@@ -348,5 +348,6 @@
   "Over 20,000 hits. Narrow the search.": "Plus de 20 000 résultats. Affinez la recherche.",
   "Failed to download": "Échec du téléchargement",
   "In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » n’est pas importé.",
-  "In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » est associé à {role}."
+  "In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » est associé à {role}.",
+  "And {n, plural, one {# more tier} other {# more tiers}} in other files.": "Et {n, plural, one {# autre tier} other {# autres tiers}} dans d’autres fichiers."
 }

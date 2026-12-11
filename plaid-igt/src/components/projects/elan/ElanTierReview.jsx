@@ -5,8 +5,8 @@
 // when the fields are about to be created, a picker over the project's own
 // fields when they already exist.
 
-import { useState } from 'react';
-import { CircleHelp } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, ChevronRight, CircleHelp } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import {
@@ -80,9 +80,15 @@ const roleLabel = (role) => (ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role);
 /** A row's name, with the other names its tier goes by in some files. */
 const rowLabel = (node) => [shownNodeLabel(node), ...(node.aliases ?? [])].join(' / ');
 
+// At most this many lines say what a row's tier is in other files, and at
+// most this many of its files are named before the rest are counted.
+const LINES_SHOWN = 5;
+const FILES_SHOWN = 5;
+
 /**
  * What the rows that hold a row's tier in other files are mapped to: a line
- * for each name and role, with the files of every row that has them.
+ * for each name and role, with the files of every row that has them. At most
+ * LINES_SHOWN of them, then a line that counts the rows not said.
  */
 const otherLines = (node, byKey, roles) => {
   const lines = new Map();
@@ -90,10 +96,16 @@ const otherLines = (node, byKey, roles) => {
     const role = roles[other.key] ?? ROLES.OFF;
     const name = rowLabel(other);
     const id = JSON.stringify([name, role]);
-    if (!lines.has(id)) lines.set(id, { id, name, role, files: new Set() });
+    if (!lines.has(id)) {
+      if (lines.size === LINES_SHOWN) continue;
+      lines.set(id, { id, name, role, rows: 0, files: new Set() });
+    }
+    lines.get(id).rows += 1;
     for (const f of other.files ?? []) lines.get(id).files.add(f);
   }
-  return [...lines.values()].map(({ id, name, role, files }) => ({
+  const said = [...lines.values()].reduce((n, l) => n + l.rows, 0);
+  const more = (node.otherCount ?? said) - said;
+  const out = [...lines.values()].map(({ id, name, role, files }) => ({
     id,
     text:
       role === ROLES.OFF
@@ -106,6 +118,48 @@ const otherLines = (node, byKey, roles) => {
             { n: files.size, name, role: roleLabel(role) },
           ),
   }));
+  if (more > 0) {
+    out.push({
+      id: 'more',
+      text: t('And {n, plural, one {# more tier} other {# more tiers}} in other files.', {
+        n: more,
+      }),
+    });
+  }
+  return out;
+};
+
+/**
+ * The files of a row, under it: the first FILES_SHOWN and how many more,
+ * and all of them on Show all.
+ */
+const RowFiles = ({ id, files }) => {
+  const [all, setAll] = useState(false);
+  const long = files.length > FILES_SHOWN;
+  return (
+    <p id={id}>
+      {!long || all
+        ? files.join(', ')
+        : t('{files} and {n} more', {
+            files: files.slice(0, FILES_SHOWN).join(', '),
+            n: files.length - FILES_SHOWN,
+          })}
+      {long && (
+        <>
+          {' '}
+          <button
+            type="button"
+            className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+            onClick={() => setAll((v) => !v)}
+          >
+            {all
+              ? t('Show the first {n}', { n: FILES_SHOWN })
+              : t('Show all {n}', { n: files.length })}
+          </button>
+        </>
+      )}
+    </p>
+  );
 };
 
 const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
@@ -194,6 +248,9 @@ export const ElanTierReview = ({
       return next;
     });
   const byKey = new Map(nodes.map((n) => [n.key, n]));
+  // The id of a row's list of files, by its place in the table.
+  const filesId = useId();
+  const listOf = new Map(nodes.map((n, i) => [n.key, `${filesId}-files-${i}`]));
   // A corpus template carries tiers nobody has filled in, and a row with
   // nothing in it and nothing to decide is what makes the rest hard to read.
   // One that has been given a role stays in view whatever it holds.
@@ -277,10 +334,18 @@ export const ElanTierReview = ({
                         {' · '}
                         <button
                           type="button"
-                          className="hover:text-foreground hover:underline"
+                          className="inline-flex items-center gap-0.5 underline decoration-dotted underline-offset-2 hover:text-foreground"
                           aria-expanded={filesShown.has(node.key)}
+                          aria-controls={
+                            filesShown.has(node.key) ? listOf.get(node.key) : undefined
+                          }
                           onClick={() => toggleFiles(node.key)}
                         >
+                          {filesShown.has(node.key) ? (
+                            <ChevronDown aria-hidden className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <ChevronRight aria-hidden className="h-3 w-3 shrink-0" />
+                          )}
                           {t('in {n} of {total} files', { n: node.fileCount, total: files.length })}
                         </button>
                       </>
@@ -328,12 +393,14 @@ export const ElanTierReview = ({
                   </SelectContent>
                 </Select>
               </div>
-              {(filesShown.has(node.key) || node.others?.length > 0) && (
+              {(filesShown.has(node.key) || node.otherCount > 0) && (
                 <div
                   className="flex flex-col gap-0.5 text-xs text-muted-foreground"
                   style={{ paddingLeft: `${node.depth * 16}px` }}
                 >
-                  {filesShown.has(node.key) && <p>{(node.files ?? []).join(', ')}</p>}
+                  {filesShown.has(node.key) && (
+                    <RowFiles id={listOf.get(node.key)} files={node.files ?? []} />
+                  )}
                   {otherLines(node, byKey, roles).map((line) => (
                     <p key={line.id}>{line.text}</p>
                   ))}

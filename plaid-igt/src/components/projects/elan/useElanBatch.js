@@ -18,7 +18,6 @@ import {
   partitionPicked,
   readAnnotationFile,
   removeFile,
-  resetSession,
   sessionBuild,
   sessionProblems,
   setName,
@@ -135,9 +134,5 @@ export function useElanBatch({
       setSession((s) => chooseNearMiss(s, fold, choice, schemaOptions)),
     setRole: (key, role) => setSession((s) => setRole(s, key, role)),
     setName: (key, name) => setSession((s) => setName(s, key, name)),
-    reset: () => {
-      setSession(resetSession);
-      setMediaFiles([]);
-    },
   };
 }
