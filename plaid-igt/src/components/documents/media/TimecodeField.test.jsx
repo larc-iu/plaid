@@ -174,3 +174,56 @@ describe('TimecodeField as one control', () => {
     await r.unmount();
   });
 });
+
+// Mounted to edit a time and closed again by the transcript row that opened it.
+describe('TimecodeField opened for an edit', () => {
+  it('takes the caret as it mounts: the milliseconds from the keyboard, the nearest box from a click', async () => {
+    const r = await renderComponent(
+      <TimecodeField value={65.25} label="Time" focusAt={{ x: null }} onCommit={vi.fn()} />,
+    );
+    expect(document.activeElement).toBe(box(r.container, 'milliseconds'));
+    await r.unmount();
+    // happy-dom's boxes all sit at 0, so the nearest to any x is the first.
+    const c = await renderComponent(
+      <TimecodeField value={65.25} label="Time" focusAt={{ x: 40 }} onCommit={vi.fn()} />,
+    );
+    expect(document.activeElement).toBe(box(c.container, 'minutes'));
+    await c.unmount();
+    const none = await renderComponent(
+      <TimecodeField value={65.25} label="Time" onCommit={vi.fn()} />,
+    );
+    expect(none.container.contains(document.activeElement)).toBe(false);
+    await none.unmount();
+  });
+
+  it('is done after Enter saved or Escape put the time back, never after a refused Enter', async () => {
+    let answer = true;
+    const onCommit = vi.fn(async () => answer);
+    const onDone = vi.fn();
+    const r = await renderComponent(
+      <TimecodeField value={3} label="Time" onCommit={onCommit} onDone={onDone} />,
+    );
+    const s = box(r.container, 'seconds');
+    const enter = async () =>
+      r.step(async () => {
+        press(s, 'Enter');
+        await new Promise((res) => setTimeout(res, 0));
+      });
+    await r.step(() => s.focus());
+    answer = false;
+    await r.step(() => setValue(s, '09'));
+    await enter();
+    expect(onCommit).toHaveBeenCalledWith(9);
+    expect(onDone).not.toHaveBeenCalled();
+    answer = true;
+    await r.step(() => setValue(s, '08'));
+    await enter();
+    expect(onCommit).toHaveBeenLastCalledWith(8);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    await r.step(() => setValue(s, '07'));
+    await r.step(() => press(s, 'Escape'));
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    await r.unmount();
+  });
+});

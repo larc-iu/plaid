@@ -29,6 +29,13 @@ import { msg, t } from '@ui/lib/i18n.js';
 // as narrow as their digits and the separators between them are plain text, so
 // aiming at the middle of "0:02.846" and hitting the "." focused nothing at
 // all and the next arrow key scrolled the page.
+//
+// A transcript row shows its times as plain text and mounts these boxes only
+// while a time is edited (see TranscriptList's RowTimes). `focusAt` puts the
+// caret in a box as the field mounts: the box nearest `x`, where the time was
+// clicked, or the milliseconds box for the keyboard. `onDone` is told when
+// Enter has saved, or Escape has put the time back, so the row can close the
+// boxes. A refused Enter leaves them open with the stored time in them.
 
 const SEGMENTS = {
   h: { label: msg('{name} hours'), width: 2, max: 99, step: 3600, shiftStep: 3600 },
@@ -71,6 +78,8 @@ export const TimecodeField = memo(function TimecodeField({
   duration = 0,
   onCommit,
   onPlayToggle,
+  focusAt = null,
+  onDone = null,
 }) {
   const withHours = (Number(duration) || 0) >= 3600 || (Number(value) || 0) >= 3600;
   const keys = withHours ? ORDER : ORDER.slice(1);
@@ -129,22 +138,36 @@ export const TimecodeField = memo(function TimecodeField({
   };
   useSavedOnLeave(() => dirtyRef.current, commit);
 
-  // A click on a separator, or on the group's own padding, goes to the box
-  // whose centre is nearest the pointer rather than nowhere.
-  const onGroupMouseDown = (e) => {
-    if (e.target.tagName === 'INPUT' || e.button !== 0) return;
+  // The box whose centre is nearest a pointer's x.
+  const nearest = (x) => {
     let best = null;
     for (const key of keys) {
       const el = inputs.current[key];
       if (!el) continue;
       const box = el.getBoundingClientRect();
-      const d = Math.abs((box.left + box.right) / 2 - e.clientX);
+      const d = Math.abs((box.left + box.right) / 2 - x);
       if (!best || d < best.d) best = { key, d };
     }
-    if (!best) return;
-    e.preventDefault();
-    focusSegment(best.key);
+    return best?.key ?? null;
   };
+
+  // A click on a separator, or on the group's own padding, goes to the box
+  // whose centre is nearest the pointer rather than nowhere.
+  const onGroupMouseDown = (e) => {
+    if (e.target.tagName === 'INPUT' || e.button !== 0) return;
+    const key = nearest(e.clientX);
+    if (!key) return;
+    e.preventDefault();
+    focusSegment(key);
+  };
+
+  // The caret, as the field mounts to edit a time.
+  useEffect(() => {
+    if (!focusAt) return;
+    focusSegment((Number.isFinite(focusAt.x) && nearest(focusAt.x)) || 'ms');
+    // Once, on mounting: the boxes open where the time was clicked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const focusSegment = (key) => {
     const el = inputs.current[key];
@@ -209,10 +232,11 @@ export const TimecodeField = memo(function TimecodeField({
       if (nextKey) focusSegment(nextKey);
     } else if (isEnter(e)) {
       e.preventDefault();
-      commit();
+      commit().then((ok) => ok && onDone?.());
     } else if (e.key === 'Escape') {
       e.preventDefault();
       revert();
+      onDone?.();
     } else if (keymap.is('media.playSegment', e)) {
       e.preventDefault();
       onPlayToggle?.();
