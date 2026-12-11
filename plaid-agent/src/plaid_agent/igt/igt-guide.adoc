@@ -389,9 +389,13 @@ Proposals are kept with the document, so they can be transcribed another day, by
 Detection leaves alone any stretch that already has a segment, so you can run it again after using some of what it proposed.
 
 **Detect** closes the dialog once the run has started, and the banner at the top of the document shows it, with **Stop** (see <<_a_service_run>>).
+The built-in detector starts at once, and its banner first says it is loading the speech model, which on a first run in a browser is downloaded.
 The document stays editable meanwhile, and the proposals already there stay until the run brings its own.
 When the run ends, a message says how many proposals it made, or that it found no speech.
 Reopened, the dialog says how many proposals there are and which method made them.
+
+Leaving the **Media** tab stops a detection run, and a message says so.
+Opening a History version stops it too, since what it found would have nowhere to go.
 
 The built-in detector's options change what is proposed:
 
@@ -2408,7 +2412,7 @@ Speakers go on channels only at upload, so to have them back the recording is up
 === Proposals
 
 Speech-detection proposals stay with the document whatever method is chosen, and whether or not the service that made them is running.
-A detection run that is stopped, fails, or is left by leaving the **Media** tab leaves the proposals as they were.
+When a detection run is stopped or fails, or the **Media** tab is left during it, the proposals stay as they were.
 
 [[_ref_analyze]]
 == Analyze
