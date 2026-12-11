@@ -226,7 +226,8 @@
 ;; else. Each kind is an audience (`:aud`):
 ;;
 ;; - "media" opens ONE document's recording, as `?media-token=` on GET
-;;   `/documents/:id/media`.
+;;   `/documents/:id/media`, and that recording's waveform envelope on GET
+;;   `/documents/:id/media/envelope`.
 ;; - "avatar" opens any user's profile picture, as `?avatar-token=` on GET
 ;;   `/users/:id/avatar`. Every signed-in user may see every picture, so the
 ;;   token names no user.

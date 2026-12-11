@@ -3,6 +3,7 @@
             [plaid.rest-api.v1.auth :as pra]
             [plaid.rest-api.v1.middleware :as prm]
             [plaid.media.duration :as duration]
+            [plaid.media.envelope :as envelope]
             [plaid.media.storage :as media]
             [plaid.sql.document :as doc]
             [plaid.sql.common :as psc]
@@ -317,6 +318,40 @@
                              (prm/assoc-document-version-in-header {:status 204} db document-id)
                              {:status (:code result 500)
                               :body (prm/error-body result)})))}}]
+
+   ["/envelope"
+    {:get {:summary (str "Get the waveform envelope of the document's recording, computed when a PCM WAV "
+                         "recording was stored: a little-endian binary file of a 32-byte header (\"PLWE\", "
+                         "format version, channel count, lanes, 0, buckets, the recording's last-modified time "
+                         "and size) and 1000 float32 peaks a second of the channels averaged, followed with "
+                         "<body>lanes=true</body> by as many for each channel of a recording of more than one. "
+                         "404 when the recording has none (any other format, or none computed), and when "
+                         "<body>v</body> names another recording than the one stored. Fetch it with the "
+                         "<body>?v=</body> of the document's <body>media-url</body>: that response may be "
+                         "cached for a year. Takes <body>media-token</body> as the media route does. "
+                         "Writes nothing.")
+           :plaid/link-token pra/media-audience
+           :parameters {:query [:map
+                                [:media-token {:optional true} string?]
+                                [:v {:optional true} string?]
+                                [:lanes {:optional true} boolean?]]}
+           :middleware [[pra/wrap-reader-required get-project-id]]
+           :handler (fn [{{{:keys [document-id]} :path {:keys [v lanes]} :query} :parameters
+                          headers :headers}]
+                      (let [version (media/media-version document-id)
+                            served (when (and version (or (str/blank? v) (= v version)))
+                                     (envelope/served (media/get-media-dir) document-id version (boolean lanes)))]
+                        (if-let [{:keys [file length]} served]
+                          (let [etag (str "\"" version "-e" envelope/format-version (when lanes "-lanes") "\"")
+                                cache (media-cache-headers (not (str/blank? v)))
+                                common (merge cache media-safety-headers {"ETag" etag})]
+                            (if (= (get headers "if-none-match") etag)
+                              {:status 304 :headers common :body ""}
+                              {:status 200
+                               :headers (merge common {"Content-Type" "application/octet-stream"
+                                                       "Content-Length" (str length)})
+                               :body (mapped-body file 0 length)}))
+                          {:status 404 :body {:error "No waveform envelope for this recording"}})))}}]
 
    ["/link"
     {:post {:plaid/idempotency false

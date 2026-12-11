@@ -2,6 +2,7 @@
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [plaid.media.duration :as duration]
+            [plaid.media.envelope :as envelope]
             [plaid.server.config :refer [config]]
             [plaid.sql.common :as psc]
             [taoensso.timbre :as log])
@@ -440,6 +441,9 @@
                     (Files/move temp-path final-path (make-array StandardCopyOption 0))
                     (vreset! staged-path nil)
                     (log/info "Stored media file:" file-path "method:" (:method validation))
+                    ;; Under the upload lock, so the envelope written is always
+                    ;; of the recording now stored. Never fails the upload.
+                    (envelope/compute! media-dir doc-id (io/file file-path))
                     {:success true :file-path file-path :extension extension :content-type content-type
                      ;; nil for a format whose header is not read here
                      :duration (duration/seconds (io/file file-path) extension)})
@@ -489,6 +493,9 @@
               (Files/move temp-path final-path (make-array StandardCopyOption 0))
               (vreset! staged-path nil)
               (log/info "Copied media file for" src-doc-id "to" dst-doc-id)
+              ;; Computed again, not copied: the copy is another file, with
+              ;; its own version. Never fails the copy.
+              (envelope/compute! media-dir dst-doc-id (.toFile final-path))
               {:success true :extension extension})
             {:success false :error-kind :not-found :error "No media file found"}))
         (catch Exception e
@@ -516,8 +523,8 @@
       {:success false :error-kind :changed :error "Another recording is stored now."})))
 
 (defn delete-media-file!
-  "Delete a media file for a document. Returns {:success true} or
-  {:success false :error-kind <kind> :error <msg>}."
+  "Delete a media file for a document, and its waveform envelope with it.
+  Returns {:success true} or {:success false :error-kind <kind> :error <msg>}."
   [doc-id]
   (try
     (if-let [[file-path _] (find-existing-media-file doc-id)]
@@ -525,6 +532,7 @@
         (if (.delete file)
           (do
             (log/info "Deleted media file:" file-path)
+            (envelope/delete! (get-media-dir) doc-id)
             {:success true})
           {:success false :error-kind :io :error "Could not delete the media file."}))
       {:success false :error-kind :not-found :error "No media file found"})
@@ -581,11 +589,15 @@
 
 (defn sweep-orphaned-media!
   "Delete media-directory files whose UUID filename prefix has no documents
-  row. Intended for quiet lifecycle boundaries (startup and shutdown), not a
-  periodic hot-path job. Logs prominently only when it finds actual orphans."
+  row, and the waveform envelopes of such documents. Intended for quiet
+  lifecycle boundaries (startup and shutdown), not a periodic hot-path job.
+  Logs prominently only when it finds actual orphans."
   [db phase]
   (let [dir (io/file (get-media-dir))
         live-docs (into #{} (map :id) (psc/q db {:select [:id] :from :documents}))
+        envelopes (envelope/sweep-orphans! (get-media-dir) #(contains? live-docs %))
+        _ (when (pos? envelopes)
+            (log/info "Deleted orphaned waveform envelopes" {:phase phase :count envelopes}))
         files (if (.isDirectory dir)
                 (or (seq (.listFiles dir)) [])
                 [])
