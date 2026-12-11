@@ -215,7 +215,7 @@ Words already there are kept, so text added later can be tokenized by running it
 Three more buttons sit beside it:
 
 * **Clear tokens** and **Reset sentences** start over.
-* **Split at segments** adds a sentence break wherever a segment from the Media tab starts, so a recording cut into utterances becomes one sentence per utterance. A new segment is often a sentence of its own already, so this is for segments that share a sentence, such as those made with **Existing text** or typed inside a sentence.
+* **Split at segments** adds a sentence break wherever a segment from the Media tab starts, so a recording cut into utterances becomes one sentence per utterance. This is for segments that share a sentence, such as those made with **Existing text** or typed inside a sentence.
 
 TIP: A word that came out split can be repaired by dragging across its pieces, which merges them into one word.
 
@@ -338,7 +338,7 @@ When its text carries annotations, it asks first:
 
 === Segments and sentences
 
-The text of a new segment, typed or filled into a proposal, is a sentence of its own.
+The text of a new segment, typed or filled into a proposal, is a sentence of its own, unless it lands inside a sentence.
 If it lands at the end or the start of a sentence, that sentence is cut there, and the part with the older text keeps the sentence's translation.
 If it lands inside a sentence, with older text on both sides, the sentences stay as they are.
 A transcription service also makes each segment's text a sentence of its own.
