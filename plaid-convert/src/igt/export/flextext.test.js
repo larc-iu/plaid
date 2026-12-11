@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildFlextextDocument } from './flextext.js';
 import { phraseTimingFor, phraseSpeakerFor } from '../domain/sentenceSegments.js';
 import { proposeMetadataMap } from './presets.js';
+import { parseFlextext } from '../import/flex/flextextParser.js';
 import {
   makeFixtureDoc,
   makeSentence,
@@ -328,6 +329,50 @@ describe('buildFlextextDocument', () => {
     const puncts = [...dom.querySelectorAll('item[type="punct"]')];
     expect(puncts.length).toBe(1);
     expect(puncts[0].textContent).toBe('.');
+  });
+
+  it('writes a run of letters no word covers as a word, and reads back the same words', () => {
+    // "talu" and "(kei)." are text the import left outside every word.
+    const body = 'miro talu (kei). seka . ,';
+    const word = (id, begin, content) => ({
+      id,
+      begin,
+      end: begin + content.length,
+      content,
+      metadata: {},
+      orthographies: {},
+      annotations: {},
+      vocabItem: null,
+      morphemes: [],
+    });
+    const tokens = [word('w1', 0, 'miro'), word('w2', 17, 'seka')];
+    const doc = {
+      document: { id: 'd1', name: 'Gaps', mediaUrl: null, metadata: {} },
+      body,
+      sortedSentences: [
+        makeSentence({
+          begin: 0,
+          end: body.length,
+          tokens,
+          pieces: [
+            { type: 'token', ...tokens[0] },
+            { type: 'gap', content: ' talu (kei). ' },
+            { type: 'token', ...tokens[1] },
+            { type: 'gap', content: ' . ,' },
+          ],
+        }),
+      ],
+      alignmentTokens: [],
+    };
+    const xml = buildFlextextDocument([doc], FLEXTEXT_OPTIONS);
+    const dom = parse(xml);
+    const items = [...dom.querySelectorAll('word > item')].map(
+      (i) => `${i.getAttribute('type')}:${i.textContent}`,
+    );
+    expect(items).toEqual(['txt:miro', 'txt:talu', 'txt:(kei).', 'txt:seka', 'punct:. ,']);
+    const [para] = parseFlextext(xml, 'gaps.flextext').texts[0].paragraphs;
+    // The words come back as they were. Punctuation is spaced by FLEx's rule.
+    expect(para.content).toBe('miro talu (kei). seka. ,');
   });
 
   it('lists languages with vernacular flags, deduped', () => {

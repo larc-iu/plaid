@@ -811,7 +811,8 @@ export function buildCldfDocuments(dataset, options = {}) {
             const v = list_[mi]?.form ?? '';
             if (v) fields[name] = v;
           }
-          return { form: p.form, morphType: null, fields, before: p.before };
+          // A space beside a joint ("mi-ro -talu") is not part of a morpheme.
+          return { form: p.form.trim(), morphType: null, fields, before: p.before };
         });
         // One piece that is only the word again, with no values, is no
         // segmentation: Analyzed_Word gives an unsegmented word as itself, and

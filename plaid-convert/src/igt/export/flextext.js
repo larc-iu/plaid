@@ -55,6 +55,7 @@ import { resolveFieldLang } from '../domain/fieldNames.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 import { provState } from '../../client/provenance.js';
 import { xmlEscape } from './xml.js';
+import { isPictograph, isPunctOrSymbol } from '../../ui/domain/punctuationClasses.js';
 import { phraseTimingFor, phraseSpeakerFor } from '../domain/sentenceSegments.js';
 
 // ---- lang resolution -------------------------------------------------------
@@ -318,14 +319,39 @@ function wordXml(indent, token, options, lex) {
   return lines;
 }
 
-function punctWordXml(indent, content, options) {
-  const trimmed = String(content ?? '').trim();
-  if (trimmed === '') return [];
-  return [
-    `${indent}<word>`,
-    ...item(`${indent}  `, 'punct', baselineLang(options), trimmed),
-    `${indent}</word>`,
-  ];
+// Punctuation and symbols, minus emoji: the app's rule for a word it skips
+// (domain/igtConfig.js), from its table.
+const isPunct = (c) => isPunctOrSymbol(c) && !isPictograph(c);
+
+/**
+ * Text no word covers. A whitespace run that holds anything but punctuation
+ * and symbols is an unanalyzed word of its own, <item type="txt"> with no
+ * morphemes, and the text between two such runs is one <item type="punct">,
+ * trimmed, as a gap of punctuation alone always is. A run of letters written
+ * as punctuation was joined to the word before it when FLEx or the import
+ * rebuilt the phrase, so "miro talu" with "talu" outside every word read back
+ * as "mirotalu".
+ */
+function gapXml(indent, content, options) {
+  const text = String(content ?? '');
+  const word = (type, value) => {
+    const trimmed = value.trim();
+    if (trimmed === '') return [];
+    return [
+      `${indent}<word>`,
+      ...item(`${indent}  `, type, baselineLang(options), trimmed),
+      `${indent}</word>`,
+    ];
+  };
+  const lines = [];
+  let from = 0;
+  for (const run of text.matchAll(/\S+/gu)) {
+    if ([...run[0]].every(isPunct)) continue;
+    lines.push(...word('punct', text.slice(from, run.index)), ...word('txt', run[0]));
+    from = run.index + run[0].length;
+  }
+  lines.push(...word('punct', text.slice(from)));
+  return lines;
 }
 
 // ---- time alignment --------------------------------------------------------
@@ -358,7 +384,7 @@ function phraseXml(
   const pieces = sentence.pieces || (sentence.tokens || []).map((t) => ({ type: 'token', ...t }));
   for (const piece of pieces) {
     if (piece.type === 'token') lines.push(...wordXml(`${indent}    `, piece, options, lex));
-    else lines.push(...punctWordXml(`${indent}    `, piece.content, options));
+    else lines.push(...gapXml(`${indent}    `, piece.content, options));
   }
   lines.push(`${indent}  </words>`);
   for (const [field, type] of mappedFields(options, 'sentence')) {

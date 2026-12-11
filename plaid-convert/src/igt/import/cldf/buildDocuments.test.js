@@ -82,6 +82,19 @@ describe('buildCldfDocuments', () => {
     expect(corren.morphemes).toEqual([]);
   });
 
+  it('leaves the space beside a joint out of the morpheme', () => {
+    const { documents } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss\r\n1,miro talu,mi-ro -talu,3SG-run-FUT\r\n',
+        BASIC_COLUMNS,
+      ),
+      { glossScope: 'Morpheme' },
+    );
+    const [miro] = documents[0].words;
+    expect(miro.morphemes.map((m) => m.form)).toEqual(['mi', 'ro', 'talu']);
+    expect(miro.morphemes.map((m) => m.fields.Gloss)).toEqual(['3SG', 'run', 'FUT']);
+  });
+
   it('keeps a one-piece analysis that differs from the word or carries a value', () => {
     const { documents } = buildCldfDocuments(
       dataset(

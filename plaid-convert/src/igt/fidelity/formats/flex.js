@@ -508,7 +508,7 @@ export default {
     'token.ignoredWord': { carried: true, where: 'flextext <word><item type="punct">' },
     'token.untokenizedText': {
       carried: 'changed',
-      how: 'Each run of text between words is one <word><item type="punct">, trimmed, whatever characters it holds. A run of whitespace alone is not written.',
+      how: 'A whitespace-delimited run of text between words that holds anything but punctuation and symbols is written as a <word><item type="txt"> with no morphemes, and reads back as a word nobody analyzed. The text between two such runs is one <word><item type="punct">, trimmed. A run of whitespace alone is not written.',
     },
     'token.orthographyValue': {
       carried: true,
