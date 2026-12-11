@@ -30,24 +30,22 @@ export const placeholderSpan = (i) => ({
 });
 
 /**
- * Whether a file's times are still all the export's placeholders, a fixed
- * check: `spans` are the times of the sentence annotations (those on tiers
- * with no parent), `slotValues` the value of every TIME_SLOT, null for one
- * with none. True when the sentences, by start, are exactly placeholderSpan(0)
- * to placeholderSpan(n - 1), each once, and every slot holds one of their
- * boundaries. Any time moved, added or taken away makes it false.
+ * Whether a file's times are still all made-up ones, a fixed check: `spans`
+ * are the times of the sentence annotations (those on tiers with no parent),
+ * `slotValues` the value of every TIME_SLOT, null for one with none. True when
+ * each sentence's span is exactly one of the spans placeholderSpan gives, no
+ * two the same, and every slot holds a boundary of those spans (a multiple of
+ * their length). So a sentence deleted in ELAN leaves the rest made up, its
+ * slots kept or not, and so does a shift by exactly one span (Luke,
+ * 2026-12-11). Any other time moved, or one added, makes it false.
  */
 export function arePlaceholderTimes(spans, slotValues) {
   if (!spans.length) return false;
-  const sorted = [...spans].sort((a, b) => (a.beginMs ?? -1) - (b.beginMs ?? -1));
-  const exact = sorted.every((s, i) => {
-    const want = placeholderSpan(i);
-    return s.beginMs === want.beginMs && s.endMs === want.endMs;
-  });
-  const end = placeholderSpan(spans.length - 1).endMs;
-  return (
-    exact && slotValues.every((v) => v != null && v >= 0 && v <= end && v % PLACEHOLDER_MS === 0)
-  );
+  const isBound = (ms) => ms != null && ms >= 0 && ms % PLACEHOLDER_MS === 0;
+  const isSpan = ({ beginMs, endMs }) =>
+    isBound(beginMs) && endMs === placeholderSpan(beginMs / PLACEHOLDER_MS).endMs;
+  const begins = new Set(spans.map((s) => s.beginMs));
+  return spans.every(isSpan) && begins.size === spans.length && slotValues.every(isBound);
 }
 
 /** The record as written: tier name → field name, or null when there is none. */

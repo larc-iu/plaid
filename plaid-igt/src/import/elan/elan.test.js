@@ -2304,6 +2304,34 @@ describe('a top tier of ids over the words', () => {
     expect(sessionBuild(s, { media }).textFrom[key('ref')].suggested).toBe(TEXT_FROM.WORDS);
   });
 
+  it('finds the words of a text written without spaces, which stays the text', () => {
+    // Made-up words in two scripts written without spaces between words.
+    for (const [text, words] of [
+      ['我们去学校', ['我们', '去', '学校']],
+      ['ฉันไปโรงเรียน', ['ฉัน', 'ไป', 'โรงเรียน']],
+    ]) {
+      const xml = eafXml({
+        types: { ref: null, wd: 'Included_In' },
+        tiers: [
+          { id: 'ref', type: 'ref', anns: [['r1', text, 0, 3000]] },
+          {
+            id: 'wd',
+            type: 'wd',
+            parent: 'ref',
+            anns: words.map((w, i) => [`w${i}`, w, i * 1000, (i + 1) * 1000]),
+          },
+        ],
+      });
+      let s = adoptBatch(emptySession(), [readEaf(xml, 'z.eaf')]);
+      const key = (name) => s.comparison.nodes.find((n) => n.baseName === name).key;
+      s = setRole(s, key('ref'), ROLES.UTTERANCE);
+      s = setRole(s, key('wd'), ROLES.WORD);
+      const build = sessionBuild(s, { media });
+      expect(build.textFrom[key('ref')].suggested).toBe(TEXT_FROM.TIER);
+      expect(build.documents[0].body).toBe(text);
+    }
+  });
+
   it('builds once for a name typed, the suggestion read once for the files and roles', () => {
     const { s, ref } = mapped();
     const tx = s.comparison.nodes.find((n) => n.baseName === 'tx').key;
@@ -2491,6 +2519,30 @@ describe('reading back our own export', () => {
         [4.3, 5.1],
       ]);
       expect(english(doc.warnings ?? [])).not.toContain(PLACEHOLDERS_DROPPED);
+    });
+
+    it('drops the times still once a sentence is deleted in ELAN, its slots kept or not', () => {
+      const deleted = exported().replace(
+        /<ANNOTATION>\s*<ALIGNABLE_ANNOTATION[^>]*TIME_SLOT_REF1="ts1"[\s\S]*?<\/ANNOTATION>/,
+        '',
+      );
+      expect(deleted).not.toContain('>ko lo<');
+      for (const xml of [deleted, deleted.replace(/<TIME_SLOT TIME_SLOT_ID="ts1"[^>]*\/>/, '')]) {
+        // The sentence's words stay behind, which the import says too.
+        const doc = read(xml);
+        expect(doc.alignments).toEqual([]);
+        expect(english(doc.warnings ?? [])).toContain(PLACEHOLDERS_DROPPED);
+      }
+    });
+
+    it('drops the times of a file shifted by exactly one span, and keeps those of one shifted by 1 s', () => {
+      const shift = (ms) =>
+        exported().replace(/TIME_VALUE="(\d+)"/g, (_, v) => `TIME_VALUE="${Number(v) + ms}"`);
+      expect(read(shift(2000)).alignments).toEqual([]);
+      expect(timesOf(read(shift(1000)))).toEqual([
+        [1, 3],
+        [3, 5],
+      ]);
     });
   });
 

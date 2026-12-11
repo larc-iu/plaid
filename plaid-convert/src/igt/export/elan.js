@@ -49,11 +49,11 @@
 // never overlap, so the per-speaker tiers, which take a subset of them, keep
 // the no-overlap rule too. The HEADER says so with PLACEHOLDER_TIMES_PROPERTY,
 // and our own import reads a file carrying it as if its slots had no values
-// while every time in it is still the one written here (arePlaceholderTimes,
-// in domain/elanFieldNames.js beside placeholderSpan, so the two cannot
-// drift). So Plaid to ELAN to Plaid leaves an unaligned document unaligned,
-// and a file aligned in ELAN afterwards keeps the times it was given there,
-// mark or not (Luke, 2026-12-11). The export warns once, with the number of
+// while every sentence still has one of these spans (arePlaceholderTimes, in
+// domain/elanFieldNames.js beside placeholderSpan, so the two cannot drift).
+// So Plaid to ELAN to Plaid leaves an unaligned document unaligned, a
+// sentence deleted in ELAN included, and a file aligned in ELAN afterwards
+// keeps the times it was given there, mark or not (Luke, 2026-12-11). The export warns once, with the number of
 // documents (placeholderTimesWarning).
 //
 // The Segment tier is always written, one per speaker, so every document of

@@ -71,9 +71,13 @@ import { FormatError, message } from '../../../messages.js';
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
 // A letter, mark, digit or joiner ("_") at the end or start of a string: a
-// word, or an id, goes on.
-const ENDS_IN_WORD = /[\p{L}\p{M}\p{N}\p{Pc}]$/u;
-const STARTS_IN_WORD = /^[\p{L}\p{M}\p{N}\p{Pc}]/u;
+// word, or an id, goes on. Not in a script written without spaces between
+// words (Chinese, Japanese, Thai, Lao, Khmer, Burmese, Tibetan), where every
+// word has letters on both sides and only the forms divide the text.
+const UNSPACED =
+  '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}\\p{Script=Tibetan}';
+const ENDS_IN_WORD = new RegExp(`(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]$`, 'u');
+const STARTS_IN_WORD = new RegExp(`^(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]`, 'u');
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;

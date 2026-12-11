@@ -64,7 +64,6 @@ export const NAMED_ROLES = new Set([
   ROLES.ORTHOGRAPHY,
 ]);
 
-/** The scope a field role writes to, for looking a name up among the project's. */
 /**
  * A FLEx segment-number tier, from ELAN's FLEx import. A segment number is the
  * sentence's position, which the document keeps, so it is never a field.
@@ -74,6 +73,7 @@ export const isSegmentNumberTier = (node) => {
   return flex?.level === 'phrase' && flex.itemType === 'segnum';
 };
 
+/** The scope a field role writes to, for looking a name up among the project's. */
 export const SCOPE_OF_ROLE = {
   [ROLES.SENTENCE_FIELD]: 'Sentence',
   [ROLES.WORD_FIELD]: 'Word',

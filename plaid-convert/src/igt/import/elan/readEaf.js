@@ -273,8 +273,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // Our own exporter gives a document with no time placeholder times, so that
   // ELAN shows it, and marks the file. Those times are not alignment: the
   // slots are read as if they had no values, but only while every time in the
-  // file is still the export's (arePlaceholderTimes). A file whose times were
-  // changed in ELAN in any way keeps all of them as real times, mark or not.
+  // file is still one the export would write (arePlaceholderTimes). A file
+  // where a time was moved or a sentence added at other times keeps all of
+  // them as real times, mark or not.
   const marked = properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true';
   const placeholderTimes =
     marked &&
