@@ -387,7 +387,15 @@
   No-ops on duplicate or unknown ids (e.g. for :document/delete, which has
   already removed the row inside the body). Distinct'ed up-front so a
   caller can pass the raw list of `vocab_link.document_id` values without
-  pre-deduping."
+  pre-deduping.
+
+  Inside an operation that runs within another (a layer rule's remedy, the
+  tokenizing of a new text) nothing is bumped here: the ids are handed to
+  the outermost operation, which bumps each once at its end. A nested
+  operation is stamped later than the one around it, so a bump of its own
+  followed by the outer one's would put two images of the document row in
+  the log in the wrong order, and a read as of a time folds the log in
+  `(ts, seq)` order."
   [tx doc-ids]
   ;; Use the op's monotonic ts (not a fresh now-iso) so `modified_at`
   ;; agrees with the op's `operations.ts` / audit-row ts. A fresh now-iso
@@ -401,23 +409,25 @@
     (doseq [doc-id (distinct (seq doc-ids))
             :let [pre (psc/fetch-by-id tx :documents doc-id)]
             :when pre]
-      (let [post (assoc pre
-                        :version (inc (or (:version pre) 0))
-                        :modified_at (modified-at tx pre ts))]
-        (psc/execute! tx {:update :documents
-                          :set {:version (:version post)
-                                :modified_at (:modified_at post)}
-                          :where [:= :id doc-id]})
-        (psaw/record-audit-write! tx :documents doc-id
-                                  psaw/doc-version-bump-change-type
-                                  pre post)
-        ;; Record the bump for the op's audit event (see ->audit-event-shape) —
-        ;; this is exactly the multi-document signal: ops like
-        ;; vocab/delete carry :document nil but bump N docs here.
-        (when-let [a (:affected-documents psaw/*op*)]
-          (swap! a conj doc-id))
-        (when-let [a (:affected-projects psaw/*op*)]
-          (swap! a update (:project_id pre) (fnil conj #{}) doc-id))))))
+      (if (:nested? psaw/*op*)
+        (swap! (:deferred-bumps psaw/*op*) conj doc-id)
+        (let [post (assoc pre
+                          :version (inc (or (:version pre) 0))
+                          :modified_at (modified-at tx pre ts))]
+          (psc/execute! tx {:update :documents
+                            :set {:version (:version post)
+                                  :modified_at (:modified_at post)}
+                            :where [:= :id doc-id]})
+          (psaw/record-audit-write! tx :documents doc-id
+                                    psaw/doc-version-bump-change-type
+                                    pre post)))
+      ;; Record the bump for the op's audit event (see ->audit-event-shape) —
+      ;; this is exactly the multi-document signal: ops like
+      ;; vocab/delete carry :document nil but bump N docs here.
+      (when-let [a (:affected-documents psaw/*op*)]
+        (swap! a conj doc-id))
+      (when-let [a (:affected-projects psaw/*op*)]
+        (swap! a update (:project_id pre) (fnil conj #{}) doc-id)))))
 
 (defn named-description
   "The op-attrs of an operation whose description names project `pid`: the
@@ -661,6 +671,14 @@
                                          :unrecorded-documents (atom {})
                                          :affected-documents affected-docs
                                          :affected-projects affected-projects
+                                         ;; An operation inside another bumps no
+                                         ;; document itself: it leaves the ids here
+                                         ;; for the outermost one (see
+                                         ;; `bump-document-versions!`).
+                                         :nested? (map? psaw/*op*)
+                                         :deferred-bumps (or (when (map? psaw/*op*)
+                                                               (:deferred-bumps psaw/*op*))
+                                                             (atom []))
                                          :type (:type op-attrs)
                                          :user (:user op-attrs)
                                          :group-id (:group-id op-record)}
@@ -683,6 +701,14 @@
                         (when (and (:document op-attrs)
                                    (not (:skip-doc-version-bump? op-attrs)))
                           (bump-document-versions! tx [(:document op-attrs)]))
+                        ;; The documents of the operations nested in this one,
+                        ;; bumped under this one's time, each once. Its own
+                        ;; document was bumped just above.
+                        (when-not (:nested? psaw/*op*)
+                          (bump-document-versions!
+                           tx (remove #{(when-not (:skip-doc-version-bump? op-attrs)
+                                          (:document op-attrs))}
+                                      @(:deferred-bumps psaw/*op*))))
                         (when (and (:unrecorded-if-empty? op-attrs)
                                    (wrote-nothing? tx op-id ts))
                           (unrecord-operation! tx op-record)

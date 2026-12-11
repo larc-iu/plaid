@@ -7,7 +7,9 @@
   transaction as its own `layer/apply-constraints` operation."
   (:require [clojure.data.json :as json]
             [clojure.test :refer [deftest is testing use-fixtures]]
+            [plaid.history.read :as hread]
             [plaid.sql.common :as psc]
+            [plaid.sql.document :as pdoc]
             [plaid.fixtures :refer [db with-db with-mount-states with-rest-handler
                                     admin-request with-admin with-test-users
                                     api-call assert-status with-clean-db]]
@@ -557,7 +559,10 @@
         (is (= group (str (:group_id (first ops)))) "History folds it under the merge")
         (is (re-find #"Applied layer rules: 1 span of \"Lemma\" deleted, 1 span of \"Lemma\" joined"
                      (:description (first ops)))))
-      (is (= (+ v 2) (version doc)) "the merge and the rules each bump the document")
+      (is (= (+ v 1) (version doc)) "the merge and its rules bump the document once")
+      (let [latest (:ts (psc/q1 db {:select [[[:max :ts] :ts]] :from :operations}))]
+        (is (= (pdoc/get db doc) (hread/get-at db doc latest))
+            "a read as of now gives the document row as it is, version and time"))
       (let [merge-op (first (ops-of doc "token/merge"))
             rules-op (first (ops-of doc "layer/apply-constraints"))]
         (is (some? (:batch_id merge-op)))
