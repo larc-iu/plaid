@@ -6,7 +6,8 @@ import { makeClient } from './fixtureProject.js';
 // in one file and translates them in another. Through both routes, a new
 // project and Add ELAN documents into it, the review shows a row for each,
 // says on each what the tier is in the other files, and imports every file.
-// The project is deleted afterwards.
+// A file that will import with no sentences is named before the import, which
+// goes ahead. The projects are deleted afterwards.
 
 const eaf = (sentences, w = null) => {
   const ref = (id, of, v, prev) =>
@@ -31,12 +32,38 @@ ${wTier}
 
 const file = (name, buffer) => ({ name, mimeType: 'text/xml', buffer });
 
-let projectId = null;
+// Two top tiers, ID and Pause, Pause left blank in one file: one tree shape,
+// in which Pause, the tier of more annotations, is the sentences.
+const pauses = (values) => {
+  const slots = values
+    .map(
+      (_, i) =>
+        `<TIME_SLOT TIME_SLOT_ID="t${i}a" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="t${i}b" TIME_VALUE="${i * 1000 + 900}"/>`,
+    )
+    .join('');
+  const tier = (id, vs) =>
+    `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${vs
+      .map(
+        (v, i) =>
+          `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="t${i}a" TIME_SLOT_REF2="t${i}b"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+      )
+      .join('')}</TIER>`;
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+${tier('ID', ['1', '2'])}
+${tier('Pause', values)}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`);
+};
+
+const projectIds = [];
 
 test.afterAll(async () => {
-  if (projectId) {
+  for (const id of projectIds) {
     await makeClient()
-      .projects.delete(projectId)
+      .projects.delete(id)
       .catch((e) => console.error('cleanup failed:', e.message));
   }
 });
@@ -73,7 +100,8 @@ test('files whose tiers differ are a row each, and every file is imported', asyn
     timeout: 90_000,
   });
   const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  projectId = href.split('/').pop();
+  const projectId = href.split('/').pop();
+  projectIds.push(projectId);
   const docs = await client.projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['a', 'b', 'c']);
 
@@ -100,4 +128,32 @@ test('files whose tiers differ are a row each, and every file is imported', asyn
     'd',
     'e',
   ]);
+});
+
+test('a file that will import with no sentences is named before the import, which goes ahead', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await page.goto('/#/projects/import-elan');
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles([
+      file('x.eaf', pauses(['uh', 'um', 'hm'])),
+      file('y.eaf', pauses(['ah', 'oh', 'eh'])),
+      file('z.eaf', pauses(['', '', ''])),
+    ]);
+  await expect(page.getByText('Preview')).toBeVisible();
+  await expect(page.getByText('1 of 3 files has no sentences: z.eaf.')).toBeVisible();
+  await page.getByLabel('Project name').fill(`elan no sentences ${Date.now()}`);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
+    timeout: 90_000,
+  });
+  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
+  const projectId = href.split('/').pop();
+  projectIds.push(projectId);
+  const docs = await makeClient().projects.listDocuments(projectId);
+  expect(docs.map((d) => d.name).sort()).toEqual(['x', 'y', 'z']);
 });
