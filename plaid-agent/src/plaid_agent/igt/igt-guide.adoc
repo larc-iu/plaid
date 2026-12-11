@@ -283,7 +283,7 @@ It takes the speaker of the last segment made in this document since the page wa
 Every segment is a row you can edit:
 
 * Turn on **Play segment on entry** to play a row's segment as you move into it. It is off at first.
-* **Enter** saves the row and moves to the next. **Tab** moves to the next field within a row.
+* **Enter** saves the row and moves to the next. **Tab** moves between the speaker and the text, the only stops in a row.
 * **↑** and **↓** move to the row above or below, from the start or end of the text.
 * **Esc** puts a row back the way it was.
 * **Shift+Space** pauses and resumes the segment you are in without leaving the row.
@@ -306,15 +306,17 @@ When someone else changed the same segment's text while you were editing it, the
 
 === Times, speed and looping
 
-A segment's start and end times are boxes of digits in its row.
+A segment's start and end times are shown as text in its row.
+Click one, or press **F2** in the row, to edit it as boxes of digits.
 Type into the box under the caret, or step it with **↑** and **↓**: milliseconds by 10, or by 100 with Shift.
+**Tab** goes from the start to the end, and **Enter**, **Esc** or **Tab** past the end goes back to the text or speaker.
 A segment can never run into one with the same speaker.
 
 The speed slider runs from 0.25× to 5×, and the loop button repeats the segment you are on until you pause.
 
 === Deleting segments
 
-The trash on a row deletes the segment.
+The trash on a row deletes the segment, and so does **Alt+Delete** in the row.
 When its text carries annotations, it asks first:
 
 * **Delete text** deletes the text and its annotations along with the segment.
@@ -378,7 +380,7 @@ It runs in the browser and needs no service.
 
 A proposal is a stretch of time with no text, dashed on the timeline and in the transcript.
 Type into one and it becomes an ordinary segment with those times.
-The **×** on its row discards it, and **Discard** in the detection dialog discards them all.
+The **×** on its row or **Alt+Delete** in it discards it, and **Discard** in the detection dialog discards them all.
 A proposal splits at playback and merges with the next row by the same keys and card buttons as a segment.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
@@ -2288,7 +2290,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Space** | Play or pause the recording, when you are not typing in a box.
 
-| **Shift+Space** | Play or pause the segment you are in, or the selected stretch of the timeline. In a time box too.
+| **Shift+Space** | Play or pause the segment you are in, or the selected stretch of the timeline. In a time box too. A row's play button is not a Tab stop.
 
 | **Shift+←** / **Shift+→** | Move playback one second back or forward, in a row or out of one.
 
@@ -2302,13 +2304,17 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Enter** (proposed row) | Make a segment of the proposal, with the text you typed. Moving on saves it too.
 
-| **Tab** (transcript row) | Move to the next field in the row.
+| **Tab** (transcript row) | Move between the speaker and the text. They are the only Tab stops in a row, apart from a read-only row's play button.
+
+| **F2** (transcript row) | Edit the segment's start time as boxes of digits. **Tab** moves to the end time, and **Enter**, **Esc** or **Tab** past the end goes back where you were in the row. A click on a time opens it too.
+
+| **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus.
 
 | **Alt+Enter** | Split the segment at playback, its text between the words at the caret. Outside a row, the segment playback is in.
 
 | **Alt+M** | Merge the segment with the next one.
 
-| **↑** / **↓** (segment time) | Step the digit box under the caret: milliseconds by 10, or 100 with Shift. **←** / **→** move between boxes, **Backspace** zeroes the box.
+| **↑** / **↓** (segment time) | Step the digit box under the caret: milliseconds by 10, or 100 with Shift. **←** / **→** move between boxes, **Backspace** zeroes the box, **Enter** saves and **Esc** puts the time back.
 
 | **Ctrl/Cmd+Enter** / **Esc** (new-segment popover) | Save the segment, or cancel it.
 
