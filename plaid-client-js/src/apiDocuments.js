@@ -149,10 +149,11 @@ export function documentsApi(client) {
     /**
      * Get the waveform envelope core computed when the document's recording
      * was stored, for a PCM WAV recording only: a little-endian binary file of
-     * a 32-byte header ("PLWE", format version 1, channel count, lanes, 0,
+     * a 32-byte header ("PLWE", format version 2, channel count, lanes, 0,
      * buckets, the recording's last-modified time in ms and its size) and 1000
-     * float32 peaks a second of the channels averaged, then with `lanes` as
-     * many for each channel of a recording of more than one. Null when the
+     * float32 peaks a second of the channels averaged, with `lanes` and as
+     * many for each channel of a recording of more than one, in blocks of 2000
+     * buckets, each the averaged peaks then each lane's. Null when the
      * recording has none (any other format, no recording, or a `version` that
      * names another recording than the one stored).
      * @param {string} documentId - The document ID
@@ -161,10 +162,13 @@ export function documentsApi(client) {
      *   cached for a year, and it is null once the recording is replaced.
      * @param {boolean} [options.lanes] - Each channel's envelope too
      * @param {number | null} [options.timeout] - This read's timeout in ms, in place of the client's. An hour's
-     *   envelope is 14 MB, more than 30 s on a slow line: null or 0 waits as long as it takes.
+     *   envelope is 7 MB gzipped, more than 30 s on a slow line: null or 0 waits as long as it takes.
+     * @param {(chunk: Uint8Array) => void} [options.onChunk] - Given each piece of the envelope as it
+     *   arrives (unzipped), to draw it before the rest is in
+     * @param {AbortSignal} [options.signal] - Stops the read
      * @returns {Promise<ArrayBuffer | null>}
      */
-    mediaEnvelope: async (documentId, { version, lanes, timeout } = {}) => {
+    mediaEnvelope: async (documentId, { version, lanes, timeout, onChunk, signal } = {}) => {
       try {
         return await client._request(
           "GET",
@@ -173,6 +177,8 @@ export function documentsApi(client) {
             binaryResponse: true,
             queryParams: { v: version, lanes: lanes ? true : undefined },
             timeout,
+            onChunk,
+            signal,
           },
         );
       } catch (e) {

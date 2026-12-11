@@ -799,6 +799,10 @@ export function noteAuthError(client, error) {
  *   skipResponseTransform - Return raw parsed JSON (no transformResponse)
  *   noAuth          - Skip Authorization header
  *   binaryResponse  - Return arrayBuffer instead of JSON/text
+ *   onChunk         - With binaryResponse, called with each piece of the
+ *                     body (a Uint8Array, after any Content-Encoding is
+ *                     undone) as it arrives, for a reader that uses it at
+ *                     once. The whole body is still the answer.
  *   blobResponse    - Return a Blob of the body, its `type` the response's
  *                     Content-Type (a recording, whose reader needs both)
  *   onDownloadProgress - With blobResponse, called with `{ loaded, total }`
@@ -868,6 +872,41 @@ class CallerError {
   }
 }
 
+// A response's body as an ArrayBuffer, `onChunk` given each piece as it
+// arrives.
+async function readChunks(response, onChunk) {
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    const whole = await response.arrayBuffer();
+    try {
+      onChunk(new Uint8Array(whole));
+    } catch (e) {
+      throw new CallerError(e);
+    }
+    return whole;
+  }
+  const parts = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    loaded += value.byteLength;
+    try {
+      onChunk(value);
+    } catch (e) {
+      throw new CallerError(e);
+    }
+  }
+  const whole = new Uint8Array(loaded);
+  let at = 0;
+  for (const part of parts) {
+    whole.set(part, at);
+    at += part.byteLength;
+  }
+  return whole.buffer;
+}
+
 async function readBlob(response, onProgress) {
   const type = response.headers.get("content-type") ?? "";
   const reader = onProgress ? response.body?.getReader?.() : null;
@@ -896,6 +935,7 @@ export async function makeRequest(client, method, path, options = {}) {
     skipResponseTransform,
     noAuth,
     binaryResponse,
+    onChunk,
     blobResponse,
     onDownloadProgress,
     timeout,
@@ -1007,7 +1047,7 @@ export async function makeRequest(client, method, path, options = {}) {
       extractDocumentVersions(client, response.headers);
       landed(response.headers);
       if (!learningOmittedVersion) await learnOmittedVersionQuietly(client);
-      return await response.arrayBuffer();
+      return onChunk ? await readChunks(response, onChunk) : await response.arrayBuffer();
     }
     if (blobResponse) {
       extractDocumentVersions(client, response.headers);

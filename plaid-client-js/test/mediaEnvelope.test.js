@@ -77,3 +77,25 @@ test("timeout replaces the client's for this read", async () => {
   await client.documents.mediaEnvelope("d1", { timeout: 0 });
   assert.equal(seen[0].timeout, 0);
 });
+
+test("onChunk is given each piece, and the answer is the whole", async () => {
+  const pieces = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5])];
+  const streamed = () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          for (const p of pieces) c.enqueue(p);
+          c.close();
+        },
+      }),
+      { status: 200, headers: { "content-type": "application/octet-stream" } },
+    );
+  const seen = [];
+  const { result } = await withFetch(streamed, () =>
+    new PlaidClient("http://core", "tok").documents.mediaEnvelope("d1", {
+      onChunk: (c) => seen.push([...c]),
+    }),
+  );
+  assert.deepEqual(seen, [[1, 2, 3], [4, 5]]);
+  assert.deepEqual([...new Uint8Array(result)], [1, 2, 3, 4, 5]);
+});
