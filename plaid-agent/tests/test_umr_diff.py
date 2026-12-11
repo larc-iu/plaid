@@ -373,11 +373,28 @@ def test_reorder_applies_the_texts_order_when_asked(ws):
     assert order['order'] == 1 and 'moves to position 2' in order['label']
 
 
-def test_a_moved_edge_carries_the_approvals_stamp_and_a_renumbered_one_none(client, ws):
+def _drafted(*ids):
+    """The fixture with the spans and relations named drafted by a machine."""
+    raw = document_raw()
+    for layer in raw['text_layers'][0]['token_layers']:
+        for sl in layer.get('span_layers') or []:
+            for e in [*sl.get('spans', []), *(r for rl in sl.get('relation_layers') or [] for r in rl['relations'])]:
+                if e['id'] in ids:
+                    e['metadata'] = {**(e.get('metadata') or {}), **DRAFTED}
+    return umr_client(documents={'umr1': raw})
+
+
+DRAFTED = {'prov': 'inferred', 'provSource': 'service:umr-draft'}
+
+
+def test_a_moved_edge_carries_the_approvals_stamp_and_a_renumbered_one_none():
     """As the app's applyPenman stamps an edge whose place among the kept
-    children changed (``movedChild``) and leaves a pure renumber unstamped, so
-    an untouched machine edge stays unverified. The move was written as
-    umr.order alone, and a Draft with Overwrite could redraft it."""
+    children changed (``movedChild``) with the edit stamp and leaves a pure
+    renumber unstamped, so an untouched machine edge stays unverified. The
+    move was written as umr.order alone, and a Draft with Overwrite could
+    redraft it. A verifier's approval confirms the drafted edge it moves."""
+    client = _drafted('mr-1')
+    ws = umr_ws(client)
     text = ('(s1b / bark-01\n    :aspect performance\n    :ARG0 (s1d / dog\n'
             '        :refer-number singular))')
     call_tool(ws, 'apply_penman', {'document': 'Story', 'sentence': 1, 'text': text, 'reorder': True})
@@ -385,7 +402,7 @@ def test_a_moved_edge_carries_the_approvals_stamp_and_a_renumbered_one_none(clie
     [(rid, ops)] = client.patches('relations')
     meta = apply_metadata_ops({}, ops)
     assert rid == 'mr-1' and meta['umr'] == {'order': 1}
-    assert meta['provSource'] == 'test' and meta['provConfirmed'] is True
+    assert meta == {'umr': {'order': 1}, 'provConfirmed': True}
     # An attribute put before both keeps them in their order: a renumber.
     client = umr_client()
     ws = umr_ws(client)
@@ -410,8 +427,9 @@ def test_an_attribute_renumbered_by_a_reorder_carries_no_stamp(client, ws):
     [ops] = [ops for sid, ops in client.patches('spans') if sid == 'mc-b']
     assert ops == [{'op': 'set', 'path': ['umr', 'attrs'],
                     'value': [{'rel': ':aspect', 'value': 'performance', 'order': 2}]}]
-    # An attribute that moves past a kept relation is the person's, and stamped.
-    client = umr_client()
+    # An attribute that moves past a kept relation is the person's, and
+    # stamped: a verifier's approval confirms the drafted node.
+    client = _drafted('mc-b')
     ws = umr_ws(client)
     text = ('(s1b / bark-01\n    :aspect performance\n    :ARG0 (s1d / dog\n'
             '        :refer-number singular))')
@@ -419,7 +437,7 @@ def test_an_attribute_renumbered_by_a_reorder_carries_no_stamp(client, ws):
     assert not next(op for op in ws.ops if op['kind'] == 'set_attrs').get('renumber')
     applied(client, ws)
     [ops] = [ops for sid, ops in client.patches('spans') if sid == 'mc-b']
-    assert apply_metadata_ops({}, ops)['provSource'] == 'test'
+    assert apply_metadata_ops({}, ops)['provConfirmed'] is True
 
 
 def test_an_order_the_text_writes_but_does_not_apply_is_said(ws):

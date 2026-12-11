@@ -188,10 +188,24 @@ TABLE = {
     ('umr', 'set_attrs'): {'tool': 'set_attributes', 'args': {'document': 'Story', 'sentence': 1, 'var': 's1d',
                                                               'line': ':refer-number plural'},
                            'contributor': C, 'verifier': R},
-    ('umr', 'rename_node'): {'exempt': 'covered by the editor: a variable rename the plan carries with a concept edit'},
-    ('umr', 'set_root'): {'exempt': 'pending a ruling: the assistant restamps a root it moves, the editor confirms it'},
-    ('umr', 'unset_root'): {'exempt': 'pending a ruling: the assistant restamps a root it moves, the editor confirms it'},
-    ('umr', 'set_edge_order'): {'exempt': 'pending a ruling: the assistant restamps an edge it moves, the editor confirms it'},
+    # A rename, a root mark and an edge's move stamp as the canvas does: the
+    # editor's edit stamp (PROVFIX, after A2).
+    ('umr', 'rename_node'): {'tool': 'apply_penman', 'args': {
+        'document': 'Story', 'sentence': 1,
+        'text': '(s1b / bark-01 :aspect performance\n    :ARG0 (s1g / dog :refer-number singular))'},
+        'contributor': C, 'verifier': R},
+    ('umr', 'set_root'): {'tool': 'apply_penman', 'args': {
+        'document': 'Story', 'sentence': 1,
+        'text': '(s1d / dog :refer-number singular\n    :ARG0-of (s1b / bark-01 :aspect performance))'},
+        'contributor': C, 'verifier': R},
+    ('umr', 'unset_root'): {'tool': 'apply_penman', 'args': {
+        'document': 'Story', 'sentence': 1,
+        'text': '(s1d / dog :refer-number singular\n    :ARG0-of (s1b / bark-01 :aspect performance))'},
+        'contributor': C, 'verifier': R},
+    ('umr', 'set_edge_order'): {'tool': 'apply_penman', 'args': {
+        'document': 'Story', 'sentence': 1,
+        'text': '(s1b / bark-01 :aspect performance\n    :ARG1 (s1x / thing)\n    :ARG0 (s1d / dog :refer-number singular))', 'reorder': True},
+        'prepare': 'second child', 'contributor': C, 'verifier': R},
     ('umr', 'create_node'): {'tool': 'apply_penman', 'args': {
         'document': 'Story', 'sentence': 2, 'text': '(s2r / run-01\n    :ARG0 (s2t / thing)\n    :direction (s2a / away))'},
         'contributor': C, 'verifier': R},
@@ -266,8 +280,27 @@ def _ud(row):
     return client, Workspace(client, load_project(client, ud_fx.PID)), ud_call, ud_plan
 
 
+def _with_second_child(project, doc):
+    """Sentence 1's bark-01 with a second child, s1x / thing over "The",
+    after its :ARG0 dog, so a plan can move one before the other."""
+    nodes = next(l for l in doc['text_layers'][0]['token_layers'] if (l.get('config') or {}).get('umr', {}).get('nodes'))
+    nodes['tokens'].append({'id': 'mn-5', 'begin': 0, 'end': 3})
+    concepts = nodes['span_layers'][0]
+    concepts['spans'].append({'id': 'mc-x', 'value': 'thing', 'tokens': ['mn-5'],
+                              'metadata': {'umr': {'var': 's1x', 'attrs': []}}})
+    concepts['relation_layers'][0]['relations'].append(
+        {'id': 'mr-3', 'source': 'mc-b', 'target': 'mc-x', 'value': ':ARG1', 'metadata': {'umr': {'order': 1}}})
+    return project, doc
+
+
+PREPARE['second child'] = _with_second_child
+
+
 def _umr(row):
-    client = umr_fx.FakeClient(documents={'umr1': _stamp_all(umr_fx.document_raw())})
+    project, doc = umr_fx.project_raw(), umr_fx.document_raw()
+    if row.get('prepare'):
+        project, doc = PREPARE[row['prepare']](project, doc)
+    client = umr_fx.FakeClient(project=project, documents={'umr1': _stamp_all(doc)})
     return client, umr_fx.umr_ws(client), umr_call, umr_plan
 
 

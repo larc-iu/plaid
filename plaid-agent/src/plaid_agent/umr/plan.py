@@ -66,6 +66,36 @@ class Context:
         self.records: Dict[tuple, Dict[str, Any]] = {}
         # document -> its constants as they stand now: var -> concept span id.
         self._constants: Dict[str, Dict[str, str]] = {}
+        # document -> the metadata of its spans and relations by id, as
+        # stored when the plan is applied (``metadata_now``).
+        self._metadata: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+    def metadata_now(self, document_id: str, entity_id: str) -> Dict[str, Any]:
+        """The stored metadata of a span or relation, read once per
+        document, which an edit stamp is worked out from as the editor works
+        it out from the node it holds. Empty for one the plan makes."""
+        if document_id not in self._metadata:
+            raw = self.client.documents.get(document_id, include_body=True)
+            found: Dict[str, Dict[str, Any]] = {}
+            for tl in raw.get('text_layers') or []:
+                for layer in tl.get('token_layers') or []:
+                    for sl in layer.get('span_layers') or []:
+                        for s in sl.get('spans') or []:
+                            found[s['id']] = s.get('metadata') or {}
+                        for rl in sl.get('relation_layers') or []:
+                            for r in rl.get('relations') or []:
+                                found[r['id']] = r.get('metadata') or {}
+            self._metadata[document_id] = found
+        return self._metadata[document_id].get(entity_id) or {}
+
+    def edit_stamp_ops(self, op, entity_id: str) -> List[Dict[str, Any]]:
+        """The editor's edit stamp for a structural change of a node or an
+        edge (``Stamps.edit_stamp``): a verifier's approval confirms machine
+        or contributed work and leaves a person's alone, a contributor's
+        makes it theirs, and "Approve as unverified" writes none, so a
+        person's node never becomes replaceable machine work."""
+        stamp = self.stamps.edit_stamp(self.metadata_now(op['document_id'], entity_id))
+        return metadata_ops(stamp) if stamp else []
 
     def constant_now(self, document_id: str, var: str) -> Optional[str]:
         """The span of the constant ``var`` the document holds now, or None.
@@ -126,8 +156,10 @@ def _apply_span_meta(ctx: Context, op) -> int:
     root mark, which can arrive from a graph diff and an attribute scope) each
     touch only their own key and cannot undo each other. An attribute set a
     reorder only renumbers (``renumber``) carries no stamp, so an untouched
-    machine attribute stays unverified, as the app writes it."""
-    ops = [] if op.get('renumber') else metadata_ops(ctx.restamp())
+    machine attribute stays unverified, as the app writes it. Any other
+    change carries the editor's edit stamp (``Context.edit_stamp_ops``), as
+    the canvas stamps a root mark, an attribute or a rename."""
+    ops = [] if op.get('renumber') else ctx.edit_stamp_ops(op, op['span_id'])
     ops += [{'op': 'delete', 'path': [UMR, k]} for k in op.get('umr_unset') or ()]
     ops += [{'op': 'set', 'path': [UMR, k], 'value': v} for k, v in (op.get('umr_set') or {}).items()]
     ctx.b.update('spans', op['span_id'], metadata=ops)
@@ -136,12 +168,12 @@ def _apply_span_meta(ctx: Context, op) -> int:
 
 def _apply_set_edge_order(ctx: Context, op) -> int:
     """An edge's new place among its node's children. A move (``moved``)
-    carries the approval's stamp, as a move on the canvas does. A renumber,
+    carries the editor's edit stamp, as a move on the canvas does. A renumber,
     a place that changed only because a child before it came or went, carries
     none, so an untouched machine edge stays unverified."""
     ops = [{'op': 'set', 'path': [UMR, 'order'], 'value': op['order']}]
     if op.get('moved'):
-        ops += metadata_ops(ctx.restamp())
+        ops += ctx.edit_stamp_ops(op, op['relation_id'])
     ctx.b.update('relations', op['relation_id'], metadata=ops)
     return 1
 
