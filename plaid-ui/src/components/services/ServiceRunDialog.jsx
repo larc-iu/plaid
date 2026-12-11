@@ -1,4 +1,5 @@
-import { Check, Loader2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -8,8 +9,8 @@ import {
   DialogTitle,
 } from '../ui/dialog.jsx';
 import { Button } from '../ui/button.jsx';
-import { Progress } from '../ui/progress.jsx';
-import { formatElapsed } from '../../hooks/useRunProgress.js';
+import { humanizeError } from '../../lib/errors.js';
+import { notifyError } from '../../lib/notify.js';
 import { t } from '../../lib/i18n.js';
 
 // The one shape every service run wears (tokenize, transcribe, detect speech,
@@ -21,12 +22,16 @@ import { t } from '../../lib/i18n.js';
 //      `result`
 // Footer: a secondary action on the left, then Close and the run verb.
 //
-// A run that writes takes the document's lock, and its caller closes the
-// dialog when the verb is pressed: the banner over the document shows the run
-// (RunBanner), and the opener stays disabled until it ends. Only a run that
-// takes no lock, and so has no banner (speech detection), passes `progress`
-// and `onCancel`: its dialog shows the bar, the steps, the clock and Stop
-// while it runs. The dialog can always be closed, and closing never cancels.
+// The dialog closes when the run has started, and the banner over the
+// document shows the run with its progress and Stop (RunBanner). The dialog
+// has no running view. It can always be closed, and closing never cancels.
+//
+// A caller whose run can fail to start passes `onLaunch` instead of `onRun`:
+// it answers a promise of null once the run has started (a service took the
+// request, a model loaded), or of the reason it did not start. The verb turns
+// while it waits. Started, the dialog closes. Not started, it stays open and
+// says why in the status slot, or, closed meanwhile, says it in a toast. A
+// caller with `onRun` closes the dialog itself.
 export function ServiceRunDialog({
   open,
   onOpenChange,
@@ -34,18 +39,44 @@ export function ServiceRunDialog({
   icon: Icon,
   description,
   children,
-  progress,
   error,
   result,
   notice,
   runLabel,
   onRun,
+  onLaunch,
   runDisabled = false,
-  onCancel,
   secondary,
   className = 'max-w-2xl',
 }) {
-  const running = progress?.running;
+  const [starting, setStarting] = useState(false);
+  // Why the last launch did not start, until the dialog is opened again.
+  const [unstarted, setUnstarted] = useState(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    if (open) setUnstarted(null);
+  }, [open]);
+
+  const launch = async () => {
+    setStarting(true);
+    setUnstarted(null);
+    let reason;
+    try {
+      reason = (await onLaunch()) || null;
+    } catch (e) {
+      reason = humanizeError(e);
+    }
+    setStarting(false);
+    if (!reason) {
+      onOpenChange(false);
+      return;
+    }
+    if (openRef.current) setUnstarted(reason);
+    else notifyError(reason, typeof title === 'string' ? title : undefined);
+  };
+
+  const shownError = unstarted ?? error;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Three grid rows — header, scrolling body, footer — so the footer stays
@@ -67,12 +98,13 @@ export function ServiceRunDialog({
         <div className="-mx-1 flex flex-col gap-5 overflow-y-auto px-1 py-1">
           {children}
 
-          {!running && notice && <p className="text-sm text-muted-foreground">{notice}</p>}
-          {running && <RunStatus progress={progress} />}
-          {!running && error && <p className="text-sm text-destructive">{error}</p>}
-          {!running && !error && result && (
-            <p className="text-sm text-muted-foreground">{result}</p>
+          {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
+          {shownError && (
+            <p className="text-sm text-destructive" role="alert">
+              {shownError}
+            </p>
           )}
+          {!shownError && result && <p className="text-sm text-muted-foreground">{result}</p>}
         </div>
 
         <DialogFooter className="sm:justify-between">
@@ -87,66 +119,17 @@ export function ServiceRunDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               {t('Close')}
             </Button>
-            {running && onCancel ? (
-              <Button variant="outline" onClick={onCancel}>
-                {t('Stop')}
-              </Button>
-            ) : (
-              <Button onClick={onRun} disabled={running || runDisabled}>
-                {running && <Loader2 className="h-4 w-4 animate-spin" />}
-                {runLabel}
-              </Button>
-            )}
+            <Button
+              onClick={onLaunch ? launch : onRun}
+              disabled={starting || runDisabled}
+              aria-busy={starting || undefined}
+            >
+              {starting && <Loader2 className="h-4 w-4 animate-spin" />}
+              {runLabel}
+            </Button>
           </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// The bar, the elapsed clock, and the last thing the worker said. A run with
-// several steps also lists them, so a long quiet step still shows its place.
-function RunStatus({ progress }) {
-  const { percent, message, elapsedMs, steps, stepIndex, stepCount } = progress;
-  const step = { i: stepIndex + 1, n: stepCount };
-  return (
-    <div className="flex flex-col gap-2 border-t pt-4">
-      {stepCount > 1 && (
-        <ol className="flex flex-col gap-1">
-          {steps.map((label, i) => (
-            <li
-              key={label}
-              className={`flex items-center gap-2 text-xs ${
-                i === stepIndex ? 'text-foreground' : 'text-muted-foreground'
-              }`}
-            >
-              <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                {i < stepIndex ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : i === stepIndex ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
-                )}
-              </span>
-              {label}
-            </li>
-          ))}
-        </ol>
-      )}
-      <div className="flex items-center gap-3">
-        <Progress
-          value={Number.isFinite(percent) ? percent : undefined}
-          label={stepCount > 1 ? t('Step {i} of {n}', step) : t('Progress')}
-          className="flex-1"
-        />
-        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-          {formatElapsed(elapsedMs)}
-        </span>
-      </div>
-      <span className="text-sm text-muted-foreground" role="status">
-        {stepCount > 1 ? t('Step {i} of {n}. {message}', { ...step, message }) : message}
-      </span>
-    </div>
   );
 }

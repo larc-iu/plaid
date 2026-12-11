@@ -40,6 +40,19 @@ const readVersion = async (client, documentId) => {
   }
 };
 
+// What a failed request says, in one line. A service that is not running is
+// named as the person knows it, never by its id (N2-SERVICES-4). A request
+// still out (`pending`) is not called failed.
+const failureWords = (error, copy) => {
+  if (error?.pending) return copy.lostMessage;
+  if (error?.notLive) {
+    return copy.serviceName
+      ? t('{name} is not running on this project.', { name: copy.serviceName })
+      : t('The service is not running on this project.');
+  }
+  return humanizeError(error, copy.errorMessage);
+};
+
 // One service request, from discovery to result, with the progress contract
 // every run in every app wears.
 //
@@ -157,13 +170,7 @@ export const useServiceRequest = (client) => {
       notifyWarning(copy.lostMessage, copy.stoppedTitle);
       return;
     }
-    // A service that is not running is named as the person knows it, never
-    // by its id (N2-SERVICES-4).
-    const said = error?.notLive
-      ? copy.serviceName
-        ? t('{name} is not running on this project.', { name: copy.serviceName })
-        : t('The service is not running on this project.')
-      : humanizeError(error, copy.errorMessage);
+    const said = failureWords(error, copy);
     // A run the server stopped because the document changed under it
     // (H3-10-4): no edit of the person's to redo, and maybe nothing written.
     if (said === t(CHANGED_ELSEWHERE)) {
@@ -248,6 +255,10 @@ export const useServiceRequest = (client) => {
         // stopped or failed run then reads the document's version before and
         // after, and says whether it changed rather than guessing (H2-9-5).
         runName,
+        // Called once the server has taken the request and handed it to the
+        // service: the run has started. A request refused before then (the
+        // service is not running, the server said no) never calls it.
+        onAccepted,
       } = options;
 
       const requestId = uuidv4();
@@ -278,7 +289,7 @@ export const useServiceRequest = (client) => {
               }
             : applyProgress,
           undefined,
-          { requestId, noOperation: !inOperation },
+          { requestId, noOperation: !inOperation, onAccepted },
         );
         if (!quiet?.()) {
           const changed = result?.stopped === true ? await changedSince() : null;
@@ -301,6 +312,11 @@ export const useServiceRequest = (client) => {
         const serviceName = servicesSeen.current.find(
           (s) => s.serviceId === serviceId,
         )?.serviceName;
+        // The failure in words, for a caller that keeps quiet and says it
+        // itself (a dialog whose run did not start).
+        if (error && typeof error === 'object') {
+          error.said = failureWords(error, { errorMessage, lostMessage, serviceName });
+        }
         if (!quiet?.()) {
           const changed = error?.pending ? null : await changedSince();
           fail(

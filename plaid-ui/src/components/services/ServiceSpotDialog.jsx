@@ -9,7 +9,9 @@ import { t } from '../../lib/i18n.js';
 // method row. The dialog closes when the run is started, and the run belongs
 // to the caller: the banner over the document shows it, with Stop. While it
 // holds the document (`writeLock` names it by `label`), the button turns and
-// is disabled.
+// is disabled. `onRun` is started as the dialog closes. `onLaunch`, given
+// instead, keeps the dialog open until the run has started, and open with
+// the reason when it did not (ServiceRunDialog).
 //
 // What blocks a run is said in the dialog, beside the Run it disables:
 // `blockedHint` (the app's own reason), else another run holding the document
@@ -27,6 +29,7 @@ export function ServiceSpotDialog({
   description,
   spot,
   onRun,
+  onLaunch = null,
   writeLock = null,
   blockedHint = null,
   noun = null,
@@ -73,6 +76,7 @@ export function ServiceSpotDialog({
           setOpen(false);
           onRun();
         }}
+        onLaunch={onLaunch}
         runDisabled={
           blocked || !!notice || !!spot.empty || Object.keys(spot.params.errors).length > 0
         }

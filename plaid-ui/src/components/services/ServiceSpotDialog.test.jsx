@@ -37,6 +37,27 @@ describe('ServiceSpotDialog', () => {
     await view.unmount();
   });
 
+  it('with onLaunch, stays open until the run has started, and with the reason when it did not', async () => {
+    let answer;
+    const onLaunch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const view = await mount({ onLaunch });
+    await view.step(() => byText(view.container, 'button', 'Parse').click());
+    await view.step(() => inDialog('Parse').click());
+    expect(onLaunch).toHaveBeenCalledTimes(1);
+    expect(dialog()).not.toBe(null);
+    await view.step(async () => answer('Stanza is not running on this project.'));
+    expect(dialog().textContent).toContain('Stanza is not running on this project.');
+    await view.step(() => inDialog('Parse').click());
+    await view.step(async () => answer(null));
+    expect(dialog()).toBe(null);
+    await view.unmount();
+  });
+
   it('stays open with Run disabled while a required option is missing', async () => {
     const onRun = vi.fn();
     const view = await mount({

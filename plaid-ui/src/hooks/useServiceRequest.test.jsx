@@ -422,6 +422,39 @@ describe('useServiceRequest: a service that is not running', () => {
   });
 });
 
+// A run whose dialog waits to see it start: the client says when the service
+// has taken the request, and a refusal before then carries the words its toast
+// would have used, for a dialog that says them instead (`quiet`).
+describe('a run that has to start before its dialog closes', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('hands the client onAccepted, untouched', async () => {
+    const client = fakeClient(() => ({}));
+    const r = await mount(client);
+    const onAccepted = vi.fn();
+    await r.step(async () => {
+      await r.hook().requestService('p1', 'd1', 'svc', {}, { ...COPY, onAccepted });
+    });
+    expect(client.messages.requestService.mock.calls[0][6].onAccepted).toBe(onAccepted);
+    await r.unmount();
+  });
+
+  it('puts the words of a quiet refusal on the error', async () => {
+    const r = await mount(
+      fakeClient(() =>
+        Object.assign(new Error("No live service 'svc' on this project"), {
+          notLive: true,
+          serviceId: 'svc',
+        }),
+      ),
+    );
+    const thrown = await run(r, { ...COPY, quiet: () => true });
+    expect(thrown.said).toBe('The service is not running on this project.');
+    expect(notify.notifyError).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});
+
 // A stopped run that reads the document's version says what it finds, and a
 // caller's own stop words, more exact and still true, win when the document
 // did not change: umr Compare's "No report was written." (REV-G5-R2-2).
