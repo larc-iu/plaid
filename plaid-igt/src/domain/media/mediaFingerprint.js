@@ -58,11 +58,14 @@ export async function mediaFingerprint(blob) {
   );
 }
 
+const RANGE_PRINT_MIN_BYTES = 1024 * 1024;
+
 /**
  * The same print read through the recording's link with range requests:
  * about 128 KB of the file and its length, rather than all of it, so the
  * speech-detection proposals kept for this recording show without waiting
- * for the whole file. Null when the server does not answer a range with 206
+ * for the whole file. Null for a file under 1 MB, and when the server does
+ * not answer a range with 206
  * (that response is stopped, not read) or a read fails: the caller then
  * takes the print of the whole file once it has it.
  * @param {string} url      the recording's media link
@@ -98,6 +101,9 @@ export async function mediaFingerprintByRange(url, { signal } = {}) {
   const first = await ranged(0, SAMPLE_BYTES);
   if (!first) return null;
   const { size } = first;
+  // A smaller file is soon here whole, and its print by range would be an
+  // eighth of it or more, read again on the line the waveform waits on.
+  if (size < RANGE_PRINT_MIN_BYTES) return null;
   const head = first.bytes;
   return printOf(async (from, to) => {
     if (from === 0 && to <= head.length) return head.subarray(0, to);

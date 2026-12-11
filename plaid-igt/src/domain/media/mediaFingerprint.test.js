@@ -99,12 +99,24 @@ describe('the print of a file', () => {
 
 describe('mediaFingerprintByRange', () => {
   it('gives the print of the whole file, from about 128 KB of it', async () => {
-    for (const [seed, size, print] of KEPT) {
+    const server = serving(noise(3, 1_920_044));
+    vi.stubGlobal('fetch', server.fetch);
+    expect(await mediaFingerprintByRange('link:rec')).toBe('1920044:071915457308fbbf');
+    expect(server.sent.reduce((a, b) => a + b, 0)).toBe(32 * 4096);
+  });
+
+  it('gives null for a file under 1 MB after its first 4 KB, which comes whole soon enough', async () => {
+    for (const [seed, size] of KEPT.filter(([, n]) => n < 1024 * 1024)) {
       const server = serving(noise(seed, size));
       vi.stubGlobal('fetch', server.fetch);
-      expect(await mediaFingerprintByRange('link:rec')).toBe(print);
-      expect(server.sent.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(Math.min(size, 32 * 4096));
+      expect(await mediaFingerprintByRange('link:rec')).toBeNull();
+      expect(server.fetch).toHaveBeenCalledTimes(1);
     }
+    const server = serving(noise(5, 1024 * 1024));
+    vi.stubGlobal('fetch', server.fetch);
+    expect(await mediaFingerprintByRange('link:rec')).toBe(
+      await mediaFingerprint(new Blob([noise(5, 1024 * 1024)])),
+    );
   });
 
   it('asks for every sample at once after the first', async () => {
