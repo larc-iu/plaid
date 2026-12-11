@@ -695,7 +695,6 @@ function reviewElan(source, answers, { mint }) {
   }
   // The tiers given no role, by their values, as the review screen counts them.
   const skipped = build?.stats.skipped ?? [];
-  const valuesOff = build?.stats.sentenceValuesOff ?? { values: 0, tiers: [] };
   const notRead = counted([
     {
       id: 'tiersOff',
@@ -703,8 +702,6 @@ function reviewElan(source, answers, { mint }) {
       tiers: skipped.length,
       details: skipped.map((t) => ({ label: t.label, count: t.values })),
     },
-    // The values of a sentence tier whose text is written from the words.
-    { id: 'sentenceValuesOff', count: valuesOff.values, tiers: valuesOff.tiers.length },
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

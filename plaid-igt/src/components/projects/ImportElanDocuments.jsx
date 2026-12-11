@@ -229,6 +229,9 @@ export const ImportElanDocuments = () => {
     const mapping = {
       roles: batch.roles,
       fieldNames: batch.fieldNames,
+      textFrom: Object.fromEntries(
+        Object.entries(batch.textFrom).map(([key, from]) => [key, from.value]),
+      ),
       files: (batch.files || []).map((f) => f.fileName),
       priorMode,
     };

@@ -23,14 +23,15 @@ const eaf = (tiers) => {
           return `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
         })
         .join('');
-      return `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="u">${anns}</TIER>`;
+      const parent = t.parent ? ` PARENT_REF="${t.parent}"` : '';
+      return `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 'w' : 'u'}"${parent}>${anns}</TIER>`;
     })
     .join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
 <HEADER TIME_UNITS="milliseconds"/>
 <TIME_ORDER>${slots.map(([id, v]) => `<TIME_SLOT TIME_SLOT_ID="${id}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
-${body}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/>
+${body}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="w" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
 </ANNOTATION_DOCUMENT>`;
 };
 
@@ -93,6 +94,36 @@ describe('useElanBatch mapping', () => {
     expect(again.read().roles[bo]).toBe(ROLES.UTTERANCE);
     expect(again.read().fieldNames[folded]).toBe('Transcription');
     await again.unmount();
+  });
+});
+
+// A top tier of ids over the words: where the text comes from is suggested,
+// shown and chosen per sentence row.
+describe('useElanBatch where the text comes from', () => {
+  const IDS = [
+    { id: 'ref', anns: [['r1', 'k01', 0, 1000]] },
+    {
+      id: 'wd',
+      parent: 'ref',
+      anns: [
+        ['w1', 'ko', 0, 500],
+        ['w2', 'lotupa', 500, 1000],
+      ],
+    },
+  ];
+
+  it('suggests the words, and reads the tier once a person chooses it', async () => {
+    const v = await mount();
+    await v.step(() => v.read().readFiles(picked(IDS)));
+    const ref = keyOf(v.read(), 'ref');
+    await v.step(() => v.read().setRole(keyOf(v.read(), 'wd'), ROLES.WORD));
+    expect(v.read().textFrom[ref]).toEqual({ value: 'words', suggested: 'words', chosen: false });
+    expect(v.read().build.documents[0].body).toBe('ko lotupa');
+    expect(v.read().build.documents[0].sentences[0].fields).toEqual({ ref: 'k01' });
+    await v.step(() => v.read().setTextFrom(ref, 'tier'));
+    expect(v.read().textFrom[ref]).toEqual({ value: 'tier', suggested: 'words', chosen: true });
+    expect(v.read().build.documents[0].body).toBe('k01');
+    await v.unmount();
   });
 });
 

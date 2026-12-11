@@ -1792,6 +1792,12 @@ The roles a tier can take:
 | One value per sentence, word, or morpheme, in an annotation field.
 |===
 
+When a tier is set to Words, each Sentences row also says where the text of its sentences comes from.
+**Text from this tier** reads each annotation of the sentence tier as a sentence's text.
+**Text from the words** joins the words of each sentence into its text, and keeps the sentence tier's annotations in a sentence field named after the tier.
+A sentence with no words then keeps its annotation as its text.
+The review starts at **Text from the words** when fewer than half of the words are found in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text exported by ELAN.
+
 Where files differ, the table has more rows.
 A tier that only some files have says in how many, and clicking that count lists them.
 A tier that becomes one thing in some files and another in the rest, such as a gloss under the words in one file and under the sentences in another, is a row for each.

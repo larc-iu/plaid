@@ -673,10 +673,6 @@ export function buildElanBatch(comparison, roles, options = {}) {
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
       textRead,
-      sentenceValuesOff: {
-        values: stats.reduce((n, s) => n + s.sentenceValuesOff.values, 0),
-        tiers: [...new Set(stats.flatMap((s) => s.sentenceValuesOff.tiers))].sort(byCodePoint),
-      },
       speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
@@ -768,18 +764,15 @@ function buildGroup(files, nodes, roles, options = {}) {
   const morphFieldNodes = byRole.get(ROLES.MORPH_FIELD) || [];
   const orthographyNodes = byRole.get(ROLES.ORTHOGRAPHY) || [];
   const morphTypeNodes = byRole.get(ROLES.MORPH_TYPE) || [];
-  // Only for the placeholder times below, which still go by the tier's name.
-  const fromFlexViaElan = utteranceNodes.every(
-    (node) => parseElanFlexTierName(nodeLabel(node))?.level === 'phrase',
-  );
   // The sentence tiers whose text is written from their words, as the
   // person chose or took the suggestion (session.js sessionBuild). Only
-  // where some tier is the words.
+  // where some tier is the words. Their own values are kept as a sentence
+  // field named after the tier (keptFieldName).
   const fromWordsKeys = new Set(wordNodes.length ? (options.textFromWords ?? []) : []);
-  const fromWordsTiers = new Set(
-    utteranceNodes.filter((n) => fromWordsKeys.has(n.key)).flatMap((n) => n.tierIds),
-  );
-  const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n.key])));
+  const fromWordsNodes = utteranceNodes.filter((n) => fromWordsKeys.has(n.key));
+  const fromWordsTiers = new Set(fromWordsNodes.flatMap((n) => n.tierIds));
+  const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
+  const keptFieldName = (node) => nameKey(defaultFieldName(node)).trim();
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
   // from just below the anchor down to the field itself.
@@ -822,9 +815,6 @@ function buildGroup(files, nodes, roles, options = {}) {
     // the word tier under its sentences and how many of them are found, in
     // order, in the sentence's text. What the text's source is suggested by.
     textRead: {},
-    // The sentence tier values not read because the text is written from
-    // the words, and the tiers they are on.
-    sentenceValuesOff: { values: 0, tiers: new Set() },
   };
 
   // What the mapping leaves behind. A tier with no role is silently dropped
@@ -934,9 +924,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     };
 
     // One phrase's text and its words, from the word tier. A word with no
-    // text of its own is FLEx's punctuation, whose characters ELAN's import
-    // writes on the word's text tier in another writing system: it goes into
-    // the text as punctuation and is not a word. Word spans are where the
+    // text of its own whose annotation directly below holds only punctuation
+    // is punctuation (FLEx's, which ELAN's import writes on a tier below the
+    // word): it goes into the text as punctuation and is not a word. Word spans are where the
     // join put each word, found in order, so nothing is matched.
     const rebuildFromWords = (uttAnn, uttTier) => {
       const pieces = [];
@@ -952,10 +942,6 @@ function buildGroup(files, nodes, roles, options = {}) {
           continue;
         }
         const punct = (childrenByParent.get(w.id) || [])
-          .filter(({ tier }) => {
-            const item = parseElanFlexTierName(tier.baseName || tier.id);
-            return item?.level === 'word' && (item.itemType === 'txt' || item.itemType === 'punct');
-          })
           .map(({ ann }) => String(ann.value ?? '').trim())
           .find((v) => PUNCTUATION.test(v));
         if (punct) pieces.push({ kind: 'punct', text: punct });
@@ -1061,10 +1047,11 @@ function buildGroup(files, nodes, roles, options = {}) {
     // A sentence tier whose text is written from its words (fromWordsTiers)
     // takes each sentence's text from the word tier, as FLEx writes a phrase
     // and as the .flextext importer rebuilds one. The sentence tier's own
-    // value is then not read: it may be an id (DoReCo's `ref`), a segment
-    // number, or another spelling of the text that leaves out the words an
-    // analysis adds ("[0]") and joins what the words split ("jama" for
-    // "ja-ma"), so no word could be placed in it faithfully.
+    // value may be an id (DoReCo's `ref`), a segment number, or another
+    // spelling of the text that leaves out the words an analysis adds ("[0]")
+    // and joins what the words split ("jama" for "ja-ma"), so no word could
+    // be placed in it faithfully: it is kept as a field instead. A sentence
+    // with no words takes its own value as its text.
     const utterances = [];
     const blankUtterances = [];
     let unplacedWords = 0;
@@ -1073,12 +1060,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     for (const tier of utteranceTiers) {
       const fromWords = fromWordsTiers.has(tier.id);
       for (const ann of tier.annotations) {
-        const rebuilt = fromWords ? rebuildFromWords(ann, tier) : null;
-        if (rebuilt) unplacedWords += rebuilt.unplaced;
-        if (rebuilt && String(ann.value ?? '').trim()) {
-          stats.sentenceValuesOff.values += 1;
-          stats.sentenceValuesOff.tiers.add(tier.id);
-        }
+        const built = fromWords ? rebuildFromWords(ann, tier) : null;
+        if (built) unplacedWords += built.unplaced;
+        const rebuilt = built?.text ? built : null;
         // A blank annotation is a placeholder ELAN users leave behind. It has
         // no transcription to anchor a sentence to, and keeping one would put a
         // zero-width token in the sentence partition (which the server refuses)
@@ -1166,7 +1150,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       let decomposed = false;
       if (!u.rebuilt && wordNodes.length && text) {
         const forms = formsOf(childrenOn(u.ann, u.tier, wordNodes));
-        countFound(nodeOfTier.get(u.tier.id), text, forms);
+        if (!fromWordsTiers.has(u.tier.id)) countFound(nodeOfTier.get(u.tier.id).key, text, forms);
         const spelled = placingSpelling(text, forms, (t, forms) => {
           const exact = alignSurfaces(t, 0, t.length, forms);
           return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
@@ -1204,6 +1188,12 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     pieces.forEach((piece, si) => {
       const fields = {};
+      // The own value of a sentence tier written from its words. A field
+      // tier of the same name is the same field, and its value comes after.
+      if (fromWordsTiers.has(piece.tier.id)) {
+        const own = String(piece.ann.value ?? '').trim();
+        if (own) fields[keptFieldName(nodeOfTier.get(piece.tier.id))] = own;
+      }
       for (const node of sentFieldNodes) {
         const v = fieldValueOn(piece.ann, piece.tier, node);
         if (v) fields[nameOf(node)] = v;
@@ -1435,12 +1425,13 @@ function buildGroup(files, nodes, roles, options = {}) {
     // a stretch of whole seconds instead. Times like that are placeholders,
     // and a document aligned to them would play the wrong stretch of any
     // recording attached later, so they are left out. The test is narrow on
-    // purpose, all of: sentences from a tier that import named, no recording
+    // purpose, all of: every sentence written from its words, no recording
     // named or chosen, and every time on a whole second. Any other file keeps
     // its times, including one whose recording was never linked.
     if (
       alignments.length &&
-      fromFlexViaElan &&
+      utteranceTiers.length &&
+      utteranceTiers.every((t) => fromWordsTiers.has(t.id)) &&
       !eaf.media.length &&
       !mediaByFile?.get(eaf.fileName)
     ) {
@@ -1531,9 +1522,9 @@ function buildGroup(files, nodes, roles, options = {}) {
   // one: a corpus prepared for FieldWorks says so (`Translation-gls-nl`), and
   // a field created from that tier can record it instead of being read back
   // out of its name later.
-  const fieldsOf = (list, scope) =>
+  const fieldsOf = (list, scope, name = nameOf) =>
     list.map((node) => ({
-      name: nameOf(node),
+      name: name(node),
       scope,
       lang: parseFlexTierName(nodeLabel(node))?.ws ?? null,
     }));
@@ -1555,6 +1546,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // does (`Transcription-txt-oni`): the language documented.
       baselineLang: parseFlexTierName(nodeLabel(utteranceNodes[0]))?.ws ?? null,
       fields: dedupeFields([
+        ...fieldsOf(fromWordsNodes, 'Sentence', keptFieldName),
         ...fieldsOf(sentFieldNodes, 'Sentence'),
         ...fieldsOf(wordFieldNodes, 'Word'),
         ...fieldsOf(morphFieldNodes, 'Morpheme'),
@@ -1566,10 +1558,6 @@ function buildGroup(files, nodes, roles, options = {}) {
     },
     stats: {
       ...stats,
-      sentenceValuesOff: {
-        values: stats.sentenceValuesOff.values,
-        tiers: [...stats.sentenceValuesOff.tiers].sort(byCodePoint),
-      },
       speakers: [...stats.speakers].sort(byCodePoint),
       skipped: [...skipped.values()]
         .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))

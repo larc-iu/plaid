@@ -513,21 +513,6 @@ export const ElanProblems = ({ batch }) => {
           </ul>
         </Panel>
       )}
-
-      {build?.stats.sentenceValuesOff?.values > 0 && (
-        <Panel
-          tone="warning"
-          title={t(
-            'Not imported: {values, plural, one {# annotation} other {# annotations}} on {tiers}',
-            {
-              values: build.stats.sentenceValuesOff.values,
-              tiers: build.stats.sentenceValuesOff.tiers.join(', '),
-            },
-          )}
-        >
-          <p className="mt-1 text-xs">{t('The text is written from the words.')}</p>
-        </Panel>
-      )}
     </>
   );
 };

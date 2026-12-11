@@ -252,12 +252,11 @@ group('a changed answer does what the screen does with it', () => {
       described.choices,
     );
     const words = await importWithoutServer(files, { from: 'eaf', choices: roles });
-    expect(words.notRead.find((r) => r.id === 'sentenceValuesOff')).toMatchObject({
-      count: 1,
-      tiers: 1,
-    });
+    expect(words.notRead).toEqual([]);
     const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: roles });
     expect(textOf(out)).toMatch(/ko\s+lotupa\s+seri/);
+    // The ids are kept as a sentence field named after their tier.
+    expect(textOf(out)).toContain('k01');
     const own = await convert(files, {
       from: 'eaf',
       to: 'plaintext',

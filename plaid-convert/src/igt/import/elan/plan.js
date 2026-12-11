@@ -45,7 +45,7 @@ export function deriveSetupData(build, projectName) {
 /**
  * The files a failed run finished, `{ mapping, sources }`, as the `done` of a
  * retry: only while the retry runs with the same mapping (roles, field names,
- * files) and the same choice for files imported before, since a changed one
+ * where each sentence tier's text comes from, files) and the same choice for files imported before, since a changed one
  * would make those documents differently.
  */
 export const doneForRetry = (finished, mapping) =>

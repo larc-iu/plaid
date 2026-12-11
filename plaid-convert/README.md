@@ -217,8 +217,10 @@ text comes from: `tier`, its own values, or `words`, its words joined as FLEx
 joins a phrase. The suggestion is `words` when fewer than half of the words'
 forms are found, in order, in the sentences' own values, as in a tier of ids
 or segment numbers, and for a tier named as ELAN names a phrase of a FLEx
-text. It is `tier` otherwise. The values of a sentence tier whose text comes
-from its words are not read, and `notRead` counts them.
+text. It is `tier` otherwise. With `words`, the tier's own values are kept
+as a sentence field named after the tier, which is the same field as a
+sentence field of that name, and a sentence with no words takes its own
+value as its text.
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
