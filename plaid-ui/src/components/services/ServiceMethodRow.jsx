@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Label } from '../ui/label.jsx';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../ui/select.jsx';
 import { ServiceSummary } from './ServiceSummary.jsx';
@@ -7,8 +8,21 @@ import { t } from '../../lib/i18n.js';
 // A spot's method and its options: the one block every run dialog uses, and
 // the reason a built-in and a registered service look the same on screen.
 // "Method" rather than "Service" or "Algorithm" because the list holds both.
+//
+// A destructive opt-in such as Overwrite covers one run: the row turns it
+// off each time it is shown (useServiceParams' `disarm`). A run dialog
+// mounts its rows each time it opens, so this holds in every dialog,
+// whether the dialog's page outlives it (Transcribe on the Media tab,
+// Auto-analyze on the Analyze tab) or not. A project default of on comes
+// back on.
 export function ServiceMethodRow({ spot, disabled = false, label = t('Method'), emptyHint }) {
   const { options, selection, choose, service, builtin, params, fields } = spot;
+  const disarm = params?.disarm;
+  useEffect(() => {
+    disarm?.();
+    // Once per showing, not each time the form changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // What the chosen method does, in a line. A service's longer summary stays
   // behind the info popover.
   const description = service?.description || builtin?.description || null;

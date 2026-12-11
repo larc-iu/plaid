@@ -21,8 +21,8 @@ import { t } from '../../lib/i18n.js';
 // passes those two sentences whole instead, as `noneOnline` and `searching`
 // (each wins over `noun` for its own state). `blocked` disables Run with
 // nothing said. Each time the dialog opens, a destructive opt-in such as
-// Overwrite is off again (useServiceParams' `disarm`), so it covers one run
-// only. `onOpen` runs each time the dialog opens. `size` is the
+// Overwrite is off again (ServiceMethodRow), so it covers one run only.
+// `onOpen` runs each time the dialog opens. `size` is the
 // button's (`sm` on an annotation tab's RunBar). `children` sit under the
 // method row: what else the run takes (the channels of a recording, say).
 export function ServiceSpotDialog({
@@ -61,7 +61,6 @@ export function ServiceSpotDialog({
         label={label}
         icon={icon}
         onClick={() => {
-          spot.params.disarm?.();
           setOpen(true);
           onOpen?.();
         }}
