@@ -199,8 +199,8 @@ export const ActivityPanel = ({
           {/* As many days as the window actually covers. Fixed at 14, a
               "Last 7 days" view drew seven bars that were flat by
               construction, which reads as "this person stopped working". */}
-          <span className="w-32 shrink-0 whitespace-nowrap">{timeAgo(row.lastTs)}</span>
           <Sparkline byDay={row.byDay} days={sparkDays} />
+          <span className="whitespace-nowrap">{timeAgo(row.lastTs)}</span>
         </div>
       ),
     },
