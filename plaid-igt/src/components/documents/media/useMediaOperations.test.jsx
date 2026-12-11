@@ -372,6 +372,25 @@ describe('useMediaOperations: the recording', () => {
     await h.unmount();
   });
 
+  it("lays out with the document's stored length until the element reads its own", async () => {
+    const at = (v, seconds) =>
+      withMedia(`/api/v1/documents/doc-1/media?v=${v}`, {
+        document: { mediaDuration: seconds },
+      });
+    const h = await mountMedia({ doc: at('a', 12) });
+    // Before any link, let alone the file's header.
+    expect(h.api.duration).toBe(12);
+    await h.step(() => h.api.handleDurationChange(12.02));
+    expect(h.api.duration).toBe(12.02);
+    // Another recording: its own stored length, not the last one's.
+    await h.setInputs({ doc: at('b', 30) });
+    expect(h.api.duration).toBe(30);
+    // A format the server does not read has none, and waits for the element.
+    await h.setInputs({ doc: withMedia('/api/v1/documents/doc-1/media?v=c') });
+    expect(h.api.duration).toBe(0);
+    await h.unmount();
+  });
+
   it('a document with no recording asks for nothing and shows nothing', async () => {
     const h = await mountMedia({ doc: withMedia(null) });
     expect(fetches).toHaveLength(0);

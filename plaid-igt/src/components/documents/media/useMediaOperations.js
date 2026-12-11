@@ -176,7 +176,15 @@ export const useMediaOperations = () => {
   // (useRunningTime), so the tab as a whole does not re-render as it plays.
   const [clock] = useState(createPlaybackClock);
   const setCurrentTime = useCallback((time) => clock.set(time), [clock]);
-  const [duration, setDuration] = useState(0);
+  // The recording's length: the element's once it has read the file's header,
+  // and until then the length the server read from it at upload (the
+  // document's mediaDuration, when the format is one it reads). So the
+  // timeline lays out its segments from the document alone and never waits on
+  // the recording's first bytes, which on a slow line share it with the
+  // whole-file read for the waveform.
+  const [elementDuration, setDuration] = useState(0);
+  const storedDuration = doc.document?.mediaDuration;
+  const duration = elementDuration > 0 ? elementDuration : storedDuration > 0 ? storedDuration : 0;
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(0.8);
   // Always-current mirror of `volume` so the (deps-`[]`) media-element
@@ -305,6 +313,9 @@ export const useMediaOperations = () => {
     // media file while the requests below are still in flight.
     setMedia({ url: null, blob: null, key: null });
     setMediaLoadError(null);
+    // Another recording's length is not this one's: the stored one stands in
+    // until the element reads it.
+    setDuration(0);
     relinkRef.current = { key: mediaSrcUrl, renewedAt: null, resume: null };
     readWholeRef.current = null;
     // The element may still be reading the old link, and an error from it is

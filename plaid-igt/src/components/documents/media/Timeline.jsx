@@ -614,11 +614,13 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   // this, and the view comes back from where it was kept (timelineView.js).
   const { openView } = timelineOps;
   const opened = React.useRef(null);
+  const recording = mediaOps.document?.mediaUrl ?? null;
   React.useEffect(() => {
-    const duration = mediaOps.duration;
-    if (!duration || opened.current === duration) return;
-    if (openView() !== null) opened.current = duration;
-  }, [mediaOps.duration, openView]);
+    // Keyed by the recording, not by its length, which may come first from the
+    // document and a moment later, a hair different, from the element.
+    if (!mediaOps.duration || opened.current === recording) return;
+    if (openView() !== null) opened.current = recording;
+  }, [mediaOps.duration, recording, openView]);
 
   // Register autoScrollToTime with mediaOps
   React.useEffect(() => {

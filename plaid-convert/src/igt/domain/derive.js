@@ -47,6 +47,8 @@ export function deriveDocumentData(raw, layerInfo, project) {
     project: raw?.project,
     version: raw?.version,
     mediaUrl: raw?.mediaUrl,
+    // The recording's length in seconds, when the server read it at upload.
+    mediaDuration: raw?.mediaDuration,
     text: layerInfo.primaryTextLayer?.text,
     metadata: configuredMetadata,
   };
