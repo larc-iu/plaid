@@ -954,11 +954,19 @@ export class ConlluDocument extends DocumentModel {
     );
     const morphemes = made.map((m) => m.word);
     const lemmaSpans = made.flatMap((m) => (m.lemma ? [m.lemma] : []));
+    // A Form typed here is a value the writer made: it carries their create
+    // stamp, as a Form added to a word in place does (_respellWords).
+    const formStamp = this.writer.createStamp;
     const formSpans = [];
     morphemes.forEach((m, i) => {
       const form = cleanForms[i];
       if (formLayer?.id && (isMwt || form !== wordSubstring)) {
-        formSpans.push({ id: pendingId(), tokens: [m.id], value: form });
+        formSpans.push({
+          id: pendingId(),
+          tokens: [m.id],
+          value: form,
+          ...(formStamp ? { metadata: formStamp } : {}),
+        });
       }
     });
 
