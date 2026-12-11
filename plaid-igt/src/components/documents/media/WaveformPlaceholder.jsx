@@ -101,6 +101,11 @@ export function WaveformPlaceholder({
   const known = !failed && !read?.done && read?.total > 0;
   const pct = known ? Math.min(100, (read.loaded / read.total) * 100) : null;
 
+  // Each layer is laid out and painted on its own (contain, and a layer of
+  // its own to the compositor), so the bar moving and the waveform growing do
+  // not lay out or paint the segment blocks around them again: on an hour of
+  // segments on a slow computer that was most of a frame, several times a
+  // second.
   const layer = {
     position: 'absolute',
     left: 0,
@@ -108,6 +113,8 @@ export function WaveformPlaceholder({
     bottom: 0,
     width: `${timelineWidth}px`,
     pointerEvents: 'none',
+    contain: 'strict',
+    willChange: 'transform',
   };
   return (
     <>

@@ -72,9 +72,10 @@ const fillPeaks = (peaks, channels, length, from, to) => {
 // Peaks the level is read from: all of them for a short recording, an even
 // sample of a long one. An hour's million were sorted whole, a tenth of a
 // second with the page frozen, for a percentile a sample gives as well.
+// `most` is how many at most: fewer for a level that is soon replaced.
 const LEVEL_SAMPLE = 50_000;
-export const levelOf = (peaks) => {
-  const step = Math.max(1, Math.floor(peaks.length / LEVEL_SAMPLE));
+export const levelOf = (peaks, most = LEVEL_SAMPLE) => {
+  const step = Math.max(1, Math.floor(peaks.length / most));
   const sample = new Float32Array(Math.ceil(peaks.length / step));
   for (let i = 0, k = 0; i < peaks.length; i += step, k += 1) sample[k] = peaks[i];
   sample.sort();

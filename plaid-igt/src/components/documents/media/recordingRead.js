@@ -8,11 +8,16 @@ import { levelOf } from './waveform.js';
 
 // How often what has arrived is shown: the waveform's placeholder and the
 // waveform drawn so far are the only things that read it. The waveform so far
-// is drawn again less often than the bar moves, since each drawing takes its
+// is drawn again less often than the bar moves (every two seconds), since each drawing takes its
 // level over what is in and draws the stretch on screen: on a slow computer
 // that is tens of milliseconds.
 const SHOW_MS = 150;
-const REDRAW_MS = 1000;
+const REDRAW_MS = 2000;
+// The waveform so far is scaled by a level read from a small sample of what is
+// in. The whole waveform, drawn once the read is done, has its own.
+const PARTIAL_LEVEL_SAMPLE = 4096;
+
+const partialLevel = (peaks, filled) => levelOf(peaks.subarray(0, filled), PARTIAL_LEVEL_SAMPLE);
 
 const deferred = () => {
   let resolve;
@@ -65,9 +70,9 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
   const partialOf = () =>
     mono && filled > 0
       ? {
-          envelope: { peaks: mono, level: levelOf(mono.subarray(0, filled)), filled },
+          envelope: { peaks: mono, level: partialLevel(mono, filled), filled },
           envelopes: lanes
-            ? lanes.map((peaks) => ({ peaks, level: levelOf(peaks.subarray(0, filled)), filled }))
+            ? lanes.map((peaks) => ({ peaks, level: partialLevel(peaks, filled), filled }))
             : null,
         }
       : null;
