@@ -251,9 +251,10 @@ def _with_word_layer(doc, tokenize=None):
     return doc
 
 
-def test_a_second_run_over_the_same_times_adds_nothing_and_says_so(monkeypatch):
+def test_a_run_over_a_persons_segments_adds_nothing_and_says_so(monkeypatch):
     """REV-N5-APPS R6: the app said "Transcription complete" for a run that
-    wrote nothing. The result counts the segments added and skipped."""
+    wrote nothing. The result counts the segments added, the heard ones
+    skipped and the person's segments kept (they carry no machine stamp)."""
     _media(monkeypatch)
     module, _ = load_whisper()
     doc = _document(body='evler geliyor kedi uyuyor', sentences=[(0, 25)],
@@ -262,8 +263,75 @@ def test_a_second_run_over_the_same_times_adds_nothing_and_says_so(monkeypatch):
     helper = servicetest.run(service, REQUEST)
     assert helper.errors == []
     [result] = helper.results
-    assert (result['segments_added'], result['segments_skipped']) == (0, 2)
+    assert (result['segments_added'], result['segments_skipped'], result['segments_kept'],
+            result['segments_replaced']) == (0, 2, 2, 0)
     assert service.client.payloads('texts.update') == []
+
+
+def _machine_document(stamp=None):
+    """A document a first run transcribed: two segments stamped machine-made
+    (or with ``stamp``), each with a sentence of its own."""
+    doc = _document(body='evler geliyor kedi uyuyor', sentences=[(0, 13), (13, 25)],
+                    align=[(0, 13, 0.0, 1.5), (14, 25, 1.5, 3.0)])
+    for token in doc['text_layers'][0]['token_layers'][0]['tokens']:
+        token['metadata'].update(stamp if stamp is not None else {'prov': 'inferred', 'provSource': SOURCE})
+    return doc
+
+
+def test_the_service_declares_overwrite_off_by_default():
+    module, _ = load_whisper()
+    [param] = [p for p in _service(module).extras['parameters'] if p['key'] == 'overwrite']
+    assert (param['type'], param['default'], param['label']) == (
+        'boolean', False, 'Overwrite human-edited annotations')
+
+
+def test_a_second_run_replaces_its_own_unchecked_segments_and_says_so(monkeypatch):
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=[
+        {'text': ' evler gelir', 'start': 0.0, 'end': 1.5},
+        {'text': ' kedi uyur', 'start': 1.5, 'end': 3.0}])
+    service = _service(module, documents=[_machine_document()])
+    helper = servicetest.run(service, REQUEST)
+    assert helper.errors == []
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_replaced'], result['segments_kept'],
+            result['segments_unchanged'], result['segments_skipped']) == (2, 2, 0, 0, 0)
+    assert [sorted(ids) for ids in service.client.payloads('tokens.bulk_delete')] == [['a0', 'a1']]
+    deletes, inserts = service.client.payloads('texts.update')
+    # The deletes go as a save of their own, with no word layer named.
+    assert [op['type'] for op in deletes[1]] == ['delete', 'delete']
+    assert [op['value'] for op in inserts['args'][1]] == ['evler gelir', ' kedi uyur']
+    assert service.client.operations == ['Whisper ASR transcription (tr)']
+
+
+def test_a_second_identical_run_writes_nothing(monkeypatch):
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=[
+        {'text': ' evler geliyor', 'start': 0.0, 'end': 1.5},
+        {'text': ' kedi uyuyor', 'start': 1.5, 'end': 3.0}])
+    service = _service(module, documents=[_machine_document()])
+    helper = servicetest.run(service, REQUEST)
+    [result] = helper.results
+    assert (result['segments_added'], result['segments_unchanged']) == (0, 2)
+    assert service.client.writes == []
+
+
+@pytest.mark.parametrize('overwrite', [False, True])
+def test_checked_segments_are_kept_unless_the_run_says_overwrite(monkeypatch, overwrite):
+    _media(monkeypatch)
+    module, _ = load_whisper(segments=[
+        {'text': ' evler gelir', 'start': 0.0, 'end': 1.5},
+        {'text': ' kedi uyur', 'start': 1.5, 'end': 3.0}])
+    checked = {'prov': 'inferred', 'provSource': SOURCE, 'provConfirmed': True}
+    service = _service(module, documents=[_machine_document(checked)])
+    helper = servicetest.run(service, {**REQUEST, 'overwrite': overwrite})
+    [result] = helper.results
+    if overwrite:
+        assert (result['segments_added'], result['segments_replaced'], result['segments_kept']) == (2, 2, 0)
+    else:
+        assert (result['segments_added'], result['segments_replaced'], result['segments_kept'],
+                result['segments_skipped']) == (0, 0, 2, 2)
+        assert service.client.writes == []
 
 
 @pytest.mark.parametrize('tokenize, layer', [(None, 'word-layer'), (False, None)])
@@ -761,6 +829,8 @@ def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):
     [result] = helper.results
     assert result == {'document_id': DOC, 'status': 'success', 'tokens_created': 3,
                       'segments_transcribed': 3, 'segments_added': 3,
+                      'segments_replaced': 0, 'segments_kept': 0, 'segments_tangled': 0,
+                      'segments_unchanged': 0,
                       'segments_skipped': 0, 'segments_empty': 0,
                       'segments_short': 0, 'language': 'tr'}
     # Each clip is the proposal's own stretch, heard on its own.

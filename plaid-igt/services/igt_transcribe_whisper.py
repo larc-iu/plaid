@@ -10,7 +10,8 @@ import shutil
 import whisper
 from typing import List, Dict, Any
 from plaid_client.workflows.asr import (ASRModel, Alignment, AlignmentProcessor, SamplesRecording,
-                                        apart, extract_channel, read_regions, transcribe_regions)
+                                        Written, apart, extract_channel, read_regions,
+                                        transcribe_regions, written_counts)
 from plaid_client import BaseService, TASKS, Param, service_source, PROV_DETAIL_KEY, ROLES, find_by_role
 from plaid_client.service import Refusal, held_run, progress_heartbeat
 from plaid_client.workflows.requester import requester_of
@@ -33,8 +34,12 @@ transcribes it, and writes time-aligned segments.
   loaded; choosing a different size per request loads/caches it on demand.
 - **Language**: leave blank to auto-detect, or force an ISO code (e.g. `en`).
 
-Each new segment's text gets a sentence of its own. The words, sentences and
-annotations already in the document stay as they are.
+Each new segment's text gets a sentence of its own. A new segment over a
+machine segment nobody has checked replaces it, with its text and what lies
+wholly on that text. A segment a person made, edited or confirmed, or one with
+a person's work on its text, is left as it is and the new segment over it is
+left out, unless **Overwrite human-edited annotations** is on. Every other
+word, sentence and annotation stays as it is.
 
 A recording with a speaker on each channel is transcribed one channel at a
 time: the app sends one request per channel, this service hears that channel
@@ -188,6 +193,9 @@ class WhisperASRService(BaseService):
                 Param.string('language', 'Language (optional)', default='',
                              placeholder='auto-detect (e.g. en, es, de)',
                              description='ISO code to force a language; blank = auto-detect.'),
+                Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
+                              description='Also replace segments a person made or verified, '
+                                          'and ones with a person\'s annotations on their text.'),
             ],
         )
         self.asr_model = None
@@ -226,6 +234,7 @@ class WhisperASRService(BaseService):
         # User-controlled arguments (declared in the service's parameter schema).
         model_size = request_data['model_size'] or None
         language = request_data['language'] or None
+        overwrite = request_data['overwrite']
         # One channel of a multichannel recording, and its speaker, when the
         # app asks for a channel (0-based). Without one the whole recording
         # is transcribed as it always was.
@@ -271,7 +280,7 @@ class WhisperASRService(BaseService):
                                               sentence_token_layer_id, model_size, language,
                                               requester, temp_dir, response_helper, model,
                                               channel=channel, speaker=speaker, regions=regions,
-                                              unusable=unusable)
+                                              unusable=unusable, overwrite=overwrite)
 
         finally:
             # Clean up temporary files. Reporting a failure is BaseService's
@@ -284,7 +293,7 @@ class WhisperASRService(BaseService):
     def _transcribe(self, document_id, text_layer_id, alignment_token_layer_id,
                     sentence_token_layer_id, model_size, language, requester, temp_dir,
                     response_helper, model=None, channel=None, speaker=None, regions=None,
-                    unusable=0):
+                    unusable=0, overwrite=False):
         """Read, transcribe and write, under the caller's lock. The result."""
         # Get the document, to learn whether it has a recording
         response_helper.progress(5, "Fetching document…")
@@ -315,7 +324,7 @@ class WhisperASRService(BaseService):
         def write(alignments):
             return self._write(document_id, full_document, alignments, text_layer_id,
                                alignment_token_layer_id, sentence_token_layer_id, language,
-                               speaker, requester, response_helper)
+                               speaker, requester, response_helper, overwrite)
 
         if regions is not None:
             return self._transcribe_within(regions, audio_file, write, document_id, model_size,
@@ -338,8 +347,7 @@ class WhisperASRService(BaseService):
             # pressed during the transcription still ends the run as stopped.
             response_helper.raise_if_cancelled()
             return {"document_id": document_id, "status": "success", "reason": "no-speech",
-                    "tokens_created": 0, "segments_transcribed": 0,
-                    "segments_added": 0, "segments_skipped": 0}
+                    "tokens_created": 0, "segments_transcribed": 0, **written_counts(Written())}
         
         # The last point a stop costs nothing: the transcription itself is
         # one blocking call with nothing to poll inside it, so a request
@@ -350,17 +358,15 @@ class WhisperASRService(BaseService):
         if speaker:
             for alignment in alignments:
                 alignment.metadata = {**(alignment.metadata or {}), 'speaker': speaker}
-        tokens_created = write(alignments)
+        written = write(alignments)
         return {
             "document_id": document_id,
             "status": "success",
-            "tokens_created": tokens_created,
+            "tokens_created": written.added,
             "segments_transcribed": len(alignments),
             # What the app counts for the person: the segments put into the
-            # transcript, and the ones heard but skipped because a segment
-            # already here holds their time.
-            "segments_added": tokens_created,
-            "segments_skipped": max(0, len(alignments) - tokens_created),
+            # transcript, those they replaced, and those left alone.
+            **written_counts(written),
         }
 
     def _transcribe_within(self, regions, audio_file, write, document_id, model_size, language,
@@ -393,18 +399,17 @@ class WhisperASRService(BaseService):
             # A stop pressed during the last region ends the run as stopped.
             response_helper.raise_if_cancelled()
             return {"document_id": document_id, "status": "success", "reason": "no-speech",
-                    "tokens_created": 0, "segments_transcribed": 0, "segments_added": 0,
-                    "segments_skipped": overlapping, "segments_empty": empty,
+                    "tokens_created": 0, "segments_transcribed": 0,
+                    **written_counts(written, overlapping), "segments_empty": empty,
                     "segments_short": done.short, "language": done.language}
         return {
             "document_id": document_id,
             "status": "success",
-            "tokens_created": written,
+            "tokens_created": written.added,
             "segments_transcribed": heard,
-            "segments_added": written,
-            # Proposals that overlap one another, and ones a segment already
-            # here holds the time of.
-            "segments_skipped": overlapping + heard - written,
+            # Proposals that overlap one another count as skipped, beside
+            # those a kept segment holds the time of.
+            **written_counts(written, overlapping),
             # Proposals the model heard nothing in: they stay proposals.
             "segments_empty": empty,
             # Proposals shorter than a second, never heard: they stay too.
@@ -415,12 +420,14 @@ class WhisperASRService(BaseService):
 
     def _write(self, document_id, full_document, alignments, text_layer_id,
                alignment_token_layer_id, sentence_token_layer_id, language, speaker,
-               requester, response_helper):
+               requester, response_helper, overwrite=False):
         """Write ``alignments`` as new segments, stamped machine-made, in one
-        batch. The number of segments created."""
+        batch, replacing what the write contract lets them replace. A
+        :class:`Written`."""
         # Process alignments using the alignment processor. Created tokens
-        # are stamped machine-made (provenance convention). Nothing already
-        # there is deleted: each new segment's sentence is split out.
+        # are stamped machine-made (provenance convention). A segment already
+        # there is deleted only when a new one replaces it: each new
+        # segment's sentence is split out.
         # Group every write into ONE labeled audit-log entry. `critical`
         # because the writes are one batch that a stop part-way would only
         # throw away after the transcription was paid for.
@@ -446,6 +453,7 @@ class WhisperASRService(BaseService):
                     prov_source=service_source(self.service_id),
                     lock_percent=72,
                     word_token_layer_id=(word_layer or {}).get("id"),
+                    overwrite=overwrite,
                 )
 
 
