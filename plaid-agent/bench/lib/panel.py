@@ -4,6 +4,8 @@ for a turn and for an approval, done with the Python client as the user.
 The assistant service is the only writer of a conversation record, and this
 is a request-only client of it, as the page is:
 
+Every request names the record protocol it speaks (`record`, the service's
+own `RECORD_PROTOCOL`), as the page's do: the service refuses any other.
 A turn asks the service `{op: 'send', text, where, create}` (create on the
 first), with a request id minted here and no open operation. The service
 appends the message, answers it, and writes the record before it answers.
@@ -159,6 +161,10 @@ class Panel:
         t0 = time.time()
         out = {'request_id': rid, 'error': None, 'result': None, 'started': t0, 'first_progress_s': None}
         seen = len(self.progress)
+        # As the page: every op names the record protocol it speaks, and the
+        # service refuses any other.
+        from plaid_agent.core.ops import RECORD_PROTOCOL
+        data = {**data, 'record': RECORD_PROTOCOL}
         try:
             out['result'] = self.client.messages.request_service(
                 self.project_id, self.service_id, data, self.timeout_s, self._on_progress,
