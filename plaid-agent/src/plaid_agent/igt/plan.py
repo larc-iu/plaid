@@ -2696,14 +2696,21 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
         sb, se, sid = hit
         made = new_id()
         # The new piece takes what the server copies from the sentence cut
-        # (preserveOnSplit). One that holds only the text typed is a
-        # sentence the writer made, which carries no mark, as the Media
-        # tab's cut for a new segment's text (PROVAUDIT B1).
-        marked = any(k in (sent_marks.get(sid) or {}) for k in CLEAR_PROV)
-        splits.append((sid, p, made, marked and not new_body[region_end:se].strip()))
+        # (preserveOnSplit).
+        sent_marks[made] = sent_marks.get(sid)
+        splits.append((sid, p, made))
         sents.remove(hit)
         sents.extend([(sb, p, sid), (p, se, made)])
         sents.sort()
+    # A piece of a cut sentence that holds only the text typed is a sentence
+    # the writer made, which carries no mark, as the Media tab's cut for a
+    # new segment's text (PROVAUDIT B1), wherever the typed text sits. A
+    # piece holding any of the old text keeps the mark it has.
+    typed = _typed_stretches(op['old'], new, op['begin'], project.ignored_cfg, at)
+    cut = {sid for sid, _p, _m in splits} | {m for _s, _p, m in splits}
+    unmark = [i for x, y, i in sents
+              if i in cut and any(k in (sent_marks.get(i) or {}) for k in CLEAR_PROV)
+              and _holds_only(new_body, x, y, typed)]
     spans = _planned_spans(project, op, raw, values, new_id, stamps) if values else None
     retyped = _retyped_segments(raw, project, segs_before, stamps)
     if not (forms or seeded or splits or spans or retyped):
@@ -2719,10 +2726,10 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                 fb.tokens.bulk_update(retyped[i:i + FORM_CHUNK])
             if seeded:
                 fb.tokens.bulk_create(seeded)
-            for sid, p, made, typed in splits:
+            for sid, p, made in splits:
                 fb.tokens.split(sid, p, id=made)
-                if typed:
-                    fb.tokens.patch_metadata(made, metadata_ops(CLEAR_PROV))
+            for i in unmark:
+                fb.tokens.patch_metadata(i, metadata_ops(CLEAR_PROV))
             if spans:
                 if spans['delete']:
                     fb.spans.bulk_delete(spans['delete'])
@@ -2731,6 +2738,27 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                 for layer_id, token, value, meta, made in spans['create']:
                     fb.spans.create(layer_id, [token], value, meta, id=made)
     new_id.once(send, whole=True)
+
+
+def _typed_stretches(old: str, new: str, begin: int, cfg, at) -> List[Tuple[int, int]]:
+    """Where the text an edit typed lies in the body it stores: each gap's
+    value (``_region_gaps``), moved by the edit's earlier gaps and onto the
+    stored body by ``at``."""
+    out, shift = [], 0
+    for gap in _region_gaps(old, new, begin, cfg):
+        start = gap['start'] + shift
+        if gap['value']:
+            out.append((at(start), at(start + len(gap['value']))))
+        shift += len(gap['value']) - (gap['end'] - gap['start'])
+    return out
+
+
+def _holds_only(body: str, x: int, y: int, stretches) -> bool:
+    """Whether every letter, mark and digit of ``body[x:y]`` lies in one of
+    ``stretches``. Spaces and punctuation are left aside: an edit typed
+    before a kept full stop leaves that stop to the piece it typed."""
+    return all(unicodedata.category(ch)[0] not in 'LMN' or any(a <= i < e for a, e in stretches)
+               for i, ch in enumerate(body[x:y], start=x))
 
 
 def _segment_texts(raw, project, body: str) -> Dict[str, tuple]:
