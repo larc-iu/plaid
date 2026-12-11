@@ -2294,7 +2294,7 @@ These are the main counts of each task, in the snake_case a Python service write
 |`parsed_sentences`, `unchanged_sentences`, `skipped_sentences`, and `mode`: `full`, or `preserve` when the sentences a person worked on were kept
 
 |`transcribe`
-|`segments_transcribed`, `segments_added`, `segments_skipped`, and with `regions`, `segments_empty`: the regions nothing with a letter or a digit was heard in, or with no usable times, `segments_short`: the regions shorter than a second, which are not heard, and `language`: the one language every region was heard in
+|`segments_transcribed`, `segments_added`, `segments_replaced`: the machine segments nobody had checked that new ones replaced, `segments_kept`: the segments a person made, checked or annotated that new ones were left out over, `segments_tangled`: those left alone because their text could not be taken out without changing the text beside it, `segments_unchanged`: those heard exactly as they stand, `segments_skipped`, and with `regions`, `segments_empty`: the regions nothing with a letter or a digit was heard in, or with no usable times, `segments_short`: the regions shorter than a second, which are not heard, and `language`: the one language every region was heard in
 
 |`detect-speech`
 |`segments`, the time regions found, each `{time_begin, time_end}` in seconds. Nothing is written.

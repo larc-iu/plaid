@@ -349,7 +349,17 @@ A transcription service also makes each segment's text a sentence of its own.
 **Transcribe**, in the player's row, has a transcription service write segments and their text into the document (see <<_services>>).
 Its segments are marked as machine-made until you confirm or change them.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
-Everything already in the document stays, so running it again adds only what is new.
+
+Running it again replaces the machine segments nobody has checked.
+A new segment over one of them takes its place, and the old segment's text goes with what lies on that text, such as its words and their analyses.
+A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on its text, such as a gloss or a translation of its sentence.
+The new segment over it is left out, and the message after the run counts them.
+The option **Overwrite human-edited annotations** replaces those segments too.
+
+Two kinds of segment are left alone even then.
+A segment heard exactly as it stands, with the same text, times and speaker, is kept as it is.
+A segment whose text cannot be taken out alone, such as one with a word running past its edge, is kept too.
+A new segment where there is none yet is added, as the first run adds them.
 To transcribe from scratch, clear the text on the Baseline tab first.
 
 When the recording has speech-detection proposals (see <<_speech_detection>>), a method that supports them fills the proposals instead of transcribing the whole recording, and the dialog says how many.
@@ -1675,7 +1685,7 @@ There are six integration points:
 
 | **Transcription (ASR)**
 | **Media** tab
-| Transcribes and time-aligns a recording. There is no built-in, so this needs a connected service (the bundled example uses Whisper).
+| Transcribes and time-aligns a recording. There is no built-in, so this needs a connected service (the bundled example uses Whisper). Running it again replaces the machine segments nobody has checked (see <<_machine_transcription>>).
 
 | **Speech detection**
 | **Media** tab
