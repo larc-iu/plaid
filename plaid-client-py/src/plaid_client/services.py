@@ -890,9 +890,13 @@ def request_service(client, project_id, service_id, data, timeout=10.0, on_progr
     # a run the service took and finished is not reported failed.
     if not request_id:
         return submit()
+    # A rejoined request is one the server has, so it has been taken: its
+    # ``on_accepted`` is called as the attach opens, in case the submit's own
+    # `accepted` was lost with its answer.
     return _rejoin_lost(
         submit,
-        lambda: attach_service_request(client, project_id, request_id, timeout, on_progress))
+        lambda: _attach(client, project_id, request_id, timeout, on_progress,
+                        (lambda: on_accepted(request_id)) if on_accepted else None))
 
 
 def attach_service_request(client, project_id, request_id, timeout=10.0, on_progress=None):
@@ -905,6 +909,12 @@ def attach_service_request(client, project_id, request_id, timeout=10.0, on_prog
     :func:`request_service`, ``timeout`` is how long the service may be silent
     (None, 0 or a negative number: no limit), and an error carrying ``pending = True`` means the request is still there
     to rejoin again."""
+    return _attach(client, project_id, request_id, timeout, on_progress)
+
+
+def _attach(client, project_id, request_id, timeout, on_progress, on_opened=None):
+    """The attach, with ``on_opened`` called once the server has answered it
+    with the request's stream, which says the server has the request."""
     url = (f'{client.base_url}/api/v1/projects/{segment(project_id)}/service-requests/'
            f'{segment(request_id)}')
     try:
@@ -913,6 +923,11 @@ def attach_service_request(client, project_id, request_id, timeout=10.0, on_prog
         raise _lost_answer(RuntimeError(f'Failed to attach to service request: {e}'))
     if not resp.ok:
         raise _refusal(resp, 'Attach to service request', url, 'GET')
+    if on_opened:
+        try:
+            on_opened()
+        except Exception:
+            pass
     return _await_stream(resp, timeout, on_progress, None)
 
 

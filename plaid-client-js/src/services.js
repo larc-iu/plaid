@@ -645,9 +645,15 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
   // A request whose id is known is rejoined when its answer goes missing, so
   // a run the service took and finished is not reported failed.
   if (!opts.requestId) return submit();
+  // A rejoined request is one the server has, so it has been taken: its
+  // `onAccepted` is called as the attach opens, in case the submit's own
+  // `accepted` was lost with its answer.
   return rejoinLost(
     submit,
-    () => attachServiceRequest(client, projectId, opts.requestId, timeout, onProgress, signal),
+    () =>
+      attachStream(client, projectId, opts.requestId, timeout, onProgress, signal, () =>
+        opts.onAccepted?.(opts.requestId),
+      ),
     signal,
   );
 }
@@ -671,12 +677,19 @@ export function requestService(client, projectId, serviceId, data, timeout = 100
  * @returns {Promise<any>} The service's result
  */
 export function attachServiceRequest(client, projectId, requestId, timeout = 10000, onProgress, signal) {
+  return attachStream(client, projectId, requestId, timeout, onProgress, signal);
+}
+
+// The attach, with `onOpened` called once the server has answered it with the
+// request's stream, which says the server has the request.
+function attachStream(client, projectId, requestId, timeout, onProgress, signal, onOpened) {
   return streamServiceRequest(
     client,
     {
       url: client.baseUrl + apiPath`/api/v1/projects/${projectId}/service-requests/${requestId}`,
       method: 'GET',
       what: 'Attach to service request',
+      onOpened,
     },
     timeout,
     onProgress,
@@ -848,7 +861,7 @@ async function rejoinLost(submit, attach, signal) {
  * event: `accepted` names the request, `progress` events go to `onProgress`,
  * and `result` / `error` settle the promise.
  */
-function streamServiceRequest(client, { url, method, body, onStatus, what }, timeout, onProgress, signal, onAccepted) {
+function streamServiceRequest(client, { url, method, body, onStatus, what, onOpened }, timeout, onProgress, signal, onAccepted) {
   return new Promise((resolve, reject) => {
     const abortController = new AbortController();
     let settled = false;
@@ -939,6 +952,7 @@ function streamServiceRequest(client, { url, method, body, onStatus, what }, tim
         return;
       }
 
+      if (onOpened) { try { onOpened(); } catch (_) { /* ignore */ } }
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';

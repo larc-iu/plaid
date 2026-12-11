@@ -92,6 +92,18 @@ def test_a_502_on_a_request_whose_id_is_known_rejoins_it(server):
     assert calls == ['submit', 'attach']
 
 
+def test_a_rejoined_request_says_it_was_accepted(server):
+    # Its submit's `accepted` went missing with the answer: the attach is the
+    # first word that the server has it.
+    answers, _ = server
+    answers['submit'] = [502]
+    answers['attach'] = [[('result', '{"data":{"ok":true}}')]]
+    accepted = []
+    svc_mod.request_service(Client(), 'p1', 's1', {}, timeout=5, request_id='r1',
+                            on_accepted=accepted.append)
+    assert accepted == ['r1']
+
+
 def test_a_dropped_connection_rejoins_and_tries_again_when_the_rejoin_is_lost(server):
     answers, calls = server
     answers['submit'] = [ConnectionError('reset')]

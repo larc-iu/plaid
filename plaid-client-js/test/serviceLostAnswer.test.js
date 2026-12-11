@@ -94,6 +94,17 @@ test('a dropped connection rejoins too, and a rejoin whose answer is lost tries 
   );
 });
 
+test('a rejoined request says it was accepted, since its submit\'s word was lost', async () => {
+  const accepted = [];
+  await withServer({ submit: [502], attach: [[sse('result', { data: { ok: true } })]] }, async () => {
+    await requestService(client, 'p1', 's1', {}, 60000, undefined, undefined, {
+      requestId: 'r1',
+      onAccepted: (id) => accepted.push(id),
+    });
+  });
+  assert.deepEqual(accepted, ['r1']);
+});
+
 test('a request the server never had (404 on rejoin) gives the first error, still pending', async () => {
   await withServer({ submit: [502], attach: [404] }, async () => {
     await assert.rejects(
