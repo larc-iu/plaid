@@ -300,5 +300,8 @@
   "Match forms ignoring capitals": "Comparer les formes sans tenir compte des majuscules",
   "A row that fills blanks of an entry": "Une ligne qui remplit les vides d’une entrée",
   "A row that disagrees with an entry": "Une ligne en désaccord avec une entrée",
-  "A row that matches several entries": "Une ligne qui correspond à plusieurs entrées"
+  "A row that matches several entries": "Une ligne qui correspond à plusieurs entrées",
+  "{files} and {n} more": "{files} et {n} autres",
+  "{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucun tier associé à Phrases : {files}.",
+  "{problem} In {n} of {total} files: {files}.": "{problem} {n, plural, one {Dans # fichier sur {total}} other {Dans # fichiers sur {total}}} : {files}."
 }
