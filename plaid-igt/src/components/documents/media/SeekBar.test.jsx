@@ -40,4 +40,27 @@ describe('SeekBar', () => {
     expect(Number(thumb().getAttribute('aria-valuenow'))).toBeCloseTo(12.6, 5);
     await r.unmount();
   });
+
+  it('steps a second at a time with the arrows while playing, once it has the focus', async () => {
+    const clock = createPlaybackClock();
+    clock.set(15);
+    const r = await renderComponent(
+      <SeekBar clock={clock} max={3600} onSeek={(v) => clock.set(v)} playing />,
+    );
+    const thumb = r.container.querySelector('[role="slider"]');
+    await r.step(() => thumb.focus());
+    expect(thumb.getAttribute('aria-valuenow')).toBe('15');
+    const seen = [];
+    for (let i = 0; i < 4; i++) {
+      await r.step(() => press(thumb, 'ArrowRight'));
+      seen.push(clock.get());
+    }
+    expect(seen).toEqual([16, 17, 18, 19]);
+    for (let i = 0; i < 6; i++) await r.step(() => press(thumb, 'ArrowLeft'));
+    expect(clock.get()).toBe(13);
+    await r.step(() => thumb.blur());
+    await r.step(() => clock.set(12));
+    expect(Number(thumb.getAttribute('aria-valuenow'))).toBeCloseTo(12.6, 5);
+    await r.unmount();
+  });
 });

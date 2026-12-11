@@ -35,17 +35,20 @@ const MEDIA_ERR_DECODE = 3;
 // as the recording plays. While playing it is drawn again only when the thumb
 // would move by a 2000th of the bar, under a pixel on any screen, not on every
 // frame: a Radix slider drawn sixty times a second was a third of the main
-// thread. Still, it holds the exact time, since an arrow key steps from the
-// value the slider holds, and a rounded one stuck the arrows on a recording
-// longer than 2000 seconds.
+// thread. While it is paused, or has the focus, it holds the exact time: an
+// arrow key steps from the value the slider holds, and a rounded one stuck the
+// arrows on a recording longer than 2000 seconds.
 const SEEK_BAR_STEPS = 2000;
 export const SeekBar = ({ clock, max, onSeek, disabled, playing = false }) => {
-  const time = useClockTime(clock, playing && max > 0 ? max / SEEK_BAR_STEPS : 0);
+  const [focused, setFocused] = useState(false);
+  const time = useClockTime(clock, playing && !focused && max > 0 ? max / SEEK_BAR_STEPS : 0);
   return (
     <Slider
       value={[time || 0]}
       max={max}
       onValueChange={([v]) => onSeek(v)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       disabled={disabled}
       className="flex-1"
     />
