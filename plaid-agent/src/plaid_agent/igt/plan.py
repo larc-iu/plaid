@@ -648,13 +648,14 @@ def _apply_create_entry(ctx: Context, op) -> int:
     # An entry a person approves carries no mark, as the lexicon editor's and
     # the vocabulary import's carry none: an entry is no annotation (owner's
     # ruling, 2026-12-11). A link to it carries the approval's stamp
-    # (``_link``). A job's entry keeps the job's machine stamp, which is how
-    # the job knows its own drafts (``provDetail.job``) and never deletes a
-    # person's entry.
+    # (``_link``). A job's entry carries the job's id alone
+    # (``provDetail.job``, no prov), which is how the job knows its own
+    # drafts and never deletes a person's entry. The Entries screen knows a
+    # draft by its Status, not by a mark (REV-PROVFIX N2).
     made = ctx.entry_ids[op['key']] = ctx.made_id(op['key'])
     metadata = {k: planned_ids(ctx, v) for k, v in (op.get('metadata') or {}).items()}
     if ctx.stamps.machine:
-        metadata = {**metadata, **ctx.stamp()}
+        metadata = {**metadata, 'provDetail': {'job': ctx.stamps.detail['job']}}
     ctx.b.add(lambda batch, o=op, i=made, m=metadata: batch.vocab_items.create(
         o['vocab_id'], o['form'], m, id=i))
     return 1

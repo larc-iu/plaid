@@ -73,8 +73,10 @@ def test_an_entry_a_job_creates_is_a_machine_draft_whatever_the_model_staged(mon
     assert made, client.kinds
     metadata = made[0]['args'][2] if len(made[0]['args']) > 2 else made[0]['kwargs']['metadata']
     assert metadata['status'] == 'machine'
-    assert metadata['prov'] == 'inferred' and metadata['provDetail']['job'] == job.id
-    assert 'provConfirmed' not in metadata
+    # The job's id alone, which is how the job knows its drafts: an entry
+    # carries no mark (REV-PROVFIX N2).
+    assert metadata['provDetail'] == {'job': job.id}
+    assert not {'prov', 'provSource', 'provConfirmed'} & set(metadata)
 
 
 def _lexicon(job_id):
