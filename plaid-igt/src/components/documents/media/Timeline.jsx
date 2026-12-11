@@ -186,16 +186,22 @@ const SelectionStrip = ({
   );
 };
 
-// The grip on an edge of a segment or a proposal: 6 px, inside its own block
-// and against the edge. Where two blocks touch, the press left of the line
-// moves the earlier block's end and the press right of it the later block's
-// start (REV M6): a grip centred on the edge had the later block's cover both
-// sides, so a shared edge could only be moved right. Drawn only under the
+// The grip on an edge of a segment or a proposal, by one fixed rule. On an
+// edge no other block touches it is 10 px centred on the line, so a press on
+// the line or a few pixels either side takes the edge. Where two blocks touch
+// (`touching`) the 10 px are split at the line, 5 px inside each block, so a
+// press left of the line moves the earlier block's end and one right of it the
+// later block's start (REV M6, R2-M1). On a block narrower than 20 px
+// (`blockPx`) a grip is at most half its width, so both edges stay reachable
+// and a still press on either is a click on the block. Drawn only under the
 // pointer or mid-drag (`shown`): on every block they were a heavy bar between
 // every pair, and the pointer's resize cursor finds them anyway.
-const GRIP = 6;
-const Grip = ({ side, color, shown, onMouseDown }) => {
-  const line = side === 'left' ? 'to right' : 'to left';
+const GRIP = 10;
+const Grip = ({ side, color, shown, touching, blockPx, onMouseDown }) => {
+  const width = Math.min(touching ? GRIP / 2 : GRIP, Math.max(1, blockPx / 2));
+  // The line is drawn 2 px wide on the block's side of the edge.
+  const inside = side === 'left' ? 'to right' : 'to left';
+  const lineAt = touching ? 0 : width / 2;
   return (
     <div
       data-grip={side}
@@ -203,17 +209,20 @@ const Grip = ({ side, color, shown, onMouseDown }) => {
       className={shown ? '' : 'opacity-0 transition-opacity group-hover:opacity-100'}
       style={{
         position: 'absolute',
-        [side]: 0,
+        [side]: touching ? 0 : -width / 2,
         top: 0,
         bottom: 0,
-        width: `${GRIP}px`,
-        background: `linear-gradient(${line}, ${color} 3px, transparent 3px)`,
+        width: `${width}px`,
+        background: `linear-gradient(${inside}, transparent ${lineAt}px, ${color} ${lineAt}px, ${color} ${lineAt + 2}px, transparent ${lineAt + 2}px)`,
         cursor: 'ew-resize',
         zIndex: 5,
       }}
     />
   );
 };
+
+/** Times to the millisecond, where an edge is the same edge. */
+const edgeKey = (t) => Math.round(t * 1000);
 
 // Under this width a block shows neither its words nor its speaker: the
 // title and the row carry them.
@@ -246,6 +255,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
   speakers,
   readOnly,
   resizeBounds,
+  touchLeft = false,
+  touchRight = false,
   onResizeStart,
 }) {
   const tokenStart = metadata?.timeBegin || 0;
@@ -354,12 +365,16 @@ const SegmentBlock = React.memo(function SegmentBlock({
             side="left"
             color={colors.stroke}
             shown={isBeingResized}
+            touching={touchLeft}
+            blockPx={displayWidth}
             onMouseDown={(e) => onResizeStart(e, segmentId, 'left')}
           />
           <Grip
             side="right"
             color={colors.stroke}
             shown={isBeingResized}
+            touching={touchRight}
+            blockPx={displayWidth}
             onMouseDown={(e) => onResizeStart(e, segmentId, 'right')}
           />
         </>
@@ -461,8 +476,23 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   } = timelineOps;
 
   const proposals = mediaOps.vad?.proposals;
-  // Placed as shares of the recording rather than in pixels, so a zoom, which
-  // only changes the track's width, re-renders none of them. The one whose
+  // Where blocks start and end, to the millisecond, so a grip knows whether
+  // another block touches its edge (see Grip).
+  const edges = React.useMemo(() => {
+    const starts = new Set();
+    const ends = new Set();
+    for (const tok of doc.alignmentTokens || []) {
+      starts.add(edgeKey(tok.metadata?.timeBegin ?? 0));
+      ends.add(edgeKey(tok.metadata?.timeEnd ?? 0));
+    }
+    for (const p of proposals || []) {
+      starts.add(edgeKey(p.timeBegin));
+      ends.add(edgeKey(p.timeEnd));
+    }
+    return { starts, ends };
+  }, [doc.alignmentTokens, proposals]);
+  // Placed as shares of the recording rather than in pixels. A zoom draws
+  // them again for their grips, whose width a narrow block caps. The one whose
   // edge is being dragged is drawn on its own, at the dragged times, so a drag
   // draws only it on each frame.
   const draggedProposal =
@@ -500,12 +530,16 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 side="left"
                 color="hsl(var(--primary) / 0.7)"
                 shown={!!bounds}
+                touching={edges.ends.has(edgeKey(from))}
+                blockPx={(to - from) * pixelsPerSecond}
                 onMouseDown={(e) => handleResizeStart(e, p.id, 'left')}
               />
               <Grip
                 side="right"
                 color="hsl(var(--primary) / 0.7)"
                 shown={!!bounds}
+                touching={edges.starts.has(edgeKey(to))}
+                blockPx={(to - from) * pixelsPerSecond}
                 onMouseDown={(e) => handleResizeStart(e, p.id, 'right')}
               />
             </>
@@ -513,7 +547,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
         </div>
       );
     },
-    [duration, readOnly, handleResizeStart],
+    [duration, readOnly, handleResizeStart, edges, pixelsPerSecond],
   );
   const draggedId = draggedProposal?.id ?? null;
   const proposalBlocks = React.useMemo(
@@ -789,6 +823,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                   speakers={speakers}
                   readOnly={readOnly}
                   resizeBounds={isResizing && resizingId === token.id ? tempTokenBounds : null}
+                  touchLeft={edges.ends.has(edgeKey(token.metadata?.timeBegin ?? 0))}
+                  touchRight={edges.starts.has(edgeKey(token.metadata?.timeEnd ?? 0))}
                   onResizeStart={handleResizeStart}
                 />
               ))}

@@ -365,7 +365,7 @@ You work on it with the mouse:
 * Click a segment or a proposal to select it. Its row is marked and scrolled into view, and playback moves to where you clicked, or the segment plays when **Play segment on entry** is on.
 * Press **Enter**, or click the row, to type in it. A click on the timeline takes the caret out of the row it was in, so a single key acts on the block rather than typing.
 * Drag across the timeline to mark a stretch for a new segment. **Shift+Space** in the **New segment** row plays it.
-* Drag an edge of a segment or a proposal to trim it. Its times show as you drag. Where two blocks touch, grab just left of the line to move the earlier one's end, and just right of it to move the later one's start. A proposal's edge stops at a segment.
+* Drag an edge of a segment or a proposal to trim it. Its times show as you drag. Press on the edge's line or just beside it. Where two blocks touch, press just left of the line to move the earlier one's end, and just right of it to move the later one's start. A proposal's edge stops at a segment.
 * Click the ruler, or a stretch with no segment, to move playback there.
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
 

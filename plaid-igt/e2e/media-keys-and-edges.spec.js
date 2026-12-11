@@ -161,6 +161,28 @@ test('keys act from the tab only, and edges move as the review asked', async ({ 
   await expect(proposal('0:05.000')).toBeVisible();
   await expect.poll(keptRegions).toEqual([1, 3, 3, 5, 5, 10]);
 
+  // REV R2-M1: an edge no block touches is taken 3 px outside it, 3 px
+  // inside it and on its line.
+  await drag((await x(10)) + 3, await x(10.5));
+  await expect.poll(keptRegions).toEqual([1, 3, 3, 5, 5, 10.5]);
+  await drag((await x(10.5)) - 3, await x(11));
+  await expect.poll(keptRegions).toEqual([1, 3, 3, 5, 5, 11]);
+  await drag(await x(11), await x(11.5));
+  await expect.poll(keptRegions).toEqual([1, 3, 3, 5, 5, 11.5]);
+
+  // REV R2-S1: a row whose text takes two lines is taller than a row of one,
+  // and ends before the next row starts.
+  const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
+  await page.getByLabel('Segment 1 text').fill(long);
+  await page.getByLabel('Segment 1 text').press('Enter');
+  await expect(page.getByLabel('Segment 1 text')).toHaveValue(long, { timeout: 10000 });
+  const one = await rowOf(2).boundingBox();
+  const two = await rowOf(1).boundingBox();
+  expect(two.height).toBeGreaterThan(one.height + 10);
+  expect(two.y + two.height).toBeLessThanOrEqual(one.y + 0.5);
+  const textBox = await page.getByLabel('Segment 1 text').boundingBox();
+  expect(textBox.y + textBox.height).toBeLessThanOrEqual(two.y + two.height + 0.5);
+
   // REV M1: Shift+Space in the New segment row plays the dragged stretch.
   await drag(await x(5.6), await x(7));
   const newText = page.getByLabel('New segment text');

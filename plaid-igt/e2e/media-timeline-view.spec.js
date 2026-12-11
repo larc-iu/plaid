@@ -64,10 +64,9 @@ test('the view opens at 100 px/s, follows a seek, and comes back after a reload'
     return box.y + box.height / 2;
   };
 
-  // A proposal's right edge, pressed just inside the line, where its grip
-  // is, dragged half a second on: its times show as it goes, and it stays a
-  // proposal.
-  await page.mouse.move((await xAt(2)) - 2, await yMid());
+  // A proposal's right edge, pressed on the line itself, dragged half a
+  // second on: its times show as it goes, and it stays a proposal.
+  await page.mouse.move(await xAt(2), await yMid());
   await page.mouse.down();
   await page.mouse.move(await xAt(2.25), await yMid(), { steps: 4 });
   await page.mouse.move(await xAt(2.5), await yMid(), { steps: 4 });
