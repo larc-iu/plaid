@@ -98,6 +98,41 @@ describe('ServiceRunDialog', () => {
     await view.unmount();
   });
 
+  it('says when it is closed while its launch waits, and not when it closes on a start', async () => {
+    let launch = deferred();
+    const onCloseWhileStarting = vi.fn();
+    const Watching = () => {
+      const [open, setOpen] = useState(true);
+      return (
+        <ServiceRunDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Transcribe"
+          runLabel="Transcribe"
+          onLaunch={() => launch.promise}
+          onCloseWhileStarting={onCloseWhileStarting}
+        />
+      );
+    };
+    const view = await renderComponent(<Watching />);
+    await view.step(() => button('Transcribe').click());
+    await view.step(() => button('Close').click());
+    expect(onCloseWhileStarting).toHaveBeenCalledTimes(1);
+    await view.unmount();
+
+    launch = deferred();
+    onCloseWhileStarting.mockClear();
+    const again = await renderComponent(<Watching />);
+    await again.step(() => button('Transcribe').click());
+    await again.step(async () => {
+      launch.resolve(null);
+      await launch.promise;
+    });
+    expect(dialog()).toBe(null);
+    expect(onCloseWhileStarting).not.toHaveBeenCalled();
+    await again.unmount();
+  });
+
   it('offers its secondary action only once the launch has answered', async () => {
     const launch = deferred();
     const discard = vi.fn();

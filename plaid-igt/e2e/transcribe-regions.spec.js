@@ -159,6 +159,34 @@ test('Transcribe waits in its dialog for the server to take the run, then shows 
   await page.unroute(/\/services\/[^/]+\/requests/);
 });
 
+// Closed while the server has not yet taken the run, the dialog leaves the
+// document held for it, so the banner shows the run with its Stop, and Stop
+// lets the request go and frees the document.
+test('Transcribe closed while it waits shows its banner, and Stop frees the document', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await page.route(/\/services\/[^/]+\/requests/, () => {});
+  const before = seen.length;
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const banner = page.locator('[data-run-banner]');
+  await expect(banner).toContainText('Transcribe');
+  await expect(banner).toContainText('Editing paused.');
+  await banner.getByRole('button', { name: 'Stop' }).click();
+  await expect(banner).toHaveCount(0, { timeout: 5000 });
+  await expect(page.getByText('Stopped. The transcript is unchanged.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled();
+  expect(seen.length).toBe(before);
+  await page.unroute(/\/services\/[^/]+\/requests/);
+});
+
 // A request lost on its way to the server never started: the dialog says what
 // the network did, not that the run goes on.
 test('Transcribe says the server could not be reached when its request is lost on the way', async ({

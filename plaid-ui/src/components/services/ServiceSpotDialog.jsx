@@ -30,6 +30,7 @@ export function ServiceSpotDialog({
   spot,
   onRun,
   onLaunch = null,
+  onCloseWhileStarting = null,
   writeLock = null,
   blockedHint = null,
   noun = null,
@@ -79,6 +80,7 @@ export function ServiceSpotDialog({
           onRun();
         }}
         onLaunch={onLaunch}
+        onCloseWhileStarting={onCloseWhileStarting}
         runDisabled={
           blocked || !!notice || !!spot.empty || Object.keys(spot.params.errors).length > 0
         }

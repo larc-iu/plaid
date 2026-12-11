@@ -31,7 +31,9 @@ import { t } from '../../lib/i18n.js';
 // request, a model loaded), or of the reason it did not start. The verb turns
 // while it waits. Started, the dialog closes. Not started, it stays open and
 // says why in the status slot, or, closed meanwhile, says it in a toast. A
-// caller with `onRun` closes the dialog itself.
+// caller with `onRun` closes the dialog itself. `onCloseWhileStarting` is
+// called when the dialog is closed while its launch still waits, so a caller
+// holding the document for the run can show it on the banner from then.
 export function ServiceRunDialog({
   open,
   onOpenChange,
@@ -45,6 +47,7 @@ export function ServiceRunDialog({
   runLabel,
   onRun,
   onLaunch,
+  onCloseWhileStarting = null,
   runDisabled = false,
   secondary,
   className = 'max-w-2xl',
@@ -76,9 +79,14 @@ export function ServiceRunDialog({
     else notifyError(reason, typeof title === 'string' ? title : undefined);
   };
 
+  const change = (next) => {
+    if (!next && starting) onCloseWhileStarting?.();
+    onOpenChange(next);
+  };
+
   const shownError = unstarted ?? error;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       {/* Three grid rows — header, scrolling body, footer — so the footer stays
           on screen no matter how many options the chosen method declares. */}
       <DialogContent
@@ -120,7 +128,7 @@ export function ServiceRunDialog({
             )}
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button variant="outline" onClick={() => change(false)}>
               {t('Close')}
             </Button>
             <Button

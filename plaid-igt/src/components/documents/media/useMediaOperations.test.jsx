@@ -2061,8 +2061,7 @@ describe('useMediaOperations: cancelling an upload', () => {
 // Stop. The built-in has started when Detect is pressed: the model loads on the
 // banner, so no wait is without its Stop. A stop nobody asked for says why.
 describe('useMediaOperations: a speech detection run', () => {
-  const LEFT =
-    'Speech detection stopped when the Media tab was left. The proposals on the document are unchanged.';
+  const LEFT = 'Stopped when the Media tab was left. The proposals on the document are unchanged.';
   const mountLoaded = async (opts = {}) => {
     model.runs.length = 0;
     notifyError.mockClear();
@@ -2205,7 +2204,7 @@ describe('useMediaOperations: a speech detection run', () => {
     expect(h.api.vad.proposals.map((p) => p.id)).toEqual(['vad-2.000-4.000']);
     expect(h.runSlot.get()).toBeNull();
     expect(notifyInfo).toHaveBeenCalledWith(
-      'Speech detection stopped because the proposals on the document changed.',
+      'Stopped because other proposals are shown now, from a History version or a change made elsewhere.',
       'Speech detection',
     );
     await h.unmount();
@@ -2269,6 +2268,38 @@ describe('useMediaOperations: Transcribe starting', () => {
     });
     expect(lock.shown).toBe(true);
     expect(launched).toBeNull();
+    await h.unmount();
+  });
+
+  it('shows its banner when the dialog is closed while it waits, and Stop there lets the request go', async () => {
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        // The server never answers.
+        requestService: vi.fn(() => new Promise(() => {})),
+      },
+    });
+    const h = await mountMedia({ client });
+    let launched = 'waiting';
+    await h.step(async () => {
+      h.api.handleTranscribe().then((r) => {
+        launched = r;
+      });
+      await settle();
+    });
+    const lock = h.locks.state.held;
+    expect(lock.shown).toBe(false);
+    await h.step(() => h.api.showTranscribeRun());
+    expect(lock.shown).toBe(true);
+    await h.step(async () => {
+      await lock.options.onCancel();
+      await settle();
+      await settle();
+    });
+    expect(h.locks.state.held).toBeNull();
+    expect(launched).toBeNull();
+    expect(readRunRecord('doc-1')).toBeNull();
+    expect(notifyInfo).toHaveBeenCalledWith('Stopped. The transcript is unchanged.', 'Transcribe');
     await h.unmount();
   });
 

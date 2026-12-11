@@ -127,11 +127,14 @@ const launchOf = () => {
 // What a speech detection stopped by something other than Stop says, so a
 // banner that goes is not taken for a run that finished or broke.
 const DETECT_STOPPED_ON_LEAVE = () =>
-  t(
-    'Speech detection stopped when the Media tab was left. The proposals on the document are unchanged.',
-  );
+  t('Stopped when the Media tab was left. The proposals on the document are unchanged.');
 const DETECT_STOPPED_ON_RESTORE = () =>
-  t('Speech detection stopped because the proposals on the document changed.');
+  t(
+    'Stopped because other proposals are shown now, from a History version or a change made elsewhere.',
+  );
+
+// A Transcribe request let go because it was stopped before the server took it.
+const LET_GO = Symbol('let go');
 
 // A channel of a recording with a speaker on each, by its speaker, as a step
 // of a run over several.
@@ -1020,6 +1023,11 @@ export const useMediaOperations = () => {
   // and the clearing of the old transcript. A Stop there ends the run before
   // the service is asked. Once it is asked, Stop asks the service to stop.
   const transcribeStopRef = useRef(null);
+  // The banner of a Transcribe still waiting for the server to take it, put
+  // up when its dialog is closed meanwhile: the document is read-only from
+  // the lock, and the banner says why and has the Stop.
+  const transcribeShowRef = useRef(null);
+  const showTranscribeRun = useCallback(() => transcribeShowRef.current?.(), []);
   const stopTranscribe = useCallback(async () => {
     const stop = transcribeStopRef.current;
     if (!stop) return;
@@ -1080,6 +1088,7 @@ export const useMediaOperations = () => {
         shown: false,
       });
       if (!lock) return Promise.resolve(t('Another service run is in progress.'));
+      transcribeShowRef.current = lock.show;
       // The run has started once the service has taken its first request. A
       // request refused before then is the launch's to say, in the dialog, so
       // it says nothing itself.
@@ -1140,7 +1149,7 @@ export const useMediaOperations = () => {
                     : said;
                 };
                 const regions = regionsOf(run);
-                const result = await requestService(
+                const asking = requestService(
                   project.id,
                   documentId,
                   serviceId,
@@ -1185,6 +1194,19 @@ export const useMediaOperations = () => {
                     onProgress: lock.onProgress,
                   },
                 );
+                asking.catch(() => {});
+                // Stopped from the banner before the server has taken the run
+                // (the dialog was closed while it waited): the request is let
+                // go, and the run ends here. Once taken, a stop goes to the
+                // service, and the run ends with its answer.
+                const result = await Promise.race([
+                  asking,
+                  stopping.then(() => (accepted ? asking : LET_GO)),
+                ]);
+                if (result === LET_GO) {
+                  asked = false;
+                  return;
+                }
                 // Refused by the request hook, which runs one request at a time.
                 if (!result && !accepted) {
                   launch.settle(t('Another service run is in progress.'));
@@ -1212,10 +1234,12 @@ export const useMediaOperations = () => {
         } catch (error) {
           console.error('Transcription failed:', error);
           // Refused or lost before the service took it: nothing was written,
-          // and the dialog, still open, says why. A request lost on its way
-          // never began (the client rejoins one the server took, and that
-          // counts as taken), so it says what the network did, and no run is
-          // kept for a reload to look for.
+          // and the dialog, if still open, says why. A lost request is taken
+          // as never begun, saying what the network did and keeping no run
+          // for a reload to look for. That holds when the client's rejoin was
+          // answered 404. When every rejoin lost its answer too, the server
+          // may still have the request and its service may write later, which
+          // is rare enough to say the same.
           if (!accepted) {
             launch.settle(
               error?.pending ? humanizeError(error) : error?.said || humanizeError(error),
@@ -1236,6 +1260,7 @@ export const useMediaOperations = () => {
         } finally {
           if (!stillOut) clearRunRecord(documentId);
           transcribeStopRef.current = null;
+          transcribeShowRef.current = null;
           lock.release();
           launch.settle();
         }
@@ -1322,7 +1347,10 @@ export const useMediaOperations = () => {
         if (run.left) return;
         const said = {
           asked: () => t('Stopped. The proposals on the document are unchanged.'),
-          recording: () => t('Speech detection stopped because the recording changed.'),
+          recording: () =>
+            t(
+              'Stopped because the recording changed. The proposals on the document are unchanged.',
+            ),
           proposals: () => DETECT_STOPPED_ON_RESTORE(),
         }[reason];
         if (said) notifyInfo(said(), t('Speech detection'));
@@ -1427,8 +1455,10 @@ export const useMediaOperations = () => {
           if (!run.left) vad.acceptServiceRegions(regions);
         } catch (error) {
           // Refused or lost before the service took it: nothing started, and
-          // the dialog says why. A request lost on its way says what the
-          // network did, not that the run goes on: it never began.
+          // the dialog says why. A lost request is said as what the network
+          // did. It never began when the client's rejoin was answered 404.
+          // When every rejoin lost its answer too, the server may still have
+          // it, which is rare enough to say the same.
           if (!accepted) {
             launch.settle(
               error?.pending ? humanizeError(error) : error?.said || humanizeError(error),
@@ -1905,6 +1935,7 @@ export const useMediaOperations = () => {
     // ASR + speech detection
     cancelRequest,
     handleTranscribe,
+    showTranscribeRun,
     handleDetectSpeech,
 
     // Service discovery

@@ -23,6 +23,7 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
   const {
     transcribeSpot,
     handleTranscribe,
+    showTranscribeRun,
     isUploading,
     isProcessing,
     channelSpeakers,
@@ -46,6 +47,9 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
       }
       spot={transcribeSpot}
       onLaunch={() => handleTranscribe({ channels: channels.chosen })}
+      // Closed while the server has not yet taken the run: the document is
+      // already held for it, so the banner says so, with its Stop.
+      onCloseWhileStarting={showTranscribeRun}
       writeLock={writeLock}
       blockedHint={
         detecting && !writeLock

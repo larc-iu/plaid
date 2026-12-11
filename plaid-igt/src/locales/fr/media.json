@@ -328,8 +328,8 @@
   "Detect closes the dialog once the run has started, and the banner at the top shows it, with Stop": "Détecter ferme la boîte de dialogue une fois la détection lancée, et le bandeau en haut l’affiche, avec Arrêter",
   "Loading the speech model…": "Chargement du modèle de parole…",
   "Speech detection failed": "Échec de la détection de la parole",
-  "Speech detection stopped when the Media tab was left. The proposals on the document are unchanged.": "La détection de la parole s’est arrêtée quand l’onglet Média a été quitté. Les propositions du document sont inchangées.",
-  "Speech detection stopped because the recording changed.": "La détection de la parole s’est arrêtée parce que l’enregistrement a changé.",
-  "Speech detection stopped because the proposals on the document changed.": "La détection de la parole s’est arrêtée parce que les propositions du document ont changé.",
-  "leaving the Media tab stops a run": "quitter l’onglet Média arrête la détection"
+  "leaving the Media tab stops a run": "quitter l’onglet Média arrête la détection",
+  "Stopped when the Media tab was left. The proposals on the document are unchanged.": "Arrêtée quand l’onglet Média a été quitté. Les propositions du document sont inchangées.",
+  "Stopped because the recording changed. The proposals on the document are unchanged.": "Arrêtée parce que l’enregistrement a changé. Les propositions du document sont inchangées.",
+  "Stopped because other proposals are shown now, from a History version or a change made elsewhere.": "Arrêtée parce que d’autres propositions sont affichées, celles d’une version de l’historique ou d’une modification faite ailleurs."
 }
