@@ -109,6 +109,47 @@ describe('transcribeNotice', () => {
     );
   });
 
+  it('says what a second run replaced and what it left alone', () => {
+    expect(
+      transcribeNotice({
+        segmentsAdded: 3,
+        segmentsReplaced: 2,
+        segmentsKept: 1,
+        segmentsTangled: 0,
+        segmentsUnchanged: 0,
+        segmentsSkipped: 1,
+      }),
+    ).toEqual({
+      level: 'success',
+      title: 'Transcription complete',
+      message:
+        'Added 3 segments. Replaced 2 machine segments nobody had checked. Left 1 segment that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces it).',
+    });
+    expect(
+      transcribeNotice({
+        segmentsAdded: 1,
+        segmentsReplaced: 1,
+        segmentsTangled: 2,
+        segmentsUnchanged: 4,
+        segmentsSkipped: 2,
+      }).message,
+    ).toBe(
+      'Added 1 segment. Replaced 1 machine segment nobody had checked. Left 2 segments alone that cannot be taken out without changing the text beside them. Kept 4 segments that were already as heard.',
+    );
+  });
+
+  it('says why a second run wrote nothing', () => {
+    expect(transcribeNotice({ segmentsAdded: 0, segmentsKept: 2, segmentsSkipped: 2 })).toEqual({
+      level: 'warning',
+      title: 'Nothing new to transcribe',
+      message:
+        'Left 2 segments that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces them).',
+    });
+    expect(
+      transcribeNotice({ segmentsAdded: 0, segmentsUnchanged: 3, segmentsSkipped: 0 }).message,
+    ).toBe('Kept 3 segments that were already as heard.');
+  });
+
   it('leaves a service that reports no counts to the fixed copy', () => {
     expect(transcribeNotice({ tokensCreated: 2 })).toBeNull();
     expect(transcribeNotice(null)).toBeNull();

@@ -44,7 +44,9 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
               'Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.',
               { n: filled },
             )
-          : t('Segments and their text are written to this document.')
+          : t(
+              'Segments and their text are written to this document. A new segment replaces a machine segment under it that nobody has checked.',
+            )
       }
       spot={transcribeSpot}
       onLaunch={() => handleTranscribe({ channels: channels.chosen })}

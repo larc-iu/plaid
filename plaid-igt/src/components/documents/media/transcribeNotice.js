@@ -9,6 +9,15 @@ import { t } from '@ui/lib/i18n.js';
 // (`segmentsShort`). Both stay proposals. A service that reports no counts
 // gets the fixed copy (null).
 //
+// A run replaces the machine segments nobody has checked that it hears
+// again. It counts those (`segmentsReplaced`), the segments a person made,
+// checked or annotated that it left alone (`segmentsKept`, which the
+// service's Overwrite option replaces), those it could not take out without
+// changing the text beside them (`segmentsTangled`) and those it heard as
+// they stand (`segmentsUnchanged`). A heard segment over a kept or tangled
+// one is left out and counted in `segmentsSkipped` too, so the overlap
+// sentence is said only when neither of those explains it.
+//
 // The message is whole sentences, each a message of its own, one per count
 // that is not zero.
 const count = (result, key) => (Number.isInteger(result?.[key]) ? result[key] : 0);
@@ -44,14 +53,42 @@ export function transcribeNotice(result) {
   const added = result?.segmentsAdded;
   if (!Number.isInteger(added)) return null;
   const skipped = count(result, 'segmentsSkipped');
+  const replaced = count(result, 'segmentsReplaced');
+  const kept = count(result, 'segmentsKept');
+  const tangled = count(result, 'segmentsTangled');
+  const unchanged = count(result, 'segmentsUnchanged');
+  const leftAlone = [
+    kept
+      ? t(
+          'Left {kept, plural, one {# segment} other {# segments}} that a person made, checked or annotated alone (“Overwrite human-edited annotations” replaces {kept, plural, one {it} other {them}}).',
+          { kept },
+        )
+      : null,
+    tangled
+      ? t(
+          'Left {tangled, plural, one {# segment} other {# segments}} alone that cannot be taken out without changing the text beside {tangled, plural, one {it} other {them}}.',
+          { tangled },
+        )
+      : null,
+    unchanged
+      ? t(
+          'Kept {unchanged, plural, one {# segment that was} other {# segments that were}} already as heard.',
+          { unchanged },
+        )
+      : null,
+  ];
+  const overlapExplained = kept > 0 || tangled > 0;
   if (added === 0) {
     return {
       level: 'warning',
       title: t('Nothing new to transcribe'),
       message: joinSentences([
-        skipped
-          ? t('Every segment heard overlaps one already here.')
-          : t('No speech was added to the transcript.'),
+        overlapExplained || unchanged
+          ? null
+          : skipped
+            ? t('Every segment heard overlaps one already here.')
+            : t('No speech was added to the transcript.'),
+        ...leftAlone,
         emptySentence,
         shortSentence,
       ]),
@@ -62,7 +99,14 @@ export function transcribeNotice(result) {
     title: t('Transcription complete'),
     message: joinSentences([
       t('Added {added, plural, one {# segment} other {# segments}}.', { added }),
-      skipped
+      replaced
+        ? t(
+            'Replaced {replaced, plural, one {# machine segment} other {# machine segments}} nobody had checked.',
+            { replaced },
+          )
+        : null,
+      ...leftAlone,
+      skipped && !overlapExplained
         ? t(
             'Skipped {skipped, plural, one {# segment that overlaps} other {# segments that overlap}} segments already here.',
             { skipped },
