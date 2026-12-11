@@ -633,10 +633,10 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
 
   return (
     <TooltipProvider>
-      <div className="rounded-lg border bg-card p-4">
-        <div className="flex flex-col gap-4">
+      <div className="rounded-lg border bg-card px-2 pb-2 pt-1">
+        <div className="flex flex-col gap-1">
           {/* Timeline Controls */}
-          <div className="flex items-center justify-between">
+          <div className="flex h-8 items-center justify-between">
             <div className="flex items-baseline gap-2">
               <span className="text-sm font-medium">{t('Timeline')}</span>
               {!readOnly && (

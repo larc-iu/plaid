@@ -105,7 +105,7 @@ const leavingBy = (e) => {
 // text columns line up down the list whatever the row shows there: two rows of
 // digit boxes, plain times, or an hours box on a long recording.
 const TIME_COLUMN =
-  'flex w-[5.5rem] shrink-0 flex-col pt-1 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground';
+  'flex w-[5.5rem] shrink-0 flex-col pt-0.5 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground';
 // Every row's grid: times, speaker, text, buttons. On a phone the text takes
 // a line of its own under the other three, which keep their widths, so the
 // buttons stay on screen and the text keeps room to be read.
@@ -117,7 +117,7 @@ const ROW_BUTTONS = 'col-start-3 row-start-1 min-[520px]:col-start-auto min-[520
 // boxes it opens are, and no Tab stop. Sized and placed as the boxes are
 // (TimecodeField), so the row does not move when they open.
 const TIME_TEXT =
-  'my-0.5 flex h-5 w-fit cursor-text items-center rounded-sm border-b border-transparent hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+  'flex h-4 w-fit cursor-text items-center rounded-sm border-b border-transparent hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 // An action's first chord as aria-keyshortcuts spells one: `F2`, `Alt+Delete`.
 const ariaKeys = (id) =>
@@ -658,7 +658,7 @@ const SegmentRow = memo(function SegmentRow({
       data-row-time={rowBegin}
       className={cn(
         ROW_GRID,
-        'rounded-md border px-2 py-1.5',
+        'rounded-md border px-2 py-1',
         ROW_OFFSCREEN,
         active && 'border-primary/60 bg-primary/5',
       )}
@@ -997,7 +997,7 @@ const ProposalRow = memo(function ProposalRow({
       data-row-time={proposal.timeBegin}
       className={cn(
         ROW_GRID,
-        'rounded-md border border-dashed px-2 py-1.5',
+        'rounded-md border border-dashed px-2 py-1',
         ROW_OFFSCREEN,
         active && 'bg-muted/60',
       )}
@@ -1181,7 +1181,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   return (
     <div
       data-row-time="Infinity"
-      className={cn(ROW_GRID, 'rounded-md border border-dashed px-2 py-1.5')}
+      className={cn(ROW_GRID, 'rounded-md border border-dashed px-2 py-1')}
     >
       <div className={TIME_COLUMN}>
         <span>{formatTime(prevEnd)}</span>
@@ -1201,7 +1201,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
         }}
         onKeyDown={onKeyDown}
       />
-      <div className={cn(ROW_TEXT, 'flex flex-col gap-1')}>
+      <div className={cn(ROW_TEXT, 'flex flex-col gap-0.5')}>
         <Textarea
           ref={attachText}
           value={draft}
@@ -1798,8 +1798,13 @@ export const TranscriptList = memo(function TranscriptList({
   );
 
   return (
-    <div className="rounded-lg border bg-card p-4" ref={containerRef}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    // A column the height it is given: the rows' box takes what the header,
+    // the new-segment row and the footer leave, and scrolls inside itself.
+    <div
+      className="flex h-full max-h-full min-h-0 flex-col rounded-lg border bg-card px-3 pb-2 pt-1"
+      ref={containerRef}
+    >
+      <div className="mb-1 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex items-baseline gap-2">
           <span className="text-sm font-medium">{t('Transcript')}</span>
           <span className="text-xs text-muted-foreground">
@@ -1833,7 +1838,10 @@ export const TranscriptList = memo(function TranscriptList({
       </div>
 
       {unsaved.length > 0 && (
-        <ul className="mb-2 flex flex-col gap-1" aria-label={t('Not saved')}>
+        <ul
+          className="mb-2 flex max-h-24 shrink-0 flex-col gap-1 overflow-y-auto"
+          aria-label={t('Not saved')}
+        >
           {unsaved.map((u) => (
             <li
               key={u.id}
@@ -1868,12 +1876,13 @@ export const TranscriptList = memo(function TranscriptList({
         </datalist>
       )}
 
-      {/* The rows scroll inside a bounded box so a long transcript never pushes
-          the recording controls, the timeline, or the new-segment row out of
-          reach. Focus and timeline picks scroll their row into view. */}
+      {/* The rows scroll inside their own box, which fills the height the tab
+          gives the transcript, so a long transcript never pushes the player,
+          the timeline, or the new-segment row out of reach. Focus and
+          timeline picks scroll their row into view. */}
       <div
         ref={listRef}
-        className="flex max-h-[45vh] min-h-[6rem] flex-col gap-1.5 overflow-y-auto pr-1"
+        className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1"
         // Caught here rather than in each row's own handler: keydown bubbles,
         // so one listener covers the text, the speaker and both time boxes of
         // every row, present and proposed, and adding a row cannot forget it.
@@ -1937,7 +1946,7 @@ export const TranscriptList = memo(function TranscriptList({
         <CanPlay.Provider value={canPlay}>{rowElements}</CanPlay.Provider>
       </div>
       {!readOnly && (
-        <div className="mt-1.5">
+        <div className="mt-1 shrink-0">
           <NewSegmentRow
             prevEnd={prevEnd}
             clock={clock}

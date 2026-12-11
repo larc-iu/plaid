@@ -16,9 +16,13 @@ const mediaOps = (vad) => ({
   channelCount: null,
 });
 
+// The opener at the end of the player row, labelled in words.
+const opener = () =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Detect speech');
+
 const footer = async (vad) => {
   const r = await renderComponent(<VadDetection mediaOps={mediaOps(vad)} />);
-  await r.step(() => document.querySelector('button[aria-label="Detect speech"]').click());
+  await r.step(() => opener().click());
   const dialog = document.querySelector('[role="dialog"]');
   const text = dialog.textContent;
   const buttons = [...dialog.querySelectorAll('button')].map((b) => b.textContent.trim());
@@ -72,7 +76,7 @@ describe('the Speech detection dialog', () => {
 describe('Detect', () => {
   const open = async (ops) => {
     const r = await renderComponent(<VadDetection mediaOps={ops} />);
-    await r.step(() => document.querySelector('button[aria-label="Detect speech"]').click());
+    await r.step(() => opener().click());
     return r;
   };
   const detect = () =>
@@ -104,7 +108,7 @@ describe('Detect', () => {
 
   it('turns the button and does not open the dialog while a run goes on', async () => {
     const r = await renderComponent(<VadDetection mediaOps={mediaOps({ status: 'running' })} />);
-    const button = document.querySelector('button[aria-label="Detect speech"]');
+    const button = opener();
     expect(button.disabled).toBe(true);
     expect(button.querySelector('svg.animate-spin')).not.toBe(null);
     await r.unmount();

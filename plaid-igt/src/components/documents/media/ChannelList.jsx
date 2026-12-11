@@ -29,7 +29,7 @@ const SpeakerField = ({ value, label, disabled, onCommit }) => {
       compose
       autoComplete="off"
       aria-label={t('{name} speaker', { name: label })}
-      className="h-8 text-xs"
+      className="h-7 text-xs"
       disabled={disabled}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -68,8 +68,10 @@ export function ChannelList({
   if (!(count >= 2)) return null;
   const channels = Array.from({ length: count }, (_, i) => i);
   return (
-    <div className="flex flex-col gap-1" data-channel-list="">
-      <ul className="flex flex-col gap-1">
+    // One line under the player: each channel a swatch, its speaker, Mute and
+    // Solo, side by side, wrapping when the window is too narrow for them.
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-channel-list="">
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {channels.map((i) => {
           const speaker = speakers?.[i] || '';
           const label = channelLabel(i, speakers);
@@ -80,7 +82,7 @@ export function ChannelList({
             <li
               key={i}
               data-channel={i}
-              className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-2"
+              className="grid w-72 grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-2"
             >
               <span
                 aria-hidden="true"
@@ -100,7 +102,7 @@ export function ChannelList({
                 <Button
                   variant={isMuted ? 'secondary' : 'ghost'}
                   size="sm"
-                  className={cn('h-8 px-2 text-xs', isMuted && 'text-primary')}
+                  className={cn('h-7 px-2 text-xs', isMuted && 'text-primary')}
                   aria-pressed={isMuted}
                   aria-label={t('Mute {name}', { name: label })}
                   onClick={() => onToggleMute(i)}
@@ -110,7 +112,7 @@ export function ChannelList({
                 <Button
                   variant={isSolo ? 'secondary' : 'ghost'}
                   size="sm"
-                  className={cn('h-8 px-2 text-xs', isSolo && 'text-primary')}
+                  className={cn('h-7 px-2 text-xs', isSolo && 'text-primary')}
                   aria-pressed={isSolo}
                   aria-label={t('Solo {name}', { name: label })}
                   onClick={() => onToggleSolo(i)}
@@ -123,7 +125,7 @@ export function ChannelList({
         })}
       </ul>
       {!readOnly && onRemove && (
-        <div className="flex justify-end">
+        <div className="ml-auto flex">
           <Button
             variant="ghost"
             size="sm"

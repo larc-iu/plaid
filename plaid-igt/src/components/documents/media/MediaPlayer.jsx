@@ -1,4 +1,5 @@
 import { memo, useState, useRef, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@ui/components/ui/button';
 import { Slider } from '@ui/components/ui/slider';
 import {
@@ -20,7 +21,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import { formatTime } from './formatTime.js';
-import { MediaHelp, MediaHelpButton } from './MediaHelp.jsx';
+import { MediaHelpPopover } from './MediaHelp.jsx';
 import { VadDetection } from './VadDetection.jsx';
 import { ChannelList } from './ChannelList.jsx';
 import { PLAYBACK_RATE_MIN, PLAYBACK_RATE_MAX, PLAYBACK_RATE_STEP } from './useMediaOperations.js';
@@ -59,16 +60,24 @@ export const SeekBar = ({ clock, max, onSeek, disabled, playing = false }) => {
 // recording plays, and only they do: the player around them does not.
 const RunningTime = ({ clock, playing }) => {
   const time = useRunningTime(clock, playing);
-  return <span className="text-sm text-muted-foreground">{formatTime(time || 0)}</span>;
+  return (
+    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+      {formatTime(time || 0)}
+    </span>
+  );
 };
 
 // `past`: the document is shown as of an earlier time. History keeps no
 // recording, so the one drawn and played here is the one the document has now.
+// `videoSlot`: where a picture goes (see below). `actions`: openers of runs on
+// the recording that the tab supplies, shown beside speech detection.
 export const MediaPlayer = memo(function MediaPlayer({
   mediaOps,
   readOnly = false,
   canWrite = false,
   past = false,
+  videoSlot,
+  actions = null,
 }) {
   // Destructure what we need from mediaOps
   const {
@@ -107,7 +116,6 @@ export const MediaPlayer = memo(function MediaPlayer({
   // because the default was 'video' and the box only hid once metadata said
   // otherwise — and stayed if the file never loaded).
   const [mediaType, setMediaType] = useState('unknown');
-  const [helpOpen, setHelpOpen] = useState(false);
   // The element gets its link a moment after the tab opens (see
   // useMediaOperations), and a skip or a seek made before it has read the
   // recording's metadata is lost: the element is at 0 with no duration, and
@@ -190,330 +198,285 @@ export const MediaPlayer = memo(function MediaPlayer({
     }
   };
 
+  // The element plays audio as well as video. A picture shows in the layout's
+  // own slot (`videoSlot`), beside the transcript on a wide window. Without a
+  // slot (`undefined`) it shows here, and while the slot is not yet mounted
+  // (`null`) it waits for it rather than mount twice and load twice.
+  const element = (
+    <video
+      ref={attachMedia}
+      src={mediaUrl}
+      controls={false} // We provide custom controls
+      data-picture={mediaType === 'video' ? '' : undefined}
+      className="block w-full rounded-lg bg-black"
+      style={{
+        maxHeight: videoSlot ? undefined : '400px',
+        display: mediaType === 'video' ? 'block' : 'none',
+      }}
+      onPlay={() => {
+        onPlayingChange && onPlayingChange(true);
+      }}
+      onPause={() => {
+        onPlayingChange && onPlayingChange(false);
+      }}
+      onDurationChange={(e) => {
+        if (reportDuration(e.target)) endFound(e.target);
+      }}
+      onSeeked={(e) => {
+        // The seek past the end landed without a durationchange: what
+        // the element has now is all there is to know.
+        reportDuration(e.target);
+        endFound(e.target);
+      }}
+      onLoadedMetadata={(e) => {
+        findingEndRef.current = false;
+        if (!reportDuration(e.target) && e.target.duration === Infinity) {
+          findingEndRef.current = true;
+          e.target.currentTime = Number.MAX_SAFE_INTEGER;
+        } else {
+          onMediaLoaded?.(mediaUrl);
+        }
+
+        // Detect if this is actually a video or just audio
+        const video = e.target;
+        if (video.videoWidth === 0 || video.videoHeight === 0) {
+          setMediaType('audio');
+        } else {
+          setMediaType('video');
+        }
+
+        // Ensure parent gets the media element reference
+        if (onMediaElementReady) {
+          onMediaElementReady(e.target);
+        }
+      }}
+      onError={(e) => {
+        // A link stops working when it expires or the session ends. The
+        // element says only that it failed, so a new link is tried once
+        // before the failure is put down to the file.
+        const code = e.currentTarget.error?.code;
+        if (mediaOps.relinkMedia?.(code)) return;
+        console.error('Media error:', e);
+        setMediaError(
+          code === MEDIA_ERR_NETWORK
+            ? { message: t('The recording stopped loading.'), retry: true }
+            : {
+                message: t('Failed to load media. This format may not be supported.'),
+                retry: code !== MEDIA_ERR_DECODE,
+              },
+        );
+      }}
+      preload="auto"
+    />
+  );
+
+  const iconButton = (label, Icon, onClick, extra = {}) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0"
+          onClick={onClick}
+          disabled={!ready}
+          aria-label={label}
+          {...extra}
+        >
+          <Icon className="h-4 w-4" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+
   return (
     <TooltipProvider>
-      <div className="rounded-lg border bg-card p-4">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold">{t('Recording')}</h3>
-            <MediaHelpButton open={helpOpen} onToggle={() => setHelpOpen((v) => !v)} />
-            {past && (
-              <span className="text-xs text-muted-foreground">
-                {t('The document’s current recording')}
-              </span>
-            )}
-          </div>
-          {mediaUrl && (
-            <div className="flex items-center gap-2">
-              {/* Detection writes nothing, so it stays available even while
-                  another run holds the document's write lock. */}
-              <VadDetection
-                mediaOps={mediaOps}
-                readOnly={!canWrite}
-                disabled={mediaOps.isLoadingMedia || !mediaOps.mediaBlob}
-              />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-9 w-9"
-                    onClick={onDeleteMedia}
-                    disabled={readOnly}
-                    aria-label={t('Delete media file')}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('Delete media file')}</TooltipContent>
-              </Tooltip>
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-4">
-          {helpOpen && <MediaHelp />}
-
-          {/* Media error. `mediaLoadError` is the request for the media link
-              failing; `mediaError` is the element failing to read or play
-              what the link gave it, after a new link was tried. */}
-          {(mediaLoadError || mediaError) && (
-            <div className="rounded-md border border-destructive/50 bg-destructive/5 p-3">
-              <p className="text-sm font-medium text-destructive">{t('Playback error')}</p>
-              <p className="text-sm text-muted-foreground">
-                {mediaLoadError
-                  ? t('Failed to load media: {error}', { error: mediaLoadError })
-                  : mediaError.message}
-              </p>
-              {/* A link refused while signed out works again once signed
-                  back in, a dropped connection once it is back, and nothing
-                  else would ask for it. A file that does not decode would
-                  fail the same way. */}
-              {(mediaLoadError || mediaError.retry) && mediaOps.retryMedia && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-2"
-                  onClick={() => {
-                    setMediaError(null);
-                    mediaOps.retryMedia();
-                  }}
-                >
-                  {t('Try again')}
-                </Button>
-              )}
-            </div>
-          )}
-
-          {/* Until the link arrives the player is inert, so say so. */}
-          {isLoadingMedia && <p className="text-sm text-muted-foreground">{t('Loading media…')}</p>}
-
-          {/* Media Element - Use video element for everything since it can play both video and audio */}
-          <video
-            ref={attachMedia}
-            src={mediaUrl}
-            controls={false} // We provide custom controls
-            style={{
-              width: '100%',
-              maxHeight: '400px',
-              backgroundColor: '#000',
-              borderRadius: '8px',
-              display: mediaType === 'video' ? 'block' : 'none',
-            }}
-            onPlay={() => {
-              onPlayingChange && onPlayingChange(true);
-            }}
-            onPause={() => {
-              onPlayingChange && onPlayingChange(false);
-            }}
-            onDurationChange={(e) => {
-              if (reportDuration(e.target)) endFound(e.target);
-            }}
-            onSeeked={(e) => {
-              // The seek past the end landed without a durationchange: what
-              // the element has now is all there is to know.
-              reportDuration(e.target);
-              endFound(e.target);
-            }}
-            onLoadedMetadata={(e) => {
-              findingEndRef.current = false;
-              if (!reportDuration(e.target) && e.target.duration === Infinity) {
-                findingEndRef.current = true;
-                e.target.currentTime = Number.MAX_SAFE_INTEGER;
-              } else {
-                onMediaLoaded?.(mediaUrl);
-              }
-
-              // Detect if this is actually a video or just audio
-              const video = e.target;
-              if (video.videoWidth === 0 || video.videoHeight === 0) {
-                setMediaType('audio');
-              } else {
-                setMediaType('video');
-              }
-
-              // Ensure parent gets the media element reference
-              if (onMediaElementReady) {
-                onMediaElementReady(e.target);
-              }
-            }}
-            onError={(e) => {
-              // A link stops working when it expires or the session ends. The
-              // element says only that it failed, so a new link is tried once
-              // before the failure is put down to the file.
-              const code = e.currentTarget.error?.code;
-              if (mediaOps.relinkMedia?.(code)) return;
-              console.error('Media error:', e);
-              setMediaError(
-                code === MEDIA_ERR_NETWORK
-                  ? { message: t('The recording stopped loading.'), retry: true }
-                  : {
-                      message: t('Failed to load media. This format may not be supported.'),
-                      retry: code !== MEDIA_ERR_DECODE,
-                    },
-              );
-            }}
-            preload="auto"
-          />
-
-          {/* Transport Controls */}
-          <div className="flex items-center justify-center gap-1">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={onSkipToBeginning}
-                  disabled={!ready}
-                  aria-label={t('Skip to beginning')}
-                >
-                  <SkipBack className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('Skip to beginning')}</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => skipTime(-5)}
-                  disabled={!ready}
-                  aria-label={t('Skip back 5 seconds')}
-                >
-                  <Rewind className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('Skip back 5 seconds')}</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="icon"
-                  className="h-12 w-12"
-                  onClick={togglePlayback}
-                  disabled={!ready}
-                  aria-label={isPlaying ? t('Pause') : t('Play')}
-                >
-                  {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6" />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{isPlaying ? t('Pause') : t('Play')}</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => skipTime(5)}
-                  disabled={!ready}
-                  aria-label={t('Skip forward 5 seconds')}
-                >
-                  <FastForward className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('Skip forward 5 seconds')}</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={onSkipToEnd}
-                  disabled={!ready}
-                  aria-label={t('Skip to end')}
-                >
-                  <SkipForward className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('Skip to end')}</TooltipContent>
-            </Tooltip>
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant={loopSegment ? 'secondary' : 'ghost'}
-                  size="icon"
-                  className={cn('ml-2 h-10 w-10', loopSegment && 'text-primary')}
-                  onClick={() => setLoopSegment(!loopSegment)}
-                  aria-label={t('Loop segment')}
-                  aria-pressed={!!loopSegment}
-                >
-                  <Repeat className="h-5 w-5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {loopSegment ? t('Loop segment: on') : t('Loop segment')}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-
-          {/* Time Display and Seek Bar */}
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-1">
-              <RunningTime clock={clock} playing={isPlaying} />
-              <span className="text-sm text-muted-foreground">{formatTime(duration || 0)}</span>
-            </div>
-
-            <SeekBar
-              clock={mediaOps.clock}
-              max={duration || 100}
-              onSeek={seekTo}
+      {videoSlot === undefined ? element : videoSlot ? createPortal(element, videoSlot) : null}
+      {/* One row: the transport, where playback is on the seek bar, speed and
+          volume, then what acts on the recording as a whole. It wraps on a
+          narrow window rather than drop anything. */}
+      <div
+        className="flex min-h-12 flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border bg-card px-2 py-1"
+        data-player=""
+      >
+        {iconButton(t('Skip to beginning'), SkipBack, onSkipToBeginning)}
+        {iconButton(t('Skip back 5 seconds'), Rewind, () => skipTime(-5))}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="icon"
+              className="h-9 w-9 shrink-0 rounded-full"
+              onClick={togglePlayback}
               disabled={!ready}
-              playing={isPlaying}
-            />
-          </div>
+              aria-label={isPlaying ? t('Pause') : t('Play')}
+            >
+              {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{isPlaying ? t('Pause') : t('Play')}</TooltipContent>
+        </Tooltip>
+        {iconButton(t('Skip forward 5 seconds'), FastForward, () => skipTime(5))}
+        {iconButton(t('Skip to end'), SkipForward, onSkipToEnd)}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={loopSegment ? 'secondary' : 'ghost'}
+              size="icon"
+              className={cn('h-8 w-8 shrink-0', loopSegment && 'text-primary')}
+              onClick={() => setLoopSegment(!loopSegment)}
+              aria-label={t('Loop segment')}
+              aria-pressed={!!loopSegment}
+            >
+              <Repeat className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{loopSegment ? t('Loop segment: on') : t('Loop segment')}</TooltipContent>
+        </Tooltip>
 
-          {/* The channels of a recording with a speaker per channel: the
-              speaker on each, Mute and Solo. Only when the document says its
-              channels are speakers (channelSpeakers), never for a recording
-              uploaded plainly, whatever its channel count. */}
-          {mediaOps.channelCount >= 2 && mediaOps.channelSpeakers && (
-            <ChannelList
-              count={mediaOps.channelCount}
-              speakers={mediaOps.channelSpeakers}
-              knownSpeakers={mediaOps.doc?.knownSpeakers ?? []}
-              muted={mediaOps.channelMix?.muted}
-              solo={mediaOps.channelMix?.solo}
-              onToggleMute={mediaOps.toggleChannelMute}
-              onToggleSolo={mediaOps.toggleChannelSolo}
-              onSpeakerChange={mediaOps.setChannelSpeaker}
-              onRemove={mediaOps.removeChannelSpeakers}
-              readOnly={readOnly}
-            />
-          )}
-
-          {/* Speed on the left, volume on the right: volume is where players
-              keep it, and the speed slider must not sit in its place. */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground">{t('Speed')}</span>
-              <Slider
-                value={[playbackRate ?? 1]}
-                min={PLAYBACK_RATE_MIN}
-                max={PLAYBACK_RATE_MAX}
-                step={PLAYBACK_RATE_STEP}
-                onValueChange={([v]) => onPlaybackRateChange(v)}
-                className="w-[160px]"
-                aria-label={t('Playback speed')}
-              />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    className="w-14 text-right text-sm tabular-nums text-foreground hover:text-primary"
-                    onClick={() => onPlaybackRateChange(1)}
-                    aria-label={t('Reset speed')}
-                  >
-                    {(playbackRate ?? 1).toFixed(2)}×
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>{t('Reset to 1×')}</TooltipContent>
-              </Tooltip>
-            </div>
-            <div className="flex items-center gap-2">
-              <Volume2 className="h-4 w-4" />
-              <Slider
-                value={[volume]}
-                onValueChange={([v]) => onVolumeChange(v)}
-                min={0}
-                max={1}
-                step={0.1}
-                className="w-[150px]"
-                aria-label={t('Volume')}
-              />
-            </div>
-          </div>
+        {/* Where playback is, the seek bar, and how long the recording is. */}
+        <div className="flex min-w-[12rem] flex-1 items-center gap-2 px-2">
+          <RunningTime clock={clock} playing={isPlaying} />
+          <SeekBar
+            clock={mediaOps.clock}
+            max={duration || 100}
+            onSeek={seekTo}
+            disabled={!ready}
+            playing={isPlaying}
+          />
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {formatTime(duration || 0)}
+          </span>
         </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="sr-only">{t('Speed')}</span>
+          <Slider
+            value={[playbackRate ?? 1]}
+            min={PLAYBACK_RATE_MIN}
+            max={PLAYBACK_RATE_MAX}
+            step={PLAYBACK_RATE_STEP}
+            onValueChange={([v]) => onPlaybackRateChange(v)}
+            className="w-[88px]"
+            aria-label={t('Playback speed')}
+          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="w-11 text-right text-xs tabular-nums text-foreground hover:text-primary"
+                onClick={() => onPlaybackRateChange(1)}
+                aria-label={t('Reset speed')}
+              >
+                {(playbackRate ?? 1).toFixed(2)}×
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t('Reset to 1×')}</TooltipContent>
+          </Tooltip>
+        </div>
+        <div className="flex shrink-0 items-center gap-1 pl-2">
+          <Volume2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <Slider
+            value={[volume]}
+            onValueChange={([v]) => onVolumeChange(v)}
+            min={0}
+            max={1}
+            step={0.1}
+            className="w-[72px]"
+            aria-label={t('Volume')}
+          />
+        </div>
+
+        {mediaUrl && (
+          <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+            {/* Detection writes nothing, so it stays available even while
+                another run holds the document's write lock. */}
+            <VadDetection
+              mediaOps={mediaOps}
+              readOnly={!canWrite}
+              disabled={mediaOps.isLoadingMedia || !mediaOps.mediaBlob}
+            />
+            {actions}
+            <MediaHelpPopover />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  onClick={onDeleteMedia}
+                  disabled={readOnly}
+                  aria-label={t('Delete media file')}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t('Delete media file')}</TooltipContent>
+            </Tooltip>
+          </div>
+        )}
       </div>
+
+      {/* What the row cannot hold: which recording a past version plays, the
+          link or the element failing, and the wait for the link. */}
+      {past && (
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t('The document’s current recording')}
+        </p>
+      )}
+      {/* Media error. `mediaLoadError` is the request for the media link
+          failing; `mediaError` is the element failing to read or play
+          what the link gave it, after a new link was tried. */}
+      {(mediaLoadError || mediaError) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2">
+          <p className="text-sm font-medium text-destructive">{t('Playback error')}</p>
+          <p className="text-sm text-muted-foreground">
+            {mediaLoadError
+              ? t('Failed to load media: {error}', { error: mediaLoadError })
+              : mediaError.message}
+          </p>
+          {/* A link refused while signed out works again once signed
+              back in, a dropped connection once it is back, and nothing
+              else would ask for it. A file that does not decode would
+              fail the same way. */}
+          {(mediaLoadError || mediaError.retry) && mediaOps.retryMedia && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setMediaError(null);
+                mediaOps.retryMedia();
+              }}
+            >
+              {t('Try again')}
+            </Button>
+          )}
+        </div>
+      )}
+      {/* Until the link arrives the player is inert, so say so. */}
+      {isLoadingMedia && (
+        <p className="mt-1 text-xs text-muted-foreground">{t('Loading media…')}</p>
+      )}
+
+      {/* The channels of a recording with a speaker per channel: the
+          speaker on each, Mute and Solo. Only when the document says its
+          channels are speakers (channelSpeakers), never for a recording
+          uploaded plainly, whatever its channel count. */}
+      {mediaOps.channelCount >= 2 && mediaOps.channelSpeakers && (
+        <div className="mt-2">
+          <ChannelList
+            count={mediaOps.channelCount}
+            speakers={mediaOps.channelSpeakers}
+            knownSpeakers={mediaOps.doc?.knownSpeakers ?? []}
+            muted={mediaOps.channelMix?.muted}
+            solo={mediaOps.channelMix?.solo}
+            onToggleMute={mediaOps.toggleChannelMute}
+            onToggleSolo={mediaOps.toggleChannelSolo}
+            onSpeakerChange={mediaOps.setChannelSpeaker}
+            onRemove={mediaOps.removeChannelSpeakers}
+            readOnly={readOnly}
+          />
+        </div>
+      )}
     </TooltipProvider>
   );
 });

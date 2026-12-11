@@ -37,6 +37,7 @@ export function TranscribeDialog({ mediaOps, readOnly = false }) {
     <ServiceSpotDialog
       label={t('Transcribe')}
       icon={Mic}
+      size="sm"
       description={
         filled
           ? t(

@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { cn } from '@ui/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover';
 import { keys } from '@/lib/keymap.js';
 import { t, tx } from '@ui/lib/i18n.js';
 
@@ -39,23 +40,32 @@ const Row = ({ label, clauses }) => (
   </div>
 );
 
-export function MediaHelpButton({ open, onToggle }) {
+// The "?" at the end of the player row. The legend floats over the tab, so
+// opening it moves nothing on the page.
+export function MediaHelpPopover() {
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={t('Keyboard help')}
-      title={t('Keyboard help')}
-      onClick={onToggle}
-      className={cn(
-        'flex h-6 w-6 items-center justify-center rounded-full border text-xs font-semibold text-muted-foreground',
-        'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        open &&
-          'border-primary bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground',
-      )}
-    >
-      ?
-    </button>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t('Keyboard help')}
+          title={t('Keyboard help')}
+          className={cn(
+            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold text-muted-foreground',
+            'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'data-[state=open]:border-primary data-[state=open]:bg-primary data-[state=open]:text-primary-foreground',
+          )}
+        >
+          ?
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="max-h-[75vh] w-[min(760px,calc(100vw-32px))] overflow-y-auto p-0"
+      >
+        <MediaHelp />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -77,7 +87,7 @@ export function MediaHelp() {
   const chord = (id) => <Chord id={id} />;
   return (
     <div
-      className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+      className="rounded-md bg-muted/40 px-3 py-2 text-sm"
       role="region"
       aria-label={t('Keyboard help')}
     >

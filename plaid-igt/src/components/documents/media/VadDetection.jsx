@@ -38,8 +38,7 @@ export function VadDetection({ mediaOps, readOnly = false, disabled = false }) {
       <ServiceRunButton
         label={t('Detect speech')}
         icon={AudioLines}
-        iconOnly
-        variant="ghost"
+        size="sm"
         onClick={() => setOpen(true)}
         running={running}
         disabled={readOnly || disabled || running}

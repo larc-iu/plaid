@@ -1,9 +1,9 @@
 import React from 'react';
 import { rulerScale, rulerTicks, rulerLabel } from './timeRuler.js';
 
-// The band's height above the track, which the ruler fills. The selection's
-// card, stem and bracket sit in the same band, over the ruler.
-export const RULER_BAND = 50;
+// The band's height above the track, which the ruler fills: its ticks and one
+// line of labels, and no more.
+export const RULER_BAND = 16;
 const MAJOR_TICK = 8;
 const MINOR_TICK = 3;
 // The width of one character of a 10px mono label, near enough.

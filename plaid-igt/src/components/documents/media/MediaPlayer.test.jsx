@@ -8,7 +8,7 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 // goes on playing.
 
 vi.mock('./VadDetection.jsx', () => ({ VadDetection: () => null }));
-vi.mock('./MediaHelp.jsx', () => ({ MediaHelp: () => null, MediaHelpButton: () => null }));
+vi.mock('./MediaHelp.jsx', () => ({ MediaHelp: () => null, MediaHelpPopover: () => null }));
 
 const { MediaPlayer } = await import('./MediaPlayer.jsx');
 const { createPlaybackClock } = await import('./playbackClock.js');
@@ -293,5 +293,40 @@ describe('a version from History', () => {
   it('says nothing of it on the document as it is now', async () => {
     const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} canWrite />);
     expect(view.container.textContent).not.toContain('current recording');
+  });
+});
+
+describe('the player row', () => {
+  // The tab gives the player a box of the layout's own for the picture,
+  // beside the rows on a wide window. The element is mounted there once, and
+  // not until the box is there, so the recording is not loaded twice.
+  it('puts the element in the slot it is given', async () => {
+    const slot = document.createElement('div');
+    document.body.appendChild(slot);
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} videoSlot={slot} />);
+    expect(view.container.querySelector('video')).toBeNull();
+    expect(slot.querySelector('video')).not.toBeNull();
+    await view.unmount();
+    slot.remove();
+  });
+
+  it('waits for a slot that is not mounted yet', async () => {
+    const ops = mediaOps();
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} videoSlot={null} />);
+    expect(document.querySelector('video')).toBeNull();
+    expect(ops.setMediaElement).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  // Run openers the tab supplies sit at the end of the row, after detection.
+  it('shows the actions it is given', async () => {
+    const view = await renderComponent(
+      <MediaPlayer
+        mediaOps={mediaOps()}
+        canWrite
+        actions={<button type="button">Run it</button>}
+      />,
+    );
+    expect(all(view.container, 'button').some((b) => b.textContent === 'Run it')).toBe(true);
   });
 });

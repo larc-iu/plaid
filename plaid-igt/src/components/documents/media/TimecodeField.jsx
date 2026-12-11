@@ -278,7 +278,7 @@ export const TimecodeField = memo(function TimecodeField({
       role="group"
       aria-label={label}
       data-value={displayed}
-      className="inline-flex cursor-text items-baseline py-0.5 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground"
+      className="inline-flex cursor-text items-baseline font-mono text-[11px] leading-4 tabular-nums text-muted-foreground"
       onBlur={onGroupBlur}
       onPaste={onPaste}
       onMouseDown={onGroupMouseDown}
@@ -302,7 +302,7 @@ export const TimecodeField = memo(function TimecodeField({
               style={{ width: `${width}ch` }}
               tabIndex={key === (keys.includes(tabKey) ? tabKey : keys[0]) ? 0 : -1}
               className={cn(
-                'h-5 rounded-sm border-b border-transparent bg-transparent p-0 text-center',
+                'h-4 rounded-sm border-b border-transparent bg-transparent p-0 text-center',
                 'hover:border-input focus:border-primary focus:text-foreground focus:outline-none',
               )}
               onFocus={(e) => {
