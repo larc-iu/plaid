@@ -218,10 +218,21 @@ test('speech detection lists the channels and labels each proposal with its spea
   await shot(page, '04-detect-dialog');
 
   // The built-in model: its wasm and weights come from the dev server.
+  // The dialog closes once the model has loaded, and the run shows on the
+  // banner over the document. It ends in a toast saying what it found, and the
+  // button that turned while it ran opens the dialog again.
+  const opener = page.getByRole('button', { name: 'Detect speech' });
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();
-  await expect(dialog.getByText(/proposed segment|No speech found|No proposals left/)).toBeVisible({
+  await expect(dialog).toHaveCount(0, { timeout: 150_000 });
+  await expect(page.getByText(/^(Speech detection complete|Speech detection)$/)).toBeVisible({
     timeout: 150_000,
   });
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+  await expect(opener).toBeEnabled();
+  await opener.click();
+  await expect(
+    dialog.getByText(/proposed segment|No speech found|No proposals left/),
+  ).toBeVisible();
   const summary = await dialog
     .getByText(/proposed segment|No speech found|No proposals left/)
     .textContent();

@@ -107,6 +107,8 @@ test('Transcribe sends the proposed segments to a service that takes them, and s
   await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
   await expect(dialog).toContainText(SERVICE.serviceName);
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  // The service has taken the request: the dialog closes.
+  await expect(dialog).toHaveCount(0);
 
   await expect.poll(() => seen.length, { timeout: 15000 }).toBe(1);
   expect(seen[0].regions).toEqual([
@@ -119,4 +121,35 @@ test('Transcribe sends the proposed segments to a service that takes them, and s
   });
   // Nothing was written, so the proposals are still there.
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
+});
+
+// A run that cannot start leaves its dialog open and says why. Here the service
+// goes away between the dialog opening and Transcribe.
+test('Transcribe stays open and says why when its service has gone', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(SERVICE.serviceName);
+
+  registration.stop();
+  await expect
+    .poll(
+      async () =>
+        (await client.messages.discoverServices(projectId)).some(
+          (s) => s.serviceId === SERVICE.serviceId && s.online,
+        ),
+      { timeout: 15000 },
+    )
+    .toBe(false);
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+
+  await expect(dialog.getByRole('alert')).toHaveText(
+    `${SERVICE.serviceName} is not running on this project.`,
+    { timeout: 15000 },
+  );
+  await expect(dialog).toBeVisible();
+  expect(seen).toHaveLength(1);
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
 });
