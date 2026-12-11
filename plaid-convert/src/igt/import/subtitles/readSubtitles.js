@@ -37,8 +37,16 @@
 // on "Subtitles", so the build reads the speaker the way it reads an .eaf
 // participant.
 
-import { EafError, baseTierName } from '../elan/readEaf.js';
-import { message } from '../../../messages.js';
+import { baseTierName } from '../elan/readEaf.js';
+import { FormatError, message } from '../../../messages.js';
+
+/** A subtitle file refused as it is read. */
+export class SubtitleError extends FormatError {
+  constructor(m) {
+    super(m);
+    this.name = 'SubtitleError';
+  }
+}
 
 const TIER = 'Subtitles'; // i18n-ignore: a tier name, kept as data
 const TYPE = 'Subtitles'; // i18n-ignore: a linguistic type name, kept as data
@@ -191,7 +199,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
   }
 
   if (!cues.length) {
-    throw new EafError(message('{file} holds no subtitle cues.', { file: fileName }));
+    throw new SubtitleError(message('{file} holds no subtitle cues.', { file: fileName }));
   }
 
   const warnings = [];

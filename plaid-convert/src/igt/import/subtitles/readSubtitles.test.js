@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readSubtitles, parseCueTime } from './readSubtitles.js';
-import { EafError } from '../elan/readEaf.js';
+import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
 import { compareSchemas, suggestRoles, ROLES } from '../elan/schema.js';
 import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
@@ -169,7 +168,7 @@ describe('readSubtitles, SubRip', () => {
   });
 
   it('refuses a file with no cues', () => {
-    expect(() => readSubtitles('hello\n\nworld\n', 'a.srt')).toThrow(EafError);
+    expect(() => readSubtitles('hello\n\nworld\n', 'a.srt')).toThrow(SubtitleError);
     expect(() => readSubtitles('', 'a.srt')).toThrow('a.srt holds no subtitle cues.');
   });
 });
