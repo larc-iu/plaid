@@ -444,7 +444,7 @@ export default {
     'token.segmentedWord': {
       carried: 'changed',
       drops: true,
-      how: 'Comes back, one annotation per morpheme on the Morph tier under its word. A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
+      how: 'Comes back, one annotation per morpheme on the Morph tier under its word. A morpheme with an empty form has no annotation (token.morphemeFormEmpty), so a word of two morphemes, one of them with no form, comes back with one. A word the project’s ignored-tokens rule skips is written as the text it covers, and its morphemes stay behind (token.ignoredWord).',
     },
     'token.singleStoredMorpheme': {
       carried: 'changed',
