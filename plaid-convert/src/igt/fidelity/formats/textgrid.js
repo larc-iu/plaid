@@ -9,6 +9,15 @@
 
 import { timedList } from '../timedList.js';
 
+// What a TextGrid keeps of a sentence, as the kitchen sink measured it
+// (TIERGATE, 2026-12-11): a sentence is written only where a time-aligned
+// segment lies wholly inside it, so a document with no times comes back with
+// no sentences and nothing in them.
+const TIMED_ONLY = (what) => ({
+  carried: 'changed',
+  how: `Comes back for every sentence with a time-aligned segment wholly inside it. A sentence with none is left out with ${what}, so a document with no times comes back empty.`,
+});
+
 const UNDECIDED = [
   'layers.fieldWord',
   'layers.fieldLang',
@@ -17,7 +26,6 @@ const UNDECIDED = [
   'layers.orthography',
   'document.noText',
   'document.untokenized',
-  'document.partlyAligned',
   'document.sameFileName',
   'document.nameSpecialChars',
   'document.differentFilledFields',
@@ -30,7 +38,6 @@ const UNDECIDED = [
   'token.wordEdgePunctuation',
   'token.wordExtraMetadata',
   'token.sentenceExtraMetadata',
-  'alignment.straddlesSentences',
   'alignment.mixedSpeakersInSentence',
   'alignment.textAcrossLineBreak',
   'alignment.extraMetadata',
@@ -55,22 +62,38 @@ export default timedList({
     'alignment.notSentenceExtent': true,
     'alignment.severalInSentence': true,
     'alignment.speaker': true,
-    'alignment.times': true,
+    'alignment.times': {
+      carried: 'changed',
+      how: 'Comes back for every segment wholly inside a sentence. A segment across a sentence boundary is left out (alignment.straddlesSentences).',
+    },
     'document.media': true,
     'layers.fieldOrder': true,
-    'layers.fieldSentenceRole': true,
+    'layers.fieldSentenceRole': {
+      carried: 'changed',
+      how: 'Comes back for a field with a value in some sentence written. A field with none is an empty tier, which the import leaves out, and its role with it.',
+    },
     'span.markupChars': true,
     'text.astral': true,
     'text.markupChars': true,
-    'text.multiline': true,
-    'token.sentence': true,
+    'text.multiline': TIMED_ONLY('its lines'),
+    'token.sentence': TIMED_ONLY('its text'),
     'token.unanalyzedWord': true,
-    'token.untokenizedText': true,
-    'token.word': true,
+    'token.untokenizedText': TIMED_ONLY('its text'),
+    'token.word': TIMED_ONLY('its words'),
     'token.wordsInOneRun': true,
     'layers.fieldSentence': {
       carried: 'changed',
       how: 'Comes back, with more fields than went out: other tiers of the TextGrid come back as sentence fields too, as measured on the fixtures and two real files.',
+    },
+    'document.partlyAligned': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A sentence with no time-aligned segment inside it is left out, so a partly aligned document comes back with its timed sentences only, and is no longer partly aligned.',
+    },
+    'alignment.straddlesSentences': {
+      carried: false,
+      kind: 'inherent',
+      why: 'A segment across a sentence boundary lies inside no sentence, and a TextGrid writes segments only inside their sentences, so it is left out.',
     },
     'span.sentenceValue': {
       carried: 'changed',
