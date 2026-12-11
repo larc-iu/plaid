@@ -30,7 +30,9 @@ export const clampZoom = (px) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, px));
 // not flush against the scroll boundary.
 const FIT_MARGIN = 8;
 
-export const useTimelineOperations = (mediaOps) => {
+// `readOnly`: a reader's press on the track selects or seeks, and never marks
+// a stretch for a new segment.
+export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   const doc = mediaOps.doc;
   // The element as state, not as `mediaElementRef.current`. A ref read during
   // render re-renders nothing when it fills in, so the needle loop and the
@@ -273,56 +275,42 @@ export const useTimelineOperations = (mediaOps) => {
     [mediaOps.pixelsPerSecond],
   );
 
-  // Timeline interaction handlers
+  // A click on the track, not on a segment or a proposal: playback moves
+  // there, and leaves running or paused as it was (a transcriber scrubbing
+  // back to re-hear a stretch wants it to keep going). Not before the element
+  // has read the file: the load would put the playhead back to 0, with the
+  // needle left where the click put it. A click outside a dragged stretch lets
+  // it go, so the new-segment row goes back to making one up to playback.
   const handleTimelineClick = useCallback(
     (time) => {
-      if (mediaElement) {
-        // A seek moves playback and leaves it running or paused as it was;
-        // a transcriber scrubbing back to re-hear a stretch wants it to keep going.
-        // Not before the element has read the file: the load would put the
-        // playhead back to 0, with the needle left where the click put it.
-        if (mediaOps.mediaReady) {
-          mediaElement.currentTime = time;
-          mediaOps.setCurrentTime(time); // Update state immediately
-          mediaOps.setPlayingSelection(null);
-        }
-
-        // A click inside a dragged stretch reopens its popover. A selection that
-        // is an existing segment or a speech-detection proposal (a row was
-        // entered) belongs to the transcript, not to the popover, which only
-        // makes new segments. A proposal's was reopened here, and the click's
-        // own focus of the proposal's row then closed it at once.
-        const sel = mediaOps.selection;
-        const same = (b, e) => b === sel.start && e === sel.end;
-        const isRow =
-          sel &&
-          ((doc.alignmentTokens || []).some((t) =>
-            same(t.metadata?.timeBegin, t.metadata?.timeEnd),
-          ) ||
-            (mediaOps.vad?.proposals || []).some((p) => same(p.timeBegin, p.timeEnd)));
-        if (sel && time >= sel.start && time <= sel.end && !mediaOps.popoverOpened && !isRow) {
-          mediaOps.setPopoverOpened(true);
-        }
-      }
+      if (!mediaElement || !mediaOps.mediaReady) return;
+      mediaElement.currentTime = time;
+      mediaOps.setCurrentTime(time); // Update state immediately
+      mediaOps.setPlayingSelection(null);
+      const sel = mediaOps.selection;
+      if (sel?.free && (time < sel.start || time > sel.end)) mediaOps.setSelection(null);
     },
-    [mediaElement, mediaOps, doc],
+    [mediaElement, mediaOps],
   );
 
+  // A stretch dragged out on the track is selected, and that is all a drag
+  // does: the new-segment row under the transcript takes it (`free`), and
+  // nothing is stored until the row is saved.
   const handleSelectionCreate = useCallback(
     (startTime, endTime) => {
-      const newSelection = { start: startTime, end: endTime };
-      mediaOps.setSelection(newSelection);
-      mediaOps.setPopoverOpened(true); // Open popover immediately when selection is created
+      mediaOps.setSelection({ start: startTime, end: endTime, free: true });
     },
     [mediaOps],
   );
 
-  // After a segment is made or trimmed: drop the selection and the popover.
-  // No reload: the mutations patch the document in place.
-  const handleAlignmentCreated = useCallback(async () => {
-    mediaOps.setSelection(null);
-    mediaOps.setPopoverOpened(false);
-  }, [mediaOps]);
+  // A click on a segment or a proposal on the track: its id, and where on it
+  // the click was.
+  const handleBlockClick = useCallback(
+    (id, time) => {
+      mediaOps.selectBlock?.(id, time);
+    },
+    [mediaOps],
+  );
 
   // Mouse event handlers for timeline
   const handleMouseDown = useCallback(
@@ -330,18 +318,11 @@ export const useTimelineOperations = (mediaOps) => {
       if (event.button !== 0) return; // Only left mouse button
       if (isResizing) return; // Don't start new drag while resizing
 
-      const time = getTimeFromPosition(event.clientX);
-
-      // Only close popover if clicking outside existing selection
-      if (!mediaOps.selection || time < mediaOps.selection.start || time > mediaOps.selection.end) {
-        mediaOps.setPopoverOpened(false);
-      }
-
       setIsDragging(true);
-      setDragStart(time);
+      setDragStart(getTimeFromPosition(event.clientX));
       setTempSelection(null);
     },
-    [isResizing, getTimeFromPosition, mediaOps],
+    [isResizing, getTimeFromPosition],
   );
 
   // Resize event handlers (defined first to avoid reference issues)
@@ -407,6 +388,15 @@ export const useTimelineOperations = (mediaOps) => {
         !same(bounds.end, token.metadata?.timeEnd));
 
     try {
+      // A selected segment stays selected at its new times.
+      if (moved) {
+        const was = { start: token.metadata?.timeBegin, end: token.metadata?.timeEnd };
+        mediaOps.setSelection((sel) =>
+          sel && sel.start === was.start && sel.end === was.end
+            ? { start: bounds.start, end: bounds.end }
+            : sel,
+        );
+      }
       // The domain method does the optimistic patch + reload-on-error.
       if (moved) {
         await doc.updateAlignmentBounds(id, {
@@ -414,9 +404,6 @@ export const useTimelineOperations = (mediaOps) => {
           timeEnd: bounds.end,
         });
       }
-
-      // Clear selection state
-      handleAlignmentCreated();
     } finally {
       // Reset resize state
       setIsResizing(false);
@@ -424,7 +411,7 @@ export const useTimelineOperations = (mediaOps) => {
       cancelTempTokenBounds();
       setTempTokenBounds(null);
     }
-  }, [doc, handleAlignmentCreated, cancelTempTokenBounds]);
+  }, [doc, mediaOps, cancelTempTokenBounds]);
 
   // Where the drag from `dragStart` has reached at `time`: from a gap,
   // stopped at the edges of the segments either side, as a dragged edge is
@@ -448,7 +435,8 @@ export const useTimelineOperations = (mediaOps) => {
         return;
       }
 
-      if (!isDragging) return;
+      // A reader's press is a click wherever it is released: no stretch to make.
+      if (!isDragging || readOnly) return;
 
       // Create temporary selection for visual feedback
       setTempSelectionInFrame(dragRange(getTimeFromPosition(event.clientX)));
@@ -456,19 +444,13 @@ export const useTimelineOperations = (mediaOps) => {
     [
       isResizing,
       isDragging,
+      readOnly,
       getTimeFromPosition,
       dragRange,
       handleResizeMove,
       setTempSelectionInFrame,
     ],
   );
-
-  // Whether the last release on the track ended a drag, which made a
-  // selection and opened its popover. The click the browser sends after that
-  // release lands on the segment or proposal the drag was made over, and
-  // focusing its row would close the popover the drag just opened.
-  const draggedRef = useRef(false);
-  const releaseWasDrag = useCallback(() => draggedRef.current, []);
 
   const handleMouseUp = useCallback(
     (event) => {
@@ -485,15 +467,18 @@ export const useTimelineOperations = (mediaOps) => {
       cancelTempSelection();
       setTempSelection(null);
 
-      // A press that hardly moved is a click, which seeks. Measured in
-      // pixels, since a tenth of a second is a hundred of them at the
-      // closest zoom.
+      // A press that hardly moved is a click: on a segment or a proposal it
+      // selects that, and elsewhere it seeks. Measured in pixels, since a
+      // tenth of a second is a hundred of them at the closest zoom. Decided
+      // here, on the release, and not by the blocks' own click, which the
+      // browser also sends at the end of a drag made over one.
       const slop = Math.max(MIN_SEGMENT, CLICK_SLOP_PX / mediaOps.pixelsPerSecond);
-      draggedRef.current = Math.abs(end - start) >= slop;
-      if (!draggedRef.current) {
-        handleTimelineClick(start);
+      if (readOnly || Math.abs(end - start) < slop) {
+        const block = event.target?.closest?.('[data-segment-block], [data-vad-proposal]');
+        const id = block?.dataset.segmentBlock ?? block?.dataset.vadProposal;
+        if (id) handleBlockClick(id, start);
+        else handleTimelineClick(start);
       } else {
-        // If it's a proper selection, create a time range for annotation
         handleSelectionCreate(start, end);
       }
 
@@ -504,7 +489,9 @@ export const useTimelineOperations = (mediaOps) => {
       isDragging,
       getTimeFromPosition,
       dragRange,
+      readOnly,
       handleTimelineClick,
+      handleBlockClick,
       handleSelectionCreate,
       mediaOps.pixelsPerSecond,
       cancelTempSelection,
@@ -674,8 +661,6 @@ export const useTimelineOperations = (mediaOps) => {
     fitToWidth,
     handleTimelineClick,
     handleSelectionCreate,
-    handleAlignmentCreated,
-    releaseWasDrag,
 
     // Refs. The scrolling box goes out as its ref CALLBACK: what it is wired
     // to has to re-render the hook, and a ref object never does.

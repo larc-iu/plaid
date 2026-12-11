@@ -228,7 +228,9 @@ export const useMediaOperations = () => {
   const volumeRef = useRef(0.8);
   const [selection, setSelection] = useState(null);
   const [playingSelection, setPlayingSelection] = useState(null);
-  const [popoverOpened, setPopoverOpened] = useState(false);
+  // `{ start, end }` of the segment or proposal picked, or `{ start, end,
+  // free: true }` for a stretch dragged out on the timeline, which the
+  // new-segment row takes.
   // A click on a timeline segment asks the transcript to focus that row. A
   // fresh object per request, so the same segment can be asked for twice.
   const [segmentFocusRequest, setSegmentFocusRequest] = useState(null);
@@ -908,10 +910,10 @@ export const useMediaOperations = () => {
     writeStored(AUTOPLAY_KEY, !!on);
   }, []);
 
-  const handleClearSelection = useCallback(() => {
-    setSelection(null);
-    setPopoverOpened(false);
-  }, []);
+  const handleClearSelection = useCallback(() => setSelection(null), []);
+
+  // A segment or a proposal clicked on the timeline, by id.
+  const selectBlock = useCallback((id) => requestSegmentFocus(id), [requestSegmentFocus]);
 
   // Media upload operations
   // `convert` sends the recording as mono 16 kHz MP3 instead of itself: a
@@ -1795,10 +1797,7 @@ export const useMediaOperations = () => {
       // Alt+Space a window menu) never toggles playback on the way through.
       // ESC key to clear selection
       if (e.key === 'Escape' && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
-        if (selection) {
-          setSelection(null);
-          setPopoverOpened(false);
-        }
+        if (selection) setSelection(null);
       } else if (keys.is('media.playPause', e)) {
         // Space key to toggle playback
         e.preventDefault();
@@ -1873,10 +1872,9 @@ export const useMediaOperations = () => {
     setSelection,
     playingSelection,
     setPlayingSelection,
-    popoverOpened,
-    setPopoverOpened,
     segmentFocusRequest,
     requestSegmentFocus,
+    selectBlock,
     pixelsPerSecond,
     setPixelsPerSecond,
 

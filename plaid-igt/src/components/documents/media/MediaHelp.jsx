@@ -83,7 +83,7 @@ const SHIFT = <Kbd>⇧</Kbd>;
 const BACKSPACE = <Kbd>⌫</Kbd>;
 const TIMES = <Kbd>×</Kbd>;
 
-export function MediaHelp() {
+function MediaHelp() {
   const chord = (id) => <Chord id={id} />;
   return (
     <div
@@ -129,11 +129,11 @@ export function MediaHelp() {
           tx('{esc} to put the row back', { esc: ESC }),
           tx('{tab} between the speaker and the text', { tab: TAB }),
           tx(
-            'the last row adds a segment from the end of the previous one to playback at {enter}',
-            {
-              enter: ENTER,
-            },
+            'the last row adds a segment at {enter}, over the stretch marked on the timeline, or else from the end of the previous one to playback',
+            { enter: ENTER },
           ),
+          tx('{esc} there lets the stretch go', { esc: ESC }),
+          t('Existing text, at its end, makes the segment from words already in the baseline'),
           tx('{keys} to split the segment at playback, its text between the words at the caret', {
             keys: chord('media.split'),
           }),
@@ -170,21 +170,15 @@ export function MediaHelp() {
         label={t('Timeline')}
         clauses={[
           tx(
-            'drag an empty stretch to add a segment, typed fresh or by selecting words already in the baseline ({shift}+arrows select there)',
+            'drag to mark a stretch for the new-segment row, which takes the caret ({shift}+arrows select words in Existing text)',
             { shift: SHIFT },
           ),
           t('drag an edge to trim'),
           t('click a segment to hear it and edit its row'),
           t('click the ruler to move playback'),
           t(
-            "the selected segment's or proposal's card splits it at playback and merges it with the next, also outside a text box by the same keys",
+            "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal",
           ),
-          tx('in the new-segment popover {ctrl}/{cmd}+{enter} to save, {esc} to cancel', {
-            ctrl: CTRL,
-            cmd: CMD,
-            enter: ENTER,
-            esc: ESC,
-          }),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
         ]}
       />
@@ -205,7 +199,7 @@ export function MediaHelp() {
             enter: ENTER,
           }),
           tx('{x} or {keys} to discard it', { x: TIMES, keys: chord('media.deleteRow') }),
-          t('split and merge a proposal by the same keys and card as a segment'),
+          t('split and merge a proposal by the same keys and buttons as a segment'),
           t("the dialog's settings re-propose without running the model again"),
           t('proposals are kept with the document until Discard'),
         ]}

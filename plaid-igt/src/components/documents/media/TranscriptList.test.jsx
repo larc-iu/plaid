@@ -176,7 +176,6 @@ describe('TranscriptList', () => {
     const ops = makeOps();
     const r = await renderComponent(element(doc, ops));
     await r.step(() => rowTextareas(r.container)[1].focus());
-    expect(ops.setPopoverOpened).toHaveBeenCalledWith(false);
     expect(ops.setSelection).toHaveBeenCalledWith({ start: 1.5, end: 3 });
     expect(ops.playRange).toHaveBeenCalledWith({ start: 1.5, end: 3 });
     await r.unmount();

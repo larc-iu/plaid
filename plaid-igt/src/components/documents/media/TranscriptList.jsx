@@ -11,9 +11,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Pause, Play, Trash2, X } from 'lucide-react';
-import { cpSlice, cpSlicer, provState, PROV_STATES } from '@larc-iu/plaid-client';
+import { cpLength, cpSlice, cpSlicer, provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@ui/components/ui/tooltip';
 import { hasLoss, lossWithin } from '@ui/domain/annotationLoss.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { Input } from '@ui/components/ui/input';
@@ -41,6 +47,8 @@ import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
+import { snapToWords } from './selectWords.js';
+import { alignableRange } from '../../../domain/mutations/alignment.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
@@ -1068,18 +1076,35 @@ const ProposalRow = memo(function ProposalRow({
   );
 });
 
+// The row under the transcript that makes a new segment. It makes one over
+// the stretch selected on the timeline when there is one (`stretch`, which a
+// drag there marks), else from the end of the last segment to playback. Its
+// text is typed fresh, or, with Existing text pressed, is words already in
+// the baseline and not yet in a segment, selected in a box that cannot be
+// typed into. Enter saves. Escape clears what was typed and the stretch.
 const NewSegmentRow = memo(function NewSegmentRow({
   prevEnd,
   clock,
   playing,
   readCurrentTime,
   onCreate,
+  onMake,
+  onAlign,
+  availableAt,
+  stretch = null,
+  onClearStretch,
   onToggle,
   onStep,
   textRef,
   documentId,
 }) {
   const [draft, setDraft] = useState('');
+  // 'new' or 'align' (Existing text).
+  const [mode, setMode] = useState('new');
+  // Existing text: the part of the free text picked so far, UTF-16 offsets
+  // into it, as the box reports them.
+  const [picked, setPicked] = useState(null);
+  const [saving, setSaving] = useState(false);
   // Where playback is, a few times a second while the recording plays, and
   // exact the moment it pauses. Read here, so only this row redraws with it.
   const currentTime = useRunningTime(clock, playing);
@@ -1093,15 +1118,23 @@ const NewSegmentRow = memo(function NewSegmentRow({
     if (!speakerTyped.current) setSpeaker(sticky);
   }, [sticky]);
   const ref = useRef(null);
-  const ready = currentTime > prevEnd + MIN_SEGMENT;
-  const canCreate = ready && draft.trim().length > 0;
+  const from = stretch ? stretch.start : prevEnd;
+  const ready = stretch ? true : currentTime > prevEnd + MIN_SEGMENT;
+  const to = stretch ? stretch.end : currentTime;
+  // The baseline text a segment starting here may take, worked out again only
+  // when the document or where the segment starts changes, not with the clock.
+  const available = useMemo(() => availableAt(from), [availableAt, from]);
+  const canAlign = available.text.trim().length > 0;
+  const aligning = mode === 'align' && canAlign;
+  const pickedText = aligning && picked ? available.text.slice(picked.start, picked.end) : '';
+  const canCreate = ready && !saving && (aligning ? !!picked : draft.trim().length > 0);
   // Only Enter saves this row, so what it holds is asked about on every way
   // out, as Baseline's edit box is.
   useUnsavedDraft(draft.trim() ? 'The new segment you have typed' : null, null, {
     one: t('The new segment you have typed is not saved. Leaving loses it.'),
   });
 
-  useLayoutEffect(() => autoGrow(ref.current), [draft]);
+  useLayoutEffect(() => autoGrow(ref.current), [draft, mode]);
   // Stable, so the running clock's re-renders do not hand the box over again
   // and measure it each time, which is a layout of the whole tab.
   const attachText = useCallback(
@@ -1113,11 +1146,87 @@ const NewSegmentRow = memo(function NewSegmentRow({
     [textRef],
   );
 
+  // A stretch marked on the timeline puts the caret here, at the end of
+  // whatever is typed, for its text. The row is pinned under the rows, so it
+  // is in view already.
+  useEffect(() => {
+    if (!stretch) return;
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (mode === 'new') el.setSelectionRange(el.value.length, el.value.length);
+    // Once per stretch marked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stretch]);
+
+  // A stretch that has moved since the words were picked picks again.
+  useEffect(() => setPicked(null), [available.text]);
+
   // What the row holds only because a refused segment put it back, so a
   // second refusal can tell it from text the user typed.
   const restored = useRef('');
   const draftNow = useRef(draft);
   draftNow.current = draft;
+
+  const leaveAlign = () => {
+    setMode('new');
+    setPicked(null);
+  };
+
+  // Words already in the baseline, between the segments either side.
+  const submitAlign = async () => {
+    // The free text may have moved under the row (a save in another row);
+    // the words picked only mean something against the text they were picked in.
+    const now = availableAt(from);
+    if (now.text !== available.text) {
+      setPicked(null);
+      return;
+    }
+    const begin = available.leftBoundary + cpLength(available.text.slice(0, picked.start));
+    const end = available.leftBoundary + cpLength(available.text.slice(0, picked.end));
+    const exact = readCurrentTime?.();
+    const sp = speaker.trim();
+    setSaving(true);
+    try {
+      const ok = await onAlign({
+        begin,
+        end,
+        timeBegin: from,
+        timeEnd: stretch ? to : Math.max(currentTime, Number.isFinite(exact) ? exact : currentTime),
+        speaker: sp,
+      });
+      if (!ok) return; // the document said why
+      setStickySpeaker(documentId, sp);
+      speakerTyped.current = false;
+      leaveAlign();
+      if (stretch) onClearStretch?.();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Over a stretch marked on the timeline: the row empties once the segment
+  // shows, and keeps the text and the stretch when it is refused.
+  const submitStretch = async () => {
+    const text = draft.trim();
+    const sp = speaker.trim();
+    setSaving(true);
+    try {
+      const ok = await onMake({
+        text,
+        timeBegin: stretch.start,
+        timeEnd: stretch.end,
+        speaker: sp,
+      });
+      if (!ok) return;
+      setStickySpeaker(documentId, sp);
+      speakerTyped.current = false;
+      if (draftNow.current === draft) setDraft('');
+      onClearStretch?.();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // The new segment shows as soon as it is made, so the row empties at once
   // for the next one; a segment refused (a check, or the server) puts the
@@ -1126,6 +1235,8 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // sent once the first fails.
   const submit = async () => {
     if (!canCreate) return;
+    if (aligning) return submitAlign();
+    if (stretch) return submitStretch();
     const text = draft.trim();
     // `currentTime` is the displayed clock, which redraws a few times a
     // second; the recording's own clock is the one that gets saved. While
@@ -1175,17 +1286,52 @@ const NewSegmentRow = memo(function NewSegmentRow({
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setDraft('');
+      leaveAlign();
+      if (stretch) onClearStretch?.();
     }
   };
+
+  // What the box has selected, snapped to whole words. Read on every
+  // selection change, mouse-up and key-up, since the `select` event alone
+  // does not report a selection collapsing back to a caret everywhere.
+  const readSelection = (e) => {
+    const el = e.currentTarget;
+    setPicked(snapToWords(available.text, el.selectionStart, el.selectionEnd));
+  };
+
+  const hint = !ready
+    ? prevEnd > 0
+      ? t('Playback must be past {time}. For earlier segments, drag on the timeline.', {
+          time: formatTime(prevEnd),
+        })
+      : t('Play the recording or drag on the timeline.')
+    : aligning
+      ? picked
+        ? t('Segment: “{text}”', { text: pickedText })
+        : t('Select the words this segment covers.')
+      : stretch
+        ? t('{from} to {to} (selected). Enter to save, Esc to clear.', {
+            from: formatTime(from),
+            to: formatTime(to),
+          })
+        : t('{from} to {to} (playback). Enter to save.', {
+            from: formatTime(from),
+            to: formatTime(to),
+          });
 
   return (
     <div
       data-row-time="Infinity"
-      className={cn(ROW_GRID, 'rounded-md border border-dashed px-2 py-1')}
+      data-new-segment={stretch ? 'stretch' : 'playback'}
+      className={cn(
+        ROW_GRID,
+        'rounded-md border border-dashed px-2 py-1',
+        stretch && 'border-primary/60 bg-primary/5',
+      )}
     >
       <div className={TIME_COLUMN}>
-        <span>{formatTime(prevEnd)}</span>
-        <span>{ready ? formatTime(currentTime) : '…'}</span>
+        <span>{formatTime(from)}</span>
+        <span>{ready ? formatTime(to) : '…'}</span>
       </div>
       <Input
         value={speaker}
@@ -1202,32 +1348,83 @@ const NewSegmentRow = memo(function NewSegmentRow({
         onKeyDown={onKeyDown}
       />
       <div className={cn(ROW_TEXT, 'flex flex-col gap-0.5')}>
-        <Textarea
-          ref={attachText}
-          value={draft}
-          rows={1}
-          spellCheck={false}
-          placeholder={t('New segment')}
-          compose
-          aria-label={t('New segment text')}
-          className="min-h-8 resize-none py-1.5 font-text text-sm [field-sizing:content]"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <p className="text-xs text-muted-foreground">
-          {ready
-            ? t('{from} to {to} (playback). Enter to save.', {
-                from: formatTime(prevEnd),
-                to: formatTime(currentTime),
-              })
-            : prevEnd > 0
-              ? t('Playback must be past {time}. For earlier segments, drag on the timeline.', {
-                  time: formatTime(prevEnd),
-                })
-              : t('Play the recording or drag on the timeline.')}
+        {aligning ? (
+          // Not `readOnly`: Chromium then ignores the caret keys, and
+          // Shift+Arrow could not select. Every edit is refused at
+          // `beforeinput` instead (typing, paste, drop, IME), which keeps the
+          // caret and the selection keys alive, and aria-readonly keeps the
+          // tab's seek chords off them.
+          <Textarea
+            ref={attachText}
+            aria-readonly="true"
+            aria-label={t('Baseline text')}
+            value={available.text}
+            onChange={() => {}}
+            onBeforeInput={(e) => e.preventDefault()}
+            rows={3}
+            spellCheck={false}
+            className="max-h-28 resize-none py-1.5 font-text text-sm"
+            onSelect={readSelection}
+            onMouseUp={readSelection}
+            onKeyUp={readSelection}
+            onKeyDown={onKeyDown}
+          />
+        ) : (
+          <Textarea
+            ref={attachText}
+            value={draft}
+            rows={1}
+            spellCheck={false}
+            placeholder={t('New segment')}
+            compose
+            aria-label={t('New segment text')}
+            className="min-h-8 resize-none py-1.5 font-text text-sm [field-sizing:content]"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+        )}
+        <p className="line-clamp-2 text-xs text-muted-foreground" data-new-segment-hint="">
+          {hint}
         </p>
       </div>
-      <div className={cn(ROW_BUTTONS, 'h-8 w-8')} />
+      <div className={cn(ROW_BUTTONS, 'flex items-center')}>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              {/* A wrapper, so the tooltip shows on the button disabled too. */}
+              <span className="inline-flex">
+                <Button
+                  variant={aligning ? 'secondary' : 'ghost'}
+                  size="sm"
+                  className="h-8 px-2 text-xs"
+                  aria-pressed={aligning}
+                  disabled={!canAlign}
+                  onClick={() => {
+                    if (aligning) leaveAlign();
+                    else setMode('align');
+                    // The box the row now shows takes the caret: the existing
+                    // text at its start, where the next words usually are.
+                    requestAnimationFrame(() => {
+                      const el = ref.current;
+                      if (!el) return;
+                      el.focus({ preventScroll: true });
+                      const n = aligning ? el.value.length : 0;
+                      el.setSelectionRange(n, n);
+                    });
+                  }}
+                >
+                  {t('Existing text')}
+                </Button>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {canAlign
+                ? t('Make the segment from words already in the baseline')
+                : t('No unaligned text here.')}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
     </div>
   );
 });
@@ -1390,7 +1587,6 @@ export const TranscriptList = memo(function TranscriptList({
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
       const range = { start: timeBeginOf(live), end: timeEndOf(live) };
-      ops.setPopoverOpened(false);
       ops.setSelection(range);
       if (ops.autoPlayOnFocus && !quietFocus.current) ops.playRange(range);
       revealRow(id);
@@ -1579,6 +1775,25 @@ export const TranscriptList = memo(function TranscriptList({
     (args) => shownOrRefused(doc, () => doc.createAlignment(args)),
     [doc],
   );
+  // The new-segment row's Existing text: words of the baseline not yet in a
+  // segment become one, over the row's stretch of time.
+  const handleAlign = useCallback(
+    (args) => shownOrRefused(doc, () => doc.alignBaseline(args)),
+    [doc],
+  );
+  // The baseline text a segment starting at `time` may take: whatever lies
+  // between the segments that start before it and those that start after.
+  // `leftBoundary` is in code points.
+  const tokensNow = doc.alignmentTokens;
+  const availableAt = useCallback(
+    (time) => {
+      const { leftBoundary, rightBoundary } = alignableRange(tokensNow || [], cpLength(body), time);
+      return { leftBoundary, text: cpSlice(body, leftBoundary, rightBoundary) };
+    },
+    [tokensNow, body],
+  );
+  const stretch = selection?.free ? selection : null;
+  const handleClearStretch = useCallback(() => opsRef.current.handleClearSelection(), []);
 
   const handleDelete = useCallback(
     (id, opts) => opsRef.current.handleDeleteAlignment(id, opts),
@@ -1615,7 +1830,6 @@ export const TranscriptList = memo(function TranscriptList({
     (proposal) => {
       const ops = opsRef.current;
       const range = { start: proposal.timeBegin, end: proposal.timeEnd };
-      ops.setPopoverOpened(false);
       ops.setSelection(range);
       if (ops.autoPlayOnFocus) ops.playRange(range);
       revealRow(proposal.id);
@@ -1953,6 +2167,11 @@ export const TranscriptList = memo(function TranscriptList({
             playing={isPlaying}
             readCurrentTime={readCurrentTime}
             onCreate={handleCreate}
+            onMake={handleAccept}
+            onAlign={handleAlign}
+            availableAt={availableAt}
+            stretch={stretch}
+            onClearStretch={handleClearStretch}
             onToggle={handleToggleFree}
             onStep={handleStep}
             textRef={newTextRef}

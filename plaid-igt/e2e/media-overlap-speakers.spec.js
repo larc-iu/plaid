@@ -129,10 +129,11 @@ test('a slipped edge or gap drag stops at the neighbour, and nobody is labelled'
     [6.7, 7, 'g3', 4],
   ]) {
     await drag(xAt(from), xAt(to) + px);
-    const popText = page.getByPlaceholder('Text of this segment');
-    await expect(popText).toBeVisible({ timeout: 5000 });
-    await popText.fill(text);
-    await popText.press('Control+Enter');
+    // The new-segment row takes the stretch, with the caret.
+    const rowText = page.getByLabel('New segment text');
+    await expect(rowText).toBeFocused({ timeout: 5000 });
+    await rowText.fill(text);
+    await rowText.press('Enter');
     await expect
       .poll(async () => (await segments()).find((seg) => seg[0] === text)?.slice(2))
       .toEqual([to, null]);
@@ -168,10 +169,10 @@ test('segments with no speaker overlap on purpose and are given placeholders', a
   await page.mouse.move(xAt(6.8), y, { steps: 5 });
   await page.mouse.move(xAt(7.3), y, { steps: 5 });
   await page.mouse.up();
-  const text = page.getByPlaceholder('Text of this segment');
-  await expect(text).toBeVisible({ timeout: 5000 });
+  const text = page.getByLabel('New segment text');
+  await expect(text).toBeFocused({ timeout: 5000 });
   await text.fill('meant');
-  await text.press('Control+Enter');
+  await text.press('Enter');
   await expect
     .poll(async () => (await segments()).find((seg) => seg[0] === 'meant')?.[3])
     .toBe('Speaker 2');

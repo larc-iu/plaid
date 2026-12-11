@@ -262,8 +262,9 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   const bodyAfter = bodyBefore.replace(/\s*hello there friend\s*/, '');
   await expect.poll(bodyNow).toBe(bodyAfter);
 
-  // Drag a stretch from 1 s to 2 s on the timeline, then choose the words
-  // the segment covers from the baseline instead of typing them.
+  // Drag a stretch from 1 s to 2 s on the timeline: the new-segment row takes
+  // it, with the caret. Then choose the words the segment covers from the
+  // baseline instead of typing them.
   const pxLabel = await page
     .getByText(/\d+px\/s/)
     .first()
@@ -277,15 +278,21 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   await page.mouse.move(box.x + 1.5 * pps, y, { steps: 4 });
   await page.mouse.move(box.x + 2 * pps, y, { steps: 4 });
   await page.mouse.up();
-  await expect(page.getByText('New segment', { exact: true })).toBeVisible();
+  const newRow = page.locator('[data-new-segment]');
+  await expect(newRow).toHaveAttribute('data-new-segment', 'stretch');
+  await expect(page.getByLabel('New segment text')).toBeFocused();
+  await expect(newRow).toContainText('Enter to save, Esc to clear.');
+  // A drag stores nothing.
+  await expect(page.getByLabel('Segment 1 text')).toHaveCount(0);
   await page.getByRole('button', { name: 'Existing text' }).click();
   const existing = page.getByLabel('Baseline text');
   await expect(existing).toHaveValue(bodyAfter);
   await expect(existing).toHaveAttribute('aria-readonly', 'true');
   await existing.press('x'); // nothing can be typed into it
   await expect(existing).toHaveValue(bodyAfter);
-  const save = page.getByRole('button', { name: 'Save' });
-  await expect(save).toBeDisabled();
+  // Enter with no words picked makes nothing.
+  await existing.press('Enter');
+  await expect(newRow).toContainText('Select the words this segment covers.');
 
   // Select "the quick brown" from the keyboard, starting inside the first word
   // and stopping inside the last: the selection snaps to whole words.
@@ -293,9 +300,10 @@ test('deleting a segment takes its text, and existing text is aligned by selecti
   await existing.press('Control+Home'); // Home alone is the start of the wrapped line
   await existing.press('ArrowRight');
   for (let i = 0; i < 12; i++) await existing.press('Shift+ArrowRight'); // "he quick bro"
-  await expect(page.locator('[data-picked-text]')).toContainText('“the quick brown”');
-  await expect(save).toBeEnabled();
-  await save.click();
+  await expect(page.locator('[data-new-segment-hint]')).toContainText('“the quick brown”');
+  await existing.press('Enter');
+  // Made, the row lets the stretch go and is back to typing.
+  await expect(newRow).toHaveAttribute('data-new-segment', 'playback');
 
   // The segment is over those words, and the baseline did not change.
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('the quick brown', {

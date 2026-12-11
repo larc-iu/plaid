@@ -12,7 +12,6 @@ import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { useTimelineOperations, clampZoom, MIN_ZOOM, MAX_ZOOM } from './useTimelineOperations.js';
 import { drawWaveform } from './useWaveform.js';
 import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
-import { TimeAlignmentPopover } from './TimeAlignmentPopover.jsx';
 import { formatTime } from './formatTime.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';
@@ -101,182 +100,88 @@ const laneColor = (speaker, speakers) =>
   speaker ? `hsla(${speakerHue(speaker, speakers)}, 60%, 45%, 0.45)` : null;
 
 // How far the selection's ring stands outside its box (a 1px gap and a 2px
-// ring), so the bracket above meets the ring and not the box inside it.
+// ring), clear of the segment borders it sits on.
 const RING_OUTSET = 3;
 
-// The selection's times and its play button, in the strip above the track.
-// One small card centred over the selection, tied to it by a stem and a
-// bracket the selection's width, so it reads as the selection's at any width:
-// over a sliver the bracket closes to a single tick under the stem.
-//
-// Zoomed in, the selection can be partly scrolled out of the box. The stem
-// then stands over the middle of the part in view and the card slides to
-// stay in view (and inside the recording), so the times are never scrolled
-// away while some of the selection is still on screen. Placed from the scroll
-// box on every scroll, by CSS variables and not by React, since a render per
-// scroll frame is what the timeline's perf work took out. A selection wholly
-// out of view takes its card with it.
-const SelectionReadout = ({
+// What is selected on the track, in the timeline's header: play, its times,
+// and for a segment or a proposal Split and Merge. Nothing selected, it says
+// what a drag does.
+const SelectionStrip = ({
   selection,
-  pixelsPerSecond,
-  trackWidth,
-  lane,
-  laneCount,
   playing,
   onPlay,
   segmentId = null,
   onSplit = null,
   onMerge = null,
+  hint = null,
 }) => {
-  // Where the caret was in the segment's row when a button was pressed: the
-  // press takes focus from the row before the click, and a split cuts the
-  // text there.
-  const caretRef = React.useRef(null);
-  const left = selection.start * pixelsPerSecond - RING_OUTSET;
-  const width = (selection.end - selection.start) * pixelsPerSecond + 2 * RING_OUTSET;
-  const mid = left + width / 2;
-  // A selected cross-talk segment's ring is round its own lane only, so the
-  // bracket's ticks run down to the top of that lane's ring.
-  const ringTop = lane > 0 ? (lane * TRACK_HEIGHT) / laneCount - RING_OUTSET : 0;
-  const line = 'hsl(var(--ring))';
-  const rootRef = React.useRef(null);
-  React.useLayoutEffect(() => {
-    const root = rootRef.current;
-    // The readout sits in the track, and the track in the scrolling box.
-    const box = root?.parentElement?.parentElement;
-    if (!root || !box) return undefined;
-    const place = () => {
-      const viewLeft = box.scrollLeft;
-      const viewRight = viewLeft + box.clientWidth;
-      const from = Math.max(left, viewLeft);
-      const to = Math.min(left + width, viewRight);
-      const inView = to > from;
-      root.style.setProperty('--stem', `${Math.round(inView ? (from + to) / 2 : mid)}px`);
-      root.style.setProperty('--lo', `${inView ? Math.max(0, viewLeft) : 0}px`);
-      root.style.setProperty('--hi', `${inView ? Math.min(trackWidth, viewRight) : trackWidth}px`);
-    };
-    place();
-    box.addEventListener('scroll', place, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-    observer?.observe(box);
-    return () => {
-      box.removeEventListener('scroll', place);
-      observer?.disconnect();
-    };
-  }, [left, width, mid, trackWidth]);
+  if (!selection) {
+    return hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null;
+  }
   return (
-    <div
-      ref={rootRef}
-      data-selection-readout=""
-      // Part of the track's box but not of its gestures: a press here is
-      // never the start of a drag.
-      onMouseDown={(e) => e.stopPropagation()}
-      onMouseUp={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          left: `${left}px`,
-          width: `${width}px`,
-          top: '-7px',
-          height: `${7 + ringTop}px`,
-          borderTop: `1px solid ${line}`,
-          borderLeft: `1px solid ${line}`,
-          borderRight: `1px solid ${line}`,
-          pointerEvents: 'none',
-          zIndex: 15,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          left: 'var(--stem)',
-          width: '1px',
-          top: '-14px',
-          height: '7px',
-          backgroundColor: line,
-          pointerEvents: 'none',
-          zIndex: 15,
-        }}
-      />
-      <div
-        className="flex h-7 items-center gap-1 whitespace-nowrap rounded-md border bg-card pl-0.5 pr-2 shadow-sm"
-        style={{
-          position: 'absolute',
-          top: '-42px',
-          left: 'var(--stem)',
-          transform:
-            'translateX(clamp(calc(var(--lo) - var(--stem)), -50%, calc(var(--hi) - var(--stem) - 100%)))',
-          zIndex: 16,
-        }}
-      >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6"
-              aria-label={playing ? t('Pause selection') : t('Play selection')}
-              onClick={onPlay}
-            >
-              {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{playing ? t('Pause') : t('Play selection')}</TooltipContent>
-        </Tooltip>
-        <span className="font-mono text-[11px] tabular-nums text-foreground">
-          {formatTime(selection.start)}
-          <span className="px-1 text-muted-foreground">–</span>
-          {formatTime(selection.end)}
-        </span>
-        {segmentId != null && onSplit && (
-          <>
-            <span aria-hidden="true" className="ml-1 h-4 w-px bg-border" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6"
-                  aria-label={t('Split segment')}
-                  onMouseDown={() => {
-                    caretRef.current = caretInRow(document.activeElement, segmentId);
-                  }}
-                  onClick={() => {
-                    const offset = caretRef.current;
-                    caretRef.current = null;
-                    onSplit(segmentId, offset);
-                  }}
-                >
-                  <Scissors className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {t('Split at playback · {keys}', { keys: keys.words('media.split') })}
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="-ml-1 h-6 w-6"
-                  aria-label={t('Merge with next segment')}
-                  onClick={() => onMerge(segmentId)}
-                >
-                  <FoldHorizontal className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {t('Merge with next · {keys}', { keys: keys.words('media.merge') })}
-              </TooltipContent>
-            </Tooltip>
-          </>
-        )}
-      </div>
+    <div className="flex min-w-0 items-center gap-1" data-selection-strip="">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
+            aria-label={playing ? t('Pause selection') : t('Play selection')}
+            onClick={onPlay}
+          >
+            {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {playing
+            ? t('Pause')
+            : t('Play selection · {keys}', { keys: keys.words('media.playSegment') })}
+        </TooltipContent>
+      </Tooltip>
+      <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-foreground">
+        {formatTime(selection.start)}
+        <span className="px-1 text-muted-foreground">–</span>
+        {formatTime(selection.end)}
+      </span>
+      {segmentId != null && onSplit && (
+        <>
+          <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 gap-1 px-2 text-xs"
+                // The press leaves the focus where it was (DocumentMedia), so
+                // a caret in the segment's row is still there to cut the text.
+                onClick={() => onSplit(segmentId, caretInRow(document.activeElement, segmentId))}
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                {t('Split')}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t('Split at playback · {keys}', { keys: keys.words('media.split') })}
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 shrink-0 gap-1 px-2 text-xs"
+                onClick={() => onMerge(segmentId)}
+              >
+                <FoldHorizontal className="h-3.5 w-3.5" />
+                {t('Merge')}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t('Merge with next · {keys}', { keys: keys.words('media.merge') })}
+            </TooltipContent>
+          </Tooltip>
+        </>
+      )}
     </div>
   );
 };
@@ -299,7 +204,6 @@ const SegmentBlock = React.memo(function SegmentBlock({
   readOnly,
   resizeBounds,
   onResizeStart,
-  onSelect,
 }) {
   const tokenStart = metadata?.timeBegin || 0;
   const tokenEnd = metadata?.timeEnd || metadata?.timeBegin || 1;
@@ -347,7 +251,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
         fontWeight: 500,
         zIndex: 3,
       }}
-      onClick={(e) => onSelect(e, segmentId)}
+      // A click on it is told from a drag by the track (useTimelineOperations).
+      data-segment-block={segmentId}
       title={
         speaker
           ? t('{speaker}: {text} ({from} - {to})', {
@@ -453,8 +358,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
 export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = false }) {
   const { doc } = useDocumentCtx();
 
-  // Drag-to-select (and the create/align popover it opens) is manual time
-  // alignment — it works with no ASR service registered, so it is gated by
+  // Drag-to-select marks a stretch for the new-segment row: manual time
+  // alignment, which works with no ASR service registered, so it is gated by
   // `readOnly` alone, exactly like editing/resizing existing alignments.
   const canCreateSelection = !readOnly;
 
@@ -462,8 +367,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   const {
     selection,
     handlePlaySelection: onPlaySelection,
-    popoverOpened,
-    setPopoverOpened,
     pixelsPerSecond,
     isPlaying,
     playingSelection,
@@ -517,12 +420,11 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   }, [selection, selectedSegment, proposalsNow]);
 
   // Use timeline operations hook directly
-  const timelineOps = useTimelineOperations(mediaOps);
-  const { drawn, releaseWasDrag } = timelineOps;
+  const timelineOps = useTimelineOperations(mediaOps, { readOnly });
+  const { drawn } = timelineOps;
   const duration = mediaOps.duration;
 
   const proposals = mediaOps.vad?.proposals;
-  const requestSegmentFocus = mediaOps.requestSegmentFocus;
   // Placed as shares of the recording rather than in pixels, so a zoom, which
   // only changes the track's width, re-renders none of them.
   const proposalBlocks = React.useMemo(
@@ -547,18 +449,13 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                   pointerEvents: 'auto',
                   zIndex: 2,
                 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  // A drag over the proposal keeps the popover it opened.
-                  if (!releaseWasDrag()) requestSegmentFocus(p.id);
-                }}
                 title={t('Proposed segment ({from} - {to})', {
                   from: formatTime(p.timeBegin),
                   to: formatTime(p.timeEnd),
                 })}
               />
             )),
-    [proposals, drawn, duration, requestSegmentFocus, releaseWasDrag],
+    [proposals, drawn, duration],
   );
 
   const {
@@ -576,7 +473,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     handleMouseMove,
     handleMouseUp,
     handleResizeStart,
-    handleAlignmentCreated,
     timelineRef,
     needleRef,
     attachTimelineContainer,
@@ -584,21 +480,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     autoScrollToTime,
     TIMELINE_HEIGHT,
   } = timelineOps;
-
-  // A click on a segment, not ending a drag of an edge or a drag that made a
-  // selection over it: the transcript row is where a segment is edited, so
-  // focus it (which selects and, on entry, plays the segment). One callback
-  // for every segment.
-  const resizingRef = React.useRef(isResizing);
-  resizingRef.current = isResizing;
-  const selectSegment = React.useCallback(
-    (e, id) => {
-      if (resizingRef.current) return;
-      e.stopPropagation();
-      if (!releaseWasDrag()) requestSegmentFocus(id);
-    },
-    [requestSegmentFocus, releaseWasDrag],
-  );
 
   const onPixelsPerSecondChange = timelineOps.zoomTo;
   const { fitToWidth } = timelineOps;
@@ -636,16 +517,20 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
       <div className="rounded-lg border bg-card px-2 pb-2 pt-1">
         <div className="flex flex-col gap-1">
           {/* Timeline Controls */}
-          <div className="flex h-8 items-center justify-between">
-            <div className="flex items-baseline gap-2">
-              <span className="text-sm font-medium">{t('Timeline')}</span>
-              {!readOnly && (
-                <span className="text-xs text-muted-foreground">
-                  {t('Drag on the timeline to add a segment')}
-                </span>
-              )}
+          <div className="flex h-8 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="shrink-0 text-sm font-medium">{t('Timeline')}</span>
+              <SelectionStrip
+                selection={selection}
+                playing={selectionPlaying}
+                onPlay={onPlaySelection}
+                segmentId={readOnly ? null : (selectedSegment?.id ?? selectedProposal?.id ?? null)}
+                onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
+                onMerge={mediaOps.handleMergeSegment}
+                hint={readOnly ? null : t('Drag on the timeline to add a segment')}
+              />
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -711,13 +596,13 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 height: `${TIMELINE_HEIGHT}px`,
                 width: `${timelineWidth}px`,
                 minWidth: '100%',
-                cursor: !canCreateSelection ? 'default' : isDragging ? 'grabbing' : 'pointer',
+                cursor: canCreateSelection && isDragging ? 'grabbing' : 'pointer',
                 backgroundColor: 'hsl(var(--muted) / 0.5)',
                 userSelect: 'none',
               }}
-              onMouseDown={canCreateSelection ? handleMouseDown : undefined}
-              onMouseMove={canCreateSelection ? handleMouseMove : undefined}
-              onMouseUp={canCreateSelection ? handleMouseUp : undefined}
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
               onMouseLeave={handleMouseUp} // End drag if mouse leaves timeline
             >
               <TimeRuler
@@ -725,7 +610,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 to={drawn.to}
                 duration={duration}
                 pixelsPerSecond={pixelsPerSecond}
-                clear={selection}
               />
 
               {/* Waveform, for the drawn stretch only, so it stays sharp at
@@ -778,47 +662,24 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 </div>
               )}
 
-              {/* Persistent selection highlight */}
+              {/* The selection: a ring round the stretch, or round the lane of
+                  the segment it is when there are lanes. */}
               {selection && (
-                <TimeAlignmentPopover
-                  open={popoverOpened}
-                  onOpenChange={setPopoverOpened}
-                  selection={selection}
-                  onAlignmentCreated={handleAlignmentCreated}
-                  selectionBox={
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: `${selection.start * pixelsPerSecond}px`,
-                        width: `${Math.max(1, (selection.end - selection.start) * pixelsPerSecond)}px`,
-                        top: selectionLane === null ? 0 : `${(selectionLane * 100) / laneCount}%`,
-                        height: selectionLane === null ? '100%' : `${100 / laneCount}%`,
-                        backgroundColor: 'hsl(var(--primary) / 0.08)',
-                        // A ring outside the box, clear of the segment borders
-                        // it sits on, as a focus ring stands clear of a field.
-                        boxShadow: `0 0 0 1px hsl(var(--card)), 0 0 0 ${RING_OUTSET}px hsl(var(--ring))`,
-                        pointerEvents: 'none',
-                        zIndex: 4,
-                      }}
-                    ></div>
-                  }
-                />
-              )}
-
-              {selection && (
-                <SelectionReadout
-                  selection={selection}
-                  pixelsPerSecond={pixelsPerSecond}
-                  trackWidth={timelineWidth}
-                  lane={selectionLane ?? 0}
-                  laneCount={laneCount}
-                  playing={selectionPlaying}
-                  onPlay={onPlaySelection}
-                  segmentId={
-                    readOnly ? null : (selectedSegment?.id ?? selectedProposal?.id ?? null)
-                  }
-                  onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
-                  onMerge={mediaOps.handleMergeSegment}
+                <div
+                  data-selection=""
+                  style={{
+                    position: 'absolute',
+                    left: `${selection.start * pixelsPerSecond}px`,
+                    width: `${Math.max(1, (selection.end - selection.start) * pixelsPerSecond)}px`,
+                    top: selectionLane === null ? 0 : `${(selectionLane * 100) / laneCount}%`,
+                    height: selectionLane === null ? '100%' : `${100 / laneCount}%`,
+                    backgroundColor: 'hsl(var(--primary) / 0.08)',
+                    // A ring outside the box, clear of the segment borders it
+                    // sits on, as a focus ring stands clear of a field.
+                    boxShadow: `0 0 0 1px hsl(var(--card)), 0 0 0 ${RING_OUTSET}px hsl(var(--ring))`,
+                    pointerEvents: 'none',
+                    zIndex: 4,
+                  }}
                 />
               )}
 
@@ -878,7 +739,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                   readOnly={readOnly}
                   resizeBounds={isResizing && resizingId === token.id ? tempTokenBounds : null}
                   onResizeStart={handleResizeStart}
-                  onSelect={selectSegment}
                 />
               ))}
             </div>

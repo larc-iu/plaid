@@ -8,7 +8,7 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 // goes on playing.
 
 vi.mock('./VadDetection.jsx', () => ({ VadDetection: () => null }));
-vi.mock('./MediaHelp.jsx', () => ({ MediaHelp: () => null, MediaHelpPopover: () => null }));
+vi.mock('./MediaHelp.jsx', () => ({ MediaHelpPopover: () => null }));
 
 const { MediaPlayer } = await import('./MediaPlayer.jsx');
 const { createPlaybackClock } = await import('./playbackClock.js');

@@ -49,12 +49,11 @@ const makeOps = (over = {}) => {
     currentTime: 0,
     isPlaying: false,
     selection: null,
-    popoverOpened: false,
     mediaBlob: null,
     setCurrentTime: vi.fn((t) => clock.set(t)),
     setPlayingSelection: vi.fn(),
     setSelection: vi.fn(),
-    setPopoverOpened: vi.fn(),
+    selectBlock: vi.fn(),
     setPixelsPerSecond: vi.fn(),
     ...over,
   };
@@ -124,7 +123,7 @@ describe('useTimelineOperations: the needle', () => {
     // timeline can come first. Read as a recording 0 s long, the press was
     // pinned to 0 s, the release after the length arrived was not, and the
     // click became a drag from the start: a selection, and a "New segment"
-    // popover that took the caret from the row the click was focusing.
+    // new-segment row that took the caret from the row the click was focusing.
     const media = fakeMediaElement();
     const before = makeOps({ duration: 0, mediaReady: false, mediaElement: media });
     const h = await mount(before);
@@ -134,7 +133,6 @@ describe('useTimelineOperations: the needle', () => {
     await mouse(h, 'mouseup', 50.5);
 
     expect(before.setSelection).not.toHaveBeenCalled();
-    expect(before.setPopoverOpened).not.toHaveBeenCalledWith(true);
     expect(media.currentTime).toBe(5);
     await h.unmount();
   });
@@ -149,8 +147,7 @@ describe('useTimelineOperations: the needle', () => {
     await mouse(h, 'mousedown', 50);
     await mouse(h, 'mousemove', 200);
     await mouse(h, 'mouseup', 200);
-    expect(ops.setSelection).toHaveBeenCalledWith({ start: 5, end: 20 });
-    expect(ops.setPopoverOpened).toHaveBeenLastCalledWith(true);
+    expect(ops.setSelection).toHaveBeenCalledWith({ start: 5, end: 20, free: true });
     expect(media.currentTime).toBe(2);
     expect(needle(h)).toBe(at(2));
     await h.unmount();
@@ -166,7 +163,7 @@ describe('useTimelineOperations: the needle', () => {
     await mouse(h, 'mousedown', 5000);
     await mouse(h, 'mousemove', 5050);
     await mouse(h, 'mouseup', 5050);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 5.05 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 5.05, free: true });
 
     await mouse(h, 'mousedown', 7000);
     await mouse(h, 'mouseup', 7002);
@@ -182,14 +179,14 @@ describe('useTimelineOperations: the needle', () => {
     await mouse(h, 'mousedown', 50);
     await mouse(h, 'mousemove', 200);
     await mouse(h, 'mouseup', 200);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 20 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 20, free: true });
 
     await mouse(h, 'mousedown', 300);
     await mouse(h, 'mousemove', 320);
     expect(h.api.tempSelection).toEqual({ start: 30, end: 32 });
 
     await mouse(h, 'mouseup', 320);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 30, end: 32 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 30, end: 32, free: true });
     await h.unmount();
   });
 
@@ -607,11 +604,11 @@ describe('useTimelineOperations: a drag beside other segments', () => {
     await mouse(h, 'mousemove', 61);
     expect(h.api.tempSelection).toEqual({ start: 6.2, end: 8 });
     await mouse(h, 'mouseup', 61);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 6.2, end: 8 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 6.2, end: 8, free: true });
 
     await mouse(h, 'mousedown', 70);
     await mouse(h, 'mouseup', 95);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9, free: true });
     await h.unmount();
   });
 
@@ -622,7 +619,7 @@ describe('useTimelineOperations: a drag beside other segments', () => {
     const h = await mount(ops);
     await mouse(h, 'mousedown', 70);
     await mouse(h, 'mouseup', 90 + px);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9, free: true });
     await h.unmount();
   });
 
@@ -631,59 +628,116 @@ describe('useTimelineOperations: a drag beside other segments', () => {
     const h = await mount(ops);
     await mouse(h, 'mousedown', 50);
     await mouse(h, 'mouseup', 80);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8, free: true });
     await h.unmount();
   });
 });
 
-// The popover is for a dragged stretch. A click inside one reopens it, and a
-// click inside a segment's or a proposal's stretch does not: the click on its
-// block focuses its row, and a popover opened as well was closed at once by
-// that focus, a bubble that showed and vanished with the caret nowhere.
-describe('useTimelineOperations: the popover on a click inside the selection', () => {
-  const seg = (id, timeBegin, timeEnd) => ({ id, metadata: { timeBegin, timeEnd } });
-  const click = async (h, x) => {
-    await mouse(h, 'mousedown', x);
-    await mouse(h, 'mouseup', x);
+// A drag only marks a stretch, for the new-segment row. A click on a segment
+// or a proposal selects it, and is told from a drag by the track on the
+// release: the click the browser sends after a drag made over a block lands
+// on that block, and must not select it.
+describe('useTimelineOperations: a click on the track', () => {
+  const click = async (h, x, target = '[data-testid="lane"]') => {
+    for (const type of ['mousedown', 'mouseup']) {
+      await h.step(() =>
+        h.container
+          .querySelector(target)
+          .dispatchEvent(
+            new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x }),
+          ),
+      );
+    }
   };
+  // The lane with a segment and a proposal on it.
+  const withBlocks = (ops) => (
+    <div ref={ops.attachTimelineContainer}>
+      <div
+        ref={ops.timelineRef}
+        data-testid="lane"
+        onMouseDown={ops.handleMouseDown}
+        onMouseMove={ops.handleMouseMove}
+        onMouseUp={ops.handleMouseUp}
+      >
+        <div ref={ops.needleRef} data-testid="needle" />
+        <div data-segment-block="seg-a">
+          <span data-testid="seg-text">words</span>
+        </div>
+        <div data-vad-proposal="vad-4" />
+      </div>
+    </div>
+  );
 
-  it('reopens on a dragged stretch', async () => {
-    const ops = makeOps({ selection: { start: 4, end: 6 } });
-    const h = await mount(ops);
-    await click(h, 50);
-    expect(ops.setPopoverOpened).toHaveBeenLastCalledWith(true);
+  it('lets go of a dragged stretch when it lands outside it, and keeps it inside', async () => {
+    const outside = makeOps({ selection: { start: 4, end: 6, free: true } });
+    const h = await mount(outside);
+    await click(h, 80);
+    expect(outside.setSelection).toHaveBeenLastCalledWith(null);
     await h.unmount();
-  });
 
-  it('stays shut on a segment and on a speech-detection proposal', async () => {
-    const onSegment = makeOps({
-      selection: { start: 4, end: 6 },
-      alignmentTokens: [seg('a', 4, 6)],
-    });
-    const h = await mount(onSegment);
-    await click(h, 50);
-    expect(onSegment.setPopoverOpened).not.toHaveBeenCalledWith(true);
-    await h.unmount();
-
-    const onProposal = makeOps({
-      selection: { start: 4, end: 6 },
-      vad: { proposals: [{ id: 'vad-4', timeBegin: 4, timeEnd: 6 }] },
-    });
-    const k = await mount(onProposal);
+    const inside = makeOps({ selection: { start: 4, end: 6, free: true } });
+    const k = await mount(inside);
     await click(k, 50);
-    expect(onProposal.setPopoverOpened).not.toHaveBeenCalledWith(true);
+    expect(inside.setSelection).not.toHaveBeenCalled();
+    expect(inside.mediaElement.currentTime).toBe(5);
     await k.unmount();
   });
 
-  it('says whether the last release ended a drag, for the click that follows it', async () => {
-    const ops = makeOps();
+  it("keeps a segment's selection wherever it lands", async () => {
+    const ops = makeOps({ selection: { start: 4, end: 6 } });
     const h = await mount(ops);
-    await mouse(h, 'mousedown', 50);
-    await mouse(h, 'mousemove', 80);
-    await mouse(h, 'mouseup', 80);
-    expect(h.api.releaseWasDrag()).toBe(true);
-    await click(h, 50);
-    expect(h.api.releaseWasDrag()).toBe(false);
+    await click(h, 80);
+    expect(ops.setSelection).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('selects the segment or the proposal it lands on, and seeks nothing itself', async () => {
+    const ops = makeOps();
+    const h = await mount(ops, { render: withBlocks });
+    await click(h, 50, '[data-testid="seg-text"]');
+    expect(ops.selectBlock).toHaveBeenLastCalledWith('seg-a', 5);
+    await click(h, 70, '[data-vad-proposal]');
+    expect(ops.selectBlock).toHaveBeenLastCalledWith('vad-4', 7);
+    expect(ops.mediaElement.currentTime).toBe(0);
+    expect(ops.setSelection).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('a drag made over a block marks a stretch and selects no block', async () => {
+    const ops = makeOps();
+    const h = await mount(ops, { render: withBlocks });
+    const seg = '[data-testid="seg-text"]';
+    for (const [type, x] of [
+      ['mousedown', 50],
+      ['mousemove', 80],
+      ['mouseup', 80],
+    ]) {
+      await h.step(() => {
+        h.container
+          .querySelector(seg)
+          .dispatchEvent(
+            new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x }),
+          );
+        if (type === 'mousemove') raf.pump();
+      });
+    }
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8, free: true });
+    expect(ops.selectBlock).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it("a reader's press selects or seeks, and never marks a stretch", async () => {
+    const ops = makeOps();
+    const h = await mountDocumentHook(useTimelineOperations, {
+      args: [ops, { readOnly: true }],
+      render: withBlocks,
+    });
+    await mouse(h, 'mousedown', 20);
+    await mouse(h, 'mousemove', 40);
+    expect(h.api.tempSelection).toBeNull();
+    await mouse(h, 'mouseup', 40);
+    expect(ops.setSelection).not.toHaveBeenCalled();
+    expect(ops.mediaElement.currentTime).toBe(2);
     await h.unmount();
   });
 });
