@@ -124,6 +124,23 @@ const mweWordsDrawn = (tokenIds, beginOf, sentences) => {
   return here >= 2 ? here : 0;
 };
 
+/**
+ * The writes of sentence splits shown by `_showSentenceSplit`, on the batch
+ * `b`: the splits first, each under the id this page minted for its right
+ * half, so a later split of that half and the metadata of both can name it,
+ * then each half's metadata.
+ */
+export const sendSentenceSplits = (b, splits) => {
+  for (const s of splits) {
+    b.tokens.split(settledId(s.leftId), s.charPos, undefined, { id: s.rightId });
+  }
+  for (const s of splits) {
+    if (s.leftPatch) b.tokens.patchMetadata(settledId(s.leftId), metadataOps(s.leftPatch));
+    const rightOps = newHalfOps(s.original, s.rightMetadata);
+    if (rightOps.length) b.tokens.patchMetadata(s.rightId, rightOps);
+  }
+};
+
 // Shown where it is used: t(TOO_MANY_SENTENCES).
 export const TOO_MANY_SENTENCES = msg(
   'This document has too many sentences to reset. Split it into shorter documents.',
@@ -145,6 +162,16 @@ export const sentenceMutations = {
     }
     const label = msg('Failed to merge sentence');
     if (!this._canWrite(label)) return false;
+    const send = this._showSentenceMerge(prev, sentence);
+    return this._queueWrite(label, () => this._client.batched(async (b) => send(b)));
+  },
+
+  // The merge of `sentence` into `prev`, the sentence right before it,
+  // shown: `prev` keeps its id, covers both, and takes the other's values and
+  // links. Answers the merge's writes, to queue on a batch.
+  _showSentenceMerge(prev, sentence) {
+    const info = this.layerInfo;
+    const sentenceId = sentence.id;
     // See domain/tokenReshape.js: the survivor takes on the provenance of
     // whichever side most needs review, so a machine-made sentence boundary
     // is not absorbed into a hand-made neighbour.
@@ -183,22 +210,20 @@ export const sentenceMutations = {
       applyMergeRules(infoNext, null, prev.id, beginOf, own, 'sentence');
       mergeLinkEnds(infoNext, prev.id, sentenceId, linkPlan);
     });
-    return this._queueWrite(label, () =>
-      this._client.batched(async (b) => {
-        // The merged-away sentence's links first, onto the survivor's end.
-        if (linkPlan) {
-          if (linkPlan.drops.length) b.relations.bulkDelete(linkPlan.drops.map(settledId));
-          for (const m of linkPlan.moves) {
-            const to = settledId(linkPlan.keptEnd);
-            if (m.end === 'source') b.relations.setSource(settledId(m.id), to);
-            else b.relations.setTarget(settledId(m.id), to);
-          }
-          b.spans.delete(settledId(linkPlan.goneEnd));
+    return (b) => {
+      // The merged-away sentence's links first, onto the survivor's end.
+      if (linkPlan) {
+        if (linkPlan.drops.length) b.relations.bulkDelete(linkPlan.drops.map(settledId));
+        for (const m of linkPlan.moves) {
+          const to = settledId(linkPlan.keptEnd);
+          if (m.end === 'source') b.relations.setSource(settledId(m.id), to);
+          else b.relations.setTarget(settledId(m.id), to);
         }
-        b.tokens.merge(settledId(prev.id), settledId(sentenceId));
-        if (patch) b.tokens.patchMetadata(settledId(prev.id), metadataOps(patch));
-      }),
-    );
+        b.spans.delete(settledId(linkPlan.goneEnd));
+      }
+      b.tokens.merge(settledId(prev.id), settledId(sentenceId));
+      if (patch) b.tokens.patchMetadata(settledId(prev.id), metadataOps(patch));
+    };
   },
 
   async splitSentence(charPos) {
@@ -275,19 +300,9 @@ export const sentenceMutations = {
       splits.push(this._showSentenceSplit(containing, charPos));
     }
     if (!splits.length) return false;
-    // One batch: a split names the id this page minted for the right half,
-    // so a later split of that half, and the metadata of both, can name it.
+    // One batch (`sendSentenceSplits`).
     return this._queueWrite(label, async () => {
-      await this._client.batched(async (b) => {
-        for (const s of splits) {
-          b.tokens.split(settledId(s.leftId), s.charPos, undefined, { id: s.rightId });
-        }
-        for (const s of splits) {
-          if (s.leftPatch) b.tokens.patchMetadata(settledId(s.leftId), metadataOps(s.leftPatch));
-          const rightOps = newHalfOps(s.original, s.rightMetadata);
-          if (rightOps.length) b.tokens.patchMetadata(s.rightId, rightOps);
-        }
-      });
+      await this._client.batched(async (b) => sendSentenceSplits(b, splits));
       this._settle(new Map(splits.map((s) => [s.rightId, s.rightId])));
     });
   },
