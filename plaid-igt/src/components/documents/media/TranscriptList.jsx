@@ -92,8 +92,10 @@ const EMPTY = [];
 // and screen readers reach them as before. A skipped row keeps the height of
 // a one-line row by its min-height: Chrome ignores contain-intrinsic-size on
 // a grid, and skipped rows were 10 px tall, so a scroll to a row far down a
-// long transcript landed hundreds of rows off (REV M4).
-const ROW_OFFSCREEN = '[content-visibility:auto] min-h-11';
+// long transcript landed hundreds of rows off (REV M4). It does not shrink:
+// the rows overflow their column, and a row whose text wraps was squeezed to
+// that height, its second line under the next row (REV R2-S1).
+const ROW_OFFSCREEN = '[content-visibility:auto] min-h-11 shrink-0';
 // The row of the segment or proposal selected (on the timeline, or by moving
 // into the row): a ring, apart from the playback mark, which is its colour.
 const ROW_SELECTED = 'ring-2 ring-ring/70';
@@ -1647,9 +1649,12 @@ export const TranscriptList = memo(function TranscriptList({
     const byHand = () => {
       handScrolled.current = true;
     };
-    // A press on the box itself, not a row, is one on its scroll bar.
+    // A press on the box's scroll bar: on the box itself, outside its client
+    // area. One in the gap between rows or on the padding is not (R2-N1).
     const onDown = (e) => {
-      if (e.target === box) byHand();
+      if (e.target !== box) return;
+      const x = e.clientX - box.getBoundingClientRect().left - box.clientLeft;
+      if (x < 0 || x >= box.clientWidth) byHand();
     };
     const resume = (e) => {
       if (e.target instanceof HTMLMediaElement) handScrolled.current = false;

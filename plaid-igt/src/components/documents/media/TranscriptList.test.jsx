@@ -168,6 +168,33 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
+  // REV R2-N1: a click in the gap between rows stopped the following, as a
+  // press on the scroll bar does.
+  it('a press between rows is not a scroll by hand, one on the scroll bar is', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = makeOps({ currentTime: 0.5 });
+    const r = await renderComponent(element(doc, ops));
+    const row = (id) => r.container.querySelector(`[data-segment-id="${id}"]`);
+    const box = row('a').parentElement.closest('.overflow-y-auto');
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true });
+    Object.defineProperty(box, 'clientWidth', { value: 300, configurable: true });
+    row('b').getBoundingClientRect = () => ({ top: 400 - box.scrollTop, height: 40 });
+    box.getBoundingClientRect = () => ({ top: 0, left: 0, height: 100, width: 310 });
+    const press = (clientX) =>
+      box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX }));
+    press(150);
+    await r.step(() => ops.clock.set(2));
+    expect(box.scrollTop).toBe(375);
+    await r.step(() => ops.clock.set(0.5));
+    // The reveal measures again for a few frames: let them pass.
+    await r.step(() => new Promise((done) => setTimeout(done, 150)));
+    box.scrollTop = 0;
+    press(305);
+    await r.step(() => ops.clock.set(2));
+    expect(box.scrollTop).toBe(0);
+    await r.unmount();
+  });
+
   it('lists segments in time order with millisecond times and the stored text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
