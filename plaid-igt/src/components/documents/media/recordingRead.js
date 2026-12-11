@@ -7,8 +7,12 @@ import { readArriving } from './recordingStream.js';
 import { levelOf } from './waveform.js';
 
 // How often what has arrived is shown: the waveform's placeholder and the
-// waveform drawn so far are the only things that read it.
+// waveform drawn so far are the only things that read it. The waveform so far
+// is drawn again less often than the bar moves, since each drawing takes its
+// level over what is in and draws the stretch on screen: on a slow computer
+// that is tens of milliseconds.
 const SHOW_MS = 150;
+const REDRAW_MS = 1000;
 
 const deferred = () => {
   let resolve;
@@ -51,8 +55,12 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
   let lanes = null;
   let filled = 0;
   let snapshot = { loaded, total, done, failed, partial: null };
+  let partial = null;
+  let partialFilled = 0;
+  let partialAt = -Infinity;
   const listeners = new Set();
   let timer = null;
+  let redrawTimer = null;
 
   const partialOf = () =>
     mono && filled > 0
@@ -66,7 +74,28 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
   const show = () => {
     clearTimeout(timer);
     timer = null;
-    snapshot = { loaded, total, done, failed, partial: done ? null : partialOf() };
+    if (done || failed) {
+      clearTimeout(redrawTimer);
+      redrawTimer = null;
+    }
+    const now = Date.now();
+    if (filled !== partialFilled) {
+      if (now - partialAt >= REDRAW_MS) {
+        partial = partialOf();
+        partialFilled = filled;
+        partialAt = now;
+      } else if (!done && !failed && !redrawTimer) {
+        // Drawn then, whatever else arrives meanwhile.
+        redrawTimer = setTimeout(
+          () => {
+            redrawTimer = null;
+            show();
+          },
+          REDRAW_MS - (now - partialAt),
+        );
+      }
+    }
+    snapshot = { loaded, total, done, failed, partial: done ? null : partial };
     for (const listener of listeners) listener();
   };
   const showSoon = () => {
@@ -111,6 +140,7 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
       blob.resolve(message.blob);
       mono = null;
       lanes = null;
+      partial = null;
       show();
     } else if (message.type === 'error') {
       fail(new Error(message.message));
@@ -165,6 +195,7 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
     failed = true;
     stop();
     clearTimeout(timer);
+    clearTimeout(redrawTimer);
     computed.resolve(null);
     channels.resolve(null);
     blob.reject(abortError());

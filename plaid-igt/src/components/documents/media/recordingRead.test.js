@@ -95,7 +95,7 @@ describe('readRecording', () => {
     expect(workers[0].terminated).toBe(true);
   });
 
-  it('shows the envelope so far as it grows, its level from what is in', async () => {
+  it('shows the envelope so far as it grows, its level from what is in, drawn again at most once a second', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('Worker', FakeWorker);
     // The worker's own read never answers: the test says what it says.
@@ -138,9 +138,17 @@ describe('readRecording', () => {
       mono: new Float32Array(6).fill(0.9),
       lanes: null,
     });
+    // The bar moves on, and the waveform so far is drawn again a second on.
+    say({ type: 'progress', loaded: 600 });
     await vi.advanceTimersByTimeAsync(200);
-    expect(seen[1].partial.envelope.filled).toBe(10);
-    expect(seen[1]).not.toBe(seen[0]);
+    expect(seen).toHaveLength(2);
+    expect(seen[1].loaded).toBe(600);
+    expect(seen[1].partial).toBe(seen[0].partial);
+    say({ type: 'progress', loaded: 700 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const last = seen[seen.length - 1];
+    expect(last.loaded).toBe(700);
+    expect(last.partial.envelope.filled).toBe(10);
   });
 
   it('reads on the page when the worker never ran, with the envelope then from the file', async () => {
