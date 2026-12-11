@@ -1,12 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { settle } from '@/domain/test-helpers.js';
-import { sameSegmentRowProps } from './segmentRowProps.js';
 
 // A transcript row skips a render when only its segment's offsets moved (an
-// edit earlier in the text), and renders when anything it shows changed. Its
-// handlers act on the segment as stored, never on the offsets of the object
-// it kept. Renders are counted through useEditLog, which every row calls once
+// edit earlier in the text), and renders when anything it shows changed. It
+// holds its segment's id and metadata, never the segment, so its handlers act
+// on the segment as stored. Renders are counted through useEditLog, which every row calls once
 // per render with its text.
 
 const renders = [];
@@ -117,25 +116,6 @@ const before = [
   { id: 'b', begin: 3, end: 5, metadata: metaB },
 ];
 
-describe('sameSegmentRowProps', () => {
-  const props = { token: before[1], text: 'cd', active: false };
-  it('takes a segment with the same id and metadata as the same, whatever its offsets', () => {
-    expect(
-      sameSegmentRowProps(props, { ...props, token: { ...before[1], begin: 6, end: 8 } }),
-    ).toBe(true);
-  });
-  it('takes any other change as a change', () => {
-    expect(
-      sameSegmentRowProps(props, { ...props, token: { ...before[1], metadata: { ...metaB } } }),
-    ).toBe(false);
-    expect(sameSegmentRowProps(props, { ...props, token: { ...before[1], id: 'c' } })).toBe(false);
-    expect(sameSegmentRowProps(props, { ...props, text: 'ce' })).toBe(false);
-    expect(sameSegmentRowProps(props, { ...props, active: true })).toBe(false);
-    const { active: _gone, ...fewer } = props;
-    expect(sameSegmentRowProps(props, fewer)).toBe(false);
-  });
-});
-
 describe('a transcript row and the segment it holds', () => {
   it('does not render again when only its offsets moved, and its split acts on the segment as stored', async () => {
     const ops = makeOps();
@@ -161,6 +141,28 @@ describe('a transcript row and the segment it holds', () => {
       await settle();
     });
     expect(ops.handleSplitSegment).toHaveBeenCalledWith('b', { offset: 1 });
+    await r.unmount();
+  });
+
+  it('plays and selects its segment as stored once its offsets and times moved', async () => {
+    const ops = makeOps();
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, ops));
+    // b moved three code points on, and a write changed its end in place:
+    // the row draws again for the time, and its handlers read the store.
+    const after = [
+      { id: 'a', begin: 0, end: 5, metadata: metaA },
+      { id: 'b', begin: 6, end: 8, metadata: { ...metaB, timeEnd: 2.5 } },
+    ];
+    await r.step(() => doc.show({ body: 'abxyz cd', alignmentTokens: after }));
+    const b = rowTextareas(r.container)[1];
+    await r.step(() => b.focus());
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 1, end: 2.5 });
+    const play = r.container.querySelectorAll(
+      '[data-segment-id="b"] button[aria-label^="Play"]',
+    )[0];
+    await r.step(() => play.click());
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 1, end: 2.5 });
     await r.unmount();
   });
 

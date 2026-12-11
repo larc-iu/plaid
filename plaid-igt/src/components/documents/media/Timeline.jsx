@@ -20,7 +20,6 @@ import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
 import { caretInRow } from './segmentCaret.js';
-import { sameSegmentRowProps } from './segmentRowProps.js';
 import { t } from '@ui/lib/i18n.js';
 
 // A segment's colours: its speaker's hue (speakerHue.js), or the theme's
@@ -286,9 +285,12 @@ const SelectionReadout = ({
 // changes: a zoom, its own times, text or speaker, its lane, or a drag of one
 // of its edges. A playback tick, a drag of another segment's edge or a write to
 // another segment draws none of the others, and neither does a text edit
-// before it, which moves only its offsets (sameSegmentRowProps).
+// before it, which moves only its offsets. It is given the segment's id and
+// metadata, never the segment, whose offsets it has no use for and which a
+// text edit elsewhere would make stale.
 const SegmentBlock = React.memo(function SegmentBlock({
-  token,
+  segmentId,
+  metadata,
   text,
   pixelsPerSecond,
   lane,
@@ -299,8 +301,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
   onResizeStart,
   onSelect,
 }) {
-  const tokenStart = token.metadata?.timeBegin || 0;
-  const tokenEnd = token.metadata?.timeEnd || token.metadata?.timeBegin || 1;
+  const tokenStart = metadata?.timeBegin || 0;
+  const tokenEnd = metadata?.timeEnd || metadata?.timeBegin || 1;
   const tokenWidth = (tokenEnd - tokenStart) * pixelsPerSecond;
   const isBeingResized = !!resizeBounds;
 
@@ -308,7 +310,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
   const displayStart = isBeingResized ? resizeBounds.start : tokenStart;
   const displayEnd = isBeingResized ? resizeBounds.end : tokenEnd;
   const displayWidth = (displayEnd - displayStart) * pixelsPerSecond;
-  const speaker = token.metadata?.speaker || '';
+  const speaker = metadata?.speaker || '';
   const colors = segmentColors(speaker, speakers, isBeingResized);
   // The edges are drawn only under the pointer or mid-drag: drawn
   // on every segment they were a heavy bar between every pair,
@@ -345,7 +347,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
         fontWeight: 500,
         zIndex: 3,
       }}
-      onClick={(e) => onSelect(e, token.id)}
+      onClick={(e) => onSelect(e, segmentId)}
       title={
         speaker
           ? t('{speaker}: {text} ({from} - {to})', {
@@ -393,7 +395,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
       {/* Left resize handle */}
       {!readOnly && (
         <div
-          onMouseDown={(e) => onResizeStart(e, token, 'left')}
+          onMouseDown={(e) => onResizeStart(e, segmentId, 'left')}
           className={handleClass}
           style={{
             position: 'absolute',
@@ -430,7 +432,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
       {/* Right resize handle */}
       {!readOnly && (
         <div
-          onMouseDown={(e) => onResizeStart(e, token, 'right')}
+          onMouseDown={(e) => onResizeStart(e, segmentId, 'right')}
           className={handleClass}
           style={{
             position: 'absolute',
@@ -446,7 +448,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
       )}
     </div>
   );
-}, sameSegmentRowProps);
+});
 
 export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = false }) {
   const { doc } = useDocumentCtx();
@@ -565,7 +567,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     waveformEnvelopes,
     isLoadingWaveform,
     isResizing,
-    resizingToken,
+    resizingId,
     tempTokenBounds,
     timelineWidth,
     getVisibleTokens,
@@ -862,16 +864,15 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
               {getVisibleTokens().map((token) => (
                 <SegmentBlock
                   key={stableKey(token.id)}
-                  token={token}
+                  segmentId={token.id}
+                  metadata={token.metadata}
                   text={sliceBody(token.begin, token.end) || ''}
                   pixelsPerSecond={pixelsPerSecond}
                   lane={lanes.get(token.id) ?? 0}
                   laneCount={laneCount}
                   speakers={speakers}
                   readOnly={readOnly}
-                  resizeBounds={
-                    isResizing && resizingToken?.id === token.id ? tempTokenBounds : null
-                  }
+                  resizeBounds={isResizing && resizingId === token.id ? tempTokenBounds : null}
                   onResizeStart={handleResizeStart}
                   onSelect={selectSegment}
                 />

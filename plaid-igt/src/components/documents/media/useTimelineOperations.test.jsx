@@ -449,7 +449,7 @@ describe('useTimelineOperations: resizing a segment', () => {
   it('draws the last of several moves in a frame once, and a release before the frame saves it and draws nothing', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment.id, 'right'));
     await h.step(() => {
       document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 250 }));
       document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 300 }));
@@ -469,10 +469,40 @@ describe('useTimelineOperations: resizing a segment', () => {
     await h.unmount();
   });
 
+  it('takes a segment by id and drags it as stored, after a text edit moved its offsets and a write moved its start', async () => {
+    const doc = resizable();
+    const h = await mount(makeOps({ doc }));
+    // What the document holds now: the same segment, other offsets and a later
+    // start. A block drawn before these writes still names it by id only.
+    doc.alignmentTokens = [
+      { id: 'a-1', begin: 7, end: 9, metadata: { timeBegin: 1.5, timeEnd: 2 } },
+    ];
+    await h.step(() => h.api.handleResizeStart(grab(20), 'a-1', 'right'));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1.5, end: 2 });
+    expect(h.api.resizingId).toBe('a-1');
+    await h.step(() => move(300));
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).toHaveBeenCalledWith('a-1', { timeBegin: 1.5, timeEnd: 30 });
+    expect(h.api.resizingId).toBeNull();
+    await h.unmount();
+  });
+
+  it('writes nothing when the segment is gone by the release', async () => {
+    const doc = resizable();
+    const h = await mount(makeOps({ doc }));
+    await h.step(() => h.api.handleResizeStart(grab(20), 'a-1', 'right'));
+    await h.step(() => move(300));
+    doc.alignmentTokens = [];
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    expect(h.api.isResizing).toBe(false);
+    await h.unmount();
+  });
+
   it('commits the bounds of its last move, across separate commits', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment.id, 'right'));
     expect(h.api.isResizing).toBe(true);
 
     await h.step(() => move(300));
@@ -490,7 +520,7 @@ describe('useTimelineOperations: resizing a segment', () => {
   it('commits the last move even when the release lands in the same commit', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment.id, 'right'));
 
     // Both moves and the release before React commits anything: the release
     // must read what the second move worked out, not what it was created with.
@@ -510,7 +540,7 @@ describe('useTimelineOperations: resizing a segment', () => {
     // segment.
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment.id, 'right'));
     await h.step(() => release());
 
     expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
@@ -522,7 +552,7 @@ describe('useTimelineOperations: resizing a segment', () => {
   it('a second release writes nothing', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), segment.id, 'right'));
     await h.step(() => {
       move(400);
       release();
@@ -536,7 +566,7 @@ describe('useTimelineOperations: resizing a segment', () => {
   it('the left handle moves the start and leaves the end', async () => {
     const doc = resizable();
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(10), segment, 'left'));
+    await h.step(() => h.api.handleResizeStart(grab(10), segment.id, 'left'));
     await h.step(() => move(5));
     await h.step(() => release());
 
@@ -549,14 +579,14 @@ describe('useTimelineOperations: resizing a segment', () => {
     // 3 ms back on the first move.
     const doc = resizable();
     const h = await mount(makeOps({ doc, pixelsPerSecond: 1000 }));
-    await h.step(() => h.api.handleResizeStart(grab(1997), segment, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(1997), segment.id, 'right'));
     await h.step(() => move(1997));
     expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 2 });
     await h.step(() => move(2047));
     expect(h.api.tempTokenBounds.end).toBeCloseTo(2.05, 9);
     await h.step(() => release());
 
-    await h.step(() => h.api.handleResizeStart(grab(1003), segment, 'left'));
+    await h.step(() => h.api.handleResizeStart(grab(1003), segment.id, 'left'));
     await h.step(() => move(1003));
     expect(h.api.tempTokenBounds.start).toBeCloseTo(1, 9);
     await h.step(() => release());
@@ -697,7 +727,7 @@ describe('useTimelineOperations: an edge beside other segments', () => {
         updateAlignmentBounds: vi.fn(async () => true),
       };
       const h = await mount(makeOps({ doc }));
-      await h.step(() => h.api.handleResizeStart(grab(20), own, 'right'));
+      await h.step(() => h.api.handleResizeStart(grab(20), own.id, 'right'));
       await h.step(() => move(30 + px));
       expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 3 });
       await h.step(() => release());
@@ -713,7 +743,7 @@ describe('useTimelineOperations: an edge beside other segments', () => {
       updateAlignmentBounds: vi.fn(async () => true),
     };
     const h = await mount(makeOps({ doc }));
-    await h.step(() => h.api.handleResizeStart(grab(20), own, 'right'));
+    await h.step(() => h.api.handleResizeStart(grab(20), own.id, 'right'));
     await h.step(() => move(80));
     expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 5 });
     await h.step(() => release());

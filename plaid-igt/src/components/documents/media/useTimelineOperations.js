@@ -45,7 +45,9 @@ export const useTimelineOperations = (mediaOps) => {
 
   // Resize state management
   const [isResizing, setIsResizing] = useState(false);
-  const [resizingToken, setResizingToken] = useState(null);
+  // The segment whose edge is dragged, by id: what it is now is read from the
+  // document whenever it is needed, never from an object kept since the press.
+  const [resizingId, setResizingId] = useState(null);
   const [tempTokenBounds, setTempTokenBounds] = useState(null);
   // A drag or a resize draws its new extent once per animation frame, the
   // last one the pointer reached, not on every pointer move: a mouse reports
@@ -77,7 +79,7 @@ export const useTimelineOperations = (mediaOps) => {
   // edge moves by the pointer's movement rather than jumping to the pointer. In a ref because the move and the release are separate native
   // events, and the release must commit what the last move worked out rather
   // than what the handler was created with.
-  const resizeRef = useRef({ token: null, handle: null, bounds: null, offset: 0 });
+  const resizeRef = useRef({ id: null, handle: null, bounds: null, offset: 0 });
   // Pending zoom-to-pointer anchor. Set by the ctrl+wheel handler, consumed by a
   // layout effect once the new pixelsPerSecond (and thus the timeline width) has
   // committed — see the wheel handler below.
@@ -340,9 +342,11 @@ export const useTimelineOperations = (mediaOps) => {
 
   // Resize event handlers (defined first to avoid reference issues)
   const handleResizeStart = useCallback(
-    (event, token, handle) => {
+    (event, id, handle) => {
       event.stopPropagation();
       event.preventDefault();
+      const token = (doc.alignmentTokens || []).find((tok) => tok.id === id);
+      if (!token) return;
 
       const bounds = {
         start: token.metadata?.timeBegin || 0,
@@ -350,24 +354,24 @@ export const useTimelineOperations = (mediaOps) => {
       };
       const edge = handle === 'left' ? bounds.start : bounds.end;
       const offset = edge - getTimeFromPosition(event.clientX);
-      resizeRef.current = { token, handle, bounds, offset };
+      resizeRef.current = { id, handle, bounds, offset };
       setIsResizing(true);
-      setResizingToken(token);
+      setResizingId(id);
       setTempTokenBounds(bounds);
     },
-    [getTimeFromPosition],
+    [getTimeFromPosition, doc],
   );
 
   const handleResizeMove = useCallback(
     (event) => {
-      const { token, handle, bounds, offset } = resizeRef.current;
-      if (!token || !bounds) return;
+      const { id, handle, bounds, offset } = resizeRef.current;
+      if (!id || !bounds) return;
 
       const currentTime = getTimeFromPosition(event.clientX) + offset;
 
       // An edge stops at the recording's ends, 0.1 s short of the segment's
       // other edge, and at any segment it may not overlap (alignmentTimes).
-      const clamped = clampResize(doc.alignmentTokens || [], token.id, handle, currentTime, {
+      const clamped = clampResize(doc.alignmentTokens || [], id, handle, currentTime, {
         duration: mediaOps.duration,
       });
       const next =
@@ -377,27 +381,31 @@ export const useTimelineOperations = (mediaOps) => {
             ? { start: bounds.start, end: clamped }
             : bounds;
 
-      resizeRef.current = { token, handle, bounds: next, offset };
+      resizeRef.current = { id, handle, bounds: next, offset };
       setTempTokenBoundsInFrame(next);
     },
     [getTimeFromPosition, mediaOps.duration, doc, setTempTokenBoundsInFrame],
   );
 
   const handleResizeEnd = useCallback(async () => {
-    const { token, bounds } = resizeRef.current;
-    if (!token || !bounds) return;
+    const { id, bounds } = resizeRef.current;
+    if (!id || !bounds) return;
     // Taken out of the ref before the write, so a second release during it is
     // a no-op rather than a second write of the same bounds.
-    resizeRef.current = { token: null, handle: null, bounds: null, offset: 0 };
-    // A click on the grip with no move writes nothing.
+    resizeRef.current = { id: null, handle: null, bounds: null, offset: 0 };
+    // A click on the grip with no move writes nothing, and nor does a release
+    // over a segment deleted meanwhile.
+    const token = (doc.alignmentTokens || []).find((tok) => tok.id === id);
     const same = (a, b) => Math.abs(a - (b || 0)) < 0.0005;
     const moved =
-      !same(bounds.start, token.metadata?.timeBegin) || !same(bounds.end, token.metadata?.timeEnd);
+      !!token &&
+      (!same(bounds.start, token.metadata?.timeBegin) ||
+        !same(bounds.end, token.metadata?.timeEnd));
 
     try {
       // The domain method does the optimistic patch + reload-on-error.
       if (moved) {
-        await doc.updateAlignmentBounds(token.id, {
+        await doc.updateAlignmentBounds(id, {
           timeBegin: bounds.start,
           timeEnd: bounds.end,
         });
@@ -408,7 +416,7 @@ export const useTimelineOperations = (mediaOps) => {
     } finally {
       // Reset resize state
       setIsResizing(false);
-      setResizingToken(null);
+      setResizingId(null);
       cancelTempTokenBounds();
       setTempTokenBounds(null);
     }
@@ -635,7 +643,7 @@ export const useTimelineOperations = (mediaOps) => {
     isLoadingWaveform: waveform.loading,
     drawn,
     isResizing,
-    resizingToken,
+    resizingId,
     tempTokenBounds,
     timelineWidth,
 

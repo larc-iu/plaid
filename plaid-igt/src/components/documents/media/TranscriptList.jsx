@@ -37,7 +37,6 @@ import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
-import { sameSegmentRowProps } from './segmentRowProps.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
@@ -278,7 +277,8 @@ const segmentCellOptions = (doc) => {
 };
 
 const SegmentRow = memo(function SegmentRow({
-  token,
+  segmentId,
+  metadata,
   index,
   text,
   active,
@@ -301,7 +301,11 @@ const SegmentRow = memo(function SegmentRow({
   cells,
   cellKey,
 }) {
-  const storedSpeaker = token.metadata?.speaker || '';
+  // The row has its segment's id and metadata, never the segment itself, whose
+  // offsets a text edit before it would make stale.
+  const rowBegin = metadata?.timeBegin ?? 0;
+  const rowEnd = metadata?.timeEnd ?? rowBegin;
+  const storedSpeaker = metadata?.speaker || '';
   // What deleting this segment's text would take, while the row is asking.
   // Null when it is not: an unannotated segment goes straight through, with
   // its text, since a segment is its utterance. An annotated one asks whether
@@ -371,14 +375,13 @@ const SegmentRow = memo(function SegmentRow({
   }, [cells, cellKey, text, storedSpeaker, dirty, setDraft]);
 
   useLayoutEffect(() => autoGrow(textRef.current), [draft]);
-  const tokenId = token.id;
   const attachText = useCallback(
     (el) => {
       textRef.current = el;
-      registerText(tokenId, el);
+      registerText(segmentId, el);
       autoGrow(el);
     },
-    [registerText, tokenId],
+    [registerText, segmentId],
   );
 
   const revert = () => {
@@ -408,7 +411,7 @@ const SegmentRow = memo(function SegmentRow({
       }
       // The edits typed, when they were made over the stored text.
       const edits = logBase.current === text ? { over: text, gaps: editLog.gaps() } : null;
-      const ok = await onCommit(token.id, {
+      const ok = await onCommit(segmentId, {
         text: nextText,
         speaker: nextSpeaker,
         edits,
@@ -427,15 +430,15 @@ const SegmentRow = memo(function SegmentRow({
   // An emptied row is put back rather than saved, so it holds nothing to lose.
   useSavedOnLeave(() => dirtyRef.current && draftRef.current.trim() !== '', commit);
 
-  const playToggle = () => onPlayToggle(token);
+  const playToggle = () => onPlayToggle(segmentId);
 
   // Split at playback, the text cut between the words at the caret (taken
   // before the save, which may trim the text), or merge with the next row.
   // The row is saved first, so what is split is what it shows.
   const reshape = async (which, caret = null) => {
     if (!(await commit())) return;
-    if (which === 'media.split') onSplit(token.id, caret);
-    else onMerge(token.id);
+    if (which === 'media.split') onSplit(segmentId, caret);
+    else onMerge(segmentId);
   };
 
   const onTextKeyDown = async (e) => {
@@ -458,13 +461,13 @@ const SegmentRow = memo(function SegmentRow({
         setDraft(mine);
         setDirty(true);
       }
-      const timeBegin = timeBeginOf(token);
+      const timeBegin = rowBegin;
       if (await commit()) onAdvance(timeBegin);
     } else if (step) {
       // Committed first, like Enter, so the move does not race the blur that
       // follows it.
       e.preventDefault();
-      const timeBegin = timeBeginOf(token);
+      const timeBegin = rowBegin;
       if (await commit()) onStep(timeBegin, step);
     } else if (e.key === 'Escape') {
       e.preventDefault();
@@ -489,7 +492,7 @@ const SegmentRow = memo(function SegmentRow({
       if (await commit()) textRef.current?.focus({ preventScroll: true });
     } else if (step) {
       e.preventDefault();
-      const timeBegin = timeBeginOf(token);
+      const timeBegin = rowBegin;
       if (await commit()) onStep(timeBegin, step);
     } else if (e.key === 'Escape') {
       e.preventDefault();
@@ -502,7 +505,7 @@ const SegmentRow = memo(function SegmentRow({
   // A segment somebody else proposed: a transcriber service's (machine) or a
   // contributor's. A verifier's rewrite of its text makes it theirs, and a
   // trim or a speaker change confirms it. Either way the tag goes.
-  const state = provState(token.metadata);
+  const state = provState(metadata);
   const proposed =
     state === PROV_STATES.MACHINE
       ? 'machine'
@@ -512,8 +515,8 @@ const SegmentRow = memo(function SegmentRow({
 
   return (
     <div
-      data-segment-id={token.id}
-      data-row-time={timeBeginOf(token)}
+      data-segment-id={segmentId}
+      data-row-time={rowBegin}
       className={cn(
         ROW_GRID,
         'rounded-md border px-2 py-1.5',
@@ -524,23 +527,23 @@ const SegmentRow = memo(function SegmentRow({
       <div className={TIME_COLUMN}>
         {readOnly ? (
           <>
-            <span>{formatTime(timeBeginOf(token))}</span>
-            <span>{formatTime(timeEndOf(token))}</span>
+            <span>{formatTime(rowBegin)}</span>
+            <span>{formatTime(rowEnd)}</span>
           </>
         ) : (
           <>
             <TimecodeField
-              value={timeBeginOf(token)}
+              value={rowBegin}
               label={t('Segment {n} start', { n: index + 1 })}
               duration={duration}
-              onCommit={(seconds) => onCommitTime(token.id, 'begin', seconds)}
+              onCommit={(seconds) => onCommitTime(segmentId, 'begin', seconds)}
               onPlayToggle={playToggle}
             />
             <TimecodeField
-              value={timeEndOf(token)}
+              value={rowEnd}
               label={t('Segment {n} end', { n: index + 1 })}
               duration={duration}
-              onCommit={(seconds) => onCommitTime(token.id, 'end', seconds)}
+              onCommit={(seconds) => onCommitTime(segmentId, 'end', seconds)}
               onPlayToggle={playToggle}
             />
           </>
@@ -612,7 +615,7 @@ const SegmentRow = memo(function SegmentRow({
               editingRef.current = true;
               typedRef.current = false;
               cell.onFocus();
-              onFocusRow(token);
+              onFocusRow(segmentId);
             }}
             onSelect={editLog.capture}
             onMouseUp={editLog.capture}
@@ -663,8 +666,8 @@ const SegmentRow = memo(function SegmentRow({
                 className="h-8 w-8 hover:text-destructive"
                 aria-label={t('Delete segment')}
                 onClick={() => {
-                  const loss = lossFor(token);
-                  if (!hasLoss(loss)) onDelete(token.id, { deleteText: true, asked: loss });
+                  const loss = lossFor(segmentId);
+                  if (!hasLoss(loss)) onDelete(segmentId, { deleteText: true, asked: loss });
                   else setAskText(loss);
                 }}
               >
@@ -679,7 +682,7 @@ const SegmentRow = memo(function SegmentRow({
                   variant="outline"
                   onClick={() => {
                     setAskText(null);
-                    onDelete(token.id, { deleteText: false });
+                    onDelete(segmentId, { deleteText: false });
                   }}
                 >
                   {t('Keep text')}
@@ -689,7 +692,7 @@ const SegmentRow = memo(function SegmentRow({
                   variant="destructive"
                   onClick={() => {
                     setAskText(null);
-                    onDelete(token.id, { deleteText: true, asked: askText });
+                    onDelete(segmentId, { deleteText: true, asked: askText });
                   }}
                 >
                   {t('Delete text')}
@@ -701,7 +704,7 @@ const SegmentRow = memo(function SegmentRow({
       </div>
     </div>
   );
-}, sameSegmentRowProps);
+});
 
 // The row that adds a segment by ear: it runs from the end of the last
 // segment to wherever playback is when Enter is pressed. Adding a segment
@@ -1193,25 +1196,24 @@ export const TranscriptList = memo(function TranscriptList({
   }, []);
 
   const handleFocusRow = useCallback(
-    (token) => {
+    (id) => {
       const ops = opsRef.current;
-      // The row's token may be an older object of the same segment
-      // (sameSegmentRowProps): select what is stored now.
-      const live = doc.alignmentTokens.find((tok) => tok.id === token.id) ?? token;
+      const live = doc.alignmentTokens.find((tok) => tok.id === id);
+      if (!live) return;
       const range = { start: timeBeginOf(live), end: timeEndOf(live) };
       ops.setPopoverOpened(false);
       ops.setSelection(range);
       if (ops.autoPlayOnFocus) ops.playRange(range);
-      revealRow(token.id);
+      revealRow(id);
     },
     [doc, revealRow],
   );
 
   const handlePlayToggle = useCallback(
-    (token) => {
+    (id) => {
       const ops = opsRef.current;
-      // The token handed over may predate a time edit; play what is stored now.
-      const live = doc.alignmentTokens.find((tok) => tok.id === token.id) ?? token;
+      const live = doc.alignmentTokens.find((tok) => tok.id === id);
+      if (!live) return;
       const range = { start: timeBeginOf(live), end: timeEndOf(live) };
       const isThis =
         ops.playingSelection &&
@@ -1391,7 +1393,7 @@ export const TranscriptList = memo(function TranscriptList({
     (id, opts) => opsRef.current.handleDeleteAlignment(id, opts),
     [],
   );
-  const lossFor = useCallback((tok) => doc.segmentDeleteLoss(tok.id), [doc]);
+  const lossFor = useCallback((id) => doc.segmentDeleteLoss(id), [doc]);
   const handleSplit = useCallback(
     (id, offset) => opsRef.current.handleSplitSegment(id, { offset }),
     [],
@@ -1507,7 +1509,7 @@ export const TranscriptList = memo(function TranscriptList({
       const n = el.value.length;
       el.setSelectionRange(n, n);
     } else if (token) {
-      handleFocusRow(token);
+      handleFocusRow(token.id);
     } else {
       handleFocusProposal(proposal);
     }
@@ -1526,7 +1528,8 @@ export const TranscriptList = memo(function TranscriptList({
         row.kind === 'segment' ? (
           <SegmentRow
             key={row.key}
-            token={row.token}
+            segmentId={row.token.id}
+            metadata={row.token.metadata}
             index={row.index}
             text={sliceBody(row.token.begin, row.token.end)}
             active={row.token.id === activeId}
