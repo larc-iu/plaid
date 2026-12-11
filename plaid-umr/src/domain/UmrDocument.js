@@ -2789,8 +2789,15 @@ export class UmrDocument extends DocumentModel {
     const editSpan = (spanId) => this._editStampOps(L.spans.find((x) => x.id === spanId)?.metadata);
     // Each patch writes only the keys of the `umr` namespace it changes, so
     // two patches of one node (an old root's attributes and its root mark)
-    // cannot undo each other.
-    const umrPatchFor = (spanId, changes) => [...umrOps(changes), ...editSpan(spanId)];
+    // cannot undo each other. A node whose concept the text types over takes
+    // its stamp from that change alone, sent after these: an edit stamp
+    // before it would leave a verifier's confirmation on a value that is now
+    // theirs.
+    const retyped = new Set(plan.concept.map((c) => c.nodeId));
+    const umrPatchFor = (spanId, changes) => [
+      ...umrOps(changes),
+      ...(retyped.has(spanId) ? [] : editSpan(spanId)),
+    ];
     const valueSpan = (spanId) =>
       this._valueEditStampOps(L.spans.find((x) => x.id === spanId)?.metadata);
     const gone = new Set(plan.delete);
