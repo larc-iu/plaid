@@ -847,6 +847,19 @@ class Stamps:
             return None
         return self.policy.edit_stamp(metadata)
 
+    def value_edit_stamp(self, metadata, changes: bool, value=None,
+                         probs_key: str = VALUE_PROBS_KEY) -> Optional[Dict[str, Any]]:
+        """What a person's change of a value carried by the plan (a respelling
+        carried into a morpheme's form) patches onto the entity: the editor's
+        rule (``WriterPolicy.value_edit_stamp``), as Bulk Edit stamps it, so a
+        verifier's change makes the value theirs and a contributor's marks it
+        contributed. "Approve as unverified" and a machine writer stamp it as
+        the assistant's own value, as any value the plan rewrites
+        (:meth:`restamp`)."""
+        if self.machine or self.unverified:
+            return self.restamp()
+        return self.policy.value_edit_stamp(metadata, changes=changes, value=value, probs_key=probs_key)
+
     def reshape_stamp(self, metadata) -> Optional[Dict[str, Any]]:
         """What a split or merge of a word or sentence patches onto it, or
         None: the editor's rule (``WriterPolicy.reshape_stamp``). A token

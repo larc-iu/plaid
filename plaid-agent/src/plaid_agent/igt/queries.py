@@ -25,7 +25,7 @@ from ..core.bidi import plain_quote, qv
 from ..core.corpus import rx, spread
 from ..core import rules
 from ..core.limits import RENDER_BUDGET, ROW_LIMIT
-from ..core.plan import labelled
+from ..core.plan import held_of, labelled
 from ..core.tools import ToolError
 from .corpus import MORPHEMES_OFF_READ, Corpus, RENDER_DOC_BUDGET, Unanalyzed, review_stamps
 from .project import MORPHEMES_OFF, is_token_ignored, virtual_morpheme_id
@@ -1825,6 +1825,7 @@ def q_respell_all(ws: Workspace, rep, spec: Dict[str, Any], morpheme_forms: bool
             if new == old or not new.strip():
                 continue
             morphs.append({'kind': 'set_morpheme_form', 'morpheme_id': mid, 'form': new, 'doc': doc,
+                           'respelled': True, **held_of([ws.metadata_of(mid)[1]]),
                            **labelled(head, f'morpheme form {qv(stored)} → {qv(new)}'), OF_WORD: wid,
                            '_pos': (doc, begin, 1, prec)})
     # Interleaved: each word, then its morpheme forms.
@@ -1869,6 +1870,7 @@ def q_morpheme_forms(ws: Workspace, rep, spec: Dict[str, Any], cap: int,
             raise ToolError(f'{head}: "{old}" would become empty', kind='invalid-argument')
         ws.note_metadata(m['id'], m.get('metadata'))
         staged.append({'kind': 'set_morpheme_form', 'morpheme_id': m['id'], 'form': new, 'doc': m['document'],
+                       'respelled': True, **held_of([m.get('metadata')]),
                        **labelled(f'{head} (in {qv(w.get("value"))})', f'morpheme form {qv(stored)} → {qv(new)}'),
                        OF_WORD: w['id']})
     # The forms an earlier rule leaves that this one changes in turn, where

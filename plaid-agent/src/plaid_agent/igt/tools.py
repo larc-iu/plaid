@@ -860,7 +860,7 @@ def has_own_form(m: Morpheme) -> bool:
 
 
 def morpheme_form_op(ws: Workspace, doc, ref: str, w: Word, m: Morpheme, new: str) -> Dict[str, Any]:
-    return {'kind': 'set_morpheme_form', 'morpheme_id': m.id, 'form': new,
+    return {'kind': 'set_morpheme_form', 'morpheme_id': m.id, 'form': new, **held_of([m.metadata]),
             **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}.m{m.index} (in {qv(w.surface)})',
                        f'morpheme form {qv(m.form)} → {qv(new)}')}
 
@@ -891,7 +891,7 @@ def t_respell(ws: Workspace, document: str, ref: str, new_text: str, morpheme_fo
         if not has_own_form(m) or m.id in analysed:
             continue
         if morpheme_forms and m.form == w.surface:
-            staged.append(morpheme_form_op(ws, doc, ref, w, m, new_text))
+            staged.append({**morpheme_form_op(ws, doc, ref, w, m, new_text), 'respelled': True})
         else:
             kept.append(m.form)
     ws.add_ops(staged)

@@ -54,10 +54,10 @@ wire's key recasing):
   delete_entry    {item_id, links: [link_id], keep_type?, keep_on?: [morpheme id]}   (as unlink's keep_type)
   rename_entry    {item_id, form, morph_type?}   (morph_type where an untyped entry's new form's markers named one)
   rename_document {document_id, name}
-  set_morpheme_form {morpheme_id, form, restamp?}   (a respelling carried into a morpheme's own form, with no restamp, as in
-                   Bulk Edit, or with restamp true a direct correction of one morpheme, stamped as every rewrite is)
-  set_morph_type  {morpheme_id, morph_type, held?, ...}   (stamped as the editor's type change, by ``held``, the
-                   morpheme's provenance as read)
+  set_morpheme_form {morpheme_id, form, restamp?, respelled?, held?}   (with restamp true a direct correction of one
+                   morpheme, stamped as every rewrite is, with respelled true a respelling carried into a morpheme's
+                   own form, stamped as Bulk Edit stamps a respell, by ``held``, the morpheme's provenance as read)
+  set_morph_type  {morpheme_id, morph_type, held?, ...}   (stamped as the editor's type change, by ``held``)
   split_word      {word_id, position, morpheme_ids, space?, held?}  (coincident morphemes deleted first, as the
                    editor does; the left part ends ``space`` before ``position``. held: the word's provenance as
                    read, absent when it has none, and both parts stamped by it as the editor's reshape is)
@@ -125,7 +125,8 @@ from ..core.bidi import qv
 from ..core.opkind import OpKind
 from ..core.provenance import Requester
 from plaid_client import PlaidAPIError, metadata_ops
-from plaid_client.provenance import is_machine, project_role, surviving_provenance
+from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role,
+                                     surviving_provenance)
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
 from plaid_client.service import requester_message
@@ -729,15 +730,24 @@ def _apply_rename_document(ctx: Context, op) -> int:
 
 
 def _apply_set_morpheme_form(ctx: Context, op) -> int:
-    # A respelling carried into a morpheme's form changes no analysis and is
-    # not stamped, as in Bulk Edit. A direct correction of one morpheme
-    # (``restamp``, set_morpheme) is, as the editor's updateMorphemeForm
-    # stamps it.
+    # A direct correction of one morpheme (``restamp``, set_morpheme) is
+    # stamped as the editor's updateMorphemeForm stamps it. A respelling
+    # carried into a morpheme's form (``respelled``) is a person's change of
+    # the value, stamped as Bulk Edit stamps a respell
+    # (``Stamps.value_edit_stamp`` of the morpheme as read, ``held``): a
+    # verifier's makes the form theirs, a contributor's marks it contributed.
+    # Any other form (one written beside a kept "=") keeps the token's stamp.
     mid = op['morpheme_id']
     if is_virtual(mid) and mid not in ctx.materialized:
         _token(ctx, op, mid, {'form': op['form']})
         return 1
-    stamp = ctx.restamp() if op.get('restamp') else {}
+    if op.get('restamp'):
+        stamp = ctx.restamp()
+    elif op.get('respelled'):
+        stamp = ctx.stamps.value_edit_stamp(op.get('held') or {}, changes=True, value=op['form'],
+                                            probs_key=FORM_PROBS_KEY) or {}
+    else:
+        stamp = {}
     ctx.b.update('tokens', _token(ctx, op, mid), metadata=metadata_ops({'form': op['form'], **stamp}))
     return 1
 

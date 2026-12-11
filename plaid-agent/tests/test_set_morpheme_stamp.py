@@ -4,7 +4,8 @@ machine morpheme is reviewed work and a re-analysis without Overwrite leaves
 it alone. A type change is stamped as the editor's: a verifier's approval
 confirms a machine morpheme and leaves a person's alone, and an approval as
 unverified writes nothing on provenance (PROVAUDIT A2). A respelling carried
-into a morpheme's form stays unstamped, as in Bulk Edit."""
+into a morpheme's form is stamped as Bulk Edit stamps a respell, so the
+respelled form is the person's (A4)."""
 
 from plaid_client.testing import as_fragment
 
@@ -108,3 +109,35 @@ def test_a_type_change_approved_as_verified_confirms_a_machine_morpheme_and_keep
 
 def test_a_type_change_approved_as_unverified_writes_nothing_on_provenance():
     assert _type_patch(MACHINE, 'unverified') == {'morphType': 'root'}
+
+
+def _respell_patch(stored, mode, contributor=None):
+    w = fake_ws(FakeClient(documents={'d1': _one_morpheme(stored)}))
+    assert 'Planned' in call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Ali-de'})
+    w.client.calls.clear()
+    execute_plan(w.client, w.ops, source=SOURCE, label='l', project=w.project, stamp_mode=mode,
+                 contributor=contributor)
+    return _token_patch(w.client, 'm-1a')
+
+
+FORMS = {**MACHINE, 'provProb': 0.4, 'provDetail': {'form': 'Ali-di', 'formProbs': {'Ali-di': 0.4, 'Ali-de': 0.3}}}
+
+
+def test_a_respelling_approved_by_a_verifier_makes_the_machine_form_theirs():
+    patch = _respell_patch(FORMS, 'verified')
+    assert patch == {'form': 'Ali-de', 'prov': None, 'provSource': None, 'provProb': None, 'provDetail': None}
+
+
+def test_a_respelling_approved_by_a_contributor_is_their_contribution_with_the_forms_probability():
+    patch = _respell_patch(FORMS, 'contributed', 'bob@x.com')
+    assert patch == {'form': 'Ali-de', 'prov': 'contributed', 'provSource': 'user:bob@x.com',
+                     'provConfirmed': None, 'provProb': 0.3}
+
+
+def test_a_respelling_of_a_persons_form_writes_no_mark_for_a_verifier():
+    assert _respell_patch({}, 'verified') == {'form': 'Ali-de'}
+
+
+def test_a_respelling_approved_as_unverified_is_the_assistants_value():
+    patch = _respell_patch(FORMS, 'unverified')
+    assert patch['prov'] == 'inferred' and patch['provSource'] == SOURCE and not patch.get('provConfirmed')
