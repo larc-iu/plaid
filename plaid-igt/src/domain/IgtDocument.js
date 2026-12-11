@@ -277,6 +277,13 @@ export class IgtDocument extends DocumentModel {
   valueEditStamp(metadata, opts) {
     return this.writer.valueEditStamp(metadata, opts);
   }
+  // What a person's change of a segment's text writes on the segment, from
+  // its Media row or the Baseline tab alike: the value edit stamp, so a
+  // verifier's rewrite makes a transcriber's segment theirs, every
+  // provenance key gone, and a contributor's marks it contributed.
+  segmentTextStamp(metadata) {
+    return this.writer.valueEditStamp(metadata);
+  }
   // A word's or sentence's split or merge: nothing on an unmarked token.
   reshapeStamp(metadata) {
     return this.writer.reshapeStamp(metadata);

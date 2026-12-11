@@ -125,7 +125,7 @@ from ..core.bidi import qv
 from ..core.opkind import OpKind
 from ..core.provenance import Requester
 from plaid_client import PlaidAPIError, metadata_ops
-from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role,
+from plaid_client.provenance import (FORM_PROBS_KEY, is_machine, project_role, same_stored_value,
                                      surviving_provenance)
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
@@ -2617,6 +2617,7 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
         raise ValueRefusal(f'the text no longer reads "{op["old"][:40]}" at {b}-{e}; the document changed since the plan was made',
                            kind='conflict')
     before = _sole_forms(tl, project, body)
+    segs_before = _segment_texts(raw, project, body)
     new_body = body[:b] + new + body[e:]
     gaps = _region_gaps(op['old'], new, b, project.ignored_cfg)
     client.texts.edit(text_id, gaps_to_ops(gaps), None,
@@ -2660,7 +2661,8 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
         sents.extend([(sb, p, sid), (p, se, made)])
         sents.sort()
     spans = _planned_spans(project, op, raw, values, new_id, stamps) if values else None
-    if not (forms or seeded or splits or spans):
+    retyped = _retyped_segments(raw, project, segs_before, stamps)
+    if not (forms or seeded or splits or spans or retyped):
         return
 
     # Each write in order, as they were sent one by one: core runs a batch's
@@ -2669,6 +2671,8 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
         with client.batched() as fb:
             for i in range(0, len(forms), FORM_CHUNK):
                 fb.tokens.bulk_update(forms[i:i + FORM_CHUNK])
+            for i in range(0, len(retyped), FORM_CHUNK):
+                fb.tokens.bulk_update(retyped[i:i + FORM_CHUNK])
             if seeded:
                 fb.tokens.bulk_create(seeded)
             for sid, p, made in splits:
@@ -2681,6 +2685,39 @@ def _write_text_edit(client, project, op: Dict[str, Any], new_id, values=(),
                 for layer_id, token, value, meta, made in spans['create']:
                     fb.spans.create(layer_id, [token], value, meta, id=made)
     new_id.once(send, whole=True)
+
+
+def _segment_texts(raw, project, body: str) -> Dict[str, tuple]:
+    """Each time-aligned segment's text in ``body`` and its metadata, by id."""
+    from .project import find_layer
+    if not project.alignment_layer_id:
+        return {}
+    _, layer = find_layer(raw.get('text_layers'), project.alignment_layer_id)
+    return {t['id']: (body[t['begin']:t['end']], t.get('metadata') or {})
+            for t in (layer or {}).get('tokens') or []}
+
+
+def _retyped_segments(raw, project, before: Dict[str, tuple], stamps: Optional[Stamps]) -> List[Dict[str, Any]]:
+    """The bulk updates that stamp each segment whose words the edit
+    retyped, as the same edit in its Media row stamps it (the editor's
+    ``segmentTextStamp``, the approver's value edit stamp,
+    ``Stamps.value_edit_stamp``): a verifier's approval makes a transcriber's
+    segment the person's, a contributor's marks it contributed. ``raw`` is the
+    document read after the edit, ``before`` :func:`_segment_texts` of it as it
+    was. A segment the edit only moved, or deleted, is not stamped."""
+    from .project import find_layer
+    if stamps is None or not before:
+        return []
+    tl, _ = find_layer(raw.get('text_layers'), project.word_layer_id)
+    after = _segment_texts(raw, project, ((tl or {}).get('text') or {}).get('body') or '')
+    out = []
+    for sid, (text, md) in after.items():
+        if sid not in before or same_stored_value(before[sid][0], text):
+            continue
+        patch = stamps.value_edit_stamp(md, changes=True)
+        if patch:
+            out.append({'id': sid, 'metadata': metadata_ops(patch)})
+    return out
 
 
 def _refuse_values_off_their_words(op: Dict[str, Any], values) -> None:

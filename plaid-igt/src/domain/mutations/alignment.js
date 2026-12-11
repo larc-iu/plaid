@@ -817,7 +817,7 @@ export const alignmentMutations = {
       if (!replannedMetadata(mine, was, found.segment.metadata)) {
         return { conflict: { stored: over, mine: next } };
       }
-      const patch = rowPatch(mine, was, this.valueEditStamp(found.segment.metadata));
+      const patch = rowPatch(mine, was, this.segmentTextStamp(found.segment.metadata));
       // The segment as this write would leave it, held to the cross-talk rule
       // on the document as stored: a speaker given elsewhere meanwhile may
       // make the overlap a same-voice one.
@@ -842,7 +842,7 @@ export const alignmentMutations = {
       segmentId: existingAlignmentId,
       ...plan,
       typed: next,
-      patch: rowPatch(mine, was, this.valueEditStamp(was)),
+      patch: rowPatch(mine, was, this.segmentTextStamp(was)),
       speaker,
       replan,
       recheck: timed ? this._sameRecording(seen, 'Segment edit') : null,

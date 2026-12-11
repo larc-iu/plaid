@@ -11,6 +11,7 @@ import {
   applyTextOps,
   composeText,
   cpLength,
+  cpSlice,
   gapsToOps,
   isReservedMetadataKey,
   metadataOps,
@@ -36,6 +37,13 @@ import { storedMediaSize } from '../media/storedMediaSize.js';
 
 // How many morpheme forms one bulk token update writes.
 const FORM_CHUNK = 500;
+
+// Each segment's text, by its id, in `body`: what a Baseline save compares
+// before and after (`_stampRetypedSegments`).
+const segmentTexts = (info, body) =>
+  new Map(
+    (info.alignmentTokenLayer?.tokens || []).map((s) => [s.id, cpSlice(body, s.begin, s.end)]),
+  );
 
 // One sentence per line of a freshly saved text. The server keeps the
 // partition in step with later edits; the Tokenize tab moves the breaks.
@@ -239,12 +247,14 @@ export const documentMutations = {
   // The send of `editBaselineText`.
   async _saveBaselineEdit(textId, plan) {
     plan.forms ??= soleForms(this.layerInfo, this.body);
+    plan.segments ??= segmentTexts(this.layerInfo, this.body);
     plan.sentences ??= new Set((this.layerInfo.sentenceTokenLayer?.tokens || []).map((s) => s.id));
     // A text of whitespace only, before the edit (H1-3): its one sentence is
     // cut per line as a new text's is, as the Baseline tab's hint says.
     plan.blank ??= !/[^\s\u0085]/u.test(this.body);
     if (await this._sendBaselineEdit(textId, plan)) await this._reloadInSend();
     await this._followSoleForms(plan.forms);
+    await this._stampRetypedSegments(plan.segments);
     const body = this.body;
     const sentenceLayer = this.layerInfo.sentenceTokenLayer;
     const sentencesAfter = sentenceLayer?.tokens || [];
@@ -330,6 +340,35 @@ export const documentMutations = {
         if (ops.has(m.id)) m.metadata = applyMetadataOps(m.metadata || {}, ops.get(m.id));
       }
     });
+  },
+
+  // A segment whose words the edit retyped is stamped as the same edit in
+  // its Media row stamps it (`segmentTextStamp`): a verifier's rewrite makes
+  // a transcriber's segment theirs, a contributor's marks it contributed.
+  // After the edit and in the same operation, on the page first. `before`
+  // is `segmentTexts` of the document as it was. A segment the edit only
+  // moved, or deleted, is not stamped.
+  async _stampRetypedSegments(before) {
+    if (!before?.size) return;
+    const after = segmentTexts(this.layerInfo, this.body);
+    const ops = new Map();
+    for (const seg of this.layerInfo.alignmentTokenLayer?.tokens || []) {
+      if (!before.has(seg.id) || sameStoredValue(before.get(seg.id), after.get(seg.id))) continue;
+      const stamp = this.segmentTextStamp(seg.metadata);
+      if (stamp) ops.set(seg.id, metadataOps(stamp));
+    }
+    if (!ops.size) return;
+    this._applyRawPatch((next, infoNext) => {
+      for (const seg of infoNext.alignmentTokenLayer?.tokens || []) {
+        if (ops.has(seg.id)) seg.metadata = applyMetadataOps(seg.metadata || {}, ops.get(seg.id));
+      }
+    });
+    const ids = [...ops.keys()];
+    for (let i = 0; i < ids.length; i += FORM_CHUNK) {
+      await this._client.tokens.bulkUpdate(
+        ids.slice(i, i + FORM_CHUNK).map((id) => ({ id, metadata: ops.get(id) })),
+      );
+    }
   },
 
   // The edit half of `editBaselineText`, from inside its send. The edit names
