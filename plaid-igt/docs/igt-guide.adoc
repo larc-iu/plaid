@@ -1761,6 +1761,7 @@ Each such row takes its own role and says what the tier is in the other files.
 
 Tier names that differ only in capitalization, spacing or invisible characters are listed above the table, and each pair is kept as two tiers or merged into one before the import.
 A role that leaves some files without sentences, or that leaves a tier without the tier it belongs under, is listed under **Finish the mapping** with those files.
+A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the warnings above **Import** name it.
 
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 A sentence whose time segments all lose their times keeps its own time.
