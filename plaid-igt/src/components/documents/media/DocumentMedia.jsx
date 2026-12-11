@@ -42,6 +42,7 @@ export function DocumentMedia() {
   const segmentCount = mediaOps.alignmentTokens.length;
   const headerActions = React.useMemo(
     () =>
+      // canWrite, not readOnly: Transcribe carries its own run's progress.
       !canWrite ? null : (
         <>
           <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />
@@ -59,6 +60,11 @@ export function DocumentMedia() {
   );
   const footer = React.useMemo(
     () =>
+      // Where sentences come from, said where the segments are. A transcript
+      // writes every segment onto one line, so the Baseline tab's "Each line
+      // becomes a sentence" is not the rule here, and a transcriber who does
+      // not scan the Tokenize toolbar carries one sentence of the whole
+      // recording into Analyze.
       segmentCount > 0 && canWrite ? (
         <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
           {tx(
