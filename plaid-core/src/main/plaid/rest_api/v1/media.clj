@@ -322,10 +322,11 @@
    ["/envelope"
     {:get {:summary (str "Get the waveform envelope of the document's recording, computed when a PCM WAV "
                          "recording was stored: a little-endian binary file of a 32-byte header (\"PLWE\", "
-                         "format version, channel count, lanes, 0, buckets, the recording's last-modified time "
-                         "and size) and 1000 float32 peaks a second of the channels averaged, followed with "
-                         "<body>lanes=true</body> by as many for each channel of a recording of more than one (without it "
-                         "the answer ends after the averaged peaks, its header unchanged). "
+                         "format version 2, channel count, lanes, 0, buckets, the recording's last-modified time "
+                         "and size) and 1000 float32 peaks a second of the channels averaged, with "
+                         "<body>lanes=true</body> and as many for each channel of a recording of more than one, "
+                         "in blocks of 2000 buckets, each the averaged peaks then each lane's. "
+                         "Sent gzipped (<body>Content-Encoding: gzip</body>) to a client that accepts it. "
                          "404 when the recording has none (any other format, or none computed), and when "
                          "<body>v</body> names another recording than the one stored. Fetch it with the "
                          "<body>?v=</body> of the document's <body>media-url</body>: that response may be "
@@ -342,16 +343,31 @@
                       (let [version (media/media-version document-id)
                             served (when (and version (or (str/blank? v) (= v version)))
                                      (envelope/served (media/get-media-dir) document-id version (boolean lanes)))]
-                        (if-let [{:keys [file length]} served]
-                          (let [etag (str "\"" version "-e" envelope/format-version (when lanes "-lanes") "\"")
+                        (if-let [{:keys [file length raw-length]} served]
+                          ;; Kept gzipped, and sent so as it is. A client that
+                          ;; does not take gzip gets it unpacked as it is read.
+                          (let [gzip? (boolean (re-find #"\bgzip\b" (or (get headers "accept-encoding") "")))
+                                etag (str "\"" version "-e" envelope/format-version (when lanes "-lanes")
+                                          (when gzip? "-gz") "\"")
                                 cache (media-cache-headers (not (str/blank? v)))
-                                common (merge cache media-safety-headers {"ETag" etag})]
-                            (if (= (get headers "if-none-match") etag)
+                                common (merge cache media-safety-headers {"ETag" etag
+                                                                          "Vary" "Accept-Encoding"})]
+                            (cond
+                              (= (get headers "if-none-match") etag)
                               {:status 304 :headers common :body ""}
+
+                              gzip?
                               {:status 200
                                :headers (merge common {"Content-Type" "application/octet-stream"
+                                                       "Content-Encoding" "gzip"
                                                        "Content-Length" (str length)})
-                               :body (mapped-body file 0 length)}))
+                               :body (mapped-body file 0 length)}
+
+                              :else
+                              {:status 200
+                               :headers (merge common {"Content-Type" "application/octet-stream"
+                                                       "Content-Length" (str raw-length)})
+                               :body (envelope/open-raw file)}))
                           {:status 404 :body {:error "No waveform envelope for this recording"}})))}}]
 
    ["/link"

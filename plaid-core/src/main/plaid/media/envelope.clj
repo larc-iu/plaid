@@ -17,31 +17,45 @@
   channel count, WAVE_FORMAT_EXTENSIBLE included. Any other recording gets no
   envelope, and the client reads the recording as it always did.
 
-  The file, `envelopes/<document-id>.peaks` in the media directory, all
-  little-endian:
+  The envelope, all little-endian:
 
       0   4  \"PLWE\"
-      4   2  format version, 1
+      4   2  format version, 2
       6   2  the recording's channel count
-      8   2  lanes: the per-channel envelopes that follow (0, or the channel
+      8   2  lanes: the per-channel envelopes in the file (0, or the channel
              count when it is more than 1)
       10  2  0
       12  4  buckets
       16  8  the recording's last-modified time, in ms
       24  8  the recording's size in bytes
-      32     buckets float32s: the channels averaged
-             then buckets float32s for each lane in channel order
+      32     the peaks, in blocks of 2000 buckets (two seconds of sound, the
+             last block shorter): each block the block's float32s of the
+             channels averaged, then the block's float32s of each lane in
+             channel order
+
+  The blocks put each lane's start near the file's start, so a client that
+  draws the envelope as it arrives draws every lane from the left together.
+  Without lanes the blocks are just the averaged peaks one after the other.
+
+  Two files in `envelopes/` in the media directory, each the envelope gzipped
+  (a member with no name, no time and OS 0, deflated at level 1, as the
+  backfill writes it): `<document-id>.mix.gz` without lanes, and for a
+  recording of more than one channel `<document-id>.lanes.gz` with them. They
+  are served gzipped as they are, so nothing compresses them per request.
 
   The last two header fields are the recording's `media-version`: an envelope
   is served only while they name the recording on disk, so one left behind by
   a replaced recording is never taken for the new one. A client that does not
-  know the format version reads the recording instead.
+  know the format version reads the recording instead. Version 1 kept the
+  lanes after all of the averaged peaks, in one file not gzipped. It never
+  left development.
 
   Not in the audit log, not in any export or archive: it is derived from the
   recording and computed again whenever a recording is stored."
   (:require [clojure.java.io :as io]
             [taoensso.timbre :as log])
-  (:import [java.io File]
+  (:import [java.io BufferedOutputStream File FileOutputStream InputStream OutputStream]
+           [java.util.zip CRC32 Deflater DeflaterOutputStream GZIPInputStream]
            [java.nio ByteBuffer ByteOrder]
            [java.nio.channels FileChannel]
            [java.nio.file Files OpenOption StandardCopyOption StandardOpenOption]
@@ -49,7 +63,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def format-version 1)
+(def format-version 2)
 (def header-bytes 32)
 (def ^:private magic "PLWE")
 
@@ -164,9 +178,10 @@
   "The most samples of the recording held at once."
   262144)
 
-(def ^:private slice-buckets
-  "Buckets written to the file at once."
-  65536)
+(def block-buckets
+  "Buckets of a block of the file: each block holds the averaged peaks then
+  each lane's, for this many buckets."
+  2000)
 
 (defn- scale
   "What waveform.js's sampleOf divides an integer sample of `kind` by to
@@ -276,16 +291,64 @@
     (.putLong (long size))
     (.flip)))
 
-(defn- write-fully! [^FileChannel out ^ByteBuffer buf ^long at]
-  (loop [at at]
-    (when (.hasRemaining buf)
-      (recur (+ at (.write out buf at))))))
+(defn- put! [^OutputStream out ^ByteBuffer buf]
+  (.write out (.array buf) (.arrayOffset buf) (.limit buf)))
+
+;; ------------------------------------------------------------------
+;; Gzip, the same bytes on every machine with the same zlib
+;; ------------------------------------------------------------------
+
+(def ^:private gzip-level 1)
+
+(def ^:private gzip-header
+  "A gzip member's header with no name, no time, no extra flags and OS 0."
+  (byte-array [0x1f (unchecked-byte 0x8b) 8 0 0 0 0 0 0 0]))
+
+(defn- gzip-out
+  "A stream that gzips what is written to it into `raw`, as one member
+  deflated at `gzip-level`. `finish!` writes the trailer and closes `raw`,
+  `abandon!` frees the deflater and closes `raw` without a trailer."
+  [^OutputStream raw]
+  (let [deflater (Deflater. (int gzip-level) true)
+        crc (CRC32.)
+        n (long-array 1)
+        deflating (DeflaterOutputStream. raw deflater 65536)
+        out (proxy [OutputStream] []
+              (write
+                ([b] (if (bytes? b)
+                       (let [^bytes b b]
+                         (.update crc b 0 (alength b))
+                         (aset n 0 (+ (aget n 0) (alength b)))
+                         (.write deflating b 0 (alength b)))
+                       (throw (UnsupportedOperationException.))))
+                ([b off len]
+                 (let [^bytes b b off (int off) len (int len)]
+                   (.update crc b off len)
+                   (aset n 0 (+ (aget n 0) len))
+                   (.write deflating b off len)))))]
+    (.write raw ^bytes gzip-header)
+    {:out out
+     :finish! (fn []
+                (try
+                  (.finish deflating)
+                  (let [trailer (doto (ByteBuffer/allocate 8)
+                                  (.order ByteOrder/LITTLE_ENDIAN)
+                                  (.putInt (unchecked-int (.getValue crc)))
+                                  (.putInt (unchecked-int (aget n 0))))]
+                    (.write raw (.array trailer)))
+                  (finally
+                    (.end deflater)
+                    (.close raw))))
+     :abandon! (fn []
+                 (.end deflater)
+                 (try (.close raw) (catch Exception _ nil)))}))
 
 (defn- write-envelope!
   "Read the samples of the recording open on `in` (`info` from `readable`)
-  and write the envelope's float32s to `out` after the header, a slice of
-  buckets at a time. Holds a window of the recording and a slice of each
-  lane, whatever the recording's length.
+  and write the envelope's blocks after the headers: the averaged peaks to
+  `mix`, and with `lanes` the averaged peaks and each lane's to `full`. Holds
+  a window of the recording and a block of each lane, whatever the
+  recording's length.
 
   A bucket's peak is the largest absolute sum of a frame's samples, scaled
   and divided by the channel count once: the browser scales each sample,
@@ -293,7 +356,7 @@
   double, since scaling by a power of two is exact and a correctly rounded
   division by a positive number never changes which of two values is the
   larger. A lane's peak is its largest absolute sample, scaled, likewise."
-  [^FileChannel in ^FileChannel out info buckets lanes]
+  [^FileChannel in ^OutputStream mix ^OutputStream full info buckets lanes]
   (let [buckets (long buckets)
         lanes (long lanes)
         kind (long (:kind info))
@@ -310,8 +373,8 @@
                   (float-array (* window-frames channels))
                   (int-array (* window-frames channels)))
         shorts (when (= kind 16) (short-array (* window-frames channels)))
-        mono (doto (ByteBuffer/allocate (* 4 slice-buckets)) (.order ByteOrder/LITTLE_ENDIAN))
-        lane-bufs (vec (repeatedly lanes #(doto (ByteBuffer/allocate (* 4 slice-buckets))
+        mono (doto (ByteBuffer/allocate (* 4 (long block-buckets))) (.order ByteOrder/LITTLE_ENDIAN))
+        lane-bufs (vec (repeatedly lanes #(doto (ByteBuffer/allocate (* 4 (long block-buckets)))
                                             (.order ByteOrder/LITTLE_ENDIAN))))
         ;; Each lane's largest absolute sample in the bucket so far, and the
         ;; largest absolute sum of a frame: integers for integer PCM.
@@ -336,14 +399,15 @@
                   (decode! kind raw samples shorts (* n channels))
                   (aset window 0 f)
                   (aset window 1 (+ f n))))
-        flush! (fn [^long from]
+        flush! (fn []
                  (.flip mono)
-                 (write-fully! out mono (+ header-bytes (* 4 from)))
+                 (put! mix mono)
+                 (when full (put! full mono))
                  (.clear mono)
                  (dotimes [c lanes]
                    (let [^ByteBuffer lane (nth lane-bufs c)]
                      (.flip lane)
-                     (write-fully! out lane (+ header-bytes (* 4 buckets (inc c)) (* 4 from)))
+                     (put! full lane)
                      (.clear lane))))]
     ;; Every loop below but the outermost is a statement, with what it
     ;; finds kept in arrays: a loop whose value is used is compiled as a
@@ -379,10 +443,10 @@
             (aset lane-ints c 0)
             (aset lane-doubles c 0.0))
           (let [i (inc i)]
-            (if (= (- i slice-from) slice-buckets)
-              (do (flush! slice-from) (recur i i))
+            (if (= (- i slice-from) (long block-buckets))
+              (do (flush!) (recur i i))
               (recur i slice-from))))
-        (when (> i slice-from) (flush! slice-from))))))
+        (when (> i slice-from) (flush!))))))
 
 ;; ------------------------------------------------------------------
 ;; The file beside the recording
@@ -395,17 +459,19 @@
   (io/file media-dir "envelopes"))
 
 (defn envelope-file
-  "The envelope of `doc-id`'s recording, whether or not there is one."
-  ^File [media-dir doc-id]
-  (io/file (envelopes-dir media-dir) (str doc-id ".peaks")))
+  "`doc-id`'s envelope file, the averaged peaks alone or with `lanes?` with
+  each channel's, whether or not there is one."
+  ^File [media-dir doc-id lanes?]
+  (io/file (envelopes-dir media-dir) (str doc-id (if lanes? ".lanes.gz" ".mix.gz"))))
 
 (defn delete!
-  "Remove `doc-id`'s envelope, if it has one. Never throws."
+  "Remove `doc-id`'s envelope files, if it has any. Never throws."
   [media-dir doc-id]
-  (try
-    (Files/deleteIfExists (.toPath (envelope-file media-dir doc-id)))
-    (catch Exception e
-      (log/warn e "Could not delete the waveform envelope of" doc-id))))
+  (doseq [lanes? [false true]]
+    (try
+      (Files/deleteIfExists (.toPath (envelope-file media-dir doc-id lanes?)))
+      (catch Exception e
+        (log/warn e "Could not delete the waveform envelope of" doc-id)))))
 
 (defn compute!
   "Write the envelope of `recording`, the file just stored as `doc-id`'s, or
@@ -415,8 +481,15 @@
   read by the client as it always was."
   [media-dir doc-id ^File recording]
   (let [dir (envelopes-dir media-dir)
-        target (envelope-file media-dir doc-id)
-        staged (volatile! nil)]
+        staged (volatile! [])
+        streams (volatile! [])
+        stage! (fn [lanes?]
+                 (let [path (Files/createTempFile (.toPath dir) (str doc-id ".") ".tmp"
+                                                  (make-array FileAttribute 0))
+                       w (gzip-out (BufferedOutputStream. (FileOutputStream. (.toFile path)) 65536))]
+                   (vswap! staged conj [path (envelope-file media-dir doc-id lanes?)])
+                   (vswap! streams conj w)
+                   w))]
     (try
       (let [last-modified (.lastModified recording)
             size (.length recording)]
@@ -424,17 +497,23 @@
           (if-let [info (readable (wav-info in size))]
             (let [buckets (bucket-count (:frames info) (:sample-rate info))
                   channels (long (:channels info))
-                  lanes (if (> channels 1) channels 0)]
-              (.mkdirs dir)
-              (vreset! staged (Files/createTempFile (.toPath dir) (str doc-id ".") ".tmp"
-                                                    (make-array FileAttribute 0)))
-              (with-open [out (FileChannel/open @staged (into-array OpenOption [StandardOpenOption/WRITE]))]
-                (write-fully! out (header channels lanes buckets last-modified size) 0)
-                (write-envelope! in out info buckets lanes))
-              (Files/move @staged (.toPath target)
-                          (into-array StandardCopyOption [StandardCopyOption/REPLACE_EXISTING
-                                                          StandardCopyOption/ATOMIC_MOVE]))
-              (vreset! staged nil)
+                  lanes (if (> channels 1) channels 0)
+                  _ (.mkdirs dir)
+                  mix (stage! false)
+                  full (when (pos? lanes) (stage! true))]
+              (put! (:out mix) (header channels 0 buckets last-modified size))
+              (when full (put! (:out full) (header channels lanes buckets last-modified size)))
+              (write-envelope! in (:out mix) (:out full) info buckets lanes)
+              (doseq [w @streams] ((:finish! w)))
+              (vreset! streams [])
+              ;; A recording of one channel has no lanes file: one left by a
+              ;; recording of more goes.
+              (when-not full (delete! media-dir doc-id))
+              (doseq [[path ^File target] @staged]
+                (Files/move path (.toPath target)
+                            (into-array StandardCopyOption [StandardCopyOption/REPLACE_EXISTING
+                                                            StandardCopyOption/ATOMIC_MOVE])))
+              (vreset! staged [])
               true)
             (do (delete! media-dir doc-id)
                 false))))
@@ -443,45 +522,64 @@
         (delete! media-dir doc-id)
         false)
       (finally
-        (when-let [path @staged]
+        (doseq [w @streams] ((:abandon! w)))
+        (doseq [[path] @staged]
           (try (Files/deleteIfExists path) (catch Exception _ nil)))))))
 
 (defn read-header
-  "The header of the envelope file `f`, or nil when it is missing, too short,
-  or not this format and version."
+  "The header of the gzipped envelope file `f`, with `:length` its size
+  gzipped and `:raw-length` its size as the envelope, or nil when it is
+  missing, not this format and version, or its gzip trailer gives another
+  size than the header's (a file cut short)."
   [^File f]
   (when (.isFile f)
     (try
-      (with-open [ch (FileChannel/open (.toPath f) (into-array OpenOption [StandardOpenOption/READ]))]
-        (let [^bytes b (read-at ch (.size ch) 0 header-bytes)]
-          (when (and (= header-bytes (alength b))
-                     (= magic (ascii b 0))
-                     (= format-version (u16 b 4)))
-            (let [buf (doto (ByteBuffer/wrap b) (.order ByteOrder/LITTLE_ENDIAN))
-                  channels (u16 b 6)
-                  lanes (u16 b 8)
-                  buckets (u32 b 12)]
-              (when (= (.size ch) (+ header-bytes (* 4 buckets (inc lanes))))
-                {:channels channels
-                 :lanes lanes
-                 :buckets buckets
-                 :media-version (str (.getLong buf 16) "-" (.getLong buf 24))
-                 :length (.size ch)})))))
+      (let [length (.length f)
+            ^bytes b (with-open [in (GZIPInputStream. (io/input-stream f))]
+                       (.readNBytes in (int header-bytes)))
+            ^bytes tail (with-open [ch (FileChannel/open (.toPath f) (into-array OpenOption [StandardOpenOption/READ]))]
+                          (read-at ch length (- length 4) 4))]
+        (when (and (= header-bytes (alength b))
+                   (= 4 (alength tail))
+                   (= magic (ascii b 0))
+                   (= format-version (u16 b 4)))
+          (let [buf (doto (ByteBuffer/wrap b) (.order ByteOrder/LITTLE_ENDIAN))
+                channels (u16 b 6)
+                lanes (u16 b 8)
+                buckets (u32 b 12)
+                raw-length (+ header-bytes (* 4 buckets (inc lanes)))]
+            ;; The trailer's size is the envelope's modulo 2^32.
+            (when (= (u32 tail 0) (bit-and raw-length 0xFFFFFFFF))
+              {:channels channels
+               :lanes lanes
+               :buckets buckets
+               :media-version (str (.getLong buf 16) "-" (.getLong buf 24))
+               :length length
+               :raw-length raw-length}))))
       (catch Exception e
         (log/warn e "Could not read a waveform envelope's header:" (.getPath f))
         nil))))
 
 (defn served
   "What to serve for `doc-id`'s envelope while its recording is the one
-  `media-version` names: `{:file :length}`, the header and the averaged
-  envelope, or with `lanes?` everything, or nil when there is no envelope
-  of that recording."
+  `media-version` names: `{:file :length :raw-length}`, the gzipped file
+  without lanes, or with `lanes?` the one with them for a recording of more
+  than one channel, or nil when there is no envelope of that recording."
   [media-dir doc-id media-version lanes?]
-  (let [f (envelope-file media-dir doc-id)]
-    (when-let [{:keys [buckets length] :as head} (read-header f)]
+  (let [mix (envelope-file media-dir doc-id false)]
+    (when-let [head (read-header mix)]
       (when (and media-version (= media-version (:media-version head)))
-        {:file f
-         :length (if lanes? length (+ header-bytes (* 4 buckets)))}))))
+        (if (and lanes? (> (long (:channels head)) 1))
+          (let [f (envelope-file media-dir doc-id true)
+                full (read-header f)]
+            (when (and full (= media-version (:media-version full)))
+              (assoc (select-keys full [:length :raw-length]) :file f)))
+          (assoc (select-keys head [:length :raw-length]) :file mix))))))
+
+(defn open-raw
+  "The envelope in the gzipped file `f`, as a stream of its bytes."
+  ^InputStream [^File f]
+  (GZIPInputStream. (io/input-stream f) 65536))
 
 (defn sweep-orphans!
   "Delete every file in the envelopes directory whose document `live?` does
