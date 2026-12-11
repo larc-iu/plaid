@@ -11,7 +11,7 @@ import {
   applyTextOps,
   composeText,
   cpLength,
-  cpSlice,
+  cpSlicer,
   gapsToOps,
   isReservedMetadataKey,
   metadataOps,
@@ -40,10 +40,13 @@ const FORM_CHUNK = 500;
 
 // Each segment's text, by its id, in `body`: what a Baseline save compares
 // before and after (`_stampRetypedSegments`).
-const segmentTexts = (info, body) =>
-  new Map(
-    (info.alignmentTokenLayer?.tokens || []).map((s) => [s.id, cpSlice(body, s.begin, s.end)]),
+const segmentTexts = (info, body) => {
+  // One slicer per body: cpSlice spreads the whole body on each call.
+  const slice = cpSlicer(body);
+  return new Map(
+    (info.alignmentTokenLayer?.tokens || []).map((s) => [s.id, slice(s.begin, s.end)]),
   );
+};
 
 // One sentence per line of a freshly saved text. The server keeps the
 // partition in step with later edits; the Tokenize tab moves the breaks.
