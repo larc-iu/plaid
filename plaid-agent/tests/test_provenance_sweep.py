@@ -2,7 +2,7 @@
 of planned operation of igt's, ud's and umr's assistant, and with it every
 ``_apply_*`` handler, is planned with its tool and approved in each of the
 five approval modes (verified, unverified, human, contributed and machine,
-the last a job's), on a document whose every entity is machine-made and
+the last a job's), and "unverified" again by a reviewed approver, on a document whose every entity is machine-made and
 again on one whose every entity is a person's. Every entity the approval
 writes is judged against the table below. The table is the specification of
 what each kind stamps. A kind with no row fails, and so does a handler no
@@ -66,23 +66,27 @@ C, CONFIRMED, PLAIN, MACH, NONE, CLEARED = 'contributed', 'confirmed', 'plain', 
 # alone, which is how the job knows its drafts (REV-PROVFIX N2).
 KEPT, REFUSED, JOB_ID = 'kept', 'refused', 'job id'
 ADOPT, EDIT, VALUE, RESHAPE, CONFIRM = 'adopt', 'edit', 'value', 'reshape', 'confirm'
-MODES = ('contributed', 'verified', 'human', 'unverified', 'machine')
+MODES = ('contributed', 'verified', 'human', 'unverified', 'machine', 'unverified reviewed')
 JOB = 'job-sweep'
 
 #: What each class writes, by document (machine or person) and by mode, in
-#: the order of MODES.
+#: the order of MODES. "unverified reviewed" is "Approve as unverified" by a
+#: reviewed approver. "Approve as unverified" never confirms (ruled
+#: 2026-12-11, REV-PROVFIX R2-M1): a reshape keeps a marked token's mark. A
+#: confirm a reviewed approver makes is their contribution, as
+#: ``Stamps.confirm`` and the editor say.
 EXPECT = {
-    (ADOPT, 'machine'): (C, CONFIRMED, PLAIN, MACH, MACH),
-    (ADOPT, 'person'): (C, CONFIRMED, PLAIN, MACH, MACH),
-    (EDIT, 'machine'): (C, CONFIRMED, CONFIRMED, MACH, MACH),
-    (EDIT, 'person'): (C, PLAIN, PLAIN, PLAIN, PLAIN),
-    (VALUE, 'machine'): (C, PLAIN, PLAIN, MACH, MACH),
-    (VALUE, 'person'): (C, PLAIN, PLAIN, PLAIN, PLAIN),
-    (RESHAPE, 'machine'): (C, CONFIRMED, CONFIRMED, CONFIRMED, KEPT),
-    (RESHAPE, 'person'): (PLAIN, PLAIN, PLAIN, PLAIN, PLAIN),
-    (CONFIRM, 'machine'): (C, CONFIRMED, CONFIRMED, CONFIRMED, NONE),
-    (CONFIRM, 'person'): (REFUSED,) * 5,
-    **{(word, doc): (word,) * 5 for word in (NONE, CLEARED) for doc in ('machine', 'person')},
+    (ADOPT, 'machine'): (C, CONFIRMED, PLAIN, MACH, MACH, MACH),
+    (ADOPT, 'person'): (C, CONFIRMED, PLAIN, MACH, MACH, MACH),
+    (EDIT, 'machine'): (C, CONFIRMED, CONFIRMED, MACH, MACH, MACH),
+    (EDIT, 'person'): (C, PLAIN, PLAIN, PLAIN, PLAIN, PLAIN),
+    (VALUE, 'machine'): (C, PLAIN, PLAIN, MACH, MACH, MACH),
+    (VALUE, 'person'): (C, PLAIN, PLAIN, PLAIN, PLAIN, PLAIN),
+    (RESHAPE, 'machine'): (C, CONFIRMED, CONFIRMED, KEPT, KEPT, KEPT),
+    (RESHAPE, 'person'): (PLAIN,) * 6,
+    (CONFIRM, 'machine'): (C, CONFIRMED, CONFIRMED, CONFIRMED, NONE, C),
+    (CONFIRM, 'person'): (REFUSED,) * 6,
+    **{(word, doc): (word,) * 6 for word in (NONE, CLEARED) for doc in ('machine', 'person')},
 }
 ANN = 'ann@x.com'
 MACHINE = {'prov': 'inferred', 'provSource': 'service:test', 'provProb': 0.5}
@@ -585,7 +589,8 @@ def _sweep(app, kind, row, mode, doc='machine'):
     before, roles = _entities(client)
     start = len(client.calls)
     plan.execute_plan(client, ops, source=f'service:{app}:assist:x', label='Assistant: sweep', project=ws.project,
-                      stamp_mode=mode, contributor=ANN if mode == 'contributed' else None,
+                      stamp_mode=mode.split(' ')[0],
+                      contributor=ANN if mode in ('contributed', 'unverified reviewed') else None,
                       detail={'job': JOB} if mode == 'machine' else None)
     return _judge(before, *_ledger(before, roles, client.calls[start:]),
                   expect_of=lambda resource: _expected(row, mode, doc, resource), row=row)

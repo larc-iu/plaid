@@ -96,3 +96,20 @@ def test_a_contributors_merge_marks_the_joined_value_theirs_whatever_core_gave_i
         [(sid, ops)] = [(sid, ops) for sid, ops in client.patches('spans') if sid in ('sp-g2', 'sp-g3')]
         assert {'op': 'set', 'path': ['prov'], 'value': 'contributed'} in ops, ops
         assert {'op': 'set', 'path': ['provSource'], 'value': 'user:bob@x.com'} in ops, ops
+
+
+def test_a_join_approved_as_unverified_or_by_a_job_keeps_the_mark_core_gave_it():
+    # "Approve as unverified" never confirms, and a reviewed approver's adds
+    # no contribution there: the joined value keeps the mark of the half
+    # that most needs review (ruled 2026-12-11, REV-PROVFIX R2-M1). A job
+    # likewise.
+    for mode, contributor, detail in (('unverified', None, None), ('unverified', 'bob@x.com', None),
+                                      ('machine', None, {'job': 'j-1'})):
+        for stamp in ({}, MACHINE):
+            client = _client(stamp)
+            ws = fake_ws(client)
+            call_tool(ws, 'merge_words', {'document': 'Text 1', 'refs': ['s1.w2', 's1.w3']})
+            execute_plan(client, ws.plan_payload()['ops'], source='service:igt:assist:x', label='l',
+                         project=ws.project, stamp_mode=mode, contributor=contributor, detail=detail)
+            assert any(k == 'tokens.merge' for batch in client.batches for k, _ in batch)
+            assert not [sid for sid, _ in client.patches('spans') if sid in ('sp-g2', 'sp-g3')], (mode, contributor)

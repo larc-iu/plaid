@@ -629,7 +629,8 @@ def _apply_set_morph_type(ctx: Context, op) -> int:
     ctx.b.update('tokens', _token(ctx, op, mid),
                  metadata=metadata_ops({'morphType': morph_type, EQUALS_TYPE_KEY: op.get('equals_type'),
                                         **({EQUALS_BEFORE_KEY: None} if mid in taken else {}),
-                                        **(ctx.stamps.edit_stamp(op.get('held') or {}) or {})}))
+                                        **(ctx.stamps.edit_stamp(ctx.b.held_now('tokens', mid, op.get('held')))
+                                           or {})}))
     for other in taken:
         if other != mid:
             ctx.b.update('tokens', other, metadata=metadata_ops({EQUALS_BEFORE_KEY: None}))
@@ -753,8 +754,8 @@ def _apply_set_morpheme_form(ctx: Context, op) -> int:
     if op.get('restamp'):
         stamp = ctx.restamp()
     elif op.get('respelled'):
-        stamp = ctx.stamps.value_edit_stamp(op.get('held') or {}, changes=True, value=op['form'],
-                                            probs_key=FORM_PROBS_KEY) or {}
+        stamp = ctx.stamps.value_edit_stamp(ctx.b.held_now('tokens', mid, op.get('held')), changes=True,
+                                            value=op['form'], probs_key=FORM_PROBS_KEY) or {}
     else:
         stamp = {}
     ctx.b.update('tokens', _token(ctx, op, mid), metadata=metadata_ops({'form': op['form'], **stamp}))
@@ -843,16 +844,18 @@ def _confirm_merged(ctx: Context) -> None:
     joined, so each is marked contributed (``WriterPolicy.edit_stamp``), as
     the editor's merge marks it. Any other approval confirms a joined word
     value left machine-made (``Stamps.confirm``), and leaves the rest as core
-    stamped it. Read once the merges stand, then written in a batch of its
-    own under the plan's operation."""
-    if not ctx.merged_spans:
+    stamped it. Under "Approve as unverified" and in a job a joined value
+    keeps only the mark core gives it, whoever approves (ruled 2026-12-11,
+    REV-PROVFIX R2-M1). Read once the merges stand, then written in a batch
+    of its own under the plan's operation."""
+    if not ctx.merged_spans or ctx.stamps.machine or ctx.stamps.unverified:
         return
     ctx.b.flush()
     # The merges stand now, so a refused confirm below leaves them counted
     # as written.
     for op in ctx.later.get('merged', ()):
         ctx.b.finish(op)
-    contributor = ctx.stamps.policy.is_contributor and not ctx.stamps.machine
+    contributor = ctx.stamps.contributed
     by_doc: Dict[Optional[str], List[tuple]] = {}
     for op, sid, doc in ctx.merged_spans:
         by_doc.setdefault(doc, []).append((op, sid))
@@ -892,7 +895,7 @@ def _apply_merge_sentences(ctx: Context, op) -> int:
             else:
                 ctx.b.add(lambda batch, i=m['id']: batch.relations.set_target(i, links['kept_end']))
         ctx.drop('spans', links['gone_end'])
-    if ctx.stamps.policy.is_contributor and not ctx.stamps.machine:
+    if ctx.stamps.contributed:
         _note_joined(ctx, op)
     return _merge(ctx, op, 'sentence_id', [op['other_id']])
 

@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 # created_id is plaid_client's reader of a create response, kept here for a plan that reads one.
 from plaid_client import DocumentLockLost, PlaidAPIError, created_id, metadata_ops, uuid7  # noqa: F401
 from plaid_client.client import MAX_BATCH_OPS
+from plaid_client.metadata_ops import apply_metadata_ops
 from plaid_client.http import is_unknown_outcome, minted_taken
 from plaid_client.ids import drawn_uuid7
 from plaid_client.service import locked_for_writes
@@ -268,6 +269,9 @@ class Batcher:
         self._batch = None  # the open batch, or None between flushes
         # (document, resource) -> entity id -> the update queued on it
         self._bulk: Dict[tuple, Dict[str, Dict[str, Any]]] = {}
+        # (resource, entity id) -> every metadata op the plan queued on it,
+        # in order (``held_now``)
+        self._written: Dict[tuple, List[Dict[str, Any]]] = {}
         #: the document the writes queued now are for (see ``writing_for``)
         self.document: Optional[str] = None
         # How deep inside one change's writes the executor is (``writing_for``
@@ -402,8 +406,17 @@ class Batcher:
             item['value'] = value
         if metadata:
             item.setdefault('metadata', []).extend(metadata)
+            self._written.setdefault((resource, entity_id), []).extend(metadata)
         if sum(len(v) for v in self._bulk.values()) >= self.budget and self.one is None:
             self._drain()
+
+    def held_now(self, resource: str, entity_id: str, held: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """``held``, the entity's metadata as read, with every metadata op
+        this plan queued on it so far applied: what a second stamp on the
+        same entity in one write is worked out from, so two stamps never
+        leave a confirmation with no mark (REV-PROVFIX R2-N1)."""
+        ops = self._written.get((resource, entity_id))
+        return apply_metadata_ops(held or {}, ops) if ops else dict(held or {})
 
     @property
     def queued(self) -> int:
@@ -874,8 +887,12 @@ class Stamps:
         """What a split or merge of a word or sentence patches onto it, or
         None: the editor's rule (``WriterPolicy.reshape_stamp``). A token
         with no mark gets nothing, from any approval, and a marked one the
-        approver's edit stamp. A machine writer's reshape writes nothing."""
-        if self.machine:
+        approver's edit stamp. "Approve as unverified" never confirms, and a
+        machine writer's reshape writes nothing: under both a marked token
+        keeps its mark, the pieces of a split the mark they held and a
+        merge's survivor the mark of the input that most needs review
+        (ruled 2026-12-11, REV-PROVFIX R2-M1)."""
+        if self.machine or self.unverified:
             return None
         return self.policy.reshape_stamp(metadata)
 
