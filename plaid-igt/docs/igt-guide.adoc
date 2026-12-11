@@ -354,7 +354,7 @@ Running it again replaces the machine segments nobody has checked.
 A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
 A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
 A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
-The new segment over a segment left as it is is left out, and the message after the run counts them.
+A new segment over such a segment is left out, and the message after the run counts them.
 
 A new segment that overlaps a kept segment is left out.
 A machine segment it also overlaps can still be replaced by the next new segment, and then that part of the recording has no text.
