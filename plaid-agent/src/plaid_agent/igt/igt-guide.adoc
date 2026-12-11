@@ -215,7 +215,7 @@ Words already there are kept, so text added later can be tokenized by running it
 Three more buttons sit beside it:
 
 * **Clear tokens** and **Reset sentences** start over.
-* **Split at segments** adds a sentence break wherever a segment from the Media tab starts, so a recording cut into utterances becomes one sentence per utterance. A new segment is already a sentence of its own, so this is for segments that share a sentence, such as those made with **Existing text**.
+* **Split at segments** adds a sentence break wherever a segment from the Media tab starts, so a recording cut into utterances becomes one sentence per utterance. A new segment is often a sentence of its own already, so this is for segments that share a sentence, such as those made with **Existing text** or typed inside a sentence.
 
 TIP: A word that came out split can be repaired by dragging across its pieces, which merges them into one word.
 
@@ -300,8 +300,9 @@ While the caret is in no row, the rows follow playback, so a seek or a click on 
 After you scroll the rows by hand, they stop following until the next seek or the next press of play.
 A row emptied of its text is put back, with a message, since a segment is deleted with its trash.
 
-Splitting and merging segments leaves the words and their annotations unchanged.
-A segment whose text is all of one sentence splits that sentence with it, and two such segments merge their sentences.
+Splitting and merging segments leaves the words and their glosses unchanged.
+A segment whose text is exactly one sentence splits that sentence with it, and the first part keeps its translation.
+Two such segments merge their sentences, and their translations are joined.
 In any other case the sentences stay as they are, and two segments in different sentences do not merge.
 
 A segment whose text has no place to cut between words, such as a single word, is split in time only, and so is one with the caret at the very start or end of its text.
@@ -337,10 +338,11 @@ When its text carries annotations, it asks first:
 
 === Segments and sentences
 
-The text of a new segment is a sentence of its own, whether you type it, fill a proposal, or a transcription service writes it.
-A sentence the new text lands in is cut around it, and its first part with older text keeps the sentence's translation.
-**Existing text** leaves the sentences as they are, so segments made with it can share a sentence.
-**Split at segments** on the Tokenize tab then adds a sentence break at the start of each segment.
+The text of a new segment, typed or filled into a proposal, is a sentence of its own.
+If it lands at the end or the start of a sentence, that sentence is cut there, and the part with the older text keeps the sentence's translation.
+If it lands inside a sentence, with older text on both sides, the sentences stay as they are.
+A transcription service also makes each segment's text a sentence of its own.
+**Existing text** leaves the sentences as they are, and **Split at segments** on the Tokenize tab adds a sentence break at the start of each segment.
 
 === Machine transcription
 
