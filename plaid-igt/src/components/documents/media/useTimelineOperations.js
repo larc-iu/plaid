@@ -9,6 +9,13 @@ const TIMELINE_HEIGHT = 100;
 // pixels. Roughly one text line.
 const WHEEL_LINE_HEIGHT = 16;
 
+// The caret out of whatever box held it, as a press on a part of the page that
+// takes no focus moves it.
+const leaveTextBox = () => {
+  const el = document.activeElement;
+  if (el && el !== document.body) el.blur?.();
+};
+
 // How far the zoom can go, named once: the wheel, the buttons and Fit all read
 // the same bounds. Below MIN_ZOOM a segment is thinner than its own border.
 // MAX_ZOOM is a millisecond a pixel, so an edge can be placed to the
@@ -155,7 +162,10 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     const view = readTimelineView(id);
     if (!view && !(container.clientWidth > 0)) return null;
     const chosen = clampZoom(view ? view.pixelsPerSecond : OPEN_ZOOM);
-    const playback = readPlaybackPosition(id) ?? mediaOps.clock.get() ?? 0;
+    // A position kept past the end (a shorter recording since) is ignored, as
+    // the player ignores it (REV N4).
+    const kept = readPlaybackPosition(id);
+    const playback = kept != null && kept < duration ? kept : (mediaOps.clock.get() ?? 0);
     const left = Math.max(
       0,
       Math.min(view ? view.left : playback - (container.clientWidth * 0.25) / chosen, duration),
@@ -324,6 +334,12 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     (event) => {
       if (event.button !== 0) return; // Only left mouse button
       if (isResizing) return; // Don't start new drag while resizing
+      // A drag selects no text of the page (REV N3: in a History version,
+      // with no New segment row to take the caret, it selected the page's
+      // text). The caret still leaves the row it was in, as a press on the
+      // track would take it, so a single key acts on the block, not the row.
+      event.preventDefault();
+      leaveTextBox();
 
       setIsDragging(true);
       setDragStart(getTimeFromPosition(event.clientX));
@@ -342,6 +358,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     (event, id, handle) => {
       event.stopPropagation();
       event.preventDefault();
+      leaveTextBox();
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === id);
       const proposal = token ? null : proposalOf(id);
       if (!token && !proposal) return;
@@ -373,6 +390,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       const clamped = proposal
         ? clampProposalEdge(mediaOps.vad?.proposals || [], id, handle, currentTime, {
             duration: mediaOps.duration,
+            segments: doc.alignmentTokens || [],
           })
         : clampResize(doc.alignmentTokens || [], id, handle, currentTime, {
             duration: mediaOps.duration,
@@ -546,16 +564,31 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       handleResizeEnd();
     };
 
+    // Esc mid-drag puts the edge back and writes nothing (REV N5). Caught
+    // before the tab's own Esc, which would clear the selection too.
+    const handleEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      resizeRef.current = { id: null, handle: null, bounds: null, offset: 0 };
+      setIsResizing(false);
+      setResizingId(null);
+      cancelTempTokenBounds();
+      setTempTokenBounds(null);
+    };
+
     // Add global listeners
     document.addEventListener('mousemove', handleGlobalMouseMove);
     document.addEventListener('mouseup', handleGlobalMouseUp);
+    document.addEventListener('keydown', handleEscape, true);
 
     // Cleanup
     return () => {
       document.removeEventListener('mousemove', handleGlobalMouseMove);
       document.removeEventListener('mouseup', handleGlobalMouseUp);
+      document.removeEventListener('keydown', handleEscape, true);
     };
-  }, [isResizing, handleResizeMove, handleResizeEnd]);
+  }, [isResizing, handleResizeMove, handleResizeEnd, cancelTempTokenBounds]);
 
   // Handle wheel events with proper passive listener setup. Keyed on the
   // scrolling box itself, so a box that mounts after this hook first runs gets

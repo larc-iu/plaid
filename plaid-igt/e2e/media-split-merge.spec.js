@@ -57,7 +57,8 @@ const segments = async () => {
     .sort((a, b) => a[1] - b[1]);
 };
 // The kept proposals as [begin, end] pairs. The one a typed proposal became
-// stays in the list, hidden under its segment, as it always has.
+// stays in the list, hidden under its segment, as it always has. One a
+// segment is stretched over by a merge goes.
 const keptRegions = async () => {
   const flat = (await client.documents.get(documentId)).metadata?.speechDetection?.regions ?? [];
   const pairs = [];
@@ -121,19 +122,42 @@ test('split and merge with proposals, kept on the document', async ({ page }) =>
   ]);
 
   // The segment merged with the proposal after it takes its time, in one
-  // write: the proposal stays kept, hidden under the segment, as a proposal
-  // typed into is.
+  // write, and the proposal is no longer kept.
   await first.focus();
   await first.press('Alt+M');
   await expect.poll(segments).toEqual([['uno', 1, 3]]);
   await expect(proposal('0:02.000')).toHaveCount(0);
-  expect(await keptRegions()).toEqual([
+  await expect.poll(keptRegions).toEqual([
     [1, 3],
-    [2, 3],
     [4, 6],
     [8, 10],
   ]);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/merged-segment.png` });
+
+  // REV S1: split at the end and merge, again and again, keeps one copy of
+  // the half at most. Each cycle stored another copy of it.
+  for (const round of [1, 2, 3]) {
+    await seek(2);
+    await first.focus();
+    await first.press('End');
+    await first.press('Alt+Enter');
+    await expect.poll(segments, `split ${round}`).toEqual([['uno', 1, 2]]);
+    await expect.poll(keptRegions, `split ${round}`).toEqual([
+      [1, 3],
+      [2, 3],
+      [4, 6],
+      [8, 10],
+    ]);
+    await first.focus();
+    await first.press('Alt+M');
+    await expect.poll(segments, `merge ${round}`).toEqual([['uno', 1, 3]]);
+    await expect.poll(keptRegions, `merge ${round}`).toEqual([
+      [1, 3],
+      [4, 6],
+      [8, 10],
+    ]);
+  }
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
 
   // All of it after a reload.
   await page.reload();

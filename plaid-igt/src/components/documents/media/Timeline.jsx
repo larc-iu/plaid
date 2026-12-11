@@ -186,28 +186,34 @@ const SelectionStrip = ({
   );
 };
 
-// The grip on an edge of a segment or a proposal: 10 px, centred on the edge,
-// so half of it lies over the neighbour's side. Drawn only under the pointer
-// or mid-drag (`shown`): on every block they were a heavy bar between every
-// pair, and the pointer's resize cursor finds them anyway.
-const GRIP = 10;
-const Grip = ({ side, color, shown, onMouseDown }) => (
-  <div
-    data-grip={side}
-    onMouseDown={onMouseDown}
-    className={shown ? '' : 'opacity-0 transition-opacity group-hover:opacity-100'}
-    style={{
-      position: 'absolute',
-      [side]: -GRIP / 2,
-      top: 0,
-      bottom: 0,
-      width: `${GRIP}px`,
-      background: `linear-gradient(to right, transparent 3px, ${color} 3px, ${color} 7px, transparent 7px)`,
-      cursor: 'ew-resize',
-      zIndex: 5,
-    }}
-  />
-);
+// The grip on an edge of a segment or a proposal: 6 px, inside its own block
+// and against the edge. Where two blocks touch, the press left of the line
+// moves the earlier block's end and the press right of it the later block's
+// start (REV M6): a grip centred on the edge had the later block's cover both
+// sides, so a shared edge could only be moved right. Drawn only under the
+// pointer or mid-drag (`shown`): on every block they were a heavy bar between
+// every pair, and the pointer's resize cursor finds them anyway.
+const GRIP = 6;
+const Grip = ({ side, color, shown, onMouseDown }) => {
+  const line = side === 'left' ? 'to right' : 'to left';
+  return (
+    <div
+      data-grip={side}
+      onMouseDown={onMouseDown}
+      className={shown ? '' : 'opacity-0 transition-opacity group-hover:opacity-100'}
+      style={{
+        position: 'absolute',
+        [side]: 0,
+        top: 0,
+        bottom: 0,
+        width: `${GRIP}px`,
+        background: `linear-gradient(${line}, ${color} 3px, transparent 3px)`,
+        cursor: 'ew-resize',
+        zIndex: 5,
+      }}
+    />
+  );
+};
 
 // Under this width a block shows neither its words nor its speaker: the
 // title and the row carry them.

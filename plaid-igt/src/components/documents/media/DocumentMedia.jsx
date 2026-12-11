@@ -8,13 +8,12 @@ import { TranscriptList } from './TranscriptList.jsx';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { MediaUpload } from './MediaUpload.jsx';
 import { TranscribeDialog } from './TranscribeDialog.jsx';
-import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
 import { DeleteSegmentsDialog } from './DeleteSegmentsDialog.jsx';
 import { useFillWindow } from './useFillWindow.js';
 import { cn } from '@ui/lib/utils';
-import { t, tx } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 
 // The tab is one screen: the player is a row of controls, the timeline runs
 // the window's width under it, and the transcript takes the height that is
@@ -62,16 +61,9 @@ export function DocumentMedia() {
 
   // Use media operations hook
   const mediaOps = useMediaOperations();
-  const [searchParams] = useSearchParams();
-  // The Tokenize tab, with the rest of the query kept.
-  const tokenizeTo = (() => {
-    const next = new URLSearchParams(searchParams);
-    next.set('tab', 'tokenize');
-    return `?${next}`;
-  })();
   const limits = useServerLimits();
 
-  // The player's run opener and the transcript's header and footer, made
+  // The player's run opener and the transcript's header, made
   // again only when what they show changes, so the player and the transcript
   // (memoized) are not drawn again for nothing.
   const isProcessing = mediaOps.isProcessing;
@@ -97,29 +89,6 @@ export function DocumentMedia() {
         </Button>
       ),
     [canWrite, isProcessing, isUploading, writeLock, segmentCount],
-  );
-  const footer = React.useMemo(
-    () =>
-      // Where sentences come from, said where the segments are. A transcript
-      // writes every segment onto one line, so the Baseline tab's "Each line
-      // becomes a sentence" is not the rule here, and a transcriber who does
-      // not scan the Tokenize toolbar carries one sentence of the whole
-      // recording into Analyze.
-      segmentCount > 0 && canWrite ? (
-        <p className="mt-1 truncate text-xs text-muted-foreground">
-          {tx(
-            '<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.',
-            {
-              link: (c) => (
-                <Link to={tokenizeTo} className="underline underline-offset-4">
-                  {c}
-                </Link>
-              ),
-            },
-          )}
-        </p>
-      ) : null,
-    [segmentCount, canWrite, tokenizeTo],
   );
 
   // If no media, show upload interface
@@ -175,12 +144,7 @@ export function DocumentMedia() {
       {/* Transcript: the segments as rows, for transcribing by ear. Delete
           segments lives in its header, beside what it changes. */}
       <div className={cn('min-h-0 [grid-area:transcript]', READING_WIDTH)}>
-        <TranscriptList
-          mediaOps={mediaOps}
-          readOnly={readOnly}
-          headerActions={headerActions}
-          footer={footer}
-        />
+        <TranscriptList mediaOps={mediaOps} readOnly={readOnly} headerActions={headerActions} />
         <DeleteSegmentsDialog
           open={deleteOpen}
           onOpenChange={setDeleteOpen}

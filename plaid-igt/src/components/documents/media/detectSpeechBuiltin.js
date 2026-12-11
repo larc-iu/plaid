@@ -1,9 +1,9 @@
 import { BUILTIN_DETECT_SPEECH_SILERO } from '@/domain/serviceDefaults';
 import { VAD_DEFAULTS } from '@/domain/vad/speechTimestamps.js';
+import { msg, t } from '@ui/lib/i18n.js';
 
 // The app's shortest silence, under the one a person sets.
 const MIN_SILENCE_MS = 500;
-import { msg, t } from '@ui/lib/i18n.js';
 
 // The in-browser Silero detector, described the way a registered service
 // describes itself, so it sits in the same list as one and renders through the

@@ -30,6 +30,7 @@ import {
   toMs,
   transcriptOrder,
   withRegion,
+  withoutRegion,
 } from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import { detectionSummary } from './detectionSummary.js';
@@ -625,7 +626,7 @@ export const useMediaOperations = () => {
       }
       // A recording opened again goes on from where this browser left it.
       const kept = readPlaybackPosition(doc.id);
-      if (el && kept > 0 && !(el.currentTime > 0) && !(kept >= el.duration)) {
+      if (el && kept > 0 && !(el.currentTime > 0) && kept < el.duration) {
         el.currentTime = kept;
         setCurrentTime(kept);
       }
@@ -788,32 +789,6 @@ export const useMediaOperations = () => {
       autoScrollToTimeRef.current(time);
     }
   }, []);
-
-  const handleSkipToBeginning = useCallback(() => {
-    if (playableElement()) {
-      mediaElementRef.current.pause();
-      mediaElementRef.current.currentTime = 0;
-      setCurrentTime(0);
-      setPlayingSelection(null);
-      // Auto-scroll timeline to beginning
-      if (autoScrollToTimeRef.current) {
-        autoScrollToTimeRef.current(0);
-      }
-    }
-  }, [playableElement, setCurrentTime]);
-
-  const handleSkipToEnd = useCallback(() => {
-    if (playableElement() && duration) {
-      mediaElementRef.current.pause();
-      mediaElementRef.current.currentTime = duration;
-      setCurrentTime(duration);
-      setPlayingSelection(null);
-      // Auto-scroll timeline to end
-      if (autoScrollToTimeRef.current) {
-        autoScrollToTimeRef.current(duration);
-      }
-    }
-  }, [duration, playableElement, setCurrentTime]);
 
   // Play one stretch of the recording and stop (or loop) at its end. Setting
   // currentTime moves the official playback position at once, so play() picks
@@ -1680,9 +1655,9 @@ export const useMediaOperations = () => {
         return true;
       }
       if (reshaped.kind === 'stretch') {
-        // One write: the segment's times. The proposal is not taken away, the
-        // segment over it hides it (useVadProposals), as a proposal typed
-        // into is hidden, and a refusal leaves both as they were.
+        // One write: the segment's times. The proposal goes once the write is
+        // shown, so no copy of it stays under the segment to come back when
+        // the segment is split again (REV S1). A refusal leaves both.
         const { segment, times } = reshaped;
         const problem = doc.segmentTimesProblem(segment.id, times);
         if (problem) {
@@ -1690,7 +1665,10 @@ export const useMediaOperations = () => {
           return false;
         }
         const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
-        if (ok) setSelection({ start: times.timeBegin, end: times.timeEnd });
+        if (ok) {
+          vad.reshape((regions) => withoutRegion(regions, reshaped.proposal.id));
+          setSelection({ start: times.timeBegin, end: times.timeEnd });
+        }
         return ok;
       }
       const plan = doc.segmentMergePlan(target);
@@ -1816,6 +1794,16 @@ export const useMediaOperations = () => {
   // Hotkeys, ignoring events from form fields.
   useEffect(() => {
     const onKeyDown = (e) => {
+      // Every key here acts only from the tab's own area or the page itself,
+      // never from the app's header, the assistant's panel, a menu or another
+      // tab's chrome (REV M2). Dialogs and popovers are portalled out of the
+      // tab, so they are left alone too.
+      const target = e.target;
+      const ours =
+        target === document.body ||
+        target === document.documentElement ||
+        !!target?.closest?.('[data-media-keys]');
+      if (!ours) return;
       // Shift+Left / Shift+Right seek one second, in a text box or out of one,
       // so a transcriber can re-hear a stretch without leaving the row. Shift
       // for the same reason as Shift+Space: Ctrl+Arrow is Mission Control on a
@@ -1831,12 +1819,14 @@ export const useMediaOperations = () => {
         seekBy(seek === 'media.seekBack' ? -1 : 1);
         return;
       }
+      if (isTextTarget(e.target)) return;
       // Shift+Space pauses, or plays the selected stretch on from where it
-      // stopped, outside a text box.
-      // (Inside one, the row handles it for its own segment.) Shift because
-      // it is the one modifier every platform leaves alone: Ctrl+Space and
-      // Cmd+Space belong to macOS, Alt+Space to Windows and GNOME.
-      if (keys.is('media.playSegment', e) && !isTextTarget(e.target) && !isActivatable(e.target)) {
+      // stopped, outside a text box, on one of the tab's buttons too, which it
+      // would otherwise press. (Inside a text box, the row handles it for its
+      // own segment.) Shift because it is the one modifier every platform
+      // leaves alone: Ctrl+Space and Cmd+Space belong to macOS, Alt+Space to
+      // Windows and GNOME.
+      if (keys.is('media.playSegment', e)) {
         e.preventDefault();
         const el = playableElement();
         if (!el) return;
@@ -1845,7 +1835,6 @@ export const useMediaOperations = () => {
         else el.play().catch(() => {});
         return;
       }
-      if (isTextTarget(e.target)) return;
       const inDialog = !!e.target?.closest?.('[role="dialog"], [role="alertdialog"]');
       // S, M and Shift+M: the selected segment or proposal split at playback,
       // merged with the next, merged with the previous. With nothing selected
@@ -2025,8 +2014,6 @@ export const useMediaOperations = () => {
     handlePlayingChange,
     handleVolumeChange,
     handleSeek,
-    handleSkipToBeginning,
-    handleSkipToEnd,
     handlePlaySelection,
     handleClearSelection,
     getCurrentTime,

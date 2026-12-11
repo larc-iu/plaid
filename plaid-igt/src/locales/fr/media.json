@@ -1,6 +1,5 @@
 {
   "64-bit float": "flottant 64 bits",
-  "<link>Split at segments</link>, on the Tokenize tab, makes each of these a sentence.": "<link>Découper aux segments</link>, dans l’onglet Tokeniser, fait de chacun d’eux une phrase.",
   "A mix takes two files or more.": "Un mixage demande au moins deux fichiers.",
   "A pause shorter than this does not end a segment.": "Une pause plus courte ne termine pas un segment.",
   "A segment longer than this is cut at the widest silence inside it.": "Un segment plus long est coupé à son plus long silence.",
@@ -115,7 +114,6 @@
   "Playback error": "Erreur de lecture",
   "Playback is in two segments. Select one.": "La lecture est dans deux segments. Sélectionnez-en un.",
   "Playback must be inside a segment.": "La lecture doit être à l’intérieur d’un segment.",
-  "Playback must be past {time}. For earlier segments, drag on the timeline.": "La lecture doit avoir dépassé {time}. Pour des segments antérieurs, faites glisser sur la frise.",
   "Playback speed": "Vitesse de lecture",
   "Processing…": "Traitement…",
   "Proposals show on the timeline and in the transcript, dashed. Type into one to make it a segment.": "Les propositions apparaissent en pointillés sur la frise et dans la transcription. Tapez dans l’une d’elles pour en faire un segment.",
@@ -162,8 +160,6 @@
   "Single": "Fichier unique",
   "Skip back 5 seconds": "Reculer de 5 secondes",
   "Skip forward 5 seconds": "Avancer de 5 secondes",
-  "Skip to beginning": "Aller au début",
-  "Skip to end": "Aller à la fin",
   "Smaller ({khz} kHz)": "Plus léger ({khz} kHz)",
   "Solo": "Solo",
   "Solo {name}": "Isoler {name}",
@@ -230,7 +226,6 @@
   "the bin deletes a segment and its text, asking first when the text has annotations": "la corbeille supprime un segment et son texte, en demandant d’abord si le texte porte des annotations",
   "the dialog's settings re-propose without running the model again": "les réglages de la boîte de dialogue reproposent sans relancer le modèle",
   "the timeline colors each speaker alike": "la frise donne à chaque locuteur sa couleur",
-  "the waveform button in the Recording header proposes where the utterances are, in the browser": "le bouton de forme d’onde dans l’en-tête Enregistrement propose où sont les énoncés, dans le navigateur",
   "two segments may overlap in time only when their speakers differ (cross-talk)": "deux segments ne peuvent se chevaucher dans le temps que si leurs locuteurs diffèrent (paroles simultanées)",
   "type into the box under the caret": "tapez dans la case sous le curseur",
   "typing into one makes it a segment, saved by {enter} or by moving on": "taper dans l’une d’elles en fait un segment, enregistré avec {enter} ou en passant à la suite",
@@ -332,7 +327,11 @@
   "Text not saved": "Texte non enregistré",
   "Fit": "Ajuster",
   "drag an edge of a segment or a proposal to trim it, its times showing as it goes": "faites glisser un bord d’un segment ou d’une proposition pour le rogner, ses temps s’affichant pendant le geste",
-  "the zoom buttons halve and double it, and Fit shows the whole recording": "les boutons de zoom le divisent ou le multiplient par deux, et Ajuster montre tout l’enregistrement",
   "a document opens where its playback was left": "un document s’ouvre là où sa lecture s’était arrêtée",
-  "the rows follow playback while the caret is in none of them": "les lignes suivent la lecture tant que le curseur n’est dans aucune d’elles"
+  "Detect speech, in the player, proposes where the utterances are, in the browser": "Détecter la parole, dans le lecteur, propose où sont les énoncés, dans le navigateur",
+  "the zoom buttons halve and double it, and Fit shows the whole recording, or a long one at the furthest zoom out": "les boutons de zoom le divisent ou le multiplient par deux, et Ajuster montre tout l’enregistrement, ou un long enregistrement au zoom le plus éloigné",
+  "the rows follow playback while the caret is in none of them, and stop after you scroll them by hand, until the next seek or play": "les lignes suivent la lecture tant que le curseur n’est dans aucune d’elles, et s’arrêtent après un défilement à la main, jusqu’au prochain déplacement de la lecture ou à la prochaine lecture",
+  "Home and End on the seek bar go to the start and the end": "Origine et Fin sur la barre de lecture vont au début et à la fin",
+  "Playback position": "Position de lecture",
+  "A new segment starts at {time}. Drag on the timeline for an earlier one.": "Un nouveau segment commence à {time}. Faites glisser sur la frise pour un segment antérieur."
 }

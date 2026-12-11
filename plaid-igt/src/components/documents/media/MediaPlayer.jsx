@@ -9,17 +9,7 @@ import {
   TooltipProvider,
 } from '@ui/components/ui/tooltip';
 import { cn } from '@ui/lib/utils';
-import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  Rewind,
-  FastForward,
-  Volume2,
-  Trash2,
-  Repeat,
-} from 'lucide-react';
+import { Play, Pause, Rewind, FastForward, Volume2, Trash2, Repeat } from 'lucide-react';
 import { formatTime } from './formatTime.js';
 import { MediaHelpPopover } from './MediaHelp.jsx';
 import { VadDetection } from './VadDetection.jsx';
@@ -52,6 +42,7 @@ export const SeekBar = ({ clock, max, onSeek, disabled, playing = false }) => {
       onBlur={() => setFocused(false)}
       disabled={disabled}
       className="flex-1"
+      aria-label={t('Playback position')}
     />
   );
 };
@@ -92,8 +83,6 @@ export const MediaPlayer = memo(function MediaPlayer({
     handleDurationChange: onDurationChange,
     handlePlayingChange: onPlayingChange,
     handleVolumeChange: onVolumeChange,
-    handleSkipToBeginning: onSkipToBeginning,
-    handleSkipToEnd: onSkipToEnd,
     setMediaElement: onMediaElementReady,
     mediaReady: ready,
     handleMediaLoaded: onMediaLoaded,
@@ -299,7 +288,6 @@ export const MediaPlayer = memo(function MediaPlayer({
         className="flex min-h-12 flex-wrap items-center gap-x-1 gap-y-1 rounded-lg border bg-card px-2 py-1"
         data-player=""
       >
-        {iconButton(t('Skip to beginning'), SkipBack, onSkipToBeginning)}
         {iconButton(t('Skip back 5 seconds'), Rewind, () => skipTime(-5))}
         <Tooltip>
           <TooltipTrigger asChild>
@@ -316,7 +304,6 @@ export const MediaPlayer = memo(function MediaPlayer({
           <TooltipContent>{isPlaying ? t('Pause') : t('Play')}</TooltipContent>
         </Tooltip>
         {iconButton(t('Skip forward 5 seconds'), FastForward, () => skipTime(5))}
-        {iconButton(t('Skip to end'), SkipForward, onSkipToEnd)}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

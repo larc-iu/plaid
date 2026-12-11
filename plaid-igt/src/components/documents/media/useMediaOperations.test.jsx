@@ -1359,9 +1359,13 @@ describe('useMediaOperations: split and merge', () => {
 
   it('Alt+Enter and Alt+M work while a transport button has focus, and not in a dialog', async () => {
     const h = await mountWith();
+    // One of the tab's own buttons.
+    const tab = document.createElement('div');
+    tab.setAttribute('data-media-keys', '');
     const button = document.createElement('button');
     button.textContent = 'Skip forward 5 seconds';
-    document.body.appendChild(button);
+    tab.appendChild(button);
+    document.body.appendChild(tab);
     const pressOn = (target, init) =>
       target.dispatchEvent(
         new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
@@ -1386,7 +1390,7 @@ describe('useMediaOperations: split and merge', () => {
       await settle();
     });
     expect(h.doc.splitSegment).toHaveBeenCalledTimes(1);
-    button.remove();
+    tab.remove();
     box.remove();
     await h.unmount();
   });
@@ -1541,6 +1545,46 @@ describe('useMediaOperations: the selected segment', () => {
     await h.unmount();
   });
 
+  // REV M2: a selected block was split by S typed on a link in the app's
+  // header, and merged by M on a button in the assistant's panel.
+  it('S, M, Shift+M and Enter do nothing from outside the tab', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    const header = document.createElement('a');
+    header.href = '#vocab';
+    const panel = document.createElement('button');
+    document.body.append(header, panel);
+    const keysToTry = [
+      { key: 's', code: 'KeyS' },
+      { key: 'm', code: 'KeyM' },
+      { key: 'M', code: 'KeyM', shiftKey: true },
+      { key: 'Enter', code: 'Enter' },
+      { key: 'Enter', code: 'Enter', altKey: true },
+    ];
+    for (const target of [header, panel]) {
+      for (const init of keysToTry) {
+        await h.step(async () => {
+          target.dispatchEvent(
+            new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+          );
+          await settle();
+        });
+      }
+    }
+    header.remove();
+    panel.remove();
+    expect(h.doc.splitSegment).not.toHaveBeenCalled();
+    expect(h.doc.mergeSegment).not.toHaveBeenCalled();
+    expect(h.api.segmentFocusRequest).toBeFalsy();
+    // From the page itself, S still splits.
+    await h.step(async () => {
+      press({ key: 's', code: 'KeyS' });
+      await settle();
+    });
+    expect(h.doc.splitSegment).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
   it('Enter goes into the row of the selected segment', async () => {
     const h = await mountWith();
     await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
@@ -1584,6 +1628,31 @@ describe('useMediaOperations: the selected segment', () => {
       event = new KeyboardEvent('keydown', {
         key: ' ',
         code: 'Space',
+        bubbles: true,
+        cancelable: true,
+      });
+      button.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(h.el.play).toHaveBeenCalled();
+    tab.remove();
+    await h.unmount();
+  });
+
+  // REV N6: Shift+Space on a focused button pressed it as well.
+  it("Shift+Space on one of the tab's buttons plays, and does not press it", async () => {
+    const h = await mountWith();
+    const tab = document.createElement('div');
+    tab.setAttribute('data-media-keys', '');
+    const button = document.createElement('button');
+    tab.appendChild(button);
+    document.body.appendChild(tab);
+    let event;
+    await h.step(() => {
+      event = new KeyboardEvent('keydown', {
+        key: ' ',
+        code: 'Space',
+        shiftKey: true,
         bubbles: true,
         cancelable: true,
       });
@@ -1729,7 +1798,52 @@ describe('useMediaOperations: split and merge of proposals', () => {
     });
     expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 3, timeEnd: 7 });
     expect(h.api.selection).toEqual({ start: 3, end: 7 });
-    expect(await keptTimes(h)).toBeNull();
+    // The proposal the segment took over is no longer kept (REV S1).
+    expect(await keptTimes(h)).toEqual([1, 3, 8, 9]);
+    await h.unmount();
+  });
+
+  // REV S1: a split at the end of a segment's text, a merge with the half it
+  // gave up, and again, stored one more copy of that half each time.
+  it('a split at the end and a merge, repeated, keep no copy of the half', async () => {
+    let shown = null;
+    const tokens = () => shown.alignmentTokens;
+    const setEnd = (end) => {
+      shown.alignmentTokens = [{ ...S1, metadata: { ...S1.metadata, timeEnd: end } }];
+    };
+    const h = await mountWith(
+      {
+        segmentSplitPlan: vi.fn(() => ({
+          segment: tokens()[0],
+          time: 6,
+          at: null,
+          times: { timeBegin: 5.5, timeEnd: 6 },
+          proposal: { timeBegin: 6, timeEnd: 7 },
+          loss: { annotations: 0, links: 0 },
+        })),
+        splitSegment: vi.fn(async () => {
+          setEnd(6);
+          return true;
+        }),
+        updateAlignmentBounds: vi.fn(async (_id, times) => {
+          setEnd(times.timeEnd);
+          return true;
+        }),
+      },
+      6,
+    );
+    shown = h.doc;
+    for (const round of [1, 2, 3]) {
+      await h.step(async () => {
+        await h.api.handleSplitSegment('s1');
+      });
+      expect(await keptTimes(h), `split ${round}`).toEqual([1, 3, 3, 5, 6, 7, 8, 9]);
+      await h.step(async () => {
+        await h.api.handleMergeSegment('s1');
+      });
+      expect(await keptTimes(h), `merge ${round}`).toEqual([1, 3, 3, 5, 8, 9]);
+      expect(tokens()[0].metadata.timeEnd).toBe(7);
+    }
     await h.unmount();
   });
 

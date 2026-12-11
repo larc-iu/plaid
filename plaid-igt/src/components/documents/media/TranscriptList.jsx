@@ -1330,7 +1330,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
 
   const hint = !ready
     ? prevEnd > 0
-      ? t('Playback must be past {time}. For earlier segments, drag on the timeline.', {
+      ? t('A new segment starts at {time}. Drag on the timeline for an earlier one.', {
           time: formatTime(prevEnd),
         })
       : t('Play the recording or drag on the timeline.')
@@ -1464,7 +1464,6 @@ export const TranscriptList = memo(function TranscriptList({
   // False on a document with timed rows and no recording: no play controls.
   playback = true,
   headerActions = null,
-  footer = null,
 }) {
   const { doc } = useDocumentCtx();
   useDocumentModel(doc);
@@ -1602,19 +1601,75 @@ export const TranscriptList = memo(function TranscriptList({
   // Only that box moves: scrolling the page as well (what scrollIntoView does)
   // dragged the recording controls and the timeline out of the viewport.
   // `onlyIfHidden`: a row already wholly in view stays where it is.
+  // A row a quarter of the way down the box. Rows off screen are laid out at
+  // an estimated height until they are first drawn, so the first scroll on a
+  // long transcript lands short (REV M4): the place is measured again on the
+  // next frames, once the rows around it have their real height, until it
+  // holds.
+  const revealFrame = useRef(0);
   const revealRow = useCallback((id, { onlyIfHidden = false } = {}) => {
     const box = listRef.current;
-    const row = box?.querySelector(`[data-segment-id="${id}"]`);
+    const find = () => box?.querySelector(`[data-segment-id="${id}"]`);
+    const row = find();
     if (!box || !row) return;
-    const offset = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const offsetOf = (r) => r.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const offset = offsetOf(row);
     if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) return;
-    box.scrollTop = Math.max(0, offset + box.scrollTop - box.clientHeight * 0.25);
+    const place = (r) => {
+      const want = box.clientHeight * 0.25;
+      const off = offsetOf(r);
+      const before = box.scrollTop;
+      box.scrollTop = Math.max(0, off + before - want);
+      return box.scrollTop !== before;
+    };
+    place(row);
+    cancelAnimationFrame(revealFrame.current);
+    let left = 4;
+    const settle = () => {
+      const r = find();
+      if (!r || !listRef.current || !place(r) || --left === 0) return;
+      revealFrame.current = requestAnimationFrame(settle);
+    };
+    revealFrame.current = requestAnimationFrame(settle);
   }, []);
+  useEffect(() => () => cancelAnimationFrame(revealFrame.current), []);
 
   // The rows follow playback, playing or seeking, while the caret is in none
-  // of them: a row being typed in stays put.
+  // of them: a row being typed in stays put. A scroll of the rows by hand
+  // (the wheel, a finger, the scroll bar) stops the following until the next
+  // seek or the next press of play (REV M5), so what the person scrolled to
+  // stays.
+  const handScrolled = useRef(false);
   useEffect(() => {
-    if (!activeId || document.activeElement?.closest?.('[data-segment-id]')) return;
+    const box = listRef.current;
+    if (!box) return undefined;
+    const byHand = () => {
+      handScrolled.current = true;
+    };
+    // A press on the box itself, not a row, is one on its scroll bar.
+    const onDown = (e) => {
+      if (e.target === box) byHand();
+    };
+    const resume = (e) => {
+      if (e.target instanceof HTMLMediaElement) handScrolled.current = false;
+    };
+    box.addEventListener('wheel', byHand, { passive: true });
+    box.addEventListener('touchmove', byHand, { passive: true });
+    box.addEventListener('mousedown', onDown);
+    // Media events do not bubble, but they pass the document on capture.
+    document.addEventListener('play', resume, true);
+    document.addEventListener('seeking', resume, true);
+    return () => {
+      box.removeEventListener('wheel', byHand);
+      box.removeEventListener('touchmove', byHand);
+      box.removeEventListener('mousedown', onDown);
+      document.removeEventListener('play', resume, true);
+      document.removeEventListener('seeking', resume, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!activeId || handScrolled.current) return;
+    if (document.activeElement?.closest?.('[data-segment-id]')) return;
     revealRow(activeId, { onlyIfHidden: true });
   }, [activeId, revealRow]);
 
@@ -1922,7 +1977,23 @@ export const TranscriptList = memo(function TranscriptList({
 
   const handleAdvance = useCallback((timeBegin) => handleStep(timeBegin, 1), [handleStep]);
 
-  const handleToggleFree = useCallback(() => opsRef.current.togglePlayback(), []);
+  // Shift+Space in the New segment row: the stretch marked on the timeline,
+  // when there is one, paused or played on as a segment's is (REV M1). With
+  // none, the whole recording, from where it is.
+  const handleToggleFree = useCallback(() => {
+    const ops = opsRef.current;
+    const sel = ops.selection;
+    if (!sel?.free) {
+      ops.togglePlayback();
+      return;
+    }
+    const isThis =
+      ops.playingSelection &&
+      ops.playingSelection.start === sel.start &&
+      ops.playingSelection.end === sel.end;
+    if (ops.playingNow() && isThis) ops.pausePlayback();
+    else ops.playRangeFromHere({ start: sel.start, end: sel.end });
+  }, []);
 
   // The row of the segment or proposal selected: one picked on the timeline,
   // or the row moved into. A segment before a proposal over the same times.
@@ -2058,8 +2129,8 @@ export const TranscriptList = memo(function TranscriptList({
   );
 
   return (
-    // A column the height it is given: the rows' box takes what the header,
-    // the new-segment row and the footer leave, and scrolls inside itself.
+    // A column the height it is given: the rows' box takes what the header
+    // and the new-segment row leave, and scrolls inside itself.
     <div
       className="flex h-full max-h-full min-h-0 flex-col rounded-lg border bg-card px-3 pb-2 pt-1"
       ref={containerRef}
@@ -2237,7 +2308,6 @@ export const TranscriptList = memo(function TranscriptList({
           />
         </div>
       )}
-      {footer}
     </div>
   );
 });

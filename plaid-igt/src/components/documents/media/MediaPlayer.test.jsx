@@ -31,8 +31,6 @@ const mediaOps = (over = {}) => ({
   handleDurationChange: vi.fn(),
   handlePlayingChange: vi.fn(),
   handleVolumeChange: vi.fn(),
-  handleSkipToBeginning: vi.fn(),
-  handleSkipToEnd: vi.fn(),
   setMediaElement: vi.fn(),
   handleSeek: vi.fn(),
   handleDeleteMedia: vi.fn(),
@@ -95,13 +93,7 @@ describe('a play() the browser refuses', () => {
 // seek made before the element has it moved nothing: the playhead stayed at
 // 0:00.000 once the file had loaded. The transport waits for the file.
 describe('the transport before the recording has loaded', () => {
-  const TRANSPORT = [
-    'Skip to beginning',
-    'Skip back 5 seconds',
-    'Play',
-    'Skip forward 5 seconds',
-    'Skip to end',
-  ];
+  const TRANSPORT = ['Skip back 5 seconds', 'Play', 'Skip forward 5 seconds'];
   const states = (container) =>
     TRANSPORT.map((label) => {
       const b = all(container, 'button').find((x) => x.getAttribute('aria-label') === label);

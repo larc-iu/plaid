@@ -10,6 +10,7 @@ import {
   toMs,
   transcriptOrder,
   withRegion,
+  withoutRegion,
 } from './proposalReshape.js';
 
 // The fixed rules of a proposal's split and merge, on the lists the
@@ -191,5 +192,22 @@ describe('merging with the previous row', () => {
     const tokens = [seg('s1', 0, 4, 'Ana'), seg('s2', 5, 6, 'Ana')];
     const under = prop(1, 3, { speaker: 'Ben' });
     expect(previousRowId(tokens, [under], 's2')).toBe('s1');
+  });
+});
+
+describe('adding and taking away a kept proposal', () => {
+  it('adds a region once, whatever the number of times it is given', () => {
+    const regions = [{ timeBegin: 1, timeEnd: 2 }];
+    const once = withRegion(regions, { timeBegin: 3, timeEnd: 4 });
+    expect(withRegion(once, { timeBegin: 3, timeEnd: 4 })).toEqual(once);
+    expect(once).toHaveLength(2);
+  });
+
+  it('takes away the one region an id names', () => {
+    const regions = [
+      { timeBegin: 1, timeEnd: 2 },
+      { timeBegin: 3, timeEnd: 4 },
+    ];
+    expect(withoutRegion(regions, 'vad-3.000-4.000')).toEqual([{ timeBegin: 1, timeEnd: 2 }]);
   });
 });

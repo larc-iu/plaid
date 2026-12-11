@@ -141,6 +141,33 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
+  // REV M5: a scroll of the rows by hand while playing was undone at the next
+  // segment. It now holds until the next seek or play.
+  it('stops following playback after a scroll by hand, until the next play', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = makeOps({ currentTime: 0.5 });
+    const r = await renderComponent(element(doc, ops));
+    const row = (id) => r.container.querySelector(`[data-segment-id="${id}"]`);
+    const box = row('a').parentElement.closest('.overflow-y-auto');
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true });
+    // Row b sits 400 px down the box, out of sight.
+    row('b').getBoundingClientRect = () => ({ top: 400 - box.scrollTop, height: 40 });
+    box.getBoundingClientRect = () => ({ top: 0, height: 100 });
+    box.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    box.scrollTop = 0;
+    await r.step(() => ops.clock.set(2));
+    expect(box.scrollTop).toBe(0);
+    // Play again, and the rows follow.
+    const media = document.createElement('video');
+    document.body.appendChild(media);
+    media.dispatchEvent(new Event('play'));
+    media.remove();
+    await r.step(() => ops.clock.set(0.5));
+    await r.step(() => ops.clock.set(2));
+    expect(box.scrollTop).toBe(375);
+    await r.unmount();
+  });
+
   it('lists segments in time order with millisecond times and the stored text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
@@ -581,14 +608,14 @@ describe('TranscriptList', () => {
     const doc = makeDoc({ body: 'the cat', tokens: [] });
     const r = await renderComponent(element(doc, makeOps({ currentTime: 0 })));
     expect(r.container.textContent).toContain('Play the recording or drag on the timeline.');
-    expect(r.container.textContent).not.toContain('Playback must be past');
+    expect(r.container.textContent).not.toContain('A new segment starts at');
     await r.unmount();
   });
 
   it('the new-segment row waits for playback to pass the last segment, then creates from its end', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps({ currentTime: 1.0 })));
-    expect(r.container.textContent).toContain('Playback must be past 0:03.000');
+    expect(r.container.textContent).toContain('A new segment starts at 0:03.000');
     const fresh = newTextarea(r.container);
     await r.step(() => setValue(fresh, 'dog'));
     await r.step(async () => {

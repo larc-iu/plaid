@@ -826,6 +826,21 @@ describe('useTimelineOperations: the view kept per document', () => {
     localStorage.clear();
   });
 
+  // REV N4: a position kept past the end opened the timeline scrolled to the
+  // end while playback was at 0.
+  it('a position kept past the end of the recording is ignored', async () => {
+    localStorage.clear();
+    writePlaybackPosition('doc-12', 500);
+    const ops = makeOps({ document: { id: 'doc-12' } });
+    const h = await mount(ops);
+    Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });
+    await h.step(() => h.api.openView());
+    await h.setInputs({ args: [{ ...ops, pixelsPerSecond: OPEN_ZOOM }] });
+    expect(box(h).scrollLeft).toBe(0);
+    await h.unmount();
+    localStorage.clear();
+  });
+
   it('Fit still fits the recording to the width', async () => {
     localStorage.clear();
     const ops = makeOps({ document: { id: 'doc-11' } });
@@ -890,6 +905,62 @@ describe("useTimelineOperations: a proposal's edge", () => {
     ]);
     const keep = ops.setSelection.mock.calls.at(-1)[0];
     expect(keep({ start: 1, end: 2 })).toEqual({ start: 1, end: 3 });
+    await h.unmount();
+  });
+
+  // REV M3: an edge dragged into a segment stored a proposal under it, which
+  // the tab hides, so the proposal went with no word.
+  it("stops at a segment as at a proposal, and passes another speaker's", async () => {
+    const proposals = [{ id: 'vad-1.000-2.000', timeBegin: 1, timeEnd: 2 }];
+    const reshape = vi.fn();
+    const doc = {
+      alignmentTokens: [{ id: 's', metadata: { timeBegin: 3, timeEnd: 4 } }],
+      updateAlignmentBounds: vi.fn(),
+    };
+    const ops = makeOps({ doc, vad: { proposals, reshape } });
+    const h = await mount(ops);
+    await h.step(() => h.api.handleResizeStart(grab(20), proposals[0].id, 'right'));
+    await h.step(() => move(45));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 3 });
+    await h.step(() => release());
+    await h.unmount();
+    // A labelled proposal beside another speaker's segment may cross it.
+    const ana = [{ id: 'vad-1.000-2.000', timeBegin: 1, timeEnd: 2, speaker: 'Ana' }];
+    const doc2 = {
+      alignmentTokens: [{ id: 's', metadata: { timeBegin: 3, timeEnd: 4, speaker: 'Ben' } }],
+      updateAlignmentBounds: vi.fn(),
+    };
+    const ops2 = makeOps({ doc: doc2, vad: { proposals: ana, reshape } });
+    const h2 = await mount(ops2);
+    await h2.step(() => h2.api.handleResizeStart(grab(20), ana[0].id, 'right'));
+    await h2.step(() => move(45));
+    expect(h2.api.tempTokenBounds).toEqual({ start: 1, end: 4.5 });
+    await h2.step(() => release());
+    await h2.unmount();
+  });
+});
+
+describe('useTimelineOperations: Esc during an edge drag', () => {
+  it('puts the edge back and writes nothing', async () => {
+    const own = { id: 'a', metadata: { timeBegin: 1, timeEnd: 2 } };
+    const doc = { alignmentTokens: [own], updateAlignmentBounds: vi.fn() };
+    const ops = makeOps({ doc });
+    const h = await mount(ops);
+    const grab = { clientX: 20, stopPropagation: vi.fn(), preventDefault: vi.fn() };
+    await h.step(() => h.api.handleResizeStart(grab, 'a', 'right'));
+    await h.step(() => {
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 25 }));
+      raf.pump();
+    });
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 2.5 });
+    await h.step(() =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    );
+    expect(h.api.tempTokenBounds).toBeNull();
+    expect(h.api.isResizing).toBe(false);
+    await h.step(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    expect(ops.selectBlock).not.toHaveBeenCalled();
     await h.unmount();
   });
 });

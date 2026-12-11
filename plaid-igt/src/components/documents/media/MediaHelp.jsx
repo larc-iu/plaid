@@ -107,9 +107,12 @@ function MediaHelp() {
             faster: chord('media.faster'),
             slower: chord('media.slower'),
           }),
+          t('Home and End on the seek bar go to the start and the end'),
           t('speed 0.25× to 5×, click the value for 1×'),
           t('loop repeats the segment until you pause'),
-          t('the rows follow playback while the caret is in none of them'),
+          t(
+            'the rows follow playback while the caret is in none of them, and stop after you scroll them by hand, until the next seek or play',
+          ),
           t('a document opens where its playback was left'),
           tx('{esc} to clear the selected stretch', { esc: ESC }),
         ]}
@@ -193,15 +196,15 @@ function MediaHelp() {
             "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal",
           ),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
-          t('the zoom buttons halve and double it, and Fit shows the whole recording'),
+          t(
+            'the zoom buttons halve and double it, and Fit shows the whole recording, or a long one at the furthest zoom out',
+          ),
         ]}
       />
       <Row
         label={t('Detection')}
         clauses={[
-          t(
-            'the waveform button in the Recording header proposes where the utterances are, in the browser',
-          ),
+          t('Detect speech, in the player, proposes where the utterances are, in the browser'),
           t(
             'Detect closes the dialog once the run has started, and the banner at the top shows it, with Stop',
           ),

@@ -122,7 +122,11 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
     const r = await renderComponent(element(doc, ops));
     await r.step(() => setValue(newText(r.container), 'dog'));
     await r.step(() => press(newText(r.container), 'Enter'));
+    expect(doc.createAlignment).toHaveBeenCalled();
     expect(ops.handleClearSelection).not.toHaveBeenCalled();
+    // The row still shows the stretch and the text, ready to save again.
+    expect(row(r.container).dataset.newSegment).toBe('stretch');
+    expect(row(r.container).textContent).toContain('0:04.000');
     expect(newText(r.container).value).toBe('dog');
     await r.unmount();
   });
@@ -148,6 +152,17 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
     await r.step(() => setValue(newText(r.container), 'dog'));
     await r.rerender(element(doc, makeOps({ selection: { start: 7, end: 9, free: true } })));
     expect(newText(r.container).value).toBe('dog');
+    await r.unmount();
+  });
+
+  // REV M1: Shift+Space played on from wherever playback was.
+  it('Shift+Space plays the stretch', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const ops = makeOps({ selection: { start: 4, end: 6.5, free: true } });
+    const r = await renderComponent(element(doc, ops));
+    await r.step(() => press(newText(r.container), ' ', { code: 'Space', shiftKey: true }));
+    expect(ops.playRangeFromHere).toHaveBeenCalledWith({ start: 4, end: 6.5 });
+    expect(ops.togglePlayback).not.toHaveBeenCalled();
     await r.unmount();
   });
 
