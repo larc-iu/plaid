@@ -135,7 +135,7 @@ describe('useMediaOperations: the recording', () => {
     expect(h.seq).toEqual([EMPTY, LOADING]);
   });
 
-  it('the player has its link before the whole file, which is read through the link', async () => {
+  it('the player has its link before the whole file, which is read through the link once the player has its header', async () => {
     const h = await mountMedia();
     expect(fetches).toHaveLength(0);
     await h.step(async () => {
@@ -144,6 +144,9 @@ describe('useMediaOperations: the recording', () => {
     });
     expect(h.api.authenticatedMediaUrl).toBe('link:a');
     expect(h.api.mediaBlob).toBeNull();
+    // Not yet: on a slow line it would take the element's first read from it.
+    expect(fetches).toHaveLength(0);
+    await h.step(() => h.api.handleMediaLoaded('link:a'));
     // Through the link: this page's own session, never a token from storage.
     expect(fetches.map((f) => f.url)).toEqual(['link:a']);
 
@@ -162,6 +165,7 @@ describe('useMediaOperations: the recording', () => {
       links[0].resolve(link('a'));
       await settle();
     });
+    await h.step(() => h.api.handleMediaLoaded('link:a'));
     const { signal } = global.fetch.mock.calls[0][1];
     expect(signal.aborted).toBe(false);
     await h.unmount();
@@ -177,6 +181,7 @@ describe('useMediaOperations: the recording', () => {
       links[1].resolve(link('b'));
       await settle();
     });
+    await h.step(() => h.api.handleMediaLoaded('link:b'));
     await h.step(async () => {
       fetches[0].resolve(recording('b'));
       await settle();
@@ -233,6 +238,7 @@ describe('useMediaOperations: the recording', () => {
       links[0].resolve(link('a'));
       await settle();
     });
+    await h.step(() => h.api.handleMediaLoaded('link:a'));
     await h.step(async () => {
       fetches[0].resolve({ ok: false, status: 500 });
       await settle();
@@ -328,6 +334,8 @@ describe('useMediaOperations: the recording', () => {
       await settle();
     });
     expect(h.api.authenticatedMediaUrl).toBe('link:a2');
+    expect(fetches).toHaveLength(0);
+    await h.step(() => h.api.handleMediaLoaded('link:a2'));
     expect(fetches.map((f) => f.url)).toEqual(['link:a2']);
     await h.step(async () => {
       fetches[0].resolve(recording('a'));
@@ -357,6 +365,27 @@ describe('useMediaOperations: the recording', () => {
       await settle();
     });
     expect(h.api.authenticatedMediaUrl).toBe('link:a3');
+    await h.unmount();
+  });
+
+  it('a player that fails for good reads the whole file all the same, and one being given a new link waits for it', async () => {
+    const h = await mountMedia();
+    await h.step(async () => {
+      links[0].resolve(link('a'));
+      await settle();
+    });
+    await h.step(() => h.api.setMediaElement(fakeMediaElement([])));
+    // A failure that may be the link's: a new link, and the read waits for it.
+    expect(h.api.relinkMedia(MEDIA_ERR_NETWORK)).toBe(true);
+    expect(fetches).toHaveLength(0);
+    await h.step(async () => {
+      links[1].resolve(link('a2'));
+      await settle();
+    });
+    expect(fetches).toHaveLength(0);
+    // The file does not play: the waveform may still decode it.
+    expect(h.api.relinkMedia(MEDIA_ERR_DECODE)).toBe(false);
+    expect(fetches.map((f) => f.url)).toEqual(['link:a2']);
     await h.unmount();
   });
 

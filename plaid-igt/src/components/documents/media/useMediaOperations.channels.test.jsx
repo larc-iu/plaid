@@ -78,6 +78,9 @@ const mount = async (metadata = {}) => {
     ctx: { client, acquireWriteLock: () => null, canWrite: true },
   });
   await settle(h);
+  // The whole file is read once the player has the recording's header.
+  await h.step(() => h.api.handleMediaLoaded('link:rec'));
+  await settle(h);
   return { h, doc };
 };
 

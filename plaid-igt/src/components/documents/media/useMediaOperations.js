@@ -289,7 +289,10 @@ export const useMediaOperations = () => {
   // The waveform and speech detection still read the whole file, so it is
   // fetched as well, through the same link (this page's own session, never
   // whichever login another tab left in storage), behind the player and never
-  // holding it up.
+  // holding it up: it starts once the element has read the file's header, or
+  // has failed for good. Started with the link, on a slow line it took most of
+  // the bandwidth from the element's first read, and the player waited seconds
+  // for it.
   const mediaSrcUrl = doc.document.mediaUrl;
   const documentId = doc.document.id;
   // `url` is the link the element plays. `key` is the versioned media URL,
@@ -305,6 +308,8 @@ export const useMediaOperations = () => {
   // The whole-file read of the recording on screen, for a renewal to start
   // when the first link never arrived and so never started it.
   const readWholeRef = useRef(null);
+  // The whole-file read waiting for the element to have its header (above).
+  const waitingWholeRef = useRef(null);
   const mediaBlobRef = useRef(null);
   mediaBlobRef.current = media.blob;
 
@@ -318,6 +323,7 @@ export const useMediaOperations = () => {
     setDuration(0);
     relinkRef.current = { key: mediaSrcUrl, renewedAt: null, resume: null };
     readWholeRef.current = null;
+    waitingWholeRef.current = null;
     // The element may still be reading the old link, and an error from it is
     // not this recording's. Another recording starts at its start, and so does
     // the needle.
@@ -354,7 +360,7 @@ export const useMediaOperations = () => {
         const link = await client.documents.mediaLink(documentId);
         if (cancelled) return;
         setMedia((m) => ({ ...m, url: link.url, key: mediaSrcUrl }));
-        readWhole(link.url);
+        waitingWholeRef.current = readWhole;
       } catch (error) {
         if (cancelled) return;
         readWholeRef.current = readWhole;
@@ -367,9 +373,17 @@ export const useMediaOperations = () => {
 
     return () => {
       cancelled = true;
+      waitingWholeRef.current = null;
       reading.abort();
     };
   }, [client, documentId, mediaSrcUrl, setCurrentTime]);
+
+  // The whole-file read, once the element is done with its first one.
+  const startWaitingWhole = useCallback(() => {
+    const readWhole = waitingWholeRef.current;
+    waitingWholeRef.current = null;
+    if (readWhole && mediaUrlRef.current) readWhole(mediaUrlRef.current);
+  }, []);
 
   // Ask for a new link and carry on from where playback was. `force` is the
   // person asking (Try again), which is always honoured.
@@ -395,7 +409,12 @@ export const useMediaOperations = () => {
           // player handed the src it has does nothing at all) is reloaded.
           if (link.url === mediaUrlRef.current) mediaElementRef.current?.load();
           setMedia((m) => ({ ...m, url: link.url, key }));
-          if (!mediaBlobRef.current) readWholeRef.current?.(link.url);
+          // A whole-file read that never started or failed goes behind the
+          // element again.
+          if (!mediaBlobRef.current && readWholeRef.current) {
+            waitingWholeRef.current = readWholeRef.current;
+            readWholeRef.current = null;
+          }
         })
         .catch((error) => {
           if (relinkRef.current.key !== key) return;
@@ -412,15 +431,18 @@ export const useMediaOperations = () => {
   // with a code: a file that does not decode is the file's fault, and a new
   // link would fail the same way. Returns whether a new link is on its way,
   // so the player says nothing until it is not.
+  // A failure for good starts the whole-file read all the same: a file the
+  // element cannot play may still decode for the waveform.
   const relinkMedia = useCallback(
     (code) => {
-      if (code === MEDIA_ERR_DECODE) return false;
       // No link for this recording has been handed over yet: the error is
       // the old recording's.
       if (!mediaUrlRef.current) return false;
-      return renewLink();
+      const renewing = code !== MEDIA_ERR_DECODE && renewLink();
+      if (!renewing) startWaitingWhole();
+      return renewing;
     },
-    [renewLink],
+    [renewLink, startWaitingWhole],
   );
   const retryMedia = useCallback(() => renewLink({ force: true }), [renewLink]);
 
@@ -558,19 +580,23 @@ export const useMediaOperations = () => {
   const mediaUrlRef = useRef(media.url);
   mediaUrlRef.current = media.url;
   const loadedUrlRef = useRef(null);
-  const handleMediaLoaded = useCallback((url) => {
-    loadedUrlRef.current = url;
-    setLoadedUrl(url);
-    setMediaLoadError(null);
-    // A new link for the same recording goes on from where the old one was.
-    const resume = relinkRef.current.resume;
-    const el = mediaElementRef.current;
-    if (resume && el) {
-      relinkRef.current.resume = null;
-      el.currentTime = resume.time;
-      if (resume.playing) el.play().catch(() => {});
-    }
-  }, []);
+  const handleMediaLoaded = useCallback(
+    (url) => {
+      loadedUrlRef.current = url;
+      setLoadedUrl(url);
+      setMediaLoadError(null);
+      startWaitingWhole();
+      // A new link for the same recording goes on from where the old one was.
+      const resume = relinkRef.current.resume;
+      const el = mediaElementRef.current;
+      if (resume && el) {
+        relinkRef.current.resume = null;
+        el.currentTime = resume.time;
+        if (resume.playing) el.play().catch(() => {});
+      }
+    },
+    [startWaitingWhole],
+  );
   // The element, only once it has its file.
   const playableElement = useCallback(() => {
     const el = mediaElementRef.current;
