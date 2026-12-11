@@ -391,27 +391,20 @@ describe('buildFlextextDocument', () => {
   });
 
   it('leaves a run that touches a word as punctuation, joined back where it was', () => {
-    // "tan" and "at" are words of "tangat", and "g" between them is not one.
+    // "lo" and "pa" are words of "lotupa", and "tu" between them is not one.
     const xml = buildFlextextDocument(
       [
-        gapDoc('ma tangat masak.', [
-          [0, 'ma'],
-          [3, 'tan'],
-          [7, 'at'],
-          [10, 'masak'],
+        gapDoc('ko lotupa seri.', [
+          [0, 'ko'],
+          [3, 'lo'],
+          [7, 'pa'],
+          [10, 'seri'],
         ]),
       ],
       FLEXTEXT_OPTIONS,
     );
-    expect(itemsOf(xml)).toEqual([
-      'txt:ma',
-      'txt:tan',
-      'punct:g',
-      'txt:at',
-      'txt:masak',
-      'punct:.',
-    ]);
-    expect(readBack(xml)).toBe('ma tangat masak.');
+    expect(itemsOf(xml)).toEqual(['txt:ko', 'txt:lo', 'punct:tu', 'txt:pa', 'txt:seri', 'punct:.']);
+    expect(readBack(xml)).toBe('ko lotupa seri.');
   });
 
   it('writes a sentence with no words as one punctuation item, as it was', () => {
