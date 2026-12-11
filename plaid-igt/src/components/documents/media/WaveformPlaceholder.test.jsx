@@ -41,7 +41,7 @@ describe('the waveform placeholder', () => {
     await noLength.unmount();
   });
 
-  it('before the read starts: a pulsing band, and a bar that says nothing it does not know', async () => {
+  it('before the read starts: a still band, and a bar that says nothing it does not know', async () => {
     const view = await mount({ loading: true, reading: null });
     expect(holder(view).dataset.waveform).toBe('loading');
     expect(bar(view).getAttribute('aria-valuenow')).toBeNull();
@@ -51,10 +51,8 @@ describe('the waveform placeholder', () => {
     // One band, the same height all along: no bars that could pass for sound.
     const bands = holder(view).querySelectorAll('.rounded-full');
     expect(bands).toHaveLength(1);
-    expect(bands[0].className).toContain('animate-pulse');
-    expect(bands[0].className).toContain('motion-reduce:animate-none');
-    // On the compositor: restyling the timeline every frame was a long task.
-    expect(bands[0].style.willChange).toBe('opacity');
+    // Still: a pulse over an hour's timeline was a long task most frames.
+    expect(holder(view).querySelector('.animate-pulse')).toBeNull();
     expect(view.container.querySelector('canvas')).toBeNull();
     await view.unmount();
   });
@@ -126,14 +124,14 @@ describe('the waveform placeholder', () => {
     await view.unmount();
   });
 
-  it('says a read that failed, with Try again, and stops pulsing', async () => {
+  it('says a read that failed, with Try again, and no bar', async () => {
     const reading = readingAt({ loaded: 10, total: 100, done: false, failed: false });
     const onRetry = vi.fn();
     const view = await mount({ loading: true, reading }, { onRetry });
     await view.step(() => reading.set({ failed: true }));
     expect(holder(view).dataset.waveform).toBe('failed');
     expect(view.container.textContent).toContain('Waveform unavailable');
-    expect(holder(view).querySelector('.animate-pulse')).toBeNull();
+    expect(holder(view).querySelector('.bg-muted-foreground\\/10')).not.toBeNull();
     expect(bar(view)).toBeNull();
     const retry = view.container.querySelector('button');
     expect(retry.textContent).toBe('Try again');

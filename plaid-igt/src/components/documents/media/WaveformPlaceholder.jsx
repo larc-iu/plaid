@@ -9,12 +9,15 @@ import { TIMELINE_HEIGHT } from './waveform.js';
 // What the timeline shows in the waveform's place until the waveform is
 // there: a still band along each lane's middle where the waveform will be
 // drawn (one height all along, so it reads as no sound at all rather than as
-// a guess at one), pulsing while the recording is read, and in the corner of
-// the stretch on screen how far the read has come, in bytes of the whole when
-// the server says the whole. A PCM WAV is drawn as far as it has come, in the
-// waveform's own colours, and the band covers only what is still to come.
-// When the read fails the band stops and Try again asks for the recording
-// again, as the player's does.
+// a guess at one), and in the corner of the stretch on screen how far the read
+// has come, in bytes of the whole when the server says the whole. A PCM WAV
+// is drawn as far as it has come, in the waveform's own colours, and the band
+// covers only what is still to come. When the read fails the band fades and
+// Try again asks for the recording again, as the player's does.
+//
+// The band does not pulse. A pulse over the width of an hour's timeline was a
+// long task most frames on a slow computer, on the compositor or not: the bar
+// and the waveform moving say that the read is going on.
 //
 // It takes no pointer, apart from Try again: a press anywhere else is a press
 // on the track, as before. Nothing in it is in the layout's flow.
@@ -139,9 +142,7 @@ export function WaveformPlaceholder({
             key={lane}
             aria-hidden="true"
             className={
-              failed
-                ? 'rounded-full bg-muted-foreground/10'
-                : 'animate-pulse rounded-full bg-muted-foreground/15 motion-reduce:animate-none'
+              failed ? 'rounded-full bg-muted-foreground/10' : 'rounded-full bg-muted-foreground/15'
             }
             style={{
               position: 'absolute',
@@ -150,10 +151,6 @@ export function WaveformPlaceholder({
               top: `${((lane + 0.5) * 100) / laneCount}%`,
               height: `${30 / laneCount}%`,
               transform: 'translateY(-50%)',
-              // The pulse runs on the compositor. Run on the page, it restyled
-              // the timeline every frame, which on a long document on a slow
-              // computer was a long task every frame.
-              willChange: failed ? 'auto' : 'opacity',
             }}
           />
         ))}
