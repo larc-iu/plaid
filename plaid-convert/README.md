@@ -51,7 +51,12 @@ own. In a browser it needs ES modules and Web Workers.
 `listFormats()` gives the same list. TextGrid, SRT and VTT are refused as
 outputs when nothing read is timed, and a lexicon table goes only to the
 archive. Several recordings of one ELAN document are not mixed into one, and
-the warnings say so.
+the warnings say so. An ELAN document with no time at all is written with
+placeholder times, 2 seconds per sentence in order, and the HEADER property
+`plaid-igt:placeholderTimes`. Reading `eaf` drops those times only while every
+time in the file is still the one written. A file whose times were changed in
+ELAN in any way keeps all its times. TextGrid has no such mark, since a
+TextGrid holds only what has a time.
 
 An SRT export writes no speaker unless `options.speaker` is `true`: SubRip has
 no place for one, and the name written before the text reads back as part of

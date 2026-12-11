@@ -24,6 +24,7 @@ import { SaxesParser } from 'saxes';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  arePlaceholderTimes,
   readElanFieldNames,
 } from '../../domain/elanFieldNames.js';
 import { FormatError, message } from '../../../messages.js';
@@ -271,9 +272,23 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
 
   // Our own exporter gives a document with no time placeholder times, so that
   // ELAN shows it, and marks the file. Those times are not alignment: the
-  // slots are read as if they had no values. The mark is the whole rule, so a
-  // file aligned in ELAN afterwards that still carries it loses its times too.
-  const placeholderTimes = properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true';
+  // slots are read as if they had no values, but only while every time in the
+  // file is still the export's (arePlaceholderTimes). A file whose times were
+  // changed in ELAN in any way keeps all of them as real times, mark or not.
+  const marked = properties[ELAN_PLACEHOLDER_TIMES_PROPERTY] === 'true';
+  const placeholderTimes =
+    marked &&
+    arePlaceholderTimes(
+      tiers
+        .filter((t) => !t.parentRef)
+        .flatMap((t) => t.annotations)
+        .filter((a) => a.slot1 || a.slot2)
+        .map((a) => ({
+          beginMs: timeSlots.get(a.slot1) ?? null,
+          endMs: timeSlots.get(a.slot2) ?? null,
+        })),
+      [...timeSlots.values()],
+    );
   if (placeholderTimes) {
     for (const id of timeSlots.keys()) timeSlots.set(id, null);
   }
@@ -312,7 +327,8 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     media,
     linguisticTypes,
     tiers,
-    // The file carries our exporter's placeholder mark, so its times were dropped.
+    // The file carries our exporter's placeholder mark and its times are still
+    // all the export's, so they were dropped.
     placeholderTimes,
   };
 }

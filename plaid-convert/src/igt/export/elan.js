@@ -48,12 +48,13 @@
 // span [i * 2000, (i + 1) * 2000] ms (Luke, 2026-12-10). The spans touch and
 // never overlap, so the per-speaker tiers, which take a subset of them, keep
 // the no-overlap rule too. The HEADER says so with PLACEHOLDER_TIMES_PROPERTY,
-// and our own import reads a file carrying it as if its slots had no values,
-// so Plaid to ELAN to Plaid leaves an unaligned document unaligned. A file
-// aligned in ELAN afterwards still carries the mark unless the user removes
-// it, and its times are then dropped on import too: accepted, as a fixed rule
-// is predictable where guessing whether the times were changed is not. The
-// export warns once, with the number of documents (placeholderTimesWarning).
+// and our own import reads a file carrying it as if its slots had no values
+// while every time in it is still the one written here (arePlaceholderTimes,
+// in domain/elanFieldNames.js beside placeholderSpan, so the two cannot
+// drift). So Plaid to ELAN to Plaid leaves an unaligned document unaligned,
+// and a file aligned in ELAN afterwards keeps the times it was given there,
+// mark or not (Luke, 2026-12-11). The export warns once, with the number of
+// documents (placeholderTimesWarning).
 //
 // The Segment tier is always written, one per speaker, so every document of
 // one export has one tier structure. It holds annotations only when it carries
@@ -81,14 +82,13 @@ import { mediaTypeForName } from '../domain/media/mediaTypes.js';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  placeholderSpan,
   writeElanFieldNames,
 } from '../domain/elanFieldNames.js';
 import { message } from '../../messages.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 
 const EAF_VERSION = '2.8';
-// Each sentence's span in a document with no time at all, in milliseconds.
-const PLACEHOLDER_MS = 2000;
 const SCHEMA_URL = 'http://www.mpi.nl/tools/elan/EAFv2.8.xsd';
 
 // The four predefined stereotypes. ELAN writes all of them into every document
@@ -261,7 +261,7 @@ function buildModel(igtDoc, options, nextAnn) {
   const placeholder = prelim.length > 0 && prelim.every((p) => !p.timing);
   if (placeholder) {
     prelim.forEach((p, i) => {
-      p.timing = { beginMs: i * PLACEHOLDER_MS, endMs: (i + 1) * PLACEHOLDER_MS };
+      p.timing = placeholderSpan(i);
     });
   }
 

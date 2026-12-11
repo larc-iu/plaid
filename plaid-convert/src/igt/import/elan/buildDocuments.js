@@ -1552,13 +1552,12 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
     }
 
-    // A file our own export gave placeholder times to: readEaf read its slots
-    // as having no values. Said every time, whether or not the times were
-    // changed in ELAN since.
+    // A file our own export gave placeholder times to, none of them changed
+    // since: readEaf read its slots as having no values.
     if (eaf.placeholderTimes) {
       docWarnings.push(
         message(
-          "The file's times are placeholders from a Plaid export, so no time alignment is imported.",
+          "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
         ),
       );
     }

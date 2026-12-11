@@ -2396,7 +2396,7 @@ describe('a sentence tier that holds the text the words divide', () => {
 
 describe('reading back our own export', () => {
   const PLACEHOLDERS_DROPPED =
-    "The file's times are placeholders from a Plaid export, so no time alignment is imported.";
+    "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.";
 
   const word = (id, begin, content, gloss, morphemes = []) => ({
     id,
@@ -2433,6 +2433,66 @@ describe('reading back our own export', () => {
       words: doc.words.map((w) => [doc.body.slice(w.begin, w.end), Object.values(w.fields)[0]]),
     };
   };
+
+  describe('placeholder times', () => {
+    // Two sentences and no time: the export gives them 0 to 2 s and 2 to 4 s.
+    const exported = () => {
+      const body = 'ko lo\npa mi';
+      return buildEafDocument(
+        {
+          document: { id: 'd1', name: 'Doc', mediaUrl: null, metadata: {} },
+          body,
+          sortedSentences: [
+            makeSentence({ begin: 0, end: 5, tokens: [word('w1', 0, 'ko'), word('w2', 3, 'lo')] }),
+            makeSentence({ begin: 6, end: 11, tokens: [word('w3', 6, 'pa'), word('w4', 9, 'mi')] }),
+          ],
+          alignmentTokens: [],
+        },
+        { orthographies: [], wordFields: [], morphFields: [], sentFields: [] },
+        { exportedAt: '2026-01-01T00:00:00Z' },
+      );
+    };
+    const read = (xml) => buildFrom([[xml, 'doc.eaf']]).build.documents[0];
+    const timesOf = (doc) => doc.alignments.map((a) => [a.timeBegin, a.timeEnd]);
+
+    it('drops the times of a file whose times are all still the export’s', () => {
+      const xml = exported();
+      expect(xml).toContain('TIME_VALUE="4000"');
+      const doc = read(xml);
+      expect(doc.alignments).toEqual([]);
+      expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
+    });
+
+    it('keeps every time once one edge is moved in ELAN', () => {
+      const doc = read(exported().replace('TIME_VALUE="4000"', 'TIME_VALUE="3750"'));
+      expect(timesOf(doc)).toEqual([
+        [0, 2],
+        [2, 3.75],
+      ]);
+      expect(english(doc.warnings ?? [])).not.toContain(PLACEHOLDERS_DROPPED);
+    });
+
+    it('keeps every time once a sentence is added in ELAN', () => {
+      // A third sentence after the others, as ELAN writes one: two new slots.
+      const xml = exported()
+        .replace(
+          '</TIME_ORDER>',
+          '<TIME_SLOT TIME_SLOT_ID="tsx1" TIME_VALUE="4300"/><TIME_SLOT TIME_SLOT_ID="tsx2" TIME_VALUE="5100"/></TIME_ORDER>',
+        )
+        .replace(
+          /(<TIER [^>]*TIER_ID="Sentence"[^>]*>)/,
+          '$1<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="ax1" TIME_SLOT_REF1="tsx1" TIME_SLOT_REF2="tsx2"><ANNOTATION_VALUE>se ri</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>',
+        );
+      const doc = read(xml);
+      expect(doc.body).toBe('ko lo\npa mi\nse ri');
+      expect(timesOf(doc)).toEqual([
+        [0, 2],
+        [2, 4],
+        [4.3, 5.1],
+      ]);
+      expect(english(doc.warnings ?? [])).not.toContain(PLACEHOLDERS_DROPPED);
+    });
+  });
 
   it('reads the sentence tier as the text by default, and the words alike either way', () => {
     const body = 'perros, gatos.';

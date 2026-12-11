@@ -514,7 +514,7 @@ export default {
     'alignment.times': {
       carried: 'changed',
       drops: true,
-      how: 'timeBegin and timeEnd come back rounded to whole milliseconds (Math.round(t * 1000) / 1000). A segment is written only when it lies wholly inside one sentence and has a finite timeEnd no earlier than its timeBegin. A segment straddling a sentence boundary is dropped and those sentences come back unaligned (commit 55334458). A sentence whose time span overlaps an earlier sentence filed under the same speaker is written without a time, and its segments are dropped with it. A document with no timed sentence is written with placeholder times, 2 seconds per sentence, and a HEADER mark (plaid-igt:placeholderTimes) by which the import reads them as no times, so it comes back unaligned.',
+      how: 'timeBegin and timeEnd come back rounded to whole milliseconds (Math.round(t * 1000) / 1000). A segment is written only when it lies wholly inside one sentence and has a finite timeEnd no earlier than its timeBegin. A segment straddling a sentence boundary is dropped and those sentences come back unaligned (commit 55334458). A sentence whose time span overlaps an earlier sentence filed under the same speaker is written without a time, and its segments are dropped with it. A document with no timed sentence is written with placeholder times, 2 seconds per sentence, and a HEADER mark (plaid-igt:placeholderTimes). The import reads them as no times while every time in the file is still the one the export wrote (arePlaceholderTimes, which shares placeholderSpan with the export), so it comes back unaligned. A file whose times were changed in ELAN keeps them all.',
     },
     'alignment.speaker': {
       carried: 'changed',

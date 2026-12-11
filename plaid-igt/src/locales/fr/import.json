@@ -83,7 +83,7 @@
   "The dataset descriptor ({file}) declares no readable tables.": "Le descripteur du jeu de données ({file}) ne déclare aucune table lisible.",
   "The document in {file} has no id.": "Le document dans {file} n’a pas d’identifiant.",
   "The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.": "Le fichier ne nomme aucun enregistrement et ses temps tombent tous sur des secondes entières : ce sont donc des valeurs provisoires et aucun alignement temporel n’est importé.",
-  "The file's times are placeholders from a Plaid export, so no time alignment is imported.": "Les temps du fichier sont des valeurs provisoires d’un export Plaid : aucun alignement temporel n’est donc importé.",
+  "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.": "Les temps du fichier sont tous encore les valeurs provisoires que lui a données un export Plaid : aucun alignement temporel n’est donc importé.",
   "The recording is over the size limit.": "L’enregistrement dépasse la taille maximale.",
   "The recording is over the {size} limit.": "L’enregistrement dépasse la limite de {size}.",
   "This archive has no cldf-metadata.json, so it was read as a metadata-free dataset using the standard CLDF column names. Custom columns cannot be recognized this way.": "Cette archive n’a pas de cldf-metadata.json, elle a donc été lue comme un jeu de données sans métadonnées, avec les noms de colonnes CLDF standard. Les colonnes personnalisées ne peuvent pas être reconnues ainsi.",

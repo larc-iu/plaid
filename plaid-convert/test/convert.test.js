@@ -142,9 +142,9 @@ describe('what a conversion carries', () => {
     expect(doc.tokens.filter((t) => t.layer === 'token:sentence').length).toBeGreaterThan(1);
     expect(Object.keys(doc.metadata)).not.toContain('plaid-igt:placeholderTimes');
     expect(
-      english(back.warnings).filter((w) => /placeholders from a Plaid export/.test(w)),
+      english(back.warnings).filter((w) => /still the placeholders a Plaid export gave it/.test(w)),
     ).toEqual([
-      "The file's times are placeholders from a Plaid export, so no time alignment is imported.",
+      "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
     ]);
   });
 
@@ -170,7 +170,9 @@ describe('what a conversion carries', () => {
     expect(said.filter((w) => /have no times|has no times/.test(w))).toEqual([
       '2 documents have no times. Their sentences were given placeholder times of 2 seconds each.',
     ]);
-    expect(said.filter((w) => /placeholders from a Plaid export/.test(w))).toHaveLength(2);
+    expect(
+      said.filter((w) => /still the placeholders a Plaid export gave it/.test(w)),
+    ).toHaveLength(2);
     const written = texts(again.files[0]);
     const marked = Object.entries(written)
       .filter(([, t]) => t.includes('plaid-igt:placeholderTimes'))
