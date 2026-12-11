@@ -1427,8 +1427,10 @@ That is unverified machine work first, then contributed work, then any value tha
 `provProb` is dropped when the joined value differs from that input's value.
 A contributor's merge then marks the joined value contributed, as any edit of theirs does.
 
-Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed.
-A verifier who retypes a machine segment's words on Plaid IGT's Baseline tab makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
+Changing the words of a time-aligned segment changes the segment's value, wherever the words are typed or respelled.
+A verifier who retypes or respells a machine segment's words in Plaid IGT makes the segment their own, as the same edit on the Media tab does, and a contributor's edit marks it contributed.
+A lexicon entry or a treebank's syntactic word that a person makes, directly or through an assistant, carries no mark.
+The links and annotations on it carry their own.
 
 == Reconciliation Across Apps
 
