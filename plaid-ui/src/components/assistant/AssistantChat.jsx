@@ -1406,12 +1406,14 @@ const shownMeta = (prev, conv, projectId, service, where, tab, j) => {
     ...(prev || {}),
     id: conv.id,
     projectId,
-    title: prev?.title || titleFrom(conv.display.find((d) => d.kind === 'user')?.text || ''),
+    // A question Plaid asked (`auto`) is not the user's: not a title, not a turn.
+    title:
+      prev?.title || titleFrom(conv.display.find((d) => d.kind === 'user' && !d.auto)?.text || ''),
     createdAt: prev?.createdAt || now,
     updatedAt: now,
     serviceId: prev?.serviceId || service?.serviceId || null,
     model: prev?.model || service?.extras?.model || null,
-    turns: conv.display.filter((d) => d.kind === 'user').length,
+    turns: conv.display.filter((d) => d.kind === 'user' && !d.auto).length,
     about: prev?.about || aboutOf(where),
     holder: { tab, at: now },
     pending: {

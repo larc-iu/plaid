@@ -8,7 +8,7 @@ import {
 import { humanizeError, refusalSaid } from '../../lib/errors.js';
 import { lastProjects } from './projectReach.js';
 import { itemTime } from './itemTime.js';
-import { assistantsAmong } from './useAssistantAvailable.js';
+import { assistantsAmong, RECORD_PROTOCOL } from './useAssistantAvailable.js';
 import { uuidv4 } from '../../../../plaid-client-js/src/ids.js';
 import { signalTurnEnded, turnEnding } from './turnSignal.js';
 import { msg, t } from '../../lib/i18n.js';
@@ -180,7 +180,7 @@ export const ask = (store, service, convId, op, fields = {}, { tab = null } = {}
     .requestService(
       projectId,
       service.serviceId,
-      { projectId, conversationId: convId, tab, op, ...fields },
+      { projectId, conversationId: convId, tab, op, record: RECORD_PROTOCOL, ...fields },
       ASK_TIMEOUT_MS,
       undefined,
       undefined,
@@ -556,6 +556,7 @@ export const startTurn = ({
           conversationId: conv.id,
           tab,
           op: retry ? 'retry' : 'send',
+          record: RECORD_PROTOCOL,
           ...(retry
             ? {}
             : {
@@ -650,8 +651,10 @@ export const WROTE_FIRST = msg(
 export const applyToasts = (j, summary, { docked = false } = {}) => {
   // Refused as out of date: the card says why, at the plan, from the record,
   // and says when a new plan was asked for. What that turn came to is in the
-  // record too.
-  if (j.outcome?.kind === 'stale' || (j.replanned && !j.error?.pending)) return;
+  // record too, and a lost contact during it is the turn's to say
+  // (`finishJob`). A tab that rejoined the request just before it became the
+  // new plan's turn knows it only by its answer, a turn's.
+  if (j.outcome?.kind === 'stale' || j.outcome?.kind === 'turn' || j.replanned) return;
   // The app wrote its part (settings) and the approval that records it did
   // not go through: what stands is written, and approving again records it.
   if (j.wroteFirst && (j.error || j.outcome?.kind === 'refused') && !j.error?.pending) {
@@ -704,7 +707,8 @@ export const changesTheView = (j) =>
   j.kind === 'apply' &&
   !j.error?.pending &&
   j.outcome?.kind !== 'refused' &&
-  j.outcome?.kind !== 'stale';
+  j.outcome?.kind !== 'stale' &&
+  j.outcome?.kind !== 'turn';
 
 // Apply `plan`. What a plan writes is recorded as the button pressed says:
 // as unverified (`asUnverified`, the assistant's proposals) or as verified
@@ -757,6 +761,7 @@ export const startApply = ({
             conversationId: conv.id,
             tab,
             op: 'approve',
+            record: RECORD_PROTOCOL,
             planId: plan.id,
             asHuman,
             asUnverified,
@@ -778,7 +783,14 @@ export const startApply = ({
             .requestService(
               projectId,
               service.serviceId,
-              { projectId, conversationId: conv.id, tab, op: 'unmark', planId: plan.id },
+              {
+                projectId,
+                conversationId: conv.id,
+                tab,
+                op: 'unmark',
+                record: RECORD_PROTOCOL,
+                planId: plan.id,
+              },
               REQUEST_TIMEOUT_MS,
               undefined,
               undefined,
@@ -796,6 +808,7 @@ export const startApply = ({
           conversationId: conv.id,
           tab,
           op: 'approve',
+          record: RECORD_PROTOCOL,
           planId: plan.id,
           asHuman,
           asUnverified,
@@ -813,8 +826,15 @@ export const startApply = ({
         },
         undefined,
         // Approving is its own action, applied as one assistant-plan
-        // operation the service opens.
-        { requestId, noOperation: true },
+        // operation the service opens. The projects the conversation reads
+        // are in the token too, as a retry's are: a plan found out of date
+        // has the assistant plan again in this request (`replan`), reading
+        // what the question read. It writes only in this project.
+        {
+          requestId,
+          projectIds: lastProjects(conv.display).map((p) => p.id),
+          noOperation: true,
+        },
       );
     });
     if (j.outcome?.kind !== 'refused' || j.outcome.why !== 'gone') {

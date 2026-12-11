@@ -23,6 +23,7 @@ import {
 } from './planChanges.js';
 import { useExport } from './exportContext.js';
 import { t, tx } from '../../lib/i18n.js';
+import { humanizeError } from '../../lib/errors.js';
 
 // A proposed change set, row by row, with its apply controls.
 // A proposed plan: what it does in one line, every change as a row under the
@@ -54,6 +55,9 @@ export const PlanCard = ({
   // document locked elsewhere, a change the server refused), in the
   // service's words, as the record keeps it (`refused`).
   refused = null,
+  // What to do instead of planning again as before, in the service's words
+  // (`advice`): "Ask the assistant to plan again without the delete."
+  advice = null,
   // How a plan that wrote was approved, as the record keeps it.
   recordedAsHuman,
   recordedAsUnverified = false,
@@ -148,9 +152,10 @@ export const PlanCard = ({
         undecided && 'border-primary/40 bg-primary/5',
         status === 'applied' && 'border-success/40 bg-success/5',
         partial && 'border-warning/40 bg-warning/10',
-        // An out-of-date plan stays legible until it is dismissed: why it was
-        // not applied is read at the place Approve was pressed.
-        (status === 'discarded' || (stale && dismissed) || superseded) && 'opacity-60',
+        // An out-of-date plan Plaid asked a new plan for stays legible: why it
+        // was not applied is read at the place Approve was pressed, beside
+        // the new plan. Any other fades, as it did.
+        (status === 'discarded' || (stale && !replanned) || superseded) && 'opacity-60',
       )}
     >
       {/* The summary wraps in its own column, so a badge keeps to the first
@@ -372,7 +377,7 @@ export const PlanCard = ({
             </p>
           ) : (
             !dismissed &&
-            !readOnly && <p className="mt-1">{t('Ask the assistant to plan again.')}</p>
+            !readOnly && <p className="mt-1">{advice || t('Ask the assistant to plan again.')}</p>
           )}
         </div>
       )}
@@ -399,7 +404,9 @@ export const PlanCard = ({
           data-testid="plan-refused"
           className="mt-2 rounded-md border bg-muted/60 px-3 py-2 text-sm text-foreground"
         >
-          {refused}
+          {/* Filtered as the toast for the same failure is: a server's text
+              naming an id is not shown. */}
+          {humanizeError(new Error(refused), t('Failed to apply the changes.'))}
         </p>
       )}
       {undecided && !nothingToWrite && !readOnly && (

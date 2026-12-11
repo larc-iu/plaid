@@ -4,6 +4,7 @@ import { PlanCard } from './PlanCard.jsx';
 import { Turn } from './Turn.jsx';
 import { applyToasts, changesTheView } from './jobs.js';
 import { conversationToMarkdown } from './exportMarkdown.js';
+import { RECORD_PROTOCOL } from './useAssistantAvailable.js';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../../lib/notify.js';
 
 vi.mock('../../lib/notify.js', () => ({
@@ -64,8 +65,9 @@ describe('an out-of-date plan', () => {
     // After the rows, where the buttons were.
     const table = view.container.querySelector('table');
     expect(table.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Not faded, and not an alarm.
-    expect(view.container.firstElementChild.className).not.toContain('opacity-60');
+    // Not an alarm. No new plan was asked for: faded, as an out-of-date
+    // card always was.
+    expect(view.container.firstElementChild.className).toContain('opacity-60');
     expect(box.className).not.toMatch(/destructive|danger|red-/);
     expect(box.className).toContain('text-foreground');
     expect(buttons(view.container).some((b) => b.includes('Approve'))).toBe(false);
@@ -77,6 +79,8 @@ describe('an out-of-date plan', () => {
     const view = await card({ replanned: true, replanning: true });
     const line = view.container.querySelector('[data-testid=replan-line]');
     expect(line.textContent).toBe('The assistant is making a new plan.');
+    // Beside the new plan, not faded.
+    expect(view.container.firstElementChild.className).not.toContain('opacity-60');
     expect(view.container.textContent).not.toContain('Ask the assistant to plan again.');
     expect(
       buttons(view.container).some((b) => b.includes('Approve') || b.includes('Discard')),
@@ -106,6 +110,15 @@ describe('an out-of-date plan', () => {
     expect(view.container.firstElementChild.className).toContain('opacity-60');
     expect(view.container.querySelector('[data-testid=stale-reason]').textContent).toBe(
       `Not applied. ${REASON}`,
+    );
+    await view.unmount();
+  });
+
+  it('says what to do instead when the service said it', async () => {
+    const advice = 'Ask the assistant to plan again without the delete.';
+    const view = await card({ advice });
+    expect(view.container.querySelector('[data-testid=stale-reason]').textContent).toBe(
+      `Not applied. ${REASON}${advice}`,
     );
     await view.unmount();
   });
@@ -162,6 +175,20 @@ describe('the approval that ended out of date', () => {
       expect(f).not.toHaveBeenCalled();
   });
 
+  it('says nothing for a tab that rejoined it before it became the new plan’s turn', () => {
+    vi.clearAllMocks();
+    // Still an apply to that tab, answered as a turn.
+    applyToasts(job({ outcome: { kind: 'turn', message: 'Planned again.' } }), 'x');
+    expect(notifySuccess).not.toHaveBeenCalled();
+    expect(changesTheView(job({ outcome: { kind: 'turn', message: 'x' } }))).toBe(false);
+  });
+
+  it('leaves a lost contact during the new plan to the turn, which warns once', () => {
+    vi.clearAllMocks();
+    applyToasts(job({ kind: 'turn', replanned: true, error: { pending: true } }), 'x');
+    expect(notifyWarning).not.toHaveBeenCalled();
+  });
+
   it('changes nothing on screen', () => {
     expect(changesTheView(job({ outcome: { kind: 'stale', message: 'x' } }))).toBe(false);
     expect(changesTheView(job({ kind: 'turn', replanned: true, outcome: { kind: 'turn' } }))).toBe(
@@ -190,7 +217,9 @@ describe('an approval that turns into a new plan', () => {
       }),
     };
     let seen;
-    client.messages.requestService = vi.fn(async (_p, _s, _data, _t, onProgress) => {
+    let sent;
+    client.messages.requestService = vi.fn(async (_p, _s, data, _t, onProgress, _sig, opts) => {
+      sent = { data, opts };
       onProgress({ message: 'Thinking…', replan: true, recorded: true });
       const j = jobFor('c1');
       seen = { kind: j.kind, replanned: j.replanned };
@@ -201,12 +230,23 @@ describe('an approval that turns into a new plan', () => {
     const j = startApply({
       store: { client, userId: 'u1', app: 'igt', projectId: 'p1' },
       service: { serviceId: 'igt:assist' },
-      conv: { id: 'c1', messages: [], display: [{ kind: 'assistant', plan, status: null }] },
+      conv: {
+        id: 'c1',
+        messages: [],
+        display: [
+          { kind: 'user', text: 'gloss it', projects: [{ id: 'p2', name: 'Other' }] },
+          { kind: 'assistant', plan, status: null },
+        ],
+      },
       plan,
       asHuman: false,
       asUnverified: true,
     });
     await j.promise;
+    // The page names its record protocol, and the projects the conversation
+    // reads are in the token, so the new plan reads what the question read.
+    expect(sent.data.record).toBe(RECORD_PROTOCOL);
+    expect(sent.opts.projectIds).toEqual(['p2']);
     expect(seen.kind).toBe('turn');
     expect(seen.replanned).toBe(true);
     expect(seen.conv.display[1]).toMatchObject({ auto: 'replan' });
@@ -227,5 +267,15 @@ describe('an approval that wrote nothing and left the plan undecided', () => {
     const applied = await card({ status: 'applied', reason: null, refused: why });
     expect(applied.container.querySelector('[data-testid=plan-refused]')).toBeNull();
     await applied.unmount();
+  });
+
+  it('shows no server text that names an id, as the toast does not', async () => {
+    const why =
+      'Failed to apply the plan: span 0192aaaa-bbbb-7ccc-8ddd-eeeeffff0000 has a value the layer refuses. Nothing was written.';
+    const view = await card({ status: null, reason: null, refused: why });
+    expect(view.container.querySelector('[data-testid=plan-refused]').textContent).toBe(
+      'Failed to apply the changes.',
+    );
+    await view.unmount();
   });
 });

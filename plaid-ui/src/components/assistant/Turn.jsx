@@ -528,6 +528,7 @@ export const Turn = ({
             unwritten={item.unwritten}
             unknown={!!item.unknown}
             reason={item.reason || null}
+            advice={item.advice || null}
             replanned={!!item.replanned}
             replanning={replanning}
             refused={item.refused?.message || null}

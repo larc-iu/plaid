@@ -29,7 +29,10 @@ import { t } from '../../lib/i18n.js';
 // And only one that writes the conversation record itself, taking a request
 // for each thing the reader does (`extras.record` 4, plaid_agent/core/ops.py):
 // this page writes none of it. The assistants are restarted with a deploy.
-const RECORD_PROTOCOL = 4;
+// Every request names it too (`record`), and a service of another protocol
+// refuses it with "This page is out of date. Reload it to keep going.": a
+// page left open over a deploy keeps the list it found.
+export const RECORD_PROTOCOL = 4;
 
 export const assistantsAmong = (services, app) =>
   filterServicesByTask(services || [], TASKS.ASSIST).filter(

@@ -8,6 +8,8 @@
 // `records` is the Map the fake client's `userData` reads. Each op is logged
 // in `ops`, newest last, with what it was sent.
 
+import { RECORD_PROTOCOL } from '../components/assistant/useAssistantAvailable.js';
+
 export const LEASE_MS = 5 * 60 * 1000;
 
 const now = () => new Date().toISOString();
@@ -67,6 +69,9 @@ export const fakeAssistantService = (
       const conv = records.get(k.conv);
       const refused = (why, message) => ({ kind: 'refused', why, message, meta: meta ?? null });
       if (fake.refuse) return fake.refuse(data);
+      // As the service: a page of another record protocol is told to reload.
+      if (data.record !== RECORD_PROTOCOL)
+        throw new Error('This page is out of date. Reload it to keep going.');
       const holdFree = () => {
         const h = meta?.holder;
         return (
