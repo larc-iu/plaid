@@ -56,7 +56,7 @@ import { defaultFieldName } from '../../import/elan/buildDocuments';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useElanBatch } from './elan/useElanBatch';
 import { fieldTierEntries, partitionPicked } from '@/import/elan/session';
-import { ElanProblems, ElanTierReview, SchemaMismatch } from './elan/ElanTierReview.jsx';
+import { ElanProblems, ElanTierReview } from './elan/ElanTierReview.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
 import { NAMED_ROLES, SCOPE_OF_ROLE } from '@/import/elan/schema';
 import { ElanFiles } from './elan/ElanFiles.jsx';
@@ -490,106 +490,90 @@ export const ImportElanDocuments = () => {
 
         {(stage === 'review' || stage === 'running') && batch.comparison && project && (
           <div className="flex flex-col gap-6">
-            {!batch.comparison.consistent && (
-              <SchemaMismatch
-                batch={batch}
-                onReset={() => {
-                  batch.reset();
-                  setStage('pick');
-                }}
-              />
+            <ElanFiles
+              files={batch.files}
+              mediaFiles={batch.mediaFiles}
+              media={batch.media}
+              durations={durations}
+              sampleRates={sampleRates}
+              mixQuality={mixQuality}
+              onMixQuality={setMixQuality}
+              maxBytes={limits?.mediaFileBytes ?? null}
+              editable={editable}
+              converting={conversion.converting}
+              documents={batch.build?.documents ?? null}
+              imported={imported}
+              projectId={projectId}
+              priorMode={priorMode}
+              onPriorMode={setPriorMode}
+              onAddFiles={() => fileInputRef.current?.click()}
+              onRemoveEaf={batch.removeEaf}
+              onRemoveMedia={batch.removeMedia}
+              onConvert={conversion.convertRecordings}
+              onStopConverting={conversion.stopConverting}
+              recordMediaName={batch.recordMediaName}
+              onRecordMediaName={batch.setRecordMediaName}
+            />
+
+            <ElanTierReview
+              batch={batch}
+              editable={editable}
+              renderFieldControl={renderFieldControl}
+              rowNote={rowNote}
+            />
+
+            <ElanPreview build={batch.build} />
+
+            <ElanProblems batch={batch} />
+
+            {runError && (
+              <Panel tone="error" title={t('Failed to import')}>
+                <p className="mt-1 text-xs">{runError.message}</p>
+                {runError.landed > 0 && (
+                  <p className="mt-1 text-xs">
+                    {t(
+                      '{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}',
+                      { n: runError.landed },
+                    )}
+                  </p>
+                )}
+              </Panel>
             )}
 
-            {batch.comparison.consistent && (
-              <>
-                <ElanFiles
-                  files={batch.files}
-                  mediaFiles={batch.mediaFiles}
-                  media={batch.media}
-                  durations={durations}
-                  sampleRates={sampleRates}
-                  mixQuality={mixQuality}
-                  onMixQuality={setMixQuality}
-                  maxBytes={limits?.mediaFileBytes ?? null}
-                  editable={editable}
-                  converting={conversion.converting}
-                  documents={batch.build?.documents ?? null}
-                  imported={imported}
-                  projectId={projectId}
-                  priorMode={priorMode}
-                  onPriorMode={setPriorMode}
-                  onAddFiles={() => fileInputRef.current?.click()}
-                  onRemoveEaf={batch.removeEaf}
-                  onRemoveMedia={batch.removeMedia}
-                  onConvert={conversion.convertRecordings}
-                  onStopConverting={conversion.stopConverting}
-                  recordMediaName={batch.recordMediaName}
-                  onRecordMediaName={batch.setRecordMediaName}
-                />
+            {log.length > 0 && <WarningLog log={log} />}
 
-                <ElanTierReview
-                  batch={batch}
-                  editable={editable}
-                  renderFieldControl={renderFieldControl}
-                  rowNote={rowNote}
-                />
-
-                <ElanPreview build={batch.build} />
-
-                <ElanProblems batch={batch} />
-
-                {runError && (
-                  <Panel tone="error" title={t('Failed to import')}>
-                    <p className="mt-1 text-xs">{runError.message}</p>
-                    {runError.landed > 0 && (
-                      <p className="mt-1 text-xs">
-                        {t(
-                          '{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}',
-                          { n: runError.landed },
-                        )}
-                      </p>
-                    )}
-                  </Panel>
-                )}
-
-                {log.length > 0 && <WarningLog log={log} />}
-
-                {stage === 'running' && progress && (
-                  <div className="flex flex-col gap-2">
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full bg-primary transition-all"
-                        style={{ width: `${Math.min(100, Math.round(progress.pct))}%` }}
-                      />
-                    </div>
-                    <p className="text-xs text-muted-foreground">{progress.label}</p>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button onClick={startImport} disabled={!canRun}>
-                    {runError ? (
-                      <>
-                        <RefreshCw className="h-4 w-4" /> {t('Retry import')}
-                      </>
-                    ) : (
-                      t('Import')
-                    )}
-                  </Button>
-                  {stage === 'running' && (
-                    <Button variant="outline" onClick={() => (stopRef.current = true)}>
-                      <Square className="h-4 w-4" /> {t('Stop')}
-                    </Button>
-                  )}
-                  <Button variant="outline" asChild>
-                    <Link to={projectHref}>{t('Cancel')}</Link>
-                  </Button>
-                  <span className="ms-2 text-xs text-muted-foreground">
-                    {elanCounts(batch.build)}
-                  </span>
+            {stage === 'running' && progress && (
+              <div className="flex flex-col gap-2">
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${Math.min(100, Math.round(progress.pct))}%` }}
+                  />
                 </div>
-              </>
+                <p className="text-xs text-muted-foreground">{progress.label}</p>
+              </div>
             )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={startImport} disabled={!canRun}>
+                {runError ? (
+                  <>
+                    <RefreshCw className="h-4 w-4" /> {t('Retry import')}
+                  </>
+                ) : (
+                  t('Import')
+                )}
+              </Button>
+              {stage === 'running' && (
+                <Button variant="outline" onClick={() => (stopRef.current = true)}>
+                  <Square className="h-4 w-4" /> {t('Stop')}
+                </Button>
+              )}
+              <Button variant="outline" asChild>
+                <Link to={projectHref}>{t('Cancel')}</Link>
+              </Button>
+              <span className="ms-2 text-xs text-muted-foreground">{elanCounts(batch.build)}</span>
+            </div>
           </div>
         )}
 

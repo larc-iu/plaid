@@ -463,8 +463,8 @@ async function readElan(files) {
   return { parsed, media };
 }
 
-/** The node of session `s` holding tier `id`. */
-const nodeWith = (s, id) => s.comparison.nodes.find((n) => n.tierIds.includes(id));
+/** The row of session `s` holding the tier `ref` (schema.js refOf). */
+const nodeWith = (s, ref) => s.comparison.nodes.find((n) => n.refs.includes(ref));
 
 function reviewElan(source, answers, { mint }) {
   let s = adoptBatch(emptySession(), source.parsed);
@@ -533,17 +533,13 @@ function reviewElan(source, answers, { mint }) {
         .join('; ')}.`,
     );
   }
-  if (!s.comparison.consistent) {
-    problems.push(
-      `These files disagree about what a tier is: ${s.comparison.differences
-        .map((d) => d.tier ?? d.role)
-        .join(', ')}. Convert them separately, or make the tiers match in ELAN first.`,
-    );
-  }
 
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
 
   const nodes = before.comparison.nodes;
+  const total = before.files.length;
+  // A row in some files only names them, and a row that holds its tier in
+  // some files while other rows hold it in others names those rows.
   const rows = nodes.map((n) => ({
     key: n.key,
     label: [nodeLabel(n), ...(n.aliases ?? [])].join(' / '),
@@ -554,8 +550,27 @@ function reviewElan(source, answers, { mint }) {
       filled: n.filledCount,
       participants: n.participants,
       files: n.fileCount ?? null,
+      ...(n.files.length < total ? { fileNames: n.files } : {}),
+      ...(n.others.length ? { others: n.others } : {}),
     },
   }));
+  // A key this table no longer has, because the row it named is now a row
+  // for each name the tier has in the files, cannot say which of them it
+  // means.
+  for (const id of ['roles', 'fieldNames']) {
+    const raw = answers.raw(id);
+    if (!raw || typeof raw !== 'object') continue;
+    for (const key of Object.keys(raw)) {
+      if (nodes.some((n) => n.key === key)) continue;
+      const parts = nodes.filter((n) => n.splitFrom === key);
+      if (!parts.length) continue;
+      throw new ChoiceError(
+        `Choice "${id}": "${key}" is now ${parts.length} rows, one for each name the tier has in these files: ${parts
+          .map((n) => `"${n.key}" (${nodeLabel(n)}, in ${n.files.join(', ')})`)
+          .join(', ')}. Give each its own answer.`,
+      );
+    }
+  }
   const roles = answers.given('roles', {
     type: 'each',
     label: message('What each tier becomes'),
@@ -572,7 +587,7 @@ function reviewElan(source, answers, { mint }) {
     value: before.fieldNames,
     name: true,
   });
-  const tierOf = new Map(nodes.map((n) => [n.key, n.tierIds[0]]));
+  const tierOf = new Map(nodes.map((n) => [n.key, n.refs[0]]));
   const keyNow = (key) => nodeWith(s, tierOf.get(key))?.key;
   // Two keys a merge made one tier take one answer.
   for (const [id, given] of [

@@ -267,7 +267,8 @@ describe('tier schema', () => {
     const a = signatureOf(tierSchema(readEaf(ANA, 'a.eaf')));
     const b = signatureOf(tierSchema(readEaf(bo, 'b.eaf')));
     expect(a).toBe(b);
-    expect(compareSchemas([readEaf(ANA, 'a.eaf'), readEaf(bo, 'b.eaf')]).consistent).toBe(true);
+    const { nodes } = compareSchemas([readEaf(ANA, 'a.eaf'), readEaf(bo, 'b.eaf')]);
+    expect(nodes.every((n) => n.fileCount === 2 && !n.others.length)).toBe(true);
   });
 
   it('reads every file of a batch, not only the first with that shape', () => {
@@ -305,7 +306,7 @@ describe('tier schema', () => {
       readEaf(ANA, 'a2.eaf'),
       readEaf(noGloss, 'odd.eaf'),
     ]);
-    expect(result.consistent).toBe(true);
+    expect(result.nodes.filter((n) => n.others.length)).toEqual([]);
     expect(result.groups).toHaveLength(2);
     const filesOf = (name) => result.nodes.find((n) => n.baseName === name).fileCount;
     expect(['wd', 'mb', 'ge', 'ft'].map(filesOf)).toEqual([3, 2, 2, 2]);
@@ -1158,17 +1159,13 @@ describe('tier names differing only in case', () => {
       tiers: [{ id: 'phrase', type: 'u', anns: [['a1', 'hola', 0, 100]] }],
     });
     const result = compareSchemas([readEaf(upper, 'a.eaf'), readEaf(lower, 'b.eaf')]);
-    expect(result.consistent).toBe(false);
-    expect(result.differences).toEqual([
-      {
-        role: ROLES.UTTERANCE,
-        variants: [
-          { name: 'Phrase', files: ['a.eaf'] },
-          { name: 'phrase', files: ['b.eaf'] },
-        ],
-        nearMiss: true,
-      },
+    // A row each, each saying the other holds the sentences of the other file,
+    // and the pair offered as a merge.
+    expect(result.nodes.map((n) => [n.key, n.files, n.others])).toEqual([
+      ['Phrase:u|a.eaf', ['a.eaf'], ['phrase:u|b.eaf']],
+      ['phrase:u|b.eaf', ['b.eaf'], ['Phrase:u|a.eaf']],
     ]);
+    expect(result.nearMisses.map((g) => g.names)).toEqual([['Phrase', 'phrase']]);
   });
 
   it('has no collisions to report in an ordinary file', () => {
@@ -1208,14 +1205,14 @@ describe('tier names differing only in case', () => {
     const parsed = [readEaf(withName('Phrase'), 'a.eaf'), readEaf(withName('phrase'), 'b.eaf')];
     // The typo splits the batch, and the near miss is found across the groups.
     const split = compareSchemas(parsed);
-    expect(split.consistent).toBe(false);
+    expect(split.nodes).toHaveLength(2);
     expect(split.nearMisses).toEqual([
       { fold: 'phrase', names: ['Phrase', 'phrase'], differsBy: 'capitalization', mergeable: true },
     ]);
     // Merging is the way forward that does not mean editing the files in ELAN.
     const merged = compareSchemas(parsed, new Map([['phrase', 'Phrase']]));
-    expect(merged.consistent).toBe(true);
     expect(merged.nodes).toHaveLength(1);
+    expect(merged.nodes[0]).toMatchObject({ key: 'Phrase:u', fileCount: 2, others: [] });
   });
 
   it('refuses to offer a merge that renaming could not actually perform', () => {
@@ -1278,7 +1275,7 @@ describe('tier names differing only in case', () => {
 
       const both = { phrase: 'Phrase', translation: 'Translation' };
       const built = compareSchemas(files(), new Map(Object.entries(both)));
-      expect(built.consistent).toBe(true);
+      expect(built.nodes.every((n) => n.fileCount === 2)).toBe(true);
       expect(built.nodes.map((n) => n.baseName).sort()).toEqual(['Phrase', 'Translation']);
 
       const parted = nearMissesUnder(files(), groups, { ...both, phrase: 'separate' });
@@ -2006,7 +2003,7 @@ describe('a batch of FLEx texts exported in different shapes', () => {
   it('is one mapping table, each row holding the tiers of every file it is in', () => {
     const result = compareSchemas(batch());
     expect(result.groups).toHaveLength(3);
-    expect(result.consistent).toBe(true);
+    expect(result.nodes.filter((n) => n.others.length)).toEqual([]);
     const row = (name) => result.nodes.find((n) => n.baseName === name);
     const sentences = result.nodes.find((n) => result.suggested[n.key] === ROLES.UTTERANCE);
     expect(sentences.baseName).toBe('A_phrase-txt-qaa-x-dim');
@@ -2065,24 +2062,30 @@ describe('a batch of FLEx texts exported in different shapes', () => {
     ).toBe(false);
   });
 
-  it('refuses files that make one tier two different things', () => {
+  it('gives a tier that is two different things a row for each, and imports both', () => {
     // `Mood` under the words in one file and under the sentences in the
-    // others: one answer in the mapping table would be wrong for some.
+    // others: a row for each, answered on its own.
     const wordMood = flexViaElan().replace(
       /<TIER TIER_ID="Mood" LINGUISTIC_TYPE_REF="Mood" PARENT_REF="A_phrase-segnum-en">.*?<\/TIER>/,
       '<TIER TIER_ID="Mood" LINGUISTIC_TYPE_REF="Mood" PARENT_REF="A_word-txt-qaa-x-dim"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="md9" ANNOTATION_REF="w1"><ANNOTATION_VALUE>x</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>',
     );
     const result = compareSchemas([...batch(), readEaf(wordMood, 'odd.eaf')]);
-    expect(result.consistent).toBe(false);
-    expect(result.differences).toEqual([
-      {
-        tier: 'Mood',
-        variants: [
-          { role: ROLES.SENTENCE_FIELD, files: ['a.eaf', 'b.eaf', 'c.eaf', 'd.eaf'] },
-          { role: ROLES.WORD_FIELD, files: ['odd.eaf'] },
-        ],
-      },
+    const moods = result.nodes.filter((n) => n.baseName === 'Mood');
+    expect(moods.map((n) => [result.suggested[n.key], n.files])).toEqual([
+      [ROLES.SENTENCE_FIELD, ['a.eaf', 'b.eaf', 'c.eaf', 'd.eaf']],
+      [ROLES.WORD_FIELD, ['odd.eaf']],
     ]);
+    expect(moods[0].others).toEqual([moods[1].key]);
+    expect(moods[1].others).toEqual([moods[0].key]);
+    expect(validateBatch(result, result.suggested)).toEqual([]);
+    const built = buildElanBatch(result, result.suggested);
+    expect(built.documents).toHaveLength(5);
+    expect(built.documents[4].words[0].fields.Mood).toBe('x');
+    expect(built.documents[0].sentences[0].fields.Mood).toBe('declarative');
+    // Each row is its own answer.
+    const off = buildElanBatch(result, { ...result.suggested, [moods[1].key]: ROLES.OFF });
+    expect(off.documents[4].words[0].fields.Mood).toBeUndefined();
+    expect(off.documents[0].sentences[0].fields.Mood).toBe('declarative');
   });
 });
 

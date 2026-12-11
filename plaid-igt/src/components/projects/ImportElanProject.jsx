@@ -4,12 +4,11 @@
 // written, import/elan/plan.js, then sent to core in one request, or a few
 // for a corpus past the server's request size) → done.
 //
-// The batch is refused outright when a tier becomes different things in
-// different files. One mapping is applied to the whole corpus, so such a file
-// would be imported under decisions that were never made for it. Files whose
-// trees differ otherwise are one batch: see import/elan/schema.js for how
-// their tiers are matched (participants are normalized out, so files by
-// different speakers still match).
+// One mapping table is answered for the whole corpus. Files whose trees
+// differ are still one batch: see import/elan/schema.js for how their tiers
+// are matched (participants are normalized out, so files by different
+// speakers still match). A tier that becomes different things in different
+// files is a row for each, answered on its own.
 //
 // Reading the batch and mapping its tiers is `useElanBatch` + `ElanTierReview`,
 // shared with ImportElanDocuments, which runs the same import into a project
@@ -41,7 +40,7 @@ import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useElanBatch } from './elan/useElanBatch';
 import { ELAN_IMPORT_KIND, ELAN_PROJECT_NAME, partitionPicked } from '@/import/elan/session';
-import { ElanProblems, ElanTierReview, SchemaMismatch } from './elan/ElanTierReview.jsx';
+import { ElanProblems, ElanTierReview } from './elan/ElanTierReview.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanFiles } from './elan/ElanFiles.jsx';
 import { ElanPreview } from './elan/ElanPreview.jsx';
@@ -211,77 +210,61 @@ export const ImportElanProject = () => {
 
         {(stage === 'review' || stage === 'running') && batch.comparison && (
           <div className="flex flex-col gap-6">
-            {!batch.comparison.consistent && (
-              <SchemaMismatch
-                batch={batch}
-                onReset={() => {
-                  batch.reset();
-                  setStage('pick');
-                }}
-              />
-            )}
+            <ProjectNameField
+              id="project-name"
+              value={projectName}
+              onChange={setProjectName}
+              disabled={!editable}
+            />
 
-            {batch.comparison.consistent && (
-              <>
-                <ProjectNameField
-                  id="project-name"
-                  value={projectName}
-                  onChange={setProjectName}
-                  disabled={!editable}
-                />
+            <ElanFiles
+              files={batch.files}
+              mediaFiles={batch.mediaFiles}
+              media={batch.media}
+              durations={durations}
+              sampleRates={sampleRates}
+              mixQuality={mixQuality}
+              onMixQuality={setMixQuality}
+              maxBytes={limits?.mediaFileBytes ?? null}
+              editable={editable}
+              converting={conversion.converting}
+              documents={batch.build?.documents ?? null}
+              onAddFiles={() => fileInputRef.current?.click()}
+              onRemoveEaf={batch.removeEaf}
+              onRemoveMedia={batch.removeMedia}
+              onConvert={conversion.convertRecordings}
+              onStopConverting={conversion.stopConverting}
+              recordMediaName={batch.recordMediaName}
+              onRecordMediaName={batch.setRecordMediaName}
+            />
 
-                <ElanFiles
-                  files={batch.files}
-                  mediaFiles={batch.mediaFiles}
-                  media={batch.media}
-                  durations={durations}
-                  sampleRates={sampleRates}
-                  mixQuality={mixQuality}
-                  onMixQuality={setMixQuality}
-                  maxBytes={limits?.mediaFileBytes ?? null}
-                  editable={editable}
-                  converting={conversion.converting}
-                  documents={batch.build?.documents ?? null}
-                  onAddFiles={() => fileInputRef.current?.click()}
-                  onRemoveEaf={batch.removeEaf}
-                  onRemoveMedia={batch.removeMedia}
-                  onConvert={conversion.convertRecordings}
-                  onStopConverting={conversion.stopConverting}
-                  recordMediaName={batch.recordMediaName}
-                  onRecordMediaName={batch.setRecordMediaName}
-                />
+            <ElanTierReview batch={batch} editable={editable} />
 
-                <ElanTierReview batch={batch} editable={editable} />
+            <ElanPreview build={batch.build} />
 
-                <ElanPreview build={batch.build} />
+            <ElanProblems batch={batch} />
 
-                <ElanProblems batch={batch} />
+            <ImportRunPanel
+              stage={stage}
+              runError={runError}
+              stopped={stopped}
+              unfinished={unfinished}
+              client={client}
+              onDeleted={clearUnfinished}
+              progress={progress}
+              onStop={stop}
+            >
+              {log.length > 0 && <WarningLog log={log} />}
+            </ImportRunPanel>
 
-                <ImportRunPanel
-                  stage={stage}
-                  runError={runError}
-                  stopped={stopped}
-                  unfinished={unfinished}
-                  client={client}
-                  onDeleted={clearUnfinished}
-                  progress={progress}
-                  onStop={stop}
-                >
-                  {log.length > 0 && <WarningLog log={log} />}
-                </ImportRunPanel>
-
-                <div className="flex items-center gap-2">
-                  {!unfinished && (
-                    <Button onClick={startImport} disabled={!canRun}>
-                      {t('Import')}
-                    </Button>
-                  )}
-                  <span className="ms-2 text-xs text-muted-foreground">
-                    {elanCounts(batch.build)}
-                  </span>
-                </div>
-              </>
-            )}
+            <div className="flex items-center gap-2">
+              {!unfinished && (
+                <Button onClick={startImport} disabled={!canRun}>
+                  {t('Import')}
+                </Button>
+              )}
+              <span className="ms-2 text-xs text-muted-foreground">{elanCounts(batch.build)}</span>
+            </div>
           </div>
         )}
 

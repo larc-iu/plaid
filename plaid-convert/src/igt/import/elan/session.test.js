@@ -14,6 +14,7 @@ import {
   undecidedNearMisses,
 } from './session.js';
 import { readEaf } from './readEaf.js';
+import { english } from '../../../../test/english.js';
 import { readTextGrid } from './readTextGrid.js';
 import { compareSchemas, ROLES } from './schema.js';
 import { defaultFieldName, matchMediaFiles } from './buildDocuments.js';
@@ -119,14 +120,23 @@ describe('adopting a batch', () => {
     expect(s.rolesChosen.size).toBe(0);
   });
 
-  it('suggests nothing, refuses nothing and builds nothing while the files disagree', () => {
+  it('gives files whose sentence tiers are named differently a row each, and builds both', () => {
     const one = readEaf(eaf([{ id: 'A', anns: [['a1', 'x', 0, 100]] }]), 'one.eaf');
     // The sentences are tier A in one file and tier B in the other.
     const two = readEaf(eaf([{ id: 'B', anns: [['b1', 'y', 0, 100]] }]), 'two.eaf');
-    const s = adoptBatch(emptySession(), [one, two]);
-    expect(s.comparison.consistent).toBe(false);
-    expect(Object.values(s.roles)).toEqual([]);
+    let s = adoptBatch(emptySession(), [one, two]);
+    expect(s.comparison.nodes.map((n) => [n.key, n.files, s.roles[n.key]])).toEqual([
+      ['A:u|one.eaf', ['one.eaf'], ROLES.UTTERANCE],
+      ['B:u|two.eaf', ['two.eaf'], ROLES.UTTERANCE],
+    ]);
     expect(sessionProblems(s)).toEqual([]);
+    const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    expect(build.documents.map((d) => d.body)).toEqual(['x', 'y']);
+    // Leaving one out leaves its file with no sentences, which is said of it.
+    s = setRole(s, 'B:u|two.eaf', ROLES.OFF);
+    expect(english(sessionProblems(s))).toEqual([
+      '1 of 2 files has no tier mapped to Sentences: two.eaf.',
+    ]);
     expect(sessionBuild(s, { media: matchMediaFiles(s.files, []) })).toBeNull();
   });
 
@@ -191,7 +201,7 @@ describe('giving a tier a role', () => {
     const before = { ...s.roles };
     s = setRole(s, keyOf(s, 'ft'), ROLES.OFF);
     expect(s.roles).toEqual({ ...before, [keyOf(s, 'ft')]: ROLES.OFF });
-    expect([...s.rolesChosen]).toEqual(['ft']);
+    expect([...s.rolesChosen]).toEqual(['story.eaf\u0000ft']);
   });
 
   // A translation tier before its transcription, on the same intervals, as a

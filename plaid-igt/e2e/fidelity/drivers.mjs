@@ -125,18 +125,12 @@ async function importElan(client, bytes, name) {
     .map((p) => new File([entries[p]], p.split('/').pop()));
   if (!files.length) throw new Error('the ELAN export holds no .eaf file');
 
-  // The screen refuses a batch whose files read a tier differently, and asks
-  // about tier names that differ only in spelling. Keeping those apart is the
-  // choice that decides nothing on the files' behalf.
+  // The screen asks about tier names that differ only in spelling. Keeping
+  // those apart is the choice that decides nothing on the files' behalf.
   const notes = [];
   const comparison = compareSchemas(files);
   if (comparison.nearMisses?.length) {
     notes.push(`near-miss tier names kept apart: ${JSON.stringify(comparison.nearMisses)}`);
-  }
-  if (!comparison.consistent) {
-    throw new Error(
-      `the ELAN import refuses the batch, files read a tier differently: ${JSON.stringify(comparison.differences)}`,
-    );
   }
   const nodes = comparison.nodes;
   const roles = comparison.suggested;

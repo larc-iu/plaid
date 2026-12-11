@@ -77,50 +77,21 @@ const choosingAgain = (choose) => ({
 const ROLE_LABEL = Object.fromEntries(ROLE_GROUPS.flatMap(([, options]) => options));
 const roleLabel = (role) => (ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role);
 
-const fileList = (files) =>
-  files.length > 3
-    ? t('{files}, +{n} more', { files: files.slice(0, 3).join(', '), n: files.length - 3 })
-    : files.join(', ');
-
 /** A row's name, with the other names its tier goes by in some files. */
 const rowLabel = (node) => [shownNodeLabel(node), ...(node.aliases ?? [])].join(' / ');
 
-export const SchemaMismatch = ({ batch, onReset }) => (
-  <>
-    {batch.nearMissGroups.length > 0 && (
-      <NearMisses
-        groups={batch.nearMissGroups}
-        choices={batch.nearMissChoices}
-        undecided={batch.undecidedNearMisses}
-        editable
-        onChoose={batch.chooseNearMiss}
-      />
-    )}
-    <Panel tone="error" title={t('These files disagree about what a tier is')}>
-      <p className="mt-1 text-xs">
-        {t('Import them separately, or make the tiers match in ELAN first.')}
-      </p>
-      <ul className="mt-2 flex flex-col gap-2 text-xs">
-        {batch.comparison.differences.map((d, i) => (
-          <li key={i}>
-            <span className="font-medium">{d.tier ?? roleLabel(d.role)}</span>:{' '}
-            {d.variants
-              .map((v) =>
-                d.tier
-                  ? t('{role} in {files}', { role: roleLabel(v.role), files: fileList(v.files) })
-                  : t('“{name}” in {files}', { name: v.name, files: fileList(v.files) }),
-              )
-              .join(' · ')}
-            {d.nearMiss && `. ${t('The names differ only in spelling.')}`}
-          </li>
-        ))}
-      </ul>
-      <Button variant="outline" size="sm" className="mt-3" onClick={onReset}>
-        {t('Choose different files')}
-      </Button>
-    </Panel>
-  </>
-);
+/** What another row that holds this row's tier in other files is mapped to. */
+const otherLine = (other, role) =>
+  role === ROLES.OFF
+    ? t('In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.', {
+        n: other.fileCount,
+        name: rowLabel(other),
+      })
+    : t('In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.', {
+        n: other.fileCount,
+        name: rowLabel(other),
+        role: roleLabel(role),
+      });
 
 const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
   <Panel
@@ -198,6 +169,16 @@ export const ElanTierReview = ({
   const { files, nodes, roles, fieldNames } = batch;
   const [showEmpty, setShowEmpty] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // The rows whose files are listed, by key.
+  const [filesShown, setFilesShown] = useState(() => new Set());
+  const toggleFiles = (key) =>
+    setFilesShown((shown) => {
+      const next = new Set(shown);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
   // A corpus template carries tiers nobody has filled in, and a row with
   // nothing in it and nothing to decide is what makes the rest hard to read.
   // One that has been given a role stays in view whatever it holds.
@@ -276,9 +257,19 @@ export const ElanTierReview = ({
                     {node.participants.length > 1
                       ? ` · ${t('{n} speakers', { n: node.participants.length })}`
                       : ''}
-                    {node.fileCount < files.length
-                      ? ` · ${t('in {n} of {total} files', { n: node.fileCount, total: files.length })}`
-                      : ''}
+                    {node.fileCount < files.length && (
+                      <>
+                        {' · '}
+                        <button
+                          type="button"
+                          className="hover:text-foreground hover:underline"
+                          aria-expanded={filesShown.has(node.key)}
+                          onClick={() => toggleFiles(node.key)}
+                        >
+                          {t('in {n} of {total} files', { n: node.fileCount, total: files.length })}
+                        </button>
+                      </>
+                    )}
                   </span>
                 </div>
                 {NAMED_ROLES.has(roles[node.key]) &&
@@ -322,6 +313,20 @@ export const ElanTierReview = ({
                   </SelectContent>
                 </Select>
               </div>
+              {(filesShown.has(node.key) || node.others?.length > 0) && (
+                <div
+                  className="flex flex-col gap-0.5 text-xs text-muted-foreground"
+                  style={{ paddingLeft: `${node.depth * 16}px` }}
+                >
+                  {filesShown.has(node.key) && <p>{(node.files ?? []).join(', ')}</p>}
+                  {(node.others ?? [])
+                    .map((key) => byKey.get(key))
+                    .filter(Boolean)
+                    .map((other) => (
+                      <p key={other.key}>{otherLine(other, roles[other.key] ?? ROLES.OFF)}</p>
+                    ))}
+                </div>
+              )}
               {(() => {
                 const note = rowNote?.(node);
                 return note ? (

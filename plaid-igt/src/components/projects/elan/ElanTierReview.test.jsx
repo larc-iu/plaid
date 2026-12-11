@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
-import { ElanTierReview, SchemaMismatch } from './ElanTierReview.jsx';
+import { ElanTierReview } from './ElanTierReview.jsx';
 import { ROLES } from '@/import/elan/schema';
 
 const NODE = {
@@ -122,38 +122,46 @@ describe('a batch whose files fall into several tier trees', () => {
     expect(text).not.toContain('in 3 of 3 files');
   });
 
-  it('refuses with the tier the files disagree about, and offers the merge of a typo', async () => {
+  it('says on a row what its tier is in the other files, and lists its own on demand', async () => {
+    const files = ['a.eaf', 'b.eaf', 'c.eaf', 'd.eaf'].map((fileName) => ({ fileName }));
+    const row = (key, baseName, inFiles, others, depth = 0) => ({
+      ...NODE,
+      key,
+      baseName,
+      depth,
+      files: inFiles,
+      fileCount: inFiles.length,
+      others,
+    });
+    const nodes = [
+      row('Phrase|a', 'Phrase', ['a.eaf', 'b.eaf', 'c.eaf'], ['utt|d']),
+      row('gloss|a', 'gloss', ['a.eaf', 'b.eaf', 'c.eaf'], ['gloss|d'], 1),
+      row('utt|d', 'utt', ['d.eaf'], ['Phrase|a']),
+      row('gloss|d', 'gloss', ['d.eaf'], ['gloss|a'], 1),
+    ];
+    const roles = {
+      'Phrase|a': ROLES.UTTERANCE,
+      'gloss|a': ROLES.WORD_FIELD,
+      'utt|d': ROLES.UTTERANCE,
+      'gloss|d': ROLES.OFF,
+    };
     view = await renderComponent(
-      <SchemaMismatch
-        batch={batchWith({
-          comparison: {
-            differences: [
-              {
-                tier: 'gloss',
-                variants: [
-                  { role: ROLES.WORD_FIELD, files: ['a.eaf', 'b.eaf'] },
-                  { role: ROLES.MORPH_FIELD, files: ['c.eaf'] },
-                ],
-              },
-              {
-                role: ROLES.UTTERANCE,
-                variants: [
-                  { name: 'Phrase', files: ['a.eaf'] },
-                  { name: 'phrase', files: ['b.eaf'] },
-                ],
-                nearMiss: true,
-              },
-            ],
-          },
-        })}
-        onReset={() => {}}
+      <ElanTierReview
+        batch={batchWith({ files, nodes, roles, nearMissGroups: [], undecidedNearMisses: [] })}
+        editable
       />,
     );
-    const text = view.container.textContent;
-    expect(text).toContain('gloss: Word field in a.eaf, b.eaf · Morpheme field in c.eaf');
-    expect(text).toContain(
-      'Sentences: “Phrase” in a.eaf · “phrase” in b.eaf. The names differ only in spelling.',
-    );
-    expect(decideBox(view.container).disabled).toBe(false);
+    const text = () => view.container.textContent;
+    expect(text()).toContain('In 1 other file, “utt” is mapped to Sentences.');
+    expect(text()).toContain('In 3 other files, “Phrase” is mapped to Sentences.');
+    expect(text()).toContain('In 1 other file, “gloss” is not imported.');
+    expect(text()).toContain('In 3 other files, “gloss” is mapped to Word field.');
+    // The files of a row are named when its count is clicked.
+    expect(text()).not.toContain('a.eaf, b.eaf, c.eaf');
+    const count = buttons(view.container).find((b) => b.textContent === 'in 3 of 4 files');
+    expect(count.getAttribute('aria-expanded')).toBe('false');
+    await view.step(() => count.click());
+    expect(text()).toContain('a.eaf, b.eaf, c.eaf');
+    expect(count.getAttribute('aria-expanded')).toBe('true');
   });
 });

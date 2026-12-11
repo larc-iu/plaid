@@ -15,7 +15,9 @@ import { readSubtitles } from '../subtitles/readSubtitles.js';
 import {
   canonicalOf,
   compareSchemas,
+  refOf,
   nearMissesUnder,
+  tierIdsIn,
   validateBatch,
   ROLES,
   SCOPE_OF_ROLE,
@@ -74,7 +76,7 @@ export const newFieldNames = (nodes, roles) => fieldWorksFieldNames(fieldTierEnt
 
 /**
  * A session with no files read. `roles` and `fieldNames` are by node key,
- * `rolesChosen` the tier ids whose role a person chose rather than took from
+ * `rolesChosen` the tiers (refs) whose role a person chose rather than took from
  * the suggestion, `nearMissChoices` the decision for each near-miss group by
  * its fold ('separate', or the name both are merged as).
  */
@@ -102,7 +104,7 @@ export const emptySession = () => ({
  *   once because some pairings only follow from the set (suggestFieldNames).
  */
 function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNames } = {}) {
-  const suggested = result.consistent ? result.suggested : {};
+  const suggested = result.suggested;
   const roleOf = { ...suggested };
   if (skipEmptyTiers) {
     for (const n of result.nodes) if (!n.annotationCount) roleOf[n.key] = ROLES.OFF;
@@ -192,40 +194,48 @@ export function removeFile(s, fileName, options) {
 export function setRole(s, key, role) {
   const nodes = s.comparison?.nodes ?? [];
   const node = nodes.find((n) => n.key === key);
-  const rolesChosen = node ? new Set([...s.rolesChosen, ...node.tierIds]) : s.rolesChosen;
+  const rolesChosen = node ? new Set([...s.rolesChosen, ...node.refs]) : s.rolesChosen;
   const files = s.files;
+  // Only in the files of the row: another file's tier of the same name may
+  // be another row.
   const flipped =
-    role === ROLES.UTTERANCE && node ? files.map((f) => preferTiers(f, node.tierIds)) : files;
+    role === ROLES.UTTERANCE && node
+      ? files.map((f) => preferTiers(f, tierIdsIn(node, f.fileName)))
+      : files;
   if (flipped.every((f, i) => f === files[i])) {
     return { ...s, rolesChosen, roles: { ...s.roles, [key]: role } };
   }
+  // Roles and names by tier, file and id (refOf), which a re-read keeps.
   const roleOf = new Map();
   const nameOf = new Map();
   for (const n of nodes) {
-    for (const id of n.tierIds) {
-      roleOf.set(id, s.roles[n.key]);
-      nameOf.set(id, s.fieldNames[n.key]);
+    for (const ref of n.refs) {
+      roleOf.set(ref, s.roles[n.key]);
+      nameOf.set(ref, s.fieldNames[n.key]);
     }
   }
-  // What each moved tier now hangs under, by tier id.
-  const chosen = new Set(node.tierIds);
+  // What each moved tier now hangs under.
+  const chosen = new Set(node.refs);
   flipped.forEach((f, i) => {
     f.tiers.forEach((tier, j) => {
       const was = files[i].tiers[j];
-      if (tier.parentRef === was.parentRef || !chosen.has(tier.parentRef)) return;
-      const had = roleOf.get(tier.id);
+      if (tier.parentRef === was.parentRef || !chosen.has(refOf(f.fileName, tier.parentRef))) {
+        return;
+      }
+      const ref = refOf(f.fileName, tier.id);
+      const had = roleOf.get(ref);
       // Chosen BEFORE this pick: the tier picked now is in `rolesChosen` too,
       // and it is set to the sentences below whatever it was.
-      if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || s.rolesChosen.has(tier.id))) return;
+      if (had !== ROLES.UTTERANCE && (had !== ROLES.OFF || s.rolesChosen.has(ref))) return;
       roleOf.set(
-        tier.id,
+        ref,
         f.linguisticTypes[tier.typeRef]?.constraint === 'Symbolic_Association'
           ? ROLES.SENTENCE_FIELD
           : ROLES.ALIGNMENT,
       );
     });
   });
-  for (const id of node.tierIds) roleOf.set(id, ROLES.UTTERANCE);
+  for (const ref of node.refs) roleOf.set(ref, ROLES.UTTERANCE);
   const result = compareSchemas(flipped, canonicalOf(s.nearMissChoices));
   return {
     ...s,
@@ -235,11 +245,11 @@ export function setRole(s, key, role) {
     roles: Object.fromEntries(
       result.nodes.map((n) => [
         n.key,
-        roleOf.get(n.tierIds[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF,
+        roleOf.get(n.refs[0]) ?? result.suggested?.[n.key] ?? ROLES.OFF,
       ]),
     ),
     fieldNames: Object.fromEntries(
-      result.nodes.map((n) => [n.key, nameOf.get(n.tierIds[0]) ?? defaultFieldName(n)]),
+      result.nodes.map((n) => [n.key, nameOf.get(n.refs[0]) ?? defaultFieldName(n)]),
     ),
   };
 }
@@ -257,17 +267,15 @@ export const resetSession = (s) => ({
   nearMissChoices: {},
 });
 
-/** What refuses the mapping as it stands (validateBatch), none while the files disagree. */
-export const sessionProblems = (s) =>
-  s.comparison?.consistent ? validateBatch(s.comparison, s.roles) : [];
+/** What refuses the mapping as it stands (validateBatch). */
+export const sessionProblems = (s) => (s.comparison ? validateBatch(s.comparison, s.roles) : []);
 
 /** The near-miss groups nobody has decided yet. The import waits for them. */
 export const undecidedNearMisses = (s) =>
   s.nearMissGroups.filter((g) => !s.nearMissChoices[g.fold]);
 
 /**
- * The batch the import would write, or null while the files disagree or the
- * mapping is refused. `media` is matchMediaFiles over the session's files.
+ * The batch the import would write, or null while the mapping is refused. `media` is matchMediaFiles over the session's files.
  * Throws what buildElanBatch throws.
  *
  * @param options.recordMediaName  write the recording's name the file gives
@@ -280,7 +288,7 @@ export function sessionBuild(
   s,
   { media, recordMediaName = RECORD_MEDIA_NAME_BY_DEFAULT, ignoredTokens = undefined },
 ) {
-  if (!s.files || !s.comparison?.consistent || sessionProblems(s).length) return null;
+  if (!s.files || !s.comparison || sessionProblems(s).length) return null;
   return buildElanBatch(s.comparison, s.roles, {
     fieldNames: s.fieldNames,
     mediaByFile: media.byFile,
