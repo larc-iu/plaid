@@ -196,7 +196,9 @@ def _sources(client):
 
 @pytest.fixture(params=sorted(sbs.APPS))
 def spec(request):
-    return sbs.APPS[request.param]()
+    # A change whose writes carry the plan's stamp (test_proposer_source).
+    from test_proposer_source import stamping
+    return stamping(sbs.APPS[request.param]())
 
 
 def test_an_applied_plans_writes_name_the_model_and_version_that_proposed_it(spec, monkeypatch):

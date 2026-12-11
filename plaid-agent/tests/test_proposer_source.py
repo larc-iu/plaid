@@ -38,9 +38,22 @@ def _sources(client):
     return out
 
 
+#: A umr change that writes the assistant's own value (a concept), so the
+#: plan stamps it with the proposer. The spec's attribute line is a
+#: structural edit of a person's node, which by ruling carries no stamp
+#: (PROVFIX, umr edit stamps).
+UMR_VALUE = ('apply_penman', {'document': 'Story', 'sentence': 1,
+                              'text': '(s1b / bark-02 :aspect performance\n    :ARG0 (s1d / dog :refer-number singular))'})
+
+
+def stamping(spec):
+    """``spec`` with a change whose writes carry the plan's stamp."""
+    return {**spec, 'plan': UMR_VALUE} if spec['app'] == 'umr' else spec
+
+
 @pytest.fixture(params=sorted(sbs.APPS))
 def spec(request):
-    return sbs.APPS[request.param]()
+    return stamping(sbs.APPS[request.param]())
 
 
 def test_a_plan_approved_after_a_restart_on_another_model_names_the_one_that_proposed_it(spec, monkeypatch):

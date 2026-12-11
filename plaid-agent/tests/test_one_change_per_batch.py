@@ -149,7 +149,7 @@ def test_a_ud_plan_removes_every_head_before_it_draws_one(monkeypatch):
     assert last_delete < first_create
 
 
-def test_a_ud_reshape_is_whole_in_its_batch_and_its_words_carry_the_plans_provenance(monkeypatch):
+def test_a_ud_reshape_is_whole_in_its_batch_and_its_forms_carry_the_plans_provenance(monkeypatch):
     from ud_fixtures import PID, ud_client
     from plaid_agent.ud.plan import execute_plan
     from plaid_agent.ud.project import load_project
@@ -168,10 +168,16 @@ def test_a_ud_reshape_is_whole_in_its_batch_and_its_words_carry_the_plans_proven
     [first] = client.batches
     kinds = [kind for kind, _ in first]
     assert kinds.count('spans.bulk_create') == 4, 'a Form and a Lemma on each new word, with them'
+    # The new words carry no mark, as the editor's carry none (ruled
+    # 2026-12-11): the plan's provenance is on the Form values made with them.
     [words] = [p for kind, p in first if kind == 'tokens.bulk_create']
     rows = words if isinstance(words, list) else words['args'][0]
-    assert [r['metadata']['prov'] for r in rows] == ['inferred', 'inferred']
-    assert all(r['metadata']['provConfirmed'] is True for r in rows)
+    assert len(rows) == 2 and not any((r.get('metadata') or {}).get('prov') for r in rows)
+    spans = [r for kind, p in first if kind == 'spans.bulk_create'
+             for r in (p if isinstance(p, list) else p['args'][0])]
+    forms = [r for r in spans if r.get('metadata', {}).get('provSource') == 's']
+    assert sorted(r['value'] for r in forms) == ['co', 'rre'], spans
+    assert all(r['metadata']['prov'] == 'inferred' and r['metadata']['provConfirmed'] is True for r in forms)
 
 
 def test_a_umr_plan_past_the_budget_counts_the_changes_whose_batch_stood(monkeypatch):
