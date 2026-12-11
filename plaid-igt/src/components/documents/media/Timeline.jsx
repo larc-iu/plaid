@@ -186,6 +186,43 @@ const SelectionStrip = ({
   );
 };
 
+// The grip on an edge of a segment or a proposal: 10 px, centred on the edge,
+// so half of it lies over the neighbour's side. Drawn only under the pointer
+// or mid-drag (`shown`): on every block they were a heavy bar between every
+// pair, and the pointer's resize cursor finds them anyway.
+const GRIP = 10;
+const Grip = ({ side, color, shown, onMouseDown }) => (
+  <div
+    data-grip={side}
+    onMouseDown={onMouseDown}
+    className={shown ? '' : 'opacity-0 transition-opacity group-hover:opacity-100'}
+    style={{
+      position: 'absolute',
+      [side]: -GRIP / 2,
+      top: 0,
+      bottom: 0,
+      width: `${GRIP}px`,
+      background: `linear-gradient(to right, transparent 3px, ${color} 3px, ${color} 7px, transparent 7px)`,
+      cursor: 'ew-resize',
+      zIndex: 5,
+    }}
+  />
+);
+
+// Under this width a block shows neither its words nor its speaker: the
+// title and the row carry them.
+const LABEL_MIN_PX = 40;
+
+// The times of an edge being dragged, over the block, as it goes.
+const DragTimes = ({ start, end }) => (
+  <div
+    data-drag-times=""
+    className="pointer-events-none absolute left-0 top-0 z-[6] whitespace-nowrap rounded-sm bg-card px-1 font-mono text-[11px] tabular-nums text-foreground shadow"
+  >
+    {formatTime(start)} – {formatTime(end)}
+  </div>
+);
+
 // One segment on the track, drawn again only when something it shows
 // changes: a zoom, its own times, text or speaker, its lane, or a drag of one
 // of its edges. A playback tick, a drag of another segment's edge or a write to
@@ -207,7 +244,6 @@ const SegmentBlock = React.memo(function SegmentBlock({
 }) {
   const tokenStart = metadata?.timeBegin || 0;
   const tokenEnd = metadata?.timeEnd || metadata?.timeBegin || 1;
-  const tokenWidth = (tokenEnd - tokenStart) * pixelsPerSecond;
   const isBeingResized = !!resizeBounds;
 
   // Use temp bounds if actively resizing, otherwise use current token metadata (updated optimistically)
@@ -216,19 +252,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
   const displayWidth = (displayEnd - displayStart) * pixelsPerSecond;
   const speaker = metadata?.speaker || '';
   const colors = segmentColors(speaker, speakers, isBeingResized);
-  // The edges are drawn only under the pointer or mid-drag: drawn
-  // on every segment they were a heavy bar between every pair,
-  // and the pointer's resize cursor finds them anyway. Never on a
-  // sliver, where they would cover it.
-  // Inside the segment, which clips what overhangs it: a handle
-  // half outside was a 2px target.
-  const grip = tokenWidth > 20 ? 6 : 3;
-  const handleClass =
-    tokenWidth <= 20
-      ? 'opacity-0'
-      : isBeingResized
-        ? ''
-        : 'opacity-0 transition-opacity group-hover:opacity-100';
+  const labelled = displayWidth >= LABEL_MIN_PX;
 
   return (
     <div
@@ -242,10 +266,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
         backgroundColor: colors.fill,
         border: `1px solid ${colors.stroke}`,
         borderRadius: '0px',
-        padding: '4px 4px',
         lineHeight: '14px',
         fontSize: '12px',
-        overflow: 'hidden',
         cursor: 'pointer',
         color: 'hsl(var(--foreground))',
         fontWeight: 500,
@@ -271,7 +293,7 @@ const SegmentBlock = React.memo(function SegmentBlock({
       {/* Speaker label (diarization) — sits in the corner over the
         transcription; hidden on very narrow segments where there's
         no room (the title tooltip still carries it). */}
-      {speaker && tokenWidth > 24 && (
+      {speaker && labelled && (
         <div
           style={{
             position: 'absolute',
@@ -297,59 +319,44 @@ const SegmentBlock = React.memo(function SegmentBlock({
         </div>
       )}
 
-      {/* Left resize handle */}
-      {!readOnly && (
+      {/* Its words on one line, cut off at its right edge. */}
+      {labelled && (
         <div
-          onMouseDown={(e) => onResizeStart(e, segmentId, 'left')}
-          className={handleClass}
+          dir="auto"
+          className="font-text"
           style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${grip}px`,
-            boxShadow: `inset 3px 0 0 ${colors.stroke}`,
-            cursor: 'ew-resize',
-            zIndex: 5,
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            padding: '0 6px',
+            overflow: 'hidden',
+            // A halo in the card's colour, so the words read over
+            // the waveform drawn behind them.
+            textShadow:
+              '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
           }}
-        />
+        >
+          <span className="min-w-0 truncate">{text}</span>
+        </div>
       )}
 
-      {/* Token content */}
-      <div
-        dir="auto"
-        className="font-text"
-        style={{
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          paddingLeft: tokenWidth > 20 ? '6px' : '2px',
-          paddingRight: tokenWidth > 20 ? '6px' : '2px',
-          // A halo in the card's colour, so the words read over
-          // the waveform drawn behind them.
-          textShadow:
-            '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
-        }}
-      >
-        {text}
-      </div>
+      {isBeingResized && <DragTimes start={displayStart} end={displayEnd} />}
 
-      {/* Right resize handle */}
       {!readOnly && (
-        <div
-          onMouseDown={(e) => onResizeStart(e, segmentId, 'right')}
-          className={handleClass}
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: 0,
-            bottom: 0,
-            width: `${grip}px`,
-            boxShadow: `inset -3px 0 0 ${colors.stroke}`,
-            cursor: 'ew-resize',
-            zIndex: 5,
-          }}
-        />
+        <>
+          <Grip
+            side="left"
+            color={colors.stroke}
+            shown={isBeingResized}
+            onMouseDown={(e) => onResizeStart(e, segmentId, 'left')}
+          />
+          <Grip
+            side="right"
+            color={colors.stroke}
+            shown={isBeingResized}
+            onMouseDown={(e) => onResizeStart(e, segmentId, 'right')}
+          />
+        </>
       )}
     </div>
   );
@@ -424,40 +431,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   const { drawn } = timelineOps;
   const duration = mediaOps.duration;
 
-  const proposals = mediaOps.vad?.proposals;
-  // Placed as shares of the recording rather than in pixels, so a zoom, which
-  // only changes the track's width, re-renders none of them.
-  const proposalBlocks = React.useMemo(
-    () =>
-      !duration
-        ? null
-        : (proposals || [])
-            .filter((p) => p.timeEnd >= drawn.from && p.timeBegin <= drawn.to)
-            .map((p) => (
-              <div
-                key={p.id}
-                data-vad-proposal={p.id}
-                style={{
-                  position: 'absolute',
-                  left: `${(p.timeBegin / duration) * 100}%`,
-                  width: `max(1px, ${((p.timeEnd - p.timeBegin) / duration) * 100}%)`,
-                  top: 0,
-                  bottom: 0,
-                  backgroundColor: 'hsl(var(--primary) / 0.06)',
-                  border: '1px dashed hsl(var(--primary) / 0.7)',
-                  cursor: 'pointer',
-                  pointerEvents: 'auto',
-                  zIndex: 2,
-                }}
-                title={t('Proposed segment ({from} - {to})', {
-                  from: formatTime(p.timeBegin),
-                  to: formatTime(p.timeEnd),
-                })}
-              />
-            )),
-    [proposals, drawn, duration],
-  );
-
   const {
     isDragging,
     tempSelection,
@@ -480,6 +453,72 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     autoScrollToTime,
     TIMELINE_HEIGHT,
   } = timelineOps;
+
+  const proposals = mediaOps.vad?.proposals;
+  // Placed as shares of the recording rather than in pixels, so a zoom, which
+  // only changes the track's width, re-renders none of them. The one whose
+  // edge is being dragged is drawn on its own, at the dragged times, so a drag
+  // draws only it on each frame.
+  const draggedProposal =
+    isResizing && tempTokenBounds ? (proposals || []).find((p) => p.id === resizingId) : null;
+  const proposalBlock = React.useCallback(
+    (p, bounds = null) => {
+      const from = bounds ? bounds.start : p.timeBegin;
+      const to = bounds ? bounds.end : p.timeEnd;
+      return (
+        <div
+          key={p.id}
+          className="group"
+          data-vad-proposal={p.id}
+          style={{
+            position: 'absolute',
+            left: `${(from / duration) * 100}%`,
+            width: `max(1px, ${((to - from) / duration) * 100}%)`,
+            top: 0,
+            bottom: 0,
+            backgroundColor: 'hsl(var(--primary) / 0.06)',
+            border: '1px dashed hsl(var(--primary) / 0.7)',
+            cursor: 'pointer',
+            pointerEvents: 'auto',
+            zIndex: 2,
+          }}
+          title={t('Proposed segment ({from} - {to})', {
+            from: formatTime(from),
+            to: formatTime(to),
+          })}
+        >
+          {bounds && <DragTimes start={from} end={to} />}
+          {!readOnly && (
+            <>
+              <Grip
+                side="left"
+                color="hsl(var(--primary) / 0.7)"
+                shown={!!bounds}
+                onMouseDown={(e) => handleResizeStart(e, p.id, 'left')}
+              />
+              <Grip
+                side="right"
+                color="hsl(var(--primary) / 0.7)"
+                shown={!!bounds}
+                onMouseDown={(e) => handleResizeStart(e, p.id, 'right')}
+              />
+            </>
+          )}
+        </div>
+      );
+    },
+    [duration, readOnly, handleResizeStart],
+  );
+  const draggedId = draggedProposal?.id ?? null;
+  const proposalBlocks = React.useMemo(
+    () =>
+      !duration
+        ? null
+        : (proposals || [])
+            .filter((p) => p.id !== draggedId && p.timeEnd >= drawn.from && p.timeBegin <= drawn.to)
+            .map((p) => proposalBlock(p)),
+    [proposals, drawn, duration, draggedId, proposalBlock],
+  );
 
   const onPixelsPerSecondChange = timelineOps.zoomTo;
   const { fitToWidth } = timelineOps;
@@ -538,7 +577,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                     size="icon"
                     className="h-8 w-8"
                     aria-label={t('Zoom out')}
-                    onClick={() => onPixelsPerSecondChange(clampZoom(pixelsPerSecond / (4 / 3)))}
+                    onClick={() => onPixelsPerSecondChange(clampZoom(pixelsPerSecond / 2))}
                     disabled={pixelsPerSecond <= MIN_ZOOM}
                   >
                     <ZoomOut className="h-4 w-4" />
@@ -546,19 +585,9 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 </TooltipTrigger>
                 <TooltipContent>{t('Zoom out')}</TooltipContent>
               </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 text-sm font-normal text-muted-foreground"
-                    onClick={fitToWidth}
-                  >
-                    {Math.round(pixelsPerSecond)}px/s{/* i18n-ignore: a unit */}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{t('Fit the recording to the width')}</TooltipContent>
-              </Tooltip>
+              <span className="w-16 text-center text-sm tabular-nums text-muted-foreground">
+                {Math.round(pixelsPerSecond)}px/s{/* i18n-ignore: a unit */}
+              </span>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -566,13 +595,26 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                     size="icon"
                     className="h-8 w-8"
                     aria-label={t('Zoom in')}
-                    onClick={() => onPixelsPerSecondChange(clampZoom(pixelsPerSecond * (4 / 3)))}
+                    onClick={() => onPixelsPerSecondChange(clampZoom(pixelsPerSecond * 2))}
                     disabled={pixelsPerSecond >= MAX_ZOOM}
                   >
                     <ZoomIn className="h-4 w-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>{t('Zoom in')}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 px-2 text-sm font-normal"
+                    onClick={fitToWidth}
+                  >
+                    {t('Fit')}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{t('Fit the recording to the width')}</TooltipContent>
               </Tooltip>
             </div>
           </div>
@@ -723,7 +765,10 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                   ones, outlined rather than filled, so the difference is
                   visible at a glance. Memoized so the playhead moving does not
                   re-render a long recording's worth of them. */}
-              <ScaleLayer width={timelineWidth}>{proposalBlocks}</ScaleLayer>
+              <ScaleLayer width={timelineWidth}>
+                {proposalBlocks}
+                {draggedProposal && duration > 0 && proposalBlock(draggedProposal, tempTokenBounds)}
+              </ScaleLayer>
 
               {/* Alignment tokens */}
               {getVisibleTokens().map((token) => (

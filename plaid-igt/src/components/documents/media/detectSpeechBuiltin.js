@@ -1,5 +1,8 @@
 import { BUILTIN_DETECT_SPEECH_SILERO } from '@/domain/serviceDefaults';
 import { VAD_DEFAULTS } from '@/domain/vad/speechTimestamps.js';
+
+// The app's shortest silence, under the one a person sets.
+const MIN_SILENCE_MS = 500;
 import { msg, t } from '@ui/lib/i18n.js';
 
 // The in-browser Silero detector, described the way a registered service
@@ -40,7 +43,9 @@ export const DETECT_SPEECH_BUILTIN = {
       min: 0,
       max: 5000,
       step: 10,
-      default: VAD_DEFAULTS.minSilenceDurationMs,
+      // Not upstream's 100 ms: at that the breath inside an utterance cut it
+      // into proposals of a word or two. Stored settings keep their value.
+      default: MIN_SILENCE_MS,
     },
     {
       key: 'minSpeechDurationMs',
@@ -91,5 +96,6 @@ export const detectSpeechBuiltin = () => ({
 export const detectorParams = (values) => ({
   ...VAD_DEFAULTS,
   maxSpeechDurationS: 20,
+  minSilenceDurationMs: MIN_SILENCE_MS,
   ...values,
 });

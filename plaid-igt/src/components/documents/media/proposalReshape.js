@@ -56,6 +56,33 @@ export const halfProposal = (times, speaker, channelSpeakers) => {
   return { ...times, ...(who ? { speaker: who } : {}), ...(channel >= 0 ? { channel } : {}) };
 };
 
+/** `regions` with the one `id` names given new `times`, as it was otherwise. */
+export const retimeRegion = (regions, id, times) =>
+  regions.map((r) => (proposalId(r) === id ? { ...r, ...times } : r));
+
+/**
+ * Where an edge of proposal `id` dragged to `time` stops: at the recording's
+ * ends, MIN_SEGMENT short of its other edge, and at the next proposal on the
+ * same channel either side, so two proposals never come to overlap.
+ */
+export const clampProposalEdge = (proposals, id, handle, time, { duration }) => {
+  const p = proposals.find((q) => q.id === id);
+  if (!p) return time;
+  const same = (q) => q.id !== id && (q.channel ?? null) === (p.channel ?? null);
+  if (handle === 'left') {
+    const floor = Math.max(
+      0,
+      ...proposals.filter((q) => same(q) && q.timeEnd <= p.timeBegin).map((q) => q.timeEnd),
+    );
+    return Math.min(p.timeEnd - MIN_SEGMENT, Math.max(floor, time));
+  }
+  const ceiling = Math.min(
+    duration || Infinity,
+    ...proposals.filter((q) => same(q) && q.timeBegin >= p.timeEnd).map((q) => q.timeBegin),
+  );
+  return Math.max(p.timeBegin + MIN_SEGMENT, Math.min(ceiling, time));
+};
+
 /** `regions` with `region` added, in time order. */
 export const withRegion = (regions, region) =>
   [...regions, region].sort((a, b) => a.timeBegin - b.timeBegin);

@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mountDocumentHook, fakeDocument, fakeClient } from '@/test/mountDocumentHook.jsx';
 import { fakeRaf } from '@/test/fakeRaf.js';
 import { useMediaOperations } from './useMediaOperations.js';
-import { useTimelineOperations } from './useTimelineOperations.js';
+import { OPEN_ZOOM, useTimelineOperations } from './useTimelineOperations.js';
 import { createPlaybackClock } from './playbackClock.js';
-import { readTimelineView, writeTimelineView } from './timelineView.js';
+import { readTimelineView, writePlaybackPosition, writeTimelineView } from './timelineView.js';
 
 // The timeline's two moving parts: the needle, which follows the tab's
 // playback clock with no render, and the drag that makes a selection.
@@ -394,6 +394,7 @@ describe('useTimelineOperations: the wheel', () => {
     await h.setInputs({ args: [ops] });
 
     const box = h.container.querySelector('[data-testid="box"]');
+    Object.defineProperty(box, 'scrollWidth', { value: 1000, configurable: true });
     // A bare wheel pans, by the distance the gesture reports.
     const wheel = new WheelEvent('wheel', {
       bubbles: true,
@@ -405,6 +406,32 @@ describe('useTimelineOperations: the wheel', () => {
 
     expect(wheel.defaultPrevented).toBe(true);
     expect(box.scrollLeft).toBe(120);
+    await h.unmount();
+  });
+
+  // B5: the wheel over a timeline with nothing to pan scrolled nothing.
+  it("is the page's when the whole recording fits, and Ctrl+wheel still zooms", async () => {
+    const ops = makeOps();
+    const h = await mountDocumentHook(useTimelineOperations, {
+      args: [ops],
+      render: (api) => (
+        <>
+          <div ref={api.attachTimelineContainer} data-testid="box" />
+          <div ref={api.timelineRef} data-testid="lane" />
+        </>
+      ),
+    });
+    await h.setInputs({ args: [ops] });
+    const box = h.container.querySelector('[data-testid="box"]');
+    // jsdom's WheelEvent takes no modifiers, so Ctrl is put on by hand.
+    const wheel = (ctrlKey = false) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+      Object.defineProperty(e, 'ctrlKey', { value: ctrlKey });
+      box.dispatchEvent(e);
+      return e;
+    };
+    expect(wheel().defaultPrevented).toBe(false);
+    expect(wheel(true).defaultPrevented).toBe(true);
     await h.unmount();
   });
 });
@@ -784,12 +811,27 @@ describe('useTimelineOperations: the view kept per document', () => {
     }
   });
 
-  it('a document never opened is fitted, as before', async () => {
+  it('a document never opened opens at 100 px/s, playback a quarter of the way in', async () => {
     localStorage.clear();
+    writePlaybackPosition('doc-9', 30);
     const ops = makeOps({ document: { id: 'doc-9' } });
     const h = await mount(ops);
-    Object.defineProperty(box(h), 'clientWidth', { value: 608, configurable: true });
+    Object.defineProperty(box(h), 'clientWidth', { value: 800, configurable: true });
     await h.step(() => h.api.openView());
+    expect(ops.setPixelsPerSecond).toHaveBeenCalledWith(OPEN_ZOOM);
+    await h.setInputs({ args: [{ ...ops, pixelsPerSecond: OPEN_ZOOM }] });
+    // 30 s is 3000 px in, 200 px from the left edge.
+    expect(box(h).scrollLeft).toBe(2800);
+    await h.unmount();
+    localStorage.clear();
+  });
+
+  it('Fit still fits the recording to the width', async () => {
+    localStorage.clear();
+    const ops = makeOps({ document: { id: 'doc-11' } });
+    const h = await mount(ops);
+    Object.defineProperty(box(h), 'clientWidth', { value: 608, configurable: true });
+    await h.step(() => h.api.fitToWidth());
     // (608 - 8) px over a 60 s recording.
     expect(ops.setPixelsPerSecond).toHaveBeenCalledWith(10);
     await h.unmount();
@@ -806,6 +848,64 @@ describe('useTimelineOperations: the view kept per document', () => {
     expect(box(h).scrollLeft).toBe(200);
     await h.unmount();
     localStorage.clear();
+  });
+});
+
+// A proposal's edge is dragged as a segment's is. It stays a proposal, kept
+// with the proposals, stops at the next proposal, and a selected one stays
+// selected at its new times.
+describe("useTimelineOperations: a proposal's edge", () => {
+  const grab = (clientX) => ({ clientX, stopPropagation: vi.fn(), preventDefault: vi.fn() });
+  const move = (clientX) => {
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX }));
+    raf.pump();
+  };
+  const release = () => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+
+  it('moves, stops at the next proposal, and is kept as a proposal', async () => {
+    const proposals = [
+      { id: 'vad-1.000-2.000', timeBegin: 1, timeEnd: 2 },
+      { id: 'vad-3.000-4.000', timeBegin: 3, timeEnd: 4 },
+    ];
+    const reshape = vi.fn();
+    const doc = { alignmentTokens: [], updateAlignmentBounds: vi.fn() };
+    const ops = makeOps({ doc, vad: { proposals, reshape } });
+    const h = await mount(ops);
+    await h.step(() => h.api.handleResizeStart(grab(20), proposals[0].id, 'right'));
+    await h.step(() => move(25));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 2.5 });
+    await h.step(() => move(45));
+    expect(h.api.tempTokenBounds).toEqual({ start: 1, end: 3 });
+    await h.step(() => release());
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    const edit = reshape.mock.calls[0][0];
+    expect(
+      edit([
+        { timeBegin: 1, timeEnd: 2 },
+        { timeBegin: 3, timeEnd: 4 },
+      ]),
+    ).toEqual([
+      { timeBegin: 1, timeEnd: 3 },
+      { timeBegin: 3, timeEnd: 4 },
+    ]);
+    const keep = ops.setSelection.mock.calls.at(-1)[0];
+    expect(keep({ start: 1, end: 2 })).toEqual({ start: 1, end: 3 });
+    await h.unmount();
+  });
+});
+
+describe('useTimelineOperations: a still press on a grip', () => {
+  it('is a click on its block', async () => {
+    const own = { id: 'a', metadata: { timeBegin: 1, timeEnd: 2 } };
+    const doc = { alignmentTokens: [own], updateAlignmentBounds: vi.fn() };
+    const ops = makeOps({ doc });
+    const h = await mount(ops);
+    const grab = { clientX: 20, stopPropagation: vi.fn(), preventDefault: vi.fn() };
+    await h.step(() => h.api.handleResizeStart(grab, 'a', 'right'));
+    await h.step(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    expect(ops.selectBlock).toHaveBeenCalledWith('a', 2);
+    await h.unmount();
   });
 });
 

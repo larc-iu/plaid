@@ -536,8 +536,10 @@ const SegmentRow = memo(function SegmentRow({
       const nextText = draftRef.current.trim();
       const nextSpeaker = speakerRef.current.trim();
       if (!nextText) {
-        // An emptied row is put back; removing a segment is the explicit Delete.
+        // An emptied row is put back, and says so (B7): removing a segment is
+        // the explicit Delete.
         revert();
+        notifyError(t('A segment needs text. Delete it with the bin.'), t('Text not saved'));
         return true;
       }
       if (nextText === text && nextSpeaker === storedSpeaker) {
@@ -1608,6 +1610,13 @@ export const TranscriptList = memo(function TranscriptList({
     if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) return;
     box.scrollTop = Math.max(0, offset + box.scrollTop - box.clientHeight * 0.25);
   }, []);
+
+  // The rows follow playback, playing or seeking, while the caret is in none
+  // of them: a row being typed in stays put.
+  useEffect(() => {
+    if (!activeId || document.activeElement?.closest?.('[data-segment-id]')) return;
+    revealRow(activeId, { onlyIfHidden: true });
+  }, [activeId, revealRow]);
 
   const handleFocusRow = useCallback(
     (id) => {

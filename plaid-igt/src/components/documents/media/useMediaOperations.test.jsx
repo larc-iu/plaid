@@ -1549,6 +1549,29 @@ describe('useMediaOperations: the selected segment', () => {
     await h.unmount();
   });
 
+  // B4: Alt+Down on a button scrolled the page.
+  it('Alt+Down and Alt+Up outside a row go into the row after or before the selected one', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    let down;
+    await h.step(() => {
+      down = new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        code: 'ArrowDown',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      document.body.dispatchEvent(down);
+    });
+    expect(down.defaultPrevented).toBe(true);
+    expect(h.api.segmentFocusRequest?.id).toBe('s2');
+    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(() => press({ key: 'ArrowUp', code: 'ArrowUp', altKey: true }));
+    expect(h.api.segmentFocusRequest?.id).toBe('s1');
+    await h.unmount();
+  });
+
   it("Space on one of the tab's buttons plays, and does not press it again", async () => {
     const h = await mountWith();
     const tab = document.createElement('div');
@@ -1569,6 +1592,41 @@ describe('useMediaOperations: the selected segment', () => {
     expect(event.defaultPrevented).toBe(true);
     expect(h.el.play).toHaveBeenCalled();
     tab.remove();
+    await h.unmount();
+  });
+});
+
+// Where playback was left is kept per document, and the recording goes on
+// from there when the document opens again.
+describe('useMediaOperations: the playback position kept', () => {
+  beforeEach(() => localStorage.removeItem('plaid_igt_playback_position'));
+  afterEach(() => localStorage.removeItem('plaid_igt_playback_position'));
+  const mountKept = () =>
+    mountMedia({ doc: withMedia('/api/v1/documents/doc-1/media?v=a', { id: 'doc-1' }) });
+
+  it('a pause keeps the position, and the next load goes on from it', async () => {
+    const h = await mountKept();
+    const el = fakeMediaElement([], { currentTime: 0 });
+    await loadRecording(h, el);
+    el.currentTime = 7.5;
+    await h.step(() => h.api.handlePlayingChange(true));
+    await h.step(() => h.api.handlePlayingChange(false));
+    await h.unmount();
+
+    const again = await mountKept();
+    const fresh = fakeMediaElement([], { currentTime: 0 });
+    await loadRecording(again, fresh);
+    expect(fresh.currentTime).toBe(7.5);
+    expect(again.api.clock.get()).toBe(7.5);
+    await again.unmount();
+  });
+
+  it('a position past the end of the recording is not taken', async () => {
+    localStorage.setItem('plaid_igt_playback_position', JSON.stringify([['doc-1', 99]]));
+    const h = await mountKept();
+    const el = fakeMediaElement([], { currentTime: 0, duration: 10 });
+    await loadRecording(h, el);
+    expect(el.currentTime).toBe(0);
     await h.unmount();
   });
 });

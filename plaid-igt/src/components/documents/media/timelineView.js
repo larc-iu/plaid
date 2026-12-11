@@ -1,46 +1,70 @@
 // Where each document's timeline was left: its zoom and the time at its left
 // edge, so the Media tab opens on the stretch somebody was working on rather
-// than on the whole recording fitted to the width. Per document, since a zoom
-// is pixels per second and the right one depends on the recording. Per
-// browser, like the playback speed: it is how one person looks at the
-// recording, not something about it.
+// than on the start of the recording. And where its playback was, so the
+// recording goes on from there. Per document, since a zoom is pixels per
+// second and the right one depends on the recording. Per browser, like the
+// playback speed: it is how one person looks at the recording, not something
+// about it.
 
-const KEY = 'plaid_igt_timeline_view';
-// Documents remembered, the most recently used kept.
+// Documents remembered in each store, the most recently used kept.
 export const TIMELINE_VIEWS_KEPT = 200;
 
-const readAll = () => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+// A list of `[documentId, value]`, the most recent first, under `key`. A store
+// that cannot be read or written (full, blocked, private) keeps nothing.
+const perDocument = (key, valid) => {
+  const readAll = () => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+  const read = (documentId) => {
+    if (!documentId) return null;
+    const hit = readAll().find((entry) => Array.isArray(entry) && entry[0] === documentId);
+    return hit && valid(hit[1]) ? hit[1] : null;
+  };
+  const write = (documentId, value) => {
+    if (!documentId || !valid(value)) return;
+    const rest = readAll().filter((entry) => !(Array.isArray(entry) && entry[0] === documentId));
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify([[documentId, value], ...rest].slice(0, TIMELINE_VIEWS_KEPT)),
+      );
+    } catch {
+      // A full or blocked store only loses this for next time.
+    }
+  };
+  return { read, write };
 };
+
+const views = perDocument(
+  'plaid_igt_timeline_view',
+  (view) => view?.pixelsPerSecond > 0 && view.left >= 0,
+);
 
 /**
  * The view last left on `documentId`'s timeline, or null.
  * @returns {{pixelsPerSecond: number, left: number}|null}
  */
 export const readTimelineView = (documentId) => {
-  if (!documentId) return null;
-  const hit = readAll().find((entry) => Array.isArray(entry) && entry[0] === documentId);
-  const view = hit?.[1];
-  if (!view || !(view.pixelsPerSecond > 0) || !(view.left >= 0)) return null;
-  return { pixelsPerSecond: view.pixelsPerSecond, left: view.left };
+  const view = views.read(documentId);
+  return view && { pixelsPerSecond: view.pixelsPerSecond, left: view.left };
 };
 
 /** Keep `view` as `documentId`'s, first in line, dropping the oldest past the cap. */
-export const writeTimelineView = (documentId, view) => {
-  if (!documentId || !(view?.pixelsPerSecond > 0) || !(view.left >= 0)) return;
-  const rest = readAll().filter((entry) => !(Array.isArray(entry) && entry[0] === documentId));
-  const next = [
-    [documentId, { pixelsPerSecond: view.pixelsPerSecond, left: view.left }],
-    ...rest,
-  ].slice(0, TIMELINE_VIEWS_KEPT);
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    // A full or blocked store only loses the view for next time.
-  }
-};
+export const writeTimelineView = (documentId, view) =>
+  views.write(documentId, view && { pixelsPerSecond: view.pixelsPerSecond, left: view.left });
+
+const positions = perDocument(
+  'plaid_igt_playback_position',
+  (seconds) => Number.isFinite(seconds) && seconds >= 0,
+);
+
+/** Where `documentId`'s playback was last left, in seconds, or null. */
+export const readPlaybackPosition = (documentId) => positions.read(documentId);
+
+/** Keep `seconds` as where `documentId`'s playback was left. */
+export const writePlaybackPosition = (documentId, seconds) => positions.write(documentId, seconds);

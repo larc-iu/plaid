@@ -216,7 +216,6 @@
   "a row marked <machine>machine</machine> was made by a service": "une ligne marquée <machine>machine</machine> a été produite par un service",
   "click a start or end to edit it as boxes of digits": "cliquez sur un début ou une fin pour le modifier en cases de chiffres",
   "click the ruler to move playback": "cliquez sur la règle pour déplacer la lecture",
-  "drag an edge to trim": "faites glisser un bord pour rogner",
   "rewriting its text makes it yours, unmarked": "réécrire son texte en fait la vôtre, sans marque",
   "trimming it or changing its speaker confirms it": "la rogner ou changer son locuteur la confirme",
   "format {code}": "format {code}",
@@ -328,5 +327,12 @@
   "click a segment or a proposal to select it and mark its row": "cliquez sur un segment ou une proposition pour le sélectionner et marquer sa ligne",
   "{enter}, or a click on the row, to type in it": "{enter}, ou un clic sur la ligne, pour y écrire",
   "{split} to split the selected one at playback, {next} to merge it with the next, {previous} with the previous": "{split} pour couper le segment sélectionné à la lecture, {next} pour le fusionner avec le suivant, {previous} avec le précédent",
-  "Play segment on entry, above the rows, plays a segment as you move into its row or click it": "Lire le segment à l’entrée, au-dessus des lignes, lit un segment quand vous entrez dans sa ligne ou cliquez dessus"
+  "Play segment on entry, above the rows, plays a segment as you move into its row or click it": "Lire le segment à l’entrée, au-dessus des lignes, lit un segment quand vous entrez dans sa ligne ou cliquez dessus",
+  "A segment needs text. Delete it with the bin.": "Un segment a besoin d’un texte. Supprimez-le avec la corbeille.",
+  "Text not saved": "Texte non enregistré",
+  "Fit": "Ajuster",
+  "drag an edge of a segment or a proposal to trim it, its times showing as it goes": "faites glisser un bord d’un segment ou d’une proposition pour le rogner, ses temps s’affichant pendant le geste",
+  "the zoom buttons halve and double it, and Fit shows the whole recording": "les boutons de zoom le divisent ou le multiplient par deux, et Ajuster montre tout l’enregistrement",
+  "a document opens where its playback was left": "un document s’ouvre là où sa lecture s’était arrêtée",
+  "the rows follow playback while the caret is in none of them": "les lignes suivent la lecture tant que le curseur n’est dans aucune d’elles"
 }

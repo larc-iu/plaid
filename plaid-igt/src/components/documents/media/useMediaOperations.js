@@ -19,6 +19,7 @@ import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { hasLoss } from '@ui/domain/annotationLoss.js';
 import { t } from '@ui/lib/i18n.js';
 import { shownOrRefused } from './shownOrRefused.js';
+import { readPlaybackPosition, writePlaybackPosition } from './timelineView.js';
 import {
   halfProposal,
   mergePlan,
@@ -620,9 +621,16 @@ export const useMediaOperations = () => {
         relinkRef.current.resume = null;
         el.currentTime = resume.time;
         if (resume.playing) el.play().catch(() => {});
+        return;
+      }
+      // A recording opened again goes on from where this browser left it.
+      const kept = readPlaybackPosition(doc.id);
+      if (el && kept > 0 && !(el.currentTime > 0) && !(kept >= el.duration)) {
+        el.currentTime = kept;
+        setCurrentTime(kept);
       }
     },
-    [startWaitingWhole],
+    [startWaitingWhole, doc, setCurrentTime],
   );
   // The element, only once it has its file.
   const playableElement = useCallback(() => {
@@ -700,6 +708,9 @@ export const useMediaOperations = () => {
   }, []);
 
   const handleTimeUpdate = setCurrentTime;
+  // The document whose playback position is kept, read when it is written.
+  const docIdRef = useRef(doc.id);
+  docIdRef.current = doc.id;
   const playingSelectionRef = useRef(playingSelection);
   playingSelectionRef.current = playingSelection;
   const loopSegmentRef = useRef(loopSegment);
@@ -712,7 +723,12 @@ export const useMediaOperations = () => {
   useEffect(() => {
     const el = mediaElement;
     if (!el) return undefined;
-    const sync = () => setCurrentTime(el.currentTime);
+    // Where playback rests, after a seek or a pause, is kept for the next
+    // time the document opens (timelineView.js).
+    const sync = () => {
+      setCurrentTime(el.currentTime);
+      if (el.paused && el.currentTime > 0) writePlaybackPosition(docIdRef.current, el.currentTime);
+    };
     el.addEventListener('seeked', sync);
     if (!isPlaying) {
       sync();
@@ -1847,6 +1863,25 @@ export const useMediaOperations = () => {
         else handleMergePrevious(row.id);
         return;
       }
+      // Alt+Up and Alt+Down from outside a row go into the row before or
+      // after the selected one, or the one playback is in. With neither, the
+      // first row after playback or the last before it (B4: the page scrolled).
+      const step = keys.is('media.nextRow', e) ? 1 : keys.is('media.prevRow', e) ? -1 : 0;
+      if (step && !inDialog) {
+        e.preventDefault();
+        const rows = rowsNow();
+        const base = selectedRow() ?? underPlayback()[0] ?? null;
+        const i = base ? rows.findIndex((r) => r.id === base.id) : -1;
+        const at = getCurrentTime() ?? clock.get();
+        const target =
+          i >= 0
+            ? (rows[i + step] ?? rows[i])
+            : step > 0
+              ? rows.find((r) => r.timeBegin >= at)
+              : rows.findLast((r) => r.timeEnd <= at);
+        if (target) requestSegmentFocus(target.id);
+        return;
+      }
       // Enter goes into the text of the selected segment's or proposal's row.
       if (
         isEnter(e) &&
@@ -1912,6 +1947,10 @@ export const useMediaOperations = () => {
     handleMergePrevious,
     selectedRow,
     requestSegmentFocus,
+    rowsNow,
+    underPlayback,
+    getCurrentTime,
+    clock,
   ]);
 
   // Trigger service discovery on component mount

@@ -3,6 +3,12 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { createPlaybackClock } from './playbackClock.js';
+import { notifyError } from '@/utils/feedback';
+
+vi.mock('@/utils/feedback', async (importOriginal) => ({
+  ...(await importOriginal()),
+  notifyError: vi.fn(),
+}));
 
 // The new-segment row under the transcript. It makes a segment over the
 // stretch dragged out on the timeline when there is one, else from the end of
@@ -256,6 +262,26 @@ describe('the row of the selected segment', () => {
     const text = row.querySelector('textarea');
     expect(document.activeElement).toBe(text);
     expect(text.selectionStart).toBe(text.value.length);
+    await r.unmount();
+  });
+});
+
+// B7: a row emptied and left was put back without a word.
+describe('a row emptied of its text', () => {
+  it('is put back, and says a segment needs text', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    doc.editAlignment = vi.fn(async () => true);
+    const r = await renderComponent(element(doc, makeOps()));
+    const text = r.container.querySelector('[data-segment-id="a"] textarea');
+    await r.step(() => text.focus());
+    await r.step(() => setValue(text, ''));
+    await r.step(() => press(text, 'Enter'));
+    expect(notifyError).toHaveBeenCalledWith(
+      'A segment needs text. Delete it with the bin.',
+      'Text not saved',
+    );
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    expect(text.value).toBe('the');
     await r.unmount();
   });
 });

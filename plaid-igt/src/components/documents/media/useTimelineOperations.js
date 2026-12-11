@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { clampResize, freeStretch, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
-import { readTimelineView, writeTimelineView } from './timelineView.js';
+import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
+import { clampProposalEdge, retimeRegion, toMs } from './proposalReshape.js';
 
 // Constants
 const TIMELINE_HEIGHT = 100;
@@ -26,6 +27,9 @@ const DRAWN_SCREENS_MAX = 3;
 const DRAWN_MARGIN = 0.5;
 
 export const clampZoom = (px) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, px));
+// The zoom a document's timeline first opens at: wide enough for a segment's
+// words, whatever the recording's length.
+export const OPEN_ZOOM = 100;
 // Left short of the container's full width so the last segment's right edge is
 // not flush against the scroll boundary.
 const FIT_MARGIN = 8;
@@ -140,26 +144,29 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     return next;
   }, [mediaOps.duration, handlePixelsPerSecondChange]);
 
-  // The view the timeline opens on: where this document's was left, else the
-  // whole recording fitted to the width. Returns the zoom it chose, or null
-  // when there is nothing to measure yet.
+  // The view the timeline opens on: where this document's was left, else
+  // OPEN_ZOOM with playback a quarter of the way in (Fit is a button).
+  // Returns the zoom it chose, or null when there is nothing to measure yet.
   const openView = useCallback(() => {
     const container = timelineContainerRef.current;
     const duration = mediaOps.duration;
     if (!container || !duration) return null;
-    const view = readTimelineView(mediaOps.document?.id ?? null);
-    const chosen = view ? clampZoom(view.pixelsPerSecond) : fitToWidth();
-    if (chosen === null) return null;
-    if (view) {
-      const left = Math.min(view.left, duration);
-      if (chosen === mediaOps.pixelsPerSecond) {
-        // The zoom is already this one, so nothing re-renders to put the
-        // scroll back: put it back here.
-        container.scrollLeft = left * chosen;
-      } else {
-        zoomAnchorRef.current = { timeAtPointer: left, pointerX: 0 };
-        handlePixelsPerSecondChange(chosen);
-      }
+    const id = mediaOps.document?.id ?? null;
+    const view = readTimelineView(id);
+    if (!view && !(container.clientWidth > 0)) return null;
+    const chosen = clampZoom(view ? view.pixelsPerSecond : OPEN_ZOOM);
+    const playback = readPlaybackPosition(id) ?? mediaOps.clock.get() ?? 0;
+    const left = Math.max(
+      0,
+      Math.min(view ? view.left : playback - (container.clientWidth * 0.25) / chosen, duration),
+    );
+    if (chosen === mediaOps.pixelsPerSecond) {
+      // The zoom is already this one, so nothing re-renders to put the
+      // scroll back: put it back here.
+      container.scrollLeft = left * chosen;
+    } else {
+      zoomAnchorRef.current = { timeAtPointer: left, pointerX: 0 };
+      handlePixelsPerSecondChange(chosen);
     }
     openedRef.current = true;
     return chosen;
@@ -167,7 +174,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     mediaOps.duration,
     mediaOps.document?.id,
     mediaOps.pixelsPerSecond,
-    fitToWidth,
+    mediaOps.clock,
     handlePixelsPerSecondChange,
   ]);
 
@@ -325,40 +332,51 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     [isResizing, getTimeFromPosition],
   );
 
-  // Resize event handlers (defined first to avoid reference issues)
+  // An edge of a segment or of a proposal pressed. A proposal's is kept with
+  // the proposals (`vad.reshape`), and it stays a proposal.
+  const proposalOf = useCallback(
+    (id) => (mediaOps.vad?.proposals || []).find((p) => p.id === id) ?? null,
+    [mediaOps.vad?.proposals],
+  );
   const handleResizeStart = useCallback(
     (event, id, handle) => {
       event.stopPropagation();
       event.preventDefault();
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === id);
-      if (!token) return;
+      const proposal = token ? null : proposalOf(id);
+      if (!token && !proposal) return;
 
-      const bounds = {
-        start: token.metadata?.timeBegin || 0,
-        end: token.metadata?.timeEnd || 0,
-      };
+      const bounds = token
+        ? { start: token.metadata?.timeBegin || 0, end: token.metadata?.timeEnd || 0 }
+        : { start: proposal.timeBegin, end: proposal.timeEnd };
       const edge = handle === 'left' ? bounds.start : bounds.end;
-      const offset = edge - getTimeFromPosition(event.clientX);
-      resizeRef.current = { id, handle, bounds, offset };
+      const at = getTimeFromPosition(event.clientX);
+      const offset = edge - at;
+      resizeRef.current = { id, handle, bounds, offset, proposal: !!proposal, at };
       setIsResizing(true);
       setResizingId(id);
       setTempTokenBounds(bounds);
     },
-    [getTimeFromPosition, doc],
+    [getTimeFromPosition, doc, proposalOf],
   );
 
   const handleResizeMove = useCallback(
     (event) => {
-      const { id, handle, bounds, offset } = resizeRef.current;
+      const { id, handle, bounds, offset, proposal } = resizeRef.current;
       if (!id || !bounds) return;
 
       const currentTime = getTimeFromPosition(event.clientX) + offset;
 
       // An edge stops at the recording's ends, 0.1 s short of the segment's
       // other edge, and at any segment it may not overlap (alignmentTimes).
-      const clamped = clampResize(doc.alignmentTokens || [], id, handle, currentTime, {
-        duration: mediaOps.duration,
-      });
+      // A proposal's stops at the next proposal instead.
+      const clamped = proposal
+        ? clampProposalEdge(mediaOps.vad?.proposals || [], id, handle, currentTime, {
+            duration: mediaOps.duration,
+          })
+        : clampResize(doc.alignmentTokens || [], id, handle, currentTime, {
+            duration: mediaOps.duration,
+          });
       const next =
         handle === 'left'
           ? { start: clamped, end: bounds.end }
@@ -366,31 +384,49 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
             ? { start: bounds.start, end: clamped }
             : bounds;
 
-      resizeRef.current = { id, handle, bounds: next, offset };
+      resizeRef.current = { ...resizeRef.current, bounds: next };
       setTempTokenBoundsInFrame(next);
     },
-    [getTimeFromPosition, mediaOps.duration, doc, setTempTokenBoundsInFrame],
+    [getTimeFromPosition, mediaOps.duration, mediaOps.vad, doc, setTempTokenBoundsInFrame],
   );
 
   const handleResizeEnd = useCallback(async () => {
-    const { id, bounds } = resizeRef.current;
+    const { id, bounds, proposal: isProposal, at } = resizeRef.current;
     if (!id || !bounds) return;
     // Taken out of the ref before the write, so a second release during it is
     // a no-op rather than a second write of the same bounds.
     resizeRef.current = { id: null, handle: null, bounds: null, offset: 0 };
     // A click on the grip with no move writes nothing, and nor does a release
     // over a segment deleted meanwhile.
-    const token = (doc.alignmentTokens || []).find((tok) => tok.id === id);
+    const token = isProposal ? null : (doc.alignmentTokens || []).find((tok) => tok.id === id);
+    const proposal = isProposal ? proposalOf(id) : null;
+    const was = token
+      ? { start: token.metadata?.timeBegin, end: token.metadata?.timeEnd }
+      : proposal && { start: proposal.timeBegin, end: proposal.timeEnd };
     const same = (a, b) => Math.abs(a - (b || 0)) < 0.0005;
-    const moved =
-      !!token &&
-      (!same(bounds.start, token.metadata?.timeBegin) ||
-        !same(bounds.end, token.metadata?.timeEnd));
+    const moved = !!was && (!same(bounds.start, was.start) || !same(bounds.end, was.end));
 
     try {
+      // A press on a grip that moved nothing is a click on its block, which
+      // the grip, half over the block, half beside it, took.
+      if (!moved && was) {
+        mediaOps.selectBlock?.(id, Math.min(was.end, Math.max(was.start, at)));
+        return;
+      }
+      if (moved && proposal) {
+        // To the millisecond, as a kept proposal is. Still a proposal, and
+        // still selected when it was.
+        const times = { timeBegin: toMs(bounds.start), timeEnd: toMs(bounds.end) };
+        mediaOps.setSelection((sel) =>
+          sel && sel.start === was.start && sel.end === was.end
+            ? { start: times.timeBegin, end: times.timeEnd }
+            : sel,
+        );
+        mediaOps.vad.reshape((regions) => retimeRegion(regions, id, times));
+        return;
+      }
       // A selected segment stays selected at its new times.
       if (moved) {
-        const was = { start: token.metadata?.timeBegin, end: token.metadata?.timeEnd };
         mediaOps.setSelection((sel) =>
           sel && sel.start === was.start && sel.end === was.end
             ? { start: bounds.start, end: bounds.end }
@@ -411,7 +447,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       cancelTempTokenBounds();
       setTempTokenBounds(null);
     }
-  }, [doc, mediaOps, cancelTempTokenBounds]);
+  }, [doc, mediaOps, proposalOf, cancelTempTokenBounds]);
 
   // Where the drag from `dragStart` has reached at `time`: from a gap,
   // stopped at the edges of the segments either side, as a dragged edge is
@@ -529,9 +565,13 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     if (!container) return;
 
     const handleWheel = (event) => {
+      const zoom = event.ctrlKey || event.metaKey;
+      // With nothing to pan (the whole recording fits), a plain wheel is the
+      // page's (B5).
+      if (!zoom && container.scrollWidth <= container.clientWidth) return;
       event.preventDefault();
 
-      if (event.ctrlKey || event.metaKey) {
+      if (zoom) {
         // CTRL+scroll: zoom in/out (modify pixels per second)
         const oldPixelsPerSecond = mediaOps.pixelsPerSecond;
         const delta = event.deltaY > 0 ? -1 : 1; // Reverse for natural zooming
@@ -606,7 +646,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   isPlayingRef.current = mediaOps.isPlaying;
   const { clock } = mediaOps;
   useLayoutEffect(() => {
-    const place = (time) => {
+    const place = (time, seeked = true) => {
       const needle = needleRef.current;
       const duration = durationRef.current;
       if (!needle || !duration) return;
@@ -615,18 +655,27 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       const x = Math.round(Math.min(time, duration) * pixelsPerSecondRef.current * dpr) / dpr;
       needle.style.transform = `translateX(${x}px)`;
       // While playing, keep the needle on screen, a tenth of the width in
-      // from the edge it is heading for.
+      // from the edge it is heading for. A seek that lands off screen while
+      // paused brings it a quarter of the way in, as the transcript brings
+      // its row.
       const box = timelineContainerRef.current;
-      if (!box || !isPlayingRef.current) return;
+      if (!box || !seeked) return;
       const position = time * pixelsPerSecondRef.current;
       const width = box.clientWidth;
+      if (!isPlayingRef.current) {
+        if (position < box.scrollLeft || position > box.scrollLeft + width) {
+          box.scrollLeft = Math.max(0, position - width * 0.25);
+        }
+        return;
+      }
       const padding = width * 0.1;
       if (position < box.scrollLeft + padding) box.scrollLeft = Math.max(0, position - padding);
       else if (position > box.scrollLeft + width - padding)
         box.scrollLeft = position - width + padding;
     };
-    place(clock.get());
-    return clock.subscribe(place);
+    // Drawn where the clock is, leaving the view the timeline opened on.
+    place(clock.get(), false);
+    return clock.subscribe((time) => place(time));
   }, [clock, mediaOps.duration, mediaOps.pixelsPerSecond]);
 
   // The waveform's envelope: the recording decoded once, by the media hook,

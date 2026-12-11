@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { readTimelineView, writeTimelineView, TIMELINE_VIEWS_KEPT } from './timelineView.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  readPlaybackPosition,
+  readTimelineView,
+  TIMELINE_VIEWS_KEPT,
+  writePlaybackPosition,
+  writeTimelineView,
+} from './timelineView.js';
 
 beforeEach(() => localStorage.clear());
 
@@ -38,5 +44,34 @@ describe('the timeline view kept per document', () => {
     expect(readTimelineView('d1')).toBeNull();
     writeTimelineView('d2', { pixelsPerSecond: 20, left: 0 });
     expect(readTimelineView('d2')).toEqual({ pixelsPerSecond: 20, left: 0 });
+  });
+});
+
+describe('the playback position kept per document', () => {
+  it('gives back where playback was left, and nothing for another document', () => {
+    writePlaybackPosition('d1', 42.5);
+    expect(readPlaybackPosition('d1')).toBe(42.5);
+    expect(readPlaybackPosition('d2')).toBeNull();
+  });
+
+  it('reads nothing from a store it cannot parse or a time that makes no sense', () => {
+    localStorage.setItem('plaid_igt_playback_position', '{not json');
+    expect(readPlaybackPosition('d1')).toBeNull();
+    localStorage.setItem('plaid_igt_playback_position', JSON.stringify([['d1', -1]]));
+    expect(readPlaybackPosition('d1')).toBeNull();
+    writePlaybackPosition('d1', Number.NaN);
+    expect(readPlaybackPosition('d1')).toBeNull();
+  });
+
+  it('keeps nothing, and throws nothing, when the store refuses', () => {
+    const refuse = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    try {
+      expect(() => writePlaybackPosition('d1', 3)).not.toThrow();
+    } finally {
+      refuse.mockRestore();
+    }
+    expect(readPlaybackPosition('d1')).toBeNull();
   });
 });

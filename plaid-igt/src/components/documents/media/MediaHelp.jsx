@@ -109,6 +109,8 @@ function MediaHelp() {
           }),
           t('speed 0.25× to 5×, click the value for 1×'),
           t('loop repeats the segment until you pause'),
+          t('the rows follow playback while the caret is in none of them'),
+          t('a document opens where its playback was left'),
           tx('{esc} to clear the selected stretch', { esc: ESC }),
         ]}
       />
@@ -175,7 +177,7 @@ function MediaHelp() {
             'drag to mark a stretch for the new-segment row, which takes the caret ({shift}+arrows select words in Existing text)',
             { shift: SHIFT },
           ),
-          t('drag an edge to trim'),
+          t('drag an edge of a segment or a proposal to trim it, its times showing as it goes'),
           t('click a segment or a proposal to select it and mark its row'),
           tx('{enter}, or a click on the row, to type in it', { enter: ENTER }),
           tx(
@@ -191,6 +193,7 @@ function MediaHelp() {
             "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal",
           ),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
+          t('the zoom buttons halve and double it, and Fit shows the whole recording'),
         ]}
       />
       <Row
