@@ -577,7 +577,7 @@ export default {
     },
     'token.morphemeProvenance': {
       carried: 'changed',
-      how: 'A morpheme a machine made and nobody confirmed marks its word\'s <morphemes analysisStatus="guessByStatisticalAnalysis">, one a contributor made and nobody reviewed marks it analysisStatus="guess", and a confirmed one leaves no mark. FLEx imports no morph breakdown from a word marked as a guess.',
+      how: 'A morpheme a machine made and nobody confirmed marks its word\'s <morphemes analysisStatus="guessByStatisticalAnalysis">, one a contributor made and nobody reviewed marks it analysisStatus="guess", and a confirmed one leaves no mark. FLEx imports no morph breakdown from a word marked as a guess. Plaid\'s own .flextext import reads a guess back as a machine\'s unconfirmed work named by its status, so a contributor\'s work comes back as machine work from flex-import:guess (PROVAUDIT B7).',
       ruling: GUESS_RULING,
     },
     'token.procliticBeforeMorpheme': {
@@ -668,7 +668,7 @@ export default {
     },
     'span.provContributed': {
       carried: 'changed',
-      how: 'An annotation a contributor made and nobody reviewed is marked analysisStatus="guess": on its word\'s <morphemes> for a morpheme annotation, and on the <word><item type="gls"> or <item type="pos"> itself for a word annotation. A sentence annotation carries no status, since FLEx reads none on a phrase. FLEx imports no morph breakdown, word gloss or category from a word marked as a guess.',
+      how: 'An annotation a contributor made and nobody reviewed is marked analysisStatus="guess": on its word\'s <morphemes> for a morpheme annotation, and on the <word><item type="gls"> or <item type="pos"> itself for a word annotation. A sentence annotation carries no status, since FLEx reads none on a phrase. FLEx imports no morph breakdown, word gloss or category from a word marked as a guess. Plaid\'s own .flextext import reads a guess back as a machine\'s unconfirmed work named by its status, so a contributor\'s work comes back as machine work from flex-import:guess (PROVAUDIT B7).',
       ruling: GUESS_RULING,
     },
     'span.provVerified': {
@@ -776,7 +776,7 @@ export default {
     'link.provContributed': {
       carried: 'changed',
       drops: true,
-      how: 'A morpheme link a contributor made and nobody reviewed marks its word\'s <morphemes analysisStatus="guess">. The cf is still written, and FLEx makes no link from it.',
+      how: "A morpheme link a contributor made and nobody reviewed marks its word's <morphemes analysisStatus=\"guess\">. The cf is still written, and FLEx makes no link from it. Plaid's own .flextext import reads a guess back as a machine's unconfirmed work named by its status, so a contributor's work comes back as machine work from flex-import:guess (PROVAUDIT B7).",
       ruling: GUESS_RULING,
     },
     'link.provVerified': {
