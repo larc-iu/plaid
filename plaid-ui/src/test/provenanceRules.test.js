@@ -116,3 +116,74 @@ describe('the provenance rules have one home', () => {
     for (const part of line.split('\n')) expect(broken(part)).toEqual([]);
   });
 });
+
+// Two helpers that put one entity's provenance on another, or a machine's
+// stamp on a write, each called only where a rule says so (PROVAUDIT, gate
+// extensions). A person's path that copies a machine stamp, or stamps its own
+// write as a machine's, then fails here: a new call is a new rule, named
+// below with its reason or not written.
+//
+// provenanceOf and survivingProvenance carry a token's provenance through a
+// split or a merge, the reshape rule (tokenReshape.js, the manual's
+// Provenance chapter). Counted per file, so a second use in the same file is
+// named too.
+const RESHAPE = {
+  'plaid-igt/src/domain/tokenReshape.js': 2, // the reshape helpers themselves
+  'plaid-igt/src/domain/mutations/tokens.js': 1, // a word merge's survivor
+  'plaid-igt/src/domain/mutations/sentences.js': 2, // a sentence merge, Reset to single sentence
+  'plaid-igt/src/domain/mutations/alignment.js': 1, // a segment merge's survivor
+  'plaid-ud/src/domain/ConlluDocument.js': 2, // a sentence merge's survivor, a split's right half
+};
+// stampInferred and confirmedInferred stamp a write as a machine's. Only the
+// in-page machine writers call them, and an import of what another tool
+// guessed.
+const MACHINE = {
+  'plaid-convert/src/igt/import/flex/config.js': 1, // a FLEx analysis nobody approved, under FLEx's name
+  'plaid-convert/src/igt/import/flex/plan.js': 2, // the import's own link from a FLEx sense, confirmed when FLEx approved it
+  'plaid-igt/src/domain/mutations/analysisCopy.js': 1, // auto-analysis: the analysis copied from a precedent
+  'plaid-igt/src/domain/mutations/vocab.js': 2, // auto-link: the links and the multi-word expressions it proposes
+  'plaid-ud/src/domain/newUdWord.js': 1, // the lemma rule: a new word's lemma read off its form
+};
+const RESHAPE_CALL = /\b(provenanceOf|survivingProvenance)\(/g;
+const MACHINE_CALL = /\b(stampInferred|confirmedInferred)\(/g;
+
+// Calls in `text` matching `re`, outside comments, by file.
+const callsIn = (text, re) =>
+  text
+    .split('\n')
+    .filter((line) => !isComment(line))
+    .reduce((n, line) => n + (codeOf(line).match(re) || []).length, 0);
+
+const callCounts = (re) => {
+  const repo = repoRoot();
+  const out = {};
+  for (const tree of withMoved([...appTrees('src'), 'plaid-ui/src'])) {
+    for (const file of sources(path.join(repo, tree))) {
+      const n = callsIn(fs.readFileSync(file, 'utf8'), re);
+      if (n) out[path.relative(repo, file)] = n;
+    }
+  }
+  return out;
+};
+
+describe('provenance is carried and machine-stamped only where a rule says', () => {
+  it('a token keeps provenance only through the reshape rule', () => {
+    expect(callCounts(RESHAPE_CALL)).toEqual(RESHAPE);
+  });
+
+  it('only the in-page machine writers stamp a write as a machine’s', () => {
+    expect(callCounts(MACHINE_CALL)).toEqual(MACHINE);
+  });
+
+  it.each([
+    ['const md = { ...provenanceOf(hit.metadata) };', RESHAPE_CALL], // PROVAUDIT A3
+    ['const stamp = stampInferred(source);', MACHINE_CALL],
+    ['  metadata: confirmedInferred(source),', MACHINE_CALL],
+  ])('counts %s', (line, re) => {
+    expect(callsIn(line, re)).toBe(1);
+  });
+
+  it('counts no call in a comment', () => {
+    expect(callsIn('// stampInferred(source) is the machine stamp', MACHINE_CALL)).toBe(0);
+  });
+});
