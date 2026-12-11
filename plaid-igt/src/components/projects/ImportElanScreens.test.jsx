@@ -112,6 +112,62 @@ const PAUSES = () => [
   new File([pauses(['', '', ''])], 'z.eaf'),
 ];
 
+// REV2-TIERGATE S1: top tiers of one type, each with its own values. Three
+// files with Pause filled, where Pause is the sentences, and two with ID
+// filled and a third tier, where ID is.
+const topTiers = (tiers) => {
+  let slots = '';
+  let n = 0;
+  const body = tiers
+    .map(([id, values]) => {
+      const anns = values
+        .map((v, i) => {
+          const a = `t${n++}`;
+          const b = `t${n++}`;
+          slots += `<TIME_SLOT TIME_SLOT_ID="${a}" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="${b}" TIME_VALUE="${i * 1000 + 900}"/>`;
+          return `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="${a}" TIME_SLOT_REF2="${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+        })
+        .join('');
+      return `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${anns}</TIER>`;
+    })
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+${body}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+};
+const paused = (name) =>
+  new File(
+    [
+      topTiers([
+        ['ID', ['1', '2']],
+        ['Pause', ['uh', 'um', 'hm']],
+      ]),
+    ],
+    name,
+  );
+const noted = (name) =>
+  new File(
+    [
+      topTiers([
+        ['ID', ['uno dos', 'tres cuatro']],
+        ['Pause', ['uh']],
+        ['Extra', ['x']],
+      ]),
+    ],
+    name,
+  );
+const FIVE = () => [
+  paused('p1.eaf'),
+  paused('p2.eaf'),
+  paused('p3.eaf'),
+  noted('n1.eaf'),
+  noted('n2.eaf'),
+];
+
 let view;
 afterEach(async () => {
   await view?.unmount();
@@ -135,6 +191,36 @@ const choose = async (files) => {
 const text = () => view.container.textContent;
 const importButton = () =>
   [...view.container.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Import');
+
+const rolesShown = () =>
+  [...view.container.querySelectorAll('button[role="combobox"]')].map((b) => b.textContent.trim());
+
+const removeEaf = async (name) => {
+  const button = [...view.container.querySelectorAll('button')].find(
+    (b) => b.getAttribute('aria-label') === `Remove ${name}`,
+  );
+  await view.step(async () => {
+    button.click();
+    await settle();
+  });
+};
+
+/** Pick the five files, remove two Pause files, and compare with a fresh pick of the three left. */
+const expectNoRoleMoves = async (render) => {
+  view = await render();
+  await choose(FIVE());
+  await removeEaf('p1.eaf');
+  await removeEaf('p2.eaf');
+  const after = rolesShown();
+  const shown = text();
+  await view.unmount();
+  view = await render();
+  await choose(FIVE().slice(2));
+  expect(after).toEqual(rolesShown());
+  // The noted files' ID is their sentences, two each, and p3's Pause three.
+  expect(shown).toContain('3 documents · 7 sentences');
+  expect(text()).toContain('3 documents · 7 sentences');
+};
 
 const expectTheTable = () => {
   expect(text()).not.toContain('disagree');
@@ -217,5 +303,31 @@ describe('ImportElanDocuments with files that differ', () => {
       /Choose a field|Translation|New field/.test(b.textContent),
     );
     expect(pickers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('removing files from a batch of two tree shapes (REV2-TIERGATE S1)', () => {
+  it('gives every row its own suggestion on a new project', async () => {
+    await expectNoRoleMoves(() =>
+      renderComponent(
+        <MemoryRouter>
+          <ImportElanProject />
+        </MemoryRouter>,
+      ),
+    );
+  });
+
+  it('gives every row its own suggestion when adding documents', async () => {
+    await expectNoRoleMoves(async () => {
+      const v = await renderComponent(
+        <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+          <Routes>
+            <Route path="/projects/:projectId/import-elan" element={<ImportElanDocuments />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await v.step(settle);
+      return v;
+    });
   });
 });

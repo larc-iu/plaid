@@ -157,3 +157,82 @@ test('a file that will import with no sentences is named before the import, whic
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['x', 'y', 'z']);
 });
+
+// REV2-TIERGATE S1: three files with Pause filled, where Pause is the
+// sentences, and two with ID filled and a third tier, where ID is. Removing
+// two Pause files leaves each row with its own suggestion.
+const topTiers = (tiers) => {
+  let slots = '';
+  let n = 0;
+  const body = tiers
+    .map(([id, values]) => {
+      const anns = values
+        .map((v, i) => {
+          const a = `t${n++}`;
+          const b = `t${n++}`;
+          slots += `<TIME_SLOT TIME_SLOT_ID="${a}" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="${b}" TIME_VALUE="${i * 1000 + 900}"/>`;
+          return `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="${a}" TIME_SLOT_REF2="${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+        })
+        .join('');
+      return `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${anns}</TIER>`;
+    })
+    .join('');
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+${body}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`);
+};
+
+test('removing files gives every row its own suggestion, never another row’s role', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const paused = (name) =>
+    file(
+      name,
+      topTiers([
+        ['ID', ['1', '2']],
+        ['Pause', ['uh', 'um', 'hm']],
+      ]),
+    );
+  const noted = (name) =>
+    file(
+      name,
+      topTiers([
+        ['ID', ['uno dos', 'tres cuatro']],
+        ['Pause', ['uh']],
+        ['Extra', ['x']],
+      ]),
+    );
+  await page.goto('/#/projects/import-elan');
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles([
+      paused('p1.eaf'),
+      paused('p2.eaf'),
+      paused('p3.eaf'),
+      noted('n1.eaf'),
+      noted('n2.eaf'),
+    ]);
+  await expect(page.getByText('Preview')).toBeVisible();
+  await expect(page.getByText(/^5 documents · 13 sentences/)).toBeVisible();
+  await page.getByRole('button', { name: 'Remove p1.eaf' }).click();
+  await page.getByRole('button', { name: 'Remove p2.eaf' }).click();
+  // The noted files' ID stays their sentences, two each, and p3's Pause three.
+  await expect(page.getByText(/^3 documents · 7 sentences/)).toBeVisible();
+  await page.getByLabel('Project name').fill(`elan two shapes ${Date.now()}`);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
+    timeout: 90_000,
+  });
+  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
+  const projectId = href.split('/').pop();
+  projectIds.push(projectId);
+  const docs = await makeClient().projects.listDocuments(projectId);
+  expect(docs.map((d) => d.name).sort()).toEqual(['n1', 'n2', 'p3']);
+});
