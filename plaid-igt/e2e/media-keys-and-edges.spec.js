@@ -210,4 +210,13 @@ test('keys act from the tab only, and edges move as the review asked', async ({ 
   for (const name of ['Playback speed', 'Volume']) {
     await expect(page.getByRole('slider', { name })).toHaveCount(1);
   }
+
+  // In a window too short for the tab the page scrolls, and the player row
+  // stays at the window's top.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const player = page.locator('[data-media-player]');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await expect.poll(async () => Math.round((await player.boundingBox()).y)).toBe(0);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
 });

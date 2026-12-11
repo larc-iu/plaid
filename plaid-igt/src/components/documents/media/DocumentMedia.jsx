@@ -124,8 +124,10 @@ export function DocumentMedia() {
 
       {/* The player: one row of controls. Speech detection and Transcribe
           sit at its end: they act on the recording, and what they make
-          shows on the timeline and in the transcript. */}
-      <div className="mb-2 [grid-area:player]">
+          shows on the timeline and in the transcript. The row is pinned:
+          in a window too short for the tab the page scrolls, and the row
+          stays at the window's top over what scrolls under it. */}
+      <div data-media-player="" className="sticky top-0 z-20 bg-background pb-2 [grid-area:player]">
         <MediaPlayer
           mediaOps={mediaOps}
           readOnly={readOnly}
