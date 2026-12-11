@@ -12,29 +12,38 @@ dumb on purpose:
   (``may_overlap``): a heard segment over a segment already here, unless both
   carry speakers and they differ.
 * A segment already here in the way of a heard one is replaced when it is
-  machine-made and unchecked (``is_machine``) and nothing a person made or
-  checked hangs on its text: no span, relation or lexicon link that is not
-  machine-made and unchecked (one with no stamp is a person's), and no token
-  with such a stamp or, unstamped, with content of its own beyond provenance
-  (words and sentences are bare), on any layer, over the stretch its deletion
-  takes. Otherwise it is kept, and the heard segment is left out. With
-  ``overwrite`` it is replaced all the same.
+  machine-made and unchecked (``is_machine``), its text is exactly one
+  sentence up to whitespace, and nothing a person made or checked hangs on
+  that sentence or on the segment itself: no span, relation or lexicon link
+  that is not machine-made and unchecked (one with no stamp is a person's),
+  and no token with such a stamp or, unstamped, with content of its own
+  beyond provenance (words and sentences are bare), on any layer. Otherwise
+  it is kept: a segment that shares its sentence, or whose sentence holds
+  other text, was shaped by a person. With ``overwrite`` it is replaced all
+  the same.
 * A segment whose text cannot be taken out alone is kept whatever
-  ``overwrite`` says (``tangled``): a word or another token that runs past
-  the stretch would be cut in two, or a sentence would be left holding
-  nothing but spaces.
+  ``overwrite`` says (``tangled``): a token of another layer runs past it,
+  or, with ``overwrite`` and no sentence of its own, a word would be cut in
+  two or a sentence left holding nothing but spaces.
+* Nothing is deleted without its replacement being written. A heard segment
+  with a kept or tangled segment in its way is left out, every segment in
+  its way stays (``held`` when it was replaceable), every heard segment over
+  one of those is left out too, and so on until nothing changes. So a chain
+  of overlaps beside a kept segment stays whole as it was.
 * A heard segment with exactly the text, times and speaker of the one
   unchecked machine segment in its way leaves that segment as it is.
-* A segment is replaced whole or not at all. Replacing it deletes its text
-  with the whitespace before it (or, where that would leave a sentence of
-  spaces, the whitespace after it), as the transcript's trash does, and the
-  core takes the segment, its words, morphemes and a sentence of its own
-  with them. The heard text is then written as any new segment is.
+* A replaced segment goes with its sentence, and at an edge of the body with
+  the whitespace beside it. The core takes its words, morphemes and what
+  hangs on them with it. The heard segments that replace it, and any that
+  share a replaced segment with them, go in time order where the first of
+  those segments' text stood, with the whitespace that stood around it, so
+  text between segments, a title line and line breaks stay where they are.
 
 The deletes are planned on the document as read and applied, here, to a copy
 of it, in the order they are sent: right to left, so each is placed in the
 body the ones before it left. The writer then places the heard segments in
-that copy, and sends the deletes and the inserts in one batch.
+that copy (by time where the places here would break time order), and sends
+the deletes and the inserts in one batch.
 """
 
 import copy
@@ -60,14 +69,16 @@ class Written:
     checked them or something on their text (only without ``overwrite``).
     ``tangled``, those left alone because their text could not be taken out
     alone. ``unchanged``, the heard segments that were already here as they
-    are. ``skipped``, the heard segments left out because a kept or tangled
-    segment holds their time."""
+    are. ``skipped``, the heard segments left out because a segment that
+    stays holds their time. ``held``, the machine segments nobody checked
+    that stay because a heard segment over them was left out."""
     added: int = 0
     replaced: int = 0
     kept: int = 0
     tangled: int = 0
     unchanged: int = 0
     skipped: int = 0
+    held: int = 0
 
 
 @dataclass
@@ -81,6 +92,7 @@ class Plan:
     cuts: List[Tuple[int, int]]
     text_layer: dict
     counts: Written = field(default_factory=Written)
+    places: List[Optional[Tuple[int, str, str]]] = field(default_factory=list)
 
 
 def _has_text(s: str) -> bool:
@@ -128,8 +140,11 @@ class _Hanging:
                         self.links.setdefault(tid, []).append(link)
 
     def protects(self, token: dict) -> bool:
-        if _token_protects(token.get('metadata')):
-            return True
+        return _token_protects(token.get('metadata')) or self.holds_work(token)
+
+    def holds_work(self, token: dict) -> bool:
+        """Whether a person's span, relation or link is on ``token`` (its
+        own metadata aside)."""
         tid = token.get('id')
         for sp in self.spans.get(tid, ()):
             if _annotation_protects(sp.get('metadata')):
@@ -153,6 +168,27 @@ class _Text:
             for t in tokens:
                 if t.get('id') == token_id:
                     return t
+        return None
+
+    def sentence_cut(self, segment: dict, sentence_layer_id: Optional[str]) -> Optional[Tuple[int, int]]:
+        """The sentence ``segment``'s text is, whole, when it is exactly one
+        sentence up to whitespace, else None."""
+        tokens = dict(self.layers).get(sentence_layer_id) if sentence_layer_id else None
+        a, z = segment['begin'], segment['end']
+        for t in tokens or ():
+            if t['begin'] <= a and z <= t['end']:
+                if _has_text(self.body[t['begin']:a] + self.body[z:t['end']]):
+                    return None
+                x, y = t['begin'], t['end']
+                # At an edge of the body the whitespace beside it goes too,
+                # so the body never starts or ends in whitespace it did not.
+                if x == 0:
+                    while y < len(self.body) and is_js_space(self.body[y]):
+                        y += 1
+                if y == len(self.body):
+                    while x > 0 and is_js_space(self.body[x - 1]):
+                        x -= 1
+                return (x, y)
         return None
 
     def stretches(self, segment: dict) -> List[Tuple[int, int]]:
@@ -202,7 +238,9 @@ class _Text:
                 right = self.body[y:e] if e > y else ''
                 if not _has_text(left + right):
                     return None
-                out.append(t)
+                # A sentence that loses only whitespace keeps its text.
+                if _has_text(self.body[max(b, x):min(e, y)]):
+                    out.append(t)
         return out
 
     def delete(self, cut: Tuple[int, int]) -> None:
@@ -269,83 +307,130 @@ def plan_replacements(transcriptions: List[dict], segments: List[dict], text_lay
                       *, sentence_layer_id: Optional[str], overwrite: bool = False) -> Plan:
     """Plan a write of ``transcriptions`` (``{text, start, end, metadata}``)
     over a document holding ``segments`` (its alignment tokens) on
-    ``text_layer`` with ``body``: which heard segments are written, which
-    segments already here are deleted for them and how, and what is left
-    alone (the module's rules)."""
+    ``text_layer`` with ``body``: which heard segments are written and where,
+    which segments already here are deleted for them and how, and what is
+    left alone (the module's rules)."""
     hanging = _Hanging(text_layer)
     ways = [[s for s in segments if _in_way(t, s)] for t in transcriptions]
 
-    def state_of(segment, text, forced) -> str:
-        """'replace', 'kept' or 'tangled', for one segment alone on ``text``."""
-        if segment['id'] in forced:
-            return forced[segment['id']]
-        found = None
-        for cut in text.stretches(segment):
+    def cut_of(segment, text):
+        """``(state, cut, touched)`` for one segment alone on ``text``."""
+        found = text.sentence_cut(segment, sentence_layer_id)
+        if found is None and not overwrite:
+            # Not exactly one sentence: a person shaped the sentences.
+            return 'kept', None, None
+        tries = [found] if found is not None else text.stretches(segment)
+        for cut in tries:
             touched = text.touched(segment, cut, sentence_layer_id)
             if touched is not None:
-                found = (cut, touched)
                 break
-        if found is None:
-            return 'tangled'
-        if not overwrite and (not is_machine(segment.get('metadata'))
-                              or any(hanging.protects(t) for t in found[1])):
-            return 'kept'
-        return 'replace'
+        else:
+            return 'tangled', None, None
+        if not overwrite and (not is_machine(segment.get('metadata')) or hanging.holds_work(segment)
+                              or any(hanging.protects(t) for t in touched)):
+            return 'kept', None, None
+        return 'replace', cut, touched
 
-    forced: Dict[str, str] = {}
     original = _Text(body, text_layer)
+    states = {}
+    for way in ways:
+        for s in way:
+            if s['id'] not in states:
+                states[s['id']] = cut_of(s, original)[0]
+    unchanged_ids = {i for i, (t, way) in enumerate(zip(transcriptions, ways))
+                     if len(way) == 1 and states[way[0]['id']] == 'replace' and _same(t, way[0], body)}
     while True:
-        states = {s['id']: state_of(s, original, forced) for way in ways for s in way}
-        write, deleting, unchanged, blocked = [], {}, [], []
-        for t, way in zip(transcriptions, ways):
-            if any(states[s['id']] != 'replace' for s in way):
-                blocked.append(way)
-            elif len(way) == 1 and _same(t, way[0], body):
-                unchanged.append((t, way[0]))
-            else:
-                write.append(t)
-                deleting.update((s['id'], s) for s in way)
+        # Nothing is deleted without its replacement: every segment in the
+        # way of a heard segment that is left out stays, and so is every
+        # heard segment over a segment that stays, until nothing changes.
+        stays = {sid for sid, st in states.items() if st != 'replace'}
+        out: Set[int] = set()
+        grew = True
+        while grew:
+            grew = False
+            for i, way in enumerate(ways):
+                if i in out or i in unchanged_ids or not any(s['id'] in stays for s in way):
+                    continue
+                out.add(i)
+                for s in way:
+                    if s['id'] not in stays:
+                        stays.add(s['id'])
+                        grew = True
+        written = [i for i in range(len(transcriptions)) if i not in out and i not in unchanged_ids]
+        deleting = {s['id']: s for i in written for s in ways[i]}
         # A heard segment found as it stands is written after all when its
         # segment goes for another heard one.
-        still = []
-        for t, s in unchanged:
-            if s['id'] in deleting:
-                write.append(t)
-            else:
-                still.append(t)
+        written += [i for i in unchanged_ids if ways[i][0]['id'] in deleting]
+        still = [i for i in unchanged_ids if ways[i][0]['id'] not in deleting]
         # The deletes, right to left, each on the body the ones before it
-        # left. A segment that cannot go alone there, or that something a
-        # person made now hangs on, is kept, and the plan is made again.
+        # left. One that cannot go there as planned stays, and the plan is
+        # made again.
         text = _Text(body, text_layer)
-        cuts, again = [], False
+        cuts, starts, again = [], {}, False
         for s in sorted(deleting.values(), key=lambda s: s['begin'], reverse=True):
             now = text.find(s['id'])
-            state = state_of(now, text, {}) if now is not None else 'tangled'
+            state, cut, _ = cut_of(now, text) if now is not None else ('tangled', None, None)
             if state != 'replace':
-                forced[s['id']] = state
+                states[s['id']] = state
                 again = True
                 break
-            cut = next(c for c in text.stretches(now) if text.touched(now, c, sentence_layer_id) is not None)
             cuts.append(cut)
+            starts[s['id']] = (cut, text.body[cut[0]:now['begin']], text.body[now['end']:cut[1]])
             text.delete(cut)
-        if again:
-            continue
-        stayed = {s['id']: states[s['id']] for way in blocked for s in way if states[s['id']] != 'replace'}
-        counts = Written(
-            added=len(write), replaced=len(deleting),
-            kept=sum(1 for v in stayed.values() if v == 'kept'),
-            tangled=sum(1 for v in stayed.values() if v == 'tangled'),
-            unchanged=len(still), skipped=len(blocked))
-        write.sort(key=lambda t: t['start'])
-        return Plan(write=write, deleted=sorted(deleting.values(), key=lambda s: s['begin']),
-                    cuts=cuts, text_layer=text.as_text_layer(text_layer), counts=counts)
+        if not again:
+            break
+
+    # Where each written heard segment goes: the heard segments that share
+    # a segment they replace, in time order, where the first of those
+    # segments' text stood, with the whitespace that stood around it. A
+    # heard segment that replaces nothing is placed by time (None).
+    removed = sorted(cuts)
+
+    def after_deletes(x):
+        return x - sum(b - a for a, b in removed if b <= x)
+
+    groups: Dict[str, List[int]] = {}
+    parent = {}
+
+    def root(sid):
+        while parent.setdefault(sid, sid) != sid:
+            sid = parent[sid]
+        return sid
+    for i in written:
+        ids = [s['id'] for s in ways[i]]
+        for sid in ids[1:]:
+            parent[root(sid)] = root(ids[0])
+    for i in written:
+        if ways[i]:
+            groups.setdefault(root(ways[i][0]['id']), []).append(i)
+    places: Dict[int, Tuple[int, str, str]] = {}
+    for members in groups.values():
+        first = min((s for i in members for s in ways[i]), key=lambda s: s['begin'])
+        (x, _), lead, trail = starts[first['id']]
+        members.sort(key=lambda i: transcriptions[i]['start'])
+        for k, i in enumerate(members):
+            places[i] = (after_deletes(x), lead if k == 0 else '', trail if k == len(members) - 1 else '')
+
+    kept_ids = {sid for sid, st in states.items() if st == 'kept'}
+    tangled_ids = {sid for sid, st in states.items() if st == 'tangled'}
+    in_way_of_out = {s['id'] for i in out for s in ways[i]}
+    counts = Written(
+        added=len(written), replaced=len(deleting),
+        kept=len(kept_ids & in_way_of_out), tangled=len(tangled_ids & in_way_of_out),
+        held=len(in_way_of_out - kept_ids - tangled_ids),
+        unchanged=len(still), skipped=len(out))
+    written.sort(key=lambda i: transcriptions[i]['start'])
+    return Plan(write=[transcriptions[i] for i in written],
+                places=[places.get(i) for i in written],
+                deleted=sorted(deleting.values(), key=lambda s: s['begin']),
+                cuts=cuts, text_layer=text.as_text_layer(text_layer), counts=counts)
 
 
 def written_counts(written: Written, overlapping: int = 0) -> Dict[str, int]:
     """The counts a transcription service reports for ``written`` (the core
     manual, "Service results"), in snake_case: ``segments_added``,
     ``segments_replaced``, ``segments_kept``, ``segments_tangled``,
-    ``segments_unchanged`` and ``segments_skipped``, which also counts the
+    ``segments_unchanged``, ``segments_held`` and ``segments_skipped``, which also counts the
     ``overlapping`` regions a run over regions left out."""
     return {
         'segments_added': written.added,
@@ -353,5 +438,6 @@ def written_counts(written: Written, overlapping: int = 0) -> Dict[str, int]:
         'segments_kept': written.kept,
         'segments_tangled': written.tangled,
         'segments_unchanged': written.unchanged,
+        'segments_held': written.held,
         'segments_skipped': written.skipped + overlapping,
     }
