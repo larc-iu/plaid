@@ -639,7 +639,11 @@ export default {
       carried: true,
       where: 'flextext <phrase><item type="gls|lit|note"> after <words>',
     },
-    'span.wordValue': { carried: true, where: 'flextext <word><item type="gls|pos">' },
+    'span.wordValue': {
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back from flextext <word><item type="gls|pos">. A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).',
+    },
     'span.morphemeValue': { carried: true, where: 'flextext <morph><item type="gls|msa">' },
     'span.multiToken': {
       carried: 'changed',

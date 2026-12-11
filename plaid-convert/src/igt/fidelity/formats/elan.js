@@ -535,7 +535,11 @@ export default {
 
     // Annotations (spans)
     'span.sentenceValue': TRIMMED_VALUE,
-    'span.wordValue': TRIMMED_VALUE,
+    'span.wordValue': {
+      carried: 'changed',
+      drops: true,
+      how: `${TRIMMED_VALUE.how} A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).`,
+    },
     'span.morphemeValue': TRIMMED_VALUE,
     'span.multiToken': {
       carried: false,

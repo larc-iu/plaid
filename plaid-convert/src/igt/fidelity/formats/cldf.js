@@ -569,7 +569,11 @@ export default {
       carried: 'changed',
       how: 'Comes back on the same sentence. A value in a field carried as a custom column, which is every sentence field but the ones bound to Translated_Text and Comment, comes back trimmed of leading and trailing whitespace.',
     },
-    'span.wordValue': carried,
+    'span.wordValue': {
+      carried: 'changed',
+      drops: true,
+      how: 'Comes back as it was. A value on a word the project’s ignored-tokens rule skips stays behind with the word (token.ignoredWord).',
+    },
     'span.morphemeValue': {
       carried: 'changed',
       drops: true,

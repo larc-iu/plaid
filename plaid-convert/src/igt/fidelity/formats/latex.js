@@ -496,8 +496,9 @@ export default {
         'the free translation of the example, or a line under it named after the field, when the value is not empty',
     },
     'span.wordValue': {
-      carried: true,
-      where: "the cell under the word on that field's line",
+      carried: 'changed',
+      drops: true,
+      how: "The value is in the cell under the word on that field's line. A word the project’s ignored-tokens rule skips is printed as the text it covers, with nothing under it.",
     },
     'span.morphemeValue': {
       carried: true,
