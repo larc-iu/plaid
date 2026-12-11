@@ -114,9 +114,10 @@ const ROW_GRID =
 const ROW_TEXT = 'col-span-full row-start-2 min-[520px]:col-span-1 min-[520px]:row-start-auto';
 const ROW_BUTTONS = 'col-start-3 row-start-1 min-[520px]:col-start-auto min-[520px]:row-start-auto';
 // A row's start or end at rest: plain text, underlined on hover as the digit
-// boxes it opens are, and no Tab stop.
+// boxes it opens are, and no Tab stop. Sized and placed as the boxes are
+// (TimecodeField), so the row does not move when they open.
 const TIME_TEXT =
-  'w-fit cursor-text rounded-sm border-b border-transparent py-0.5 hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
+  'my-0.5 flex h-5 w-fit cursor-text items-center rounded-sm border-b border-transparent hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
 
 // An action's first chord as aria-keyshortcuts spells one: `F2`, `Alt+Delete`.
 const ariaKeys = (id) =>
