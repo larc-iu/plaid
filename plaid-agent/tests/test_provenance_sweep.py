@@ -66,9 +66,9 @@ TABLE = {
     ('igt', 'set_orthography'): {'tool': 'set_orthography', 'args': {
         'document': 'd1', 'refs': ['s1.w1'], 'orthography': 'ipa', 'value': 'aliði'},
         'contributor': NONE, 'verifier': NONE},
-    # A respelling writes the text alone: its morpheme forms are kept (the
-    # tool says so), and respell_all carries a change into them as
-    # set_morpheme_form, the second run of that row.
+    # A respelling of a word whose forms make a chain writes the text alone
+    # and keeps the forms (the tool says so). One carried into a form is a
+    # set_morpheme_form op, as respell_all's is, the second run of that row.
     ('igt', 'respell'): {'tool': 'respell', 'args': {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Alide'},
                          'setup': 'text server', 'contributor': NONE, 'verifier': NONE},
     ('igt', 'link'): {'tool': 'link_entry', 'args': {'document': 'd1', 'refs': ['s1.w3'], 'entry_id': 'vi-gam'},

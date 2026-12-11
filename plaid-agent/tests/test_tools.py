@@ -344,7 +344,8 @@ def test_single_respell_carries_a_lone_matching_morpheme_form():
     assert 'Planned 2 changes' in out
     assert [o['kind'] for o in w.ops] == ['respell', 'set_morpheme_form'] and w.ops[1] == {
         'kind': 'set_morpheme_form', 'morpheme_id': 'm-2', 'form': 'gham',
-        'label': 'Text 1 s1.w2.m1 (in "gam"): morpheme form "gam" → "gham"', 'change_at': 28}
+        'label': 'Text 1 s1.w2.m1 (in "gam"): morpheme form "gam" → "gham"', 'change_at': 28,
+        'respelled': True}
     # A chain cannot be re-derived from a whole-word respelling: kept, and said so.
     out = call_tool(w, 'respell', {'document': 'd1', 'ref': 's1.w1', 'new_text': 'Alidi'})
     assert 'Planned 1 change' in out and 'Morpheme forms Ali, di are kept' in out

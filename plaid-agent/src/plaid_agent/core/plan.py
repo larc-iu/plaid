@@ -833,7 +833,7 @@ class Stamps:
         return {**CLEAR_PROV, **self.stamp()}
 
     def edit_stamp(self, metadata) -> Optional[Dict[str, Any]]:
-        """What a structural change the plan makes (a morpheme's type) patches
+        """What a structural change the plan makes (a type) patches
         onto the entity, or None: the editor's rule, the approver's
         ``WriterPolicy.edit_stamp`` (a verifier's approval confirms machine or
         contributed work and leaves a person's alone, a contributor's makes it
@@ -850,7 +850,7 @@ class Stamps:
     def value_edit_stamp(self, metadata, changes: bool, value=None,
                          probs_key: str = VALUE_PROBS_KEY) -> Optional[Dict[str, Any]]:
         """What a person's change of a value carried by the plan (a respelling
-        carried into a morpheme's form) patches onto the entity: the editor's
+        carried into a form) patches onto the entity: the editor's
         rule (``WriterPolicy.value_edit_stamp``), as Bulk Edit stamps it, so a
         verifier's change makes the value theirs and a contributor's marks it
         contributed. "Approve as unverified" and a machine writer stamp it as
