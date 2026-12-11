@@ -560,12 +560,22 @@ describe('deriveImportOptions', () => {
     expect(deriveImportOptions(ds).glossScope).toBe('Morpheme');
   });
 
-  it('believes a dataset that states only WORD_ALIGNED, however its glosses split', () => {
+  it('reads a dataset that states only WORD_ALIGNED from its data', () => {
+    // WORD_ALIGNED says some word's morphemes and gloss pieces do not line
+    // up, not that the glosses are word glosses.
     const ds = dataset(
       'ID,Primary_Text,Analyzed_Word,Gloss,LGR_Conformance\r\n1,perros,perro=s,dog=PL,WORD_ALIGNED\r\n',
       [...BASIC_COLUMNS, col('LGR_Conformance', 'lgrConformance')],
     );
-    expect(deriveImportOptions(ds).glossScope).toBe('Word');
+    expect(deriveImportOptions(ds).glossScope).toBe('Morpheme');
+  });
+
+  it('believes MORPHEME_ALIGNED from a dataset whose data would not say so', () => {
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,LGR_Conformance\r\n1,perro,perro,dog,MORPHEME_ALIGNED\r\n',
+      [...BASIC_COLUMNS, col('LGR_Conformance', 'lgrConformance')],
+    );
+    expect(deriveImportOptions(ds).glossScope).toBe('Morpheme');
   });
 
   it('reads the data when no row states a conformance', () => {

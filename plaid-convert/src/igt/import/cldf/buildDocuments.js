@@ -164,12 +164,12 @@ function isPerWordColumn(examples, name) {
  * Heuristic import options for a dataset: whether the gloss is morpheme- or
  * word-scoped, and what to do with each custom column.
  *
- * Gloss scope is what the dataset states, and read from the data only when it
- * states nothing. A dataset whose rows state an LGR_Conformance glosses
- * morphemes when some row says MORPHEME_ALIGNED and words when none does. One
- * that states none glosses morphemes when some row has a word whose form and
- * gloss split into the same number of pieces. Our own export states it on
- * every row with words (lgrConformance in export/cldf.js).
+ * Gloss scope: our own export names the scope of the field its Gloss column
+ * was filled from (the column's dc:type), and that is followed. Any other
+ * dataset glosses morphemes when some row says MORPHEME_ALIGNED, or else when
+ * some row has a word whose form and gloss split into the same number of
+ * pieces. WORD_ALIGNED is not read as word glosses: in CLDF it says only that
+ * some word's morphemes and gloss pieces do not line up.
  */
 export function deriveImportOptions(dataset) {
   const examples = dataset.components?.ExampleTable;
@@ -183,7 +183,11 @@ export function deriveImportOptions(dataset) {
       return wp > 1 && wp === splitAnalyzed(glosses[i] ?? '').length;
     });
   };
-  const morphemeAligned = stated.length ? stated.includes('MORPHEME_ALIGNED') : rows.some(splits);
+  const ownScope = isOwnExport(examples) ? examples.byTerm?.gloss?.scope : null;
+  const morphemeAligned =
+    ownScope === 'Morpheme' || ownScope === 'Word'
+      ? ownScope === 'Morpheme'
+      : stated.includes('MORPHEME_ALIGNED') || rows.some(splits);
 
   // How the examples split into texts. CLDF's own answer is
   // contributionReference, but a dataset without a ContributionTable often
@@ -763,7 +767,13 @@ export function buildCldfDocuments(dataset, options = {}) {
           DEFAULT_IGNORED_TOKENS,
         );
         const pieces = skipped ? [] : splitAnalyzed(word);
-        const glossPieces = splitAnalyzed(glosses[wi] ?? '');
+        // Our own export writes a morpheme gloss as it is, joints and all, so
+        // a word of one morpheme whose gloss holds a "-" ("fall-down") takes
+        // the whole gloss on that morpheme. Another dataset's is split.
+        const glossPieces =
+          ownExamples && pieces.length === 1 && hasValue(glosses[wi] ?? '')
+            ? [{ form: String(glosses[wi]), before: null }]
+            : splitAnalyzed(glosses[wi] ?? '');
         const aligned =
           o.glossScope === 'Morpheme' && !skipped && glossPieces.length === pieces.length;
         const wordFields = {};

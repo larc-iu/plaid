@@ -32,7 +32,8 @@ const exportThenRead = (documents, options = OPTIONS, vocabularies = []) => {
   const dataset = readCldfDataset(
     zipSync(Object.fromEntries(files.map((f) => [f.path, strToU8(f.data)]))),
   );
-  return { dataset, build: buildCldfDocuments(dataset) };
+  const csv = Object.fromEntries(files.map((f) => [f.path, f.data]));
+  return { dataset, files: csv, build: buildCldfDocuments(dataset) };
 };
 
 describe('document metadata', () => {
@@ -108,6 +109,87 @@ describe('the scope of the gloss', () => {
     const [d] = build.documents;
     expect(d.words.map((w) => w.fields.Gloss)).toEqual(['stone-PL', 'fall']);
     expect(d.words[0].morphemes.map((m) => m.fields.Gloss ?? null)).toEqual([null, null]);
+  });
+
+  const morphemeGlosses = (d) => d.words.map((w) => w.morphemes.map((m) => m.fields.Gloss ?? null));
+  const wordGlosses = (d) => d.words.map((w) => w.fields.Gloss ?? null);
+
+  it('keeps morpheme glosses on morphemes beside a segmented word glossed nowhere', () => {
+    // The sentence goes out WORD_ALIGNED: "mi-ro" has two morphemes and no
+    // gloss pieces.
+    const tokens = [
+      word('w1', 0, 'miro', [
+        ['mi', ''],
+        ['ro', ''],
+      ]),
+      word('w2', 5, 'talu', [['talu', 'fall']]),
+    ];
+    const { files, build } = exportThenRead([doc(tokens)]);
+    expect(files['examples.csv']).toContain('WORD_ALIGNED');
+    const [d] = build.documents;
+    expect(morphemeGlosses(d)).toEqual([[null, null], ['fall']]);
+    expect(wordGlosses(d)).toEqual([null, null]);
+  });
+
+  it('keeps morpheme glosses on morphemes beside a segmented word with none', () => {
+    const tokens = [
+      word('w1', 0, 'miro', [
+        ['mi', 'stone'],
+        ['ro', 'PL'],
+      ]),
+      word('w2', 5, 'talu', [
+        ['ta', ''],
+        ['lu', ''],
+      ]),
+    ];
+    const { files, build } = exportThenRead([doc(tokens)]);
+    expect(files['examples.csv']).toContain('WORD_ALIGNED');
+    const [d] = build.documents;
+    expect(morphemeGlosses(d)).toEqual([
+      ['stone', 'PL'],
+      [null, null],
+    ]);
+    expect(wordGlosses(d)).toEqual([null, null]);
+  });
+
+  it('keeps morpheme glosses on morphemes when a stem is glossed and its affix is not', () => {
+    const tokens = [
+      word('w1', 0, 'miro', [
+        ['mi', 'stone'],
+        ['ro', ''],
+      ]),
+      word('w2', 5, 'talu', null),
+    ];
+    const { build } = exportThenRead([doc(tokens)]);
+    const [d] = build.documents;
+    expect(morphemeGlosses(d)[0]).toEqual(['stone', null]);
+    expect(wordGlosses(d)).toEqual([null, null]);
+  });
+
+  it('keeps a morpheme gloss holding a hyphen on its morpheme', () => {
+    const tokens = [
+      word('w1', 0, 'miro', [['miro', 'stone']]),
+      word('w2', 5, 'talu', [['talu', 'fall-down']]),
+    ];
+    const { files, build } = exportThenRead([doc(tokens)]);
+    expect(files['examples.csv']).toContain('WORD_ALIGNED');
+    const [d] = build.documents;
+    expect(morphemeGlosses(d)).toEqual([['stone'], ['fall-down']]);
+    expect(wordGlosses(d)).toEqual([null, null]);
+  });
+
+  it('keeps morpheme glosses on morphemes in a sentence of mixed shapes', () => {
+    const tokens = [
+      word('w1', 0, 'miro', [
+        ['mi', 'stone'],
+        ['ro', 'PL'],
+      ]),
+      word('w2', 5, 'talu', [['talu', 'fall-down']]),
+    ];
+    const { build } = exportThenRead([doc(tokens)]);
+    const [d] = build.documents;
+    expect(morphemeGlosses(d)).toEqual([['stone', 'PL'], ['fall-down']]);
+    expect(wordGlosses(d)).toEqual([null, null]);
   });
 });
 

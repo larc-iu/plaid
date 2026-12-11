@@ -127,6 +127,10 @@ const columnSchema = (c) => {
   // The name of the field a CLDF column is filled from, so our own import
   // gives that field its own name back rather than the column's.
   if (c.field) out['dc:title'] = c.field;
+  // The scope of the field the Gloss column is filled from, "Morpheme" or
+  // "Word", so our own import puts every gloss back where it was, whatever
+  // LGR_Conformance a sentence gets. CLDF has no term for it.
+  if (c.scope) out['dc:type'] = c.scope;
   out.datatype = c.datatype || 'string';
   // A required column whose empty cell is a present, empty value: a sense
   // with nothing in the field chosen for its Description is still a sense.
@@ -869,6 +873,7 @@ export function buildCldfDataset({
         separator: '\t',
         keep: true,
         field: o.glossField || null,
+        scope: o.glossField ? (o.glossScope === 'morpheme' ? 'Morpheme' : 'Word') : null,
       }),
       col('Translated_Text', {
         propertyUrl: 'translatedText',

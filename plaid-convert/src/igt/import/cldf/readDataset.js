@@ -209,6 +209,8 @@ function buildComponent({ url, conformsTo, columnSpecs, rows, delimiter }) {
       nulls: spec ? nullsOf(spec) : [''],
       // The field our own export filled a CLDF column from (its dc:title).
       field: typeof spec?.['dc:title'] === 'string' ? spec['dc:title'] : null,
+      // The scope of that field, "Morpheme" or "Word" (its dc:type).
+      scope: typeof spec?.['dc:type'] === 'string' ? spec['dc:type'] : null,
     };
   });
   const byTerm = {};
