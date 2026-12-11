@@ -351,12 +351,16 @@ Its segments are marked as machine-made until you confirm or change them.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 
 Running it again replaces the machine segments nobody has checked.
-A new segment over one of them takes its place, and the old segment's text goes with what lies on that text, such as its words and their analyses.
-A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on its text, such as a gloss or a translation of its sentence.
-The new segment over it is left out, and the message after the run counts them.
-The option **Overwrite human-edited annotations** replaces those segments too.
+A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
+A segment you made, confirmed or changed in its row is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
+A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
+The new segment over a segment left as it is is left out, and the message after the run counts them.
 
-Two kinds of segment are left alone even then.
+So that no stretch of speech loses its text, the machine segments under a new segment that is left out stay too, and so does any segment under a new segment that runs over one of those.
+The option **Overwrite human-edited annotations** replaces the segments a person made, checked or annotated, and those that share a sentence.
+Text between segments, such as a note or a title line, and line breaks stay where they are.
+
+Two kinds of segment are left alone even with that option.
 A segment heard exactly as it stands, with the same text, times and speaker, is kept as it is.
 A segment whose text cannot be taken out alone, such as one with a word running past its edge, is kept too.
 A new segment where there is none yet is added, as the first run adds them.

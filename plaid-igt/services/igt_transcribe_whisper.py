@@ -35,11 +35,14 @@ transcribes it, and writes time-aligned segments.
 - **Language**: leave blank to auto-detect, or force an ISO code (e.g. `en`).
 
 Each new segment's text gets a sentence of its own. A new segment over a
-machine segment nobody has checked replaces it, with its text and what lies
-wholly on that text. A segment a person made, edited or confirmed, or one with
-a person's work on its text, is left as it is and the new segment over it is
-left out, unless **Overwrite human-edited annotations** is on. Every other
-word, sentence and annotation stays as it is.
+machine segment nobody has checked, whose text is a sentence of its own,
+replaces it where it stood, with that sentence and what lies on it. A segment
+a person made, edited or confirmed, one with a person's work on it or its
+sentence, and one that shares its sentence are left as they are, and the new
+segment over them is left out, unless **Overwrite human-edited annotations**
+is on. The machine segments under a new segment that is left out stay too, so
+no speech loses its text. Every other word, sentence and annotation stays as
+it is.
 
 A recording with a speaker on each channel is transcribed one channel at a
 time: the app sends one request per channel, this service hears that channel
