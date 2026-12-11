@@ -24,7 +24,7 @@ const PYTHONPATH = [
   path.join(REPO, 'plaid-client-py', 'src'),
 ].join(path.delimiter);
 
-const agentPython = () =>
+export const agentPython = () =>
   process.env.PLAID_AGENT_PYTHON ||
   ['.miniforge3', 'miniforge3', '.mambaforge', 'mambaforge', 'micromamba', 'miniconda3']
     .map((root) => path.join(os.homedir(), root, 'envs', 'plaid-agent', 'bin', 'python'))
