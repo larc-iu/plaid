@@ -16,6 +16,7 @@ from plaid_agent.igt import queries
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.toolkit import call_tool
 from plaid_agent.igt.workspace import Workspace
+from test_service_flow import said_by
 
 WORDS = [('to', '', [('to', '')]), ('gam', '', [('ga', ''), ('m', '')]), ('tao', '', [('tao', '')])]
 
@@ -62,7 +63,7 @@ def test_an_edit_of_a_respelled_word_makes_the_plan_out_of_date(live_client, doc
     tao = d.sentences[0].words[2]
     c.texts.update(d.text_id, [{'type': 'replace', 'index': tao.begin, 'length': tao.end - tao.begin, 'value': 'tau'}])
     _p, h, _ = approve(c, s.project_id, ws)
-    assert h.errors and 'Since it was planned, respell "a" → "ä" matches' in h.errors[0], h.errors
+    assert said_by(h) and 'Since it was planned, respell "a" → "ä" matches' in said_by(h)[0], said_by(h)
     assert _read(c, s)[0] == 'to gam tau'
     assert replanned and replanned[-1] is True, replanned
 

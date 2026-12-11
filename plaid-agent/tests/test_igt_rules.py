@@ -16,6 +16,7 @@ from plaid_agent.core import plan as core_plan
 from plaid_agent.core import rules
 from plaid_agent.core.conversation import ConversationStore
 from plaid_agent.igt.toolkit import call_tool
+from test_service_flow import said_by
 
 # span id -> (token id, document); the store holds each one's value now.
 SPANS = {'sp-g1': ('w-1', 'd1'), 'sp-x2': ('w-2', 'd1'), 'sp-x3': ('w-3', 'd1'), 'sp-y1': ('w-2', 'd2'),
@@ -139,7 +140,7 @@ def test_a_rule_that_matches_differently_at_approval_refuses_the_whole_plan_and_
         helper = _approve(APPS['igt'](), client, plan)
     finally:
         del SPANS['sp-new']
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said == ('Nothing was written. Since it was planned, Gloss "VASP" → "ASP" matches 6 places in 2 '
                     'documents, not the 5 shown (1 more in "Text 2"). Ask the assistant to plan again.'), said
     assert [k for k, _ in client.writes[before:] if not k.startswith('user_data')] == []

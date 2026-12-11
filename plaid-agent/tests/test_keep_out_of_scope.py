@@ -17,6 +17,7 @@ from plaid_agent.ud.toolkit import call_tool as ud_call
 from plaid_agent.ud.tools import Workspace
 from ud_fixtures import PID, FakeClient, document_raw, project_raw, ud_client
 from test_ud_tools import _engine_rows
+from test_service_flow import said_by
 from live import live_client  # noqa: F401 - fixture
 from test_grew_search import treebank  # noqa: F401 - fixture
 
@@ -225,7 +226,7 @@ def test_igt_set_back_to_stored_takes_back_the_planned_change():
     assert w.ops == []
 
 
-def test_igt_a_kept_value_someone_changes_refuses_the_approval():
+def test_igt_a_kept_value_someone_changes_refuses_the_approval(replanned):
     """A kept value edited since planning is not touched: the rule finds
     other values than it counted, and the whole plan is refused (Luke's
     ruling, 2026-10-08)."""
@@ -236,7 +237,8 @@ def test_igt_a_kept_value_someone_changes_refuses_the_approval():
     call_igt(w, 'set_field', {'document': 'd1', 'refs': ['s1.w1'], 'field': 'Gloss', 'value': 'Ali'})
     store['sp-g1'] = 'Ali2'
     plan, helper = R._approved(client, w)
-    assert helper.errors, helper.errors
+    assert said_by(helper), helper.errors
+    assert replanned == [True]
     assert 'sp-g1' not in dict(client.updates('spans'))
 
 

@@ -74,6 +74,14 @@ def _seed(client, conv_id='c1', request_id='r1', text='Which words are unglossed
     return store
 
 
+def said_by(helper):
+    """What an approval said of why nothing was written: its errors (a stale
+    answer is filed with them), and, when a new plan was asked for and the
+    request answered as that turn, the reason the card shows (kept by the
+    ``replanned`` fixture as ``replan_said``, not on the wire)."""
+    return list(helper.errors) + list(getattr(helper, 'replan_said', []))
+
+
 def wrote(helper):
     """What the request answered other than the turn of a new plan Plaid
     asked for after the plan was found out of date (``replanned``)."""
@@ -349,7 +357,7 @@ def test_a_stale_plan_is_refused_and_settled_as_out_of_date(monkeypatch):
     client._documents['d1']['version'] = 8
     helper = Helper(request_id='r9')
     _service().process_request(_request(client, approve={'plan_id': PLAN1}), helper)
-    assert [x['replanned'] for x in helper.stale] == [True]
+    assert helper.errors == [] and helper.stale == []
     assert not client.payloads('spans.create')
     conv, meta = store.load('c1')
     # Settled, so the card stops offering an Approve that can only fail, and

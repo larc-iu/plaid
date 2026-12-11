@@ -20,7 +20,7 @@ from plaid_agent.core.conversation import ConversationStore, assistant_item, bui
 from plaid_agent.core.plan import change_of
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.toolkit import call_tool
-from test_service_flow import wrote
+from test_service_flow import wrote, said_by
 
 VERIFIED = {'prov': 'inferred', 'provConfirmed': True}
 
@@ -266,8 +266,8 @@ def test_an_edit_to_the_words_sentence_refuses_the_plan_and_writes_nothing(repla
     spec, plan, store = _stage(client)
     sbs._edit(client, spec, spec['same'])  # a gloss on s1.w3
     helper = sbs._approve(spec, client, plan)
-    assert wrote(helper) == [] and len(helper.errors) == 1
-    assert 'has changed since the plan was made' in helper.errors[0]
+    assert wrote(helper) == [] and len(said_by(helper)) == 1
+    assert 'has changed since the plan was made' in said_by(helper)[0]
     assert replanned == [True]
     assert client.payloads('vocab_links.create') == [] and client.payloads('tokens.create') == []
     conv, _ = store.load('c1')

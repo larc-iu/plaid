@@ -21,6 +21,7 @@ from test_rule_restate_live import _doc
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.toolkit import call_tool
 from plaid_agent.igt.workspace import Workspace
+from test_service_flow import said_by
 
 N = int(os.environ.get('RESPELL_SWEEP_N', '8'))
 FIRST = int(os.environ.get('RESPELL_SWEEP_SEED', '0'))
@@ -178,12 +179,12 @@ def test_respellings_compose_as_asked_in_order(live_client, case, replanned):
         _p, h, _ = approve(c, s.project_id, ws)
         got, got_heads = _read(c, s.project_id)
         if edit == 'over':
-            assert h.errors and 'Since it was planned' in h.errors[0], (case, h.errors, h.done)
+            assert said_by(h) and 'Since it was planned' in said_by(h)[0], (case, said_by(h), h.done)
             return
         if not ws.ops:
-            assert h is None or not h.errors, h.errors
+            assert h is None or not said_by(h), said_by(h)
             return
-        assert not h.errors, (case, asked, h.errors)
+        assert not said_by(h), (case, asked, said_by(h))
         assert got == want, (case, asked, edit, got, want)
         assert got_heads == heads, (case, asked, got_heads, heads)
     finally:

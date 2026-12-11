@@ -40,15 +40,17 @@ def _approve(client, request_id='r9', svc=None):
     return helper
 
 
-def test_a_plan_whose_document_changed_is_not_applied_and_the_model_is_asked_once(monkeypatch):
+def test_a_plan_whose_document_changed_is_not_applied_and_the_model_is_asked_once(monkeypatch, replanned):
     seen = _turns(monkeypatch)
     client = FakeClient()
     store = _seed_plan(client)
     client._documents['d1']['version'] = 8  # an edit since the plan was made
     helper = _approve(client)
 
-    # Said on the card (filed with the test Helper's refusals), and not an error.
-    assert [x['replanned'] for x in helper.stale] == [True]
+    # Said on the card, and not on the wire: the request answers as the new
+    # plan's turn, with no error and no stale answer.
+    assert helper.errors == [] and helper.stale == []
+    assert replanned == [True]
     assert not client.payloads('spans.create') and not client.payloads('spans.update')
     conv, meta = store.load('c1')
     card, question, reply = conv['display'][1], conv['display'][2], conv['display'][3]
@@ -124,7 +126,7 @@ def Gone():
     return PlaidAPIError('Not found', status=404)
 
 
-def test_a_deleted_document_is_a_change_too(monkeypatch):
+def test_a_deleted_document_is_a_change_too(monkeypatch, replanned):
     seen = _turns(monkeypatch)
     client = FakeClient()
     store = _seed_plan(client)
@@ -136,12 +138,12 @@ def test_a_deleted_document_is_a_change_too(monkeypatch):
         return real(doc_id, *a, **k)
     monkeypatch.setattr(client.documents, 'get', gone)
     helper = _approve(client)
-    assert len(seen) == 1 and [x['replanned'] for x in helper.stale] == [True]
+    assert len(seen) == 1 and replanned == [True] and helper.errors == []
     conv, _ = store.load('c1')
     assert 'was deleted' in conv['display'][1]['reason'] and conv['display'][1]['replanned'] is True
 
 
-def test_a_rule_that_now_matches_elsewhere_is_planned_again(monkeypatch):
+def test_a_rule_that_now_matches_elsewhere_is_planned_again(monkeypatch, replanned):
     seen = _turns(monkeypatch)
     client = FakeClient()
     store = _seed_plan(client)
@@ -152,12 +154,12 @@ def test_a_rule_that_now_matches_elsewhere_is_planned_again(monkeypatch):
         raise ScopeMoved(gained=['d1'], lost=[])
     monkeypatch.setattr(svc, 'execute_plan', moved)
     helper = _approve(client, svc=svc)
-    assert len(seen) == 1 and [x['replanned'] for x in helper.stale] == [True]
+    assert len(seen) == 1 and replanned == [True] and helper.errors == []
     conv, _ = store.load('c1')
     assert conv['display'][1]['replanned'] is True and 'now also matches' in conv['display'][1]['reason']
 
 
-def test_the_spend_cap_holds_on_the_new_plan(monkeypatch):
+def test_the_spend_cap_holds_on_the_new_plan(monkeypatch, replanned):
     seen = _turns(monkeypatch)
     client = FakeClient()
     store = _seed_plan(client)
@@ -166,7 +168,7 @@ def test_the_spend_cap_holds_on_the_new_plan(monkeypatch):
     svc.cfg.ledger = SimpleNamespace(reached=lambda: True, writable=lambda: True, total=5.0, cap=5.0)
     helper = _approve(client, svc=svc)
     assert seen == []
-    assert helper.errors[0] == SPEND_CAP_LINE and [x['replanned'] for x in helper.stale] == [True]
+    assert helper.errors == [SPEND_CAP_LINE] and replanned == [True]
     conv, meta = store.load('c1')
     assert conv['display'][1]['status'] == 'stale' and conv['display'][2]['auto'] == 'replan'
     assert conv['display'][3]['kind'] == 'error' and meta['pending'] is None

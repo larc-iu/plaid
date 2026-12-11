@@ -15,10 +15,11 @@ import fixtures as igt_fx  # noqa: F401 - the fixture modules the specs load
 from test_stale_by_sentence import APPS, _approve, _edit, _layer, _plan
 
 from plaid_agent.core import fingerprint as fp
+from test_service_flow import said_by
 
 
 def _refused(helper):
-    return bool(helper.errors) and 'changed since the plan was made' in helper.errors[0]
+    return bool(said_by(helper)) and 'changed since the plan was made' in said_by(helper)[0]
 
 
 def _insert(at: int, text: str):

@@ -26,7 +26,7 @@ from plaid_client.http import PlaidAPIError
 from plaid_agent.core.plan import PlanOutOfDate
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.toolkit import call_tool
-from test_service_flow import wrote
+from test_service_flow import wrote, said_by
 
 
 def _forget(client, item_id):
@@ -60,9 +60,9 @@ def test_approval_refuses_a_planned_link_to_an_entry_deleted_since_and_writes_no
     spec, plan, store = _stage(client)
     _forget(client, 'vi-gam')
     helper = sbs._approve(spec, client, plan)
-    assert wrote(helper) == [] and len(helper.errors) == 1, helper.errors
+    assert wrote(helper) == [] and len(said_by(helper)) == 1, said_by(helper)
     assert replanned == [True]
-    said = helper.errors[0]
+    said = said_by(helper)[0]
     assert said.startswith('Nothing was written.') and 'lexicon entry "gam"' in said, said
     assert 'no longer exists' in said and 'Ask the assistant to plan again' in said, said
     assert client.batches == []

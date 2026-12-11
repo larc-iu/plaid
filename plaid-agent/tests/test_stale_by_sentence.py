@@ -18,7 +18,7 @@ import pytest
 import fixtures as igt_fx
 import ud_fixtures as ud_fx
 import umr_fixtures as umr_fx
-from test_service_flow import Helper, wrote
+from test_service_flow import Helper, wrote, said_by
 
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
 from plaid_agent.core.agent import ModelConfig
@@ -192,8 +192,8 @@ def test_an_edit_to_the_planned_sentence_refuses_it_and_names_the_sentence(spec,
     before = copy.deepcopy(client._documents[spec['did']])
     _edit(client, spec, spec['same'])
     helper = _approve(spec, client, plan)
-    assert len(helper.errors) == 1
-    error = helper.errors[0]
+    assert len(said_by(helper)) == 1
+    error = said_by(helper)[0]
     assert error.startswith('Nothing was written. Sentence ') and 'has changed since the plan was made' in error
     assert error.endswith('Ask the assistant to plan again.')
     assert wrote(helper) == []
@@ -214,7 +214,7 @@ def test_a_respelling_of_the_text_stays_pinned_to_its_document(replanned):
     assert 'sentences' not in doc and not doc.get('rule')
     _edit(client, spec, spec['other'])
     helper = _approve(spec, client, plan)
-    assert helper.errors and 'Document "' in helper.errors[0], helper.errors
+    assert said_by(helper) and 'Document "' in said_by(helper)[0], said_by(helper)
     assert replanned and replanned[-1] is True, replanned
 
 

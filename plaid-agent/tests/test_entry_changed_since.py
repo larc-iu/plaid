@@ -13,6 +13,7 @@ from rule_plan_model import approve
 from test_rule_restate_live import _doc
 
 from plaid_agent.igt.toolkit import call_tool
+from test_service_flow import said_by
 
 
 def _docs():
@@ -30,7 +31,7 @@ def test_an_example_added_after_the_plan_is_not_written_over(live_client, replan
         mine = {'document': doc.id, 'token': doc.sentences[0].words[1].id}
         c.vocab_items.patch_metadata(s.ids['vi-ali'], [{'op': 'set', 'path': ['examples'], 'value': [mine]}])
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'changed since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'changed since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert (entry(c, s, 'vi-ali').get('metadata') or {}).get('examples') == [mine]
     finally:
         s.delete()
@@ -45,7 +46,7 @@ def test_a_field_set_since_the_plan_is_not_written_over(live_client, replanned):
         call_tool(ws, 'set_field', {'document': 'Doc A', 'refs': ['s1.w2'], 'field': 'Gloss', 'value': 'G'})
         c.vocab_items.patch_metadata(s.ids['vi-ali'], [{'op': 'set', 'path': ['gloss'], 'value': 'person'}])
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'changed since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'changed since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert (entry(c, s, 'vi-ali').get('metadata') or {}).get('gloss') == 'person'
         # Nothing of the plan was written.
         w = workspace(c, s).doc('Doc A').sentences[0].words[1]
@@ -76,7 +77,7 @@ def test_a_headword_corrected_since_the_plan_is_not_renamed_over(live_client, re
         call_tool(ws, 'rename_entry', {'entry_form': 'Ali', 'new_form': 'Aly'})
         c.vocab_items.update(s.ids['vi-ali'], 'Alí')  # the person's correction in the lexicon screen
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'changed since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'changed since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert entry(c, s, 'vi-ali')['form'] == 'Alí'
     finally:
         s.delete()
@@ -91,7 +92,7 @@ def test_a_type_set_since_the_plan_is_not_overwritten_by_a_rename(live_client, r
         call_tool(ws, 'rename_entry', {'entry_form': 'gam#1', 'new_form': '-gam'})
         c.vocab_items.patch_metadata(s.ids['vi-gam'], [{'op': 'set', 'path': ['morphType'], 'value': 'enclitic'}])
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'changed since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'changed since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert (entry(c, s, 'vi-gam').get('metadata') or {}).get('morphType') == 'enclitic'
     finally:
         s.delete()
@@ -120,7 +121,7 @@ def test_an_entry_that_gained_a_sense_since_the_plan_is_not_removed(live_client,
         call_tool(ws, tool, args)
         c.vocab_items.create(s.ids[VOCAB], 'Ali', {'gloss': 'mine', 'parent': s.ids['vi-ali'], 'senseOrder': 2})
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'got a sense since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'got a sense since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert entry(c, s, 'vi-ali')
         assert (entry(c, s, 'vi-ali-s1').get('metadata') or {}).get('parent') == s.ids['vi-ali']
     finally:
@@ -161,7 +162,7 @@ def test_an_entry_that_gained_a_reference_since_the_plan_is_not_deleted(live_cli
         c.vocab_items.patch_metadata(s.ids['vi-ali'], [{'op': 'set', 'path': ['variantOf'],
                                                         'value': [s.ids['vi-gam']]}])
         _p, h, _ = approve(c, s.project_id, ws)
-        assert h.errors and 'got a reference since the plan was made' in ' '.join(h.errors), (h.errors, h.done)
+        assert said_by(h) and 'got a reference since the plan was made' in ' '.join(said_by(h)), (said_by(h), h.done)
         assert entry(c, s, 'vi-gam')
     finally:
         s.delete()

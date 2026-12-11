@@ -18,7 +18,7 @@ from test_replaced_work_corpus import _gloss_row, _igt_ws, _replace, _store
 from test_apply_lock import _lock_state
 
 from plaid_agent.core.conversation import ConversationStore
-from test_service_flow import wrote
+from test_service_flow import wrote, said_by
 
 
 def _writes(client, since=0):
@@ -70,7 +70,7 @@ def test_igt_a_scope_that_now_reaches_another_document_is_refused_as_out_of_date
     helper = _approve(spec, client, plan)
     assert not wrote(helper), helper.done
     assert replanned == [True]
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said.startswith('Nothing was written.') and '"Text 2"' in said, said
     assert said.endswith('Ask the assistant to plan again.'), said
     assert 'd2' not in said.replace('"Text 2"', '')
@@ -86,7 +86,7 @@ def test_igt_a_scope_that_no_longer_reaches_a_document_is_refused_as_out_of_date
     _requery(client, D1_ROWS)
     before = len(client.calls)
     helper = _approve(APPS['igt'](), client, plan)
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said.startswith('Nothing was written.') and '"Text 2"' in said, said
     assert _writes(client, before) == []
     assert replanned and replanned[-1] is True, replanned
@@ -154,7 +154,7 @@ def test_ud_a_replacement_that_now_reaches_another_document_is_refused_as_out_of
     helper = _approve(spec, client, plan)
     assert not wrote(helper), helper.done
     assert replanned == [True]
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said.startswith('Nothing was written.') and '"Otro"' in said, said
     assert said.endswith('Ask the assistant to plan again.'), said
     assert _writes(client, before) == []
@@ -168,7 +168,7 @@ def test_ud_a_replacement_that_no_longer_reaches_a_document_is_refused_as_out_of
     _ud_engine(client, UD1)
     before = len(client.calls)
     helper = _approve(APPS['ud'](), client, plan)
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said.startswith('Nothing was written.') and '"Otro"' in said, said
     assert _writes(client, before) == []
     assert replanned and replanned[-1] is True, replanned
@@ -260,7 +260,7 @@ def test_ud_an_edit_to_a_matched_value_refuses_the_replacement_saying_what_it_fi
     client._documents['ud1']['version'] += 1
     before = len(client.calls)
     helper = _approve(APPS['ud'](), client, plan)
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said.startswith('Nothing was written.'), said
     assert ('Since it was planned, lemma "mar" → "mare" matches other values than the 2 shown '
             '(other values in "Viaje")') in said, said

@@ -11,7 +11,7 @@ import pytest
 
 from fixtures import FakeClient
 from test_dead_approval import _die_while_applying, _settled_item, _stop_partway
-from test_service_flow import PLAN1, Helper, _seed_plan, _service
+from test_service_flow import PLAN1, Helper, _seed_plan, _service, said_by
 from test_single_writer import OTHER_TAB, _req, _set_meta
 
 from plaid_agent.core.approval import approval_mode, recorded_as
@@ -122,7 +122,7 @@ def test_a_stale_card_is_refused_and_settled_out_of_date(button, replanned):
     client._documents['d1']['version'] = 8
     helper = Helper(request_id='r9')
     _service().process_request(_req(client, 'approve', plan_id=PLAN1, as_unverified=BUTTONS[button]), helper)
-    assert helper.errors and 'has changed since the plan was made' in helper.errors[0]
+    assert said_by(helper) and 'has changed since the plan was made' in said_by(helper)[0]
     assert not client.payloads('spans.create')
     item = store.load('c1')[0]['display'][1]
     assert item['status'] == 'stale' and 'as_unverified' not in item

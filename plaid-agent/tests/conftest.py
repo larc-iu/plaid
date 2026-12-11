@@ -229,13 +229,12 @@ def replanned(monkeypatch):
             return real_settle(self, ap, outcome)
         seen.append(False)
         done = real_settle(self, ap, outcome)
-        # Asked for a new plan, the request answers as that turn does, and
-        # the reason is on the card. The test Helper files it as it files a
-        # stale answer (with its refusals and in ``stale``), so a test of
-        # what makes a plan out of date reads it the same either way.
-        if seen[-1] and hasattr(ap.helper, 'stale'):
-            ap.helper.stale.append({'kind': 'stale', 'message': outcome.message, 'replanned': True})
-            ap.helper.errors.append(outcome.message)
+        # Asked for a new plan, the request answers as that turn, and says
+        # nothing of the refusal: its reason is the card's. Kept beside the
+        # helper's own record of the wire (never in ``errors`` or ``stale``),
+        # for `said_by` to read.
+        if seen[-1]:
+            ap.helper.replan_said = [*getattr(ap.helper, 'replan_said', []), outcome.message]
         return done
 
     def replan(self, ap, outcome):

@@ -10,7 +10,7 @@ import uuid
 from fixtures import GLOSS, MGLOSS, MORPH_LAYER, SENT_LAYER, TRANS, WORD_LAYER
 from job_fixtures import document, job_project
 from live import _skip_or_fail, core_url, login, seed
-from test_service_flow import Helper, wrote
+from test_service_flow import Helper, wrote, said_by
 
 from plaid_agent.core.agent import ModelConfig
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
@@ -192,8 +192,8 @@ def test_a_document_changed_after_the_plan_was_made_is_not_written(replanned):
         ws = _stage(writer, s)
         admin.spans.create(s.ids[GLOSS], [s.ids['dA-s1w2']], 'three')
         _p, h = _approve(writer, email, s.project_id, ws)
-        assert not wrote(h) and h.errors == ['Nothing was written. Document "Alpha" has changed since the plan '
-                                             'was made. Ask the assistant to plan again.'], (h.errors, h.done)
+        assert not wrote(h) and said_by(h) == ['Nothing was written. Document "Alpha" has changed since the plan '
+                                             'was made. Ask the assistant to plan again.'], (said_by(h), h.done)
         assert replanned == [True]
         assert _state(admin, s)['body'] == 'ka ta. ka ta. sa.'
     finally:

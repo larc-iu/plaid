@@ -26,7 +26,7 @@ from plaid_agent.igt.service import AssistantService as IgtService
 from plaid_agent.ud.service import AssistantService as UdService
 from plaid_agent.umr.service import AssistantService as UmrService
 from plaid_agent.core.ops import RECORD_PROTOCOL
-from test_service_flow import wrote
+from test_service_flow import wrote, said_by
 
 T1, T2, T3 = ('019a0000-0000-7000-8000-00000000000%d' % i for i in (1, 2, 3))
 IGT = IgtService.proposed_keys
@@ -302,7 +302,7 @@ def test_a_plan_refused_as_out_of_date_keeps_what_it_proposed(spec, monkeypatch,
     plan = _staged(spec, client, monkeypatch)
     sbs._edit(client, spec, spec['same'])
     helper = sbs._approve(spec, client, plan)
-    assert helper.errors and not wrote(helper)
+    assert said_by(helper) and not wrote(helper)
     assert replanned == [True]
     item = _stored(spec, client)
     assert item['status'] == 'stale'

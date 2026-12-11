@@ -23,6 +23,7 @@ import ud_fixtures as ud_fx
 from test_stale_by_sentence import _approve, _edit, _layer, APPS
 
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
+from test_service_flow import said_by
 
 MACHINE = {'prov': 'inferred', 'provSource': 'service:x'}
 VERIFIED = {'prov': 'inferred', 'provSource': 'service:x', 'provConfirmed': True}
@@ -120,13 +121,13 @@ def test_igt_a_rule_applies_after_an_edit_that_leaves_what_it_matched_and_is_ref
         _edit(client, spec, lambda raw: _layer(raw, igt_fx.GLOSS)['spans'].append(
             {'id': 'sp-new', 'value': 'fish', 'tokens': [where]}))
         helper = _approve(spec, client, plan)
-        assert not helper.errors, helper.errors
+        assert not said_by(helper), said_by(helper)
     client, ws = _igt_ws(monkeypatch, [_gloss_row('sp-g1', 'Ali', 'w-1')])
     _replace(ws)
     plan = _store(ws, client, igt_fx.PID, 'igt')
     _igt_engine(client, [_gloss_row('sp-g1', 'Ali.PL', 'w-1')])
     helper = _approve(spec, client, plan)
-    [said] = helper.errors
+    [said] = said_by(helper)
     assert said == ('Nothing was written. Since it was planned, Gloss "Ali" → "Bob" matches other values than the 1 '
                     'shown (other values in "Text 1"). Ask the assistant to plan again.'), said
     conv, _meta = ConversationStore(client, 'u@x', igt_fx.PID, 'igt').load('c1')
