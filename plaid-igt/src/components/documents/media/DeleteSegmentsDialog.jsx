@@ -21,13 +21,17 @@ export function DeleteSegmentsDialog({ open, onOpenChange, doc, alignmentTokens 
   const [value, setValue] = useState('');
 
   // Counted only while the dialog is open: closed, it is drawn again on every
-  // change to the document, and counting reads every segment's text.
-  const targets = useMemo(() => {
-    if (!open) return [];
+  // change to the document, and counting reads every segment's text. Closing,
+  // it keeps the last count, which is still on screen while it fades out.
+  const counted = useMemo(() => {
+    if (!open) return null;
     if (scope === 'all') return alignmentTokens;
     if (scope === 'empty') return segmentsWithText(alignmentTokens, doc.body, '');
     return value.trim() === '' ? [] : segmentsWithText(alignmentTokens, doc.body, value);
   }, [open, scope, value, alignmentTokens, doc.body]);
+  const [kept, setKept] = useState([]);
+  if (counted && counted !== kept) setKept(counted);
+  const targets = counted ?? kept;
   const count = targets.length;
 
   const confirm = async () => {
