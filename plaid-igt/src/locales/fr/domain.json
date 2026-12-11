@@ -295,5 +295,8 @@
   "A label cannot be empty.": "Un libellé ne peut pas être vide.",
   "Too many links use this label to rename it at once.": "Trop de liens utilisent ce libellé pour le renommer en une fois.",
   "Edit the start and end times of the segment": "Modifier les temps de début et de fin du segment",
-  "Delete the segment, or discard the proposal": "Supprimer le segment, ou abandonner la proposition"
+  "Delete the segment, or discard the proposal": "Supprimer le segment, ou abandonner la proposition",
+  "Split the selected segment or proposal at playback": "Couper le segment ou la proposition sélectionnés à la lecture",
+  "Merge the selected segment or proposal with the next": "Fusionner le segment ou la proposition sélectionnés avec le suivant",
+  "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent"
 }

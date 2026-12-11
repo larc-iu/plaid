@@ -12,8 +12,8 @@ import { msg, t } from '@ui/lib/i18n.js';
 // numbers, Up/Down step the number under the caret (milliseconds by 10, 100
 // with Shift; seconds and minutes by 1, 10 with Shift), Enter saves and keeps
 // the caret where it is, Esc puts the time back, leaving the field saves, and
-// Shift+Space plays or pauses the segment. Nothing but a digit ever lands in
-// a box.
+// Shift+Space plays or pauses the segment, and the row's Alt+Enter and Alt+M
+// split and merge it (`onReshape`). Nothing but a digit ever lands in a box.
 //
 // Hand-rolled rather than vendored: the only off-the-shelf segmented time
 // input (React Aria's) does wall-clock times with no milliseconds and no
@@ -80,6 +80,7 @@ export const TimecodeField = memo(function TimecodeField({
   onPlayToggle,
   focusAt = null,
   onDone = null,
+  onReshape = null,
 }) {
   const withHours = (Number(duration) || 0) >= 3600 || (Number(value) || 0) >= 3600;
   const keys = withHours ? ORDER : ORDER.slice(1);
@@ -217,6 +218,15 @@ export const TimecodeField = memo(function TimecodeField({
 
   const onKeyDown = (key) => (e) => {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    // The row's split and merge, from its times too: the time is saved
+    // first, so the split is of the segment as it now is.
+    const reshape = onReshape && keymap.which(['media.split', 'media.merge'], e);
+    if (reshape) {
+      e.preventDefault();
+      e.stopPropagation();
+      commit().then((ok) => ok && onReshape(reshape));
+      return;
+    }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && plain) {
       // Up and Down step the box, Shift for the bigger step. Claimed here and
       // stopped, so the transcript's speed chord (Shift+Up/Down) does not fire

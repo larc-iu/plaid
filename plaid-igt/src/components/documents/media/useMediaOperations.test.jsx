@@ -1302,6 +1302,20 @@ describe('useMediaOperations: split and merge', () => {
     await h.unmount();
   });
 
+  // B1: with the caret at the end of the text the plan cuts no words, and the
+  // split, given the plan's empty cut, planned again from no caret and cut the
+  // words in proportion to the time.
+  it('a caret at the end of the text reaches the split, so no word is cut', async () => {
+    const h = await mountWith({
+      segmentSplitPlan: vi.fn(() => ({ segment: SEGMENTS[0], at: null, loss: NO_LOSS })),
+    });
+    await h.step(async () => {
+      await h.api.handleSplitSegment('s1', { offset: 9 });
+    });
+    expect(h.doc.splitSegment).toHaveBeenCalledWith('s1', { time: 2.5, at: 9 });
+    await h.unmount();
+  });
+
   it('asks before a split that deletes annotations, and splits nothing on Cancel', async () => {
     const h = await mountWith({
       segmentSplitPlan: vi.fn(() => ({
@@ -1407,6 +1421,154 @@ describe('useMediaOperations: split and merge', () => {
     expect(ok).toBe(false);
     expect(dialog()).toBeNull();
     expect(h.doc.mergeSegment).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+});
+
+// A click on a segment's or a proposal's block selects it and leaves the
+// caret where it was. S, M and Shift+M act on the selected one from outside a
+// text box, Enter goes into its row, and Space plays even on a button.
+describe('useMediaOperations: the selected segment', () => {
+  const SEGMENTS = [
+    { id: 's1', begin: 0, end: 9, metadata: { timeBegin: 0, timeEnd: 4, speaker: 'Tom' } },
+    { id: 's2', begin: 10, end: 14, metadata: { timeBegin: 4, timeEnd: 6, speaker: 'Tom' } },
+  ];
+  const NO_LOSS = { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } };
+  const mountWith = async (over = {}) => {
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      alignmentTokens: SEGMENTS,
+      segmentSplitPlan: vi.fn(() => ({ segment: SEGMENTS[0], at: 5, loss: NO_LOSS })),
+      splitSegment: vi.fn(async () => true),
+      segmentMergePlan: vi.fn(() => ({
+        speaker: 'Tom',
+        times: { timeBegin: 0, timeEnd: 6 },
+        loss: { speaker: null, keys: [] },
+      })),
+      mergeSegment: vi.fn(async () => true),
+      ...over,
+    });
+    const h = await mountMedia({ doc });
+    const el = fakeMediaElement([], { currentTime: 2.5 });
+    await loadRecording(h, el);
+    return Object.assign(h, { el });
+  };
+
+  it('a click on a block selects it and moves playback there, the caret staying put', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.selectBlock('s2', 5.2));
+    expect(h.api.selection).toEqual({ start: 4, end: 6 });
+    expect(h.el.currentTime).toBe(5.2);
+    expect(h.el.play).not.toHaveBeenCalled();
+    expect(h.api.segmentFocusRequest).toBeNull();
+    await h.unmount();
+  });
+
+  it('with Play segment on entry, a click plays the block from its start', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setAutoPlayOnFocus(true));
+    await h.step(() => h.api.selectBlock('s2', 5.2));
+    expect(h.el.currentTime).toBe(4);
+    expect(h.el.play).toHaveBeenCalled();
+    expect(h.api.playingSelection).toEqual({ start: 4, end: 6 });
+    await h.unmount();
+  });
+
+  it('S splits the selected segment at playback', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(async () => {
+      press({ key: 's', code: 'KeyS' });
+      await settle();
+    });
+    expect(h.doc.splitSegment).toHaveBeenCalledWith('s1', { time: 2.5, at: 5 });
+    await h.unmount();
+  });
+
+  it('M merges the selected segment with the next, Shift+M with the previous', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(async () => {
+      press({ key: 'm', code: 'KeyM' });
+      await settle();
+    });
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(async () => {
+      press({ key: 'M', code: 'KeyM', shiftKey: true });
+      await settle();
+    });
+    expect(h.doc.mergeSegment).toHaveBeenCalledTimes(2);
+    expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
+    await h.unmount();
+  });
+
+  it('Shift+M on the first segment says so and merges nothing', async () => {
+    notifyError.mockClear();
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(async () => {
+      press({ key: 'M', code: 'KeyM', shiftKey: true });
+      await settle();
+    });
+    expect(h.doc.mergeSegment).not.toHaveBeenCalled();
+    expect(notifyError).toHaveBeenCalledWith('This is the first segment.', 'Not merged');
+    await h.unmount();
+  });
+
+  it('S and M do nothing with no segment selected, or a stretch, or in a text box', async () => {
+    const h = await mountWith();
+    await h.step(async () => {
+      press({ key: 's', code: 'KeyS' });
+      await settle();
+    });
+    await h.step(() => h.api.setSelection({ start: 1, end: 3, free: true }));
+    await h.step(async () => {
+      press({ key: 'm', code: 'KeyM' });
+      await settle();
+    });
+    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    const box = document.createElement('textarea');
+    document.body.appendChild(box);
+    await h.step(async () => {
+      box.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 's', code: 'KeyS', bubbles: true, cancelable: true }),
+      );
+      await settle();
+    });
+    box.remove();
+    expect(h.doc.splitSegment).not.toHaveBeenCalled();
+    expect(h.doc.mergeSegment).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('Enter goes into the row of the selected segment', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(() => press({ key: 'Enter', code: 'Enter' }));
+    expect(h.api.segmentFocusRequest?.id).toBe('s2');
+    await h.unmount();
+  });
+
+  it("Space on one of the tab's buttons plays, and does not press it again", async () => {
+    const h = await mountWith();
+    const tab = document.createElement('div');
+    tab.setAttribute('data-media-keys', '');
+    const button = document.createElement('button');
+    tab.appendChild(button);
+    document.body.appendChild(tab);
+    let event;
+    await h.step(() => {
+      event = new KeyboardEvent('keydown', {
+        key: ' ',
+        code: 'Space',
+        bubbles: true,
+        cancelable: true,
+      });
+      button.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(h.el.play).toHaveBeenCalled();
+    tab.remove();
     await h.unmount();
   });
 });

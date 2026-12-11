@@ -147,9 +147,11 @@ test('the transcript adds a segment at the playhead and Enter saves an edit', as
   await expect(row).toBeFocused();
   await expect(page.getByRole('group', { name: 'Segment 1 start' })).toHaveCount(0);
 
-  // A click on the segment in the timeline lands in its transcript row, with
-  // no popover in the way, and the page itself does not move: only the
-  // transcript's own box may scroll, or the timeline would leave the viewport.
+  // A click on the segment in the timeline selects it and marks its
+  // transcript row, the caret staying out of it, and Enter goes into the row.
+  // Nothing opens over the timeline, and the page itself does not move: only
+  // the transcript's own box may scroll, or the timeline would leave the
+  // viewport.
   // Playwright scrolls a target into view before it clicks, and the page is
   // still settling after the tab opened, so that scroll is taken out of the
   // interval measured: the page is where the click finds it before it is read.
@@ -157,6 +159,11 @@ test('the transcript adds a segment at the playhead and Enter saves an edit', as
   await segment.scrollIntoViewIfNeeded();
   const pageY = await page.evaluate(() => window.scrollY);
   await segment.click();
+  await expect(
+    page.locator('[data-segment-id]').filter({ has: page.getByLabel('Segment 1 text') }),
+  ).toHaveAttribute('data-selected', '');
+  await expect(page.getByLabel('Segment 1 text')).not.toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByLabel('Segment 1 text')).toBeFocused();
   await expect(page.getByText('New segment', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(pageY);

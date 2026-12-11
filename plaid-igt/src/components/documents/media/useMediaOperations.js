@@ -23,6 +23,7 @@ import {
   halfProposal,
   mergePlan,
   mergeRegions,
+  previousRowId,
   proposalSplitProblem,
   splitRegion,
   toMs,
@@ -35,6 +36,7 @@ import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuilti
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
 import { keys } from '@/lib/keymap.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { createPlaybackClock } from './playbackClock.js';
 import { readTimelineView } from './timelineView.js';
 import { clampZoom } from './useTimelineOperations.js';
@@ -912,9 +914,6 @@ export const useMediaOperations = () => {
 
   const handleClearSelection = useCallback(() => setSelection(null), []);
 
-  // A segment or a proposal clicked on the timeline, by id.
-  const selectBlock = useCallback((id) => requestSegmentFocus(id), [requestSegmentFocus]);
-
   // Media upload operations
   // `convert` sends the recording as mono 16 kHz MP3 instead of itself: a
   // recording too large for the server becomes one that fits, and its timeline
@@ -1607,7 +1606,12 @@ export const useMediaOperations = () => {
       }
       const begin = plan.segment.metadata?.timeBegin ?? 0;
       stopPlayingAt({ timeBegin: begin, timeEnd: plan.segment.metadata?.timeEnd ?? 0 }, time);
-      const ok = await shownOrRefused(doc, () => doc.splitSegment(target, { time, at: plan.at }));
+      // The caret as it was, when there is one, not the plan's cut: with the
+      // caret at an end of the text the plan cuts no words, and the split,
+      // planning again from no caret, cut them in proportion to the time.
+      const ok = await shownOrRefused(doc, () =>
+        doc.splitSegment(target, { time, at: at ?? plan.at }),
+      );
       if (!ok) return false;
       // Proposed once the segment's new times show: a refusal before then
       // leaves no proposal. One refused by the server later is under the
@@ -1708,6 +1712,52 @@ export const useMediaOperations = () => {
     [doc, vad, proposals, confirm, segmentAtHand],
   );
 
+  // Merge a segment or a proposal with the row before it: that row's merge
+  // with its next, which is this one. The merged row is selected.
+  const handleMergePrevious = useCallback(
+    (id) => {
+      const before = previousRowId(doc.alignmentTokens || [], proposals, id);
+      if (!before) {
+        notifyError(t('This is the first segment.'), t('Not merged'));
+        return Promise.resolve(false);
+      }
+      return handleMergeSegment(before);
+    },
+    [doc, proposals, handleMergeSegment],
+  );
+
+  // The segment or proposal selected, as a transcript row, or null. A stretch
+  // dragged out on the timeline is no row.
+  const selectedRow = useCallback(() => {
+    if (!selection || selection.free) return null;
+    return (
+      rowsNow().find((r) => r.timeBegin === selection.start && r.timeEnd === selection.end) ?? null
+    );
+  }, [selection, rowsNow]);
+
+  // A segment or a proposal clicked on the timeline, by id, at `time`: it is
+  // selected, its row is marked and scrolled to, and the caret stays where it
+  // was. With Play segment on entry it plays from its start, as moving into
+  // its row does, and otherwise playback moves to where it was clicked.
+  const selectBlock = useCallback(
+    (id, time) => {
+      const row = rowsNow().find((r) => r.id === id);
+      if (!row) return;
+      const range = { start: row.timeBegin, end: row.timeEnd };
+      setSelection(range);
+      if (autoPlayOnFocus) {
+        playRange(range);
+        return;
+      }
+      const el = playableElement();
+      if (!el || !Number.isFinite(time)) return;
+      el.currentTime = time;
+      setCurrentTime(time);
+      setPlayingSelection(null);
+    },
+    [rowsNow, autoPlayOnFocus, playRange, playableElement, setCurrentTime],
+  );
+
   // Mute and Solo need the element's sound in Web Audio (channelMixer.js):
   // the element itself plays a third channel to a centre speaker and a fourth
   // nowhere. Only a recording whose channels are speakers (channelSpeakers)
@@ -1780,6 +1830,37 @@ export const useMediaOperations = () => {
         return;
       }
       if (isTextTarget(e.target)) return;
+      const inDialog = !!e.target?.closest?.('[role="dialog"], [role="alertdialog"]');
+      // S, M and Shift+M: the selected segment or proposal split at playback,
+      // merged with the next, merged with the previous. With nothing selected
+      // the letter is left alone.
+      const command = keys.which(
+        ['media.splitSelected', 'media.mergeNext', 'media.mergePrevious'],
+        e,
+      );
+      if (command && !readOnly && !inDialog) {
+        const row = selectedRow();
+        if (!row) return;
+        e.preventDefault();
+        if (command === 'media.splitSelected') handleSplitSegment(row.id);
+        else if (command === 'media.mergeNext') handleMergeSegment(row.id);
+        else handleMergePrevious(row.id);
+        return;
+      }
+      // Enter goes into the text of the selected segment's or proposal's row.
+      if (
+        isEnter(e) &&
+        !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) &&
+        !inDialog &&
+        !isActivatable(e.target)
+      ) {
+        const row = selectedRow();
+        if (row) {
+          e.preventDefault();
+          requestSegmentFocus(row.id);
+          return;
+        }
+      }
       // Split and merge, of the selected segment or the one playback is in.
       // A transcript row takes them itself, with its caret. A focused button
       // (Play, Skip) does not stop them, as they activate nothing, but one in
@@ -1791,7 +1872,12 @@ export const useMediaOperations = () => {
         else handleMergeSegment();
         return;
       }
-      if (isActivatable(e.target)) return;
+      // Space plays and pauses on one of the tab's own buttons too, which
+      // otherwise it would press again: the one clicked last, or one the
+      // focus came back to from a dialog. Enter still presses it.
+      const ownControl =
+        !!e.target?.closest?.('[data-media-keys]') && !inDialog && keys.is('media.playPause', e);
+      if (isActivatable(e.target) && !ownControl) return;
       // Chords match their modifiers exactly, so one carrying a modifier that
       // is somebody else's (Ctrl+Space is input-source switching on a Mac,
       // Alt+Space a window menu) never toggles playback on the way through.
@@ -1823,6 +1909,9 @@ export const useMediaOperations = () => {
     readOnly,
     handleSplitSegment,
     handleMergeSegment,
+    handleMergePrevious,
+    selectedRow,
+    requestSegmentFocus,
   ]);
 
   // Trigger service discovery on component mount
@@ -1875,6 +1964,7 @@ export const useMediaOperations = () => {
     segmentFocusRequest,
     requestSegmentFocus,
     selectBlock,
+    handleMergePrevious,
     pixelsPerSecond,
     setPixelsPerSecond,
 

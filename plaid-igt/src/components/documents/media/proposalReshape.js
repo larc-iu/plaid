@@ -115,6 +115,23 @@ const nextRow = (rows, i) => {
 };
 
 /**
+ * The row whose merge with its next row takes row `id` (see `nextRow`), so a
+ * merge with the previous row is that row's merge. Of several, the one that
+ * ends last, which passes by a proposal of another speaker under a segment.
+ * Null for the first row, or for one no merge takes.
+ */
+export const previousRowId = (tokens, proposals, id) => {
+  const rows = transcriptOrder(tokens, proposals);
+  const i = rows.findIndex((r) => r.id === id);
+  let best = null;
+  for (let j = 0; j < i; j++) {
+    if (nextRow(rows, j)?.id !== id) continue;
+    if (!best || rows[j].timeEnd >= best.timeEnd) best = rows[j];
+  }
+  return best?.id ?? null;
+};
+
+/**
  * How merging row `id` (a segment or a proposal) with the next row would go:
  * - `{ kind: 'segments' }`, two segments, the document's own merge;
  * - `{ kind: 'proposals', first, next, merged }`, one proposal over both

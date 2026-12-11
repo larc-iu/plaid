@@ -3,6 +3,7 @@ import {
   halfProposal,
   mergePlan,
   mergeRegions,
+  previousRowId,
   proposalId,
   proposalSplitProblem,
   splitRegion,
@@ -174,5 +175,21 @@ describe('merging with the next row', () => {
       { timeBegin: 1, timeEnd: 2 },
       { timeBegin: 5, timeEnd: 6 },
     ]);
+  });
+});
+
+describe('merging with the previous row', () => {
+  it("is the previous row's merge with its next", () => {
+    const tokens = [seg('s1', 0, 2, 'Ana'), seg('s2', 2, 4, 'Ana')];
+    const p = prop(5, 6);
+    expect(previousRowId(tokens, [p], 's2')).toBe('s1');
+    expect(previousRowId(tokens, [p], p.id)).toBe('s2');
+    expect(previousRowId(tokens, [p], 's1')).toBeNull();
+  });
+
+  it('passes by a proposal under the segment, as the merge with the next does', () => {
+    const tokens = [seg('s1', 0, 4, 'Ana'), seg('s2', 5, 6, 'Ana')];
+    const under = prop(1, 3, { speaker: 'Ben' });
+    expect(previousRowId(tokens, [under], 's2')).toBe('s1');
   });
 });

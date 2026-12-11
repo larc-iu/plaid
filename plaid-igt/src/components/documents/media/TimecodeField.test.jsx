@@ -254,3 +254,28 @@ describe('TimecodeField opened for an edit', () => {
     await r.unmount();
   });
 });
+
+describe('TimecodeField and the row it is in', () => {
+  it('Alt+Enter and Alt+M save the time, then split or merge the row', async () => {
+    const onCommit = vi.fn(async () => true);
+    const onReshape = vi.fn();
+    const r = await renderComponent(
+      <TimecodeField value={1} label="Time" onCommit={onCommit} onReshape={onReshape} />,
+    );
+    const s = box(r.container, 'seconds');
+    await r.step(() => s.focus());
+    await r.step(() => setValue(s, '03'));
+    let ev;
+    await r.step(async () => {
+      ev = press(s, 'Enter', { code: 'Enter', altKey: true });
+    });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(onCommit).toHaveBeenCalledWith(3);
+    expect(onReshape).toHaveBeenCalledWith('media.split');
+    await r.step(async () => {
+      press(box(r.container, 'seconds'), 'm', { code: 'KeyM', altKey: true });
+    });
+    expect(onReshape).toHaveBeenLastCalledWith('media.merge');
+    await r.unmount();
+  });
+});

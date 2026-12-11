@@ -91,6 +91,9 @@ const EMPTY = [];
 // was most of what a frame cost. The rows stay in the page, so focus, find
 // and screen readers reach them as before.
 const ROW_OFFSCREEN = '[content-visibility:auto] [contain-intrinsic-size:auto_2.75rem]';
+// The row of the segment or proposal selected (on the timeline, or by moving
+// into the row): a ring, apart from the playback mark, which is its colour.
+const ROW_SELECTED = 'ring-2 ring-ring/70';
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
@@ -326,7 +329,17 @@ const RowPlayButton = ({ playing, onClick, tabbable = false }) => (
 // Escape close them and put the focus back where it was in the row. Focus
 // moved anywhere else closes them where it went. Each box saves as it is left,
 // as it always has.
-const RowTimes = ({ index, begin, end, duration, open, onCommit, onPlayToggle, onClose }) => {
+const RowTimes = ({
+  index,
+  begin,
+  end,
+  duration,
+  open,
+  onCommit,
+  onPlayToggle,
+  onClose,
+  onReshape,
+}) => {
   const startRef = useRef(null);
   const close = () => onClose(true);
   return (
@@ -357,6 +370,7 @@ const RowTimes = ({ index, begin, end, duration, open, onCommit, onPlayToggle, o
           onCommit={(seconds) => onCommit('begin', seconds)}
           onPlayToggle={onPlayToggle}
           onDone={close}
+          onReshape={onReshape}
         />
       </div>
       <div>
@@ -368,6 +382,7 @@ const RowTimes = ({ index, begin, end, duration, open, onCommit, onPlayToggle, o
           onCommit={(seconds) => onCommit('end', seconds)}
           onPlayToggle={onPlayToggle}
           onDone={close}
+          onReshape={onReshape}
         />
       </div>
     </div>
@@ -395,6 +410,7 @@ const SegmentRow = memo(function SegmentRow({
   index,
   text,
   active,
+  selected = false,
   playing,
   playback,
   readOnly,
@@ -664,11 +680,13 @@ const SegmentRow = memo(function SegmentRow({
     <div
       data-segment-id={segmentId}
       data-row-time={rowBegin}
+      data-selected={selected ? '' : undefined}
       className={cn(
         ROW_GRID,
         'rounded-md border px-2 py-1',
         ROW_OFFSCREEN,
         active && 'border-primary/60 bg-primary/5',
+        selected && ROW_SELECTED,
       )}
     >
       <div className={TIME_COLUMN}>
@@ -687,6 +705,12 @@ const SegmentRow = memo(function SegmentRow({
             onCommit={(which, seconds) => onCommitTime(segmentId, which, seconds)}
             onPlayToggle={playToggle}
             onClose={onCloseTimes}
+            // Alt+Enter and Alt+M from a time: the time is saved, the boxes
+            // close, and the row is split or merged.
+            onReshape={(which) => {
+              onCloseTimes(true);
+              reshape(which);
+            }}
           />
         ) : (
           <>
@@ -866,6 +890,7 @@ const SegmentRow = memo(function SegmentRow({
 const ProposalRow = memo(function ProposalRow({
   proposal,
   active,
+  selected = false,
   playing,
   onFocusRow,
   onAccept,
@@ -1003,11 +1028,13 @@ const ProposalRow = memo(function ProposalRow({
       data-segment-id={proposal.id}
       data-vad-proposal-row={proposal.id}
       data-row-time={proposal.timeBegin}
+      data-selected={selected ? '' : undefined}
       className={cn(
         ROW_GRID,
         'rounded-md border border-dashed px-2 py-1',
         ROW_OFFSCREEN,
         active && 'bg-muted/60',
+        selected && ROW_SELECTED,
       )}
       onFocus={() => onFocusRow(proposal)}
     >
@@ -1572,13 +1599,14 @@ export const TranscriptList = memo(function TranscriptList({
   // Bring a row to a quarter of the way down the transcript's own scroll box.
   // Only that box moves: scrolling the page as well (what scrollIntoView does)
   // dragged the recording controls and the timeline out of the viewport.
-  const revealRow = useCallback((id) => {
+  // `onlyIfHidden`: a row already wholly in view stays where it is.
+  const revealRow = useCallback((id, { onlyIfHidden = false } = {}) => {
     const box = listRef.current;
     const row = box?.querySelector(`[data-segment-id="${id}"]`);
     if (!box || !row) return;
-    const rowTop =
-      row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-    box.scrollTop = Math.max(0, rowTop - box.clientHeight * 0.25);
+    const offset = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) return;
+    box.scrollTop = Math.max(0, offset + box.scrollTop - box.clientHeight * 0.25);
   }, []);
 
   const handleFocusRow = useCallback(
@@ -1887,20 +1915,26 @@ export const TranscriptList = memo(function TranscriptList({
 
   const handleToggleFree = useCallback(() => opsRef.current.togglePlayback(), []);
 
-  // A segment picked on the timeline scrolls its row into view (without taking
-  // focus, since the timeline's popover owns it then).
-  useEffect(() => {
-    if (!selection) return;
-    const match = segments.find(
-      (tok) => timeBeginOf(tok) === selection.start && timeEndOf(tok) === selection.end,
-    );
-    if (!match) return;
-    revealRow(match.id);
-  }, [selection, segments, revealRow]);
+  // The row of the segment or proposal selected: one picked on the timeline,
+  // or the row moved into. A segment before a proposal over the same times.
+  const selectedId = useMemo(() => {
+    if (!selection || selection.free) return null;
+    const same = (b, e) => b === selection.start && e === selection.end;
+    const token = segments.find((tok) => same(timeBeginOf(tok), timeEndOf(tok)));
+    if (token) return token.id;
+    return proposals.find((p) => same(p.timeBegin, p.timeEnd))?.id ?? null;
+  }, [selection, segments, proposals]);
 
-  // A click on a timeline segment lands in its row, caret at the end; the
-  // focus itself selects the segment and plays it on entry. With no row to
-  // focus (read-only), the segment is selected and played directly.
+  // A segment or a proposal picked on the timeline scrolls its row into view,
+  // without taking focus: Enter, or a click on the row, goes into its text.
+  useEffect(() => {
+    if (selectedId) revealRow(selectedId, { onlyIfHidden: true });
+  }, [selectedId, revealRow]);
+
+  // Enter on a selected segment or proposal, outside a text box, lands in its
+  // row, caret at the end; the focus itself selects the segment and plays it
+  // on entry. With no row to focus (read-only), the segment is selected and
+  // played directly.
   useEffect(() => {
     if (!segmentFocusRequest) return;
     const token = doc.alignmentTokens.find((tok) => tok.id === segmentFocusRequest.id);
@@ -1938,6 +1972,7 @@ export const TranscriptList = memo(function TranscriptList({
             index={row.index}
             text={sliceBody(row.token.begin, row.token.end)}
             active={row.token.id === activeId}
+            selected={row.token.id === selectedId}
             playing={row.token.id === playingId}
             playback={playback}
             readOnly={readOnly}
@@ -1966,6 +2001,7 @@ export const TranscriptList = memo(function TranscriptList({
             key={row.key}
             proposal={row.proposal}
             active={row.proposal.id === activeId}
+            selected={row.proposal.id === selectedId}
             playing={row.proposal.id === playingId}
             onFocusRow={handleFocusProposal}
             onAccept={handleAccept}
@@ -1983,6 +2019,7 @@ export const TranscriptList = memo(function TranscriptList({
       rows,
       sliceBody,
       activeId,
+      selectedId,
       playingId,
       playback,
       readOnly,
@@ -2144,8 +2181,20 @@ export const TranscriptList = memo(function TranscriptList({
           const row = time?.closest('[data-segment-id]');
           const from = pressedFrom.current;
           pressedFrom.current = null;
-          if (!row || readOnly) return;
-          openTimes(row, time.dataset.timeEdit, from, e.detail > 0 ? e.clientX : null);
+          if (row && !readOnly) {
+            openTimes(row, time.dataset.timeEdit, from, e.detail > 0 ? e.clientX : null);
+            return;
+          }
+          // A click on a row's own ground, not on one of its boxes or
+          // buttons, goes into its text, the caret at the end.
+          const ground = e.target.closest?.('[data-segment-id]');
+          if (!ground || readOnly) return;
+          if (e.target.closest('input, textarea, button, [role="button"], [data-time-editor]'))
+            return;
+          const el = textRefs.current.get(ground.dataset.segmentId);
+          if (!el || document.activeElement === el) return;
+          el.focus({ preventScroll: true });
+          el.setSelectionRange(el.value.length, el.value.length);
         }}
       >
         {rows.length === 0 && (

@@ -218,3 +218,44 @@ describe('Existing text', () => {
     await r.unmount();
   });
 });
+
+// A segment selected on the timeline: its row is marked, and the caret stays
+// where it was. A click on the row's own ground goes into its text.
+describe('the row of the selected segment', () => {
+  const TWO = [
+    { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.5 } },
+    { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 2, timeEnd: 3 } },
+  ];
+  const rowOf = (root, id) => root.querySelector(`[data-segment-id="${id}"]`);
+
+  it('is marked, without the caret going into it', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TWO });
+    const r = await renderComponent(element(doc, makeOps()));
+    const before = document.activeElement;
+    await r.rerender(element(doc, makeOps({ selection: { start: 2, end: 3 } })));
+    expect(rowOf(r.container, 'b').hasAttribute('data-selected')).toBe(true);
+    expect(rowOf(r.container, 'a').hasAttribute('data-selected')).toBe(false);
+    expect(document.activeElement).toBe(before);
+    await r.unmount();
+  });
+
+  it('a stretch marks no row', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TWO });
+    const r = await renderComponent(
+      element(doc, makeOps({ selection: { start: 2, end: 3, free: true } })),
+    );
+    expect(r.container.querySelector('[data-selected]')).toBeNull();
+    await r.unmount();
+  });
+
+  it("a click on the row's ground puts the caret at the end of its text", async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TWO });
+    const r = await renderComponent(element(doc, makeOps()));
+    const row = rowOf(r.container, 'b');
+    await r.step(() => row.click());
+    const text = row.querySelector('textarea');
+    expect(document.activeElement).toBe(text);
+    expect(text.selectionStart).toBe(text.value.length);
+    await r.unmount();
+  });
+});

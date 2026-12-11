@@ -215,7 +215,6 @@
   "a proposal is dashed on the timeline and dashed in the transcript, and holds no text yet": "une proposition est en pointillés sur la frise et dans la transcription, et n’a pas encore de texte",
   "a row marked <machine>machine</machine> was made by a service": "une ligne marquée <machine>machine</machine> a été produite par un service",
   "click a start or end to edit it as boxes of digits": "cliquez sur un début ou une fin pour le modifier en cases de chiffres",
-  "click a segment to hear it and edit its row": "cliquez sur un segment pour l’écouter et modifier sa ligne",
   "click the ruler to move playback": "cliquez sur la règle pour déplacer la lecture",
   "drag an edge to trim": "faites glisser un bord pour rogner",
   "rewriting its text makes it yours, unmarked": "réécrire son texte en fait la vôtre, sans marque",
@@ -224,7 +223,6 @@
   "loop repeats the segment until you pause": "la boucle répète le segment jusqu’à la pause",
   "machine": "machine",
   "mono · {khz} kHz": "mono · {khz} kHz",
-  "moving into a row plays it (switch it off above the rows)": "entrer dans une ligne la lit (désactivable au-dessus des lignes)",
   "one row per segment, in time order": "une ligne par segment, dans l’ordre chronologique",
   "proposals are kept with the document until Discard": "les propositions sont gardées avec le document jusqu’à Abandonner",
   "s": "s",
@@ -325,5 +323,10 @@
   "Existing text, at its end, makes the segment from words already in the baseline": "Texte existant, à sa fin, fait le segment avec des mots déjà dans le texte de base",
   "drag to mark a stretch for the new-segment row, which takes the caret ({shift}+arrows select words in Existing text)": "faites glisser pour marquer une portion pour la ligne du nouveau segment, qui prend le curseur ({shift}+flèches pour sélectionner des mots dans Texte existant)",
   "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal": "l’en-tête de la frise montre la sélection, avec Couper à la lecture et Fusionner avec le suivant pour un segment ou une proposition",
-  "split and merge a proposal by the same keys and buttons as a segment": "couper et fusionner une proposition avec les mêmes touches et les mêmes boutons qu’un segment"
+  "split and merge a proposal by the same keys and buttons as a segment": "couper et fusionner une proposition avec les mêmes touches et les mêmes boutons qu’un segment",
+  "This is the first segment.": "C’est le premier segment.",
+  "click a segment or a proposal to select it and mark its row": "cliquez sur un segment ou une proposition pour le sélectionner et marquer sa ligne",
+  "{enter}, or a click on the row, to type in it": "{enter}, ou un clic sur la ligne, pour y écrire",
+  "{split} to split the selected one at playback, {next} to merge it with the next, {previous} with the previous": "{split} pour couper le segment sélectionné à la lecture, {next} pour le fusionner avec le suivant, {previous} avec le précédent",
+  "Play segment on entry, above the rows, plays a segment as you move into its row or click it": "Lire le segment à l’entrée, au-dessus des lignes, lit un segment quand vous entrez dans sa ligne ou cliquez dessus"
 }

@@ -161,7 +161,7 @@ const SelectionStrip = ({
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {t('Split at playback · {keys}', { keys: keys.words('media.split') })}
+              {t('Split at playback · {keys}', { keys: keys.words('media.splitSelected') })}
             </TooltipContent>
           </Tooltip>
           <Tooltip>
@@ -177,7 +177,7 @@ const SelectionStrip = ({
               </Button>
             </TooltipTrigger>
             <TooltipContent>
-              {t('Merge with next · {keys}', { keys: keys.words('media.merge') })}
+              {t('Merge with next · {keys}', { keys: keys.words('media.mergeNext') })}
             </TooltipContent>
           </Tooltip>
         </>

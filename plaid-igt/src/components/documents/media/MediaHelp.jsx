@@ -116,7 +116,9 @@ function MediaHelp() {
         label={t('Transcript')}
         clauses={[
           t('one row per segment, in time order'),
-          t('moving into a row plays it (switch it off above the rows)'),
+          t(
+            'Play segment on entry, above the rows, plays a segment as you move into its row or click it',
+          ),
           tx('{enter} to save the row and move to the next', { enter: ENTER }),
           tx('{up} {down} the row above or below, from the start or end of the text', {
             up: UP,
@@ -174,7 +176,16 @@ function MediaHelp() {
             { shift: SHIFT },
           ),
           t('drag an edge to trim'),
-          t('click a segment to hear it and edit its row'),
+          t('click a segment or a proposal to select it and mark its row'),
+          tx('{enter}, or a click on the row, to type in it', { enter: ENTER }),
+          tx(
+            '{split} to split the selected one at playback, {next} to merge it with the next, {previous} with the previous',
+            {
+              split: chord('media.splitSelected'),
+              next: chord('media.mergeNext'),
+              previous: chord('media.mergePrevious'),
+            },
+          ),
           t('click the ruler to move playback'),
           t(
             "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal",

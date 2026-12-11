@@ -13,8 +13,8 @@
 // else can be bound on top of them.
 //
 // Mouse gestures, the plain Enter/Escape of forms and dialogs, and the
-// Ctrl/Cmd+Enter that posts a comment or saves a new segment are not here at
-// all: no other action shares their scope, so there is nothing to collide with.
+// Ctrl/Cmd+Enter that posts a comment are not here at all: no other action
+// shares their scope, so there is nothing to collide with.
 
 import { createKeymap } from '@ui/lib/keymap.js';
 import { msg } from '@ui/lib/i18n.js';
@@ -264,7 +264,7 @@ export const KEY_ACTIONS = [
     keys: ['Alt+ArrowDown'],
   },
   {
-    // Alt, not Mod: Ctrl/Cmd+Enter saves the timeline's new-segment popover.
+    // Alt, as the row's other changes, and as the merge beside it.
     id: 'media.split',
     scope: 'media',
     group: 'media',
@@ -278,6 +278,33 @@ export const KEY_ACTIONS = [
     group: 'media',
     label: msg('Merge the segment with the next one'),
     keys: ['Alt+m'],
+  },
+  {
+    // The selected segment or proposal, from the timeline or the transcript,
+    // with the focus in no text box: bare letters, as an editor's commands
+    // are once nothing is being typed.
+    id: 'media.splitSelected',
+    scope: 'media',
+    group: 'media',
+    label: msg('Split the selected segment or proposal at playback'),
+    keys: ['s'],
+    outsideText: true,
+  },
+  {
+    id: 'media.mergeNext',
+    scope: 'media',
+    group: 'media',
+    label: msg('Merge the selected segment or proposal with the next'),
+    keys: ['m'],
+    outsideText: true,
+  },
+  {
+    id: 'media.mergePrevious',
+    scope: 'media',
+    group: 'media',
+    label: msg('Merge the selected segment or proposal with the previous'),
+    keys: ['Shift+m'],
+    outsideText: true,
   },
   {
     // F2, as Analyze's respell: the key for "edit this" in a table. A row's
@@ -311,7 +338,6 @@ export const KEY_ACTIONS = [
     'ArrowRight',
     'Backspace',
     'Delete',
-    'Mod+Enter',
   ),
 ];
 
