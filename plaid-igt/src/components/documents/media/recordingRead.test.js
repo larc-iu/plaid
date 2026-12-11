@@ -120,7 +120,7 @@ describe('readRecording', () => {
     });
     // Shown at most every so often, not on every message.
     expect(seen).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(seen).toHaveLength(1);
     const { partial, loaded, total } = seen[0];
     expect([loaded, total]).toEqual([400, 1000]);
@@ -140,7 +140,7 @@ describe('readRecording', () => {
     });
     // The bar moves on, and the waveform so far is drawn again two seconds on.
     say({ type: 'progress', loaded: 600 });
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(seen).toHaveLength(2);
     expect(seen[1].loaded).toBe(600);
     expect(seen[1].partial).toBe(seen[0].partial);

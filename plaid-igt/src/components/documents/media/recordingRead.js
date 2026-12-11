@@ -10,8 +10,9 @@ import { levelOf } from './waveform.js';
 // waveform drawn so far are the only things that read it. The waveform so far
 // is drawn again less often than the bar moves (every two seconds), since each drawing takes its
 // level over what is in and draws the stretch on screen: on a slow computer
-// that is tens of milliseconds.
-const SHOW_MS = 150;
+// that is tens of milliseconds. The bar moves once a second: at 150 ms its
+// re-rendering alone slowed typing on a slow computer for the whole read.
+const SHOW_MS = 1000;
 const REDRAW_MS = 2000;
 // The waveform so far is scaled by a level read from a small sample of what is
 // in. The whole waveform, drawn once the read is done, has its own.
