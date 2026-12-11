@@ -267,11 +267,17 @@ class Approving:
         if outcome.status is None and outcome.written is None and not outcome.moved_on and outcome.message:
             # Nothing written and the plan still undecided (a lock held
             # elsewhere, a write the server refused): why, kept at the plan.
-            ap.refused(outcome.message)
-            ap.helper.error(outcome.message)
+            # Gone or decided meanwhile, what happened to it is said instead.
+            ap.helper.error(outcome.message if ap.refused(outcome.message)
+                            else _moved_on(ap.store, ap.conv_id, ap.plan_id))
             return
         kept = ap.settled(outcome.status, outcome.note, **outcome.fields)
         if outcome.status == 'stale' and not outcome.moved_on:
+            if not kept:
+                # The record moved on meanwhile and does not say out of
+                # date: what happened to it is said instead.
+                ap.helper.error(_moved_on(ap.store, ap.conv_id, ap.plan_id))
+                return
             # Said on the card, at the plan, from the record (`reason`): the
             # page raises no toast over it.
             ap.helper.complete(stale_answer(outcome.message))
@@ -336,11 +342,13 @@ class Approving:
             # that can only fail again, and the model is told on the next turn.
             # The card says why, in the same words (`reason`). ``replan``:
             # what the plan changes changed after it was made, so a new plan
-            # may be asked for at once (`_replan`).
+            # may be asked for at once (`_replan`). ``then``: what to do
+            # instead of planning again as before, kept for the card
+            # (`advice`).
             said = ' '.join(_sentence(s) for s in reasons)
             return Outcome.refused(f'Nothing was written. {said} {then or "Ask the assistant to plan again."}',
                                    'stale', f'(note) The plan was not applied: {said} Nothing was written.',
-                                   replan=replan, reason=said)
+                                   replan=replan, reason=said, **({'advice': then} if then else {}))
 
         stale = self._stale(client, ap.project, documents)
         if stale:
@@ -388,7 +396,7 @@ class Approving:
         except PlanOutOfDate as e:
             # Something the plan names outside its documents is gone, which no
             # document version says. Asked before the first write.
-            return out_of_date(e.reasons, e.then)
+            return out_of_date(e.reasons, e.then, replan=e.replan)
         except PlanError as e:
             return Outcome.failed(e)
         except ValueError as e:

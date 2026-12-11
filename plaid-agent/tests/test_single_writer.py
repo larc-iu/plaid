@@ -20,7 +20,7 @@ from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import TurnResult
 from plaid_agent.core.conversation import (DISCARDED_NOTE, ConversationStore, conv_key, conversation_bytes,
                                            meta_key, now_iso)
-from plaid_agent.core.ops import LEASE_S, STALE_PAGE
+from plaid_agent.core.ops import LEASE_S, RECORD_PROTOCOL, STALE_PAGE
 
 TAB = 'tab-a'
 OTHER_TAB = 'tab-b'
@@ -28,7 +28,7 @@ OTHER_TAB = 'tab-b'
 
 def _req(client, op, tab=TAB, conv='c1', **fields):
     return {'requester_client': client, 'requester_id': 'u@x', 'project_id': 'p1', 'delegated_projects': ['p1'], 'conversation_id': conv,
-            'tab': tab, 'op': op, **fields}
+            'tab': tab, 'record': RECORD_PROTOCOL, 'op': op, **fields}
 
 
 def _answering(monkeypatch, text='Two words.', calls=None, gate=None):

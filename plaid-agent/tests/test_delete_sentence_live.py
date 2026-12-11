@@ -10,7 +10,7 @@ import uuid
 from fixtures import GLOSS, MGLOSS, MORPH_LAYER, SENT_LAYER, TRANS, WORD_LAYER
 from job_fixtures import document, job_project
 from live import _skip_or_fail, core_url, login, seed
-from test_service_flow import Helper
+from test_service_flow import Helper, wrote
 
 from plaid_agent.core.agent import ModelConfig
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
@@ -18,6 +18,7 @@ from plaid_agent.igt.project import load_project
 from plaid_agent.igt.service import AssistantService
 from plaid_agent.igt.toolkit import call_tool
 from plaid_agent.igt.workspace import Workspace
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 PASSWORD = 'delete-sentence-pass-1'
 #: s2 is the doubled sentence: a person's analysis, gloss, links and
@@ -70,7 +71,7 @@ def _approve(client, user, project_id, ws):
     svc.service_id = 'igt:assist:fake'
     h = Helper(request_id='r1', requester_id=user)
     svc.process_request({'requester_client': client, 'requester_id': user, 'project_id': project_id,
-                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'op': 'approve',
+                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'record': RECORD_PROTOCOL, 'op': 'approve',
                          'plan_id': p['id']}, h)
     return p, h
 
@@ -179,7 +180,7 @@ def test_a_contributor_deletes_it_and_a_reader_cannot():
         s.delete()
 
 
-def test_a_document_changed_after_the_plan_was_made_is_not_written():
+def test_a_document_changed_after_the_plan_was_made_is_not_written(replanned):
     """The plan is pinned to the whole document, as a text edit's is: an
     edit anywhere in it since refuses the deletion at approval."""
     admin = _admin()
@@ -191,8 +192,9 @@ def test_a_document_changed_after_the_plan_was_made_is_not_written():
         ws = _stage(writer, s)
         admin.spans.create(s.ids[GLOSS], [s.ids['dA-s1w2']], 'three')
         _p, h = _approve(writer, email, s.project_id, ws)
-        assert not h.done and h.errors == ['Nothing was written. Document "Alpha" has changed since the plan was '
-                                           'made. Ask the assistant to plan again.'], (h.errors, h.done)
+        assert not wrote(h) and h.errors == ['Nothing was written. Document "Alpha" has changed since the plan '
+                                             'was made. Ask the assistant to plan again.'], (h.errors, h.done)
+        assert replanned == [True]
         assert _state(admin, s)['body'] == 'ka ta. ka ta. sa.'
     finally:
         s.delete()

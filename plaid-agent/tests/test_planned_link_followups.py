@@ -26,6 +26,7 @@ from plaid_client.http import PlaidAPIError
 from plaid_agent.core.plan import PlanOutOfDate
 from plaid_agent.igt.plan import execute_plan
 from plaid_agent.igt.toolkit import call_tool
+from test_service_flow import wrote
 
 
 def _forget(client, item_id):
@@ -36,7 +37,22 @@ def _forget(client, item_id):
 
 # --- 1. an entry gone before approval --------------------------------------------
 
-def test_approval_refuses_a_planned_link_to_an_entry_deleted_since_and_writes_nothing():
+def test_an_entry_that_cannot_be_read_for_the_check_asks_for_no_new_plan(monkeypatch, replanned):
+    """A failed check is not an edit: the plan settles out of date with its
+    reason, and the model is not asked for a new plan."""
+    client = FakeClient()
+    spec, plan, store = _stage(client)
+
+    def unreadable(*a, **k):
+        raise PlaidAPIError('Server error', status=500)
+    monkeypatch.setattr(client.vocab_items, 'get', unreadable)
+    helper = sbs._approve(spec, client, plan)
+    assert wrote(helper) == [] and len(helper.errors) == 1, helper.errors
+    assert 'could not be read' in helper.errors[0], helper.errors
+    assert replanned == [False]
+
+
+def test_approval_refuses_a_planned_link_to_an_entry_deleted_since_and_writes_nothing(replanned):
     """vi-gam is linked nowhere in d1, so deleting it moved no version the
     staleness check reads. The second batch used to fail with the analysis
     already written ("Stopped partway")."""
@@ -44,7 +60,8 @@ def test_approval_refuses_a_planned_link_to_an_entry_deleted_since_and_writes_no
     spec, plan, store = _stage(client)
     _forget(client, 'vi-gam')
     helper = sbs._approve(spec, client, plan)
-    assert helper.done == [] and len(helper.errors) == 1, helper.errors
+    assert wrote(helper) == [] and len(helper.errors) == 1, helper.errors
+    assert replanned == [True]
     said = helper.errors[0]
     assert said.startswith('Nothing was written.') and 'lexicon entry "gam"' in said, said
     assert 'no longer exists' in said and 'Ask the assistant to plan again' in said, said

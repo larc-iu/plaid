@@ -47,7 +47,8 @@ def test_a_plan_whose_document_changed_is_not_applied_and_the_model_is_asked_onc
     client._documents['d1']['version'] = 8  # an edit since the plan was made
     helper = _approve(client)
 
-    assert not helper.errors
+    # Said on the card (filed with the test Helper's refusals), and not an error.
+    assert [x['replanned'] for x in helper.stale] == [True]
     assert not client.payloads('spans.create') and not client.payloads('spans.update')
     conv, meta = store.load('c1')
     card, question, reply = conv['display'][1], conv['display'][2], conv['display'][3]
@@ -135,7 +136,7 @@ def test_a_deleted_document_is_a_change_too(monkeypatch):
         return real(doc_id, *a, **k)
     monkeypatch.setattr(client.documents, 'get', gone)
     helper = _approve(client)
-    assert len(seen) == 1 and not helper.errors
+    assert len(seen) == 1 and [x['replanned'] for x in helper.stale] == [True]
     conv, _ = store.load('c1')
     assert 'was deleted' in conv['display'][1]['reason'] and conv['display'][1]['replanned'] is True
 
@@ -151,7 +152,7 @@ def test_a_rule_that_now_matches_elsewhere_is_planned_again(monkeypatch):
         raise ScopeMoved(gained=['d1'], lost=[])
     monkeypatch.setattr(svc, 'execute_plan', moved)
     helper = _approve(client, svc=svc)
-    assert len(seen) == 1 and not helper.errors
+    assert len(seen) == 1 and [x['replanned'] for x in helper.stale] == [True]
     conv, _ = store.load('c1')
     assert conv['display'][1]['replanned'] is True and 'now also matches' in conv['display'][1]['reason']
 
@@ -165,7 +166,7 @@ def test_the_spend_cap_holds_on_the_new_plan(monkeypatch):
     svc.cfg.ledger = SimpleNamespace(reached=lambda: True, writable=lambda: True, total=5.0, cap=5.0)
     helper = _approve(client, svc=svc)
     assert seen == []
-    assert helper.errors == [SPEND_CAP_LINE]
+    assert helper.errors[0] == SPEND_CAP_LINE and [x['replanned'] for x in helper.stale] == [True]
     conv, meta = store.load('c1')
     assert conv['display'][1]['status'] == 'stale' and conv['display'][2]['auto'] == 'replan'
     assert conv['display'][3]['kind'] == 'error' and meta['pending'] is None
@@ -248,3 +249,82 @@ def test_a_document_locked_elsewhere_says_so_at_the_plan(monkeypatch):
     conv, meta = store.load('c1')
     assert conv['display'][1]['status'] is None and meta['pending'] is None
     assert conv['display'][1]['refused']['message'] == helper.errors[0]
+
+
+# --- Plaid's question is not the user's (REV-PLANSTALE M3) ---------------------------
+
+def _replanned_conv():
+    note = REPLAN_NOTE.format(reason='Document "Text 1" has changed since the plan was made.')
+    old = {'kind': 'assistant', 'text': 'Planned.', 'status': 'stale', 'replanned': True,
+           'plan': {'id': PLAN1, 'summary': '1 field value', 'changes': [{'label': 'x'}]}}
+    return {'messages': [], 'display': [user_item('gloss gam'), old, user_item(note, auto='replan'),
+                                        {'kind': 'assistant', 'text': 'Planned again.'}]}
+
+
+def test_the_sidebar_counts_and_titles_only_the_users_messages():
+    from plaid_agent.core.conversation import kept_meta, user_turns
+    conv = _replanned_conv()
+    assert user_turns(conv) == 1
+    assert build_meta(None, 'c1', conv, 's', 'm')['turns'] == 1
+    assert kept_meta({}, conv)['turns'] == 1
+    # The title is the user's first message, never Plaid's question.
+    conv['display'] = conv['display'][2:]
+    assert build_meta(None, 'c1', conv, 's', 'm')['title'] == 'New conversation'
+
+
+def test_the_research_dataset_keeps_plaids_question_apart():
+    from plaid_agent.research.pseudo import Pseudonyms
+    from plaid_agent.research.records import Conversations
+    rows = Conversations(Pseudonyms(b'k' * 32), include_text=True)
+    rows.add('u@x', 'igt', 'p1', 'c1', _replanned_conv(), None, 100, None)
+    assert rows.conversations[0]['turns'] == 1
+    first, second = rows.turns
+    assert (first['turn'], first['asked_auto']) == (1, None)
+    assert (second['turn'], second['asked_auto']) == (1, 'replan')
+    assert [r['kind'] for r in rows.private if r['item_index'] in (0, 2)] == ['user', 'auto']
+    assert rows.plans[0]['replanned'] is True
+
+
+def test_a_record_that_moved_on_says_what_happened_to_it(monkeypatch):
+    # The conversation was deleted between the check and the settling: the
+    # record does not say out of date, so the answer is not a stale one.
+    client = FakeClient()
+    store = _seed_plan(client)
+    client._documents['d1']['version'] = 8
+    monkeypatch.setattr(approval_mod.Approving, '_replan', lambda self, ap, outcome: False)
+
+    def gone(self, *a, **k):
+        self.store.delete('c1')
+        return False
+    monkeypatch.setattr(approval_mod.Approval, 'settled', gone)
+    helper = _approve(client)
+    assert helper.stale == []
+    assert helper.errors == ['This conversation was deleted. Nothing was written.']
+
+
+# --- a page of another protocol (REV-PLANSTALE S1) -----------------------------------
+
+import pytest  # noqa: E402
+
+from plaid_agent.core.ops import RECORD_PROTOCOL, STALE_PAGE  # noqa: E402
+
+
+@pytest.mark.parametrize('record', [RECORD_PROTOCOL - 1, None])
+def test_a_page_loaded_before_the_deploy_is_told_to_reload_and_nothing_is_written(monkeypatch, record):
+    # A page open over the deploy keeps the assistant it found, now running
+    # the new code: it would draw a stale answer as applied. Every op names
+    # the page's protocol, and any other is refused before anything is read.
+    seen = _turns(monkeypatch)
+    client = FakeClient()
+    store = _seed_plan(client)
+    client._documents['d1']['version'] = 8
+    data = _request(client, approve={'plan_id': PLAN1, 'as_unverified': True})
+    if record is None:
+        del data['record']
+    else:
+        data['record'] = record
+    helper = Helper(request_id='r9')
+    _service().process_request(data, helper)
+    assert helper.errors == [STALE_PAGE] and helper.done == [] and seen == []
+    conv, meta = store.load('c1')
+    assert conv['display'][1]['status'] is None and len(conv['display']) == 2

@@ -151,7 +151,6 @@ def pytest_configure(config):
     config.addinivalue_line('markers', 'isolates: keep the bidi isolates in plan lines (see plain_isolates)')
     config.addinivalue_line('markers', 'single_form: a both_forms test run in the single form only')
     config.addinivalue_line('markers', 'reply_check: keep the reply check\'s own call (see no_reply_check)')
-    config.addinivalue_line('markers', 'replan: keep the new plan asked for after an out-of-date approval (see no_replan)')
     # A pool of two workers on every machine, as small as a CI runner's or
     # smaller, and a checkout that waits a minute at most, so a test that
     # keeps a worker fails where it is, here as on CI, rather than hanging
@@ -208,13 +207,55 @@ def _stop_the_core():
 
 
 @pytest.fixture(autouse=True)
-def no_replan(request, monkeypatch):
-    """No new plan asked for after an approval found out of date
-    (``Approving._replan``), so a test about what makes a plan out of date
-    sees the approval settle it and say why, and needs no model for a turn
-    after it. A test marked ``replan`` keeps it, and the ones in
-    ``test_stale_replan.py`` check it."""
-    if request.node.get_closest_marker('replan') is None and request.node.module.__name__ != 'test_stale_replan':
-        from plaid_agent.core.approval import Approving
-        monkeypatch.setattr(Approving, '_replan', lambda self, ap, outcome: False)
-    yield
+def replanned(monkeypatch):
+    """Whether each approval settled out of date asked the model for a new
+    plan (``Approving._replan``), in order, for a test to assert per cause.
+    The new plan's turn runs with ``run_turn`` faked to a plain reply, unless
+    the test fakes it itself, so no test needs a model for it."""
+    from types import SimpleNamespace
+
+    from plaid_agent.core import turn as turn_mod
+    from plaid_agent.core.agent import TurnResult
+    from plaid_agent.core.approval import Approving
+    real_turn, real_replan, real_settle = turn_mod.run_turn, Approving._replan, Approving._settle
+    seen = []
+
+    def fake_run_turn(cfg, kit, ws, system, transcript, on_progress, cancelled, on_text=None):
+        reply = 'Here is the new plan.'
+        return TurnResult(reply, [{'role': 'assistant', 'content': reply}], [])
+
+    def settle(self, ap, outcome):
+        if outcome.status != 'stale':
+            return real_settle(self, ap, outcome)
+        seen.append(False)
+        done = real_settle(self, ap, outcome)
+        # Asked for a new plan, the request answers as that turn does, and
+        # the reason is on the card. The test Helper files it as it files a
+        # stale answer (with its refusals and in ``stale``), so a test of
+        # what makes a plan out of date reads it the same either way.
+        if seen[-1] and hasattr(ap.helper, 'stale'):
+            ap.helper.stale.append({'kind': 'stale', 'message': outcome.message, 'replanned': True})
+            ap.helper.errors.append(outcome.message)
+        return done
+
+    def replan(self, ap, outcome):
+        faked = turn_mod.run_turn is real_turn
+        kitless = getattr(self, 'kit', None) is None
+        if faked:
+            turn_mod.run_turn = fake_run_turn
+        if kitless:
+            # A service a test built without its tools: the turn offers none.
+            self.kit = SimpleNamespace(tools_for=lambda ws: [], call_tool=None, tracer=None)
+        try:
+            asked = real_replan(self, ap, outcome)
+        finally:
+            if faked:
+                turn_mod.run_turn = real_turn
+            if kitless:
+                self.kit = None
+        if asked and seen:
+            seen[-1] = True
+        return asked
+    monkeypatch.setattr(Approving, '_settle', settle)
+    monkeypatch.setattr(Approving, '_replan', replan)
+    yield seen

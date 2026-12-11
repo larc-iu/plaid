@@ -62,7 +62,7 @@ def test_a_delete_refused_for_a_link_made_since_leaves_its_senses(live_client):
         s.delete()
 
 
-def test_a_delete_refused_for_links_elsewhere_leaves_its_senses(live_client):
+def test_a_delete_refused_for_links_elsewhere_leaves_its_senses(live_client, replanned):
     c = live_client
     s, _ws = seeded(c, base_project(), [_doc_linked('d0', 'Doc A', 'vi-ali')], lexicon=_lexicon(),
                     name='lexicon last: elsewhere')
@@ -81,6 +81,7 @@ def test_a_delete_refused_for_links_elsewhere_leaves_its_senses(live_client):
         # The borrower first: core refuses to delete the lexicon's project while another links it.
         other.delete()
         s.delete()
+    assert replanned and not any(replanned), replanned
 
 
 def test_a_delete_with_its_repairs_beside_a_document_write_applies(live_client):

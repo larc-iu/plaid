@@ -28,6 +28,7 @@ from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import ModelConfig, Toolkit, TurnCancelled, TurnFailed, TurnResult, cut_line
 from plaid_agent.core.conversation import DROPPED, ConversationStore, build_meta, rewind_for_retry, user_item
 from plaid_agent.core.trace import PLAN, READ, Tracer
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 litellm = agent.litellm
 
@@ -38,7 +39,7 @@ NOTE_DOWN = ('(note) Your turn ended here without a reply: the model service did
 
 def _req(client, op, **fields):
     return {'requester_client': client, 'requester_id': 'u@x', 'project_id': 'p1', 'delegated_projects': ['p1'],
-            'conversation_id': 'c1', 'tab': 'tab-a', 'op': op, **fields}
+            'conversation_id': 'c1', 'tab': 'tab-a', 'record': RECORD_PROTOCOL, 'op': op, **fields}
 
 
 def _store(client):

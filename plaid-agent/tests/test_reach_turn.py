@@ -18,6 +18,7 @@ from plaid_agent.core.conversation import ConversationStore, build_meta  # noqa:
 from plaid_agent.core.limits import OTHER_PROJECT_CHARS  # noqa: E402
 from plaid_agent.core.reach import LOCAL_TOOLS, PLAN_TOOLS  # noqa: E402
 from plaid_agent.core.turn import projects_stamped, stamped  # noqa: E402
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 APPS = ('igt', 'ud', 'umr')
 DOC = {'igt': 'Text 1', 'ud': 'Viaje', 'umr': 'Story'}
@@ -221,7 +222,7 @@ def test_a_turn_reads_the_other_project_and_says_what_did_not_open(app, monkeypa
 
     monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
     helper = _Helper()
-    _svc(app).process_request({'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
+    _svc(app).process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
                                'conversation_id': 'c1', 'delegated_projects': [pid, OTHER_ID, 'gone']},
                               helper)
     assert not helper.errors, helper.errors
@@ -252,7 +253,7 @@ def test_a_turn_reads_no_project_its_token_does_not_reach(app, monkeypatch):
 
     monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
     helper = _Helper()
-    _svc(app).process_request({'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
+    _svc(app).process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
                                'conversation_id': 'c1', 'delegated_projects': [pid]}, helper)
     assert not helper.errors, helper.errors
     assert f'"{OTHER_NAME}" could not be opened.' in seen['system']
@@ -274,7 +275,7 @@ def test_a_turn_with_no_other_projects_is_todays_turn(app, monkeypatch):
 
     monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
     svc = _svc(app)
-    svc.process_request({'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid, 'delegated_projects': [pid],
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid, 'delegated_projects': [pid],
                          'conversation_id': 'c1'}, _Helper())
     assert seen['reach'] is None and seen['transcript'][-1]['content'] == 'Compare.'
     project = svc.load_project(c, pid)
@@ -300,7 +301,7 @@ def test_a_projects_list_that_names_no_other_project_is_todays_turn(app, project
 
     monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
     svc = _svc(app)
-    svc.process_request({'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid, 'delegated_projects': [pid],
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid, 'delegated_projects': [pid],
                          'conversation_id': 'c1'}, _Helper())
     assert seen['reach'] is None and seen['transcript'][-1]['content'] == 'Compare.'
     assert seen['system'] == svc.system_prompt(svc.load_project(c, pid), web=False)

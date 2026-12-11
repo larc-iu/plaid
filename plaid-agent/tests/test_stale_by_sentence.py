@@ -18,11 +18,12 @@ import pytest
 import fixtures as igt_fx
 import ud_fixtures as ud_fx
 import umr_fixtures as umr_fx
-from test_service_flow import Helper
+from test_service_flow import Helper, wrote
 
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
 from plaid_agent.core.agent import ModelConfig
 from plaid_agent.core.staleness import changed_sentences, stale_documents
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 
 def _layer(raw, layer_id):
@@ -140,9 +141,9 @@ def _approve(spec, client, plan):
     svc.cfg = ModelConfig(model='fake/model')
     svc.service_id = f'{spec["app"]}:assist:fake'
     helper = Helper(request_id='r9')
-    svc.process_request({'op': 'send', 'requester_client': client, 'requester_id': 'u@x',
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': client, 'requester_id': 'u@x',
                          'project_id': spec['pid'], 'delegated_projects': [spec['pid']], 'conversation_id': 'c1',
-                         'op': 'approve', **{'plan_id': plan['id']}}, helper)
+                         'record': RECORD_PROTOCOL, 'op': 'approve', **{'plan_id': plan['id']}}, helper)
     return helper
 
 
@@ -185,7 +186,7 @@ def test_a_version_that_moved_over_the_same_content_does_not_refuse_the_plan(spe
     assert not helper.errors, helper.errors
 
 
-def test_an_edit_to_the_planned_sentence_refuses_it_and_names_the_sentence(spec):
+def test_an_edit_to_the_planned_sentence_refuses_it_and_names_the_sentence(spec, replanned):
     client = spec['client']()
     plan, store = _plan(spec, client)
     before = copy.deepcopy(client._documents[spec['did']])
@@ -195,15 +196,17 @@ def test_an_edit_to_the_planned_sentence_refuses_it_and_names_the_sentence(spec)
     error = helper.errors[0]
     assert error.startswith('Nothing was written. Sentence ') and 'has changed since the plan was made' in error
     assert error.endswith('Ask the assistant to plan again.')
-    assert helper.done == []
+    assert wrote(helper) == []
+    assert replanned == [True]
     conv, meta = store.load('c1')
     assert conv['display'][1]['status'] == 'stale' and meta['pending'] is None
-    assert conv['messages'][-1]['content'].startswith('(note) The plan was not applied: Sentence ')
+    assert conv['display'][2]['auto'] == 'replan'
+    assert conv['display'][2]['text'].startswith('(note) The plan was not applied: Sentence ')
     # Nothing the plan names was written: only the test's own edit is there.
     assert before['version'] + 1 == client._documents[spec['did']]['version']
 
 
-def test_a_respelling_of_the_text_stays_pinned_to_its_document():
+def test_a_respelling_of_the_text_stays_pinned_to_its_document(replanned):
     spec = APPS['igt']()
     client = spec['client']()
     plan, _store = _plan(spec, client, tool=spec['whole'])
@@ -212,6 +215,7 @@ def test_a_respelling_of_the_text_stays_pinned_to_its_document():
     _edit(client, spec, spec['other'])
     helper = _approve(spec, client, plan)
     assert helper.errors and 'Document "' in helper.errors[0], helper.errors
+    assert replanned and replanned[-1] is True, replanned
 
 
 @pytest.mark.parametrize('app', ['ud', 'umr'])

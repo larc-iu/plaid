@@ -115,7 +115,7 @@ def test_a_second_click_writes_nothing_again(button):
 
 
 @pytest.mark.parametrize('button', sorted(BUTTONS))
-def test_a_stale_card_is_refused_and_settled_out_of_date(button):
+def test_a_stale_card_is_refused_and_settled_out_of_date(button, replanned):
     client = FakeClient()
     store = _seed_plan(client, request_id=None)
     _set_meta(client, pending=None)
@@ -126,6 +126,7 @@ def test_a_stale_card_is_refused_and_settled_out_of_date(button):
     assert not client.payloads('spans.create')
     item = store.load('c1')[0]['display'][1]
     assert item['status'] == 'stale' and 'as_unverified' not in item
+    assert replanned and replanned[-1] is True, replanned
 
 
 @pytest.mark.parametrize('button', sorted(BUTTONS))

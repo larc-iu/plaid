@@ -18,6 +18,7 @@ from test_replaced_work_corpus import _gloss_row, _igt_ws, _replace, _store
 from test_apply_lock import _lock_state
 
 from plaid_agent.core.conversation import ConversationStore
+from test_service_flow import wrote
 
 
 def _writes(client, since=0):
@@ -58,7 +59,7 @@ def _requery(client, rows):
 D1_ROWS = [_gloss_row('sp-g1', 'Ali', 'w-1'), _gloss_row('sp-x2', 'ali', 'w-2')]
 
 
-def test_igt_a_scope_that_now_reaches_another_document_is_refused_as_out_of_date(monkeypatch):
+def test_igt_a_scope_that_now_reaches_another_document_is_refused_as_out_of_date(monkeypatch, replanned):
     client, ws, op = _igt_scope_plan(monkeypatch, D1_ROWS)
     assert op['documents'] == ['d1']
     plan = _store(ws, client, igt_fx.PID, 'igt')
@@ -67,7 +68,8 @@ def test_igt_a_scope_that_now_reaches_another_document_is_refused_as_out_of_date
     before = len(client.calls)
     spec = APPS['igt']()
     helper = _approve(spec, client, plan)
-    assert not helper.done, helper.done
+    assert not wrote(helper), helper.done
+    assert replanned == [True]
     [said] = helper.errors
     assert said.startswith('Nothing was written.') and '"Text 2"' in said, said
     assert said.endswith('Ask the assistant to plan again.'), said
@@ -76,7 +78,7 @@ def test_igt_a_scope_that_now_reaches_another_document_is_refused_as_out_of_date
     assert _card(client, spec) == ('stale', None)
 
 
-def test_igt_a_scope_that_no_longer_reaches_a_document_is_refused_as_out_of_date(monkeypatch):
+def test_igt_a_scope_that_no_longer_reaches_a_document_is_refused_as_out_of_date(monkeypatch, replanned):
     rows = D1_ROWS + [_gloss_row('sp-n1', 'Ali', 'w-1', doc='d2')]
     client, ws, op = _igt_scope_plan(monkeypatch, rows)
     assert op['documents'] == ['d1', 'd2']
@@ -87,6 +89,7 @@ def test_igt_a_scope_that_no_longer_reaches_a_document_is_refused_as_out_of_date
     [said] = helper.errors
     assert said.startswith('Nothing was written.') and '"Text 2"' in said, said
     assert _writes(client, before) == []
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_igt_a_scope_that_reaches_what_it_did_writes_every_document_under_its_lock(monkeypatch):
@@ -141,7 +144,7 @@ def _ud_scope_plan(spans):
     return client, ws, op
 
 
-def test_ud_a_replacement_that_now_reaches_another_document_is_refused_as_out_of_date():
+def test_ud_a_replacement_that_now_reaches_another_document_is_refused_as_out_of_date(replanned):
     client, ws, op = _ud_scope_plan(UD1)
     assert op['documents'] == ['ud1']
     plan = _store(ws, client, ud_fx.PID, 'ud')
@@ -149,7 +152,8 @@ def test_ud_a_replacement_that_now_reaches_another_document_is_refused_as_out_of
     before = len(client.calls)
     spec = APPS['ud']()
     helper = _approve(spec, client, plan)
-    assert not helper.done, helper.done
+    assert not wrote(helper), helper.done
+    assert replanned == [True]
     [said] = helper.errors
     assert said.startswith('Nothing was written.') and '"Otro"' in said, said
     assert said.endswith('Ask the assistant to plan again.'), said
@@ -157,7 +161,7 @@ def test_ud_a_replacement_that_now_reaches_another_document_is_refused_as_out_of
     assert _card(client, spec) == ('stale', None)
 
 
-def test_ud_a_replacement_that_no_longer_reaches_a_document_is_refused_as_out_of_date():
+def test_ud_a_replacement_that_no_longer_reaches_a_document_is_refused_as_out_of_date(replanned):
     client, ws, op = _ud_scope_plan(UD1 + UD2)
     assert op['documents'] == ['ud1', 'ud2']
     plan = _store(ws, client, ud_fx.PID, 'ud')
@@ -167,6 +171,7 @@ def test_ud_a_replacement_that_no_longer_reaches_a_document_is_refused_as_out_of
     [said] = helper.errors
     assert said.startswith('Nothing was written.') and '"Otro"' in said, said
     assert _writes(client, before) == []
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_ud_a_replacement_that_reaches_what_it_did_writes_every_document_under_its_lock(monkeypatch):
@@ -244,7 +249,7 @@ def test_ud_an_edit_elsewhere_in_a_matched_document_does_not_refuse_the_replacem
     assert helper.done and helper.done[-1]['kind'] == 'applied', helper.errors
 
 
-def test_ud_an_edit_to_a_matched_value_refuses_the_replacement_saying_what_it_finds_now():
+def test_ud_an_edit_to_a_matched_value_refuses_the_replacement_saying_what_it_finds_now(replanned):
     client, ws = _ud_ws()
     _ud_engine(client, UD1)
     _ud_replace(ws)
@@ -260,3 +265,4 @@ def test_ud_an_edit_to_a_matched_value_refuses_the_replacement_saying_what_it_fi
     assert ('Since it was planned, lemma "mar" → "mare" matches other values than the 2 shown '
             '(other values in "Viaje")') in said, said
     assert _writes(client, before) == []
+    assert replanned and replanned[-1] is True, replanned

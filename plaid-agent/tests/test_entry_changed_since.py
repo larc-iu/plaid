@@ -19,7 +19,7 @@ def _docs():
     return [_doc('d0', 'Doc A', [('Ali', '', [('Ali', '')]), ('gam', '', [('gam', '')])])]
 
 
-def test_an_example_added_after_the_plan_is_not_written_over(live_client):
+def test_an_example_added_after_the_plan_is_not_written_over(live_client, replanned):
     c = live_client
     s, ws = seeded(c, base_project(), _docs(), name='entry changed since: example')
     try:
@@ -34,9 +34,10 @@ def test_an_example_added_after_the_plan_is_not_written_over(live_client):
         assert (entry(c, s, 'vi-ali').get('metadata') or {}).get('examples') == [mine]
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_a_field_set_since_the_plan_is_not_written_over(live_client):
+def test_a_field_set_since_the_plan_is_not_written_over(live_client, replanned):
     c = live_client
     s, ws = seeded(c, base_project(), _docs(), name='entry changed since: field')
     try:
@@ -51,6 +52,7 @@ def test_a_field_set_since_the_plan_is_not_written_over(live_client):
         assert 'Gloss' not in {k for k in w.fields}, w.fields
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_an_entry_left_alone_since_the_plan_takes_the_change(live_client):
@@ -67,7 +69,7 @@ def test_an_entry_left_alone_since_the_plan_takes_the_change(live_client):
         s.delete()
 
 
-def test_a_headword_corrected_since_the_plan_is_not_renamed_over(live_client):
+def test_a_headword_corrected_since_the_plan_is_not_renamed_over(live_client, replanned):
     c = live_client
     s, ws = seeded(c, base_project(), _docs(), name='entry changed since: rename form')
     try:
@@ -78,9 +80,10 @@ def test_a_headword_corrected_since_the_plan_is_not_renamed_over(live_client):
         assert entry(c, s, 'vi-ali')['form'] == 'Alí'
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_a_type_set_since_the_plan_is_not_overwritten_by_a_rename(live_client):
+def test_a_type_set_since_the_plan_is_not_overwritten_by_a_rename(live_client, replanned):
     c = live_client
     s, ws = seeded(c, base_project(), _docs(), name='entry changed since: rename type')
     try:
@@ -92,6 +95,7 @@ def test_a_type_set_since_the_plan_is_not_overwritten_by_a_rename(live_client):
         assert (entry(c, s, 'vi-gam').get('metadata') or {}).get('morphType') == 'enclitic'
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned
 
 
 def _with_senses():
@@ -102,7 +106,7 @@ def _with_senses():
 
 
 @pytest.mark.parametrize('tool', ['delete_entry', 'merge_entries'])
-def test_an_entry_that_gained_a_sense_since_the_plan_is_not_removed(live_client, tool):
+def test_an_entry_that_gained_a_sense_since_the_plan_is_not_removed(live_client, tool, replanned):
     """A delete or a merge repairs the senses it read (freed, or moved to the survivor). A sense a person
     adds under the entry since would be left under an entry that no longer exists."""
     c = live_client
@@ -121,6 +125,7 @@ def test_an_entry_that_gained_a_sense_since_the_plan_is_not_removed(live_client,
         assert (entry(c, s, 'vi-ali-s1').get('metadata') or {}).get('parent') == s.ids['vi-ali']
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned
 
 
 @pytest.mark.parametrize('tool', ['delete_entry', 'merge_entries'])
@@ -143,7 +148,7 @@ def test_an_entry_whose_senses_are_as_read_is_removed(live_client, tool):
         s.delete()
 
 
-def test_an_entry_that_gained_a_reference_since_the_plan_is_not_deleted(live_client):
+def test_an_entry_that_gained_a_reference_since_the_plan_is_not_deleted(live_client, replanned):
     """A delete clears the references to the entry it read. One a person sets since, another entry's
     variantOf pointed at it, would be left naming an entry that no longer exists (REV-FX-R1-2-1)."""
     c = live_client
@@ -160,3 +165,4 @@ def test_an_entry_that_gained_a_reference_since_the_plan_is_not_deleted(live_cli
         assert entry(c, s, 'vi-gam')
     finally:
         s.delete()
+    assert replanned and replanned[-1] is True, replanned

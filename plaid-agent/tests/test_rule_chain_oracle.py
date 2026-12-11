@@ -34,6 +34,7 @@ from plaid_agent.igt.project import load_project
 from plaid_agent.igt.service import AssistantService
 from plaid_agent.igt.toolkit import call_tool
 from plaid_agent.igt.workspace import Workspace
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 VALUES = ['Ali', 'Bob', 'Cy', 'Dan']
 REFS = ['s1.w1', 's1.w2', 's1.w3', 's2.w1']
@@ -107,7 +108,7 @@ def _approve(c, project_id, payload):
     svc.service_id = 'igt:assist:fake'
     h = Helper(request_id='r1')
     svc.process_request({'requester_client': c, 'requester_id': _Session.user, 'project_id': project_id,
-                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'op': 'approve',
+                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'record': RECORD_PROTOCOL, 'op': 'approve',
                          'plan_id': payload['id']}, h)
     return h
 

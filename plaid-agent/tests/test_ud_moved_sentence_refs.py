@@ -25,6 +25,7 @@ from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import ModelConfig, TurnResult
 from plaid_agent.core.conversation import ConversationStore, build_meta, user_item
 from test_service_flow import Helper
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 #: Core's ids are UUIDs, whose hyphens the client recases when one is the key
 #: of a stored map: every conversation here runs on such a document.
@@ -51,7 +52,7 @@ def _service():
 
 def _request(client):
     return {'requester_client': client, 'requester_id': 'u@x', 'project_id': PID, 'delegated_projects': [PID],
-            'conversation_id': 'c1', 'tab': 't1', 'op': 'send', 'text': 'x'}
+            'conversation_id': 'c1', 'tab': 't1', 'record': RECORD_PROTOCOL, 'op': 'send', 'text': 'x'}
 
 
 def _join_al(raw):

@@ -107,7 +107,7 @@ def _store(ws, client, pid, app):
     return plan
 
 
-def test_igt_a_rule_applies_after_an_edit_that_leaves_what_it_matched_and_is_refused_after_one_that_does_not(monkeypatch):
+def test_igt_a_rule_applies_after_an_edit_that_leaves_what_it_matched_and_is_refused_after_one_that_does_not(monkeypatch, replanned):
     """An edit anywhere in the document, its sentence included, leaves a
     rule as it was when it does not touch what it matched. A value it matched
     edited since refuses the whole plan, naming the rule, what it matched then
@@ -132,6 +132,7 @@ def test_igt_a_rule_applies_after_an_edit_that_leaves_what_it_matched_and_is_ref
     conv, _meta = ConversationStore(client, 'u@x', igt_fx.PID, 'igt').load('c1')
     assert conv['display'][1]['status'] == 'stale'
     assert conv['display'][1]['reason'] == said[len('Nothing was written. '):-len(' Ask the assistant to plan again.')]
+    assert replanned and replanned[-1] is True, replanned
 
 
 # --- IGT, a corpus-wide replace stored as one change ---------------------------------

@@ -125,7 +125,7 @@ def test_an_approved_rule_writes_every_value_verified_under_one_operation():
     assert tag['kind'] == 'assistant-plan' and tag['ref'].startswith(f'conv:c1/plan:{plan["id"]}/')
 
 
-def test_a_rule_that_matches_differently_at_approval_refuses_the_whole_plan_and_says_why():
+def test_a_rule_that_matches_differently_at_approval_refuses_the_whole_plan_and_says_why(replanned):
     store = {sid: 'VASP' for sid in SPANS}
     client, w = _ws(store)
     _replace(w, 'VASP', 'ASP')
@@ -146,7 +146,8 @@ def test_a_rule_that_matches_differently_at_approval_refuses_the_whole_plan_and_
     conv, _ = ConversationStore(client, 'u@x', igt_fx.PID, 'igt').load('c1')
     item = conv['display'][1]
     assert item['status'] == 'stale' and item['reason'].startswith('Since it was planned, Gloss "VASP" → "ASP" matches 6 places')
-    assert 'Nothing was written' in conv['messages'][-1]['content']
+    assert any('Nothing was written' in str(m.get('content')) for m in conv['messages'] if m.get('role') == 'user')
+    assert replanned == [True]
 
 
 def test_a_rule_past_the_plans_change_limit_is_refused_when_staged(monkeypatch):

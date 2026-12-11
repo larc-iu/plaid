@@ -55,7 +55,7 @@ def test_text_typed_before_a_respelled_word_leaves_the_plan_standing(live_client
     assert body == 'xx to gham tao' and words == ['to', 'gham', 'tao'], (body, words)
 
 
-def test_an_edit_of_a_respelled_word_makes_the_plan_out_of_date(live_client, doc_a):
+def test_an_edit_of_a_respelled_word_makes_the_plan_out_of_date(live_client, doc_a, replanned):
     c, (s, ws) = live_client, doc_a
     _ok(call_tool(ws, 'respell_all', {'pattern': 'a', 'replacement': 'ä', 'lexicon': False}))
     d = ws.doc('Doc A')
@@ -64,6 +64,7 @@ def test_an_edit_of_a_respelled_word_makes_the_plan_out_of_date(live_client, doc
     _p, h, _ = approve(c, s.project_id, ws)
     assert h.errors and 'Since it was planned, respell "a" → "ä" matches' in h.errors[0], h.errors
     assert _read(c, s)[0] == 'to gam tau'
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_two_respellings_of_one_document_compose_in_plan_order(live_client, doc_a):

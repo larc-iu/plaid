@@ -16,6 +16,7 @@ from test_plan_record import _staged, _stored
 from test_service_flow import Helper
 
 from plaid_agent.core.agent import ModelConfig
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 
 def _sources(client):
@@ -55,8 +56,8 @@ def test_a_plan_approved_after_a_restart_on_another_model_names_the_one_that_pro
     svc.service_id = f'{spec["app"]}:assist:other-model'
     written = len(client.calls)
     helper = Helper(request_id='r9')
-    svc.process_request({'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
-                         'conversation_id': 'c1', 'op': 'approve', **{'plan_id': plan['id']}}, helper)
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
+                         'conversation_id': 'c1', 'record': RECORD_PROTOCOL, 'op': 'approve', **{'plan_id': plan['id']}}, helper)
     assert helper.done and helper.done[-1]['kind'] == 'applied', helper.errors
     client.calls[:] = client.calls[written:]
     sources = _sources(client)

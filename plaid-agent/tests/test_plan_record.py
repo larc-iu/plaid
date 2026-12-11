@@ -25,6 +25,8 @@ from plaid_agent.core.plan import PlanError
 from plaid_agent.igt.service import AssistantService as IgtService
 from plaid_agent.ud.service import AssistantService as UdService
 from plaid_agent.umr.service import AssistantService as UmrService
+from plaid_agent.core.ops import RECORD_PROTOCOL
+from test_service_flow import wrote
 
 T1, T2, T3 = ('019a0000-0000-7000-8000-00000000000%d' % i for i in (1, 2, 3))
 IGT = IgtService.proposed_keys
@@ -257,7 +259,7 @@ def _staged(spec, client, monkeypatch):
     svc.service_id = sid
     svc.kit = svc.toolkit()
     helper = Helper(request_id='r1')
-    svc.process_request({'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
                          'conversation_id': 'c1'}, helper)
     assert not helper.errors, helper.errors
     plan = _stored(spec, client)['plan']
@@ -295,12 +297,13 @@ def test_an_applied_plan_keeps_what_it_proposed(spec, monkeypatch):
     _check_record(item, plan)
 
 
-def test_a_plan_refused_as_out_of_date_keeps_what_it_proposed(spec, monkeypatch):
+def test_a_plan_refused_as_out_of_date_keeps_what_it_proposed(spec, monkeypatch, replanned):
     client = spec['client']()
     plan = _staged(spec, client, monkeypatch)
     sbs._edit(client, spec, spec['same'])
     helper = sbs._approve(spec, client, plan)
-    assert helper.errors and not helper.done
+    assert helper.errors and not wrote(helper)
+    assert replanned == [True]
     item = _stored(spec, client)
     assert item['status'] == 'stale'
     _check_record(item, plan)
@@ -379,9 +382,9 @@ def test_a_contributors_approval_is_recorded_on_the_item(spec, monkeypatch):
     from test_service_flow import Helper
     svc.cfg = ModelConfig(model='fake/model')
     svc.service_id = f'{spec["app"]}:assist:fake'
-    svc.process_request({'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
+    svc.process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'], 'delegated_projects': [spec['pid']],
                          'conversation_id': 'c1',
-                         'op': 'approve', **{'plan_id': plan['id']}}, Helper(request_id='r9'))
+                         'record': RECORD_PROTOCOL, 'op': 'approve', **{'plan_id': plan['id']}}, Helper(request_id='r9'))
     item = _stored(spec, client)
     assert item['status'] == 'applied' and item['contributed'] is True and item['as_human'] is False
 

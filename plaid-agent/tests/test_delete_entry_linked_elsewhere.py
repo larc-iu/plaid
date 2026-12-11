@@ -39,6 +39,8 @@ def test_a_delete_alone_is_out_of_date_and_names_the_entry(monkeypatch):
         execute_plan(c, ops, source='s', label='l', project=load_project(c, 'p1'))
     assert caught.value.reasons == ['The entry -di (ERG) is linked in projects this assistant cannot open, '
                                     'so it was not deleted']
+    # Not an edit: no new plan is asked for.
+    assert caught.value.replan is False
 
 
 def test_a_delete_after_changes_that_stood_is_partly_applied(monkeypatch):
@@ -54,7 +56,7 @@ def test_a_delete_after_changes_that_stood_is_partly_applied(monkeypatch):
     assert caught.value.written == [0]
 
 
-def test_the_card_settles_with_no_approve(monkeypatch):
+def test_the_card_settles_with_no_approve(monkeypatch, replanned):
     spec = la.APPS['igt']()
     client = spec['client']()
     # Deleting an entry is for a maintainer of the lexicon's project.
@@ -69,3 +71,7 @@ def test_the_card_settles_with_no_approve(monkeypatch):
     assert 'HTTP 409' not in error
     item = la._stored(spec, client)
     assert item['status'] == 'stale'
+    # Not an edit: no new plan, and the card keeps the advice (M1).
+    assert replanned and not any(replanned), replanned
+    assert item['advice'] == 'Ask the assistant to plan again without the delete.'
+    assert 'replanned' not in item

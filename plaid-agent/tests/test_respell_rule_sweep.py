@@ -128,7 +128,7 @@ def _read(c, pid):
 
 
 @pytest.mark.parametrize('case', range(FIRST, FIRST + N))
-def test_respellings_compose_as_asked_in_order(live_client, case):
+def test_respellings_compose_as_asked_in_order(live_client, case, replanned):
     rng = random.Random(case)
     c = live_client
     docs = _docs(rng)
@@ -188,3 +188,4 @@ def test_respellings_compose_as_asked_in_order(live_client, case):
         assert got_heads == heads, (case, asked, got_heads, heads)
     finally:
         s.delete()
+    assert all(replanned), replanned

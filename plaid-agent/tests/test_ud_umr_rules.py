@@ -91,7 +91,7 @@ def test_ud_a_confirm_stands_over_an_edit_it_does_not_reach_and_writes_what_it_c
     assert sorted(_written(client)) == ['sp-u1', 'sp-u3', 'sp-u4']
 
 
-def test_ud_a_confirm_whose_value_was_repredicted_is_refused_saying_so():
+def test_ud_a_confirm_whose_value_was_repredicted_is_refused_saying_so(replanned):
     client, ws = _ud()
     ud_call(ws, 'confirm', {'document': 'Viaje', 'field': 'upos'})
     plan = _store(ws, client, PID, 'ud')
@@ -105,9 +105,10 @@ def test_ud_a_confirm_whose_value_was_repredicted_is_refused_saying_so():
             'values than the 3 shown (other values in "Viaje")') in said, said
     assert said.startswith('Nothing was written.')
     assert _writes(client, before) == []
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_ud_a_confirm_that_finds_one_more_value_is_refused_counting_it():
+def test_ud_a_confirm_that_finds_one_more_value_is_refused_counting_it(replanned):
     client, ws = _ud()
     ud_call(ws, 'confirm', {'document': 'Viaje', 'field': 'upos'})
     plan = _store(ws, client, PID, 'ud')
@@ -115,6 +116,7 @@ def test_ud_a_confirm_that_finds_one_more_value_is_refused_counting_it():
     helper = _approve(APPS['ud'](), client, plan)
     [said] = helper.errors
     assert 'matches 4 places in 1 document, not the 3 shown (1 more in "Viaje")' in said, said
+    assert replanned and replanned[-1] is True, replanned
 
 
 def _span_in(raw, sid):
@@ -212,7 +214,7 @@ def test_umr_an_attribute_over_a_concept_is_a_rule_row():
     assert doc['id'] == 'umr1' and doc['rule'] is True and 'sentences' not in doc
 
 
-def test_umr_a_matched_node_whose_attribute_changed_since_refuses_the_plan():
+def test_umr_a_matched_node_whose_attribute_changed_since_refuses_the_plan(replanned):
     spec, client, plan = _umr_plan(overwrite=True)
     _umr_node(client, 'mc-b')['metadata']['umr']['attrs'][0]['value'] = 'activity'
     client._documents['umr1']['version'] += 1
@@ -220,9 +222,10 @@ def test_umr_a_matched_node_whose_attribute_changed_since_refuses_the_plan():
     [said] = helper.errors
     assert ('Since it was planned, :aspect state on concept "bark-01" in "Story" matches other values than '
             'the 1 shown (other values in "Story")') in said, said
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_umr_a_matched_node_given_the_value_since_refuses_the_plan_counting_none():
+def test_umr_a_matched_node_given_the_value_since_refuses_the_plan_counting_none(replanned):
     spec, client, plan = _umr_plan(overwrite=True)
     _umr_node(client, 'mc-b')['metadata']['umr']['attrs'][0]['value'] = 'state'
     client._documents['umr1']['version'] += 1
@@ -230,6 +233,7 @@ def test_umr_a_matched_node_given_the_value_since_refuses_the_plan_counting_none
     [said] = helper.errors
     assert ('Since it was planned, :aspect state on concept "bark-01" in "Story" matches 0 places in 0 '
             'documents, not the 1 shown (1 fewer in "Story")') in said, said
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_umr_another_attribute_on_a_matched_node_leaves_the_plan_standing():

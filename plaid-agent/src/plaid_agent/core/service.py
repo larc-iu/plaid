@@ -65,7 +65,7 @@ from plaid_client import BaseService, TASKS
 
 from .agent import ModelConfig, Toolkit
 from .conversation import ConversationStore, build_meta, pending_kept
-from .ops import OPS, STALE_PAGE
+from .ops import OPS, RECORD_PROTOCOL, STALE_PAGE
 from .plan import documents_to_lock
 from .web import WebConfig
 from .version import agent_sources, agent_version
@@ -297,6 +297,12 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
             return
         if op not in OPS:
             response_helper.error(f'Unknown request: {op}')
+            return
+        if request_data.get('record') != RECORD_PROTOCOL:
+            # A page loaded before the service last changed what it writes
+            # to the record: it would read the answers wrong (a plan out of
+            # date drawn as applied). Every op names the page's protocol.
+            response_helper.error(STALE_PAGE)
             return
         store = ConversationStore(client, user_id, project_id, self.APP)
         ctx = _Op(self, request_data, response_helper, store, conv_id,

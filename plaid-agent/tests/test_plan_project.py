@@ -14,6 +14,7 @@ from test_reach_turn import APPS, _Helper, _seed, _svc  # noqa: E402
 
 from plaid_agent.core import turn as turn_mod  # noqa: E402
 from plaid_agent.core.agent import TurnResult  # noqa: E402
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 
 def _turn(app, monkeypatch, projects, delegated):
@@ -28,7 +29,7 @@ def _turn(app, monkeypatch, projects, delegated):
 
     monkeypatch.setattr(turn_mod, 'run_turn', fake_run_turn)
     helper = _Helper()
-    _svc(app).process_request({'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
+    _svc(app).process_request({'record': RECORD_PROTOCOL, 'op': 'send', 'requester_client': c, 'requester_id': 'u@x', 'project_id': pid,
                                'conversation_id': 'c1', 'delegated_projects': delegated(pid)}, helper)
     assert not helper.errors, helper.errors
     conv, _ = store.load('c1')

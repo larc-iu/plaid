@@ -22,6 +22,7 @@ from plaid_agent.core import plan as core_plan
 from plaid_agent.core import turn as turn_mod
 from plaid_agent.core.agent import TurnResult
 from plaid_agent.core.conversation import ConversationStore
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 APPS = sbs.APPS
 
@@ -122,7 +123,7 @@ def test_an_approval_whose_settings_cannot_be_read_tells_the_requester_one_scrub
         svc.service_id = f'{spec["app"]}:assist:fake'
         helper = Helper(request_id='r9')
         svc.process_request({'requester_client': client, 'requester_id': 'u@x', 'project_id': spec['pid'],
-                             'delegated_projects': [spec['pid']], 'conversation_id': 'c1', 'op': 'approve',
+                             'delegated_projects': [spec['pid']], 'conversation_id': 'c1', 'record': RECORD_PROTOCOL, 'op': 'approve',
                              'plan_id': plan['id'], 'preflight': True}, helper)
     [error] = helper.errors
     text = error if isinstance(error, str) else str(error)

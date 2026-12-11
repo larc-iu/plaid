@@ -37,7 +37,7 @@ def _umr_sentence_2_plan():
                                'line': ':aspect state'})
 
 
-def test_umr_a_document_level_relation_another_sentence_writes_into_the_planned_one_refuses():
+def test_umr_a_document_level_relation_another_sentence_writes_into_the_planned_one_refuses(replanned):
     """A triple written in sentence 1's block, ending on the planned node."""
     spec = UMR()
     client = spec['client']()
@@ -46,9 +46,10 @@ def test_umr_a_document_level_relation_another_sentence_writes_into_the_planned_
         {'id': 'md-2', 'source': 'mc-b', 'target': 'mc-r', 'value': ':before',
          'metadata': {'umr': {'group': 'temporal'}}}))
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_umr_an_alignment_change_in_the_planned_sentence_refuses():
+def test_umr_an_alignment_change_in_the_planned_sentence_refuses(replanned):
     spec = UMR()
     client = spec['client']()
     plan, _ = _plan(spec, client, tool=_umr_sentence_2_plan())
@@ -59,6 +60,7 @@ def test_umr_an_alignment_change_in_the_planned_sentence_refuses():
                 t.update(begin=24, end=28)   # ran -> away
     _edit(client, spec, realign)
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_umr_a_text_edit_before_the_planned_sentence_does_not_refuse():
@@ -82,7 +84,7 @@ def test_umr_a_text_edit_before_the_planned_sentence_does_not_refuse():
     assert not helper.errors, helper.errors
 
 
-def test_umr_a_gloss_the_model_read_changing_in_the_planned_sentence_refuses():
+def test_umr_a_gloss_the_model_read_changing_in_the_planned_sentence_refuses(replanned):
     """The gloss lines of a sentence are what the model drafts its graph from,
     and they are a part of the sentence another app writes: IGT's gloss on
     "ran" changing under a plan about "ran" is a change to that sentence."""
@@ -91,6 +93,7 @@ def test_umr_a_gloss_the_model_read_changing_in_the_planned_sentence_refuses():
     plan, _ = _plan(spec, client, tool=_umr_sentence_2_plan())
     _edit(client, spec, lambda raw: _span(raw, 'mg-6').update(value='flee.PST'))
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_umr_a_gloss_changing_in_another_sentence_does_not_refuse():
@@ -134,7 +137,7 @@ def _links(raw):
             for v in layer.get('vocabs') or []]
 
 
-def test_igt_a_link_to_an_entry_deleted_since_refuses():
+def test_igt_a_link_to_an_entry_deleted_since_refuses(replanned):
     """The entry a planned link names is deleted, which takes its links in
     another sentence of the same document and bumps the document. The planned
     word's own sentence is untouched, and the link would be written to an
@@ -150,9 +153,10 @@ def test_igt_a_link_to_an_entry_deleted_since_refuses():
             links[:] = [l for l in links if l['vocab_item']['id'] != 'vi-erg']
     _edit(client, spec, delete_entry)
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
-def test_igt_a_link_to_an_entry_merged_away_since_refuses():
+def test_igt_a_link_to_an_entry_merged_away_since_refuses(replanned):
     spec = IGT()
     client = spec['client']()
     plan, _ = _plan(spec, client, tool=('link_entry', {'document': 'd1', 'refs': ['s2.w1'],
@@ -165,6 +169,7 @@ def test_igt_a_link_to_an_entry_merged_away_since_refuses():
                     l['vocab_item'] = {'id': 'vi-ali', 'form': 'Ali'}
     _edit(client, spec, merge)
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
 def test_igt_a_planned_link_pins_one_sentence_already_linking_its_entry():

@@ -1171,12 +1171,16 @@ class PlanOutOfDate(ValueError):
     before anything is written, and settled like a stale document: the card
     stops offering Approve and the model is told to plan again. ``reasons``
     are sentences for the user, one per thing gone. ``then`` is what the
-    user is told to do next, when planning again cannot simply redo it."""
+    user is told to do next, when planning again cannot simply redo it.
+    ``replan``: what the plan names changed after it was made, so a new plan
+    may be asked for at once. False for a refusal that is not an edit (a
+    record linked where the assistant cannot see, one it could not read)."""
 
-    def __init__(self, reasons: List[str], then: Optional[str] = None):
+    def __init__(self, reasons: List[str], then: Optional[str] = None, replan: bool = True):
         super().__init__('; '.join(reasons))
         self.reasons = list(reasons)
         self.then = then
+        self.replan = replan
 
 
 class ScopeMoved(Exception):

@@ -1604,6 +1604,9 @@ def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Op
         return
     vocab_ids = [v['id'] for v in (getattr(project, 'vocabs', None) or []) if v.get('id')]
     reasons = []
+    # An entry that could not be read is a check that did not run, not an
+    # edit: no new plan is asked for (``PlanOutOfDate.replan``).
+    unread = False
     unsure: Dict[str, Dict[str, Any]] = {}
     # Each entry as it is now, by id.
     now: Dict[str, Dict[str, Any]] = {}
@@ -1627,7 +1630,7 @@ def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Op
                 name = next((v.get('name') for v in project.vocabs if v.get('id') == vid), None)
                 where = f'the lexicon "{name}"' if name else 'a lexicon of this project'
                 raise PlanOutOfDate(reasons + [f'{where} could not be read to check the entries this plan names '
-                                               f'({requester_message(e)})']) from e
+                                               f'({requester_message(e)})'], replan=False) from e
         return layers[vid]
     if vocab_ids and len(named) > ENTRY_READS_ONE_BY_ONE:
         unsure = dict(named)
@@ -1642,6 +1645,7 @@ def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Op
                 elif status == 403:
                     unsure[item_id] = op
                 else:
+                    unread = True
                     reasons.append(f'{_entry_named(op)} could not be read ({requester_message(e)})')
     if unsure:
         held = set()
@@ -1691,7 +1695,7 @@ def check_entries(client, ops: List[Dict[str, Any]], project=None, requester: Op
         reasons.extend(_lexicon_moved(client, ops, project,
                                       {**unlinked, **{i: it.get('layer') for i, it in now.items()}}, requester))
     if reasons:
-        raise PlanOutOfDate(reasons)
+        raise PlanOutOfDate(reasons, replan=not unread)
 
 
 def _lexicon_moved(client, ops: List[Dict[str, Any]], project, layer_of: Dict[str, Optional[str]],
@@ -2403,14 +2407,14 @@ def _linked_elsewhere(deletes: List[Dict[str, Any]], landed: List[Dict[str, Any]
         else:
             rest = (f'one of {names(deletes)} is linked in projects this assistant cannot open, so none of '
                     'them was deleted')
-        return PlanOutOfDate([f'{done}, and {rest}'], then=WITHOUT_THE_DELETE)
+        return PlanOutOfDate([f'{done}, and {rest}'], then=WITHOUT_THE_DELETE, replan=False)
     if len(deletes) == 1:
         name = deletes[0].get('name')
         what = f'The entry {name}' if name else 'The entry'
         return PlanOutOfDate([f'{what} is linked in projects this assistant cannot open, so it was not '
-                              f'deleted'], then=WITHOUT_THE_DELETE)
+                              f'deleted'], then=WITHOUT_THE_DELETE, replan=False)
     return PlanOutOfDate(['An entry this plan deletes is linked in projects this assistant cannot open, '
-                          'so none was deleted'], then=WITHOUT_THE_DELETE)
+                          'so none was deleted'], then=WITHOUT_THE_DELETE, replan=False)
 
 
 def _entry_links_now(client, project, op) -> List[str]:

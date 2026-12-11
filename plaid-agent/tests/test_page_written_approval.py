@@ -23,6 +23,7 @@ from plaid_agent.core.conversation import (ConversationStore, assistant_item, bu
 from plaid_agent.igt.project import load_project
 from plaid_agent.igt.toolkit import call_tool
 from plaid_agent.igt.workspace import Workspace
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 
 @pytest.fixture
@@ -54,7 +55,7 @@ def _ask(s, plan, op='approve', request_id='r9', svc=None, conv_id='c1', tab='t1
     helper = Helper(request_id=request_id, requester_id=user)
     (svc or _service()).process_request({
         'requester_client': client or s.client, 'requester_id': user, 'project_id': s.project_id,
-        'delegated_projects': [s.project_id], 'conversation_id': conv_id, 'tab': tab, 'op': op,
+        'delegated_projects': [s.project_id], 'conversation_id': conv_id, 'tab': tab, 'record': RECORD_PROTOCOL, 'op': op,
         'plan_id': plan['id'], **data}, helper)
     return helper
 

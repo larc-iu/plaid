@@ -328,9 +328,15 @@ class Conversations:
         for index, item in enumerate(display):
             kind = item.get('kind')
             if kind == 'user':
-                n_user += 1
+                # A question Plaid asked (``auto``: a new plan after one found
+                # out of date) is not the user's: it is not counted as a user
+                # message, and its text is kept as Plaid's.
+                auto = item.get('auto')
+                if not auto:
+                    n_user += 1
                 if self.include_text:
-                    self.private.append({**base, 'item_index': index, 'kind': 'user', 'text': item.get('text')})
+                    self.private.append({**base, 'item_index': index, 'kind': 'auto' if auto else 'user',
+                                         **({'auto': auto} if auto else {}), 'text': item.get('text')})
                 continue
             if kind not in ('assistant', 'error'):
                 continue
@@ -349,6 +355,7 @@ class Conversations:
                 'model': item.get('model'), 'version': item.get('version'), 'service': item.get('service'),
                 'asked_at': asked.get('created_at'), 'created_at': item.get('created_at'),
                 'retry': bool(asked.get('retry')),
+                'asked_auto': asked.get('auto'),
                 'elapsed_ms': item.get('elapsed_ms'),
                 'sent_tokens': (usage or {}).get('sent'), 'received_tokens': (usage or {}).get('received'),
                 'window_tokens': (usage or {}).get('window'),
@@ -507,6 +514,8 @@ class Conversations:
             'interrupted': bool(item.get('interrupted')),
             # A stale plan the reader discarded after the refusal stays stale.
             'dismissed': bool(item.get('dismissed')), 'dismissed_at': item.get('dismissed_at'),
+            # Settled out of date with a new plan asked for by Plaid at once.
+            'replanned': bool(item.get('replanned')),
             'model': item.get('model'), 'version': item.get('version'), 'service': item.get('service'),
             'proposed_at': proposed_at, 'settled_at': settled_at,
             'settled_at_source': 'record' if settled_at else None,

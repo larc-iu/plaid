@@ -120,13 +120,14 @@ def test_the_same_plan_without_an_edit_writes_where_it_was_planned(app):
     assert set(_created(client)) == {{'igt': (18, 24), 'ud': (14, 19), 'umr': (17, 31)}[app]}
 
 
-def test_an_edit_inside_the_planned_sentence_still_refuses():
+def test_an_edit_inside_the_planned_sentence_still_refuses(replanned):
     spec = APPS['igt']()
     client = spec['client']()
     plan, _ = _plan(spec, client, tool=('set_field', {'document': 'd1', 'refs': ['s2.w1'],
                                                       'field': 'Gloss', 'value': 'fish.PL'}))
     _edit(client, spec, _insert(20, 'x'))   # inside "Gam-ar"
     assert _refused(_approve(spec, client, plan))
+    assert replanned and replanned[-1] is True, replanned
 
 
 def _cuts(client):
@@ -174,13 +175,14 @@ def test_a_cut_without_an_edit_lands_where_it_was_planned():
     assert [p for _, p in _cuts(client)] == [21]
 
 
-def test_an_edit_inside_the_cut_sentence_still_refuses():
+def test_an_edit_inside_the_cut_sentence_still_refuses(replanned):
     spec = APPS['igt']()
     client = spec['client']()
     plan, _ = _plan(spec, client, tool=('split_word', {'document': 'd1', 'ref': 's2.w1', 'at': 'Gam'}))
     _edit(client, spec, _insert(19, 'x'))   # inside "Gam-ar"
     assert _refused(_approve(spec, client, plan))
     assert not _cuts(client)
+    assert replanned and replanned[-1] is True, replanned
 
 
 # --- the rules on their own ------------------------------------------------------------

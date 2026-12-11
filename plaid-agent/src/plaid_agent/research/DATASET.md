@@ -68,7 +68,7 @@ One row per assistant conversation.
 | user | the conversation's owner |
 | created_at, updated_at | from the sidebar entry (or the record's store time) |
 | has_meta | false when the record has no sidebar entry (a write cut off between the two) |
-| turns | user messages |
+| turns | user messages (a question Plaid asked is not one) |
 | items | everything shown: messages, replies, errors |
 | plans | replies that carried a plan |
 | models, services | every model and assistant service that answered |
@@ -89,11 +89,12 @@ One row per reply or error (one per turn).
 |---|---|
 | conversation_id, app, project_id, project, user | as above |
 | item_index | the item's place in the conversation |
-| turn | which user message it answers (1 is the first) |
+| turn | which user message it answers (1 is the first). A question Plaid asked is not one: its turn keeps the number of the user message before it |
 | end | `answered`, `stopped` (the user stopped it), `failed` (no answer), `lost` (no answer came back and the user retried it, since 2026-10-06), `stopped_repeat` (the same tool call failed or repeated three times), `step_limit`, `empty_reply`, `no_answer` (a model call after a plan failed, and the plan was kept, since 2026-10-16), `cut_at_length` (a model call reached its output cap, with or without a kept plan), `repeating` (a model call was stopped for writing one passage over and over, with or without a kept plan, since 2026-11-11), `busy` (the model provider still refused a call as busy, HTTP 429, after the assistant waited about 3 minutes for a free slot, with or without a kept plan, since 2026-11-11. Earlier such a turn is `failed`, or `no_answer` after a plan) |
 | model, version, service | what answered |
 | asked_at | when the question it answers was written (since 2026-10-06) |
 | retry | the question is one the turn before it did not finish, sent again with Retry (since 2026-10-06) |
+| asked_auto | the question was asked by Plaid, not the user: `replan`, a new plan after the user approved one found out of date (since 2026-12-11). Null for a user's question. Its `asked_at`, `where_*` and other projects are Plaid's question's, which copies the user's place and projects |
 | created_at | when the reply or error was written, at the end of the turn (since 2026-10-06) |
 | elapsed_ms | how long the turn took |
 | sent_tokens, received_tokens | the turn's last model call |
@@ -148,6 +149,7 @@ One row per plan.
 | status | `applied`, `partial` (applying stopped partway), `discarded` (by the user), `stale` (refused on approval: the documents changed, or made by an older assistant), `replaced` (a newer plan in the same conversation replaced it before a decision), `undecided` |
 | interrupted | an approval was cut off and its outcome is not known (records before 2026-10-29: since then such a plan is settled `partial` with `written` empty, R53) |
 | dismissed, dismissed_at | for a `stale` plan: the reader discarded the card after the refusal, and when. The status stays `stale` |
+| replanned | for a `stale` plan: Plaid asked the model for a new plan at once, in the same request as the approval (since 2026-12-11). The question is the next user item, marked `asked_auto` on its turn |
 | model, version, service | the turn that proposed it |
 | proposed_at | when it was staged, from its UUIDv7 id |
 | settled_at, settled_at_source | when it was decided, from the record (`record`) or the start of its operation (`audit_group_start`) |
@@ -324,7 +326,7 @@ Every tool call's whole arguments and the output exactly as the model was sent i
 
 ### PRIVATE_text.jsonl (only with `--include-text`)
 
-User messages, replies, the text the model wrote before a tool call (`kind: said`, keyed like tool_calls.jsonl), error lines, tool refusals (first 500 characters) and operation labels, keyed like the rows above. For the researcher's own review. Never share it.
+User messages, the questions Plaid asked (`kind: auto`, with `auto` saying why), replies, the text the model wrote before a tool call (`kind: said`, keyed like tool_calls.jsonl), error lines, tool refusals (first 500 characters) and operation labels, keyed like the rows above. For the researcher's own review. Never share it.
 
 ## Records written by the assistant alone (from 2026-10-09)
 

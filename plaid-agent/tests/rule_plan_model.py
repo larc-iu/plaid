@@ -11,6 +11,7 @@ from test_service_flow import Helper
 from plaid_agent.core.agent import ModelConfig
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
 from plaid_agent.igt.service import AssistantService
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 VALS = ['A', 'B', 'C', 'AB', '']
 LET = ['A', 'B', 'C', 'D']
@@ -206,6 +207,6 @@ def approve(c, project_id, ws, tag='x'):
     svc = AssistantService(); svc.cfg = ModelConfig(model='fake/model'); svc.service_id = 'igt:assist:fake'
     h = Helper(request_id='r1')
     svc.process_request({'requester_client': c, 'requester_id': _Session.user, 'project_id': project_id,
-                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'op': 'approve',
+                         'delegated_projects': [project_id], 'conversation_id': 'c1', 'record': RECORD_PROTOCOL, 'op': 'approve',
                          'plan_id': p['id']}, h)
     return p, h, store

@@ -658,7 +658,7 @@ def build_meta(prev: Optional[Dict[str, Any]], conv_id: str, conv: Dict[str, Any
     message; the assistant recorded is the one that answered, by its model and
     its version (``BaseAssistantService.version``), as each turn names them."""
     prev = prev or {}
-    first_user = next((d for d in conv['display'] if d.get('kind') == 'user'), None)
+    first_user = next((d for d in conv['display'] if d.get('kind') == 'user' and not d.get('auto')), None)
     return {
         'id': conv_id,
         'title': prev.get('title') or (title_from(first_user['text']) if first_user else 'New conversation'),
@@ -667,7 +667,7 @@ def build_meta(prev: Optional[Dict[str, Any]], conv_id: str, conv: Dict[str, Any
         'service_id': service_id or prev.get('service_id'),
         'model': model or prev.get('model'),
         'version': version or prev.get('version'),
-        'turns': sum(1 for d in conv['display'] if d.get('kind') == 'user'),
+        'turns': user_turns(conv),
         **error_facts(conv),
         'pending': pending,
         # The document a docked conversation is about. The app writes it when
@@ -682,6 +682,12 @@ def build_meta(prev: Optional[Dict[str, Any]], conv_id: str, conv: Dict[str, Any
     }
 
 
+def user_turns(conv: Dict[str, Any]) -> int:
+    """The user's messages in ``conv``: a question Plaid asked (``auto``, a new
+    plan after one found out of date) is not one."""
+    return sum(1 for d in conv['display'] if isinstance(d, dict) and d.get('kind') == 'user' and not d.get('auto'))
+
+
 def kept_meta(prev: Dict[str, Any], conv: Optional[Dict[str, Any]] = None, **fields) -> Dict[str, Any]:
     """The sidebar entry ``prev`` with ``fields`` set. With ``conv`` (the
     transcript changed), its turn count, its error counts and ``updated_at``
@@ -690,7 +696,7 @@ def kept_meta(prev: Dict[str, Any], conv: Optional[Dict[str, Any]] = None, **fie
     reader rereads."""
     meta = dict(prev)
     if conv is not None:
-        meta['turns'] = sum(1 for d in conv['display'] if isinstance(d, dict) and d.get('kind') == 'user')
+        meta['turns'] = user_turns(conv)
         meta.update(error_facts(conv))
         meta['updated_at'] = now_iso()
     meta.update(fields)

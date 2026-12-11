@@ -15,6 +15,7 @@ from plaid_agent.core.agent import ModelConfig, TurnCancelled, TurnResult
 from plaid_agent.core.conversation import ConversationStore, assistant_item, build_meta, user_item
 from plaid_agent.igt.service import AssistantService
 from plaid_agent.igt.toolkit import tools_for as igt_tools_for
+from plaid_agent.core.ops import RECORD_PROTOCOL
 
 
 class Helper:
@@ -73,12 +74,18 @@ def _seed(client, conv_id='c1', request_id='r1', text='Which words are unglossed
     return store
 
 
+def wrote(helper):
+    """What the request answered other than the turn of a new plan Plaid
+    asked for after the plan was found out of date (``replanned``)."""
+    return [d for d in helper.done if not (isinstance(d, dict) and d.get('kind') == 'turn')]
+
+
 def _request(client, **extra):
     """A request as the page sends it: ``approve={plan_id, as_human}`` asks
     for an approval, anything else a turn on the last message."""
     approve = extra.pop('approve', None)
-    op = ({'op': 'approve', **approve} if approve is not None
-          else {'op': 'send', 'text': 'Which words are unglossed?'})
+    op = ({'record': RECORD_PROTOCOL, 'op': 'approve', **approve} if approve is not None
+          else {'record': RECORD_PROTOCOL, 'op': 'send', 'text': 'Which words are unglossed?'})
     return {'requester_client': client, 'requester_id': 'u@x', 'project_id': 'p1', 'delegated_projects': ['p1'], 'conversation_id': 'c1',
             'tab': 't1', **op, **extra}
 
@@ -333,7 +340,6 @@ def test_an_applied_plan_is_one_operation_of_kind_assistant_plan():
                                         'ref': f'conv:c1/plan:{PLAN1}/service:igt:assist:fake'}
 
 
-@pytest.mark.replan
 def test_a_stale_plan_is_refused_and_settled_as_out_of_date(monkeypatch):
     # The model is asked for a new plan in the same request (test_stale_replan.py).
     monkeypatch.setattr(turn_mod, 'run_turn',
@@ -343,7 +349,7 @@ def test_a_stale_plan_is_refused_and_settled_as_out_of_date(monkeypatch):
     client._documents['d1']['version'] = 8
     helper = Helper(request_id='r9')
     _service().process_request(_request(client, approve={'plan_id': PLAN1}), helper)
-    assert not helper.errors
+    assert [x['replanned'] for x in helper.stale] == [True]
     assert not client.payloads('spans.create')
     conv, meta = store.load('c1')
     # Settled, so the card stops offering an Approve that can only fail, and
