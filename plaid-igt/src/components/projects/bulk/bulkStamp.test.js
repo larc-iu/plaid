@@ -230,3 +230,51 @@ describe('Bulk Edit takes the same value in another Unicode form as no change', 
     ]);
   });
 });
+
+// A respelling changes the text of the segment the word lies in, and a
+// person's change of a segment's text counts it as checked: it is stamped
+// as a Baseline save stamps it, so a re-run of Transcribe keeps it.
+describe('Bulk Edit Respell stamps the segment whose text it changes', () => {
+  const respell = async (writer) => {
+    const raw = buildRawDoc({
+      body: 'the cat sat',
+      alignmentTokens: [
+        { id: 'a-1', text: 'text-1', begin: 0, end: 7, metadata: { ...MACHINE } },
+        { id: 'a-2', text: 'text-1', begin: 8, end: 11, metadata: { ...MACHINE } },
+      ],
+    });
+    const doc = new IgtDocument({ raw, client: makeFakeClient() });
+    const rows = collectRespellRows(doc, buildReplacer('cat', 'exact', 'dog').apply);
+    const client = Object.assign(makeFakeClient(), strictMode());
+    await applyRespell(
+      client,
+      { rows, lexiconRows: [], versions: { [doc.id]: 1 } },
+      { writer, includeMorphemes: false, label: 'Respell' },
+    );
+    return sent(client, 'tokens.bulkUpdate');
+  };
+
+  it("a verifier's respell makes the machine segment theirs and leaves the next alone", async () => {
+    expect(await respell(writerPolicy(null))).toEqual([
+      {
+        id: 'a-1',
+        metadata: [
+          { op: 'delete', path: ['prov'] },
+          { op: 'delete', path: ['provSource'] },
+          { op: 'delete', path: ['provProb'] },
+        ],
+      },
+    ]);
+  });
+
+  it("a contributor's respell marks the segment contributed", async () => {
+    const [patch] = await respell(writerPolicy('ann@x.com'));
+    expect(patch.id).toBe('a-1');
+    expect(patch.metadata).toContainEqual({ op: 'set', path: ['prov'], value: 'contributed' });
+    expect(patch.metadata).toContainEqual({
+      op: 'set',
+      path: ['provSource'],
+      value: 'user:ann@x.com',
+    });
+  });
+});

@@ -172,6 +172,42 @@ describe('respellWord', () => {
     expect(await done).toBe(true);
   });
 
+  // A respelling changes the text of the segment the word lies in, and is
+  // stamped as a Baseline save stamps it, on the page at once and in the
+  // same batch, so a re-run of Transcribe keeps a respelled segment.
+  it("stamps a machine segment the word lies in as the writer's, page and server alike", async () => {
+    const machine = { prov: 'inferred', provSource: 'service:asr' };
+    const client = makeFakeClient();
+    const raw = rawWith({
+      alignmentTokens: [
+        {
+          id: 'a-1',
+          text: 'text-1',
+          begin: 0,
+          end: 7,
+          metadata: { timeBegin: 0, timeEnd: 1, ...machine },
+        },
+      ],
+    });
+    const doc = makeIgtDoc({ raw, client });
+    // On the page before the server answers (the fake's read after it has
+    // no segments).
+    const done = doc.respellWord('w-2', 'cat');
+    const seg = doc.raw.textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens[0];
+    expect(seg.metadata).toEqual({ timeBegin: 0, timeEnd: 1 });
+    expect(await done).toBe(true);
+    const patch = writeCalls(client).find((c) => c.kind === 'tokens.bulkUpdate');
+    expect(patch.args[0]).toEqual([
+      {
+        id: 'a-1',
+        metadata: [
+          { op: 'delete', path: ['prov'] },
+          { op: 'delete', path: ['provSource'] },
+        ],
+      },
+    ]);
+  });
+
   it('sends nothing for the spelling the word has', async () => {
     const client = makeFakeClient();
     const doc = makeIgtDoc({ raw: rawWith(), client });

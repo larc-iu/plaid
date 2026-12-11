@@ -29,6 +29,7 @@ import {
   sameStoredValue,
   FORM_PROBS_KEY,
   VALUE_PROBS_KEY,
+  retypedSegmentStamps,
 } from '@larc-iu/plaid-client';
 import { buildMatchSpec, hitsByDocQueries } from '../search/searchQueries.js';
 import {
@@ -275,6 +276,16 @@ export async function applyRespell(
       ],
     }));
   const morphemesOf = (docRows) => (includeMorphemes ? docRows.flatMap((r) => r.morphemes) : []);
+  // A segment whose text a respelled word changes is stamped as a Baseline
+  // save stamps it, a verifier's making it theirs and a contributor's
+  // marking it contributed, so a respelled machine segment counts as checked.
+  const segmentPatches = (docRows) => {
+    const segs = new Map();
+    for (const r of docRows) for (const g of r.segments || []) segs.set(g.id, g);
+    return retypedSegmentStamps([...segs.values()], docRows, (md) => writer.valueEditStamp(md)).map(
+      ({ id, metadata }) => ({ id, metadata: metadataOps(metadata) }),
+    );
+  };
 
   await writeAcrossDocuments(client, label, 'respell', async () => {
     let n = 0;
@@ -295,6 +306,7 @@ export async function applyRespell(
           return client.batched(async (b) => {
             b.texts.update(toSend[0].textId, respellOps(toSend));
             for (const part of chunk(morphemesOf(toSend))) b.tokens.bulkUpdate(formPatches(part));
+            for (const part of chunk(segmentPatches(toSend))) b.tokens.bulkUpdate(part);
           });
         },
       }).catch((error) => {

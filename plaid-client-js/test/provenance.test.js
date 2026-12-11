@@ -7,7 +7,7 @@ import {
   REVIEW_KEY, readReview, reviewsAnyone, projectRole, isReviewed, withReviewedUser, writerPolicy,
   DEFAULT_CONFIDENCE_THRESHOLD, readConfidenceThreshold, machineProb, isDoubtful,
   VALUE_PROBS_KEY, FORM_PROBS_KEY, readValueProbs, sameStoredValue,
-  provenanceOf, survivingProvenance, survivorPatch,
+  provenanceOf, survivingProvenance, survivorPatch, retypedSegmentStamps,
 } from '../src/provenance.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -408,6 +408,17 @@ test('reshapeStamp and survivorPatch give every row of the shared table', () => 
     assert.deepEqual(policy.reshapeStamp(c.own), c.stamp, c.why);
     const patch = survivorPatch(c.own, survivingProvenance(c.inputs), policy.reshapeStamp);
     assert.deepEqual(patch, c.patch, c.why);
+  }
+});
+
+const segmentCases = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'segment-stamps.json'), 'utf8'),
+);
+
+test('retypedSegmentStamps gives every row of the shared table', () => {
+  for (const c of segmentCases) {
+    const stamp = (md) => writerPolicy(c.contributor).valueEditStamp(md);
+    assert.deepEqual(retypedSegmentStamps(c.segments, c.ranges, stamp), c.out, c.why);
   }
 });
 

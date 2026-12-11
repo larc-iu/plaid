@@ -251,10 +251,14 @@ const TABLE = {
     contributor: NONE,
     verifier: NONE,
   },
-  // The respelled word's sole morpheme form follows it, stamped. The segment
-  // around the word is not stamped, though its text changed (PROVFIX: a
-  // question for the owner, as a Baseline save stamps it).
-  respellWord: { run: (d) => d.respellWord('w-2', 'cot'), contributor: C, verifier: R },
+  // The respelled word's sole morpheme form follows it, stamped, and so is
+  // the segment whose text it changes, as a Baseline save stamps it.
+  respellWord: {
+    run: (d) => d.respellWord('w-2', 'cot'),
+    writes: ['a-1'],
+    contributor: C,
+    verifier: R,
+  },
   splitToken: { run: (d) => d.splitToken('w-3', 1), contributor: C, verifier: R },
   // The two POS values join into one span, which a contributor's merge
   // makes theirs (PROVAUDIT A1). A verifier's leaves it as the server's join

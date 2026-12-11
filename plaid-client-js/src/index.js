@@ -201,6 +201,7 @@ export {
   provenanceOf,
   survivingProvenance,
   survivorPatch,
+  retypedSegmentStamps,
 } from "./provenance.js";
 // Lexicon entry forms are stored without affix or clitic markers, the marker
 // drawn from the entry's morph type. Every entry-form writer stores what

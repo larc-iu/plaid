@@ -52,6 +52,7 @@ from plaid_client.provenance import (
     provenance_of,
     surviving_provenance,
     survivor_patch,
+    retyped_segment_stamps,
 )
 from plaid_client.constraints import value_set_allows, violation_count_of, violations_of
 from plaid_client.created import created_id, created_ids
@@ -146,6 +147,7 @@ __all__ = [
     "provenance_of",
     "surviving_provenance",
     "survivor_patch",
+    "retyped_segment_stamps",
     "PLAID_NAMESPACE",
     "ROLE_KEY",
     "PRESERVE_ON_SPLIT_KEY",

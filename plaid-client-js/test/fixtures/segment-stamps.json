@@ -1,0 +1,240 @@
+[
+  {
+    "why": "a verifier's respell inside a machine segment makes it theirs",
+    "contributor": null,
+    "ranges": [
+      {
+        "begin": 2,
+        "end": 5
+      }
+    ],
+    "segments": [
+      {
+        "id": "a-1",
+        "begin": 0,
+        "end": 10,
+        "metadata": {
+          "prov": "inferred",
+          "provSource": "service:asr",
+          "provProb": 0.8
+        }
+      },
+      {
+        "id": "a-2",
+        "begin": 10,
+        "end": 20,
+        "metadata": {}
+      },
+      {
+        "id": "a-3",
+        "begin": 20,
+        "end": 30,
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com"
+        }
+      }
+    ],
+    "out": [
+      {
+        "id": "a-1",
+        "metadata": {
+          "prov": null,
+          "provSource": null,
+          "provProb": null
+        }
+      }
+    ]
+  },
+  {
+    "why": "a verifier's respell inside a person's segment writes nothing",
+    "contributor": null,
+    "ranges": [
+      {
+        "begin": 12,
+        "end": 15
+      }
+    ],
+    "segments": [
+      {
+        "id": "a-1",
+        "begin": 0,
+        "end": 10,
+        "metadata": {
+          "prov": "inferred",
+          "provSource": "service:asr",
+          "provProb": 0.8
+        }
+      },
+      {
+        "id": "a-2",
+        "begin": 10,
+        "end": 20,
+        "metadata": {}
+      },
+      {
+        "id": "a-3",
+        "begin": 20,
+        "end": 30,
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com"
+        }
+      }
+    ],
+    "out": []
+  },
+  {
+    "why": "a contributor's respell marks each segment it touches contributed",
+    "contributor": "ann@x.com",
+    "ranges": [
+      {
+        "begin": 2,
+        "end": 5
+      },
+      {
+        "begin": 12,
+        "end": 15
+      }
+    ],
+    "segments": [
+      {
+        "id": "a-1",
+        "begin": 0,
+        "end": 10,
+        "metadata": {
+          "prov": "inferred",
+          "provSource": "service:asr",
+          "provProb": 0.8
+        }
+      },
+      {
+        "id": "a-2",
+        "begin": 10,
+        "end": 20,
+        "metadata": {}
+      },
+      {
+        "id": "a-3",
+        "begin": 20,
+        "end": 30,
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com"
+        }
+      }
+    ],
+    "out": [
+      {
+        "id": "a-1",
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com",
+          "provConfirmed": null,
+          "provProb": null
+        }
+      },
+      {
+        "id": "a-2",
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com",
+          "provConfirmed": null
+        }
+      }
+    ]
+  },
+  {
+    "why": "a range ending where a segment begins does not touch it",
+    "contributor": null,
+    "ranges": [
+      {
+        "begin": 5,
+        "end": 10
+      }
+    ],
+    "segments": [
+      {
+        "id": "a-1",
+        "begin": 0,
+        "end": 10,
+        "metadata": {
+          "prov": "inferred",
+          "provSource": "service:asr",
+          "provProb": 0.8
+        }
+      },
+      {
+        "id": "a-2",
+        "begin": 10,
+        "end": 20,
+        "metadata": {}
+      },
+      {
+        "id": "a-3",
+        "begin": 20,
+        "end": 30,
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com"
+        }
+      }
+    ],
+    "out": [
+      {
+        "id": "a-1",
+        "metadata": {
+          "prov": null,
+          "provSource": null,
+          "provProb": null
+        }
+      }
+    ]
+  },
+  {
+    "why": "a verifier's respell of a contributor's segment makes it theirs",
+    "contributor": null,
+    "ranges": [
+      {
+        "begin": 25,
+        "end": 28
+      }
+    ],
+    "segments": [
+      {
+        "id": "a-1",
+        "begin": 0,
+        "end": 10,
+        "metadata": {
+          "prov": "inferred",
+          "provSource": "service:asr",
+          "provProb": 0.8
+        }
+      },
+      {
+        "id": "a-2",
+        "begin": 10,
+        "end": 20,
+        "metadata": {}
+      },
+      {
+        "id": "a-3",
+        "begin": 20,
+        "end": 30,
+        "metadata": {
+          "prov": "contributed",
+          "provSource": "user:ann@x.com"
+        }
+      }
+    ],
+    "out": [
+      {
+        "id": "a-3",
+        "metadata": {
+          "prov": null,
+          "provSource": null
+        }
+      }
+    ]
+  }
+]

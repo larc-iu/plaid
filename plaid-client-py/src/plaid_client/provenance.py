@@ -424,6 +424,27 @@ def survivor_patch(own, inherited, stamp):
     return patch or None
 
 
+def retyped_segment_stamps(segments, ranges, stamp):
+    """The segments whose text an edit of the replaced ``ranges`` changes,
+    each with ``stamp`` of its metadata, for a respelling or a retyping of
+    words a segment holds: a segment's text is its value, so the change
+    stamps it as an edit of the segment's own row does. ``segments`` are
+    tokens of a time-aligned layer (``id``, ``begin``, ``end``,
+    ``metadata``), ``ranges`` the replaced stretches of the text as it was
+    (``begin``, ``end``, code points), and ``stamp`` the writer's stamp of a
+    changed value (:meth:`WriterPolicy.value_edit_stamp`). A segment touched
+    by no range, or whose stamp is ``None``, is left out. Returns
+    ``[{'id', 'metadata'}]``. The JS client's ``retypedSegmentStamps``."""
+    out = []
+    for seg in segments or []:
+        if not any(r['begin'] < seg['end'] and r['end'] > seg['begin'] for r in ranges or []):
+            continue
+        metadata = stamp(seg.get('metadata') or {})
+        if metadata:
+            out.append({'id': seg['id'], 'metadata': metadata})
+    return out
+
+
 # --- the writer's policy: what a person's writes carry --------------------------
 
 def same_stored_value(a, b):

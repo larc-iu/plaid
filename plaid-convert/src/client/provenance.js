@@ -519,6 +519,31 @@ export const survivorPatch = (own, inherited, stamp) => {
   return Object.keys(patch).length ? patch : null;
 };
 
+/**
+ * The segments whose text an edit of the replaced `ranges` changes, each
+ * with `stamp` of its metadata, for a respelling or a retyping of words a
+ * segment holds: a segment's text is its value, so the change stamps it as
+ * an edit of the segment's own row does. `segments` are tokens of a
+ * time-aligned layer ({id, begin, end, metadata}), `ranges` the replaced
+ * stretches of the text as it was ({begin, end}, code points), and `stamp`
+ * the writer's stamp of a changed value (`writerPolicy().valueEditStamp`).
+ * A segment touched by no range, or whose stamp is null, is left out.
+ *
+ * @param {Array<{id: string, begin: number, end: number, metadata?: Object}>} segments
+ * @param {Array<{begin: number, end: number}>} ranges
+ * @param {Function} stamp
+ * @returns {Array<{id: string, metadata: Object}>}
+ */
+export const retypedSegmentStamps = (segments, ranges, stamp) => {
+  const out = [];
+  for (const seg of segments || []) {
+    if (!(ranges || []).some((r) => r.begin < seg.end && r.end > seg.begin)) continue;
+    const metadata = stamp(seg.metadata || {});
+    if (metadata) out.push({ id: seg.id, metadata });
+  }
+  return out;
+};
+
 // ---- the writer's policy: what a person's writes carry ----
 
 /**

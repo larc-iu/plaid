@@ -42,6 +42,7 @@ import {
   wasReplayed,
   sameStoredValue,
   FORM_PROBS_KEY,
+  retypedSegmentStamps,
 } from '@larc-iu/plaid-client';
 import {
   newHalfMetadata,
@@ -145,7 +146,10 @@ export const tokenMutations = {
   // and comments. A word's sole morpheme whose stored form spells the word
   // follows it in the same batch (H17, as a Baseline save), stamped as Bulk
   // Edit stamps a form. Every other morpheme form is left as it is: a form
-  // with no `form` key reads the word already. Refused (`refuse`) as the box
+  // with no `form` key reads the word already. A segment whose text the
+  // respelling changes is stamped in the same batch as a Baseline save
+  // stamps it (`segmentTextStamp`), so a respelled machine segment counts
+  // as checked and a re-run of Transcribe keeps it. Refused (`refuse`) as the box
   // refuses it (respellRefusal), and a spelling that is the word's own sends
   // nothing. A text changed since is read again and respelled when the word
   // still reads as it did, else refused, as Bulk Edit's replan does.
@@ -178,8 +182,17 @@ export const tokenMutations = {
         ]
       : null;
     const planned = this._plannedText();
-    const show = (ops) => (next, infoNext, vocabs) => {
+    // Each segment the word lies in, as the layer reads it then.
+    const segmentsOver = (fresh, w) =>
+      retypedSegmentStamps(fresh.alignmentTokenLayer?.tokens, [w], (md) =>
+        this.segmentTextStamp(md),
+      ).map(({ id, metadata }) => ({ id, metadata: metadataOps(metadata) }));
+    const show = (ops, segs) => (next, infoNext, vocabs) => {
       applyTextEditsLocally(next, textId, ops, vocabs);
+      for (const seg of infoNext.alignmentTokenLayer?.tokens || []) {
+        const hit = segs.find((s) => settledId(s.id) === settledId(seg.id));
+        if (hit) seg.metadata = applyMetadataOps(seg.metadata || {}, hit.metadata);
+      }
       if (!formOps) return;
       const m = (infoNext.morphemeTokenLayer?.tokens || []).find(
         (x) => settledId(x.id) === settledId(morpheme.id),
@@ -187,18 +200,21 @@ export const tokenMutations = {
       if (m) m.metadata = applyMetadataOps(m.metadata, formOps);
     };
     // A respell never goes without the digest of the text it was made on.
-    const send = (ops) => (base) => {
+    const send = (ops, segs) => (base) => {
       if (!base)
         throw new Error(t('The saved text could not be read. Reload the page and respell again.'));
       return this._client.batched(async (b) => {
         b.texts.update(textId, ops, undefined, { base, versioned: true });
         if (formOps) b.tokens.bulkUpdate([{ id: settledId(morpheme.id), metadata: formOps }]);
+        if (segs.length)
+          b.tokens.bulkUpdate(segs.map((s) => ({ id: settledId(s.id), metadata: s.metadata })));
       });
     };
     const opsOn = (w) => respellOps([{ begin: w.begin, end: w.end, new: value }]);
     const ops = opsOn(word);
-    this._applyRawPatch(show(ops));
-    const state = { planned, send: send(ops) };
+    const segs = segmentsOver(info, word);
+    this._applyRawPatch(show(ops, segs));
+    const state = { planned, send: send(ops, segs) };
     const wordIn = (fresh) =>
       (fresh.primaryTokenLayer?.tokens || []).find(
         (tok) => settledId(tok.id) === settledId(tokenId),
@@ -221,7 +237,11 @@ export const tokenMutations = {
             };
           }
           const again = opsOn(w);
-          return { send: send(again), show: () => this._showRead(updated, show(again)) };
+          const againSegs = segmentsOver(fresh, w);
+          return {
+            send: send(again, againSegs),
+            show: () => this._showRead(updated, show(again, againSegs)),
+          };
         },
         landed: (fresh) => {
           const w = wordIn(fresh);

@@ -115,6 +115,9 @@ export function collectRespellRows(doc, apply) {
     const refusal = respellRefusal(old, next, ignored);
     return refusal && refusal !== RESPELL_UNCHANGED ? { invalid: 'refused', refusal } : {};
   };
+  // The segments a respelled word lies in, whose text it changes: Apply
+  // stamps them as a Baseline save does (applyRespell).
+  const segments = doc.layerInfo.alignmentTokenLayer?.tokens || [];
   (doc.sentences || []).forEach((s, idx) => {
     for (const tok of s.tokens || []) {
       const next = apply(tok.content);
@@ -143,6 +146,9 @@ export function collectRespellRows(doc, apply) {
         old: tok.content,
         new: next,
         morphemes,
+        segments: segments
+          .filter((g) => g.begin < tok.end && g.end > tok.begin)
+          .map((g) => ({ id: g.id, begin: g.begin, end: g.end, metadata: g.metadata })),
         chain: chain.length > 1 || chain.some((c) => c.own) ? chain : null,
         ...barred(tok.content, next),
         ...(morphemes.some((m) => blank(m.new)) ? { emptiesForm: true } : {}),

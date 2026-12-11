@@ -318,3 +318,15 @@ def test_reshape_stamp_and_survivor_patch_give_every_row_of_the_shared_table(cas
     policy = WriterPolicy(case['contributor'])
     assert policy.reshape_stamp(case['own']) == case['stamp']
     assert survivor_patch(case['own'], surviving_provenance(case['inputs']), policy.reshape_stamp) == case['patch']
+
+
+with open(os.path.join(os.path.dirname(__file__), '..', '..', 'plaid-client-js', 'test', 'fixtures',
+                       'segment-stamps.json'), encoding='utf-8') as _f:
+    SEGMENT_CASES = json.load(_f)
+
+
+@pytest.mark.parametrize('case', SEGMENT_CASES, ids=[c['why'] for c in SEGMENT_CASES])
+def test_retyped_segment_stamps_give_every_row_of_the_shared_table(case):
+    from plaid_client import retyped_segment_stamps
+    policy = WriterPolicy(case['contributor'])
+    assert retyped_segment_stamps(case['segments'], case['ranges'], policy.value_edit_stamp) == case['out']
