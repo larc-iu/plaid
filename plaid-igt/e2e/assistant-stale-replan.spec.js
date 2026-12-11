@@ -28,21 +28,22 @@ const FIELD = 'Part of Speech';
 // A value of its own on each word, so the card lists 226 rows, as the
 // owner's did, and is longer than the panel.
 const valueOf = (prefix, i) => `${prefix}${i + 1}`;
-const plan = (prefix, said) => [
+const plan = (prefix, said, from = 0) => [
   { calls: [{ name: 'read_document', arguments: { document: DOC, sentences: [1] } }] },
   {
-    calls: REFS.map((ref, i) => ({
+    calls: REFS.slice(from).map((ref, k) => ({
       name: 'set_field',
-      arguments: { document: DOC, refs: [ref], field: FIELD, value: valueOf(prefix, i) },
+      arguments: { document: DOC, refs: [ref], field: FIELD, value: valueOf(prefix, from + k) },
     })),
   },
   { content: said },
 ];
 
-// The first turn's three model calls, then the new plan's.
+// The first turn's three model calls, then the new plan's. As the note asks,
+// the new plan keeps what was edited since (word 1) and plans the rest.
 const SCRIPT = [
   ...plan('N', `Planned ${FIELD} on all ${WORDS} words.`),
-  ...plan('A', `Planned ${FIELD} again on all ${WORDS} words.`),
+  ...plan('A', `Planned ${FIELD} again on the other ${WORDS - 1} words.`, 1),
 ];
 
 let client;
@@ -145,7 +146,9 @@ test('a plan whose sentence changed before approval is not applied, and a new pl
     expect(now.slice(1).every((v) => v === null)).toBe(true);
 
     // The new plan, asked for by the service, waits for approval.
-    await expect(page.getByText('Planned Part of Speech again on all 226 words.')).toBeVisible({
+    await expect(
+      page.getByText('Planned Part of Speech again on the other 225 words.'),
+    ).toBeVisible({
       timeout: 60_000,
     });
     await shot(page, '4-new-plan');
@@ -168,11 +171,11 @@ test('a plan whose sentence changed before approval is not applied, and a new pl
     ).toBeVisible();
     expect((await values()).slice(1).every((v) => v === null)).toBe(true);
 
-    // Approved, the new plan applies.
+    // Approved, the new plan applies, and the edit made meanwhile stands.
     await approve.click();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect
-      .poll(async () => (await values()).every((v, i) => v === valueOf('A', i)))
+      .poll(async () => (await values()).every((v, i) => v === (i === 0 ? 'V' : valueOf('A', i))))
       .toBe(true);
     await shot(page, '6-new-plan-applied');
     // Once: the model was asked three times for each plan, and no more.
