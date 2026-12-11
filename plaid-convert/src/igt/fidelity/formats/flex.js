@@ -453,7 +453,7 @@ export default {
     },
     'document.untokenized': {
       carried: 'changed',
-      how: 'Each sentence is a <phrase> whose whole text, trimmed, is one <word><item type="punct">, since no word covers any of it.',
+      how: 'Each sentence is a <phrase> whose text is written as token.untokenizedText says, since no word covers any of it: its runs of letters read back as words nobody analyzed, so the document comes back with words.',
     },
     'document.sameFileName': {
       carried: true,
