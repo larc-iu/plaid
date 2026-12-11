@@ -395,7 +395,7 @@ When the run ends, a message says how many proposals it made, or that it found n
 Reopened, the dialog says how many proposals there are and which method made them.
 
 Leaving the **Media** tab stops a detection run, and a message says so.
-Opening a History version stops it too, since what it found would have nowhere to go.
+Opening a History version can stop it too, when that version's proposals differ, since what it found would have nowhere to go.
 
 The built-in detector's options change what is proposed:
 
