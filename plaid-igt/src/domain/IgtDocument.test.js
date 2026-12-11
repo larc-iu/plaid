@@ -2380,7 +2380,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
   // The three text-editing alignment mutations patch the document in place from
   // the batch's ids instead of refetching it: a full document GET grows with
   // the document and was the lag between Enter and the row appearing.
-  it('createAlignment patches in place: no refetch, real id, sentence stretched over the new text', async () => {
+  it('createAlignment patches in place: no refetch, real id, the new text a sentence of its own', async () => {
     const doc = makeDoc({ raw: digested() }); // body 'the cat', one sentence [0,7), words the/cat
     const ok = await doc.createAlignment({ text: 'hi', timeBegin: 0, timeEnd: 1, speaker: 'Ana' });
     expect(ok).toBe(true);
@@ -2394,9 +2394,13 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
       end: 10,
       metadata: { timeBegin: 0, timeEnd: 1, speaker: 'Ana' },
     });
-    expect(doc.layerInfo.sentenceTokenLayer.tokens).toEqual([
-      { id: 's-1', text: 'text-1', begin: 0, end: 10 },
-    ]);
+    // The sentence the insert stretched is cut where the new text starts:
+    // it keeps its id over its own text, and the new text is a sentence
+    // under the id this page minted, made by the same batch.
+    const [kept, own] = doc.layerInfo.sentenceTokenLayer.tokens;
+    expect(kept).toEqual({ id: 's-1', text: 'text-1', begin: 0, end: 8 });
+    expect(own).toMatchObject({ text: 'text-1', begin: 8, end: 10 });
+    expect(own.id).toMatch(/^[0-9a-f-]{36}$/);
     // Words before the insert are untouched. The new text's words are the
     // server's ("Tokenize new text"), which this fake makes none of.
     expect(doc.layerInfo.primaryTokenLayer.tokens.map((t) => [t.begin, t.end])).toEqual([
@@ -2404,7 +2408,7 @@ describe('document-level + alignment mutations (tabs now depend on these)', () =
       [4, 7],
     ]);
     expect(kinds(doc.client).filter((k) => k !== 'beginOperation' && k !== 'endOperation')).toEqual(
-      ['texts.update', 'tokens.create', 'batch.submit'],
+      ['texts.update', 'tokens.create', 'tokens.split', 'batch.submit'],
     );
   });
 

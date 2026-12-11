@@ -73,7 +73,7 @@ describe('a new segment with "Tokenize new text"', () => {
     const doc = open(server);
     expect(await doc.createAlignment({ text: 'four, five', timeBegin: 3, timeEnd: 4 })).toBe(true);
     await idle(doc);
-    expect(requests(server)).toEqual([['texts.update', 'tokens.create']]);
+    expect(requests(server)).toEqual([['texts.update', 'tokens.create', 'tokens.split']]);
     expect(textOptions(server).tokenizeLayer).toBe('wordL');
     expect(wordsOf(server.stored)).toEqual(['one', 'two', 'three', 'four,', 'five']);
     expect(wordsOf(doc._raw)).toEqual(wordsOf(server.stored));

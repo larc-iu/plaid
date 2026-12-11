@@ -1,6 +1,7 @@
 // Segments (time-alignment tokens) as the Media and Tokenize tabs reason
 // about them, without React or the document: which ones carry a given text,
-// and where sentence breaks would go to make one sentence per segment.
+// where sentence breaks would go to make one sentence per segment, and the
+// sentence a new segment's text is cut into.
 
 import { cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
@@ -53,6 +54,112 @@ export function splitPointsFromSegments({ sentences, words, alignments }) {
     positions.add(p);
   }
   return { positions: [...positions].sort((a, b) => a - b), insideWord };
+}
+
+const isSpace = (c) => /\s/u.test(c);
+
+// `[begin, end)` of the code points `cps` less the whitespace at both ends,
+// or null when nothing else is there.
+const trimmedExtent = (cps, begin, end) => {
+  let b = begin;
+  let e = end;
+  while (b < e && isSpace(cps[b])) b += 1;
+  while (e > b && isSpace(cps[e - 1])) e -= 1;
+  return b < e ? [b, e] : null;
+};
+
+/**
+ * The sentence that is exactly `segment`'s: the sentence's text and the
+ * segment's, each without the whitespace at its ends, are the same stretch of
+ * `body`. Null when no sentence is (the sentences do not line up with the
+ * segment). `sentences` are the sentence tokens of the body.
+ */
+export function sentenceOfSegment(sentences, body, segment) {
+  if (!segment) return null;
+  const home = (sentences || []).find((s) => s.begin <= segment.begin && segment.begin < s.end);
+  if (!home || home.end < segment.end) return null;
+  const cps = Array.from(cpSlice(body ?? '', home.begin, home.end));
+  const own = trimmedExtent(cps, segment.begin - home.begin, segment.end - home.begin);
+  const all = trimmedExtent(cps, 0, cps.length);
+  return own && all && own[0] === all[0] && own[1] === all[1] ? home : null;
+}
+
+/**
+ * Where to cut the sentences so that the text a new segment adds is a
+ * sentence of its own, as machine transcription cuts them (plaid-client-py
+ * `AlignmentProcessor._update_sentence_partitioning`): at the start of the
+ * segment's text and at the start of the text after it. `sentences` and
+ * `words` are as the insert leaves them, `body` the new body, `segment` the
+ * new segment's extent and `inserted` the extent of the text the insert
+ * added, its padding included, all in code points.
+ *
+ * A cut is taken as Split at segments takes a segment's start
+ * (`splitPointsFromSegments`): strictly inside a sentence and never inside a
+ * word. A cut that would leave a sentence of whitespace alone is not taken.
+ * The cuts are made in turn, each on the sentences the one before leaves.
+ * When the piece before a cut is new text alone, cut off the front of a
+ * sentence that was there, that sentence keeps its own text, the piece after
+ * the cut (`keep: 'right'`), and so its translation and every value on it.
+ * Otherwise the piece before the cut keeps the sentence, as any split.
+ *
+ * `ids` are the ids of the sentences the cuts make, taken in order. Answers
+ * `{ cuts, sentences }`: each cut `{ of, at, keep, id }` (`of` the sentence
+ * cut, `keep` 'right' or null) and the sentences after them, in order. With
+ * no sentences at all there is nothing to cut: `cuts` is empty and
+ * `sentences` is the partition to make, the piece holding the segment's
+ * text under the first id.
+ */
+export function newSegmentSentenceCuts({ sentences, words, body, segment, inserted, ids }) {
+  const cps = Array.from(body ?? '');
+  const length = cps.length;
+  const fresh = !(sentences || []).length;
+  if (fresh && !length) return { cuts: [], sentences: [] };
+  let current = fresh
+    ? [{ id: null, begin: 0, end: length }]
+    : [...sentences].sort((a, b) => a.begin - b.begin);
+  const made = new Set();
+  const blank = (a, z) => {
+    for (let x = a; x < z; x++) if (!isSpace(cps[x])) return false;
+    return true;
+  };
+  const onlyNew = (a, z) => {
+    for (let x = a; x < z; x++) {
+      if ((x < inserted.begin || x >= inserted.end) && !isSpace(cps[x])) return false;
+    }
+    return true;
+  };
+  let after = segment.end;
+  while (after < length && isSpace(cps[after])) after += 1;
+  const cuts = [];
+  for (const at of [segment.begin, after]) {
+    if (!(at > 0 && at < length)) continue;
+    const { positions } = splitPointsFromSegments({
+      sentences: current,
+      words,
+      alignments: [{ begin: at }],
+    });
+    if (!positions.length) continue;
+    const hit = current.find((s) => s.begin < at && at < s.end);
+    if (blank(hit.begin, at) || blank(at, hit.end)) continue;
+    const id = fresh ? null : ids[cuts.length];
+    const keep = !fresh && !made.has(hit.id) && onlyNew(hit.begin, at) ? 'right' : null;
+    cuts.push({ of: hit.id, at, keep, id });
+    made.add(id);
+    const left = { ...hit, end: at };
+    const right = { ...hit, begin: at };
+    if (keep) left.id = id;
+    else right.id = id;
+    current = current.flatMap((s) => (s === hit ? [left, right] : [s]));
+  }
+  if (!fresh) return { cuts, sentences: current };
+  // A partition made whole: the piece holding the segment's text first.
+  const own = current.findIndex((s) => s.begin <= segment.begin && segment.begin < s.end);
+  const order = [own, ...current.keys()].filter((i, k, all) => all.indexOf(i) === k);
+  const named = current.map((s) => ({ begin: s.begin, end: s.end }));
+  order.forEach((i, k) => {
+    named[i].id = ids[k];
+  });
+  return { cuts: [], sentences: named };
 }
 
 // The Split sentences at segments confirmation, for `n` breaks, `insideWord`

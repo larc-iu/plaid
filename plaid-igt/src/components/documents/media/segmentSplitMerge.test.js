@@ -1,9 +1,10 @@
 // Splitting and merging segments on the Media tab. A segment is a token on
 // the alignment layer beside the sentences and the words, so neither changes
-// the baseline or anything on it: the words, their glosses and the sentence's
-// translation are all still there, and only the segments and their times
-// change. The left half of a split keeps the segment, the right half is new
-// under an id this page minted, and a merge keeps the earlier segment.
+// the baseline or the words: the words and their glosses are all still there.
+// The sentences follow only in the plain case, a segment that is exactly one
+// sentence, and are otherwise left as they are. The left half of a split
+// keeps the segment, the right half is new under an id this page minted, and
+// a merge keeps the earlier segment.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from '../../../domain/test-helpers.js';
 import { segmentCuts } from '../../../domain/mutations/alignment.js';
@@ -75,8 +76,17 @@ const kinds = (doc) => writes(doc).map((c) => c.kind);
 
 beforeEach(() => resetIds());
 
+// The sentences as the document shows them: text and translation.
+const sentencesOf = (doc) =>
+  doc.layerInfo.sentenceTokenLayer.tokens.map((s) => ({
+    text: doc.body.slice(s.begin, s.end),
+    translation: doc.layerInfo.sentenceTokenLayer.spanLayers[0].spans
+      .filter((sp) => sp.tokens.includes(s.id))
+      .map((sp) => sp.value),
+  }));
+
 describe('splitting a segment', () => {
-  it('cuts the text between words at the caret and the time at playback, and keeps every annotation', async () => {
+  it('cuts the text between words at the caret and the time at playback, and splits its own sentence', async () => {
     const doc = makeIgtDoc({ raw: annotated() });
     const before = annotation(doc);
     // The caret just before "and".
@@ -86,22 +96,66 @@ describe('splitting a segment', () => {
       { text: 'he saw a fish', timeBegin: 3, timeEnd: 4.5, speaker: 'Tom' },
       { text: 'and he laughed', timeBegin: 4.5, timeEnd: 6, speaker: 'Tom' },
     ]);
-    expect(annotation(doc)).toBe(before);
+    // The segment was exactly its sentence, so the sentence is split at the
+    // same place, the translation staying on the first half, as a sentence
+    // split on the Tokenize tab leaves it. Words and glosses are as they were.
+    expect(sentencesOf(doc)).toEqual([
+      { text: 'he saw a fish ', translation: ['He saw a fish and laughed.'] },
+      { text: 'and he laughed', translation: [] },
+    ]);
+    const after = JSON.parse(annotation(doc));
+    const was = JSON.parse(before);
+    expect(after.spans).toEqual(was.spans);
+    expect(after.tokens.slice(1)).toEqual(was.tokens.slice(1));
     // One batch: the split under a minted id, the left half trimmed off the
-    // space, the halves' times. Nothing deleted, no text written.
+    // space, the halves' times, then the sentence's split under a minted id.
+    // Nothing deleted, no text written.
     expect(kinds(doc)).toEqual([
       'tokens.split',
       'tokens.update',
       'tokens.patchMetadata',
       'tokens.patchMetadata',
+      'tokens.split',
     ]);
-    const [split, update] = writes(doc);
+    const [split, update, , , sentence] = writes(doc);
     expect(split.args.slice(0, 2)).toEqual(['seg-1', 14]);
     expect(isPendingId(split.args[3].id)).toBe(false);
     expect(split.args[3].id).toMatch(/^[0-9a-f-]{36}$/);
     expect(update.args).toEqual(['seg-1', undefined, 13]);
+    expect(sentence.args.slice(0, 2)).toEqual(['s-1', 14]);
+    expect(sentence.args[3].id).toMatch(/^[0-9a-f-]{36}$/);
     // The left half keeps the segment.
     expect(doc.alignmentTokens.find((t) => t.id === 'seg-1').end).toBe(13);
+  });
+
+  it('leaves the sentences alone when the segment is not exactly one sentence', async () => {
+    // Two segments in one sentence: the first is part of it.
+    const doc = makeIgtDoc({
+      raw: annotated({
+        alignmentTokens: [
+          {
+            id: 'seg-1',
+            text: 'text-1',
+            begin: 0,
+            end: 13,
+            metadata: { timeBegin: 3, timeEnd: 4.5, speaker: 'Tom' },
+          },
+          {
+            id: 'seg-2',
+            text: 'text-1',
+            begin: 14,
+            end: BODY.length,
+            metadata: { timeBegin: 4.6, timeEnd: 6, speaker: 'Tom' },
+          },
+        ],
+      }),
+    });
+    const before = annotation(doc);
+    expect(doc.segmentSplitPlan('seg-1', { time: 4, at: 7 }).sentence).toBeNull();
+    expect(await doc.splitSegment('seg-1', { time: 4, at: 7 })).not.toBe(false);
+    expect(segments(doc).map((s) => s.text)).toEqual(['he saw', 'a fish', 'and he laughed']);
+    expect(annotation(doc)).toBe(before);
+    expect(writes(doc).filter((c) => c.kind === 'tokens.split')).toHaveLength(1);
   });
 
   it('cuts the text in proportion to the time when no caret says where', () => {
@@ -365,7 +419,9 @@ describe('merging segments', () => {
     expect(kinds(doc)).toEqual([]);
   });
 
-  it('refuses two segments in different sentences', async () => {
+  // Two sentences, `he saw a fish ` and `and he laughed`, each with a
+  // translation, under the two segments of `two()` or under `segments`.
+  const twoSentences = (segments) => {
     const raw = buildRawDoc({
       body: BODY,
       words: wordsOf(BODY),
@@ -373,8 +429,53 @@ describe('merging segments', () => {
         { id: 's-1', begin: 0, end: 14 },
         { id: 's-2', begin: 14, end: BODY.length },
       ],
-      alignmentTokens: two().textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens,
+      alignmentTokens:
+        segments ?? two().textLayers[0].tokenLayers.find((l) => l.id === 'alignL').tokens,
     });
+    raw.textLayers[0].tokenLayers.find((l) => l.id === 'sentL').spanLayers[0].spans = [
+      { id: 'tr-1', tokens: ['s-1'], value: 'He saw a fish.' },
+      { id: 'tr-2', tokens: ['s-2'], value: 'And he laughed.' },
+    ];
+    return raw;
+  };
+
+  it('merges the sentences of two segments that are each exactly one sentence', async () => {
+    const doc = makeIgtDoc({ raw: twoSentences() });
+    expect(doc.segmentMergePlan('seg-1').sentences).toMatchObject({
+      kept: { id: 's-1' },
+      gone: { id: 's-2' },
+    });
+    expect(await doc.mergeSegment('seg-1')).not.toBe(false);
+    expect(segments(doc)).toEqual([{ text: BODY, timeBegin: 3, timeEnd: 6, speaker: 'Tom' }]);
+    // The first sentence keeps its id, covers both, and takes the second's
+    // translation, as a merge on the Tokenize tab.
+    expect(doc.layerInfo.sentenceTokenLayer.tokens.map((s) => s.id)).toEqual(['s-1']);
+    expect(sentencesOf(doc)).toEqual([{ text: BODY, translation: [expect.any(String)] }]);
+    expect(sentencesOf(doc)[0].translation[0]).toContain('He saw a fish.');
+    expect(sentencesOf(doc)[0].translation[0]).toContain('And he laughed.');
+    // One batch: the segments' merge, then the sentences'.
+    expect(kinds(doc)).toEqual(['tokens.merge', 'tokens.patchMetadata', 'tokens.merge']);
+    expect(writes(doc)[2].args.slice(0, 2)).toEqual(['s-1', 's-2']);
+  });
+
+  it('refuses two segments in different sentences that do not line up with them', async () => {
+    // The first segment covers the first sentence and a word of the second.
+    const raw = twoSentences([
+      {
+        id: 'seg-1',
+        text: 'text-1',
+        begin: 0,
+        end: 17,
+        metadata: { timeBegin: 3, timeEnd: 4.5, speaker: 'Tom' },
+      },
+      {
+        id: 'seg-2',
+        text: 'text-1',
+        begin: 18,
+        end: BODY.length,
+        metadata: { timeBegin: 4.6, timeEnd: 6, speaker: 'Tom' },
+      },
+    ]);
     const doc = makeIgtDoc({ raw });
     expect(doc.segmentMergePlan('seg-1')).toEqual({
       error: 'The two segments are in different sentences.',

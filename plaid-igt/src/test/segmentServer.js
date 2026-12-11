@@ -382,24 +382,31 @@ const writesOn = (raw, { mint, claim }) => {
       token.end = e;
       return {};
     },
-    // The token keeps its id on the left, and the right half is new.
+    // The token keeps its id on the left, or on the right with `keep:
+    // 'right'`, and the other half is new, with the metadata keys its layer
+    // names under `config.plaid.preserveOnSplit`.
     'tokens.split': (id, position, auditMessage, opts) => {
       const layer = layersOf(raw).find((l) => (l.tokens || []).some((t) => t.id === id));
       const token = layer?.tokens.find((t) => t.id === id);
       if (!token || position <= token.begin || position >= token.end) {
         throw refused(400, { error: 'The split position is not inside the token.' });
       }
-      const right = {
+      const kept = layer.config?.plaid?.preserveOnSplit ?? [];
+      const right = opts?.keep === 'right';
+      const half = {
         id: claim(opts?.id) ?? mint(),
         text: token.text,
-        begin: position,
-        end: token.end,
-        metadata: {},
+        begin: right ? token.begin : position,
+        end: right ? position : token.end,
+        metadata: Object.fromEntries(
+          kept.filter((k) => token.metadata?.[k] !== undefined).map((k) => [k, token.metadata[k]]),
+        ),
       };
-      token.end = position;
-      layer.tokens.push(right);
+      if (right) token.begin = position;
+      else token.end = position;
+      layer.tokens.push(half);
       layer.tokens.sort((a, b) => a.begin - b.begin);
-      return { id: right.id };
+      return { id: half.id };
     },
     'tokens.patchMetadata': (id, ops) => {
       const token = layersOf(raw)

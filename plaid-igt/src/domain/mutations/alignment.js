@@ -58,7 +58,15 @@ import {
 } from '@ui/lib/errors.js';
 import { inferEdit, removedStretches } from '@ui/lib/editLog.js';
 import { applyReshape } from '@ui/domain/textReshape.js';
-import { applyGapsLocally, applyTextEditsLocally, removeTokensLocally } from '../textEdits.js';
+import {
+  applyGapsLocally,
+  applyInsertToTokens,
+  applyTextEditsLocally,
+  compensatePartition,
+  leadingMarks,
+  removeTokensLocally,
+} from '../textEdits.js';
+import { newSegmentSentenceCuts, sentenceOfSegment } from '../segments.js';
 import { reshapeVocabLinks, tokenizeLayerOf } from './document.js';
 import { getIgtLayerInfo } from '../layerInfo.js';
 import { isTokenIgnored, readIgnoredTokens } from '../igtConfig.js';
@@ -76,11 +84,13 @@ import {
 import {
   newHalfMetadata,
   newHalfOps,
+  provenanceOf,
   survivingProvenance,
   survivorPatch,
 } from '../tokenReshape.js';
 import { soleForms } from '../soleMorphemeForms.js';
 import { reparentSpans, reparentVocabLinks } from './reparent.js';
+import { sendSentenceSplits } from './sentences.js';
 
 // What the Baseline tab's question counts as a token's own content
 // (baselineLossSentence): a person's work on any token but a sentence or a
@@ -102,6 +112,35 @@ const pushAlignmentToken = (infoNext, token) => {
   if (!layer) return;
   if (!Array.isArray(layer.tokens)) layer.tokens = [];
   layer.tokens.push(token);
+  layer.tokens.sort(sortByBegin);
+};
+
+// The sentence cuts a new segment's write makes (`newSegmentSentenceCuts`),
+// shown on the sentences as its insert left them, each as the server makes
+// it: the sentence cut keeps its id and what is on it, on the piece after the
+// cut with `keep: 'right'`, else on the piece before, and the other piece is
+// new under the cut's id with the provenance the layer's `preserveOnSplit`
+// copies (tokenReshape.js). A cut whose sentence is not there to cut is left
+// out: the server refuses the write, and the document is read again.
+const showSentenceCuts = (infoNext, textId, cuts) => {
+  const layer = infoNext.sentenceTokenLayer;
+  if (!cuts.length || !Array.isArray(layer?.tokens)) return;
+  for (const cut of cuts) {
+    const hit = layer.tokens.find(
+      (tok) => settledId(tok.id) === settledId(cut.of) && tok.begin < cut.at && cut.at < tok.end,
+    );
+    if (!hit) continue;
+    const provenance = provenanceOf(hit.metadata);
+    const piece = {
+      id: cut.id,
+      text: textId,
+      ...(cut.keep ? { begin: hit.begin, end: cut.at } : { begin: cut.at, end: hit.end }),
+      metadata: provenance,
+    };
+    if (cut.keep) hit.begin = cut.at;
+    else hit.end = cut.at;
+    layer.tokens.push(piece);
+  }
   layer.tokens.sort(sortByBegin);
 };
 
@@ -218,9 +257,11 @@ const pushMadeWords = (infoNext, textId, answer) => {
 };
 
 // Where a new segment's text goes in the body, so that text order follows time
-// order, and the token over it. `{ error }` when it cannot go anywhere, else
-// `{ textOps, token: { begin, end }, seedLength }` (see `_showSegmentWrite`).
-const planCreate = (info, trimmed, timeBegin) => {
+// order, the token over it, and the sentence cuts that make the text a
+// sentence of its own. `sentenceIds` name the sentences the cuts make.
+// `{ error }` when it cannot go anywhere, else `{ textOps, token: { begin,
+// end }, cuts, seeded }` (see `_showSegmentWrite`).
+const planCreate = (info, trimmed, timeBegin, sentenceIds) => {
   const existingText = bodyOf(info);
   const alignmentTokens = info.alignmentTokenLayer.tokens || [];
   const bodyLength = cpLength(existingText);
@@ -277,16 +318,32 @@ const planCreate = (info, trimmed, timeBegin) => {
     return { error: t('The new segment overlaps an existing segment.') };
   }
 
-  const newTextLength = cpLength(existingText) + cpLength(insertedText);
-  const hasExistingSentences = (info.sentenceTokenLayer.tokens || []).length > 0;
-  // Empty partitioning layer: compensate-after-cascade skips it, so we must
-  // seed the partition. Otherwise the cascade reindexes surviving sentences
-  // to cover the inserted text.
-  const seedSentence = !hasExistingSentences && newTextLength > 0;
+  // The text this segment adds is a sentence of its own: the sentences as the
+  // insert leaves them (textEdits.js, as the server moves them) are cut at the
+  // start of the new text and at the start of the text after it
+  // (`newSegmentSentenceCuts`). An empty partitioning layer is left empty by
+  // the cascade, so a document with no sentence gets its partition made here,
+  // the new text's sentence among it.
+  const length = cpLength(insertedText);
+  const marks = leadingMarks(insertedText);
+  const newTextLength = cpLength(existingText) + length;
+  const { cuts, sentences } = newSegmentSentenceCuts({
+    sentences: compensatePartition(
+      applyInsertToTokens(info.sentenceTokenLayer.tokens || [], insertBegin, length, marks),
+      newTextLength,
+    ),
+    words: applyInsertToTokens(info.primaryTokenLayer?.tokens || [], insertBegin, length, marks),
+    body: before + insertedText + after,
+    segment: { begin: tokenBegin, end: tokenEnd },
+    inserted: { begin: insertBegin, end: insertBegin + length },
+    ids: sentenceIds,
+  });
+  const seeding = !(info.sentenceTokenLayer.tokens || []).length;
   return {
     textOps: [{ type: 'insert', index: insertBegin, value: insertedText }],
     token: { begin: tokenBegin, end: tokenEnd },
-    seedLength: seedSentence ? newTextLength : null,
+    cuts,
+    seeded: seeding && sentences.length ? sentences : null,
   };
 };
 
@@ -589,7 +646,9 @@ export const recordingRefusalText = (what, replaced) => {
 export const alignmentMutations = {
   // Create a new alignment by inserting `text` into the body at a position
   // chosen to preserve temporal ordering, then creating the alignment token
-  // over the inserted range with `{timeBegin, timeEnd}` metadata.
+  // over the inserted range with `{timeBegin, timeEnd}` metadata. The text is
+  // a sentence of its own: the sentence it lands in is cut around it
+  // (`planCreate`), in the same batch.
   async createAlignment({ text, timeBegin, timeEnd, speaker }) {
     // composed, as the server stores it, so the segment is measured on it
     const trimmed = composeText((text || '').trim()).text;
@@ -621,7 +680,10 @@ export const alignmentMutations = {
       return false;
     }
 
-    const plan = planCreate(info, trimmed, timeBegin);
+    // The sentences the text's cuts make, under the same ids when the write
+    // is made again after a refusal: an edit queued behind may name one.
+    const sentenceIds = [pendingId(), pendingId(), pendingId()];
+    const plan = planCreate(info, trimmed, timeBegin, sentenceIds);
     if (plan.error) {
       this.refuse(plan.error);
       return false;
@@ -649,7 +711,7 @@ export const alignmentMutations = {
       // document as stored, the write is refused and the row asks again.
       const labels = this._placeholdersFor(fresh, timeBegin, timeEnd, speaker);
       if (labels.own !== own || !sameLabels(labels.others, others)) return { conflict: null };
-      const again = planCreate(fresh, trimmed, timeBegin);
+      const again = planCreate(fresh, trimmed, timeBegin, sentenceIds);
       return again.error ? { conflict: null } : { plan: again };
     };
     return this._showSegmentWrite(msg('Failed to create alignment'), {
@@ -860,7 +922,8 @@ export const alignmentMutations = {
       textOps: [],
       token: { begin, end },
       metadata: meta,
-      seedLength: null,
+      cuts: [],
+      seeded: null,
       speaker,
       placeholders: others,
       recheck: this._sameRecording(recordingOf(this._raw), 'Segment'),
@@ -1178,10 +1241,13 @@ export const alignmentMutations = {
 
   // SPLIT AND MERGE. A segment is a token on the alignment layer, beside the
   // sentences and the words, so cutting or joining segments changes no
-  // character of the baseline and no sentence, word, morpheme or value on
-  // them: each word keeps its place in the text and goes with the half its
-  // text is in. Sentences stay as they are, since a sentence break is the
-  // Tokenize tab's (its Split at segments makes them from the segments).
+  // character of the baseline and no word, morpheme or value on them: each
+  // word keeps its place in the text and goes with the half its text is in.
+  // The sentences follow only in the plain case: a segment that is exactly
+  // one sentence (`sentenceOfSegment`) splits its sentence at the same place,
+  // and two segments that are each exactly one sentence merge their
+  // sentences, each as the Tokenize tab splits and merges sentences. Any
+  // other sentences stay as they are.
   // What the segment itself carries goes as a split or merge of any token in
   // the app goes (tokenReshape.js, sentences.js): the left half keeps the
   // segment and what is on it, the right half is new with the provenance, and
@@ -1195,7 +1261,8 @@ export const alignmentMutations = {
    * `{ error }`. `at` is where in its text (a code point of the body) the cut
    * is wanted, as a caret puts it: the cut between words nearest it is taken.
    * Without one, the cut nearest the time's share of the segment. Answers
-   * `{ segment, time, at, leftEnd, loss }`, `loss` as countSplitLoss counts.
+   * `{ segment, time, at, leftEnd, loss, sentence }`, `loss` as countSplitLoss
+   * counts, and `sentence` the segment's own sentence, split with it, or null.
    * A segment whose text has no cut between words is split in time only:
    * `{ segment, time, times, proposal, loss }`, the segment's new `times` and
    * the other half's, which no segment takes.
@@ -1266,8 +1333,21 @@ export const alignmentMutations = {
       return { error: t('Playback is past the start of the next segment.') };
     if (inversion)
       return { error: t('The second half would be out of order with another segment.') };
-    const loss = countSplitLoss(info.primaryTextLayer?.tokenLayers || [], segment.id, cut.at);
-    return { segment, time, at: cut.at, leftEnd: cut.leftEnd, loss };
+    const layers = info.primaryTextLayer?.tokenLayers || [];
+    // A segment that is exactly one sentence splits its sentence at the same
+    // place, which can cut relations kept inside the sentence too.
+    const sentence = sentenceOfSegment(info.sentenceTokenLayer?.tokens, this.body, segment);
+    const loss = countSplitLoss(layers, segment.id, cut.at);
+    if (sentence) {
+      const more = countSplitLoss(layers, sentence.id, cut.at);
+      const relationIds = [...new Set([...loss.relationIds, ...more.relationIds])];
+      Object.assign(loss, {
+        relationIds,
+        relations: relationIds.length,
+        annotations: relationIds.length,
+      });
+    }
+    return { segment, time, at: cut.at, leftEnd: cut.leftEnd, loss, sentence };
   },
 
   // Split a segment in two at `time`, its text between words (see
@@ -1320,6 +1400,9 @@ export const alignmentMutations = {
         metadata: { ...rightMetadata },
       });
     });
+    // The segment's own sentence is split at the same place, as the Tokenize
+    // tab splits a sentence.
+    const sentenceSplit = plan.sentence ? this._showSentenceSplit(plan.sentence, cutAt) : null;
     const recheck = this._sameRecording(recordingOf(this._raw), 'Segment split');
     return this._queueWrite(
       label,
@@ -1330,8 +1413,14 @@ export const alignmentMutations = {
           if (leftEnd < cutAt) b.tokens.update(id, undefined, leftEnd);
           b.tokens.patchMetadata(id, metadataOps(leftPatch));
           b.tokens.patchMetadata(rightId, newHalfOps(was, rightMetadata));
+          if (sentenceSplit) sendSentenceSplits(b, [sentenceSplit]);
         });
-        this._settle(new Map([[rightId, rightId]]));
+        this._settle(
+          new Map([
+            [rightId, rightId],
+            ...(sentenceSplit ? [[sentenceSplit.rightId, sentenceSplit.rightId]] : []),
+          ]),
+        );
       },
       undefined,
       { recheck },
@@ -1341,8 +1430,10 @@ export const alignmentMutations = {
   /**
    * How merging segment `alignmentId` with the next one in the text would go,
    * or `{ error }`. The next one is the segment after it in time, unless that
-   * one is cross-talk or in another sentence, which are refused. Answers `{ segment, next, times,
-   * speaker, loss }`: the merged times and speaker, and in `loss` the next
+   * one is cross-talk or in another sentence, which are refused, except when
+   * each is exactly one sentence (`sentences`, `{ kept, gone }`, merged with
+   * them). Answers `{ segment, next, times,
+   * speaker, sentences, loss }`: the merged times and speaker, and in `loss` the next
    * segment's speaker when the two differ (`speaker`) and the keys of its
    * metadata with another value than this one's (`keys`), which the merge
    * drops.
@@ -1355,12 +1446,21 @@ export const alignmentMutations = {
     const segment = tokens[i];
     const next = tokens[i + 1];
     if (!next) return { error: t('This is the last segment.') };
-    // A segment across a sentence break belongs to no sentence in an ELAN
-    // export, and merging sentences is the Tokenize tab's.
-    const sentenceBreak = (info.sentenceTokenLayer?.tokens || []).some(
-      (s) => s.begin > segment.begin && s.begin < next.end,
-    );
-    if (sentenceBreak) return { error: t('The two segments are in different sentences.') };
+    // Two segments that are each exactly one sentence, one right after the
+    // other, merge their sentences too. Otherwise a segment across a
+    // sentence break would belong to no sentence in an ELAN export, and
+    // merging sentences is the Tokenize tab's.
+    const sentences = info.sentenceTokenLayer?.tokens || [];
+    const sentenceBreak = sentences.some((s) => s.begin > segment.begin && s.begin < next.end);
+    let joined = null;
+    if (sentenceBreak) {
+      const kept = sentenceOfSegment(sentences, this.body, segment);
+      const gone = kept && sentenceOfSegment(sentences, this.body, next);
+      if (!gone || kept.end !== gone.begin) {
+        return { error: t('The two segments are in different sentences.') };
+      }
+      joined = { kept, gone };
+    }
     const a = segment.metadata || {};
     const b = next.metadata || {};
     const aBegin = a.timeBegin ?? 0;
@@ -1389,6 +1489,7 @@ export const alignmentMutations = {
       speaker,
       // The placeholder speakers the merge gives (placeholderSpeakers.js).
       placeholders: placeholdersAfter(rest, [merged]),
+      sentences: joined,
       loss: { speaker: own && theirs && own !== theirs ? theirs : null, keys },
     };
   },
@@ -1432,6 +1533,10 @@ export const alignmentMutations = {
       reparentSpans(layer.spanLayers, gone, segment.id);
       reparentVocabLinks(vocabs, gone, segment.id);
     });
+    // Their sentences merged as the Tokenize tab merges two sentences.
+    const sentenceMerge = plan.sentences
+      ? this._showSentenceMerge(plan.sentences.kept, plan.sentences.gone)
+      : null;
     const recheck = this._sameRecording(recordingOf(this._raw), 'Segment merge');
     return this._queueWrite(
       label,
@@ -1442,6 +1547,7 @@ export const alignmentMutations = {
             b.tokens.patchMetadata(settledId(segment.id), metadataOps(patch));
           }
           sendPlaceholders(b, others);
+          sentenceMerge?.(b);
         }),
       undefined,
       { recheck },
@@ -1464,11 +1570,12 @@ export const alignmentMutations = {
 
   // A segment written with a text edit or over text already there, shown at
   // once: the edit mirrored locally (textEdits.js), the segment under a
-  // pending id, and a first sentence under another when the edit leaves the
-  // partition empty (`seedLength`, the body's new length). The segment and
-  // the sentence are made in ONE batch with the text edit, and the words the
-  // server makes for the text it adds ("Tokenize new text") are shown from its
-  // answer. `replan(fresh)`
+  // pending id, and the sentences that make its new text a sentence of its
+  // own (`planCreate`): `cuts` of the sentences there, or, when the edit
+  // leaves the partition empty, the partition made whole (`seeded`), each
+  // new sentence under a pending id. The segment and the sentences are made
+  // in ONE batch with the text edit, and the words the server makes for the
+  // text it adds ("Tokenize new text") are shown from its answer. `replan(fresh)`
   // makes the write again on the layers of the document as stored, after a
   // refusal: `{ plan }` to send (with its own `metadata` when it differs),
   // or `{ conflict }` to refuse with. `recheck` is the write's
@@ -1481,7 +1588,8 @@ export const alignmentMutations = {
       textOps,
       token,
       metadata,
-      seedLength,
+      cuts,
+      seeded,
       speaker,
       placeholders = new Map(),
       replan,
@@ -1503,10 +1611,8 @@ export const alignmentMutations = {
         ...plan.token,
         metadata: plan.metadata ?? metadata,
       },
-      seeded:
-        plan.seedLength != null
-          ? { id: before?.seeded?.id ?? pendingId(), text: textId, begin: 0, end: plan.seedLength }
-          : null,
+      cuts: plan.cuts ?? [],
+      seeded: plan.seeded?.map((s) => ({ ...s, text: textId })) ?? null,
     });
     const show = (m) => (next, infoNext, vocabs) => {
       // The text a document with none gets with this write, shown empty
@@ -1516,7 +1622,8 @@ export const alignmentMutations = {
       }
       if (m.textOps.length) applyTextEditsLocally(next, textId, m.textOps, vocabs);
       pushAlignmentToken(infoNext, { ...m.segment });
-      if (m.seeded) infoNext.sentenceTokenLayer.tokens = [{ ...m.seeded }];
+      if (m.seeded) infoNext.sentenceTokenLayer.tokens = m.seeded.map((s) => ({ ...s }));
+      showSentenceCuts(infoNext, textId, m.cuts);
       showPlaceholders(infoNext, placeholders);
     };
     const tokenizeLayer = tokenizeLayerOf(info);
@@ -1545,20 +1652,27 @@ export const alignmentMutations = {
           { id: m.segment.id },
         );
         if (m.seeded) {
-          b.tokens.bulkCreate([
-            {
-              id: m.seeded.id,
+          b.tokens.bulkCreate(
+            m.seeded.map((s) => ({
+              id: s.id,
               tokenLayerId: sentenceLayerId,
               text: textId,
-              begin: 0,
-              end: m.seeded.end,
-            },
-          ]);
+              begin: s.begin,
+              end: s.end,
+            })),
+          );
+        }
+        // Each cut under the id shown, the one before it seen by the next.
+        for (const cut of m.cuts) {
+          b.tokens.split(settledId(cut.of), cut.at, undefined, {
+            id: cut.id,
+            ...(cut.keep ? { keep: cut.keep } : {}),
+          });
         }
         // Last, so the results above keep their places.
         sendPlaceholders(b, placeholders);
       });
-    let sent = made({ textOps, token, seedLength });
+    let sent = made({ textOps, token, cuts, seeded });
     this._applyRawPatch(show(sent));
     // What is sent, kept outside the send (see `_sendOverSegmentText`).
     const state = {
@@ -1595,7 +1709,12 @@ export const alignmentMutations = {
       const at = sent.textOps.length ? 1 : 0;
       if (at) this._heardText(textId, results?.[0]?.body);
       const ids = new Map([[sent.segment.id, createdId(results?.[at])]]);
-      if (sent.seeded) ids.set(sent.seeded.id, createdIds(results?.[at + 1])[0]);
+      if (sent.seeded) {
+        const madeIds = createdIds(results?.[at + 1]);
+        sent.seeded.forEach((s, i) => ids.set(s.id, madeIds[i]));
+      }
+      // A cut makes its sentence under the id this page minted.
+      for (const cut of sent.cuts) ids.set(cut.id, cut.id);
       if (making) ids.set(textId, createdId(results?.[0]));
       if ([...ids.values()].some((id) => !id)) {
         await this._reloadInSend(); // the batch answered without the ids the patch needs
