@@ -164,4 +164,36 @@ describe('a batch whose files fall into several tier trees', () => {
     expect(text()).toContain('a.eaf, b.eaf, c.eaf');
     expect(count.getAttribute('aria-expanded')).toBe('true');
   });
+
+  it('says once what several rows of one name and role are, with all their files', async () => {
+    const files = ['a.eaf', 'b.eaf', 'c.eaf'].map((fileName) => ({ fileName }));
+    const row = (key, inFiles, others) => ({
+      ...NODE,
+      key,
+      baseName: 'gl',
+      files: inFiles,
+      fileCount: inFiles.length,
+      others,
+    });
+    const nodes = [
+      row('gl|a', ['a.eaf'], ['gl|b', 'gl|c']),
+      row('gl|b', ['b.eaf'], ['gl|a', 'gl|c']),
+      row('gl|c', ['c.eaf'], ['gl|a', 'gl|b']),
+    ];
+    const roles = { 'gl|a': ROLES.MORPH_FIELD, 'gl|b': ROLES.OFF, 'gl|c': ROLES.OFF };
+    view = await renderComponent(
+      <ElanTierReview
+        batch={batchWith({ files, nodes, roles, nearMissGroups: [], undecidedNearMisses: [] })}
+        editable
+      />,
+    );
+    const lines = [...view.container.querySelectorAll('p')].map((p) => p.textContent);
+    expect(lines.filter((l) => l.startsWith('In '))).toEqual([
+      'In 2 other files, “gl” is not imported.',
+      'In 1 other file, “gl” is mapped to Morpheme field.',
+      'In 1 other file, “gl” is not imported.',
+      'In 1 other file, “gl” is mapped to Morpheme field.',
+      'In 1 other file, “gl” is not imported.',
+    ]);
+  });
 });

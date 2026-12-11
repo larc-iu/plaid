@@ -80,18 +80,33 @@ const roleLabel = (role) => (ROLE_LABEL[role] ? t(ROLE_LABEL[role]) : role);
 /** A row's name, with the other names its tier goes by in some files. */
 const rowLabel = (node) => [shownNodeLabel(node), ...(node.aliases ?? [])].join(' / ');
 
-/** What another row that holds this row's tier in other files is mapped to. */
-const otherLine = (other, role) =>
-  role === ROLES.OFF
-    ? t('In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.', {
-        n: other.fileCount,
-        name: rowLabel(other),
-      })
-    : t('In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.', {
-        n: other.fileCount,
-        name: rowLabel(other),
-        role: roleLabel(role),
-      });
+/**
+ * What the rows that hold a row's tier in other files are mapped to: a line
+ * for each name and role, with the files of every row that has them.
+ */
+const otherLines = (node, byKey, roles) => {
+  const lines = new Map();
+  for (const other of (node.others ?? []).map((key) => byKey.get(key)).filter(Boolean)) {
+    const role = roles[other.key] ?? ROLES.OFF;
+    const name = rowLabel(other);
+    const id = JSON.stringify([name, role]);
+    if (!lines.has(id)) lines.set(id, { id, name, role, files: new Set() });
+    for (const f of other.files ?? []) lines.get(id).files.add(f);
+  }
+  return [...lines.values()].map(({ id, name, role, files }) => ({
+    id,
+    text:
+      role === ROLES.OFF
+        ? t('In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.', {
+            n: files.size,
+            name,
+          })
+        : t(
+            'In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.',
+            { n: files.size, name, role: roleLabel(role) },
+          ),
+  }));
+};
 
 const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
   <Panel
@@ -319,12 +334,9 @@ export const ElanTierReview = ({
                   style={{ paddingLeft: `${node.depth * 16}px` }}
                 >
                   {filesShown.has(node.key) && <p>{(node.files ?? []).join(', ')}</p>}
-                  {(node.others ?? [])
-                    .map((key) => byKey.get(key))
-                    .filter(Boolean)
-                    .map((other) => (
-                      <p key={other.key}>{otherLine(other, roles[other.key] ?? ROLES.OFF)}</p>
-                    ))}
+                  {otherLines(node, byKey, roles).map((line) => (
+                    <p key={line.id}>{line.text}</p>
+                  ))}
                 </div>
               )}
               {(() => {
