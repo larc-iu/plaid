@@ -11,6 +11,7 @@ import { useMediaOperations } from './useMediaOperations.js';
 import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
 import { transcodeToMp3 } from '../../../domain/media/transcodeToMp3.js';
+import { readRunRecord } from '@ui/domain/runRecord.js';
 
 vi.mock('@/utils/feedback', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -19,6 +20,18 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
   notifyWarning: vi.fn(),
 }));
 vi.mock('../../../domain/media/transcodeToMp3.js', () => ({ transcodeToMp3: vi.fn() }));
+// The built-in detector's model, as a seam: each run waits for the test, and a
+// stop ends it at once, as the real one does (speechProbabilities.test.js).
+const model = vi.hoisted(() => ({ runs: [] }));
+vi.mock('../../../domain/vad/speechProbabilities.js', () => ({
+  speechProbabilities: vi.fn(
+    (_blob, { onReady, signal }) =>
+      new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => resolve(null), { once: true });
+        model.runs.push({ ready: () => onReady?.(), resolve, reject });
+      }),
+  ),
+}));
 // A recording's print is read from its bytes (mediaFingerprint.js, tested on
 // its own). Here a recording is named by its name.
 vi.mock('../../../domain/media/mediaFingerprint.js', () => ({
@@ -2040,5 +2053,246 @@ describe('useMediaOperations: cancelling an upload', () => {
     expect(past.reload).not.toHaveBeenCalled();
     await then.unmount();
     await first.unmount();
+  });
+});
+
+// Speech detection's runs, as the owner asked (2026-12-11): the dialog closes
+// once the run has started, and the run shows on the banner with its clock and
+// Stop. The built-in has started when Detect is pressed: the model loads on the
+// banner, so no wait is without its Stop. A stop nobody asked for says why.
+describe('useMediaOperations: a speech detection run', () => {
+  const LEFT =
+    'Speech detection stopped when the Media tab was left. The proposals on the document are unchanged.';
+  const mountLoaded = async (opts = {}) => {
+    model.runs.length = 0;
+    notifyError.mockClear();
+    const h = await mountMedia(opts);
+    await loadRecording(h, fakeMediaElement([], { currentTime: 0 }));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+      await settle();
+    });
+    return h;
+  };
+  const message = (h) => h.runSlot.get()?.message;
+
+  it('the built-in starts at once, loading the model on the banner, and Stop ends a model that never loads', async () => {
+    const h = await mountLoaded();
+    let launched = 'waiting';
+    await h.step(async () => {
+      h.api.handleDetectSpeech().then((r) => {
+        launched = r;
+      });
+      await settle();
+    });
+    expect(launched).toBeNull();
+    expect(h.runSlot.get()?.label).toBe('Detect speech');
+    expect(message(h)).toBe('Loading the speech model…');
+    expect(h.runSlot.get().cancel).toBeTypeOf('function');
+
+    // The model never answers. Stop ends the run at once.
+    await h.step(async () => {
+      h.runSlot.get().cancel();
+      await settle();
+      await settle();
+    });
+    expect(h.runSlot.get()).toBeNull();
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'Stopped. The proposals on the document are unchanged.',
+      'Speech detection',
+    );
+    expect(h.api.vad.status).toBe('idle');
+    await h.unmount();
+  });
+
+  it('says when the model has loaded, and a model that does not load ends in an error toast', async () => {
+    const h = await mountLoaded();
+    await h.step(async () => {
+      h.api.handleDetectSpeech();
+      await settle();
+    });
+    await h.step(() => model.runs[0].ready());
+    expect(message(h)).toBe('Detecting speech…');
+    await h.step(async () => {
+      model.runs[0].reject(new Error('The model did not load.'));
+      await settle();
+      await settle();
+    });
+    expect(h.runSlot.get()).toBeNull();
+    expect(notifyError).toHaveBeenCalledWith('The model did not load.', 'Speech detection failed');
+    await h.unmount();
+  });
+
+  it('names the channel it is on, and loads the model again for each', async () => {
+    const h = await mountLoaded();
+    const channels = [
+      { channel: 0, speaker: 'Ana' },
+      { channel: 1, speaker: 'Ben' },
+    ];
+    await h.step(async () => {
+      h.api.handleDetectSpeech({ channels });
+      await settle();
+    });
+    expect(h.runSlot.get().steps).toEqual(['Ana', 'Ben']);
+    await h.step(() => model.runs[0].ready());
+    expect(message(h)).toBe('Detecting speech…');
+    await h.step(async () => {
+      model.runs[0].resolve({ probs: new Float32Array(4), lengthSamples: 2048 });
+      await settle();
+      await settle();
+    });
+    expect(h.runSlot.get().stepIndex).toBe(1);
+    expect(message(h)).toBe('Loading the speech model…');
+    await h.step(() => model.runs[1].ready());
+    expect(message(h)).toBe('Detecting speech…');
+    await h.unmount();
+  });
+
+  it('says once that leaving the tab stopped it, and takes it off the banner', async () => {
+    const h = await mountLoaded();
+    await h.step(async () => {
+      h.api.handleDetectSpeech();
+      await settle();
+    });
+    await h.unmount();
+    await settle();
+    await settle();
+    expect(h.runSlot.get()).toBeNull();
+    expect(notifyInfo.mock.calls.filter(([m]) => m === LEFT)).toEqual([[LEFT, 'Speech detection']]);
+    expect(notifyInfo.mock.calls).toHaveLength(1);
+  });
+
+  it("a service's run stops when the document's proposals change under it, and what it finds is not taken", async () => {
+    let answer;
+    const client = fakeClient({
+      documents: { mediaLink },
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn(
+          (...args) =>
+            new Promise((resolve) => {
+              args[6]?.onAccepted?.('req-1');
+              answer = resolve;
+            }),
+        ),
+      },
+    });
+    const h = await mountLoaded({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      h.api.handleDetectSpeech();
+      await settle();
+    });
+    expect(h.runSlot.get()?.message).toBe('Detecting speech…');
+
+    // A History version with proposals of its own opens.
+    h.doc.storedMetadata = {
+      speechDetection: { media: 'print:a', method: null, regions: [2, 4], dismissed: [] },
+    };
+    await h.step(async () => {
+      await h.setInputs({ doc: h.doc });
+      await settle();
+    });
+    expect(client.messages.cancelServiceRequest).toHaveBeenCalledTimes(1);
+    // The service finishes anyway: its regions are not taken.
+    await h.step(async () => {
+      answer({ segments: [{ timeBegin: 7, timeEnd: 8 }] });
+      await settle();
+      await settle();
+    });
+    expect(h.api.vad.proposals.map((p) => p.id)).toEqual(['vad-2.000-4.000']);
+    expect(h.runSlot.get()).toBeNull();
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'Speech detection stopped because the proposals on the document changed.',
+      'Speech detection',
+    );
+    await h.unmount();
+  });
+
+  it('a request lost on its way to the server did not start, and says what the network did', async () => {
+    const client = fakeClient({
+      documents: { mediaLink },
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn(async () => {
+          throw Object.assign(new Error('Service request could not be sent: Failed to fetch'), {
+            pending: true,
+            lostAnswer: true,
+          });
+        }),
+      },
+    });
+    const h = await mountLoaded({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    let said;
+    await h.step(async () => {
+      said = await h.api.handleDetectSpeech();
+    });
+    expect(said).toBe('Failed to reach the server. Check your connection and try again.');
+    expect(h.runSlot.get()).toBeNull();
+    await h.unmount();
+  });
+});
+
+// Transcribe while its dialog waits for the service to take the run: the lock
+// is held (the document is read-only), but its banner, with a Stop the open
+// dialog would cover, is up only once the run has been taken.
+describe('useMediaOperations: Transcribe starting', () => {
+  it('holds the lock without its banner until the service has taken the run', async () => {
+    let accept;
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn((...args) => {
+          accept = () => args[6]?.onAccepted?.('req-1');
+          return new Promise(() => {});
+        }),
+      },
+    });
+    const h = await mountMedia({ client });
+    let launched = 'waiting';
+    await h.step(async () => {
+      h.api.handleTranscribe().then((r) => {
+        launched = r;
+      });
+      await settle();
+    });
+    const lock = h.locks.state.held;
+    expect(lock.options.shown).toBe(false);
+    expect(lock.shown).toBe(false);
+    expect(launched).toBe('waiting');
+    await h.step(async () => {
+      accept();
+      await settle();
+    });
+    expect(lock.shown).toBe(true);
+    expect(launched).toBeNull();
+    await h.unmount();
+  });
+
+  it('a request lost on its way did not start: it says what the network did and keeps no run', async () => {
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => SERVICES),
+        requestService: vi.fn(async () => {
+          throw Object.assign(new Error('Service request could not be sent: Failed to fetch'), {
+            pending: true,
+            lostAnswer: true,
+          });
+        }),
+      },
+    });
+    const h = await mountMedia({ client });
+    let said;
+    await h.step(async () => {
+      said = await h.api.handleTranscribe();
+      await settle();
+    });
+    expect(said).toBe('Failed to reach the server. Check your connection and try again.');
+    expect(readRunRecord('doc-1')).toBeNull();
+    expect(h.locks.state.held).toBeNull();
+    await h.unmount();
   });
 });

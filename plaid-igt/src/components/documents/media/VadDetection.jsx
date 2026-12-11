@@ -13,11 +13,12 @@ import { t } from '@ui/lib/i18n.js';
 // is used, as outlined blocks on the timeline and as rows in the transcript,
 // so the dialog can be closed and the proposals typed into.
 //
-// Detect closes the dialog once the run has started (the model has loaded, or
-// a service has taken the request), as every run's does: the banner over the
-// document shows it, with Stop, and a toast says how it ended. A run that did
-// not start leaves the dialog open, saying why. While a run goes on, the
-// button turns and does not open the dialog.
+// Detect closes the dialog once the run has started, as every run's does: at
+// once for the built-in with the recording loaded (the model loads on the
+// banner), and once the server has taken the request for a service. The
+// banner over the document shows the run, with Stop, and a toast says how it
+// ended. A run that did not start leaves the dialog open, saying why. While a
+// run goes on, the button turns and does not open the dialog.
 //
 // With the built-in model every control re-derives the proposals from
 // probabilities already produced, so tuning is instant after the one slow pass.

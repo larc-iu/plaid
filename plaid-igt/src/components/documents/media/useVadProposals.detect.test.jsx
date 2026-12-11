@@ -248,10 +248,11 @@ describe('a detection run over channels', () => {
   });
 });
 
-// A run has started once the model has loaded. Before then nothing on the tab
-// changes, and a model that cannot load is said by the dialog that started it.
+// A run has started as soon as Detect is pressed with the recording loaded:
+// loading the model is its first stretch, on the banner with its clock and
+// Stop, and a model that does not load is a failed run.
 describe('starting a detection run', () => {
-  it('starts once the model has loaded, and answers how it ended', async () => {
+  it('starts at once, says when the model has loaded, and answers how it ended', async () => {
     let ready;
     speechProbabilities.mockImplementation((_blob, { onReady }) => {
       ready = onReady;
@@ -259,17 +260,18 @@ describe('starting a detection run', () => {
     });
     const view = await renderComponent(<Probe />);
     const onStarted = vi.fn();
+    const onModelReady = vi.fn();
     let ended;
     await view.step(() => {
-      api.detect({ onStarted }).then((r) => {
+      api.detect({ onStarted, onModelReady }).then((r) => {
         ended = r;
       });
     });
-    expect(onStarted).not.toHaveBeenCalled();
-    expect(api.status).toBe('idle');
-    await view.step(() => ready());
     expect(onStarted).toHaveBeenCalledTimes(1);
     expect(api.status).toBe('running');
+    expect(onModelReady).not.toHaveBeenCalled();
+    await view.step(() => ready());
+    expect(onModelReady).toHaveBeenCalledTimes(1);
     await view.step(() => runs[0].finish({ probs: FIRST, lengthSamples: 10 }));
     await settle(view);
     expect(ended).toEqual({ started: true, outcome: 'done' });
@@ -277,30 +279,87 @@ describe('starting a detection run', () => {
     await view.unmount();
   });
 
-  it('leaves the tab as it was when the model does not load', async () => {
+  it('does not start before the recording has loaded, and says so', async () => {
+    const NoBlob = () => {
+      api = useVadProposals({
+        mediaBlob: null,
+        mediaKey: null,
+        alignmentTokens: [],
+        params: {},
+        methodKey: 'builtin',
+      });
+      return null;
+    };
+    const view = await renderComponent(<NoBlob />);
+    const onStarted = vi.fn();
+    let ended;
+    await view.step(async () => {
+      ended = await api.detect({ onStarted });
+    });
+    expect(onStarted).not.toHaveBeenCalled();
+    expect(ended).toEqual({
+      started: false,
+      outcome: 'failed',
+      error: 'The recording has not loaded.',
+    });
+    expect(api.status).toBe('idle');
+    expect(speechProbabilities).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('fails as a run, keeping the proposals there, when the model does not load', async () => {
     const view = await renderComponent(<Probe />);
     await view.step(() => {
       api.detect();
     });
     await view.step(() => runs[0].finish({ probs: FIRST, lengthSamples: 10 }));
     await settle(view);
-    expect(idsOf(api)).toBe('vad-0.100-1.000');
 
     speechProbabilities.mockImplementation(() => Promise.reject(new Error('no model here')));
-    const onStarted = vi.fn();
     let ended;
     await view.step(async () => {
-      ended = await api.detect({ onStarted });
+      ended = await api.detect();
     });
     await settle(view);
-    expect(onStarted).not.toHaveBeenCalled();
-    expect(ended).toEqual({ started: false, outcome: 'failed', error: 'no model here' });
-    // Not a run: no error on the tab, and the proposals it had.
-    expect(api.status).toBe('ready');
-    expect(api.error).toBe(null);
+    expect(ended).toEqual({ started: true, outcome: 'failed', error: 'no model here' });
+    expect(api.status).toBe('error');
     expect(idsOf(api)).toBe('vad-0.100-1.000');
-    expect(api.landed).toBe(1);
     await view.unmount();
+  });
+
+  it('answers why it stopped', async () => {
+    const view = await renderComponent(<Probe />);
+    let ended;
+    await view.step(() => {
+      api.detect().then((r) => {
+        ended = r;
+      });
+    });
+    await view.step(() => api.cancel());
+    await view.step(() => runs[0].finish(null));
+    await settle(view);
+    expect(ended).toEqual({ started: true, outcome: 'stopped', reason: 'asked' });
+
+    await view.step(() => {
+      api.detect().then((r) => {
+        ended = r;
+      });
+    });
+    await view.step(() => api.clear());
+    await view.step(() => runs[1].finish(null));
+    await settle(view);
+    expect(ended.reason).toBe('cleared');
+
+    await view.step(() => {
+      api.detect().then((r) => {
+        ended = r;
+      });
+    });
+    await view.unmount();
+    runs[2].finish(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ended.reason).toBe('left');
   });
 
   it('keeps the proposals on screen through a run that fails, and says why', async () => {

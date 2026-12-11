@@ -96,6 +96,12 @@ export const fakeWriteLock = () => {
       label,
       options,
       status: null,
+      // Whether the banner is up: a lock taken with `shown: false` is not,
+      // until `show()`.
+      shown: options.shown !== false,
+      show: vi.fn(() => {
+        lock.shown = true;
+      }),
       // What the banner would say last.
       step: vi.fn(),
       report: vi.fn(({ message } = {}) => {

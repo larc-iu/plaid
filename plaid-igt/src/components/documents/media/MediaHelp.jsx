@@ -187,6 +187,7 @@ export function MediaHelp() {
           t(
             'Detect closes the dialog once the run has started, and the banner at the top shows it, with Stop',
           ),
+          t('leaving the Media tab stops a run'),
           t(
             'a proposal is dashed on the timeline and dashed in the transcript, and holds no text yet',
           ),

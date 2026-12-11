@@ -124,6 +124,15 @@ const launchOf = () => {
   return launch;
 };
 
+// What a speech detection stopped by something other than Stop says, so a
+// banner that goes is not taken for a run that finished or broke.
+const DETECT_STOPPED_ON_LEAVE = () =>
+  t(
+    'Speech detection stopped when the Media tab was left. The proposals on the document are unchanged.',
+  );
+const DETECT_STOPPED_ON_RESTORE = () =>
+  t('Speech detection stopped because the proposals on the document changed.');
+
 // A channel of a recording with a speaker on each, by its speaker, as a step
 // of a run over several.
 const channelName = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
@@ -1062,10 +1071,13 @@ export const useMediaOperations = () => {
       const sentenceTokenLayer = doc.layerInfo.sentenceTokenLayer;
 
       // Held for the whole run: the service writes into the document.
-      // The banner over the document shows the run, a step per channel.
+      // The banner over the document shows the run, a step per channel, once
+      // the service has taken it and the dialog has closed: up before then,
+      // behind the open dialog, its Stop could not be reached.
       const lock = acquireWriteLock(t('Transcribe'), {
         onCancel: stopTranscribe,
         steps: runs.length > 1 ? runs.map(channelName) : null,
+        shown: false,
       });
       if (!lock) return Promise.resolve(t('Another service run is in progress.'));
       // The run has started once the service has taken its first request. A
@@ -1163,6 +1175,7 @@ export const useMediaOperations = () => {
                       }),
                     onAccepted: () => {
                       accepted = true;
+                      lock.show();
                       launch.settle();
                     },
                     quiet: () => !accepted,
@@ -1198,11 +1211,15 @@ export const useMediaOperations = () => {
           await reloadAfterRun(() => doc.reload());
         } catch (error) {
           console.error('Transcription failed:', error);
-          // Refused before the service took it: nothing was written, and the
-          // dialog, still open, says why.
+          // Refused or lost before the service took it: nothing was written,
+          // and the dialog, still open, says why. A request lost on its way
+          // never began (the client rejoins one the server took, and that
+          // counts as taken), so it says what the network did, and no run is
+          // kept for a reload to look for.
           if (!accepted) {
-            launch.settle(error?.said || humanizeError(error));
-            stillOut = error?.pending === true;
+            launch.settle(
+              error?.pending ? humanizeError(error) : error?.said || humanizeError(error),
+            );
             return;
           }
           // `pending` means the request is still out there. The client stopped
@@ -1240,7 +1257,7 @@ export const useMediaOperations = () => {
 
   // Speech detection: the built-in runs in this tab, a service returns regions
   // that land in the same proposal list. Either way nothing is written until
-  // somebody types into a proposal, so this run takes NO write lock — typing
+  // somebody types into a proposal, so this run takes NO write lock: typing
   // into a proposal IS how it is accepted, and locking would break the gesture
   // the feature exists for. Its banner is the run slot's, which leaves the
   // document editable.
@@ -1250,15 +1267,18 @@ export const useMediaOperations = () => {
   // `speaker` beside the ids, and its regions take that speaker. Null runs
   // the whole recording as it always did.
   //
-  // The run has started once the model has loaded, or once the service has
-  // taken the request. Answers a promise of that, for the dialog
-  // (`launchOf`). How the run ended is said here, in one toast, whichever
-  // method ran: what it found (the effect on `vad.landed` above), that it
-  // stopped, or why it failed.
+  // The built-in has started as soon as Detect is pressed with the recording
+  // loaded: loading the model is its first stretch, on the banner with its
+  // clock and Stop. A service's run has started once the server has taken the
+  // request. Answers a promise of that, for the dialog (`launchOf`). How the
+  // run ended is said here, in one toast, whichever method ran: what it found
+  // (the effect on `vad.landed` above), that it stopped and why, or why it
+  // failed.
   //
-  // Leaving the tab stops it, by either method, and nothing is said: the
-  // built-in's worker goes with the tab, and a service's regions would have
-  // nowhere to land.
+  // A run stops when the tab is left, by either method (the built-in's worker
+  // goes with the tab, and a service's regions would have nowhere to land),
+  // and when the document's kept proposals change under it (a History version
+  // opened), since what it found would be dropped. Each says so.
   const detection = useRef(null); // { holder, left, service } of the run going on
   const cancelRef = useRef(cancelRequest);
   cancelRef.current = cancelRequest;
@@ -1267,8 +1287,11 @@ export const useMediaOperations = () => {
       const run = detection.current;
       if (!run) return;
       run.left = true;
+      if (run.holder) notifyInfo(DETECT_STOPPED_ON_LEAVE(), t('Speech detection'));
       run.holder?.end();
-      if (run.service) cancelRef.current();
+      // Taken by the service, the run is stopped through useVadProposals,
+      // which stops with the tab. Not yet taken, it is asked here.
+      if (run.service && !run.holder) cancelRef.current();
     },
     [],
   );
@@ -1277,40 +1300,57 @@ export const useMediaOperations = () => {
       const service = detectSpot.service;
       const runs = channels?.length ? channels : [null];
       const launch = launchOf();
-      const run = { holder: null, left: false, service: !!service };
+      const run = { holder: null, left: false, service: !!service, ended: false };
       // On the banner once started, with Stop, a step per channel.
-      const show = (onCancel) => {
+      const show = (onCancel, message) => {
         run.holder = runSlot.show(t('Detect speech'), {
           onCancel,
           steps: runs.length > 1 ? runs.map(channelName) : null,
         });
-        run.holder?.report({ message: t('Detecting speech…') });
+        run.holder?.report({ message });
         launch.settle();
       };
       const end = () => {
+        run.ended = true;
         run.holder?.end();
         if (detection.current === run) detection.current = null;
         launch.settle();
       };
-      const stoppedNotice = () =>
-        notifyInfo(t('Stopped. The proposals on the document are unchanged.'), t('Detect speech'));
+      // A stop, said with why when nobody pressed Stop. The tab going says it
+      // as it goes (above), and Discard and a second Detect need no word.
+      const stoppedNotice = (reason) => {
+        if (run.left) return;
+        const said = {
+          asked: () => t('Stopped. The proposals on the document are unchanged.'),
+          recording: () => t('Speech detection stopped because the recording changed.'),
+          proposals: () => DETECT_STOPPED_ON_RESTORE(),
+        }[reason];
+        if (said) notifyInfo(said(), t('Speech detection'));
+      };
+      const failed = (said) => notifyError(said, t('Speech detection failed'));
 
       if (!service) {
         detection.current = run;
+        const loading = t('Loading the speech model…');
         vad
           .detect({
             channels,
-            onStarted: () => show(vad.cancel),
-            onStep: (i) => run.holder?.step(i),
+            onStarted: () => show(vad.cancel, loading),
+            // Each channel has a worker of its own, which loads the model again.
+            onStep: (i) => {
+              run.holder?.step(i);
+              run.holder?.report({ message: loading });
+            },
+            onModelReady: () => run.holder?.report({ message: t('Detecting speech…') }),
             onProgress: (fraction) => run.holder?.report({ percent: fraction * 100 }),
           })
-          .then(({ started, outcome, error }) => {
+          .then(({ started, outcome, error, reason }) => {
             // Not started: the dialog says why, and nothing changed.
             if (!started) launch.settle(error ?? null);
             end();
             if (!started || run.left) return;
-            if (outcome === 'stopped') stoppedNotice();
-            else if (outcome === 'failed') notifyError(error, t('Failed to detect speech'));
+            if (outcome === 'stopped') stoppedNotice(reason);
+            else if (outcome === 'failed') failed(error);
           });
         return launch.started;
       }
@@ -1322,6 +1362,9 @@ export const useMediaOperations = () => {
 
       detection.current = run;
       let accepted = false;
+      // Why the run was stopped, once it was: the service is asked to stop,
+      // and what it answers after is not taken.
+      let stopReason = null;
       const ask = async () => {
         try {
           const regions = [];
@@ -1347,8 +1390,12 @@ export const useMediaOperations = () => {
                 onAccepted: () => {
                   if (accepted) return;
                   accepted = true;
-                  vad.beginServiceRun();
-                  show(cancelRequest);
+                  vad.beginServiceRun((reason) => {
+                    if (run.ended) return;
+                    stopReason = reason;
+                    cancelRequest();
+                  });
+                  show(vad.cancel, t('Detecting speech…'));
                 },
                 onProgress: (event) => run.holder?.onProgress(event),
               },
@@ -1356,11 +1403,11 @@ export const useMediaOperations = () => {
             // A stopped run carries no regions, and a refused one is not a result at
             // all. Either taken as an empty list would read as "no speech found" and
             // wipe the proposals the document already had.
-            if (!result || result.stopped === true) {
+            if (!result || result.stopped === true || stopReason) {
               // Refused by the request hook, which runs one request at a time.
               if (!accepted) launch.settle(t('Another service run is in progress.'));
               vad.abandonServiceRun();
-              if (accepted && !run.left) stoppedNotice();
+              if (accepted) stoppedNotice(stopReason ?? 'asked');
               return;
             }
             // A detect-speech service RETURNS its regions and writes nothing: a
@@ -1379,10 +1426,20 @@ export const useMediaOperations = () => {
           }
           if (!run.left) vad.acceptServiceRegions(regions);
         } catch (error) {
-          const said = error?.said || humanizeError(error);
-          // Refused before the service took it: the dialog says why.
+          // Refused or lost before the service took it: nothing started, and
+          // the dialog says why. A request lost on its way says what the
+          // network did, not that the run goes on: it never began.
           if (!accepted) {
-            launch.settle(said);
+            launch.settle(
+              error?.pending ? humanizeError(error) : error?.said || humanizeError(error),
+            );
+            return;
+          }
+          const said = error?.said || humanizeError(error);
+          // Stopped, and the stop came back as an error: the stop is said.
+          if (stopReason) {
+            vad.abandonServiceRun();
+            stoppedNotice(stopReason);
             return;
           }
           // A lost connection is not a failed detection: the run may still be
@@ -1391,8 +1448,8 @@ export const useMediaOperations = () => {
           if (error?.pending) vad.abandonServiceRun();
           else vad.failRun(said);
           if (run.left) return;
-          if (error?.pending) notifyWarning(said, t('Detect speech'));
-          else notifyError(said, t('Failed to detect speech'));
+          if (error?.pending) notifyWarning(said, t('Speech detection'));
+          else failed(said);
         } finally {
           end();
         }

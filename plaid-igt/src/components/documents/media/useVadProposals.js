@@ -207,26 +207,33 @@ export function useVadProposals({
   // method is chosen now, under the method that made it, until a new run
   // replaces it (the owner's ruling of 2026-11-18: a service's proposals show
   // with the service offline, and to someone whose browser chose another).
-  const restore = useCallback(() => {
-    const kept = savedRef.current;
-    const mine = kept && media && kept.media === media ? kept : null;
-    const restored = mine ? unpackRegions(mine) : null;
-    const by = mine ? { key: mine.method ?? null, name: mine.methodName || null } : null;
-    abortRef.current?.abort();
-    setAnalysis(null);
-    setServiceRegions(restored);
-    setMadeBy(by);
-    setStatus(restored ? 'ready' : 'idle');
-    setError(null);
-    setDismissed(new Set(mine?.dismissed ?? []));
-    pendingRef.current = null;
-    writtenRef.current = JSON.stringify(
-      payloadOf(media, by, restored, new Set(mine?.dismissed ?? [])),
-    );
-  }, [media]);
+  //
+  // A run going on is stopped, and told why (`stop`): 'recording' when the
+  // recording changed, 'proposals' when the document's kept proposals did (a
+  // History version opened or closed, a change made elsewhere).
+  const restore = useCallback(
+    (stop) => {
+      const kept = savedRef.current;
+      const mine = kept && media && kept.media === media ? kept : null;
+      const restored = mine ? unpackRegions(mine) : null;
+      const by = mine ? { key: mine.method ?? null, name: mine.methodName || null } : null;
+      abortRef.current?.abort(stop);
+      setAnalysis(null);
+      setServiceRegions(restored);
+      setMadeBy(by);
+      setStatus(restored ? 'ready' : 'idle');
+      setError(null);
+      setDismissed(new Set(mine?.dismissed ?? []));
+      pendingRef.current = null;
+      writtenRef.current = JSON.stringify(
+        payloadOf(media, by, restored, new Set(mine?.dismissed ?? [])),
+      );
+    },
+    [media],
+  );
   useEffect(() => {
     knownRef.current = savedEncoded;
-    restore();
+    restore('recording');
     // savedEncoded is read through knownRef: it is the effect below's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaKey, mediaBlob, restore]);
@@ -235,10 +242,10 @@ export function useVadProposals({
   useEffect(() => {
     if (savedEncoded === knownRef.current) return;
     knownRef.current = savedEncoded;
-    restore();
+    restore('proposals');
   }, [savedEncoded, restore]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => abortRef.current?.abort('left'), []);
 
   // Back to whatever is actually on screen, for a run that ended without
   // proposals of its own: they are the ones there before it. Read through a
@@ -252,31 +259,32 @@ export function useVadProposals({
   // `channels` (`[{ channel, speaker }]`) the model listens to each chosen
   // channel in turn, and each one's proposals carry its speaker.
   //
-  // The run has started once the model has loaded (`onStarted`). Before then
-  // nothing on the tab changes, and a failure is the launch's: it comes back
-  // as `{ started: false, error }`. Once started, the proposals on screen stay
-  // until the run lands its own, so a run stopped or failed leaves them as
-  // they were. `onStep(i)` names the channel a run over several is on, and
+  // The run has started at once (`onStarted`), with the recording loaded: the
+  // model loads as part of it, so a wait for the model has the banner's clock
+  // and Stop, and a model that does not load is a failed run. Only a recording
+  // not loaded yet is a launch that did not start, `{ started: false, error }`.
+  // The proposals on screen stay until the run lands its own, so a run stopped
+  // or failed leaves them as they were. `onStep(i)` names the channel a run
+  // over several is on, `onModelReady` says the model has loaded for it, and
   // `onProgress` gets that channel's fraction, at most every PROGRESS_MS: they
   // go to the banner, never into this hook's state, so the tab is not drawn
-  // again for them. Answers `{ started, outcome, error }`, the outcome being
-  // done, stopped or failed.
+  // again for them. Answers `{ started, outcome, error, reason }`, the outcome
+  // being done, stopped or failed, and a stop's `reason` being why: 'asked'
+  // (Stop), 'left' (the tab went), 'cleared' (Discard), 'replaced' (another
+  // Detect), or restore's.
   const detect = useCallback(
-    async ({ channels = null, onStarted, onStep, onProgress } = {}) => {
+    async ({ channels = null, onStarted, onStep, onModelReady, onProgress } = {}) => {
       if (!mediaBlob) {
         return { started: false, outcome: 'failed', error: t('The recording has not loaded.') };
       }
-      abortRef.current?.abort();
+      abortRef.current?.abort('replaced');
       const controller = new AbortController();
       abortRef.current = controller;
-      let started = false;
-      const start = () => {
-        if (started) return;
-        started = true;
-        setStatus('running');
-        setError(null);
-        onStarted?.();
-      };
+      const started = true;
+      setStatus('running');
+      setError(null);
+      onStarted?.();
+      const stopped = () => ({ started, outcome: 'stopped', reason: controller.signal.reason });
       let shownAt = 0;
       const progress = (fraction) => {
         const now = performance.now();
@@ -291,7 +299,7 @@ export function useVadProposals({
           if (runs.length > 1) onStep?.(i);
           shownAt = 0;
           const result = await speechProbabilities(mediaBlob, {
-            onReady: start,
+            onReady: onModelReady,
             onProgress: progress,
             signal: controller.signal,
             channel: run.channel,
@@ -299,7 +307,7 @@ export function useVadProposals({
           // Stopped, replaced, or nothing found: the tab keeps whatever is on it.
           if (controller.signal.aborted || !result) {
             if (abortRef.current === controller) settleToWhatIsThere();
-            return { started, outcome: 'stopped' };
+            return stopped();
           }
           results.push({ ...result, channel: run.channel, speaker: run.speaker || undefined });
         }
@@ -320,19 +328,17 @@ export function useVadProposals({
         console.error('Speech detection failed:', e);
         // A run another run replaced does not get to speak: the tab belongs to
         // the one that replaced it, whichever of them lands first.
-        if (abortRef.current !== controller) return { started, outcome: 'stopped' };
+        if (abortRef.current !== controller) return stopped();
         // A run the reader stopped does not either. Tearing a worker down
         // mid-run can come back as an error rather than as a cancellation, and
         // that is not a failure anybody needs to hear about.
         if (controller.signal.aborted) {
           settleToWhatIsThere();
-          return { started, outcome: 'stopped' };
+          return stopped();
         }
         const said = humanizeError(e);
-        if (started) {
-          setError(said);
-          setStatus('error');
-        }
+        setError(said);
+        setStatus('error');
         return { started, outcome: 'failed', error: said };
       }
     },
@@ -362,10 +368,20 @@ export function useVadProposals({
     setLanded((n) => n + 1);
   }, []);
 
-  // A service has taken the request: the run has started.
-  const beginServiceRun = useCallback(() => {
+  // A service has taken the request: the run has started. It is stopped the
+  // way the built-in's is (Stop, the tab going, Discard, restore), and
+  // `onStop(reason)` asks the service to stop. Answers the run's signal, whose
+  // `reason` says why it was stopped.
+  const beginServiceRun = useCallback((onStop) => {
+    abortRef.current?.abort('replaced');
+    const controller = new AbortController();
+    abortRef.current = controller;
+    controller.signal.addEventListener('abort', () => onStop?.(controller.signal.reason), {
+      once: true,
+    });
     setStatus('running');
     setError(null);
+    return controller.signal;
   }, []);
 
   const failRun = useCallback((message) => {
@@ -382,10 +398,10 @@ export function useVadProposals({
     settleToWhatIsThere();
   }, [settleToWhatIsThere]);
 
-  const cancel = useCallback(() => abortRef.current?.abort(), []);
+  const cancel = useCallback(() => abortRef.current?.abort('asked'), []);
 
   const clear = useCallback(() => {
-    abortRef.current?.abort();
+    abortRef.current?.abort('cleared');
     setAnalysis(null);
     setServiceRegions(null);
     setMadeBy(null);

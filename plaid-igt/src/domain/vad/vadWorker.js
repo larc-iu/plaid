@@ -41,8 +41,6 @@ const getSession = () => {
   return sessionPromise;
 };
 
-let cancelled = false;
-
 async function run(samples) {
   const session = await getSession();
   const frames = Math.ceil(samples.length / WINDOW);
@@ -56,7 +54,6 @@ async function run(samples) {
   let state = new ort.Tensor('float32', new Float32Array(2 * 128), [2, 1, 128]);
 
   for (let f = 0; f < frames; f++) {
-    if (cancelled) return null;
     const from = f * WINDOW;
     const chunk = samples.subarray(from, Math.min(from + WINDOW, samples.length));
     buffer.set(chunk, CONTEXT);
@@ -79,10 +76,6 @@ async function run(samples) {
 
 self.onmessage = async (event) => {
   const { type, samples } = event.data;
-  if (type === 'cancel') {
-    cancelled = true;
-    return;
-  }
   // Load the model, before the samples are ready: a run has started once it
   // has, and a model that cannot load is said while its dialog is still open.
   if (type === 'load') {
@@ -94,12 +87,12 @@ self.onmessage = async (event) => {
     }
     return;
   }
+  // A stop terminates this worker (speechProbabilities.js): the loop below
+  // awaits the model on every frame and would read a message only at its end.
   if (type !== 'run') return;
-  cancelled = false;
   try {
     const probs = await run(samples);
-    if (probs) self.postMessage({ type: 'result', probs }, [probs.buffer]);
-    else self.postMessage({ type: 'cancelled' });
+    self.postMessage({ type: 'result', probs }, [probs.buffer]);
   } catch (error) {
     self.postMessage({ type: 'error', message: error?.message ?? String(error) });
   }
