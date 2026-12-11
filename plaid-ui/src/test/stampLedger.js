@@ -30,11 +30,11 @@ export const CLEARED = 'cleared';
 const STAMP_KEYS = [PROV.key, PROV.sourceKey, PROV.confirmedKey];
 
 /** The stamp keys of `md` that hold a value. */
-export const stampOf = (md) =>
+const stampOf = (md) =>
   Object.fromEntries(STAMP_KEYS.filter((k) => md?.[k] != null).map((k) => [k, md[k]]));
 
 /** The provenance keys of `md` that hold a value. */
-export const provOnly = (md) =>
+const provOnly = (md) =>
   Object.fromEntries(PROVENANCE_KEYS.filter((k) => md?.[k] != null).map((k) => [k, md[k]]));
 
 const same = (a, b) => JSON.stringify(stampOf(a)) === JSON.stringify(stampOf(b));

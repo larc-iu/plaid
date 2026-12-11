@@ -77,7 +77,7 @@ const lemma = (d, value) => d.layerInfo.lemmaLayer.spans.find((s) => s.value ===
 const relation = (d, value) => d.layerInfo.relationLayer.relations.find((r) => r.value === value);
 const sentence = (d) => d.layerInfo.sentenceTokenLayer.tokens[0];
 
-export const TABLE = {
+const TABLE = {
   setDocumentMetadata: {
     run: (d) => d.setDocumentMetadata('note', 'x'),
     contributor: NONE,

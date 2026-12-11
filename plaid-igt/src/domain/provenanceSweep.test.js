@@ -215,7 +215,7 @@ const ANALYSIS = {
 };
 const analysisOf = () => structuredClone(ANALYSIS);
 
-export const TABLE = {
+const TABLE = {
   // spans.js
   updateTokenSpan: {
     run: (d) => d.updateTokenSpan('w-1', 'POS', 'PRON'),
@@ -511,7 +511,7 @@ function open(user, server) {
     'documents.get': () => structuredClone(doc.raw),
     'projects.get': () => PROJECT,
     'vocabLayers.get': (id) => {
-      const { vocabLinks, ...rest } = VOCABULARIES()[id] ?? { id, items: [] };
+      const { vocabLinks: _links, ...rest } = VOCABULARIES()[id] ?? { id, items: [] };
       return { ...rest, project: PROJECT.id };
     },
     query: () => ({ results: [] }),

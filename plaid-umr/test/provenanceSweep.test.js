@@ -79,7 +79,7 @@ const PENMAN = `(s1l / leave-02
     :ARG0 (s1c / country)
     :purpose (s1q / quit-01))`;
 
-export const TABLE = {
+const TABLE = {
   // Taking a vocabulary entry's new value needs an entry that changed:
   // test/entryChange.test.js holds what it stamps (the value edit stamp).
   takeEntryValue: {
