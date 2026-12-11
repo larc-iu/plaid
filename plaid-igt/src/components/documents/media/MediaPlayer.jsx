@@ -380,7 +380,7 @@ export const MediaPlayer = memo(function MediaPlayer({
             <VadDetection
               mediaOps={mediaOps}
               readOnly={!canWrite}
-              disabled={mediaOps.isLoadingMedia || !mediaOps.mediaBlob}
+              disabled={mediaOps.isLoadingMedia || !mediaOps.authenticatedMediaUrl}
             />
             {actions}
             <MediaHelpPopover />

@@ -468,3 +468,103 @@ describe('the waveform before the file is here', () => {
     await view.unmount();
   });
 });
+
+describe("the waveform from core's envelope", () => {
+  // Core's file for a recording of one channel and `peaks`, as
+  // plaid.media.envelope writes it.
+  const served = (peaks, { channels = 1, version = 1 } = {}) => {
+    const lanes = channels > 1 ? channels : 0;
+    const b = new ArrayBuffer(32 + 4 * peaks.length * (1 + lanes));
+    const v = new DataView(b);
+    [...'PLWE'].forEach((c, i) => v.setUint8(i, c.charCodeAt(0)));
+    v.setUint16(4, version, true);
+    v.setUint16(6, channels, true);
+    v.setUint16(8, lanes, true);
+    v.setUint32(12, peaks.length, true);
+    for (let k = 0; k <= lanes; k += 1) {
+      peaks.forEach((p, i) => v.setFloat32(32 + 4 * (k * peaks.length + i), p, true));
+    }
+    return b;
+  };
+  const ProbeServed = ({ mediaKey, fetchEnvelope, perChannel = false, blob = null }) => {
+    const view = useWaveform({ mediaBlob: blob, mediaKey, duration: 2, perChannel, fetchEnvelope });
+    api = view;
+    useEffect(() => {
+      const picture = view.envelope ? `drawn:${[...view.envelope.peaks].join(',')}` : 'none';
+      if (seq[seq.length - 1] !== picture) seq.push(picture);
+    });
+    return null;
+  };
+
+  it('draws it at once, keeps it in the browser under the same key, and needs no file', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const fetchEnvelope = vi.fn(async () => served([0.5, 0.25]));
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} />,
+    );
+    await settle(view);
+    expect(fetchEnvelope).toHaveBeenCalledWith(false);
+    expect(seq).toEqual(['none', 'drawn:0.5,0.25']);
+    expect(api.channelCount).toBe(1);
+    expect(api.needsFile).toBe(false);
+    expect(kept.writes).toEqual([key]);
+    await view.unmount();
+  });
+
+  it('asks for lanes for a recording with a speaker per channel, under that key', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const fetchEnvelope = vi.fn(async () => served([0.5, 0.25], { channels: 2 }));
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} perChannel />,
+    );
+    await settle(view);
+    expect(fetchEnvelope).toHaveBeenCalledWith(true);
+    expect(api.envelopes).toHaveLength(2);
+    expect(kept.writes).toEqual([`${key}#channels`]);
+    await view.unmount();
+  });
+
+  it('is not asked for an envelope the browser kept', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    kept.map.set(key, {
+      envelope: { peaks: Float32Array.from([4, 5]), level: 1 },
+      envelopes: null,
+      channelCount: 1,
+    });
+    const fetchEnvelope = vi.fn(async () => served([0.5]));
+    const view = await renderComponent(
+      <ProbeServed mediaKey={key} fetchEnvelope={fetchEnvelope} />,
+    );
+    await settle(view);
+    expect(fetchEnvelope).not.toHaveBeenCalled();
+    expect(seq).toEqual(['none', 'drawn:4,5']);
+    await view.unmount();
+  });
+
+  for (const [what, answer] of [
+    ['none', async () => null],
+    ['a failure', async () => Promise.reject(new Error('offline'))],
+    ['another format version', async () => served([0.5], { version: 2 })],
+  ]) {
+    it(`needs the file when core answers ${what}, and draws from it as before`, async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const key = `/media?v=${(nextKey += 1)}`;
+      const view = await renderComponent(<ProbeServed mediaKey={key} fetchEnvelope={answer} />);
+      await settle(view);
+      expect(api.needsFile).toBe(true);
+      expect(seq).toEqual(['none']);
+      await view.rerender(
+        <ProbeServed mediaKey={key} fetchEnvelope={answer} blob={recording(key)} />,
+      );
+      await settle(view);
+      await view.step(async () => {
+        decodes[0].finish(decoded([3, 1]));
+        await Promise.resolve();
+      });
+      await settle(view);
+      expect(seq).toEqual(['none', 'drawn:3,1']);
+      expect(api.needsFile).toBe(false);
+      await view.unmount();
+    });
+  }
+});

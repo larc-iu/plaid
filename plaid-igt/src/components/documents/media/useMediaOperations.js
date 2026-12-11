@@ -43,6 +43,7 @@ import { createPlaybackClock } from './playbackClock.js';
 import { readTimelineView } from './timelineView.js';
 import { clampZoom } from './useTimelineOperations.js';
 import { useWaveform } from './useWaveform.js';
+import { mediaVersionOf } from './serverEnvelope.js';
 import { readRecording } from './recordingRead.js';
 import { mediaFingerprintByRange } from '../../../domain/media/mediaFingerprint.js';
 import { setUpload, subscribeUpload, takeEndedBy, uploadOf } from './uploadUnderWay.js';
@@ -317,13 +318,20 @@ export const useMediaOperations = () => {
   // one recording, for a few hours, and nothing else. The element streams it
   // and seeks by range at once.
   //
-  // The waveform and speech detection still read the whole file, so it is
+  // The waveform and speech detection may still read the whole file, so it is
   // fetched as well, through the same link (this page's own session, never
   // whichever login another tab left in storage), behind the player and never
   // holding it up: it starts once the element has read the file's header, or
   // has failed for good. Started with the link, on a slow line it took most of
   // the bandwidth from the element's first read, and the player waited seconds
   // for it.
+  //
+  // And only once something needs it (`wantWhole`): the waveform when neither
+  // the browser's cache nor core has its envelope (core keeps one for a PCM
+  // WAV), speech detection when it runs, and the recording's print when the
+  // document keeps proposals and a read by range gave none. An hour of WAV is
+  // 700 MB, which the waveform no longer waits on and a reader who only reads
+  // the transcript never fetches.
   const mediaSrcUrl = doc.document.mediaUrl;
   const documentId = doc.document.id;
   // `url` is the link the element plays. `key` is the versioned media URL,
@@ -349,6 +357,14 @@ export const useMediaOperations = () => {
   // The length and lanes the waveform is drawn at, for the whole-file read to
   // compute a WAV's envelope as it comes (set below, once they are known).
   const envelopeAskRef = useRef(null);
+  // Whether the element is done with its first read of this recording
+  // (`ready`), and whether anything has asked for the whole file (`wanted`).
+  const wholeGateRef = useRef({ ready: false, wanted: false });
+  // The print by range of the recording on screen, waiting for the element.
+  const printByRangeRef = useRef(null);
+  // Those waiting on the whole file (loadMediaBlob), told when it comes or
+  // its read fails.
+  const blobWaitersRef = useRef([]);
 
   useEffect(() => {
     // Clear eagerly so a stale recording never shows under a new (or deleted)
@@ -361,6 +377,9 @@ export const useMediaOperations = () => {
     relinkRef.current = { key: mediaSrcUrl, renewedAt: null, resume: null };
     readWholeRef.current = null;
     waitingWholeRef.current = null;
+    wholeGateRef.current = { ready: false, wanted: false };
+    printByRangeRef.current = null;
+    for (const resolve of blobWaitersRef.current.splice(0)) resolve(null);
     // The element may still be reading the old link, and an error from it is
     // not this recording's. Another recording starts at its start, and so does
     // the needle.
@@ -375,15 +394,8 @@ export const useMediaOperations = () => {
     const reading = new AbortController();
     setIsLoadingMedia(true);
 
-    let printing = false;
     const readWhole = async (url) => {
       readWholeRef.current = null;
-      if (!printing) {
-        printing = true;
-        mediaFingerprintByRange(url, { signal: reading.signal }).then((print) => {
-          if (!cancelled && print) setMedia((m) => ({ ...m, print }));
-        });
-      }
       try {
         const ask = envelopeAskRef.current;
         const read = readRecording(url, {
@@ -400,8 +412,19 @@ export const useMediaOperations = () => {
         // it again.
         if (cancelled) return;
         readWholeRef.current = readWhole;
+        for (const resolve of blobWaitersRef.current.splice(0)) resolve(null);
         console.error('Failed to read the whole recording:', error);
       }
+    };
+    // The print by range, read once the element has its header (below):
+    // `printDone` once it has answered, with a print or with none.
+    printByRangeRef.current = (url) => {
+      printByRangeRef.current = null;
+      mediaFingerprintByRange(url, { signal: reading.signal })
+        .catch(() => null)
+        .then((print) => {
+          if (!cancelled) setMedia((m) => ({ ...m, print: print ?? null, printDone: true }));
+        });
     };
 
     (async () => {
@@ -433,6 +456,31 @@ export const useMediaOperations = () => {
     waitingWholeRef.current = null;
     if (readWhole && mediaUrlRef.current) readWhole(mediaUrlRef.current);
   }, []);
+  // The element is done with its first read of this recording: the print by
+  // range may start, and the whole-file read when something wants it.
+  const elementDone = useCallback(() => {
+    wholeGateRef.current.ready = true;
+    if (wholeGateRef.current.wanted) startWaitingWhole();
+    if (printByRangeRef.current && mediaUrlRef.current) {
+      printByRangeRef.current(mediaUrlRef.current);
+    }
+  }, [startWaitingWhole]);
+  // Ask for the whole file. A read that failed is tried again.
+  const wantWhole = useCallback(() => {
+    wholeGateRef.current.wanted = true;
+    if (wholeGateRef.current.ready) startWaitingWhole();
+    if (!mediaBlobRef.current && readWholeRef.current && mediaUrlRef.current) {
+      readWholeRef.current(mediaUrlRef.current);
+    }
+  }, [startWaitingWhole]);
+  // The whole file, read for whoever asks: null when its read fails or the
+  // recording changes first.
+  const loadMediaBlob = useCallback(() => {
+    if (mediaBlobRef.current) return Promise.resolve(mediaBlobRef.current);
+    const waiting = new Promise((resolve) => blobWaitersRef.current.push(resolve));
+    wantWhole();
+    return waiting;
+  }, [wantWhole]);
 
   // Ask for a new link and carry on from where playback was. `force` is the
   // person asking (Try again), which is always honoured.
@@ -488,10 +536,10 @@ export const useMediaOperations = () => {
       // the old recording's.
       if (!mediaUrlRef.current) return false;
       const renewing = code !== MEDIA_ERR_DECODE && renewLink();
-      if (!renewing) startWaitingWhole();
+      if (!renewing) elementDone();
       return renewing;
     },
-    [renewLink, startWaitingWhole],
+    [renewLink, elementDone],
   );
   const retryMedia = useCallback(() => renewLink({ force: true }), [renewLink]);
 
@@ -531,13 +579,34 @@ export const useMediaOperations = () => {
   // channel when the channels are speakers. The decode is also where the
   // channel count comes from for anything but a WAV.
   envelopeAskRef.current = { duration, perChannel: !!storedSpeakers };
+  // Core's envelope of the recording, at the version on screen.
+  const fetchEnvelope = useCallback(
+    (perChannel) =>
+      client.documents.mediaEnvelope
+        ? client.documents.mediaEnvelope(documentId, {
+            version: mediaVersionOf(mediaSrcUrl) ?? undefined,
+            lanes: perChannel,
+          })
+        : Promise.resolve(null),
+    [client, documentId, mediaSrcUrl],
+  );
   const waveform = useWaveform({
     mediaBlob,
     mediaKey: mediaBlobKey ?? null,
     duration,
     perChannel: !!storedSpeakers,
     reading: media.reading ?? null,
+    fetchEnvelope,
   });
+  // The waveform reads the whole file only when nothing else had its
+  // envelope.
+  useEffect(() => {
+    if (waveform.needsFile) wantWhole();
+  }, [waveform.needsFile, wantWhole]);
+  // Whoever waits on the whole file has it.
+  useEffect(() => {
+    if (mediaBlob) for (const resolve of blobWaitersRef.current.splice(0)) resolve(mediaBlob);
+  }, [mediaBlob]);
 
   // How many channels the recording has: off a WAV's header the moment the
   // file is here, else from the decode. Null until known.
@@ -636,7 +705,7 @@ export const useMediaOperations = () => {
       loadedUrlRef.current = url;
       setLoadedUrl(url);
       setMediaLoadError(null);
-      startWaitingWhole();
+      elementDone();
       // A new link for the same recording goes on from where the old one was.
       const resume = relinkRef.current.resume;
       const el = mediaElementRef.current;
@@ -653,7 +722,7 @@ export const useMediaOperations = () => {
         setCurrentTime(kept);
       }
     },
-    [startWaitingWhole, doc, setCurrentTime],
+    [elementDone, doc, setCurrentTime],
   );
   // The element, only once it has its file.
   const playableElement = useCallback(() => {
@@ -679,8 +748,16 @@ export const useMediaOperations = () => {
     },
     [doc],
   );
+  // Proposals kept on the document are shown once the recording's print says
+  // they are this recording's. A recording too small to print by range is
+  // printed from the whole file, read for that alone.
+  const keptProposals = !!doc.storedMetadata[VAD_METADATA_KEY];
+  useEffect(() => {
+    if (keptProposals && media.printDone && !media.print) wantWhole();
+  }, [keptProposals, media.printDone, media.print, wantWhole]);
   const vad = useVadProposals({
     mediaBlob,
+    loadMediaBlob,
     mediaPrint: media.print ?? null,
     mediaKey: mediaSrcUrl,
     alignmentTokens,

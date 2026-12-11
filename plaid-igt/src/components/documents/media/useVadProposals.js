@@ -114,7 +114,10 @@ const payloadOf = (media, madeBy, regions, dismissed) =>
     : null;
 
 /**
- * @param {Blob|null} mediaBlob     the recording, already fetched for playback
+ * @param {Blob|null} mediaBlob     the recording, once the whole file is here
+ * @param {Function|null} loadMediaBlob  reads the whole file when it is not:
+ *                                  a Promise of the Blob, or of null when the
+ *                                  read fails
  * @param {string|null} mediaPrint  the recording's print when it was read
  *                                  before the whole file came, else null
  * @param {string|null} mediaKey    changes when the recording does, to drop the analysis
@@ -128,6 +131,7 @@ const payloadOf = (media, madeBy, regions, dismissed) =>
  */
 export function useVadProposals({
   mediaBlob,
+  loadMediaBlob = null,
   mediaPrint = null,
   mediaKey,
   alignmentTokens,
@@ -268,10 +272,12 @@ export function useVadProposals({
   // `channels` (`[{ channel, speaker }]`) the model listens to each chosen
   // channel in turn, and each one's proposals carry its speaker.
   //
-  // The run has started at once (`onStarted`), with the recording loaded: the
-  // model loads as part of it, so a wait for the model has the banner's clock
-  // and Stop, and a model that does not load is a failed run. Only a recording
-  // not loaded yet is a launch that did not start, `{ started: false, error }`.
+  // The run has started at once (`onStarted`): the whole file, when it is not
+  // here yet (loadMediaBlob), and the model load as part of it, so a wait for
+  // either has the banner's clock and Stop, and a recording that cannot be read
+  // or a model that does not load is a failed run. Only a recording that
+  // cannot be read at all is a launch that did not start, `{ started: false,
+  // error }`.
   // The proposals on screen stay until the run lands its own, so a run stopped
   // or failed leaves them as they were. `onStep(i)` names the channel a run
   // over several is on, `onModelReady` says the model has loaded for it, and
@@ -283,7 +289,7 @@ export function useVadProposals({
   // Detect), or restore's.
   const detect = useCallback(
     async ({ channels = null, onStarted, onStep, onModelReady, onProgress } = {}) => {
-      if (!mediaBlob) {
+      if (!mediaBlob && !loadMediaBlob) {
         return { started: false, outcome: 'failed', error: t('The recording has not loaded.') };
       }
       abortRef.current?.abort('replaced');
@@ -303,11 +309,25 @@ export function useVadProposals({
       };
       const runs = channels?.length ? channels : [{ channel: null, speaker: undefined }];
       try {
+        // The whole file, read now if nothing has read it yet.
+        const blob =
+          mediaBlob ??
+          (await Promise.race([
+            loadMediaBlob(),
+            new Promise((resolve) =>
+              controller.signal.addEventListener('abort', () => resolve(null), { once: true }),
+            ),
+          ]));
+        if (controller.signal.aborted) {
+          if (abortRef.current === controller) settleToWhatIsThere();
+          return stopped();
+        }
+        if (!blob) throw new Error(t('The recording has not loaded.'));
         const results = [];
         for (const [i, run] of runs.entries()) {
           if (runs.length > 1) onStep?.(i);
           shownAt = 0;
-          const result = await speechProbabilities(mediaBlob, {
+          const result = await speechProbabilities(blob, {
             onReady: onModelReady,
             onProgress: progress,
             signal: controller.signal,
@@ -351,7 +371,7 @@ export function useVadProposals({
         return { started, outcome: 'failed', error: said };
       }
     },
-    [mediaBlob, settleToWhatIsThere],
+    [mediaBlob, loadMediaBlob, settleToWhatIsThere],
   );
 
   // A `detect-speech` service's regions, taken as proposals like the model's.
