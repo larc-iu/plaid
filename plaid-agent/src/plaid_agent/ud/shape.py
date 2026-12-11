@@ -24,8 +24,10 @@ multi-word token that a later read cannot tell apart.
 
 from typing import Any, Dict, List
 
+from plaid_client import metadata_ops
 
 from ..core.bidi import qv
+from ..core.plan import held_of
 from ..core.refs import clip
 from .project import LEMMA_FROM_FORM, Token, UdDoc, Word, is_virtual, visible, word_ref
 from .tools import ToolError, Workspace, resolve_in
@@ -317,6 +319,7 @@ def t_split_token(ws: Workspace, document: str = None, ref: str = None, parts=No
         'pieces': [list(p) for p in pieces], 'keep': keep, 'dealt': dealt,
         'word_ids': [w.id for w in words], 'existing_word_ids': [w.id for w in token.words],
         'new_parts': new_parts,
+        **held_of([token.metadata]),
         # The sentence's words once this runs, for the refusals that meet a
         # word it renumbers or makes (tools._after_plan).
         'forms': [f for f, _ in after], 'after_ids': [i for _, i in after],
@@ -350,7 +353,7 @@ def t_split_token(ws: Workspace, document: str = None, ref: str = None, parts=No
     return out.rstrip()
 
 
-def apply_split_token(op: Dict[str, Any], b, stamp) -> None:
+def apply_split_token(op: Dict[str, Any], b, stamp, stamps=None) -> None:
     """The split, as one change. The words go to their parts first, so no
     word straddles a cut and the token's split re-homes them by where they
     stand; then the token is cut at the start of each later part, keeping its
@@ -376,6 +379,13 @@ def apply_split_token(op: Dict[str, Any], b, stamp) -> None:
         was = (base if i == 0 else x, pieces[i + 1][0] if i < n - 1 else end)
         if was != (x, y):
             b.add(lambda batch, t=ids[i], x=x, y=y: batch.tokens.update(t, begin=x, end=y))
+    # Every part takes the editor's reshape stamp of the token as read:
+    # nothing for an unmarked one (``Stamps.reshape_patch``). Each part made
+    # holds what the server copied onto it (preserveOnSplit).
+    patch = stamps.reshape_patch(op.get('held')) if stamps else None
+    if patch:
+        for t in ids:
+            b.add(lambda batch, t=t: batch.tokens.patch_metadata(t, metadata_ops(patch)))
     prov = stamp()
     made = [(i, b.new_id()) for i in op.get('new_parts') or []]
     if made:

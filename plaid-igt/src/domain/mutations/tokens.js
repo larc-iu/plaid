@@ -291,8 +291,8 @@ export const tokenMutations = {
     // provenance its layer preserves on a split, so both halves are stamped
     // here as one edit, and a transcription of the whole word stays off the
     // right half.
-    const leftPatch = survivorPatch(token.metadata, {}, (m) => this.editStamp(m));
-    const rightMetadata = newHalfMetadata(token.metadata, (m) => this.editStamp(m));
+    const leftPatch = survivorPatch(token.metadata, {}, (m) => this.reshapeStamp(m));
+    const rightMetadata = newHalfMetadata(token.metadata, (m) => this.reshapeStamp(m));
     const rightId = pendingId();
 
     const textId = info.primaryTextLayer?.text?.id;
@@ -384,7 +384,7 @@ export const tokenMutations = {
     // machine-made one would absorb the machine origin and leave a
     // transcription of one word standing for several.
     const inherited = survivingProvenance(toMerge.map((tok) => tok.metadata));
-    const patch = survivorPatch(firstToken.metadata, inherited, (m) => this.editStamp(m));
+    const patch = survivorPatch(firstToken.metadata, inherited, (m) => this.reshapeStamp(m));
     const removedWordIds = new Set(toMerge.slice(1).map((tok) => tok.id));
     const removedMorphIds = new Set(coincident);
     // Punctuation tokens between the words (ud's, say) read as text here, so

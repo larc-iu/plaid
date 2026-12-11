@@ -32,6 +32,7 @@ from .retyped import (NO_EXACT_LISTED, PLANNED, gone_words, held_by, later, list
 from .tools import (reshape_guards, refuse_comment_and_text_edit, refuse_shape_and_analysis,
                     refuse_shape_and_respell, refuse_text_in_deleted_sentence)
 from .workspace import Workspace, _need, _refs
+from ..core.plan import held_of
 
 
 def refuse_rule_on_merged(ws: Workspace, op) -> None:
@@ -309,6 +310,7 @@ def t_split_word(ws: Workspace, document: str, ref: str, at) -> str:
     ws.add_op({'kind': 'split_word', 'word_id': w.id, 'position': w.begin + cut,
                **({'space': cut - end} if cut > end else {}),
                'token_at': {'begin': w.begin, 'end': w.end}, 'morpheme_ids': morphs,
+               **held_of([w.metadata]),
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)} {qv(w.surface)}', f'split into {qv(left)} + {qv(right)}{note}')})
     return ws.planned_note(1)
 
@@ -383,6 +385,7 @@ def t_merge_words(ws: Workspace, document: str, refs) -> str:
     s = next(s for s in doc.sentences if s.id in sents)
     op = {'kind': 'merge_words', 'document_id': doc.id, 'word_id': first.id, 'other_ids': [w.id for w in words[1:]],
           'morpheme_ids': morphs, 'spans': spans, 'links': links,
+          **held_of([w.metadata for w in words], merge=True),
           'mwe_ids': [l.id for l in collapsed],
           **labelled(f'{ws.doc_label(doc.id)} s{s.index}',
                      'merge ' + ' + '.join(f'w{w.index} {qv(w.surface)}' for w in words) + f' → {qv(merged)}{note}')}
@@ -472,7 +475,7 @@ def t_split_sentence(ws: Workspace, document: str, ref: str, before_word: int) -
                for i, op in enumerate(ws.ops) if op.get('kind') == 'link_phrase']
     note += split_mwe_note(doc, s, n, planned)
     ws.add_op({'kind': 'split_sentence', 'sentence_id': s.id, 'position': w.begin,
-               'token_at': {'begin': s.begin, 'end': s.end},
+               'token_at': {'begin': s.begin, 'end': s.end}, **held_of([s.metadata]),
                **labelled(f'{ws.doc_label(doc.id)} {plain_ref(doc, ref)}',
                           f'split before w{n} {qv(w.surface)} → {qv(left[:40])} | {qv(right[:40])}{note}')})
     return ws.planned_note(1)
@@ -565,6 +568,7 @@ def t_merge_sentences(ws: Workspace, document: str, ref: str) -> str:
     comb = _combined_values(spans, ws.project)
     links = link_merge(prev, s)
     op = {'kind': 'merge_sentences', 'sentence_id': prev.id, 'other_id': s.id, 'spans': spans,
+          **held_of([prev.metadata, s.metadata], merge=True),
           **({'links': links} if links else {}),
           **labelled(ws.doc_label(doc.id), f'merge s{s.index} {qv(s.text[:30])} into s{prev.index} {qv(prev.text[:30])}'
                      + (f' (values combined: {comb})' if comb else ''))}

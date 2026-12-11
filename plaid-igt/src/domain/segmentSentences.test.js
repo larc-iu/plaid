@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, resetIds, makeIgtDoc, settle } from './test-helpers.js';
 import { segmentServer } from '../test/segmentServer.js';
 import { newSegmentSentenceCuts, sentenceOfSegment } from './segments.js';
-import { PROV } from '@larc-iu/plaid-client';
+import { PROV, PROVENANCE_KEYS } from '@larc-iu/plaid-client';
 
 beforeEach(() => resetIds());
 
@@ -228,7 +228,7 @@ describe('a new segment on a document with sentences', () => {
     ]);
   });
 
-  it('for a contributor, the new sentence is marked contributed', async () => {
+  it("for a contributor, the new sentence carries no mark, as a person's sentence never does", async () => {
     const server = segmentServer(machineSecond());
     const doc = makeIgtDoc({
       raw: structuredClone(server.stored),
@@ -241,8 +241,10 @@ describe('a new segment on a document with sentences', () => {
     await doc.createAlignment({ text: 'Gamma', timeBegin: 8, timeEnd: 9 });
     await idle(doc);
     const last = [...sentL(server.stored).tokens].sort((a, b) => a.begin - b.begin).at(-1);
-    expect(last.metadata?.[PROV.key]).toBe(PROV.CONTRIBUTED);
-    expect(sentL(doc._raw).tokens.find((t) => t.id === last.id).metadata).toEqual(last.metadata);
+    for (const key of PROVENANCE_KEYS) expect(last.metadata?.[key]).toBeUndefined();
+    expect(sentL(doc._raw).tokens.find((t) => t.id === last.id).metadata ?? {}).toEqual(
+      last.metadata ?? {},
+    );
   });
 });
 

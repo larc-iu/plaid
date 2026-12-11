@@ -118,11 +118,11 @@ const pushAlignmentToken = (infoNext, token) => {
 // shown on the sentences as its insert left them, each as the server makes
 // it: the sentence cut keeps its id and what is on it, on the piece after the
 // cut with `keep: 'right'`, else on the piece before. The other piece is new
-// under the cut's id. It holds only the text the person typed, so it is
-// theirs: `cut.metadata` is the writer's create stamp (none for a verifier,
-// `contributed` for a contributor), which the batch writes over whatever
-// provenance the server copied onto it (`newHalfOps`). A cut whose sentence is not there to cut is left
-// out: the server refuses the write, and the document is read again.
+// under the cut's id. It holds only the text the person typed, and a
+// sentence a person makes carries no mark: `cut.metadata` is null, and the
+// batch deletes whatever provenance the server copied onto it
+// (`newHalfOps`). A cut whose sentence is not there to cut is left out: the
+// server refuses the write, and the document is read again.
 const showSentenceCuts = (infoNext, textId, cuts) => {
   const layer = infoNext.sentenceTokenLayer;
   if (!cuts.length || !Array.isArray(layer?.tokens)) return;
@@ -1611,11 +1611,12 @@ export const alignmentMutations = {
         ...plan.token,
         metadata: plan.metadata ?? metadata,
       },
-      // The new text's sentence is made by the person writing: it takes the
-      // stamp of what they create, as the segment does, not the stamp of an
-      // edit of the sentence it was cut from (a verifier's edit of machine
-      // material confirms it, which would still call typed text machine-made).
-      cuts: (plan.cuts ?? []).map((cut) => ({ ...cut, metadata: this.createStamp ?? null })),
+      // The new text's sentence is made by the person writing, and a
+      // sentence a person makes carries no mark (the writer's policy,
+      // `reshapeStamp`), from a verifier or a contributor alike. So it
+      // holds none of the stamp of the sentence it was cut from, which
+      // keeps its own: typed text never reads as machine-made.
+      cuts: (plan.cuts ?? []).map((cut) => ({ ...cut, metadata: null })),
       seeded: plan.seeded?.map((s) => ({ ...s, text: textId })) ?? null,
     });
     const show = (m) => (next, infoNext, vocabs) => {

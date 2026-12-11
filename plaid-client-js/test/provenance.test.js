@@ -7,6 +7,7 @@ import {
   REVIEW_KEY, readReview, reviewsAnyone, projectRole, isReviewed, withReviewedUser, writerPolicy,
   DEFAULT_CONFIDENCE_THRESHOLD, readConfidenceThreshold, machineProb, isDoubtful,
   VALUE_PROBS_KEY, FORM_PROBS_KEY, readValueProbs, sameStoredValue,
+  provenanceOf, survivingProvenance, survivorPatch,
 } from '../src/provenance.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -392,4 +393,25 @@ test('sameStoredValue: the same value in another Unicode form is the same', () =
     writerPolicy(null).valueEditStamp(M, { changes: !sameStoredValue(nfc, nfd), value: nfd }),
     { provConfirmed: true },
   );
+});
+
+// Word and sentence tokens a person makes, splits or merges carry no mark,
+// and a marked one is stamped by the writer's edit stamp. The table is shared
+// with the Python client (tests/test_provenance.py).
+const reshapeCases = JSON.parse(
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'reshape-stamps.json'), 'utf8'),
+);
+
+test('reshapeStamp and survivorPatch give every row of the shared table', () => {
+  for (const c of reshapeCases) {
+    const policy = writerPolicy(c.contributor);
+    assert.deepEqual(policy.reshapeStamp(c.own), c.stamp, c.why);
+    const patch = survivorPatch(c.own, survivingProvenance(c.inputs), policy.reshapeStamp);
+    assert.deepEqual(patch, c.patch, c.why);
+  }
+});
+
+test('provenanceOf keeps only the provenance keys', () => {
+  assert.deepEqual(provenanceOf({ prov: 'inferred', form: 'ka', provProb: 0.5 }), { prov: 'inferred', provProb: 0.5 });
+  assert.deepEqual(provenanceOf(null), {});
 });

@@ -41,10 +41,12 @@ cut. One whose head points nowhere is left alone rather than guessed at.
 from typing import Any, Dict, List, Optional
 
 from plaid_client.constraints import same_ancestor_layer
-from plaid_client.provenance import PROVENANCE_KEYS
+from plaid_client import metadata_ops
+from plaid_client.provenance import PROVENANCE_KEYS, surviving_provenance
 
 from ..core.bidi import qv
 from ..core.loss import _token_layers, other_layers_crossing
+from ..core.plan import held_of
 from ..core.refs import clip
 from .project import Sentence, UdDoc, Word, resolve, space_refusal, word_ref
 from .tools import ToolError, Workspace, resolve_in
@@ -221,6 +223,7 @@ def t_split_sentence(ws: Workspace, document: str = None, ref: str = None) -> st
         'kind': 'split_sentence',
         'document_id': doc.id,
         'sentence_id': sentence.id,
+        **held_of([sentence.metadata]),
         'char_pos': thing.token.begin,
         # The sentence's extent as read: the cut moves with the sentence when
         # an edit before it has moved it (core.fingerprint, `token_at`).
@@ -339,6 +342,8 @@ def merge_op(ws: Workspace, doc, ref: str):
     between = [i for i, b, e in doc.wordless if before.end <= b and e <= sentence.begin]
     if between:
         op['between_ids'] = between
+    op.update(held_of([before.metadata] + [doc.wordless_metadata.get(i) for i in between]
+                      + [sentence.metadata], merge=True))
     # The sentence before keeps its fields, and the joined ones' fields go
     # with them (R54): the card names them.
     fields = [k for m in [doc.wordless_metadata.get(i) or {} for i in between] + [sentence.metadata]
@@ -390,7 +395,7 @@ def t_merge_sentences(ws: Workspace, document: str = None, ref: str = None, root
             + (f', and {root_op["label"]}' if root_op else '') + '. Sentences after them renumber.' + gone)
 
 
-def apply_split_sentence(op: Dict[str, Any], b, stamp) -> None:
+def apply_split_sentence(op: Dict[str, Any], b, stamp, stamps=None) -> None:
     """The split, after the crossing rows of any layer that declares no rule
     against them (``delete_relation_ids``). The relations it leaves across the
     new boundary on a layer that does declare one (and so the suppressors over
@@ -407,9 +412,22 @@ def apply_split_sentence(op: Dict[str, Any], b, stamp) -> None:
     """
     if op.get('delete_relation_ids'):
         b.add(lambda batch, ids=list(op['delete_relation_ids']): batch.relations.bulk_delete(ids))
-    b.add(lambda batch, o=op: batch.tokens.split(o['sentence_id'], o['char_pos'], id=b.new_id()))
+    made = b.new_id()
+    b.add(lambda batch, o=op: batch.tokens.split(o['sentence_id'], o['char_pos'], id=made))
+    # Both halves take the editor's reshape stamp of the sentence as read:
+    # nothing for an unmarked one (``Stamps.reshape_patch``).
+    patch = stamps.reshape_patch(op.get('held')) if stamps else None
+    if patch:
+        for t in (op['sentence_id'], made):
+            b.add(lambda batch, t=t: batch.tokens.patch_metadata(t, metadata_ops(patch)))
 
 
-def apply_merge_sentences(op: Dict[str, Any], b, stamp) -> None:
+def apply_merge_sentences(op: Dict[str, Any], b, stamp, stamps=None) -> None:
     for joined in list(op.get('between_ids') or []) + [op['sentence_id']]:
         b.add(lambda batch, o=op, j=joined: batch.tokens.merge(o['previous_id'], j))
+    # The sentence kept takes the provenance of the one that most needs
+    # review, then the editor's reshape stamp: nothing when none was marked.
+    held = list(op.get('held') or [])
+    patch = stamps.reshape_patch(held[0] if held else None, surviving_provenance(held)) if stamps else None
+    if patch:
+        b.add(lambda batch, o=op: batch.tokens.patch_metadata(o['previous_id'], metadata_ops(patch)))

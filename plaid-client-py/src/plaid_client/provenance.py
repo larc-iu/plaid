@@ -381,6 +381,49 @@ def read_value_probs(metadata, key=VALUE_PROBS_KEY):
     return probs or None
 
 
+# --- reshapes: what a word or sentence carries through a split or merge -------
+
+def provenance_of(metadata):
+    """Just the provenance keys of a metadata dict."""
+    md = metadata or {}
+    return {k: md[k] for k in PROVENANCE_KEYS if k in md}
+
+
+def surviving_provenance(metadatas):
+    """Of several entities joined into one (tokens merged, spans joined),
+    whose provenance the one left takes: the first that still needs review,
+    else the first that carries any, else none. Unreviewed work is seen, not
+    absorbed. The JS client's ``survivingProvenance``."""
+    carrying = [m for m in (metadatas or []) if m and m.get(PROV_KEY) is not None]
+    chosen = next((m for m in carrying if needs_review(m)), carrying[0] if carrying else None)
+    return provenance_of(chosen)
+
+
+def _with_fragment(metadata, fragment):
+    out = dict(metadata or {})
+    for k, v in (fragment or {}).items():
+        if v is None:
+            out.pop(k, None)
+        else:
+            out[k] = v
+    return out
+
+
+def survivor_patch(own, inherited, stamp):
+    """The metadata patch for a token that SURVIVES a reshape (the left half
+    of a split, the survivor of a merge): the provenance it inherits
+    (``inherited``, :func:`surviving_provenance` of a merge's inputs, or
+    nothing) and ``stamp`` of the result, only the keys that change anything.
+    ``None`` when there is nothing to write. ``stamp`` is the writer's
+    :meth:`WriterPolicy.reshape_stamp` for a word or a sentence. The JS
+    client's ``survivorPatch``."""
+    own = own or {}
+    provenance = inherited if inherited else provenance_of(own)
+    patch = {**provenance, **(stamp(_with_fragment(own, provenance)) or {})}
+    patch = {k: v for k, v in patch.items() if not (k in own and own[k] == v)}
+    return patch or None
+
+
 # --- the writer's policy: what a person's writes carry --------------------------
 
 def same_stored_value(a, b):
@@ -471,6 +514,19 @@ class WriterPolicy:
         if self.is_contributor:
             fragment.update(stamp_contributed(self.contributor_id))
         return fragment or None
+
+    def reshape_stamp(self, metadata):
+        """The fragment a split or merge of a WORD or SENTENCE token merges
+        over it, or ``None``. Word and sentence tokens a person makes, splits
+        or merges carry no mark, so an unmarked one gets nothing, from a
+        verifier or a contributor. One that already carries a mark gets
+        :meth:`edit_stamp`: a verifier's reshape confirms it, a contributor's
+        marks it contributed. Both halves of a split get it, and a merge's
+        survivor gets it after taking :func:`surviving_provenance` of the
+        inputs (:func:`survivor_patch`)."""
+        if (metadata or {}).get(PROV_KEY) is None:
+            return None
+        return self.edit_stamp(metadata)
 
     def reviewable(self, metadata):
         """Material this writer's review gestures act on: a verifier reviews

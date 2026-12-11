@@ -176,7 +176,7 @@ export const sentenceMutations = {
     // whichever side most needs review, so a machine-made sentence boundary
     // is not absorbed into a hand-made neighbour.
     const inherited = survivingProvenance([prev.metadata, sentence.metadata]);
-    const patch = survivorPatch(prev.metadata, inherited, (m) => this.editStamp(m));
+    const patch = survivorPatch(prev.metadata, inherited, (m) => this.reshapeStamp(m));
     // What each field had on each side, for the server's join: prev's own
     // annotation stays and takes the merged-away one's value after its own.
     const onlyOn = (tokens, id) => Array.isArray(tokens) && tokens.length === 1 && tokens[0] === id;
@@ -332,8 +332,8 @@ export const sentenceMutations = {
   // right half is new, under a pending id. Answers what the send needs.
   _showSentenceSplit(containing, charPos) {
     // Both halves of a split carry the same mark: see domain/tokenReshape.js.
-    const leftPatch = survivorPatch(containing.metadata, {}, (m) => this.editStamp(m));
-    const rightMetadata = newHalfMetadata(containing.metadata, (m) => this.editStamp(m));
+    const leftPatch = survivorPatch(containing.metadata, {}, (m) => this.reshapeStamp(m));
+    const rightMetadata = newHalfMetadata(containing.metadata, (m) => this.reshapeStamp(m));
     const rightId = pendingId();
     this._applyRawPatch((next, infoNext) => {
       const tokens = infoNext.sentenceTokenLayer?.tokens;
@@ -395,10 +395,17 @@ export const sentenceMutations = {
     const sentenceIds = new Set(sentenceTokens.map((s) => s.id));
     const spanIds = sentenceSpanIds(info, sentenceIds);
     const gone = new Set(spanIds);
+    // The one sentence left is stamped as any sentence merge's survivor.
+    const patch = survivorPatch(
+      first.metadata,
+      survivingProvenance(sentenceTokens.map((s) => s.metadata)),
+      (m) => this.reshapeStamp(m),
+    );
     this._applyRawPatch((next, infoNext) => {
       const layer = infoNext.sentenceTokenLayer;
       const keep = (layer.tokens || []).find((tok) => tok.id === first.id);
       if (keep) keep.end = last.end;
+      if (keep && patch) keep.metadata = mergeMetadata(keep.metadata, patch);
       layer.tokens = keep ? [keep] : [];
       (infoNext.spanLayers?.sentence || []).forEach((sl) => {
         if (Array.isArray(sl.spans)) sl.spans = sl.spans.filter((sp) => !gone.has(sp.id));
@@ -418,6 +425,7 @@ export const sentenceMutations = {
         for (let i = 1; i < sentenceTokens.length; i++) {
           b.tokens.merge(settledId(first.id), settledId(sentenceTokens[i].id));
         }
+        if (patch) b.tokens.patchMetadata(settledId(first.id), metadataOps(patch));
       }),
     );
   },

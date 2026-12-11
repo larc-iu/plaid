@@ -14,6 +14,9 @@ import {
   readIgnoredTokens,
   wasReplayed,
   sameStoredValue,
+  provenanceOf,
+  survivingProvenance,
+  survivorPatch,
 } from '@larc-iu/plaid-client';
 import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
 import { getUdLayerInfo, containsToken, dependencyRelationLayers } from '../utils/udLayerUtils.js';
@@ -770,11 +773,19 @@ export class ConlluDocument extends DocumentModel {
       if (!this._canWrite(label)) return false;
       const joined = new Set([...between, startsHere].map((tok) => tok.id));
       const beganAt = new Map([...between, startsHere].map((tok) => [tok.id, tok.begin]));
+      // A sentence a person merges carries no mark unless one of the merged
+      // carried one (the writer's policy, reshapeStamp).
+      const patch = survivorPatch(
+        prevSent.metadata,
+        survivingProvenance([prevSent, ...between, startsHere].map((tok) => tok.metadata)),
+        this.writer.reshapeStamp,
+      );
       this._applyRawPatch((next, info) => {
         const layer = info.sentenceTokenLayer;
         if (layer?.tokens) {
           const p = layer.tokens.find((tok) => tok.id === prevSent.id);
           if (p) p.end = startsHere.end;
+          if (p && patch) p.metadata = mergeMetadata(p.metadata, patch);
           layer.tokens = layer.tokens.filter((tok) => !joined.has(tok.id));
         }
         // The merge moves the joined sentences' spans (another app's
@@ -795,7 +806,7 @@ export class ConlluDocument extends DocumentModel {
           if (rule) joinSpansOn(sl, prevSent.id, beginOf, own, rule['join-with'] ?? ' | ');
         }
       });
-      if (between.length === 0) {
+      if (between.length === 0 && !patch) {
         return this._queueWrite(label, () =>
           this._client.tokens.merge(settledId(prevSent.id), settledId(startsHere.id)),
         );
@@ -805,6 +816,7 @@ export class ConlluDocument extends DocumentModel {
           for (const tok of [...between, startsHere]) {
             b.tokens.merge(settledId(prevSent.id), settledId(tok.id));
           }
+          if (patch) b.tokens.patchMetadata(settledId(prevSent.id), metadataOps(patch));
         }),
       );
     }
@@ -820,8 +832,12 @@ export class ConlluDocument extends DocumentModel {
     // this copy was read goes too. Here they only leave the screen.
     const crossing = relationsCrossing(this.layerInfo, charPos);
     const removedRelIds = new Set(crossing);
-    // The split keeps the left half's identity; the right half is new.
+    // The split keeps the left half's identity; the right half is new. The
+    // server copies the sentence's provenance onto it (preserveOnSplit), and
+    // both halves then take the writer's reshapeStamp: nothing for an
+    // unmarked sentence.
     const rightId = pendingId();
+    const halfPatch = survivorPatch(containing.metadata, {}, this.writer.reshapeStamp);
 
     this._applyRawPatch((next, info) => {
       // The other layers' relations the server's rule deletes in the split's
@@ -832,7 +848,14 @@ export class ConlluDocument extends DocumentModel {
       if (info.sentenceTokenLayer?.tokens) {
         const s = info.sentenceTokenLayer.tokens.find((tok) => tok.id === containing.id);
         if (s) s.end = charPos;
-        info.sentenceTokenLayer.tokens.push({ id: rightId, begin: charPos, end: containing.end });
+        if (s && halfPatch) s.metadata = mergeMetadata(s.metadata, halfPatch);
+        const rightMd = mergeMetadata(provenanceOf(containing.metadata), halfPatch);
+        info.sentenceTokenLayer.tokens.push({
+          id: rightId,
+          begin: charPos,
+          end: containing.end,
+          ...(Object.keys(rightMd).length ? { metadata: rightMd } : {}),
+        });
       }
       if (removedRelIds.size) {
         for (const layer of dependencyRelationLayers(info)) {
@@ -843,10 +866,19 @@ export class ConlluDocument extends DocumentModel {
     });
 
     return this._queueWrite(label, async () => {
-      const res = await this._client.tokens.split(settledId(containing.id), charPos, undefined, {
-        id: rightId,
+      if (!halfPatch) {
+        const res = await this._client.tokens.split(settledId(containing.id), charPos, undefined, {
+          id: rightId,
+        });
+        this._settle(new Map([[rightId, createdId(res)]]));
+        return;
+      }
+      const results = await this._client.batched(async (b) => {
+        b.tokens.split(settledId(containing.id), charPos, undefined, { id: rightId });
+        b.tokens.patchMetadata(settledId(containing.id), metadataOps(halfPatch));
+        b.tokens.patchMetadata(rightId, metadataOps(halfPatch));
       });
-      this._settle(new Map([[rightId, createdId(res)]]));
+      this._settle(new Map([[rightId, createdId(results?.[0])]]));
     });
   }
 

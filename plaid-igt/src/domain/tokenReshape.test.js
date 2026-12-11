@@ -125,3 +125,20 @@ describe('newHalfOps', () => {
     ]);
   });
 });
+
+describe('a word or sentence reshape by the writer policy (reshapeStamp)', () => {
+  it("leaves an unmarked token unmarked, a contributor's split or merge included", () => {
+    for (const policy of [verifier, contributor]) {
+      expect(survivorPatch({ form: 'x' }, {}, policy.reshapeStamp)).toBeNull();
+      expect(newHalfMetadata({ form: 'x' }, policy.reshapeStamp)).toBeNull();
+      expect(survivorPatch({}, survivingProvenance([{}, {}]), policy.reshapeStamp)).toBeNull();
+    }
+  });
+  it("stamps a marked token with the writer's edit stamp, both halves alike", () => {
+    expect(survivorPatch(machine, {}, verifier.reshapeStamp)).toEqual({ provConfirmed: true });
+    expect(newHalfMetadata(machine, verifier.reshapeStamp)).toEqual(confirmed);
+    const left = mergeMetadata(confirmed, survivorPatch(confirmed, {}, contributor.reshapeStamp));
+    expect(left).toEqual({ prov: 'contributed', provSource: 'user:u1' });
+    expect(newHalfMetadata(confirmed, contributor.reshapeStamp)).toEqual(left);
+  });
+});

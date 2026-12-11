@@ -49,6 +49,9 @@ from plaid_client.provenance import (
     read_value_probs,
     same_stored_value,
     WriterPolicy,
+    provenance_of,
+    surviving_provenance,
+    survivor_patch,
 )
 from plaid_client.constraints import value_set_allows, violation_count_of, violations_of
 from plaid_client.created import created_id, created_ids
@@ -140,6 +143,9 @@ __all__ = [
     "read_value_probs",
     "same_stored_value",
     "WriterPolicy",
+    "provenance_of",
+    "surviving_provenance",
+    "survivor_patch",
     "PLAID_NAMESPACE",
     "ROLE_KEY",
     "PRESERVE_ON_SPLIT_KEY",

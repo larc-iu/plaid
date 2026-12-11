@@ -466,6 +466,59 @@ export const sameStoredValue = (a, b) =>
   a === b ||
   (typeof a === 'string' && typeof b === 'string' && a.normalize('NFC') === b.normalize('NFC'));
 
+// ---- reshapes: what a word or sentence carries through a split or merge ----
+
+/** Just the provenance keys of a metadata map. */
+export const provenanceOf = (metadata) => {
+  const out = {};
+  for (const key of PROVENANCE_KEYS) {
+    if (metadata && metadata[key] !== undefined) out[key] = metadata[key];
+  }
+  return out;
+};
+
+/**
+ * Of several entities joined into one (tokens merged, spans joined), whose
+ * provenance the one left takes: the first that still needs review, else the
+ * first that carries any, else none. Unreviewed work is seen, not absorbed.
+ * @param {Array<object|null|undefined>} metadatas
+ */
+export const survivingProvenance = (metadatas) => {
+  const carrying = (metadatas || []).filter((m) => m && m[PROV.key] != null);
+  return provenanceOf(carrying.find((m) => needsReview(m)) ?? carrying[0] ?? null);
+};
+
+// `metadata` with a fragment merged, a null in it deleting the key.
+const withFragment = (metadata, fragment) => {
+  const out = { ...(metadata || {}) };
+  for (const [k, v] of Object.entries(fragment || {})) {
+    if (v == null) delete out[k];
+    else out[k] = v;
+  }
+  return out;
+};
+
+/**
+ * The metadata patch for a token that SURVIVES a reshape (the left half of a
+ * split, the survivor of a merge): the provenance it inherits (`inherited`,
+ * survivingProvenance of a merge's inputs, or nothing) and `stamp` of the
+ * result, only the keys that change anything. Null when there is nothing to
+ * write. `stamp` is the writer's reshapeStamp for a word or a sentence, and
+ * editStamp for any other token.
+ *
+ * @param {Object} own        the surviving token's metadata
+ * @param {Object} inherited  the provenance the reshape settles on
+ * @param {Function} stamp    the writer's stamp of the token as it ends up
+ */
+export const survivorPatch = (own, inherited, stamp) => {
+  const provenance = Object.keys(inherited || {}).length ? inherited : provenanceOf(own);
+  const patch = { ...provenance, ...(stamp(withFragment(own, provenance)) || {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (own?.[key] === value) delete patch[key];
+  }
+  return Object.keys(patch).length ? patch : null;
+};
+
 // ---- the writer's policy: what a person's writes carry ----
 
 /**
@@ -483,6 +536,7 @@ export const sameStoredValue = (a, b) =>
  *   editStamp: (metadata: Object) => Object|null,
  *   valueEditStamp: (metadata: Object, opts?: {changes?: boolean, value?: string, probsKey?: string, prob?: number|null}) => Object|null,
  *   repointStamp: (metadata: Object) => Object|null,
+ *   reshapeStamp: (metadata: Object) => Object|null,
  *   confirmStamp: (metadata: Object) => Object|null,
  *   confirmFragment: () => Object,
  *   adoptStamp: (source: string, detail?: Object) => Object,
@@ -513,6 +567,10 @@ export const writerPolicy = (contributorId = null) => {
     const fragment = { ...cleared, ...(contributor ? stampContributed(id) : {}) };
     return Object.keys(fragment).length ? fragment : null;
   };
+  // Word and sentence tokens a person makes, splits or merges carry no mark.
+  // Only a token that already carries one is stamped by a reshape, with
+  // this writer's edit stamp.
+  const reshapeStamp = (metadata) => (metadata?.[PROV.key] != null ? editStamp(metadata) : null);
   return Object.freeze({
     contributorId: id,
     isContributor: contributor,
@@ -571,6 +629,18 @@ export const writerPolicy = (contributorId = null) => {
      * merge.
      */
     repointStamp,
+    /**
+     * The fragment a split or merge of a WORD or SENTENCE token merges over
+     * it, or null. Word and sentence tokens a person makes, splits or merges
+     * carry no mark, so an unmarked one gets nothing, from a verifier or a
+     * contributor. One that already carries a mark (a machine writer's that
+     * stamps, a contributor's earlier work) gets editStamp: a verifier's
+     * reshape confirms it, a contributor's marks it contributed. Both halves
+     * of a split get it, and a merge's survivor gets it after taking
+     * survivingProvenance of the inputs (survivorPatch). Every other token
+     * (a segment) is reshaped with editStamp.
+     */
+    reshapeStamp,
     /**
      * The fragment an explicit confirm gesture merges, or null when there is
      * nothing for this writer to confirm: PROV_CONFIRMED for a verifier, the

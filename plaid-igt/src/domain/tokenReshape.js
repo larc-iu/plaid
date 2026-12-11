@@ -10,16 +10,17 @@
 //
 // TWO RULES.
 //
-// Provenance follows the material. Reshaping a token is a person editing
-// machine material, which is exactly what `doc.editStamp` is for: it changes
-// no value, so a verifier's reshape confirms it and keeps the origin (a
-// verifier's change of a value is another rule, valueEditStamp), a
-// contributor's marks it contributed, and it is null when the material was
-// already a person's. Both halves of a
-// split get it, so one word never renders as two different kinds of thing; the
-// survivor of a merge gets it too. Where merged tokens disagree, the one that
-// most needs review wins, because the whole point of the mark is that
+// Provenance follows the material, by the rule the writer's policy states
+// for words and sentences (`reshapeStamp`, plaid-client): word and sentence
+// tokens a person makes, splits or merges carry no mark, so an unmarked one
+// gets nothing, and one that already carries a mark gets the writer's edit
+// stamp (a verifier's reshape confirms it, a contributor's marks it
+// contributed). Both halves of a split get it, so one word never renders as
+// two different kinds of thing, and the survivor of a merge gets it too.
+// Where merged tokens disagree, the one that most needs review wins
+// (`survivingProvenance`), because the whole point of the mark is that
 // unreviewed machine work gets seen rather than absorbed into a neighbour.
+// A segment is no word or sentence: its split and merge pass `editStamp`.
 //
 // Nothing else is touched. Orthographies, forms and every other key are the
 // USER'S content: after a reshape one of them may describe text that no longer
@@ -28,54 +29,11 @@
 // the new value for them, so we leave theirs alone. (This was briefly the other
 // way round, clearing the orthography keys; the user's call, and the right one.)
 
-import {
-  PROV,
-  PROVENANCE_KEYS,
-  mergeMetadata,
-  metadataOps,
-  needsReview,
-} from '@larc-iu/plaid-client';
+import { PROVENANCE_KEYS, mergeMetadata, metadataOps, provenanceOf } from '@larc-iu/plaid-client';
 
-/** Just the provenance keys of a metadata map. */
-export const provenanceOf = (metadata) => {
-  const out = {};
-  for (const key of PROVENANCE_KEYS) {
-    if (metadata && metadata[key] !== undefined) out[key] = metadata[key];
-  }
-  return out;
-};
-
-/**
- * Of several tokens being merged, whose provenance the survivor takes: the
- * first that still needs review, else the first that carries any, else none.
- */
-export const survivingProvenance = (metadatas) => {
-  const carrying = (metadatas || []).filter((m) => m && m[PROV.key] !== undefined);
-  return provenanceOf(carrying.find((m) => needsReview(m)) ?? carrying[0] ?? null);
-};
-
-/**
- * The metadata patch for a token that SURVIVES a reshape (the left half of a
- * split, the survivor of a merge). It keeps what it has, so only the changes
- * are returned: the edit stamp and the provenance it is inheriting. Null when
- * there is nothing to write.
- *
- * @param {Object} own        the surviving token's metadata
- * @param {Object} inherited  the provenance the reshape settles on
- * @param {Function} editStamp  doc.editStamp
- */
-export const survivorPatch = (own, inherited, editStamp) => {
-  const provenance = Object.keys(inherited || {}).length ? inherited : provenanceOf(own);
-  const patch = {
-    ...provenance,
-    ...(editStamp(mergeMetadata(own, provenance)) || {}),
-  };
-  // Only the keys that actually change anything.
-  for (const [key, value] of Object.entries(patch)) {
-    if (own?.[key] === value) delete patch[key];
-  }
-  return Object.keys(patch).length ? patch : null;
-};
+// The rule's pieces live in plaid-client, so every app and the assistant
+// apply the same one.
+export { provenanceOf, survivingProvenance, survivorPatch } from '@larc-iu/plaid-client';
 
 /**
  * The provenance a token BORN of a split (the right half) holds, the same
@@ -84,8 +42,8 @@ export const survivorPatch = (own, inherited, editStamp) => {
  * provenance and nothing else: an orthography or a `form` copied onto it
  * would describe text it does not cover. Null when it holds none.
  */
-export const newHalfMetadata = (original, editStamp) => {
-  const provenance = provenanceOf(mergeMetadata(provenanceOf(original), editStamp(original)));
+export const newHalfMetadata = (original, stamp) => {
+  const provenance = provenanceOf(mergeMetadata(provenanceOf(original), stamp(original)));
   return Object.keys(provenance).length ? provenance : null;
 };
 

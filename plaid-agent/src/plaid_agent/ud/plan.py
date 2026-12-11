@@ -281,19 +281,19 @@ def _apply_set_words(ctx: Context, op) -> int:
 
 def _apply_split_token(ctx: Context, op) -> int:
     from .shape import apply_split_token
-    apply_split_token(op, ctx.b, ctx.stamp)
+    apply_split_token(op, ctx.b, ctx.stamp, ctx.stamps)
     return 1
 
 
 def _apply_split_sentence(ctx: Context, op) -> int:
     from .sentences import apply_split_sentence
-    apply_split_sentence(op, ctx.b, ctx.stamp)
+    apply_split_sentence(op, ctx.b, ctx.stamp, ctx.stamps)
     return 1
 
 
 def _apply_merge_sentences(ctx: Context, op) -> int:
     from .sentences import apply_merge_sentences
-    apply_merge_sentences(op, ctx.b, ctx.stamp)
+    apply_merge_sentences(op, ctx.b, ctx.stamp, ctx.stamps)
     return 1
 
 

@@ -302,3 +302,19 @@ def test_same_stored_value():
     m = {'prov': 'inferred', 'provSource': 'service:x', 'provProb': 0.7}
     assert WriterPolicy(None).value_edit_stamp(
         m, changes=not same_stored_value(nfc, nfd), value=nfd) == {'provConfirmed': True}
+
+
+# Word and sentence tokens a person makes, splits or merges carry no mark, and
+# a marked one is stamped by the writer's edit stamp. The JS client's
+# test/fixtures/reshape-stamps.json.
+with open(os.path.join(os.path.dirname(__file__), '..', '..', 'plaid-client-js', 'test', 'fixtures',
+                       'reshape-stamps.json'), encoding='utf-8') as _f:
+    RESHAPE_CASES = json.load(_f)
+
+
+@pytest.mark.parametrize('case', RESHAPE_CASES, ids=[c['why'] for c in RESHAPE_CASES])
+def test_reshape_stamp_and_survivor_patch_give_every_row_of_the_shared_table(case):
+    from plaid_client.provenance import surviving_provenance, survivor_patch
+    policy = WriterPolicy(case['contributor'])
+    assert policy.reshape_stamp(case['own']) == case['stamp']
+    assert survivor_patch(case['own'], surviving_provenance(case['inputs']), policy.reshape_stamp) == case['patch']

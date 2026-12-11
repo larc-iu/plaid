@@ -276,6 +276,10 @@ export class IgtDocument extends DocumentModel {
   valueEditStamp(metadata, opts) {
     return this.writer.valueEditStamp(metadata, opts);
   }
+  // A word's or sentence's split or merge: nothing on an unmarked token.
+  reshapeStamp(metadata) {
+    return this.writer.reshapeStamp(metadata);
+  }
   reviewable(metadata) {
     return this.writer.reviewable(metadata);
   }

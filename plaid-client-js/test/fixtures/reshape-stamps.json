@@ -1,0 +1,153 @@
+[
+  {
+    "why": "a verifier splits an unmarked word: nothing",
+    "contributor": null,
+    "own": {},
+    "inputs": [],
+    "stamp": null,
+    "patch": null
+  },
+  {
+    "why": "a contributor splits an unmarked word: nothing",
+    "contributor": "ann@x.com",
+    "own": {
+      "note": "x"
+    },
+    "inputs": [],
+    "stamp": null,
+    "patch": null
+  },
+  {
+    "why": "a verifier splits a machine word: it is confirmed",
+    "contributor": null,
+    "own": {
+      "prov": "inferred",
+      "provSource": "service:tok"
+    },
+    "inputs": [],
+    "stamp": {
+      "provConfirmed": true
+    },
+    "patch": {
+      "provConfirmed": true
+    }
+  },
+  {
+    "why": "a contributor splits a machine word: it is theirs",
+    "contributor": "ann@x.com",
+    "own": {
+      "prov": "inferred",
+      "provSource": "service:tok",
+      "provConfirmed": true
+    },
+    "inputs": [],
+    "stamp": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    },
+    "patch": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a verifier splits a confirmed machine word: nothing",
+    "contributor": null,
+    "own": {
+      "prov": "inferred",
+      "provSource": "service:tok",
+      "provConfirmed": true
+    },
+    "inputs": [],
+    "stamp": null,
+    "patch": null
+  },
+  {
+    "why": "a verifier merges two unmarked words: nothing",
+    "contributor": null,
+    "own": {},
+    "inputs": [
+      {},
+      {}
+    ],
+    "stamp": null,
+    "patch": null
+  },
+  {
+    "why": "a contributor merges two unmarked words: nothing",
+    "contributor": "ann@x.com",
+    "own": {},
+    "inputs": [
+      {},
+      {}
+    ],
+    "stamp": null,
+    "patch": null
+  },
+  {
+    "why": "a verifier merges an unmarked word with a machine one: the survivor takes the machine mark, confirmed",
+    "contributor": null,
+    "own": {},
+    "inputs": [
+      {},
+      {
+        "prov": "inferred",
+        "provSource": "service:tok"
+      }
+    ],
+    "stamp": null,
+    "patch": {
+      "prov": "inferred",
+      "provSource": "service:tok",
+      "provConfirmed": true
+    }
+  },
+  {
+    "why": "a contributor merges another contributor's word with a machine one: the first needing review, then theirs",
+    "contributor": "ann@x.com",
+    "own": {
+      "prov": "contributed",
+      "provSource": "user:bo@x.com"
+    },
+    "inputs": [
+      {
+        "prov": "contributed",
+        "provSource": "user:bo@x.com"
+      },
+      {
+        "prov": "inferred",
+        "provSource": "service:tok"
+      }
+    ],
+    "stamp": {
+      "prov": "contributed",
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    },
+    "patch": {
+      "provSource": "user:ann@x.com",
+      "provConfirmed": null
+    }
+  },
+  {
+    "why": "a verifier merges a confirmed word with an unmarked one: the confirmed mark stays",
+    "contributor": null,
+    "own": {},
+    "inputs": [
+      {},
+      {
+        "prov": "inferred",
+        "provSource": "service:tok",
+        "provConfirmed": true
+      }
+    ],
+    "stamp": null,
+    "patch": {
+      "prov": "inferred",
+      "provSource": "service:tok",
+      "provConfirmed": true
+    }
+  }
+]

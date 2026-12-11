@@ -620,6 +620,8 @@ class Sentence:
     links: List[SentenceLink] = field(default_factory=list)
     #: The span on it that holds its links' ends, or None.
     link_end: Optional[str] = None
+    #: The sentence token's own metadata (its provenance, for a reshape).
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -633,6 +635,8 @@ class Segment:
     begin: int
     end: int
     text: str
+    #: The segment token's own metadata (its provenance among it).
+    metadata: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -808,7 +812,8 @@ def parse_document(raw: dict, project: IgtProject) -> IgtDoc:
                 mwes=list(word_mwes.get(w['id'], []))))
         sentences.append(Sentence(
             id=s['id'], index=si, text=''.join(chars[s['begin']:s['end']]).strip(),
-            begin=s['begin'], end=s['end'], fields=sent_spans.get(s['id'], {}), words=ws))
+            begin=s['begin'], end=s['end'], fields=sent_spans.get(s['id'], {}), words=ws,
+            metadata=s.get('metadata') or {}))
     _parse_sentence_links(raw, project, sentences)
     # Where each multi-word expression's members sit, so a read can name them.
     at = {w.id: (s.index, w.index) for s in sentences for w in s.words}
@@ -883,7 +888,7 @@ def _segments(raw: dict, project: IgtProject, chars: List[str]) -> List['Segment
         if not (isinstance(b, (int, float)) and isinstance(e, (int, float)) and e >= b):
             continue
         out.append(Segment(t['id'], float(b), float(e), str(md.get('speaker') or '').strip(), t['begin'], t['end'],
-                           ''.join(chars[t['begin']:t['end']])))
+                           ''.join(chars[t['begin']:t['end']]), md))
     return out
 
 

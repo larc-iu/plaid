@@ -56,15 +56,18 @@ wire's key recasing):
   rename_document {document_id, name}
   set_morpheme_form {morpheme_id, form, restamp?}   (a respelling carried into a morpheme's own form, with no restamp, as in
                    Bulk Edit, or with restamp true a direct correction of one morpheme, stamped as every rewrite is)
-  split_word      {word_id, position, morpheme_ids, space?}  (coincident morphemes deleted first, as the editor does;
-                                                             the left part ends ``space`` before ``position``)
+  split_word      {word_id, position, morpheme_ids, space?, held?}  (coincident morphemes deleted first, as the
+                   editor does; the left part ends ``space`` before ``position``. held: the word's provenance as
+                   read, absent when it has none, and both parts stamped by it as the editor's reshape is)
   merge_words     {document_id, word_id, other_ids, morpheme_ids, spans: [{layer_id, keep_id, value|null, delete_ids}],
-                   links: {keep_id, delete_ids}, mwe_ids}     (the collapsed expressions' links deleted, then
+                   links: {keep_id, delete_ids}, mwe_ids, held?}     (held: each word's provenance as read, the
+                   survivor first, when any has some; the collapsed expressions' links deleted, then
                    sequential merges. spans and links say what the server's layer rules join and drop in
                    the merge's own transaction, for the card and the guards, and are not written)
   delete_word     {word_id, morpheme_ids}
-  split_sentence  {sentence_id, position}
-  merge_sentences {sentence_id, other_id, spans: [...], links?: {gone_end, kept_end, moves: [{id, end}], drops}}
+  split_sentence  {sentence_id, position, held?}   (held as split_word's)
+  merge_sentences {sentence_id, other_id, spans: [...], links?: {gone_end, kept_end, moves: [{id, end}], drops},
+                   held?}   (held as merge_words')
                   (links: what the merge writes so both sentences keep their links, shape.link_merge)
   delete_sentence {document_id, sentence_id, old, word_ids, morpheme_ids, span_ids, link_ids, mwe_ids}
                   (its text deleted as plaid-igt deletes text, the whitespace around it with it but one
@@ -120,7 +123,7 @@ from ..core.bidi import qv
 from ..core.opkind import OpKind
 from ..core.provenance import Requester
 from plaid_client import PlaidAPIError, metadata_ops
-from plaid_client.provenance import is_machine, project_role
+from plaid_client.provenance import is_machine, project_role, surviving_provenance
 from plaid_client.workflows.igt.interlinear import EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY
 
 from plaid_client.service import requester_message
@@ -739,10 +742,24 @@ def _stored(ids) -> List[str]:
     return [i for i in ids or [] if not is_virtual(i)]
 
 
+def _split_token(ctx: Context, op, token_key: str, position: int) -> None:
+    """Split the word or sentence ``op[token_key]`` at ``position``, and give
+    both halves the editor's reshape stamp (``Stamps.reshape_patch``) of its
+    provenance as read (``held``): nothing for an unmarked token. The new
+    half holds what the server copied onto it (preserveOnSplit), so the same
+    patch makes it the left half's equal."""
+    made = ctx.b.new_id()
+    ctx.b.add(lambda batch, o=op: batch.tokens.split(o[token_key], position, id=made))
+    patch = ctx.stamps.reshape_patch(op.get('held'))
+    if patch:
+        for t in (op[token_key], made):
+            ctx.b.add(lambda batch, t=t: batch.tokens.patch_metadata(t, metadata_ops(patch)))
+
+
 def _apply_split_word(ctx: Context, op) -> int:
     if _stored(op.get('morpheme_ids')):
         ctx.b.add(lambda batch, o=op: batch.tokens.bulk_delete(_stored(o['morpheme_ids'])))
-    ctx.b.add(lambda batch, o=op: batch.tokens.split(o['word_id'], o['position'], id=ctx.b.new_id()))
+    _split_token(ctx, op, 'word_id', op['position'])
     if op.get('space'):
         ctx.b.add(lambda batch, o=op: batch.tokens.update(o['word_id'], end=o['position'] - o['space']))
     return 1
@@ -768,6 +785,12 @@ def _merge(ctx: Context, op, key: str, others: List[str]) -> int:
     # transaction (``spans`` and ``links`` are what the card says it does).
     for oid in others:
         ctx.b.add(lambda batch, o=op, x=oid, k=key: batch.tokens.merge(o[k], x))
+    # The survivor takes the provenance of the input that most needs review,
+    # then the editor's reshape stamp: nothing when none was marked.
+    held = list(op.get('held') or [])
+    patch = ctx.stamps.reshape_patch(held[0] if held else None, surviving_provenance(held))
+    if patch:
+        ctx.b.add(lambda batch, o=op, k=key: batch.tokens.patch_metadata(o[k], metadata_ops(patch)))
     return 1
 
 
@@ -881,7 +904,7 @@ def _apply_unlink_sentences(ctx: Context, op) -> int:
 
 
 def _apply_split_sentence(ctx: Context, op) -> int:
-    ctx.b.add(lambda batch, o=op: batch.tokens.split(o['sentence_id'], o['position'], id=ctx.b.new_id()))
+    _split_token(ctx, op, 'sentence_id', op['position'])
     return 1
 
 

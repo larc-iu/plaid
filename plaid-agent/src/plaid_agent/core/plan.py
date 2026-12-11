@@ -35,7 +35,8 @@ from . import opkind as ok
 from .opkind import MEMBER, ROW
 from plaid_client.services import UNKNOWN_OUTCOME, requester_message
 from plaid_client.provenance import (CONTRIBUTED_STATE, MACHINE, PROVENANCE_KEYS, PROV_CONFIRMED_KEY,
-                                     WriterPolicy, stamp_inferred)
+                                     WriterPolicy, provenance_of, stamp_inferred,
+                                     survivor_patch)
 
 # How an approval is recorded. The card's two buttons (the owner's ruling,
 # 2026-11-12): 'verified' is "Approve as verified", the assistant made it and
@@ -831,6 +832,23 @@ class Stamps:
         # probability) describes a value this write replaces.
         return {**CLEAR_PROV, **self.stamp()}
 
+    def reshape_stamp(self, metadata) -> Optional[Dict[str, Any]]:
+        """What a split or merge of a word or sentence patches onto it, or
+        None: the editor's rule (``WriterPolicy.reshape_stamp``). A token
+        with no mark gets nothing, from any approval, and a marked one the
+        approver's edit stamp. A machine writer's reshape writes nothing."""
+        if self.machine:
+            return None
+        return self.policy.reshape_stamp(metadata)
+
+    def reshape_patch(self, held, inherited=None) -> Optional[Dict[str, Any]]:
+        """The patch for a word or sentence a split leaves (both halves, the
+        new one holding the provenance the server copied onto it) or a merge
+        keeps: ``held`` is its provenance as read, ``inherited`` the
+        provenance a merge settles on (``surviving_provenance`` of every
+        input)."""
+        return survivor_patch(held or {}, inherited or {}, self.reshape_stamp)
+
     def confirm(self, contributed_work: bool) -> Optional[Dict[str, Any]]:
         """What a confirmation patches onto one piece awaiting review, or None
         when this approval leaves it alone. ``contributed_work`` says the piece
@@ -855,6 +873,17 @@ class Stamps:
         if not self.policy.reviewable_state(CONTRIBUTED_STATE if contributed_work else MACHINE):
             return None
         return self.policy.confirm_fragment()
+
+
+def held_of(metadatas, merge: bool = False) -> dict:
+    """The provenance of the words or sentences a split (one) or a merge
+    (each, the survivor first) reshapes, as read, under ``held``: what the
+    executor stamps by (``Stamps.reshape_patch``). Nothing when none carries
+    any, since an unmarked token's reshape writes nothing."""
+    held = [provenance_of(m) for m in metadatas]
+    if not any(held):
+        return {}
+    return {'held': held if merge else held[0]}
 
 
 def confirm_preview(machine: int, theirs: int) -> str:
