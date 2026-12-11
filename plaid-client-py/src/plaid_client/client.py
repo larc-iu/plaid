@@ -2015,11 +2015,12 @@ class DocumentsResource(_MetadataMethods, _Resource):
                        lanes: bool = False, timeout=_UNSET) -> bytes | None:
         """Get the waveform envelope core computed when the document's
         recording was stored, for a PCM WAV recording only: a little-endian
-        binary file of a 32-byte header (``PLWE``, format version 1, channel
+        binary file of a 32-byte header (``PLWE``, format version 2, channel
         count, lanes, 0, buckets, the recording's last-modified time in ms and
         its size) and 1000 float32 peaks a second of the channels averaged,
-        then with ``lanes`` as many for each channel of a recording of more
-        than one. None when the recording has none (any other format, no
+        with ``lanes`` and as many for each channel of a recording of more
+        than one, in blocks of 2000 buckets, each the averaged peaks then each
+        lane's. Core sends it gzipped, and it is answered unzipped. None when the recording has none (any other format, no
         recording, or a ``version`` that names another recording than the
         one stored).
 
