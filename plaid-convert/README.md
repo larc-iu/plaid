@@ -185,6 +185,15 @@ has a `label`, its `options` where it has some, and a `value`, the screen's
 own suggestion. `problems` are what refuses the import as it stands, and
 `targets` the output formats that can take it.
 
+The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
+for all the files, one item a tier. Where files differ there are more items:
+a tier that becomes one thing in some files and another in the rest is an
+item for each, and so is a sentence, word or morpheme tier named one way in
+some files and another in the rest. An item in only some files names them in
+`about.fileNames`, and `about.others` lists the items that hold its tier in
+the other files. A key that named one item and now names several is refused
+with the keys that replace it.
+
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
 A choice left out keeps its suggestion. A choice that is not on offer, a
