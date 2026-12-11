@@ -6,6 +6,7 @@ import { initI18n } from '@ui/lib/i18n.js';
 import { configureAuth, onSignOut } from '@ui/services/auth.js';
 import { attachCompose } from '@/lib/composeInput.js';
 import { forgetPrecedent } from '@/domain/precedentCache.js';
+import { forgetEnvelopes } from '@/components/documents/media/envelopeStore.js';
 import { APP_ROUTES } from './appRoutes.js';
 import App from './App';
 // The provenance palette the apps share, then this app's own tokens.
@@ -30,8 +31,10 @@ configureUi({
 configureAuth({ loginRoute: '#/login' });
 
 // The precedent counts a tab keeps in the browser hold this login's word
-// forms and values, so signing out forgets them.
+// forms and values, so signing out forgets them, and the waveforms it keeps
+// of the recordings this login opened with them.
 onSignOut(forgetPrecedent);
+onSignOut(forgetEnvelopes);
 
 // The interface's language, settled before anything renders, so no screen
 // shows first in one language and then in another.
