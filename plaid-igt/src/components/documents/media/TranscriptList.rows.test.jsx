@@ -1,3 +1,5 @@
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { settle } from '@/domain/test-helpers.js';
@@ -213,5 +215,26 @@ describe('a transcript row and the segment it holds', () => {
     expect(engine._shapeNow('segment:b')).toMatchObject({ text: 'cd', before: 'a', after: null });
     await r.step(() => doc.show({ body: 'ab ce' }));
     expect(engine._readNow('segment:b')).toBe('ce');
+  });
+
+  it('lets the tab go once it is gone, though the document and its engine stay', async () => {
+    // What a closure made in the tab would keep alive: the playback state it
+    // was given, and with it the whole tab. Collected, it was kept by nothing.
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const mount = async () => {
+      const ops = makeOps();
+      const r = await renderComponent(element(doc, ops));
+      await r.unmount();
+      return new WeakRef(ops);
+    };
+    const ops = await mount();
+    expect(heldCellEngine(doc, 'grid', () => null)._readNow('segment:b')).toBe('cd');
+    for (let i = 0; i < 10 && ops.deref(); i++) {
+      await new Promise((done) => setTimeout(done, 0));
+      gc();
+    }
+    expect(ops.deref()).toBeUndefined();
   });
 });
