@@ -33,9 +33,16 @@ vi.mock('../../../domain/vad/speechProbabilities.js', () => ({
   ),
 }));
 // A recording's print is read from its bytes (mediaFingerprint.js, tested on
-// its own). Here a recording is named by its name.
+// its own). Here a recording is named by its name. The print read by range
+// from the link is null (the server answered no range) unless a test says
+// what it is.
+const { rangePrint } = vi.hoisted(() => ({ rangePrint: { next: null, calls: [] } }));
 vi.mock('../../../domain/media/mediaFingerprint.js', () => ({
   mediaFingerprint: async (blob) => (blob ? `print:${blob.name}` : null),
+  mediaFingerprintByRange: async (url) => {
+    rangePrint.calls.push(url);
+    return rangePrint.next;
+  },
 }));
 
 // The media tab's operations hook, at the seams where it can fall behind the
@@ -87,6 +94,8 @@ const MEDIA_ERR_DECODE = 3;
 beforeEach(() => {
   fetches = [];
   links = [];
+  rangePrint.next = null;
+  rangePrint.calls = [];
   mediaLink.mockClear();
   localStorage.clear();
   notifyInfo.mockClear();
@@ -171,6 +180,29 @@ describe('useMediaOperations: the recording', () => {
     });
     expect(h.api.mediaBlob.name).toBe('a');
     expect(h.api.mediaBlobKey).toBe('/api/v1/documents/doc-1/media?v=a');
+    await h.unmount();
+  });
+
+  it('reads the recording’s print by range from the link once, before the whole file is in', async () => {
+    rangePrint.next = 'print:a';
+    const h = await mountMedia();
+    await h.step(async () => {
+      links[0].resolve(link('a'));
+      await settle();
+    });
+    await h.step(async () => {
+      h.api.handleMediaLoaded('link:a');
+      await settle();
+    });
+    expect(rangePrint.calls).toEqual(['link:a']);
+    expect(h.api.mediaBlob).toBeNull();
+    // A second header for the same recording (the element reloaded) reads it
+    // no more.
+    await h.step(async () => {
+      h.api.handleMediaLoaded('link:a');
+      await settle();
+    });
+    expect(rangePrint.calls).toEqual(['link:a']);
     await h.unmount();
   });
 

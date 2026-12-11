@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { decodeShared } from '../../../domain/vad/sharedDecode.js';
 import { MAX_CANVAS_WIDTH, TIMELINE_HEIGHT, barsFor, peaksOfInSlices } from './waveform.js';
 import { wavEnvelopeOf, wavEnvelopeOffThread } from './wavEnvelope.js';
+import { keepEnvelope, readKeptEnvelope } from './envelopeStore.js';
 
 // Drawing the timeline's waveform: decode once, redraw the stretch on screen.
 //
@@ -85,44 +86,118 @@ const envelopesOf = async (blob, duration, perChannel, slices) => {
   return { envelope, envelopes, channelCount };
 };
 
+// The recording that `reading` is reading, with the envelope it was asked to
+// compute on the way: what it gives is this hook's envelope when it was asked
+// for the same length and lanes.
+const streamedFits = (reading, mediaKey, duration, perChannel) =>
+  !!reading &&
+  reading.key === mediaKey &&
+  reading.envelopeFor?.duration === duration &&
+  reading.envelopeFor?.perChannel === perChannel;
+
 /**
- * The recording's amplitude envelope, decoded once per recording.
+ * The recording's amplitude envelope, made once per recording, from the first
+ * of these to have it:
  *
- * @param {Blob|null} mediaBlob    the recording, already fetched
+ * 1. this tab's cache, or the browser's (envelopeStore.js), for a recording
+ *    drawn before;
+ * 2. the whole-file read behind the player (`reading`, recordingRead.js),
+ *    which for a PCM WAV computes it as the bytes arrive, and is drawn as far
+ *    as it has come meanwhile (the reading's `partial`);
+ * 3. the whole file once it is here (`mediaBlob`): a WAV read from its bytes,
+ *    anything else decoded.
+ *
+ * @param {Blob|null} mediaBlob    the recording, once all of it has arrived
  * @param {string|null} mediaKey   names that recording and its version (the
- *                                 document's `mediaUrl`)
+ *                                 document's `mediaUrl`), null without one
  * @param {number} duration        seconds
  * @param {boolean} perChannel     an envelope per channel as well
+ * @param {Object|null} reading    the whole-file read under way (readRecording)
  * @returns {{envelope: {peaks: Float32Array, level: number}|null|'failed',
- *   envelopes: Array<{peaks, level}>|null, channelCount: number|null, loading: boolean}}
+ *   envelopes: Array<{peaks, level}>|null, channelCount: number|null,
+ *   loading: boolean, reading: Object|null}}
  *   `'failed'` when the recording could not be decoded, which draws a flat line.
  *   `envelopes` is one per channel when asked for and the recording has more
- *   than one, else null. `channelCount` is known once the decode lands.
+ *   than one, else null. `channelCount` is known once a WAV's header is read
+ *   or the decode lands. `loading` while there is a recording and no envelope
+ *   yet, and `reading` is the read of this recording to show the progress of.
  */
-export function useWaveform({ mediaBlob, mediaKey, duration, perChannel = false }) {
-  const [state, setState] = useState({ blob: null, drawn: null });
+export function useWaveform({ mediaBlob, mediaKey, duration, perChannel = false, reading = null }) {
+  const key = mediaKey ? `${mediaKey}${perChannel ? '#channels' : ''}` : null;
+  const [state, setState] = useState({ key: null, drawn: null });
+  // The key drawn, for the effects below to stop at. A recording that could
+  // not be decoded is tried again with the next file read of it.
+  const drawnKeyRef = useRef(null);
+  drawnKeyRef.current =
+    state.key === key && state.drawn && state.drawn.envelope !== 'failed' ? key : null;
   // The recording whose decode failed and was said so, so a second look at it
   // draws the flat line again without a second notice.
   const failedRef = useRef(null);
 
+  // An envelope for `key`, from whichever source had it first. One that came
+  // from the recording is kept, here and in the browser.
+  const settle = useCallback((forKey, drawn, { keep = false } = {}) => {
+    if (keep && envelopeCache.get(forKey) !== drawn) {
+      rememberEnvelope(forKey, drawn);
+      keepEnvelope(forKey, drawn);
+    }
+    setState((s) =>
+      s.key === forKey && s.drawn && s.drawn.envelope !== 'failed' ? s : { key: forKey, drawn },
+    );
+  }, []);
+
+  // 1. Kept from before.
   useEffect(() => {
-    if (!mediaBlob || !duration) return undefined;
-    let cancelled = false;
-    const key = mediaKey ? `${mediaKey}${perChannel ? '#channels' : ''}` : null;
-    const cached = key ? envelopeCache.get(key) : null;
+    if (!key) return undefined;
+    const cached = envelopeCache.get(key);
     if (cached) {
-      setState({ blob: mediaBlob, drawn: cached });
+      setState({ key, drawn: cached });
       return undefined;
     }
+    let live = true;
+    readKeptEnvelope(key).then((kept) => {
+      if (!live || !kept || drawnKeyRef.current === key) return;
+      rememberEnvelope(key, kept);
+      settle(key, kept);
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, settle]);
+
+  // 2. Computed on the way in by the whole-file read.
+  const streaming = streamedFits(reading, mediaKey, duration, perChannel) ? reading : null;
+  useEffect(() => {
+    if (!streaming || !key) return undefined;
+    let live = true;
+    streaming.envelope.then((result) => {
+      if (live && result && drawnKeyRef.current !== key) settle(key, result, { keep: true });
+    });
+    return () => {
+      live = false;
+    };
+  }, [streaming, key, settle]);
+
+  // 3. From the whole file.
+  useEffect(() => {
+    if (!mediaBlob || !duration || !key) return undefined;
+    if (drawnKeyRef.current === key) return undefined;
+    let cancelled = false;
     (async () => {
       try {
+        // What the read computed on the way, when it did, is this file's.
+        const streamed = streaming ? await streaming.envelope : null;
+        if (cancelled || drawnKeyRef.current === key) return;
+        if (streamed) {
+          settle(key, streamed, { keep: true });
+          return;
+        }
         const drawn = await envelopesOf(mediaBlob, duration, perChannel, {
           cancelled: () => cancelled,
         });
         if (cancelled || !drawn) return;
         // A decode the recording has moved on from is kept nowhere.
-        if (key) rememberEnvelope(key, drawn);
-        setState({ blob: mediaBlob, drawn });
+        settle(key, drawn, { keep: true });
       } catch (error) {
         if (failedRef.current !== mediaBlob) {
           failedRef.current = mediaBlob;
@@ -130,29 +205,43 @@ export function useWaveform({ mediaBlob, mediaKey, duration, perChannel = false 
           notifyWarning(t('The timeline shows a flat line.'), t('Waveform unavailable'));
         }
         if (!cancelled) {
-          setState({
-            blob: mediaBlob,
-            drawn: { envelope: 'failed', envelopes: null, channelCount: null },
-          });
+          setState({ key, drawn: { envelope: 'failed', envelopes: null, channelCount: null } });
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [mediaBlob, mediaKey, duration, perChannel]);
+  }, [mediaBlob, key, duration, perChannel, streaming, settle]);
 
-  const current = state.blob === mediaBlob ? state.drawn : null;
+  // A WAV's channel count, from its header as the read starts, before the
+  // envelope.
+  const [header, setHeader] = useState({ reading: null, channels: null });
+  useEffect(() => {
+    if (!reading) return undefined;
+    let live = true;
+    reading.channels.then((channels) => {
+      if (live && channels > 0) setHeader({ reading, channels });
+    });
+    return () => {
+      live = false;
+    };
+  }, [reading]);
+
+  const current = state.key === key ? state.drawn : null;
   const envelope = current?.envelope ?? null;
   const envelopes = current?.envelopes ?? null;
-  const channelCount = current?.channelCount ?? null;
-  const loading = !!mediaBlob && !!duration && !current;
+  const channelCount =
+    current?.channelCount ?? (header.reading === reading ? header.channels : null);
+  const loading = !!key && !!duration && !current;
+  const shownReading = reading && reading.key === mediaKey && !current ? reading : null;
   // The same object while nothing in it changed: it rides on the tab's
   // mediaOps, and a new one each render drew the player, the timeline and
-  // the transcript again whenever the media hook did.
+  // the transcript again whenever the media hook did. How far the read has
+  // come is not in it: the placeholder reads that from `reading` itself.
   return useMemo(
-    () => ({ envelope, envelopes, channelCount, loading }),
-    [envelope, envelopes, channelCount, loading],
+    () => ({ envelope, envelopes, channelCount, loading, reading: shownReading }),
+    [envelope, envelopes, channelCount, loading, shownReading],
   );
 }
 

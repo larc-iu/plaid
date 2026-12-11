@@ -115,6 +115,8 @@ const payloadOf = (media, madeBy, regions, dismissed) =>
 
 /**
  * @param {Blob|null} mediaBlob     the recording, already fetched for playback
+ * @param {string|null} mediaPrint  the recording's print when it was read
+ *                                  before the whole file came, else null
  * @param {string|null} mediaKey    changes when the recording does, to drop the analysis
  * @param {Array} alignmentTokens   existing segments, which proposals never overlap
  * @param {Object} params           the built-in detector's coerced options
@@ -126,6 +128,7 @@ const payloadOf = (media, madeBy, regions, dismissed) =>
  */
 export function useVadProposals({
   mediaBlob,
+  mediaPrint = null,
   mediaKey,
   alignmentTokens,
   params,
@@ -164,7 +167,10 @@ export function useVadProposals({
       live = false;
     };
   }, [mediaBlob]);
-  const media = print.blob === mediaBlob ? print.media : null;
+  // The print read ahead of the file (by range, mediaFingerprint.js) when
+  // there is one: the same bytes give the same print, and the proposals then
+  // show without waiting for the whole file.
+  const media = mediaPrint ?? (print.blob === mediaBlob ? print.media : null);
 
   // Read when the recording changes, and when the document holds other cuts
   // than the ones this hook last read or wrote: a History version and the
@@ -234,9 +240,12 @@ export function useVadProposals({
   useEffect(() => {
     knownRef.current = savedEncoded;
     restore('recording');
-    // savedEncoded is read through knownRef: it is the effect below's.
+    // savedEncoded is read through knownRef: it is the effect below's. Not
+    // on the file's arrival: with the print read ahead of it, that would undo
+    // what was done to the proposals meanwhile, and without one the print
+    // landing changes `restore`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mediaKey, mediaBlob, restore]);
+  }, [mediaKey, restore]);
   // Other cuts on the document than these: a History version's, the
   // document's again on leaving it, or a restore's.
   useEffect(() => {

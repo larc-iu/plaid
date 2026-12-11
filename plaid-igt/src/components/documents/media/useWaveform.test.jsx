@@ -42,6 +42,16 @@ const { decodeShared, shareCalls } = vi.hoisted(() => {
 });
 vi.mock('../../../domain/vad/sharedDecode.js', () => ({ decodeShared }));
 
+// The browser's store of envelopes (envelopeStore.js, tested on its own).
+const { kept } = vi.hoisted(() => ({ kept: { map: new Map(), writes: [] } }));
+vi.mock('./envelopeStore.js', () => ({
+  readKeptEnvelope: async (key) => kept.map.get(key) ?? null,
+  keepEnvelope: async (key, drawn) => {
+    kept.writes.push(key);
+    kept.map.set(key, drawn);
+  },
+}));
+
 const { useWaveform, drawWaveform } = await import('./useWaveform.js');
 const { encodeWav } = await import('../../../domain/media/wavFixture.js');
 
@@ -98,6 +108,8 @@ const settle = (view) =>
   });
 
 beforeEach(() => {
+  kept.map.clear();
+  kept.writes.length = 0;
   shareCalls.length = 0;
   decodes = shareCalls;
   seq = [];
@@ -333,6 +345,126 @@ describe('the waveform of a PCM WAV', () => {
     expect(decodeShared).not.toHaveBeenCalled();
     expect(api.envelopes).toBeNull();
     expect(api.envelope.peaks[1000]).toBeGreaterThan(0.4);
+    await view.unmount();
+  });
+});
+
+// The envelope from before the file: kept in the browser from an earlier
+// open, or computed by the whole-file read as the bytes came.
+describe('the waveform before the file is here', () => {
+  const fakeReading = (key, envelopeFor) => {
+    let finish;
+    let tell;
+    const reading = {
+      key,
+      envelopeFor,
+      envelope: new Promise((r) => {
+        finish = r;
+      }),
+      channels: new Promise((r) => {
+        tell = r;
+      }),
+      subscribe: () => () => {},
+      get: () => null,
+    };
+    return Object.assign(reading, { finish, tell });
+  };
+  const ProbeReading = ({ blob = null, mediaKey, reading = null, duration = 2 }) => {
+    const view = useWaveform({ mediaBlob: blob, mediaKey, duration, reading });
+    api = view;
+    useEffect(() => {
+      const picture = view.envelope ? `drawn:${[...view.envelope.peaks].join(',')}` : 'none';
+      if (seq[seq.length - 1] !== picture) seq.push(picture);
+    });
+    return null;
+  };
+
+  it('draws an envelope kept from an earlier open at once, before any of the file', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    kept.map.set(key, {
+      envelope: { peaks: Float32Array.from([4, 5]), level: 1 },
+      envelopes: null,
+      channelCount: 1,
+    });
+    const view = await renderComponent(<ProbeReading mediaKey={key} />);
+    await settle(view);
+    expect(seq).toEqual(['none', 'drawn:4,5']);
+    expect(api.loading).toBe(false);
+    // The file arriving after changes nothing and is not read for it.
+    await view.rerender(<ProbeReading mediaKey={key} blob={recording(key)} />);
+    await settle(view);
+    expect(decodes).toHaveLength(0);
+    expect(seq).toEqual(['none', 'drawn:4,5']);
+    expect(kept.writes).toEqual([]);
+    await view.unmount();
+  });
+
+  it('is loading, with the read to show, while there is a recording and no envelope', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const reading = fakeReading(key, { duration: 2, perChannel: false });
+    const view = await renderComponent(<ProbeReading mediaKey={key} reading={reading} />);
+    await settle(view);
+    expect(api.loading).toBe(true);
+    expect(api.reading).toBe(reading);
+    // Another recording's read is not this one's to show.
+    await view.rerender(<ProbeReading mediaKey={`${key}x`} reading={reading} />);
+    expect(api.reading).toBeNull();
+    await view.unmount();
+  });
+
+  it('draws what the read computed on the way, the moment it has, and keeps it', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    const reading = fakeReading(key, { duration: 2, perChannel: false });
+    const view = await renderComponent(<ProbeReading mediaKey={key} reading={reading} />);
+    await view.step(() => reading.tell(2));
+    await settle(view);
+    // The channels from the WAV's header, before the envelope.
+    expect(api.channelCount).toBe(2);
+    await view.step(() =>
+      reading.finish({
+        envelope: { peaks: Float32Array.from([7, 8]), level: 1 },
+        envelopes: null,
+        channelCount: 2,
+      }),
+    );
+    await settle(view);
+    expect(seq).toEqual(['none', 'drawn:7,8']);
+    expect(api.reading).toBeNull();
+    expect(kept.writes).toEqual([key]);
+    // The file lands after: nothing is decoded or read for the waveform.
+    await view.rerender(<ProbeReading mediaKey={key} reading={reading} blob={recording(key)} />);
+    await settle(view);
+    expect(decodes).toHaveLength(0);
+    expect(kept.writes).toEqual([key]);
+    await view.unmount();
+  });
+
+  it('reads the file as before when the read computed nothing, or for another length', async () => {
+    const key = `/media?v=${(nextKey += 1)}`;
+    // Asked at the stored length, and the element then said another.
+    const reading = fakeReading(key, { duration: 1.9, perChannel: false });
+    reading.finish({
+      envelope: { peaks: Float32Array.from([7, 8]), level: 1 },
+      envelopes: null,
+      channelCount: 1,
+    });
+    const view = await renderComponent(
+      <ProbeReading mediaKey={key} reading={reading} blob={recording(key)} />,
+    );
+    await settle(view);
+    expect(decodes).toHaveLength(1);
+    await view.step(() => decodes[0].finish(decoded([1, 2, 3])));
+    await settle(view);
+    expect(seq).toEqual(['none', 'drawn:1,2,3']);
+
+    const other = `/media?v=${(nextKey += 1)}`;
+    const nothingOnTheWay = fakeReading(other, { duration: 2, perChannel: false });
+    nothingOnTheWay.finish(null);
+    await view.rerender(
+      <ProbeReading mediaKey={other} reading={nothingOnTheWay} blob={recording(other)} />,
+    );
+    await settle(view);
+    expect(decodes).toHaveLength(2);
     await view.unmount();
   });
 });

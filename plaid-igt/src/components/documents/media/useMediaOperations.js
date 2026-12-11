@@ -43,6 +43,8 @@ import { createPlaybackClock } from './playbackClock.js';
 import { readTimelineView } from './timelineView.js';
 import { clampZoom } from './useTimelineOperations.js';
 import { useWaveform } from './useWaveform.js';
+import { readRecording } from './recordingRead.js';
+import { mediaFingerprintByRange } from '../../../domain/media/mediaFingerprint.js';
 import { setUpload, subscribeUpload, takeEndedBy, uploadOf } from './uploadUnderWay.js';
 import {
   CHANNEL_SPEAKERS_KEY,
@@ -326,7 +328,10 @@ export const useMediaOperations = () => {
   const documentId = doc.document.id;
   // `url` is the link the element plays. `key` is the versioned media URL,
   // which names the recording for anything cached per recording (the
-  // waveform). `blob` is the whole file, once it has arrived.
+  // waveform). `blob` is the whole file, once it has arrived, and `reading`
+  // the read of it under way (recordingRead.js), which the waveform draws
+  // from as it comes. `print` is the recording's print (mediaFingerprint.js),
+  // read from the link by range as the whole-file read starts.
   const [media, setMedia] = useState({ url: null, blob: null, key: null });
   const [isLoadingMedia, setIsLoadingMedia] = useState(false);
   const [mediaLoadError, setMediaLoadError] = useState(null);
@@ -341,6 +346,9 @@ export const useMediaOperations = () => {
   const waitingWholeRef = useRef(null);
   const mediaBlobRef = useRef(null);
   mediaBlobRef.current = media.blob;
+  // The length and lanes the waveform is drawn at, for the whole-file read to
+  // compute a WAV's envelope as it comes (set below, once they are known).
+  const envelopeAskRef = useRef(null);
 
   useEffect(() => {
     // Clear eagerly so a stale recording never shows under a new (or deleted)
@@ -367,12 +375,24 @@ export const useMediaOperations = () => {
     const reading = new AbortController();
     setIsLoadingMedia(true);
 
+    let printing = false;
     const readWhole = async (url) => {
       readWholeRef.current = null;
+      if (!printing) {
+        printing = true;
+        mediaFingerprintByRange(url, { signal: reading.signal }).then((print) => {
+          if (!cancelled && print) setMedia((m) => ({ ...m, print }));
+        });
+      }
       try {
-        const response = await fetch(url, { signal: reading.signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const blob = await response.blob();
+        const ask = envelopeAskRef.current;
+        const read = readRecording(url, {
+          key: mediaSrcUrl,
+          envelope: ask?.duration > 0 ? ask : null,
+          signal: reading.signal,
+        });
+        setMedia((m) => ({ ...m, reading: read }));
+        const blob = await read.blob;
         if (!cancelled) setMedia((m) => ({ ...m, blob }));
       } catch (error) {
         // The player does not need it. The waveform draws a flat line and
@@ -510,11 +530,13 @@ export const useMediaOperations = () => {
   // The waveform's envelope, decoded once per recording, with an envelope per
   // channel when the channels are speakers. The decode is also where the
   // channel count comes from for anything but a WAV.
+  envelopeAskRef.current = { duration, perChannel: !!storedSpeakers };
   const waveform = useWaveform({
     mediaBlob,
     mediaKey: mediaBlobKey ?? null,
     duration,
     perChannel: !!storedSpeakers,
+    reading: media.reading ?? null,
   });
 
   // How many channels the recording has: off a WAV's header the moment the
@@ -659,6 +681,7 @@ export const useMediaOperations = () => {
   );
   const vad = useVadProposals({
     mediaBlob,
+    mediaPrint: media.print ?? null,
     mediaKey: mediaSrcUrl,
     alignmentTokens,
     params: detectSpot.params.coercedValues,

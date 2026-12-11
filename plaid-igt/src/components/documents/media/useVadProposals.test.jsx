@@ -27,10 +27,13 @@ function Probe({
   method = 'builtin',
   methodName = null,
   onReady,
+  mediaKey = blob ? `blob:${blob.id}` : null,
+  mediaPrint = null,
 }) {
   const vad = useVadProposals({
     mediaBlob: blob,
-    mediaKey: blob ? `blob:${blob.id}` : null,
+    mediaKey,
+    mediaPrint,
     alignmentTokens: tokens,
     params: {},
     methodKey: method,
@@ -457,6 +460,53 @@ describe('useVadProposals: kept proposals under another method', () => {
       regions: [9, 10],
       dismissed: [],
     });
+    await r.unmount();
+  });
+});
+
+// The print read by range from the link (mediaFingerprintByRange), before the
+// whole file is in.
+describe('useVadProposals before the file', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('shows the kept cuts once the print is read, with no file yet', async () => {
+    const r = await renderComponent(
+      <Probe saved={kept(REGIONS)} blob={null} mediaKey="blob:take-1" />,
+    );
+    expect(shown(r)).toBe('');
+    await r.rerender(
+      <Probe saved={kept(REGIONS)} blob={null} mediaKey="blob:take-1" mediaPrint="print:take-1" />,
+    );
+    expect(shown(r)).toBe('vad-0.420-3.100 vad-3.800-7.550');
+    await r.unmount();
+  });
+
+  it('shows none for a print of another recording', async () => {
+    const r = await renderComponent(
+      <Probe saved={kept(REGIONS)} blob={null} mediaKey="blob:take-1" mediaPrint="print:x" />,
+    );
+    expect(shown(r)).toBe('');
+    await r.unmount();
+  });
+
+  it('keeps a discard made before the file landed once it lands', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    const props = {
+      saved: kept(REGIONS),
+      onPersist,
+      onReady: (v) => (api = v),
+      mediaKey: 'blob:take-1',
+      mediaPrint: 'print:take-1',
+    };
+    const r = await renderComponent(<Probe {...props} blob={null} />);
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    expect(shown(r)).toBe('vad-3.800-7.550');
+    await r.rerender(<Probe {...props} blob={BLOB} />);
+    expect(shown(r)).toBe('vad-3.800-7.550');
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).toHaveBeenLastCalledWith(kept(REGIONS, ['vad-0.420-3.100']));
     await r.unmount();
   });
 });
