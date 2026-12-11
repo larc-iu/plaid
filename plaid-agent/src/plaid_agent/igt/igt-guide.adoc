@@ -1693,7 +1693,7 @@ Six formats are supported:
 | A Cross-Linguistic Data Formats dataset. Its examples become interlinear texts, its lexicon a vocabulary, and its language the project's identity.
 
 | **ELAN** (`.eaf`)
-| A set of annotation files in which each tier means the same thing in every file. Each file becomes a document, with its tiers, speakers, time alignment, and its recording when you choose that alongside.
+| One or more annotation files, their tiers given roles once for all of them. Each file becomes a document, with its tiers, speakers, time alignment, and its recording when you choose that alongside.
 
 | **Praat** (`.TextGrid`)
 | Text files saved from Praat, imported the way ELAN files are (see <<_importing_from_praat>>).
@@ -1725,7 +1725,7 @@ Choose which under **Part-of-speech language** on the review screen.
 The review screen of an ELAN import has three parts, in the order you work:
 
 * **Files** lists each `.eaf` with the document it becomes and its recording under it.
-* **Tiers** is where each tier is given its role. A tier is matched across files by its name, so files need not have the same tiers in the same places.
+* **Tiers** is where each tier is given its role. A tier is matched across files by its name and by what it becomes, so files need not have the same tiers in the same places.
 * **Preview** draws a sentence as the interlinear lines the import would write, and redraws it as you change a role.
 
 The roles a tier can take:
@@ -1753,6 +1753,15 @@ The roles a tier can take:
 | One value per sentence, word, or morpheme, in an annotation field.
 |===
 
+Where files differ, the table has more rows.
+A tier that only some files have says in how many, and clicking that count lists them.
+A tier that becomes one thing in some files and another in the rest, such as a gloss under the words in one file and under the sentences in another, is a row for each.
+So is a sentence, word or morpheme tier called one thing in some files and another in the rest.
+Each such row takes its own role and says what the tier is in the other files.
+
+Tier names that differ only in capitalization, spacing or invisible characters are listed above the table, and each pair is kept as two tiers or merged into one before the import.
+A role that leaves some files without sentences, or that leaves a tier without the tier it belongs under, is listed under **Finish the mapping** with those files.
+
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 A sentence whose time segments all lose their times keeps its own time.
 The same holds for a TextGrid.
@@ -1777,7 +1786,7 @@ It goes under the first such tier, even when a later tier has all of its interva
 * A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
 * Any other tier stands on its own.
 
-The tier chosen as Sentences is read as though it came first in the file, also when Sentences is chosen again for the tier the review suggested.
+The tier chosen as Sentences is read as though it came first in each file of its row, also when Sentences is chosen again for the tier the review suggested.
 A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
 A tier that goes under it becomes a sentence field or time alignment, unless you set it to **Don’t import**.
 
