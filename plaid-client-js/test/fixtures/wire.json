@@ -65,6 +65,7 @@
   "documents.get": {"args":["a0","a1","a2","a3"],"outcome":"ok","sends":[{"method":"GET","path":"/api/v1/documents/a0","query":{"as-of":"a2","include-body":"a1","layers":"a3"}}],"batch":"wire"},
   "documents.getMedia": {"args":["a0"],"outcome":"ok","sends":[{"method":"GET","path":"/api/v1/documents/a0/media"}],"batch":"wire"},
   "documents.locked": {"args":["a0","$fn","a2"],"outcome":"ok","sends":[{"method":"POST","path":"/api/v1/documents/a0/lock","query":{"new-lock-id":"<uuid>"}},{"method":"DELETE","path":"/api/v1/documents/a0/lock","query":{"lock-id":"<uuid>"}}],"batch":"wire"},
+  "documents.mediaEnvelope": {"args":["a0",{"version":"a1.version","lanes":"a1.lanes"}],"outcome":"ok","sends":[{"method":"GET","path":"/api/v1/documents/a0/media/envelope","query":{"lanes":"true","v":"a1.version"}}],"batch":"wire"},
   "documents.mediaLink": {"args":["a0"],"outcome":"ok","sends":[{"method":"POST","path":"/api/v1/documents/a0/media/link"}],"batch":"wire"},
   "documents.patchMetadata": {"args":["a0","a1","a2"],"outcome":"ok","sends":[{"body":"a1","keyed":true,"method":"PATCH","path":"/api/v1/documents/a0/metadata","query":{"audit-message":"a2","group-id":"<uuid>","group-message":"op"}}],"batch":{"queued":[{"body":"a1","method":"PATCH","path":"/api/v1/documents/a0/metadata","query":{"audit-message":"a2"}}]}},
   "documents.releaseLock": {"args":["a0","a1","a2"],"outcome":"ok","sends":[{"method":"DELETE","path":"/api/v1/documents/a0/lock","query":{"audit-message":"a2","lock-id":"a1"}}],"batch":"wire"},

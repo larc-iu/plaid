@@ -2011,6 +2011,34 @@ class DocumentsResource(_MetadataMethods, _Resource):
                              binary_response=True, to_path=to_path,
                              on_download_progress=on_progress, timeout=timeout)
 
+    def media_envelope(self, document_id: str, *, version: str | None = None,
+                       lanes: bool = False) -> bytes | None:
+        """Get the waveform envelope core computed when the document's
+        recording was stored, for a PCM WAV recording only: a little-endian
+        binary file of a 32-byte header (``PLWE``, format version 1, channel
+        count, lanes, 0, buckets, the recording's last-modified time in ms and
+        its size) and 1000 float32 peaks a second of the channels averaged,
+        then with ``lanes`` as many for each channel of a recording of more
+        than one. None when the recording has none (any other format, no
+        recording, or a ``version`` that names another recording than the
+        one stored).
+
+        Args:
+            document_id: The document ID
+            version: The ``v`` of the document's ``media_url``. With it the
+                answer may be cached for a year, and it is None once the
+                recording is replaced.
+            lanes: Each channel's envelope too
+        """
+        try:
+            return self._request('GET', f'/api/v1/documents/{segment(document_id)}/media/envelope',
+                                 binary_response=True,
+                                 query_params={'v': version, 'lanes': True if lanes else None})
+        except PlaidAPIError as e:
+            if e.status == 404:
+                return None
+            raise
+
     def create(self, project_id: str, name: str, metadata: Any = _UNSET, audit_message=None,
                *, id: str | None = None, free_name: bool = False) -> Any:
         """Create a new document in a project. Returns ``{'id': ..., 'name': ...}``,

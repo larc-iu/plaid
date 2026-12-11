@@ -413,6 +413,14 @@ Beside it, `media-duration` (`mediaDuration`, `media_duration`) is the recording
 The length is read for WAV, MP4, M4A, M4V, MOV, FLAC and MP3.
 A recording in another format, such as WebM or Ogg, has no `media-duration`.
 
+A WAV recording of integer or 32-bit float samples also has a **waveform envelope**, computed when it is uploaded or copied, which lets an app draw the waveform without first downloading the whole recording.
+`documents.mediaEnvelope(id, {version, lanes})` (`documents.media_envelope(id, version=..., lanes=...)` in Python) fetches it from `GET /api/v1/documents/:id/media/envelope`, and answers null when the recording has none.
+Pass the `v` of `media-url` as `version`, so the answer can be cached until the recording changes.
+The envelope is a little-endian binary file.
+Its 32-byte header holds the text `PLWE`, the format version (1), the channel count, the number of per-channel envelopes that follow, two zero bytes, the number of buckets, and the recording's last-modified time in milliseconds and size in bytes.
+Then come 1000 float32 values a second, each the loudest value of the channels averaged, and with `lanes` the same for each channel of a recording of more than one.
+The envelope is not in the audit log or in any export or archive, since it is computed from the recording.
+
 == Texts
 
 For each **text layer**, each document may have at most one **text**, which consists of a single string.
@@ -1658,6 +1666,7 @@ The clients build these URLs for you:
 
 * `users.avatarUrl(id, avatarHash)` (`users.avatar_url(id, avatar_hash)` in Python) gives a URL for any user's picture, using a token from `POST /api/v1/avatar-link`.
 * `POST /api/v1/documents/:id/media/link` answers `{url, expires-at}`, a URL that opens one document's recording.
+  Its token also opens that recording's waveform envelope at `/api/v1/documents/:id/media/envelope`.
 
 A link token opens nothing else, lasts at most `[media] avatar_link_ttl_seconds` or `[media] link_ttl_seconds`, and stops working when the credential that made it does.
 

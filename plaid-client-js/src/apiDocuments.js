@@ -147,6 +147,37 @@ export function documentsApi(client) {
         timeout,
       }),
     /**
+     * Get the waveform envelope core computed when the document's recording
+     * was stored, for a PCM WAV recording only: a little-endian binary file of
+     * a 32-byte header ("PLWE", format version 1, channel count, lanes, 0,
+     * buckets, the recording's last-modified time in ms and its size) and 1000
+     * float32 peaks a second of the channels averaged, then with `lanes` as
+     * many for each channel of a recording of more than one. Null when the
+     * recording has none (any other format, no recording, or a `version` that
+     * names another recording than the one stored).
+     * @param {string} documentId - The document ID
+     * @param {object} [options]
+     * @param {string} [options.version] - The `v` of the document's `mediaUrl`. With it the answer may be
+     *   cached for a year, and it is null once the recording is replaced.
+     * @param {boolean} [options.lanes] - Each channel's envelope too
+     * @returns {Promise<ArrayBuffer | null>}
+     */
+    mediaEnvelope: async (documentId, { version, lanes } = {}) => {
+      try {
+        return await client._request(
+          "GET",
+          apiPath`/api/v1/documents/${documentId}/media/envelope`,
+          {
+            binaryResponse: true,
+            queryParams: { v: version, lanes: lanes ? true : undefined },
+          },
+        );
+      } catch (e) {
+        if (e?.status === 404) return null;
+        throw e;
+      }
+    },
+    /**
      * Create a new document in a project.
      * @param {string} projectId - The project ID
      * @param {string} name - The name
