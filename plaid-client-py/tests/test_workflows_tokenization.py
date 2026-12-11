@@ -202,7 +202,9 @@ def test_the_same_document_is_tokenized():
 def test_the_sentences_and_words_a_run_creates_carry_no_stamp():
     """Sentence and word tokens are substrate (the provenance convention), so
     the run takes no producer to stamp them with and writes no metadata on
-    them (R2-SVC-7)."""
+    them (R2-SVC-7). It makes them anew and never splits or merges one, so
+    the reshape rule (a reshape stamps only a token that already carries a
+    mark, PROVAUDIT B1) has nothing to stamp here."""
     doc = _document('Hello there.', sentences=[(0, 12)], words=[])
     client = _client(doc)
     _held_tokens(
@@ -212,6 +214,7 @@ def test_the_sentences_and_words_a_run_creates_carry_no_stamp():
     created = [op for call in _calls(client) if call[0] == 'bulk_create' for op in call[1]]
     assert created
     assert all('metadata' not in op for op in created)
+    assert not [call for call in _calls(client) if call[0] in ('split', 'merge', 'patch_metadata')]
 
 
 # --- the converters a service author builds on -------------------------------
