@@ -329,9 +329,9 @@
   "drag an edge of a segment or a proposal to trim it, its times showing as it goes": "faites glisser un bord d’un segment ou d’une proposition pour le rogner, ses temps s’affichant pendant le geste",
   "a document opens where its playback was left": "un document s’ouvre là où sa lecture s’était arrêtée",
   "Detect speech, in the player, proposes where the utterances are, in the browser": "Détecter la parole, dans le lecteur, propose où sont les énoncés, dans le navigateur",
-  "the zoom buttons halve and double it, and Fit shows the whole recording, or a long one at the furthest zoom out": "les boutons de zoom le divisent ou le multiplient par deux, et Ajuster montre tout l’enregistrement, ou un long enregistrement au zoom le plus éloigné",
   "the rows follow playback while the caret is in none of them, and stop after you scroll them by hand, until the next seek or play": "les lignes suivent la lecture tant que le curseur n’est dans aucune d’elles, et s’arrêtent après un défilement à la main, jusqu’au prochain déplacement de la lecture ou à la prochaine lecture",
   "Home and End on the seek bar go to the start and the end": "Origine et Fin sur la barre de lecture vont au début et à la fin",
   "Playback position": "Position de lecture",
-  "A new segment starts at {time}. Drag on the timeline for an earlier one.": "Un nouveau segment commence à {time}. Faites glisser sur la frise pour un segment antérieur."
+  "A new segment starts at {time}. Drag on the timeline for an earlier one.": "Un nouveau segment commence à {time}. Faites glisser sur la frise pour un segment antérieur.",
+  "the zoom buttons halve and double it, and Fit shows the whole recording, or as much as the furthest zoom out holds": "les boutons de zoom le divisent ou le multiplient par deux, et Ajuster montre tout l’enregistrement, ou tout ce que le zoom le plus éloigné en contient"
 }

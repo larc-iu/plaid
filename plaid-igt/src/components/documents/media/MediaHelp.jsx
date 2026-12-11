@@ -197,7 +197,7 @@ function MediaHelp() {
           ),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
           t(
-            'the zoom buttons halve and double it, and Fit shows the whole recording, or a long one at the furthest zoom out',
+            'the zoom buttons halve and double it, and Fit shows the whole recording, or as much as the furthest zoom out holds',
           ),
         ]}
       />

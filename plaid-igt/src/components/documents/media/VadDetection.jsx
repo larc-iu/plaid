@@ -8,7 +8,7 @@ import { useChosenChannels } from './useChosenChannels.js';
 import { detectionSummary } from './detectionSummary.js';
 import { t } from '@ui/lib/i18n.js';
 
-// Speech detection: the button in the Recording header and the dialog behind
+// Speech detection: the Detect speech button in the player and the dialog behind
 // it. Only the controls live here. What detection produces is shown where it
 // is used, as outlined blocks on the timeline and as rows in the transcript,
 // so the dialog can be closed and the proposals typed into.
