@@ -352,15 +352,16 @@ Rewriting a segment's text makes it yours, and trimming it or changing its speak
 
 Running it again replaces the machine segments nobody has checked.
 A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
-A segment you made, confirmed or changed in its row is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
+A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
 A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
 The new segment over a segment left as it is is left out, and the message after the run counts them.
 
-Every other new segment is written, with the machine segments under it replaced.
-So beside a kept segment, machine text under a new segment that is left out may go when a neighbouring new segment replaces it, and that stretch then has no text.
-Only machine text nobody checked is lost this way, and the message after the run counts these stretches.
+A new segment that overlaps a kept segment is left out.
+A machine segment it also overlaps can still be replaced by the next new segment, and then that part of the recording has no text.
+Only machine text nobody checked is lost this way, and the message after the run says how many stretches lost their text.
 The option **Overwrite human-edited annotations** replaces the segments a person made, checked or annotated, and those that share a sentence.
 Text between segments, such as a note or a title line, and line breaks stay where they are.
+A new segment over two segments with another speaker's text between them, whose place would break the order in time, is left out and those segments stay.
 
 Two kinds of segment are left alone even with that option.
 A segment heard exactly as it stands, with the same text, times and speaker, is kept as it is.
