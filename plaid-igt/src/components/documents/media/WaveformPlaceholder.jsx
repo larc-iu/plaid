@@ -150,6 +150,10 @@ export function WaveformPlaceholder({
               top: `${((lane + 0.5) * 100) / laneCount}%`,
               height: `${30 / laneCount}%`,
               transform: 'translateY(-50%)',
+              // The pulse runs on the compositor. Run on the page, it restyled
+              // the timeline every frame, which on a long document on a slow
+              // computer was a long task every frame.
+              willChange: failed ? 'auto' : 'opacity',
             }}
           />
         ))}
@@ -179,11 +183,13 @@ export function WaveformPlaceholder({
           ) : (
             <>
               <span>{t('Loading waveform…')}</span>
+              {/* The bar steps rather than glides: it moves several times a
+                  second, and a width transition is a layout every frame. */}
               <Progress
                 value={pct ?? undefined}
                 label={t('Loading waveform…')}
                 data-waveform-progress={pct == null ? 'unknown' : Math.floor(pct)}
-                className="h-1.5 w-24 motion-reduce:[&_*]:animate-none motion-reduce:[&_*]:transition-none"
+                className="h-1.5 w-24 [&_*]:transition-none motion-reduce:[&_*]:animate-none"
               />
               {known && (
                 <span className="tabular-nums">

@@ -53,6 +53,8 @@ describe('the waveform placeholder', () => {
     expect(bands).toHaveLength(1);
     expect(bands[0].className).toContain('animate-pulse');
     expect(bands[0].className).toContain('motion-reduce:animate-none');
+    // On the compositor: restyling the timeline every frame was a long task.
+    expect(bands[0].style.willChange).toBe('opacity');
     expect(view.container.querySelector('canvas')).toBeNull();
     await view.unmount();
   });
