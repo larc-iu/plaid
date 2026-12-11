@@ -2312,6 +2312,42 @@ describe('reading back our own export', () => {
     };
   };
 
+  it('reads the sentence tier as the text by default, and the words alike either way', () => {
+    const body = 'perros, gatos.';
+    const xml = buildEafDocument(
+      {
+        document: { id: 'd1', name: 'Doc', mediaUrl: null, metadata: {} },
+        body,
+        sortedSentences: [
+          makeSentence({
+            begin: 0,
+            end: body.length,
+            tokens: [word('w1', 0, 'perros', 'dogs'), word('w2', 8, 'gatos', 'cats')],
+          }),
+        ],
+        alignmentTokens: [],
+      },
+      { orthographies: [], wordFields: ['Gloss'], morphFields: [], sentFields: [] },
+      { exportedAt: '2026-01-01T00:00:00Z' },
+    );
+    const media = { byFile: new Map(), tracks: new Map() };
+    const s = adoptBatch(emptySession(), [readEaf(xml, 'doc.eaf')]);
+    const own = sessionBuild(s, { media });
+    const [[key, from]] = Object.entries(own.textFrom);
+    expect(from.value).toBe(TEXT_FROM.TIER);
+    const at = (doc) => doc.words.map((w) => doc.body.slice(w.begin, w.end));
+    expect(own.documents[0].body).toBe(body);
+    expect(at(own.documents[0])).toEqual(['perros', 'gatos']);
+    expect(own.schema.fields.filter((f) => f.scope === 'Sentence')).toEqual([]);
+    // From the words, the words are the same, the punctuation only in the
+    // sentence tier's own values, which become a field of its name.
+    const words = sessionBuild(setTextFrom(s, key, TEXT_FROM.WORDS), { media });
+    const [doc] = words.documents;
+    expect(doc.body).toBe('perros gatos');
+    expect(at(doc)).toEqual(['perros', 'gatos']);
+    expect(Object.values(doc.sentences[0].fields)).toEqual([body]);
+  });
+
   it('keeps the names of fields that share a name on words and morphemes', () => {
     const morph = (id, begin, content, gloss) => ({
       id,
