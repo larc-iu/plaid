@@ -1,13 +1,13 @@
 Plaid's case folding table (plaid-core/resources/casefold.txt), which these
 builds carry, is derived from the Unicode Character Database (Unicode 15.0)
-through Python's str.casefold. The Unicode licence, as Node.js carries it
-for ICU:
+through Python's str.casefold. The Unicode licence, as Unicode publishes it
+at https://www.unicode.org/license.txt:
 
 UNICODE LICENSE V3
 
 COPYRIGHT AND PERMISSION NOTICE
 
-Copyright © 2016-2025 Unicode, Inc.
+Copyright © 1991-2026 Unicode, Inc.
 
 NOTICE TO USER: Carefully read the following legal agreement. BY
 DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
