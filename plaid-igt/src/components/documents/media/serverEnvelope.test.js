@@ -3,12 +3,17 @@
 // (plaid-core/src/test/plaid/media/envelope), which core's own test checks
 // its envelope against: a change on one side that is not made on the other
 // fails one test or the other.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
 import { peaksOfPcmWav } from './waveform.js';
-import { arrivingEnvelope, mediaVersionOf, parseServerEnvelope } from './serverEnvelope.js';
+import {
+  arrivingEnvelope,
+  mediaVersionOf,
+  parseServerEnvelope,
+  readServerEnvelope,
+} from './serverEnvelope.js';
 
 // Vitest runs from plaid-igt.
 const DIR = join(process.cwd(), '../plaid-core/src/test/plaid/media/envelope/');
@@ -132,6 +137,71 @@ describe('arrivingEnvelope', () => {
       ),
     );
     expect(reading.finish()).toBeNull();
+  });
+});
+
+describe('readServerEnvelope', () => {
+  afterEach(() => vi.useRealTimers());
+
+  // An envelope of one channel and `buckets` buckets, as core writes it.
+  const mono = (buckets) => {
+    const b = new Uint8Array(32 + 4 * buckets);
+    const v = new DataView(b.buffer);
+    [...'PLWE'].forEach((c, i) => v.setUint8(i, c.charCodeAt(0)));
+    v.setUint16(4, 2, true);
+    v.setUint16(6, 1, true);
+    v.setUint32(12, buckets, true);
+    for (let i = 0; i < buckets; i += 1) v.setFloat32(32 + 4 * i, (i % 7) / 7, true);
+    return b;
+  };
+  const upTo = (buckets) => 32 + 4 * buckets;
+
+  it('shows the first block and the first screen at once, then every two seconds', async () => {
+    vi.useFakeTimers();
+    const file = mono(60000);
+    let onChunk;
+    let finish;
+    const reading = readServerEnvelope(
+      (options) =>
+        new Promise((resolve) => {
+          onChunk = options.onChunk;
+          finish = () => resolve(file.buffer);
+        }),
+    );
+    const filled = () => reading.get().partial?.envelope.filled ?? 0;
+    await Promise.resolve();
+    onChunk(file.subarray(0, upTo(2000)));
+    expect(filled()).toBe(2000);
+    expect(reading.get().total).toBe(file.length);
+    onChunk(file.subarray(upTo(2000), upTo(28000)));
+    expect(filled()).toBe(2000);
+    onChunk(file.subarray(upTo(28000), upTo(30000)));
+    expect(filled()).toBe(30000);
+    onChunk(file.subarray(upTo(30000), upTo(40000)));
+    vi.advanceTimersByTime(1000);
+    // The bar moves, the waveform waits for its two seconds.
+    expect(reading.get().loaded).toBe(upTo(40000));
+    expect(filled()).toBe(30000);
+    vi.advanceTimersByTime(1000);
+    expect(filled()).toBe(40000);
+    onChunk(file.subarray(upTo(40000)));
+    finish();
+    const got = await reading.envelope;
+    expect(got.envelope.peaks).toHaveLength(60000);
+    expect(reading.get()).toMatchObject({ done: true, partial: null });
+  });
+
+  it('is null and stops the read for a file it does not read', async () => {
+    const file = mono(10);
+    new DataView(file.buffer).setUint16(4, 9, true);
+    let signal;
+    const reading = readServerEnvelope(async (options) => {
+      signal = options.signal;
+      options.onChunk(file);
+      return file.buffer;
+    });
+    expect(await reading.envelope).toBeNull();
+    expect(signal.aborted).toBe(true);
   });
 });
 

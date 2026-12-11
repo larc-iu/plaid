@@ -24,6 +24,10 @@ const MAGIC = 'PLWE';
 const FORMAT_VERSION = 2;
 const HEADER_BYTES = 32;
 const BLOCK_BUCKETS = 2000;
+// The stretch from the start drawn as soon as it is in, outside the redraw
+// cadence: 30 seconds, wider than the screen at the zoom the timeline opens
+// at (100 px a second).
+const FIRST_SCREEN_BUCKETS = 30000;
 
 /** The `v` of a versioned media URL (the document's `mediaUrl`), or null. */
 export const mediaVersionOf = (mediaUrl) => {
@@ -174,10 +178,10 @@ export const parseServerEnvelope = (buffer, perChannel = false) => {
  * none. The reading is what the waveform's placeholder reads, as for the
  * whole-file read (recordingRead.js): `subscribe(listener)` and `get()` for
  * `{loaded, total, done, failed, partial}`, `partial` the envelope so far
- * (`{envelope, envelopes}`, each `{peaks, level, filled}`). The first stretch
- * is shown as soon as it is in, then the bar moves once a second and the
- * waveform so far is drawn again at most every two seconds, as for the
- * recording. `envelope` resolves to the whole envelope, or null when there
+ * (`{envelope, envelopes}`, each `{peaks, level, filled}`). The first block
+ * is shown as soon as it is in, and again the first 30 seconds, the screen
+ * the timeline opens on; then the bar moves once a second and the waveform so
+ * far is drawn again at most every two seconds, as for the recording. `envelope` resolves to the whole envelope, or null when there
  * was none, it was not one this reads, or the read failed or was stopped
  * (`stop()`): the tab then reads the recording.
  */
@@ -208,12 +212,12 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
         })) ?? null,
     };
   };
-  const show = () => {
+  const show = (forced = false) => {
     clearTimeout(timer);
     timer = null;
     const now = Date.now();
     if (!done && arriving.filled !== partialFilled) {
-      if (now - partialAt >= REDRAW_MS) {
+      if (forced || now - partialAt >= REDRAW_MS) {
         partial = partialOf();
         partialFilled = arriving.filled;
         partialAt = now;
@@ -249,8 +253,13 @@ export function readServerEnvelope(fetchEnvelope, { key = null, perChannel = fal
       controller.abort();
       return;
     }
-    // The first stretch at once: it is the screen the tab opens on.
-    if (before === 0 && arriving.filled > 0) show();
+    // The first block at once, and the first screen once it is all in.
+    const filled = arriving.filled;
+    if (
+      (before === 0 && filled > 0) ||
+      (before < FIRST_SCREEN_BUCKETS && filled >= FIRST_SCREEN_BUCKETS)
+    )
+      show(true);
     else showSoon();
   };
 

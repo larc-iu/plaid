@@ -3,7 +3,8 @@ import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { createScratchProject } from './fixtureProject.js';
 
 // A PCM WAV's waveform comes from the envelope core computed at upload
-// (GET /documents/:id/media/envelope), so on a slow line it is drawn long
+// (GET /documents/:id/media/envelope), sent gzipped and drawn as it arrives,
+// so on a slow line the stretch on screen is drawn within seconds, long
 // before the recording could have come down, and the recording is never read
 // whole for it: the player streams it by range, and the print is read by
 // range. Without the envelope (here, a 404) the tab reads the recording and
@@ -57,9 +58,10 @@ test.beforeAll(async () => {
   const raw = await client.documents.get(documentId, false);
   const version = new URL(raw.mediaUrl, CORE).searchParams.get('v');
   const res = await fetch(`${CORE}/api/v1/documents/${documentId}/media/envelope?v=${version}`, {
-    headers: { Authorization: `Bearer ${readToken().token}` },
+    headers: { Authorization: `Bearer ${readToken().token}`, 'Accept-Encoding': 'gzip' },
   });
   expect(res.status).toBe(200);
+  expect(res.headers.get('content-encoding')).toBe('gzip');
   // A header and 1000 float32s a second.
   expect((await res.arrayBuffer()).byteLength).toBe(32 + 4 * SECONDS * 1000);
 });
@@ -91,8 +93,8 @@ test('the waveform comes from the envelope on a slow line, and the recording is 
   // are not what is measured.
   await page.goto(`/#/projects/${projectId}`);
   await page.waitForLoadState('networkidle');
-  // 4 Mbit/s: the envelope (2.4 MB) in about 5 s, the recording (19 MB) in
-  // nearly 40.
+  // 4 Mbit/s: the envelope (2.4 MB, about 1.3 MB gzipped) in a few seconds,
+  // its first block at once, the recording (19 MB) in nearly 40.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', {
@@ -103,6 +105,13 @@ test('the waveform comes from the envelope on a slow line, and the recording is 
   });
   const started = Date.now();
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  // The start is drawn while the rest of the envelope arrives.
+  await expect(
+    page.locator('[data-timeline="track"] canvas[data-waveform-partial]').first(),
+  ).toBeVisible({
+    timeout: 15_000,
+  });
+  const firstMs = Date.now() - started;
   await expect(waveform(page)).toBeVisible({ timeout: 30_000 });
   const tookMs = Date.now() - started;
   expect(tookMs).toBeLessThan(30_000);
@@ -118,7 +127,9 @@ test('the waveform comes from the envelope on a slow line, and the recording is 
     (r) => !r.url.includes('/media/envelope?') && r.type === 'fetch',
   );
   expect(scriptReads.every((r) => r.range)).toBe(true);
-  console.log(`waveform after ${tookMs} ms at 4 Mbit/s, ${reads.length} media requests`);
+  console.log(
+    `first stretch after ${firstMs} ms, waveform after ${tookMs} ms at 4 Mbit/s, ${reads.length} media requests`,
+  );
 });
 
 test('without the envelope the tab reads the recording and draws the same picture', async ({
