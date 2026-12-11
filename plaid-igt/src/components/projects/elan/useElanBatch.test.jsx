@@ -141,7 +141,7 @@ describe('useElanBatch reading the files', () => {
     const v = await mount();
     const file = new File([utf16le(eaf(TWO_SPEAKERS), false)], 'corpus.eaf');
     await expect(v.read().readFiles([file])).rejects.toThrow(
-      'corpus.eaf is not UTF-8. Save it as UTF-8 and import it again.',
+      'corpus.eaf holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
     );
     await v.unmount();
   });

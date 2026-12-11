@@ -11,12 +11,24 @@
 // 2026-09-27: refuse, never repair or guess another encoding).
 import { FormatError, message } from '../../messages.js';
 
+// `nul` says the bytes decoded but hold a NUL, which is how UTF-16 with no
+// byte order mark reads and how a stray NUL in a UTF-8 file reads alike, so
+// the message names the NUL and both ways out, never "not UTF-8".
 export class NotUtf8FileError extends FormatError {
-  constructor(name) {
+  constructor(name, { nul = false } = {}) {
     super(
-      name
-        ? message('{name} is not UTF-8. Save it as UTF-8 and import it again.', { name })
-        : message('This file is not UTF-8. Save it as UTF-8 and import it again.'),
+      nul
+        ? name
+          ? message(
+              '{name} holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
+              { name },
+            )
+          : message(
+              'This file holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
+            )
+        : name
+          ? message('{name} is not UTF-8. Save it as UTF-8 and import it again.', { name })
+          : message('This file is not UTF-8. Save it as UTF-8 and import it again.'),
     );
     this.name = 'NotUtf8FileError';
   }
@@ -43,7 +55,7 @@ export function decodeText(bytes, name = null) {
     if (e instanceof TypeError) throw new NotUtf8FileError(name);
     throw e;
   }
-  if (text.includes('\u0000')) throw new NotUtf8FileError(name);
+  if (text.includes('\u0000')) throw new NotUtf8FileError(name, { nul: true });
   return text;
 }
 

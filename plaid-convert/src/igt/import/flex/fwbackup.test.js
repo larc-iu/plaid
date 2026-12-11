@@ -14,7 +14,7 @@ describe('readFwbackup', () => {
   it('refuses an .fwdata holding a NUL, by its file name', () => {
     const bytes = zipSync({ 'Lezgi.fwdata': strToU8(`${XML}\u0000`) });
     expect(() => readFwbackup(bytes)).toThrow(
-      'Lezgi.fwdata is not UTF-8. Save it as UTF-8 and import it again.',
+      'Lezgi.fwdata holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
     );
   });
 });

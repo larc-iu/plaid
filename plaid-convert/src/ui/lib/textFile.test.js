@@ -13,6 +13,8 @@ const utf16be = (s) => {
 };
 const utf8 = (s) => new TextEncoder().encode(s);
 const MESSAGE = 'This file is not UTF-8. Save it as UTF-8 and import it again.';
+const NUL =
+  'This file holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.';
 
 describe('decodeText', () => {
   it('reads UTF-8, with or without its byte order mark', () => {
@@ -29,13 +31,14 @@ describe('decodeText', () => {
 
   it('refuses UTF-16 with no byte order mark', () => {
     expect(() => decodeText(utf16le('kai tat', false))).toThrow(NotUtf8FileError);
-    expect(() => decodeText(utf16le('kai tat', false))).toThrow(MESSAGE);
+    expect(() => decodeText(utf16le('kai tat', false))).toThrow(NUL);
   });
 
-  it('refuses any NUL, and names the file when told it', () => {
+  it('refuses any NUL as a NUL, never as "not UTF-8", and names the file when told it', () => {
     expect(() => decodeText(utf8('kai\u0000'), 'words.tsv')).toThrow(
-      'words.tsv is not UTF-8. Save it as UTF-8 and import it again.',
+      'words.tsv holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
     );
+    expect(() => decodeText(utf8('kai\u0000'))).toThrow(NotUtf8FileError);
   });
 
   it('refuses a byte the encoding cannot hold, never a U+FFFD in its place', () => {
@@ -63,9 +66,7 @@ describe('readTextFile', () => {
   it('reads a picked file through the same checks', async () => {
     const file = new File([utf16le('kai')], 'a.conllu');
     expect(await readTextFile(file)).toBe('kai');
-    await expect(readTextFile(new File([utf16le('kai', false)], 'b.conllu'))).rejects.toThrow(
-      MESSAGE,
-    );
+    await expect(readTextFile(new File([utf16le('kai', false)], 'b.conllu'))).rejects.toThrow(NUL);
     await expect(
       readTextFile(new File([new Uint8Array([0x63, 0xe9])], 'c.csv'), 'c.csv'),
     ).rejects.toThrow('c.csv is not UTF-8.');

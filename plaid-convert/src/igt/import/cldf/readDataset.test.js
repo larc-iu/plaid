@@ -185,13 +185,15 @@ describe('readCldfDataset', () => {
   it('refuses a table holding a NUL, by its file name', () => {
     const bad = { ...files, 'examples.csv': files['examples.csv'].replace('spa', 's\u0000pa') };
     expect(() => readCldfDataset(zip(bad))).toThrow(
-      'examples.csv is not UTF-8. Save it as UTF-8 and import it again.',
+      'examples.csv holds a NUL character. Remove it, or save the file as UTF-8 if it is UTF-16, and import it again.',
     );
     const badDescriptor = {
       ...files,
       'cldf-metadata.json': `${files['cldf-metadata.json']}\u0000`,
     };
-    expect(() => readCldfDataset(zip(badDescriptor))).toThrow(/cldf-metadata\.json is not UTF-8/);
+    expect(() => readCldfDataset(zip(badDescriptor))).toThrow(
+      /cldf-metadata\.json holds a NUL character/,
+    );
   });
 
   it('rejects an archive with nothing CLDF in it', () => {
