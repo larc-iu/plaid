@@ -21,14 +21,25 @@
 // recording), and says so. `writes` names entities the write must stamp,
 // for both roles or for each.
 //
-// Two rules hold for every row. The page shows what the server stores: the
-// stamp keys (prov, provSource, provConfirmed) of every entity the write
-// sends are those of the ledger, a model of the server built from the
+// Two rules hold for every row (plaid-ui's stampLedger.js judges them). The
+// page shows what the server stores: the stamp keys of every entity the
+// write sends are those of the ledger, a model of the server built from the
 // requests. And a word or sentence token a person makes carries no mark
 // (the reshape rule): only one split from a marked token is stamped.
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PROV, PROVENANCE_KEYS, applyMetadataOps, provState } from '@larc-iu/plaid-client';
+import {
+  C,
+  CLEARED,
+  MACH,
+  NONE,
+  R,
+  entitiesOf,
+  judge,
+  ledger,
+  sentOps,
+  storedLedger,
+} from '../../../plaid-ui/src/test/stampLedger.js';
 import { IgtDocument } from './IgtDocument.js';
 import { buildRawDoc, makeIgtDoc, resetIds } from './test-helpers.js';
 import { fakeClient } from '../../../plaid-client-js/src/testing.js';
@@ -38,12 +49,6 @@ const ANN = { id: 'ann@x.com', isAdmin: false }; // a contributor: her work is r
 const VERA = { id: 'vera@x.com', isAdmin: false }; // a verifier
 const MACHINE = { prov: 'inferred', provSource: 'service:igt:test', provProb: 0.6 };
 const m = () => ({ ...MACHINE });
-
-const C = 'contributed';
-const R = 'reviewed';
-const MACH = 'machine';
-const NONE = 'none';
-const CLEARED = 'cleared';
 
 // What a write that proposes takes: a machine writer's source.
 const SOURCE = 'service:igt:test';
@@ -492,98 +497,6 @@ export const TABLE = {
   },
 };
 
-// ---- the ledger: the server, as far as stamps go ---------------------------
-
-const STAMP_KEYS = [PROV.key, PROV.sourceKey, PROV.confirmedKey];
-const stampOf = (md) =>
-  Object.fromEntries(STAMP_KEYS.filter((k) => md?.[k] != null).map((k) => [k, md[k]]));
-const provOnly = (md) =>
-  Object.fromEntries(PROVENANCE_KEYS.filter((k) => md?.[k] != null).map((k) => [k, md[k]]));
-
-// Every entity of the document and its vocabularies, by id, with its metadata.
-function entitiesOf(doc) {
-  const out = new Map();
-  const raw = doc.raw;
-  for (const tl of raw.textLayers || []) {
-    for (const tokL of tl.tokenLayers || []) {
-      for (const t of tokL.tokens || [])
-        out.set(t.id, { kind: tokL.id, metadata: t.metadata || {} });
-      for (const sl of tokL.spanLayers || []) {
-        for (const s of sl.spans || []) out.set(s.id, { kind: 'span', metadata: s.metadata || {} });
-        for (const rl of sl.relationLayers || []) {
-          for (const r of rl.relations || [])
-            out.set(r.id, { kind: 'relation', metadata: r.metadata || {} });
-        }
-      }
-    }
-  }
-  for (const v of Object.values(doc._vocabularies || {})) {
-    for (const l of v.vocabLinks || [])
-      out.set(l.id, { kind: 'vocabLink', metadata: l.metadata || {} });
-  }
-  return out;
-}
-
-// The requests a write sent, each batch opened into its operations, as
-// `{method, kind, id, sub, body}`.
-function sentOps(requests) {
-  const ops = [];
-  const one = (method, path, body) => {
-    const [, kind, id, sub] =
-      path.split('?')[0].match(/^\/api\/v1\/([a-z-]+)(?:\/([^/]+))?(?:\/([a-z-]+))?/) || [];
-    if (kind) ops.push({ method, kind, id, sub, body });
-  };
-  for (const r of requests) {
-    if (r.path === '/api/v1/batch')
-      for (const o of r.operations || []) one(o.method, o.path, o.body);
-    else one(r.method, r.path, r.body);
-  }
-  return ops;
-}
-
-// What the server holds after `ops`, as far as metadata goes: `before` with
-// each create, patch, split, merge and delete applied. Splits copy the
-// provenance keys to the new half (the layers' preserveOnSplit). Returns
-// {held, touched, deleted, madeTokens, splitFrom}.
-function ledger(before, ops) {
-  const held = new Map([...before].map(([id, e]) => [id, structuredClone(e.metadata)]));
-  const touched = new Set();
-  const deleted = new Set();
-  const madeTokens = new Set();
-  const splitFrom = new Map();
-  const set = (id, md) => {
-    held.set(id, md || {});
-    touched.add(id);
-    deleted.delete(id);
-  };
-  const patch = (id, ops2) => {
-    if (!Array.isArray(ops2) || !ops2.length) return;
-    held.set(id, applyMetadataOps(held.get(id) || {}, ops2));
-    touched.add(id);
-  };
-  for (const { method, kind, id, sub, body } of ops) {
-    if (method === 'POST' && !id) {
-      set(body?.id, body?.metadata);
-      if (kind === 'tokens') madeTokens.add(body?.id);
-    } else if (method === 'POST' && id === 'bulk') {
-      for (const e of body || []) {
-        set(e.id, e.metadata);
-        if (kind === 'tokens') madeTokens.add(e.id);
-      }
-    } else if (method === 'PATCH' && sub === 'metadata') patch(id, body);
-    else if ((method === 'PATCH' || method === 'PUT') && id === 'bulk') {
-      for (const e of body || []) patch(e.id, e.metadata);
-    } else if ((method === 'PATCH' || method === 'PUT') && id && !sub) patch(id, body?.metadata);
-    else if (method === 'POST' && sub === 'split') {
-      set(body.id, provOnly(held.get(id)));
-      splitFrom.set(body.id, id);
-    } else if (method === 'POST' && sub === 'merge') deleted.add(body?.['other-token-id']);
-    else if (method === 'DELETE' && id === 'bulk') for (const x of body || []) deleted.add(x);
-    else if (method === 'DELETE' && id) deleted.add(id);
-  }
-  return { held, touched, deleted, madeTokens, splitFrom };
-}
-
 // ---- the run ----------------------------------------------------------------
 
 const SUBSTRATE = new Set(['sentL', 'wordL']);
@@ -617,114 +530,33 @@ function open(user, server) {
   return { doc, client, text };
 }
 
-// The requests the fake client recorded.
-const requestsOf = (client) => client.requests ?? [];
+const pageOf = (doc) => entitiesOf(doc.raw, doc._vocabularies);
 
-// The entities of a stored document, as entitiesOf reads a page's.
-const storedEntities = (stored) => entitiesOf({ raw: stored, _vocabularies: {} });
-
-async function sweep(name, row, user) {
+async function sweep(row, user) {
   resetIds();
   const { doc, client, text } = open(user, row.server);
   const errors = [];
   doc.onError = (message) => errors.push(message);
-  const before = entitiesOf(doc);
+  const before = pageOf(doc);
   const result = await row.run(doc);
   await doc._writes.whenIdle();
-  let ops = [];
-  let held, touched, deleted, madeTokens, splitFrom;
-  if (text) {
-    // The text server keeps the document: what it stores is the server.
-    const stored = storedEntities(text.stored);
-    held = new Map([...stored].map(([id, e]) => [id, e.metadata]));
-    touched = new Set(
-      [...stored]
-        .filter(
-          ([id, e]) => JSON.stringify(e.metadata) !== JSON.stringify(before.get(id)?.metadata),
-        )
-        .map(([id]) => id),
-    );
-    deleted = new Set([...before.keys()].filter((id) => !stored.has(id)));
-    madeTokens = new Set([...stored.keys()].filter((id) => !before.has(id)));
-    splitFrom = new Map();
-  } else {
-    ops = sentOps(requestsOf(client));
-    ({ held, touched, deleted, madeTokens, splitFrom } = ledger(before, ops));
-  }
-  const problems = [];
-  if (result === false || errors.length) problems.push(`refused: ${errors.join('; ') || 'false'}`);
-  const page = entitiesOf(doc);
-  const written = [...touched].filter((id) => !deleted.has(id) && id);
-  // Made with no id of the page's (a bulk create the page reads back
-  // afterwards): judged on what was sent.
-  for (const { method, id, body } of ops) {
-    if (method !== 'POST' || (id && id !== 'bulk')) continue;
-    for (const e of Array.isArray(body) ? body : [body]) {
-      if (e && !e.id && e.metadata) {
-        const key = `sent-${written.length}`;
-        written.push(key);
-        page.set(key, { kind: 'sent', metadata: e.metadata });
-        held.set(key, e.metadata);
-      }
-    }
-  }
-  for (const id of written) {
-    const shown = page.get(id);
-    if (!shown) continue; // made and taken again in the same write, or not shown
-    if (JSON.stringify(stampOf(shown.metadata)) !== JSON.stringify(stampOf(held.get(id))))
-      problems.push(
-        `${id}: page ${JSON.stringify(stampOf(shown.metadata))}, server ${JSON.stringify(stampOf(held.get(id)))}`,
-      );
-  }
-  const writes = Array.isArray(row.writes)
-    ? row.writes
-    : row.writes?.[user === ANN ? 'contributor' : 'verifier'];
-  for (const id of writes || []) if (!written.includes(id)) problems.push(`${id}: not written`);
-  // A stamp the page changed and the write never sent.
-  for (const [id, was] of before) {
-    const shown = page.get(id);
-    if (!shown || touched.has(id) || deleted.has(id)) continue;
-    if (JSON.stringify(stampOf(shown.metadata)) !== JSON.stringify(stampOf(was.metadata)))
-      problems.push(
-        `${id}: the page shows ${JSON.stringify(stampOf(shown.metadata))}, and nothing was sent`,
-      );
-  }
-  const expect_ = user === ANN ? row.contributor : row.verifier;
-  for (const id of written) {
-    const shown = page.get(id);
-    if (!shown) continue;
-    const md = shown.metadata;
-    // A word or sentence a person makes carries no mark (the reshape rule).
-    if (SUBSTRATE.has(shown.kind) && madeTokens.has(id) && !splitFrom.has(id)) {
-      if (Object.keys(provOnly(md)).length)
-        problems.push(`${id}: a new ${shown.kind} token is marked`);
-      continue;
-    }
-    const state = provState(md);
-    if (
-      expect_ === C &&
-      !(
-        md[PROV.key] === 'contributed' &&
-        md[PROV.sourceKey] === `user:${ANN.id}` &&
-        !md[PROV.confirmedKey]
-      )
-    )
-      problems.push(`${id}: ${JSON.stringify(stampOf(md))}, not the contributor's`);
-    if (expect_ === R && !['human', 'verified'].includes(state))
-      problems.push(`${id}: ${JSON.stringify(stampOf(md))} awaits review after a verifier's write`);
-    if (expect_ === MACH && state !== 'machine')
-      problems.push(`${id}: ${JSON.stringify(stampOf(md))}, not a machine's`);
-    if (expect_ === CLEARED && Object.keys(provOnly(md)).length)
-      problems.push(`${id}: ${JSON.stringify(stampOf(md))} left marked by a discard`);
-    if (
-      expect_ === NONE &&
-      JSON.stringify(stampOf(md)) !== JSON.stringify(stampOf(before.get(id)?.metadata))
-    )
-      problems.push(`${id}: stamped ${JSON.stringify(stampOf(md))} by a write that stamps nothing`);
-  }
-  if ((expect_ === C || expect_ === R || expect_ === MACH) && !written.some((id) => page.has(id)))
-    problems.push('wrote no entity');
-  return problems;
+  const server = text
+    ? storedLedger(before, entitiesOf(text.stored))
+    : ledger(before, sentOps(client.requests));
+  const role = user === ANN ? 'contributor' : 'verifier';
+  const problems =
+    result === false || errors.length ? [`refused: ${errors.join('; ') || 'false'}`] : [];
+  return problems.concat(
+    judge({
+      before,
+      page: pageOf(doc),
+      server,
+      expected: row[role],
+      writes: Array.isArray(row.writes) ? row.writes : row.writes?.[role],
+      substrate: SUBSTRATE,
+      me: ANN.id,
+    }),
+  );
 }
 
 beforeEach(() => resetIds());
@@ -736,9 +568,9 @@ describe('the contributor sweep', () => {
 
   const rows = Object.entries(TABLE).filter(([, row]) => !row.exempt);
   it.each(rows)('%s, as a contributor', async (name, row) => {
-    expect(await sweep(name, row, ANN)).toEqual([]);
+    expect(await sweep(row, ANN)).toEqual([]);
   });
   it.each(rows)('%s, as a verifier', async (name, row) => {
-    expect(await sweep(name, row, VERA)).toEqual([]);
+    expect(await sweep(row, VERA)).toEqual([]);
   });
 });
