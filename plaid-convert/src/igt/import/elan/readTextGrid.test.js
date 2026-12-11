@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readTextGrid, readTextGridFile, preferTiers } from './readTextGrid.js';
 import { EafError } from './readEaf.js';
 import { compareSchemas, suggestRoles, validateRoles, ROLES } from './schema.js';
-import { buildElanDocuments } from './buildDocuments.js';
+import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
+import { adoptBatch, emptySession, sessionBuild, setRole } from './session.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
@@ -621,5 +622,53 @@ describe('readTextGrid', () => {
       readTextGrid('File type = "ooTextFile"\nObject class = "Sound"\n', 's.TextGrid'),
     ).toThrow('s.TextGrid is not a Praat TextGrid.');
     expect(() => readTextGrid('hello', 'h.TextGrid')).toThrow(/is missing/);
+  });
+});
+
+describe('TextGrids whose tiers differ', () => {
+  const spoken = [
+    [0.5, 2, 'los perros corren'],
+    [2.5, 4, 'el gato duerme'],
+  ];
+  const said = [
+    [0.5, 2, 'the dogs run'],
+    [2.5, 4, 'the cat sleeps'],
+  ];
+
+  it('gives the sentences under two names a row each, and imports every file', () => {
+    const parsed = [
+      readTextGrid(
+        longGrid(5, [
+          ['transcription', spoken],
+          ['translation', said],
+        ]),
+        'a.TextGrid',
+      ),
+      readTextGrid(
+        longGrid(5, [
+          ['utterance', spoken],
+          ['translation', said],
+        ]),
+        'b.TextGrid',
+      ),
+    ];
+    let s = adoptBatch(emptySession(), parsed);
+    const rows = s.comparison.nodes.map((n) => [n.baseName, n.files, s.roles[n.key]]);
+    expect(rows).toEqual([
+      ['transcription', ['a.TextGrid'], ROLES.UTTERANCE],
+      ['translation', ['a.TextGrid', 'b.TextGrid'], ROLES.SENTENCE_FIELD],
+      ['utterance', ['b.TextGrid'], ROLES.UTTERANCE],
+    ]);
+    // The translation is one row, a sentence field by one name wherever it
+    // hangs, as a field always joined.
+    const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    expect(build.documents.map((d) => d.sentences.map((x) => x.fields))).toEqual([
+      [{ translation: 'the dogs run' }, { translation: 'the cat sleeps' }],
+      [{ translation: 'the dogs run' }, { translation: 'the cat sleeps' }],
+    ]);
+    // Picking a row's tier as the sentences again reads its own files only.
+    const before = s.files;
+    s = setRole(s, s.comparison.nodes[2].key, ROLES.UTTERANCE);
+    expect(s.files[0]).toBe(before[0]);
   });
 });
