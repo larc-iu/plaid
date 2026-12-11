@@ -100,10 +100,9 @@ export function transcribeNotice(result) {
     message: joinSentences([
       t('Added {added, plural, one {# segment} other {# segments}}.', { added }),
       replaced
-        ? t(
-            'Replaced {replaced, plural, one {# machine segment} other {# machine segments}} nobody had checked.',
-            { replaced },
-          )
+        ? t('Replaced {replaced, plural, one {# segment} other {# segments}} already here.', {
+            replaced,
+          })
         : null,
       ...leftAlone,
       skipped && !overlapExplained
