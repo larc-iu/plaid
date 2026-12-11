@@ -41,6 +41,19 @@ describe('useWriteLock', () => {
     expect(lock().held).toBe(null);
   });
 
+  it('holds without its banner until shown, for a run whose dialog waits for it to start', async () => {
+    const { lock, step } = await mount();
+    let handle;
+    await step(() => {
+      handle = lock().acquire('Transcribe', { shown: false });
+    });
+    // Held, so the document is read-only, but not on the banner.
+    expect(lock().held).toMatchObject({ label: 'Transcribe', hidden: true });
+    expect(lock().acquire('Parse')).toBe(null);
+    await step(() => handle.show());
+    expect(lock().held.hidden).toBe(false);
+  });
+
   it('keeps the start it is given, so a rejoined run does not restart its clock', async () => {
     const { lock, step } = await mount();
     const startedAt = Date.now() - 90_000;

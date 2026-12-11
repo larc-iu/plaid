@@ -39,7 +39,12 @@ import { holderOf, startOf } from '../domain/runSlot.js';
 // 2026-11-12), and a service step's run record stays for the page that comes
 // back to rejoin. Every other run is one request, which goes on regardless.
 //
-// `acquire` returns `{release, step, report, onProgress}`, or null when the lock is
+// `shown: false` holds the lock without the banner, for a run whose dialog is
+// still open waiting for it to start: a banner behind the modal would offer a
+// Stop nobody can reach. The holder's `show()` puts it up once the dialog has
+// closed. The document is read-only from the acquire either way.
+//
+// `acquire` returns `{release, step, report, onProgress, show}`, or null when the lock is
 // already held, which is also what stops a second run from starting on top of
 // the first. (Each spot has its own useServiceRequest, so its `isProcessing`
 // only guards against itself.)
@@ -68,7 +73,10 @@ export function useWriteLock() {
   }, []);
 
   const acquire = useCallback(
-    (label, { onCancel = null, onLeave = null, startedAt = null, steps = null } = {}) => {
+    (
+      label,
+      { onCancel = null, onLeave = null, startedAt = null, steps = null, shown = true } = {},
+    ) => {
       if (heldRef.current) return null;
       heldRef.current = true;
       const unhold = holdRun();
@@ -81,7 +89,10 @@ export function useWriteLock() {
       };
       // What the worker reports, and the banner's Stop (runSlot.js).
       const holder = holderOf(update, onCancel);
-      setHeld(startOf(label, { startedAt, steps, cancel: holder.cancel }));
+      setHeld({
+        ...startOf(label, { startedAt, steps, cancel: holder.cancel }),
+        ...(shown ? {} : { hidden: true }),
+      });
       const release = () => {
         if (released) return; // a release called twice must not free a later run
         released = true;
@@ -96,6 +107,7 @@ export function useWriteLock() {
         step: holder.step,
         report: holder.report,
         onProgress: holder.onProgress,
+        show: () => update({ hidden: false }),
       };
     },
     [],

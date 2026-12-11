@@ -98,6 +98,34 @@ describe('ServiceRunDialog', () => {
     await view.unmount();
   });
 
+  it('offers its secondary action only once the launch has answered', async () => {
+    const launch = deferred();
+    const discard = vi.fn();
+    const Discarding = () => {
+      const [open, setOpen] = useState(true);
+      return (
+        <ServiceRunDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Speech detection"
+          runLabel="Detect"
+          onLaunch={() => launch.promise}
+          secondary={{ label: 'Discard', onClick: discard }}
+        />
+      );
+    };
+    const view = await renderComponent(<Discarding />);
+    expect(button('Discard').disabled).toBe(false);
+    await view.step(() => button('Detect').click());
+    expect(button('Discard').disabled).toBe(true);
+    await view.step(async () => {
+      launch.resolve('Detector is not running on this project.');
+      await launch.promise;
+    });
+    expect(button('Discard').disabled).toBe(false);
+    await view.unmount();
+  });
+
   it('says why in a toast when it was closed before the run failed to start', async () => {
     const launch = deferred();
     const view = await renderComponent(<Host onLaunch={() => launch.promise} />);

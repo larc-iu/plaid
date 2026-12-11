@@ -84,6 +84,32 @@ describe('ServiceSpotDialog', () => {
     await view.unmount();
   });
 
+  it('while its own run starts (onLaunch), says nothing about that run blocking it', async () => {
+    let answer;
+    const onLaunch = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    // The run takes the lock before its service has taken it: re-rendered
+    // with the lock its own, as the page does.
+    const view = await mount({ onLaunch });
+    await view.step(() => byText(view.container, 'button', 'Parse').click());
+    await view.step(() => inDialog('Parse').click());
+    await view.rerender(
+      <ServiceSpotDialog
+        label="Parse"
+        spot={spot()}
+        onRun={() => {}}
+        onLaunch={onLaunch}
+        writeLock={{ label: 'Parse', hidden: true }}
+      />,
+    );
+    expect(dialog().textContent).not.toContain('One run at a time');
+    await view.step(async () => answer(null));
+    expect(dialog()).toBe(null);
+    await view.unmount();
+  });
+
   it('opens while another run holds the document, and says which one', async () => {
     const view = await mount({ writeLock: { label: 'Tokenize' } });
     const opener = byText(view.container, 'button', 'Parse');

@@ -255,9 +255,12 @@ export const useServiceRequest = (client) => {
         // stopped or failed run then reads the document's version before and
         // after, and says whether it changed rather than guessing (H2-9-5).
         runName,
-        // Called once the server has taken the request and handed it to the
-        // service: the run has started. A request refused before then (the
-        // service is not running, the server said no) never calls it.
+        // Called once the server has taken the request (its `accepted` event,
+        // sent before the request is pushed to the service's channel, so a
+        // service that drops at that moment fails as a run, not as a launch),
+        // or once a request whose answer was lost is rejoined: the run has
+        // started. A request refused before then (the service is not running,
+        // the server said no) never calls it.
         onAccepted,
       } = options;
 

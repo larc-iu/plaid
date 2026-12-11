@@ -44,7 +44,9 @@ export function ServiceSpotDialog({
 }) {
   const [open, setOpen] = useState(false);
   const running = heldBy(writeLock, label);
-  const notice = blockedHint ?? runHeldNotice(writeLock);
+  // The lock is this spot's own while its run starts (`onLaunch`): the dialog
+  // is waiting for that run, not blocked by it.
+  const notice = blockedHint ?? (running ? null : runHeldNotice(writeLock));
   const emptyHint = isDiscovering
     ? (searching ?? (noun ? t('Looking for a {noun} service.', { noun }) : undefined))
     : (noneOnline ??

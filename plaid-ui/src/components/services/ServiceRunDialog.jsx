@@ -110,7 +110,11 @@ export function ServiceRunDialog({
         <DialogFooter className="sm:justify-between">
           <div>
             {secondary && (
-              <Button variant="outline" onClick={secondary.onClick} disabled={secondary.disabled}>
+              <Button
+                variant="outline"
+                onClick={secondary.onClick}
+                disabled={secondary.disabled || starting}
+              >
                 {secondary.label}
               </Button>
             )}

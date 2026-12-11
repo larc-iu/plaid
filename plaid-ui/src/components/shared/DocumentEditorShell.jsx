@@ -239,6 +239,9 @@ const DocumentEditor = ({ app, documentClient }) => {
   // a tab, because it has to outlive a tab switch and because the banner is
   // the only surface once the dialog is shut.
   const writeLock = useWriteLock();
+  // The lock's banner, once its run is to be shown: a run still waiting in its
+  // open dialog to start holds the lock without it (useWriteLock's `shown`).
+  const lockBanner = writeLock.held && !writeLock.held.hidden ? writeLock.held : null;
   // A run this page did not finish, picked back up: the service kept working
   // while the tab was away, and the result is still waiting.
   useResumedRun(client, doc, writeLock.acquire, app.runNotices);
@@ -652,7 +655,7 @@ const DocumentEditor = ({ app, documentClient }) => {
         }
       />
 
-      {(pastEntry || writeLock.held || jobBanner) && (
+      {(pastEntry || lockBanner || jobBanner) && (
         <div className={wide ? DOC_GUTTER : cn('max-w-[1320px]', DOC_GUTTER)}>
           <HistoricalBanner
             entry={pastEntry}
@@ -661,7 +664,7 @@ const DocumentEditor = ({ app, documentClient }) => {
             onView={changesShown ? historyParam.setView : undefined}
             className="mb-4"
           />
-          {writeLock.held && <RunBanner {...writeLock.held} />}
+          {lockBanner && <RunBanner {...lockBanner} />}
           {jobBanner && (
             <RunBanner
               {...jobBanner}
