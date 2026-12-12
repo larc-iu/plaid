@@ -79,6 +79,7 @@ def seed(client, docs):
 
     with client.batched() as b:
         b.projects.set_config(pid, 'igt', 'initialized', True)
+        b.projects.set_config(pid, 'igt', 'trainedModels', {'enabled': True})
         for v in raw['vocabs']:
             b.vocab_layers.create(pid, v['name'], id=mint(v['id']))
             b.vocab_layers.set_config(ids[v['id']], 'igt', 'fields', v['config']['igt']['fields'])

@@ -15,8 +15,8 @@ from plaid_client.roles import ROLES, find_by_role
 from plaid_client.workflows.igt.config import (CORE_VOCAB_FIELDS, normalize_vocab_fields, read_igt,
                                                read_lexicon_field, read_scope, read_vocab_fields)
 
-#: ``config.igt.trainedModels``: the switch the app writes, ``{"enabled": false}``
-#: turning trained models off for the project. Absent, or anything else, is on.
+#: ``config.igt.trainedModels``: the switch the app writes, ``{"enabled": true}``
+#: turning trained models on for the project. Absent, or anything else, is off.
 SWITCH_KEY = 'trainedModels'
 #: ``config.igt.trainedModelsStatus``: what the trainer publishes for the app.
 #: A key of its own, so the app's write of the switch and the trainer's write
@@ -33,10 +33,10 @@ def is_igt(config) -> bool:
 
 
 def models_enabled(config) -> bool:
-    """Whether trained models are on for the project: on unless
-    ``config.igt.trainedModels.enabled`` is exactly false."""
+    """Whether trained models are on for the project: off unless
+    ``config.igt.trainedModels.enabled`` is exactly true."""
     switch = read_igt(config, SWITCH_KEY)
-    return not (isinstance(switch, dict) and switch.get('enabled') is False)
+    return isinstance(switch, dict) and switch.get('enabled') is True
 
 
 def entry_roles_by_key(vocabs) -> Dict[str, str]:

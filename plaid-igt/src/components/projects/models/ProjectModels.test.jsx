@@ -15,6 +15,9 @@ const { notifyError } = await import('@ui/lib/notify.js');
 // read.
 
 const span = (id, name, scope = 'Morpheme') => ({ id, name, config: { igt: { scope } } });
+// The switch set on.
+const ON = { trainedModels: { enabled: true } };
+
 const project = (status, igt = {}) => ({
   id: 'p1',
   name: 'P',
@@ -266,13 +269,14 @@ describe('the Models tab', () => {
   });
 
   it('shows a member the state of training, with no switch', async () => {
-    let v = await mount(project(status({})));
+    let v = await mount(project(status({}), ON));
     expect(v.container.querySelector('[role="switch"]')).toBe(null);
     expect(v.container.querySelector('[data-testid="training-state"]').textContent).toBe(
       'Models are trained on this project.',
     );
     await v.unmount();
-    v = await mount(project(status({}), { trainedModels: { enabled: false } }));
+    // Training starts off: a project that never set the switch.
+    v = await mount(project(status({})));
     expect(v.container.querySelector('[data-testid="training-state"]').textContent).toBe(
       'Model training is off.',
     );
@@ -291,7 +295,7 @@ describe('the Models tab', () => {
       },
     };
     const onProjectUpdate = vi.fn(async () => {});
-    const v = await mount(project(status({})), { canManage: true, client, onProjectUpdate });
+    const v = await mount(project(status({}), ON), { canManage: true, client, onProjectUpdate });
     const sw = v.container.querySelector('[role="switch"]');
     expect(v.container.textContent).toContain('Train models on this project');
     expect(v.container.textContent).toContain('Takes effect at the next training.');
@@ -313,7 +317,7 @@ describe('the Models tab', () => {
         setConfig: vi.fn(() => new Promise((resolve) => answers.push(resolve))),
       },
     };
-    const v = await mount(project(status({})), { canManage: true, client });
+    const v = await mount(project(status({}), ON), { canManage: true, client });
     const sw = () => v.container.querySelector('[role="switch"]');
     await v.step(() => sw().click());
     await v.step(() => sw().click());
@@ -333,7 +337,7 @@ describe('the Models tab', () => {
       projects: { setConfig: vi.fn(async () => Promise.reject(new Error('nope'))) },
     };
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const v = await mount(project(status({})), { canManage: true, client });
+    const v = await mount(project(status({}), ON), { canManage: true, client });
     const sw = v.container.querySelector('[role="switch"]');
     await v.step(() => sw.click());
     expect(sw.getAttribute('aria-checked')).toBe('true');

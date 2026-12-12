@@ -1764,9 +1764,10 @@ About one document in ten is held out, and the **Models** tab links to them.
 They are marked **Held out** in the document list.
 A project with few documents holds out single sentences from across the project instead.
 
-=== Turning training off
+=== Turning training on
 
-A maintainer turns training off for the project with **Train models on this project** on the **Models** tab, and on again the same way.
+Training starts off.
+A maintainer turns it on for the project with **Train models on this project** on the **Models** tab, and off again the same way.
 The change takes effect at the next training.
 While training is off, the project's trained models are not offered.
 

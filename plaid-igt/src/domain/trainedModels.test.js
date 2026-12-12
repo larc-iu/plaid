@@ -20,10 +20,10 @@ describe('trained models in project config', () => {
     expect(readTrainedModelsStatus(status({})).version).toBe(1);
   });
 
-  it('reads training as off only for enabled: false', () => {
-    expect(trainingEnabled({})).toBe(true);
+  it('reads training as on only for enabled: true', () => {
+    expect(trainingEnabled({})).toBe(false);
     expect(trainingEnabled({ igt: { trainedModels: { enabled: true } } })).toBe(true);
-    expect(trainingEnabled({ igt: { trainedModels: {} } })).toBe(true);
+    expect(trainingEnabled({ igt: { trainedModels: {} } })).toBe(false);
     expect(trainingEnabled({ igt: { trainedModels: { enabled: false } } })).toBe(false);
     expect(trainingSwitchValue(false)).toEqual({ enabled: false });
     expect(trainingSwitchValue(true)).toEqual({ enabled: true });

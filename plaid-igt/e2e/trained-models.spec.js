@@ -41,6 +41,8 @@ test.beforeAll(async () => {
   }));
   await client.documents.create(projectId, 'Pear story');
   const project = await client.projects.get(projectId);
+  // Training starts off: a maintainer of this project turned it on.
+  await client.projects.setConfig(projectId, 'igt', 'trainedModels', { enabled: true });
   await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', {
     version: 1,
     checkedAt: '2026-12-12T03:30:00Z',

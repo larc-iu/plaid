@@ -9,8 +9,8 @@
 //        model?: {trainedAt, trainSentences, heldOutSentences, wordAccuracy,
 //        heldOutWords, heldOutCorrectWords, split: 'document' | 'sentence',
 //        heldOutDocuments?: [document id], ...}}}}
-//   config.igt.trainedModels        the switch: {enabled: false} is off,
-//                                    anything else is on.
+//   config.igt.trainedModels        the switch: {enabled: true} is on,
+//                                    anything else is off.
 //
 // The status key is absent on a server where nothing trains, and then nothing
 // of this shows. Nothing here knows which program trains or which service
@@ -38,9 +38,9 @@ export const readTrainedModelsStatus = (config) => {
 /** Whether the project has anything for the Models page to show. */
 export const hasTrainedModels = (config) => readTrainedModelsStatus(config) !== null;
 
-/** Whether training is switched on: only `{enabled: false}` is off. */
+/** Whether training is switched on: only `{enabled: true}` is on. */
 export const trainingEnabled = (config) =>
-  config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.enabled !== false;
+  config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.enabled === true;
 
 /** The stored value for the switch. */
 export const trainingSwitchValue = (on) => ({ enabled: !!on });

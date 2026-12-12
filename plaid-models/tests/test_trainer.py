@@ -197,6 +197,16 @@ def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
     assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
 
 
+def test_a_project_that_never_set_the_switch_is_off(tmp_path):
+    project = F.project(second_gloss=True)
+    del project['config']['igt']['trainedModels']
+    client = F.FakeClient(project, docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert home.records.runs() == []
+    assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
+
+
 def test_a_field_switched_off_keeps_its_last_models_block(tmp_path):
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)

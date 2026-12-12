@@ -2778,7 +2778,8 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
     --home ~/plaid-models --cwomp-device cuda:0
 ----
 
-A pass trains a gloss field when it has no model yet, when its checked sentences grew by a fifth, or when its held-out set changed.
+A pass looks only at projects whose maintainer turned training on, on the project's **Models** tab.
+In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth, or when its held-out set changed.
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 Run it from a timer at night, when the GPU is free.
 `--dry-run` says what a pass would train, and trains and writes nothing.
