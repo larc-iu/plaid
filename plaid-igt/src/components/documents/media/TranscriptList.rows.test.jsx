@@ -168,6 +168,25 @@ describe('a transcript row and the segment it holds', () => {
     await r.unmount();
   });
 
+  it('brings its box into view on the timeline when entered, not when the focus moves inside it', async () => {
+    const ops = makeOps({ revealOnTimeline: vi.fn() });
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, ops));
+    const [a, b] = rowTextareas(r.container);
+    await r.step(() => b.focus());
+    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith({ start: 1, end: 2 });
+    // From b's speaker back into b's text: the row already had the focus.
+    const speaker = r.container.querySelector('input[aria-label="Segment 2 speaker"]');
+    await r.step(() => speaker.focus());
+    await r.step(() => b.focus());
+    expect(ops.revealOnTimeline).toHaveBeenCalledTimes(1);
+    // Into another row.
+    await r.step(() => a.focus());
+    expect(ops.revealOnTimeline).toHaveBeenCalledTimes(2);
+    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith({ start: 0, end: 1 });
+    await r.unmount();
+  });
+
   it('turns its play button on once the recording can play, without drawing the row again', async () => {
     const doc = makeDoc({ body: 'ab cd', tokens: before });
     const shared = makeOps({ mediaReady: false });

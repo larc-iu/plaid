@@ -813,6 +813,16 @@ export const useMediaOperations = () => {
   const setAutoScrollToTime = useCallback((fn) => {
     autoScrollToTimeRef.current = fn;
   }, []);
+  // The timeline's rule for bringing a segment's box into view (revealRange
+  // in useTimelineOperations), called with its stretch when its row is
+  // entered. Not when a block is clicked on the timeline (selectBlock), nor
+  // when a split, a merge or an edge drag reshapes the one selected: the
+  // view stays under the pointer and the work.
+  const revealOnTimelineRef = useRef(null);
+  const setRevealOnTimeline = useCallback((fn) => {
+    revealOnTimelineRef.current = fn;
+  }, []);
+  const revealOnTimeline = useCallback((range) => revealOnTimelineRef.current?.(range), []);
 
   const handleTimeUpdate = setCurrentTime;
   // The document whose playback position is kept, read when it is written.
@@ -1842,7 +1852,9 @@ export const useMediaOperations = () => {
   // A segment or a proposal clicked on the timeline, by id, at `time`: it is
   // selected, its row is marked and scrolled to, and the caret stays where it
   // was. With Play segment on entry it plays from its start, as moving into
-  // its row does, and otherwise playback moves to where it was clicked.
+  // its row does, and otherwise playback moves to where it was clicked. The
+  // timeline's view stays where it is, even for a block partly out of it:
+  // brought in, the block jumped away from the pointer that clicked it.
   const selectBlock = useCallback(
     (id, time) => {
       const row = rowsNow().find((r) => r.id === id);
@@ -2122,6 +2134,8 @@ export const useMediaOperations = () => {
     setMediaElement,
     handleMediaLoaded,
     setAutoScrollToTime,
+    setRevealOnTimeline,
+    revealOnTimeline,
     handleTimeUpdate,
     handleDurationChange,
     handlePlayingChange,

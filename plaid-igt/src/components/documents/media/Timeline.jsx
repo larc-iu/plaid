@@ -484,6 +484,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     timelineContainerRef,
     handleTimelineScroll,
     autoScrollToTime,
+    revealRange,
     TIMELINE_HEIGHT,
   } = timelineOps;
 
@@ -668,6 +669,10 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
       mediaOps.setAutoScrollToTime(autoScrollToTime);
     }
   }, [mediaOps, autoScrollToTime]);
+  // And the rule that brings a row's box into view.
+  React.useEffect(() => {
+    mediaOps.setRevealOnTimeline?.(revealRange);
+  }, [mediaOps, revealRange]);
 
   return (
     <TooltipProvider>

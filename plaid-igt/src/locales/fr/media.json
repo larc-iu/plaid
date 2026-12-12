@@ -223,6 +223,7 @@
   "machine": "machine",
   "mono · {khz} kHz": "mono · {khz} kHz",
   "one row per segment, in time order": "une ligne par segment, dans l’ordre chronologique",
+  "moving into a row while nothing plays brings its segment into view on the timeline": "entrer dans une ligne quand rien ne joue fait apparaître son segment sur la frise",
   "proposals are kept with the document until Discard": "les propositions sont gardées avec le document jusqu’à Abandonner",
   "s": "s",
   "speed 0.25× to 5×, click the value for 1×": "vitesse de 0,25× à 5×, cliquez sur la valeur pour revenir à 1×",

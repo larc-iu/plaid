@@ -814,7 +814,9 @@ const SegmentRow = memo(function SegmentRow({
               editingRef.current = true;
               typedRef.current = false;
               cell.onFocus();
-              onFocusRow(segmentId);
+              // Whether the focus came from outside the row.
+              const row = e.currentTarget.closest('[data-segment-id]');
+              onFocusRow(segmentId, !row?.contains(e.relatedTarget));
             }}
             onSelect={editLog.capture}
             onMouseUp={editLog.capture}
@@ -1052,7 +1054,7 @@ const ProposalRow = memo(function ProposalRow({
         active && 'bg-muted/60',
         selected && ROW_SELECTED,
       )}
-      onFocus={() => onFocusRow(proposal)}
+      onFocus={(e) => onFocusRow(proposal, !e.currentTarget.contains(e.relatedTarget))}
     >
       <div className={TIME_COLUMN}>
         <span>{formatTime(proposal.timeBegin)}</span>
@@ -1687,14 +1689,18 @@ export const TranscriptList = memo(function TranscriptList({
     revealRow(activeId, { onlyIfHidden: true });
   }, [activeId, revealRow]);
 
+  // Entering a row (`entered`: from outside it) brings its box into view on
+  // the timeline too, while nothing plays (revealRange in
+  // useTimelineOperations). Focus put back, or moved inside the row, does not.
   const handleFocusRow = useCallback(
-    (id) => {
+    (id, entered = true) => {
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
       const range = { start: timeBeginOf(live), end: timeEndOf(live) };
       ops.setSelection(range);
       if (ops.autoPlayOnFocus && !quietFocus.current) ops.playRange(range);
+      if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
       revealRow(id);
     },
     [doc, revealRow],
@@ -1934,11 +1940,12 @@ export const TranscriptList = memo(function TranscriptList({
   // Entering a proposal selects and (by preference) plays its stretch, the
   // same as entering a segment row.
   const handleFocusProposal = useCallback(
-    (proposal) => {
+    (proposal, entered = true) => {
       const ops = opsRef.current;
       const range = { start: proposal.timeBegin, end: proposal.timeEnd };
       ops.setSelection(range);
       if (ops.autoPlayOnFocus) ops.playRange(range);
+      if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
       revealRow(proposal.id);
     },
     [revealRow],

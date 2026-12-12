@@ -246,6 +246,29 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     scheduleSave();
   }, [updateDrawn, scheduleSave]);
 
+  // A segment's or a proposal's box brought into view, by one fixed rule, when
+  // its row is entered (TranscriptList, useMediaOperations): while playback
+  // rests and the box is not wholly in view, the view moves so the box's start
+  // sits a quarter of the way in, as a seek while paused brings the playhead.
+  // A box wider than the view shows its start. While playing, the playhead is
+  // followed instead, and this does nothing. Neither playback nor the zoom
+  // moves, and the view is kept as a scroll by hand is (handleTimelineScroll).
+  const { playingNow } = mediaOps;
+  const revealRange = useCallback(
+    (range) => {
+      const box = timelineContainerRef.current;
+      const pps = pixelsPerSecondRef.current;
+      if (!range || !openedRef.current || !box || !(pps > 0)) return;
+      if (playingNow?.()) return;
+      const width = box.clientWidth;
+      const from = range.start * pps;
+      const to = range.end * pps;
+      // A pixel's grace, for a view whose scroll is fractional.
+      if (from >= box.scrollLeft - 1 && to <= box.scrollLeft + width + 1) return;
+      box.scrollLeft = Math.max(0, from - width * 0.25);
+    },
+    [playingNow],
+  );
   useEffect(() => {
     const container = timelineContainer;
     if (!container || typeof ResizeObserver === 'undefined') return undefined;
@@ -733,6 +756,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     getVisibleTokens,
     getTimeFromPosition,
     autoScrollToTime,
+    revealRange,
 
     // Event handlers
     handleMouseDown,

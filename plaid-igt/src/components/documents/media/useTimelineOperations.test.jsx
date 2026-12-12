@@ -866,6 +866,62 @@ describe('useTimelineOperations: the view kept per document', () => {
   });
 });
 
+// A row entered brings its segment's box into view, by one rule: while
+// paused and not wholly in view, its start a quarter of the way in.
+describe('useTimelineOperations: a row brings its box into view', () => {
+  const box = (h) => h.container.firstChild;
+  // 10 px/s over a view 200 px wide, opened at the start.
+  const opened = async (over = {}) => {
+    localStorage.clear();
+    writeTimelineView('doc-r', { pixelsPerSecond: 10, left: 0 });
+    const ops = makeOps({ document: { id: 'doc-r' }, playingNow: () => false, ...over });
+    const h = await mount(ops);
+    Object.defineProperty(box(h), 'clientWidth', { value: 200, configurable: true });
+    await h.step(() => h.api.openView());
+    return { h, ops };
+  };
+
+  it('moves a box out of view a quarter of the way in, and leaves one in view alone', async () => {
+    const { h, ops } = await opened();
+    // 30 to 32 s is 300 to 320 px: its start at 50 px into the view.
+    await h.step(() => h.api.revealRange({ start: 30, end: 32 }));
+    expect(box(h).scrollLeft).toBe(250);
+    // Wholly in view (310 to 330 px of 250 to 450): nothing moves.
+    await h.step(() => h.api.revealRange({ start: 31, end: 33 }));
+    expect(box(h).scrollLeft).toBe(250);
+    // Partly out (440 to 460 px): its start a quarter of the way in.
+    await h.step(() => h.api.revealRange({ start: 44, end: 46 }));
+    expect(box(h).scrollLeft).toBe(390);
+    // A box wider than the view shows its start, the same each time.
+    await h.step(() => h.api.revealRange({ start: 10, end: 40 }));
+    expect(box(h).scrollLeft).toBe(50);
+    await h.step(() => h.api.revealRange({ start: 10, end: 40 }));
+    expect(box(h).scrollLeft).toBe(50);
+    // Neither the zoom nor playback moved.
+    expect(ops.setPixelsPerSecond).not.toHaveBeenCalled();
+    expect(ops.setCurrentTime).not.toHaveBeenCalled();
+    await h.unmount();
+    localStorage.clear();
+  });
+
+  it('does nothing while the recording plays', async () => {
+    const { h } = await opened({ playingNow: () => true });
+    await h.step(() => h.api.revealRange({ start: 30, end: 32 }));
+    expect(box(h).scrollLeft).toBe(0);
+    await h.unmount();
+    localStorage.clear();
+  });
+
+  it('does nothing before the view it opens on is back', async () => {
+    localStorage.clear();
+    const h = await mount(makeOps({ document: { id: 'doc-s' }, playingNow: () => false }));
+    Object.defineProperty(box(h), 'clientWidth', { value: 200, configurable: true });
+    await h.step(() => h.api.revealRange({ start: 30, end: 32 }));
+    expect(box(h).scrollLeft).toBe(0);
+    await h.unmount();
+  });
+});
+
 // A proposal's edge is dragged as a segment's is. It stays a proposal, kept
 // with the proposals, stops at the next proposal, and a selected one stays
 // selected at its new times.

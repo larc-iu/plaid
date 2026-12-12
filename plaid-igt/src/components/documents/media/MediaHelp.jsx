@@ -118,6 +118,7 @@ function MediaHelp() {
         label={t('Transcript')}
         clauses={[
           t('one row per segment, in time order'),
+          t('moving into a row while nothing plays brings its segment into view on the timeline'),
           t(
             'Play segment on entry, above the rows, plays a segment as you move into its row or click it',
           ),
