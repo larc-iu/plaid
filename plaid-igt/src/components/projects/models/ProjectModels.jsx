@@ -17,6 +17,9 @@ import {
   trainingSwitchValue,
 } from '@/domain/trainedModels';
 
+// The reasons that say the latest training failed while a model is in use.
+const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
+
 // The state of one field's model, in a word or two.
 const STATE_LABELS = {
   'not-enough-data': msg('Not enough data'),
@@ -50,9 +53,7 @@ export const ProjectModels = ({
     <div className={FORM_PAGE_WIDTH}>
       <SectionHeader
         title={t('Models')}
-        description={t(
-          "Trained on this project's checked analyses and retrained as the project grows. Used only in this project.",
-        )}
+        description={t("Trained on this project's checked analyses. Used only in this project.")}
       />
       <TrainingSwitch
         project={project}
@@ -126,8 +127,18 @@ const TrainingSwitch = ({ project, projectId, client, canManage, onProjectUpdate
 };
 
 const FieldModel = ({ row, projectId, names }) => {
-  const { fieldName, state, reason, eligibleSentences, model } = row;
+  const { fieldName, state, reason, eligibleSentences, minimumSentences, model } = row;
   const score = modelScore(model);
+  const date = fullDate(model?.trainedAt);
+  // A failed training leaves the model before it in use. The state word says
+  // it already when the field's state is failed.
+  const failedLine = !model
+    ? null
+    : state === 'failed'
+      ? t('This model is still in use.')
+      : FAILED_REASONS.has(reason)
+        ? t('The latest training failed. This model is still in use.')
+        : null;
   const heldOut =
     model?.split === 'document' && Array.isArray(model.heldOutDocuments)
       ? model.heldOutDocuments.filter((id) => names.has(id))
@@ -147,23 +158,34 @@ const FieldModel = ({ row, projectId, names }) => {
       <div className="mt-1 flex flex-col gap-1">
         {!model && state === 'not-enough-data' && eligibleSentences !== null && (
           <p>
-            {t(
-              '{n, plural, =0 {No checked sentences yet.} one {# checked sentence so far.} other {# checked sentences so far.}}',
-              { n: eligibleSentences },
+            {minimumSentences
+              ? t(
+                  '{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.',
+                  { n: eligibleSentences, min: minimumSentences },
+                )
+              : t(
+                  '{n, plural, =0 {No checked sentences yet.} one {# checked sentence so far.} other {# checked sentences so far.}}',
+                  { n: eligibleSentences },
+                )}
+          </p>
+        )}
+        {model && Number.isInteger(model.trainSentences) && (
+          <p>
+            {date ? (
+              <span title={fullTimestamp(model.trainedAt)}>
+                {t('Trained {date} on {n, plural, one {# sentence} other {# sentences}}.', {
+                  date,
+                  n: model.trainSentences,
+                })}
+              </span>
+            ) : (
+              t('Trained on {n, plural, one {# sentence} other {# sentences}}.', {
+                n: model.trainSentences,
+              })
             )}
           </p>
         )}
-        {model && Number.isFinite(model.trainSentences) && (
-          <p>
-            <span title={fullTimestamp(model.trainedAt)}>
-              {t('Trained {date} on {n, plural, one {# sentence} other {# sentences}}.', {
-                date: fullDate(model.trainedAt),
-                n: model.trainSentences,
-              })}
-            </span>
-          </p>
-        )}
-        {score && Number.isFinite(model.heldOutSentences) && (
+        {score && Number.isInteger(model.heldOutSentences) && model.heldOutSentences > 0 && (
           <p>
             {t(
               'On {held, plural, one {# held-out sentence} other {# held-out sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
@@ -171,16 +193,17 @@ const FieldModel = ({ row, projectId, names }) => {
                 held: model.heldOutSentences,
                 right: score.right,
                 words: score.words,
-                share: score.accuracy,
+                share: score.share,
               },
             )}
           </p>
         )}
         {model && reason === 'kept-incumbent' && (
           <p className="text-muted-foreground">
-            {t('The latest training did not do better than this model.')}
+            {t('The latest training did not beat this model.')}
           </p>
         )}
+        {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
         {heldOut.length > 0 && (
           <div className="flex flex-wrap items-baseline gap-x-3">
             <span className="text-muted-foreground">{t('Held out from training:')}</span>

@@ -41,6 +41,7 @@ const MODEL = {
   heldOutSentences: 14,
   wordAccuracy: 0.8125,
   heldOutWords: 96,
+  heldOutCorrectWords: 78,
   split: 'document',
   heldOutDocuments: ['d2', 'gone'],
 };
@@ -48,7 +49,7 @@ const DOCS = [
   { id: 'd1', name: 'Frog story' },
   { id: 'd2', name: 'Pear story' },
 ];
-const status = (fields) => ({ version: 1, fields });
+const status = (fields) => ({ version: 1, checkedAt: '2026-12-12T03:30:00Z', fields });
 
 const mount = (p, { canManage = false, client = {}, onProjectUpdate } = {}) =>
   renderComponent(
@@ -71,7 +72,7 @@ describe('the Models tab', () => {
   it('says what the models are', async () => {
     const v = await mount(project(status({})));
     expect(v.container.textContent).toContain(
-      "Trained on this project's checked analyses and retrained as the project grows. Used only in this project.",
+      "Trained on this project's checked analyses. Used only in this project.",
     );
     expect(v.container.textContent).toContain('No models yet.');
   });
@@ -92,7 +93,48 @@ describe('the Models tab', () => {
       ['Pear story', '/projects/p1/documents/d2'],
     ]);
     // Nothing of the plumbing.
-    expect(el.textContent).not.toMatch(/cwomp|trained-g1|0\.8125|kept-incumbent/i);
+    expect(el.textContent).not.toMatch(/cwomp|trained-g1|0\.8125|kept-incumbent|2026-12-12T/i);
+  });
+
+  it('counts the correct words as the status gives them, with no rounding', async () => {
+    const model = { ...MODEL, wordAccuracy: 0.5, heldOutCorrectWords: 77 };
+    const v = await mount(project(status({ g1: { state: 'ready', model } })));
+    expect(lines(block(v.container, 'g1'))).toContain(
+      'On 14 held-out sentences it analyzes 77 of 96 words correctly (80%).',
+    );
+  });
+
+  it('shows no score line when the counts are missing or do not add up', async () => {
+    for (const over of [
+      { heldOutCorrectWords: undefined },
+      { heldOutCorrectWords: 97 },
+      { heldOutCorrectWords: -1 },
+      { heldOutCorrectWords: 7.5 },
+      { heldOutCorrectWords: '78' },
+      { heldOutWords: 0, heldOutCorrectWords: 0 },
+      { heldOutSentences: 0 },
+    ]) {
+      const v = await mount(
+        project(status({ g1: { state: 'ready', model: { ...MODEL, ...over } } })),
+      );
+      const shown = lines(block(v.container, 'g1'));
+      expect(
+        shown.some((l) => l.includes('correctly')),
+        JSON.stringify(over),
+      ).toBe(false);
+      expect(shown[0]).toBe('Trained Dec 12, 2026 on 118 sentences.');
+      await v.unmount();
+    }
+  });
+
+  it('says when it was trained only when the status says so', async () => {
+    for (const trainedAt of [undefined, 'not a date']) {
+      const v = await mount(
+        project(status({ g1: { state: 'ready', model: { ...MODEL, trainedAt } } })),
+      );
+      expect(lines(block(v.container, 'g1'))[0]).toBe('Trained on 118 sentences.');
+      await v.unmount();
+    }
   });
 
   it('says a sentence split in one line, with no document links', async () => {
@@ -132,6 +174,19 @@ describe('the Models tab', () => {
     expect(lines(block(v.container, 'g2'))).toEqual(['1 checked sentence so far.']);
   });
 
+  it('says how many checked sentences of how many are needed, where the status says', async () => {
+    const v = await mount(
+      project(
+        status({
+          g1: { state: 'not-enough-data', eligibleSentences: 7, minimumSentences: 10 },
+          g2: { state: 'not-enough-data', eligibleSentences: 0, minimumSentences: 10 },
+        }),
+      ),
+    );
+    expect(lines(block(v.container, 'g1'))).toEqual(['7 of 10 checked sentences.']);
+    expect(lines(block(v.container, 'g2'))).toEqual(['0 of 10 checked sentences.']);
+  });
+
   it('says no checked sentences at zero', async () => {
     const v = await mount(
       project(status({ g1: { state: 'not-enough-data', eligibleSentences: 0 } })),
@@ -153,7 +208,7 @@ describe('the Models tab', () => {
       project(
         status({
           g1: { state: 'failed', reason: 'CUDA out of memory', model: MODEL },
-          g2: { state: 'failed', reason: 'last-run-failed' },
+          g2: { state: 'failed', reason: 'training-failed' },
         }),
       ),
     );
@@ -163,7 +218,24 @@ describe('the Models tab', () => {
     // A failure's own message is not shown.
     expect(el.textContent).not.toContain('CUDA');
     expect(lines(el)[1]).toContain('78 of 96 words');
-    expect(block(v.container, 'g2').textContent).not.toContain('last-run-failed');
+    expect(lines(el)).toContain('This model is still in use.');
+    // With no model, the state word alone.
+    expect(lines(block(v.container, 'g2'))).toEqual([]);
+    expect(block(v.container, 'g2').textContent).not.toContain('training-failed');
+  });
+
+  it('says quietly that the latest training failed on a field still ready', async () => {
+    for (const reason of ['last-run-failed', 'training-failed']) {
+      const v = await mount(project(status({ g1: { state: 'ready', reason, model: MODEL } })));
+      const el = block(v.container, 'g1');
+      expect(el.querySelector('[data-state]').textContent).toBe('Ready');
+      const line = [...el.querySelectorAll('p')].find((p) =>
+        p.textContent.startsWith('The latest training failed.'),
+      );
+      expect(line.textContent).toBe('The latest training failed. This model is still in use.');
+      expect(line.className).toBe('text-muted-foreground');
+      await v.unmount();
+    }
   });
 
   it('shows off', async () => {
@@ -176,7 +248,7 @@ describe('the Models tab', () => {
       project(status({ g1: { state: 'ready', reason: 'kept-incumbent', model: MODEL } })),
     );
     expect(lines(block(v.container, 'g1'))).toContain(
-      'The latest training did not do better than this model.',
+      'The latest training did not beat this model.',
     );
   });
 

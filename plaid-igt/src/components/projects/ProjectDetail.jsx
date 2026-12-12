@@ -214,7 +214,7 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
   const { user } = useAuth();
   const { active, section, canManage } = useProjectTab(projectId, project);
   // The documents some trained model is scored on, marked in the list.
-  const heldOut = useMemo(() => heldOutDocumentIds(project.config), [project.config]);
+  const heldOut = useMemo(() => heldOutDocumentIds(project), [project]);
   // Creating/editing documents needs WRITE, which writers have but managing
   // (settings/access) does not. Gate document-create on this so a reader isn't
   // shown a button that 403s on submit.

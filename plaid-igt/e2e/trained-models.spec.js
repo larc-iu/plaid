@@ -43,10 +43,12 @@ test.beforeAll(async () => {
   const project = await client.projects.get(projectId);
   await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', {
     version: 1,
+    checkedAt: '2026-12-12T03:30:00Z',
     fields: {
       [glossFieldId(project)]: {
         state: 'ready',
         eligibleSentences: 132,
+        minimumSentences: 10,
         model: {
           serviceId: PREFERRED.serviceId,
           plugin: 'cwomp',
@@ -55,6 +57,7 @@ test.beforeAll(async () => {
           heldOutSentences: 14,
           wordAccuracy: 0.8125,
           heldOutWords: 96,
+          heldOutCorrectWords: 78,
           split: 'document',
           heldOutDocuments: [heldOutId],
         },

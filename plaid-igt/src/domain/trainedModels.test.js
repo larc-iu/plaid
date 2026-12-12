@@ -29,31 +29,55 @@ describe('trained models in project config', () => {
     expect(trainingSwitchValue(true)).toEqual({ enabled: true });
   });
 
-  it('collects the held-out documents of every field with a document split', () => {
-    const config = status({
-      a: { state: 'ready', model: { split: 'document', heldOutDocuments: ['d1', 'd2'] } },
-      b: { state: 'training', model: { split: 'document', heldOutDocuments: ['d2', 'd3'] } },
-      c: { state: 'ready', model: { split: 'sentence' } },
-      d: { state: 'not-enough-data' },
-    });
-    expect([...heldOutDocumentIds(config)].sort()).toEqual(['d1', 'd2', 'd3']);
-    expect(heldOutDocumentIds({}).size).toBe(0);
+  it('collects the held-out documents of every field the project still has', () => {
+    const field = (id) => ({ id, name: id, config: { igt: { scope: 'Morpheme' } } });
+    const project = {
+      config: status({
+        a: { state: 'ready', model: { split: 'document', heldOutDocuments: ['d1', 'd2'] } },
+        b: { state: 'training', model: { split: 'document', heldOutDocuments: ['d2', 'd3'] } },
+        c: { state: 'ready', model: { split: 'sentence' } },
+        d: { state: 'not-enough-data' },
+        e: { state: 'ready', model: { split: 'document', heldOutDocuments: 'd5' } },
+        gone: { state: 'ready', model: { split: 'document', heldOutDocuments: ['d4'] } },
+      }),
+      textLayers: [
+        {
+          config: { plaid: { role: 'baseline' } },
+          tokenLayers: [{ spanLayers: ['a', 'b', 'c', 'd', 'e'].map(field) }],
+        },
+      ],
+    };
+    expect([...heldOutDocumentIds(project)].sort()).toEqual(['d1', 'd2', 'd3']);
+    expect(heldOutDocumentIds({ config: {} }).size).toBe(0);
   });
 
-  it('scores a model as counts', () => {
-    expect(modelScore({ wordAccuracy: 0.8125, heldOutWords: 96 })).toEqual({
+  it('scores a model by its correct words, and not at all when the counts do not add up', () => {
+    expect(modelScore({ heldOutCorrectWords: 78, heldOutWords: 96, wordAccuracy: 0.1 })).toEqual({
       right: 78,
       words: 96,
-      accuracy: 0.8125,
+      share: 78 / 96,
     });
-    expect(modelScore({ wordAccuracy: 0.5 })).toBe(null);
-    expect(modelScore({ wordAccuracy: 0.5, heldOutWords: 0 })).toBe(null);
-    expect(modelScore(null)).toBe(null);
+    expect(modelScore({ heldOutCorrectWords: 0, heldOutWords: 5 })).toEqual({
+      right: 0,
+      words: 5,
+      share: 0,
+    });
+    for (const bad of [
+      { wordAccuracy: 0.5, heldOutWords: 96 },
+      { heldOutCorrectWords: 97, heldOutWords: 96 },
+      { heldOutCorrectWords: -1, heldOutWords: 96 },
+      { heldOutCorrectWords: 1.5, heldOutWords: 96 },
+      { heldOutCorrectWords: 0, heldOutWords: 0 },
+      { heldOutCorrectWords: 1, heldOutWords: '2' },
+      null,
+    ]) {
+      expect(modelScore(bad)).toBe(null);
+    }
   });
 
   it('names each row by the field it is for, and reads an unknown state as none', () => {
     const project = {
-      config: status({ g: { state: 'someday', eligibleSentences: 'x' } }),
+      config: status({ g: { state: 'someday', eligibleSentences: 'x', minimumSentences: 0 } }),
       textLayers: [
         {
           config: { plaid: { role: 'baseline' } },
@@ -70,6 +94,7 @@ describe('trained models in project config', () => {
         state: null,
         reason: null,
         eligibleSentences: null,
+        minimumSentences: null,
         model: null,
       },
     ]);

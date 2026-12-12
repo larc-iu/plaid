@@ -392,9 +392,22 @@ describe('trained models on the project page', () => {
       </Routes>
     </MemoryRouter>
   );
-  const withStatus = (acl = {}) => ({
+  // The gloss field the status names, `g`, unless `field` names another.
+  const withStatus = (acl = {}, field = 'g') => ({
     ...PROJECTS.A,
     ...acl,
+    textLayers: [
+      {
+        id: 'tl',
+        config: { plaid: { role: 'baseline' } },
+        tokenLayers: [
+          {
+            id: 'm',
+            spanLayers: [{ id: field, name: 'Gloss', config: { igt: { scope: 'Morpheme' } } }],
+          },
+        ],
+      },
+    ],
     config: {
       igt: {
         initialized: true,
@@ -477,6 +490,16 @@ describe('trained models on the project page', () => {
     expect(mark.textContent).toContain(
       'Models are scored on this document and do not learn from it.',
     );
+    await view.unmount();
+  });
+
+  it('marks nothing for a field the project no longer has', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const view = await renderComponent(at('/projects/A'));
+    await view.step(async () => d.settleWith('A', withStatus({}, 'other')));
+    await view.step(async () => {});
+    expect(view.container.querySelector('[data-held-out]')).toBe(null);
     await view.unmount();
   });
 });

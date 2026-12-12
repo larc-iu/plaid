@@ -351,7 +351,6 @@
   "In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » est associé à {role}.",
   "And {n, plural, one {# more tier} other {# more tiers}} in other files.": "Et {n, plural, one {# autre tier} other {# autres tiers}} dans d’autres fichiers.",
   "Models": "Modèles",
-  "Trained on this project's checked analyses and retrained as the project grows. Used only in this project.": "Entraînés sur les analyses vérifiées de ce projet et réentraînés à mesure que le projet grandit. Utilisés seulement dans ce projet.",
   "No models yet.": "Aucun modèle pour l’instant.",
   "Models are trained on this project.": "Des modèles sont entraînés sur ce projet.",
   "Model training is off.": "L’entraînement des modèles est désactivé.",
@@ -365,9 +364,14 @@
   "{n, plural, =0 {No checked sentences yet.} one {# checked sentence so far.} other {# checked sentences so far.}}": "{n, plural, =0 {Aucune phrase vérifiée pour l’instant.} one {# phrase vérifiée pour l’instant.} other {# phrases vérifiées pour l’instant.}}",
   "Trained {date} on {n, plural, one {# sentence} other {# sentences}}.": "Entraîné le {date} sur {n, plural, one {# phrase} other {# phrases}}.",
   "On {held, plural, one {# held-out sentence} other {# held-out sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).": "Sur {held, plural, one {# phrase mise de côté} other {# phrases mises de côté}}, il analyse correctement {right, number} sur {words, plural, one {# mot} other {# mots}} ({share, number, percent}).",
-  "The latest training did not do better than this model.": "Le dernier entraînement n’a pas fait mieux que ce modèle.",
   "Held out from training:": "Mis de côté à l’entraînement :",
   "Held out from training: single sentences from across the project.": "Mises de côté à l’entraînement : des phrases isolées de tout le projet.",
   "Held out": "Mis de côté",
-  "Models are scored on this document and do not learn from it.": "Les modèles sont évalués sur ce document et n’en apprennent rien."
+  "Models are scored on this document and do not learn from it.": "Les modèles sont évalués sur ce document et n’en apprennent rien.",
+  "Trained on this project's checked analyses. Used only in this project.": "Entraînés sur les analyses vérifiées de ce projet. Utilisés seulement dans ce projet.",
+  "The latest training did not beat this model.": "Le dernier entraînement n’a pas fait mieux que ce modèle.",
+  "{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.": "{n, number} sur {min, plural, one {# phrase vérifiée} other {# phrases vérifiées}}.",
+  "Trained on {n, plural, one {# sentence} other {# sentences}}.": "Entraîné sur {n, plural, one {# phrase} other {# phrases}}.",
+  "This model is still in use.": "Ce modèle reste en service.",
+  "The latest training failed. This model is still in use.": "Le dernier entraînement a échoué. Ce modèle reste en service."
 }
