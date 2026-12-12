@@ -17,9 +17,11 @@ dev = ["pytest"]
 # What the vendored CWoMP code (plugins/cwomp_vendor) and the model import.
 # Lower bounds from CWoMP's pyproject.toml at f095281, and from its uv.lock
 # for omegaconf and numpy, which its pyproject does not name.
+# sentence-transformers' own "train" extra (datasets, accelerate): the
+# retrieval script trains with SentenceTransformer.fit, which needs both.
 cwomp = [
     "torch>=2.0.0",
-    "sentence-transformers>=5.1.1",
+    "sentence-transformers[train]>=5.1.1",
     "hydra-core>=1.3.0",
     "omegaconf>=2.3.0",
     "tqdm>=4.67.1",

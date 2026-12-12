@@ -35,8 +35,10 @@ VENDORED = Path(__file__).resolve().parent / 'cwomp_vendor'
 
 #: What the vendored code and the model import beyond plaid-client: the
 #: ``cwomp`` extra's modules (tensorboard because the training scripts
-#: import ``torch.utils.tensorboard``).
-LIBRARIES = ('torch', 'sentence_transformers', 'hydra', 'omegaconf', 'tqdm', 'tensorboard', 'numpy')
+#: import ``torch.utils.tensorboard``, datasets and accelerate because the
+#: retrieval script trains with ``SentenceTransformer.fit``).
+LIBRARIES = ('torch', 'sentence_transformers', 'hydra', 'omegaconf', 'tqdm', 'tensorboard', 'numpy',
+             'datasets', 'accelerate')
 
 
 def code_digest(*paths) -> str:
