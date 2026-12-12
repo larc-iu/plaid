@@ -224,7 +224,7 @@ It shows each sentence as a dependency tree above a grid of editable cells.
 Sentences come 25 to a page, with a pager above and below them.
 Sentence numbers belong to the document, so sentence 40 is sentence 40 on any page.
 
-**Gestures and marks**, above the first sentence, opens a legend of every gesture and mark in the editor.
+**Gestures and marks**, above the first sentence, opens a short list of the editor's gestures and marks.
 
 == Grid
 
