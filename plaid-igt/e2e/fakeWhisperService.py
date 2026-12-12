@@ -10,8 +10,8 @@ download of the recording, the write and the result.
 
 The file holds a list of ``{"text", "start", "end"}``, or ``{"segments":
 [...], "delay": seconds}`` for a model that takes that long to hear them,
-so a spec can act while the run holds the document. Needs numpy (the
-plaid-agent env has it) and PYTHONPATH on this checkout's plaid-client-py.
+so a spec can act while the run holds the document. Needs PYTHONPATH on this
+checkout's plaid-client-py and nothing else: the nightly's Python has no numpy.
 """
 
 import importlib.util
@@ -21,8 +21,6 @@ import pathlib
 import sys
 import time
 import types
-
-import numpy as np
 
 SERVICES = pathlib.Path(__file__).resolve().parent.parent / 'services'
 SEGMENTS = os.environ['FAKE_WHISPER_SEGMENTS']
@@ -52,7 +50,7 @@ class _Mel:
 
 whisper = types.ModuleType('whisper')
 whisper.load_model = lambda name: _Model()
-whisper.load_audio = lambda path: np.zeros(16000 * 6, dtype='float32')
+whisper.load_audio = lambda path: [0.0] * (16000 * 6)
 whisper.audio = types.SimpleNamespace(N_SAMPLES=480000, N_FRAMES=3000)
 whisper.log_mel_spectrogram = lambda samples, n_mels, padding=0: _Mel()
 whisper.pad_or_trim = lambda mel, n: _Mel()
