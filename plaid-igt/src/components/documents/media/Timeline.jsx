@@ -113,9 +113,9 @@ const RING_OUTSET = 3;
 // the Timeline (placeRibbon), never by a render, so a scroll moves it with no
 // layout. The band is there whether or not anything is selected, so nothing
 // moves on a selection, and nothing else is in it.
-export const RIBBON_HEIGHT = 24;
+const RIBBON_HEIGHT = 24;
 // The band: the ribbon, and a little air between it and the ruler.
-export const RIBBON_BAND = RIBBON_HEIGHT + 2;
+const RIBBON_BAND = RIBBON_HEIGHT + 2;
 const RIBBON_BUTTON = 'h-[22px] shrink-0 rounded-[3px]';
 const SelectionRibbon = React.forwardRef(function SelectionRibbon(
   { kind, playing, onPlay, segmentId = null, onSplit = null, onMerge = null, stemRef, stemLength },
