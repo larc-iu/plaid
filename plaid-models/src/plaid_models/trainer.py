@@ -200,8 +200,15 @@ class Trainer:
         run = self.records.run(a.run_id) if a else None
         if not run:
             return None, None
-        sp = run.get('split') or {}
-        return Active(run['plugin'], run.get('eligible') or 0, sp.get('unit'),
+        # The data the model in use was last compared on: its own run's, or
+        # a later candidate's that lost to it. Otherwise a candidate that
+        # lost on growth or a new held-out set would be trained again every
+        # night on the same data.
+        last = self.records.last_run(project_id, field_id, status='trained')
+        basis = (last if last and last.get('decision') == planner.KEEP
+                 and last.get('incumbent_run_id') == run['id'] else run)
+        sp = basis.get('split') or {}
+        return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
                       tuple(sp.get('held_out_ids') or ())), run
 
     def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions) -> None:

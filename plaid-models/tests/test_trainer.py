@@ -255,3 +255,36 @@ def test_a_small_project_splits_by_sentence(tmp_path, n):
     run = home.records.last_run(F.PID, F.GLOSS)
     assert run['split']['unit'] == 'sentence'
     assert 'heldOutDocuments' not in status_of(client)['fields'][F.GLOSS]['model']
+
+
+def test_a_kept_incumbent_is_not_trained_again_on_the_same_data(tmp_path):
+    # The plan compares today's data with the last comparison's, a losing
+    # candidate's included, not with the incumbent's own run: else a model
+    # that keeps winning is challenged every night and the status written twice.
+    held = sorted(f'd{i}' for i in range(40) if hash_fraction(f'd{i}') < 0.1)
+    client = F.FakeClient(F.project(), docs(20))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, 'spy', spy).run()
+    client.docs.update({d['id']: d for d in docs(40) if d['id'] not in held})
+    spy.accuracy = [0.5, 0.9]
+    trainer(client, home, 'spy', spy).run()
+    writes = len(client.config_writes)
+    t = trainer(client, home, 'spy', spy)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert len(client.config_writes) == writes
+
+
+def test_the_trainer_writes_the_status_key_and_nothing_else(tmp_path):
+    client = F.FakeClient(F.project(second_gloss=True), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    client.docs.update({d['id']: d for d in docs(30, prefix='g')})
+    trainer(client, home).run()
+    client.project['config']['igt']['trainedModels'] = {'enabled': False}
+    trainer(client, home).run()
+    assert client.config_writes
+    assert {(ns, key) for ns, key, _ in client.config_writes} == {('igt', 'trainedModelsStatus')}
+    assert client.project['config']['igt']['trainedModels'] == {'enabled': False}
+

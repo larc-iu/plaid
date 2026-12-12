@@ -151,7 +151,7 @@ class Records:
         if conds:
             q += ' WHERE ' + ' AND '.join(conds)
         with self._conn() as c:
-            return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, id', args).fetchall()]
+            return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, rowid', args).fetchall()]
 
     def last_run(self, project_id: str, field_id: str, status: Optional[str] = None) -> Optional[Dict[str, Any]]:
         q = 'SELECT * FROM runs WHERE project_id = ? AND field_id = ?'
@@ -160,7 +160,7 @@ class Records:
             q += ' AND status = ?'
             args.append(status)
         with self._conn() as c:
-            return self._run(c.execute(q + ' ORDER BY started_at DESC, id DESC LIMIT 1', args).fetchone())
+            return self._run(c.execute(q + ' ORDER BY started_at DESC, rowid DESC LIMIT 1', args).fetchone())
 
     # --- the model in use -------------------------------------------------------
 
