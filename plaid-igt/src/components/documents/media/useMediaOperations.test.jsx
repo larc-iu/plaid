@@ -30,6 +30,9 @@ vi.mock('./readAhead.js', async (importOriginal) => ({
     },
     stop: () => {
       readAheadFake.at = null;
+    },
+    halt: () => {
+      readAheadFake.at = null;
       readAheadFake.stop();
     },
     target: () => readAheadFake.at,
@@ -2907,6 +2910,30 @@ describe('useMediaOperations: reading ahead', () => {
     expect(readAheadFake.stop).toHaveBeenCalledTimes(1);
     fire('seeking');
     expect(readAheadFake.stop).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
+  it('reads ahead at most 60 stretches a visit that were not then played, and a play gives one back', async () => {
+    readAheadFake.start = vi.fn();
+    readAheadFake.stop = vi.fn();
+    const listeners = {};
+    const el = fakeMediaElement([], {
+      duration: 3600,
+      buffered: { length: 0 },
+      addEventListener: vi.fn((type, fn) => (listeners[type] ??= new Set()).add(fn)),
+      removeEventListener: vi.fn((type, fn) => listeners[type]?.delete(fn)),
+    });
+    const fire = (type) => listeners[type]?.forEach((fn) => fn());
+    const h = await mountMedia();
+    await loadRecording(h, el);
+    for (let i = 0; i < 61; i++) await h.step(() => h.api.readAhead(10 + 11 * i));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(60);
+    // The last one read ahead is played: one more may be read.
+    el.currentTime = 10 + 11 * 59;
+    fire('playing');
+    await h.step(() => h.api.readAhead(2000));
+    await h.step(() => h.api.readAhead(2100));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(61);
     await h.unmount();
   });
 });

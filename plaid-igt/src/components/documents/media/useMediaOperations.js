@@ -65,6 +65,9 @@ import { channelGains, createChannelMixer } from '../../../domain/media/channelM
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
 import { createReadAhead, holds } from './readAhead.js';
 
+// See readAhead below.
+const READ_AHEADS_UNPLAYED = 60;
+
 // Hotkeys ignore key events from form fields, with one exception: the tab's
 // own boxes (transcript rows, time boxes, the alignment popover) sit under a
 // `data-media-keys` root and take the seek chords, so a transcriber can re-hear
@@ -1007,31 +1010,54 @@ export const useMediaOperations = () => {
   // hand, not one round trip later. Playback does not move. Nothing is read
   // while the recording plays, nor what the player already holds, and one
   // read ahead at a time, the newest.
+  //
+  // What was read ahead and never played stays in the page's memory until the
+  // tab is left, about 2 MB a stretch, while a stretch played after its read
+  // adds nothing. So one visit reads ahead at most READ_AHEADS_UNPLAYED
+  // stretches that were not then played, about 120 MB, and none after.
   const readAheadRef = useRef(null);
+  const readAheadsRef = useRef({ unplayed: 0, at: null });
   const readAhead = useCallback(
     (time) => {
       const el = playableElement();
       if (!el || !el.paused || !Number.isFinite(time)) return;
       // Two seconds are enough for a play to start.
       if (holds(el.buffered, time, Math.min(time + 2, el.duration || Infinity))) return;
+      const reads = readAheadsRef.current;
+      if (reads.unplayed >= READ_AHEADS_UNPLAYED) return;
+      reads.unplayed += 1;
+      reads.at = time;
       readAheadRef.current ??= createReadAhead();
       readAheadRef.current.start(mediaUrlRef.current, time);
     },
     [playableElement],
   );
-  useEffect(() => () => readAheadRef.current?.stop(), [media.url]);
+  useEffect(() => {
+    readAheadsRef.current = { unplayed: 0, at: null };
+    return () => readAheadRef.current?.stop();
+  }, [media.url]);
   // The player sent elsewhere lets the read ahead go, which would otherwise
   // share the line with the player's own read. A play inside the stretch
-  // still joins it.
+  // still joins it, and gives the read back to the visit's count.
   useEffect(() => {
     const el = mediaElement;
     if (!el) return undefined;
+    const near = (at) => at != null && Math.abs(el.currentTime - at) <= 2;
     const onSeeking = () => {
       const at = readAheadRef.current?.target();
-      if (at != null && Math.abs(el.currentTime - at) > 2) readAheadRef.current.stop();
+      if (at != null && !near(at)) readAheadRef.current.halt();
+    };
+    const onPlaying = () => {
+      const reads = readAheadsRef.current;
+      if (near(reads.at)) reads.unplayed -= 1;
+      reads.at = null;
     };
     el.addEventListener('seeking', onSeeking);
-    return () => el.removeEventListener('seeking', onSeeking);
+    el.addEventListener('playing', onPlaying);
+    return () => {
+      el.removeEventListener('seeking', onSeeking);
+      el.removeEventListener('playing', onPlaying);
+    };
   }, [mediaElement]);
 
   const pausePlayback = useCallback(() => {

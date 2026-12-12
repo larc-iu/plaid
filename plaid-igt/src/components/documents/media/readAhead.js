@@ -67,8 +67,19 @@ export function createReadAhead(make = () => document.createElement('audio')) {
     }
   };
 
-  // Where the element was last sent, or null once it was let go.
+  // The player sent elsewhere: a read still under way is stopped, since it
+  // shares the line with the player's own. One already done is only
+  // forgotten, keeping the link, so the next read ahead is a seek and not a
+  // new load of the head. A seek elsewhere does not stop a read, Chrome goes
+  // on with it for a while.
+  const halt = () => {
+    if (!el || at === null) return;
+    if (holds(el.buffered, at, Math.min(at + 2, el.duration || Infinity))) at = null;
+    else stop();
+  };
+
+  // Where the element was last sent, or null once it was halted or let go.
   const target = () => at;
 
-  return { start, stop, target };
+  return { start, stop, halt, target };
 }

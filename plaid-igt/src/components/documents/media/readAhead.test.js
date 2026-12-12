@@ -122,4 +122,30 @@ describe('createReadAhead', () => {
     ahead.start('link:a', 60);
     expect(el.src).toBe('link:a');
   });
+
+  it('on halt stops a read under way, and only forgets one already done', () => {
+    const el = fakeElement();
+    const ahead = createReadAhead(() => el);
+    ahead.halt();
+    ahead.start('link:a', 120);
+    el.fire('loadedmetadata');
+    el.duration = 600;
+    el.buffered = ranges([0, 3], [120, 121]);
+    expect(ahead.target()).toBe(120);
+    ahead.halt();
+    expect(ahead.target()).toBeNull();
+    expect(el.src).toBe('');
+    expect(el.loads).toBe(1);
+
+    ahead.start('link:a', 60);
+    el.fire('loadedmetadata');
+    el.buffered = ranges([0, 3], [60, 62.8]);
+    ahead.halt();
+    expect(ahead.target()).toBeNull();
+    expect(el.src).toBe('link:a');
+    expect(el.loads).toBe(1);
+    // The next read ahead seeks, with no new link.
+    ahead.start('link:a', 200);
+    expect(el.currentTime).toBe(200);
+  });
 });
