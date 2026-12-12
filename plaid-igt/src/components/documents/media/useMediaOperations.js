@@ -753,9 +753,10 @@ export const useMediaOperations = () => {
     },
     [doc],
   );
-  // Proposals kept on the document are shown once the recording's print says
-  // they are this recording's. A recording too small to print by range is
-  // printed from the whole file, read for that alone.
+  // Proposals kept on the document are shown at once, and dropped if the
+  // recording's print, when it lands, says they are another recording's. A
+  // recording too small to print by range is printed from the whole file,
+  // read for that alone.
   const keptProposals = !!doc.storedMetadata[VAD_METADATA_KEY];
   useEffect(() => {
     if (keptProposals && media.printDone && !media.print) wantWhole();

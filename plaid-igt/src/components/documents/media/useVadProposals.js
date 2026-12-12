@@ -9,6 +9,7 @@ import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
 import { mayOverlap } from '../../../domain/alignmentTimes.js';
 import { proposalId } from './proposalReshape.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
+import { mediaVersionOf } from './serverEnvelope.js';
 
 // Speech detection as PROPOSALS, not as data.
 //
@@ -113,14 +114,25 @@ const payloadOf = (media, madeBy, regions, dismissed) =>
       }
     : null;
 
+// Whether a print can be of the recording at `mediaUrl`: false only when the
+// two name different byte lengths, the print as `<length>:` and the URL's
+// version as `-<length>`. A recording replaced elsewhere is nearly always of
+// another length, so its kept proposals are not even shown for a moment.
+const sameLength = (print, mediaUrl) => {
+  const printed = /^(\d+):/.exec(print ?? '')?.[1];
+  const stored = /-(\d+)$/.exec(mediaVersionOf(mediaUrl) ?? '')?.[1];
+  return !printed || !stored || printed === stored;
+};
+
 /**
- * @param {Blob|null} mediaBlob     the recording, once the whole file is here
+ * @param {Blob|null} mediaBlob    the recording, once the whole file is here
  * @param {Function|null} loadMediaBlob  reads the whole file when it is not:
  *                                  a Promise of the Blob, or of null when the
  *                                  read fails
  * @param {string|null} mediaPrint  the recording's print when it was read
  *                                  before the whole file came, else null
- * @param {string|null} mediaKey    changes when the recording does, to drop the analysis
+ * @param {string|null} mediaKey    changes when the recording does, to drop the analysis:
+ *                                  the media URL, whose version names the length
  * @param {Array} alignmentTokens   existing segments, which proposals never overlap
  * @param {Object} params           the built-in detector's coerced options
  * @param {string} methodKey        the chosen method, which a new run's
@@ -175,6 +187,13 @@ export function useVadProposals({
   // there is one: the same bytes give the same print, and the proposals then
   // show without waiting for the whole file.
   const media = mediaPrint ?? (print.blob === mediaBlob ? print.media : null);
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+  // The print of the recording the proposals on screen were kept for, while
+  // the recording's own print is still being read: they are shown at once,
+  // and dropped if the two turn out to differ. Null once they agree, and when
+  // what is shown came from anywhere else.
+  const [unchecked, setUnchecked] = useState(null);
 
   // Read when the recording changes, and when the document holds other cuts
   // than the ones this hook last read or wrote: a History version and the
@@ -221,10 +240,21 @@ export function useVadProposals({
   // A run going on is stopped, and told why (`stop`): 'recording' when the
   // recording changed, 'proposals' when the document's kept proposals did (a
   // History version opened or closed, a change made elsewhere).
+  //
+  // The kept proposals show at once, before the recording's print is read
+  // (a network read by range, seconds on a slow line), and the print checks
+  // them when it lands (the effect after the write's, below). Only when the
+  // print's length differs from the recording's, which the media URL's
+  // version names, are they not shown at all. Until the print agrees nothing
+  // is written: the write needs the print. On a recording just replaced the
+  // print in hand may still be the old one's, so it is trusted only when the
+  // recording has not changed ('proposals').
   const restore = useCallback(
     (stop) => {
       const kept = savedRef.current;
-      const mine = kept && media && kept.media === media ? kept : null;
+      const known = stop === 'proposals' ? mediaRef.current : null;
+      const mine =
+        kept && (known ? kept.media === known : sameLength(kept.media, mediaKey)) ? kept : null;
       const restored = mine ? unpackRegions(mine) : null;
       const by = mine ? { key: mine.method ?? null, name: mine.methodName || null } : null;
       abortRef.current?.abort(stop);
@@ -234,12 +264,13 @@ export function useVadProposals({
       setStatus(restored ? 'ready' : 'idle');
       setError(null);
       setDismissed(new Set(mine?.dismissed ?? []));
+      setUnchecked(restored && !known ? mine.media : null);
       pendingRef.current = null;
       writtenRef.current = JSON.stringify(
-        payloadOf(media, by, restored, new Set(mine?.dismissed ?? [])),
+        payloadOf(mine?.media ?? null, by, restored, new Set(mine?.dismissed ?? [])),
       );
     },
-    [media],
+    [mediaKey],
   );
   // A print that lands while a run goes on leaves the run alone: speech
   // detection reads the whole file it needs and the print comes from that
@@ -255,9 +286,8 @@ export function useVadProposals({
     knownRef.current = savedEncoded;
     restore('recording');
     // savedEncoded is read through knownRef: it is the effect below's. Not
-    // on the file's arrival: with the print read ahead of it, that would undo
-    // what was done to the proposals meanwhile, and without one the print
-    // landing changes `restore`.
+    // on the print's arrival, which only checks what is shown (below):
+    // a restore then would undo what was done to the proposals meanwhile.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaKey, restore]);
   // Other cuts on the document than these: a History version's, the
@@ -358,6 +388,7 @@ export function useVadProposals({
         // of it, give way to this run's.
         setAnalysis(results);
         setServiceRegions(null);
+        setUnchecked(null);
         setDismissed(new Set());
         setMadeBy(methodRef.current);
         setStatus('ready');
@@ -401,6 +432,7 @@ export function useVadProposals({
     setAnalysis(null);
     setDismissed(new Set());
     setServiceRegions(regions);
+    setUnchecked(null);
     setMadeBy(methodRef.current);
     setStatus('ready');
     setError(null);
@@ -443,6 +475,7 @@ export function useVadProposals({
     abortRef.current?.abort('cleared');
     setAnalysis(null);
     setServiceRegions(null);
+    setUnchecked(null);
     setMadeBy(null);
     setStatus('idle');
     setError(null);
@@ -545,6 +578,8 @@ export function useVadProposals({
       pendingRef.current = null;
       return undefined;
     }
+    // Kept for another recording after all: the check below drops them.
+    if (unchecked && unchecked !== media) return undefined;
     const payload = payloadOf(media, madeBy, regions, dismissed);
     const encoded = JSON.stringify(payload);
     if (encoded === writtenRef.current) {
@@ -557,7 +592,24 @@ export function useVadProposals({
     return () => clearTimeout(timer);
     // persistRef and writtenRef are refs; onPersist is read only for its presence.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [regions, dismissed, madeBy, media, !!onPersist, flush]);
+  }, [regions, dismissed, madeBy, media, unchecked, !!onPersist, flush]);
+
+  // The recording's print has landed: the kept proposals shown before it stay
+  // when they were kept for it, with whatever was done to them meanwhile, and
+  // go when they were kept for another recording of the same length. After
+  // the write's effect, so that one has already declined to keep them. A run
+  // going on is left alone, as its proposals replace them.
+  useEffect(() => {
+    if (!unchecked || !media) return;
+    setUnchecked(null);
+    if (unchecked === media) return;
+    setServiceRegions(null);
+    setMadeBy(null);
+    setDismissed(new Set());
+    setStatus((now) => (now === 'running' ? now : 'idle'));
+    pendingRef.current = null;
+    writtenRef.current = JSON.stringify(null);
+  }, [unchecked, media]);
 
   // Leaving the tab is exactly the moment the cuts used to be lost, so a write
   // still inside its delay goes out on the way rather than being cancelled.

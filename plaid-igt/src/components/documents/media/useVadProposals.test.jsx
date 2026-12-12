@@ -469,15 +469,64 @@ describe('useVadProposals: kept proposals under another method', () => {
 describe('useVadProposals before the file', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('shows the kept cuts once the print is read, with no file yet', async () => {
+  // The print is a network read, seconds on a slow line, so the kept cuts
+  // show at once and the print only checks them.
+  it('shows the kept cuts before the print is read, and keeps them on the same print', async () => {
     const r = await renderComponent(
       <Probe saved={kept(REGIONS)} blob={null} mediaKey="blob:take-1" />,
     );
-    expect(shown(r)).toBe('');
+    expect(shown(r)).toBe('vad-0.420-3.100 vad-3.800-7.550');
     await r.rerender(
       <Probe saved={kept(REGIONS)} blob={null} mediaKey="blob:take-1" mediaPrint="print:take-1" />,
     );
     expect(shown(r)).toBe('vad-0.420-3.100 vad-3.800-7.550');
+    await r.unmount();
+  });
+
+  it('drops the cuts shown before the print when it is of another recording, writing nothing', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    const props = { saved: kept(REGIONS), onPersist, onReady: (v) => (api = v), blob: null };
+    const r = await renderComponent(<Probe {...props} mediaKey="blob:take-1" />);
+    expect(shown(r)).toBe('vad-0.420-3.100 vad-3.800-7.550');
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).not.toHaveBeenCalled();
+    await r.rerender(<Probe {...props} mediaKey="blob:take-1" mediaPrint="print:take-2" />);
+    expect(shown(r)).toBe('');
+    expect(api.hasAnalysis).toBe(false);
+    expect(api.status).toBe('idle');
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('shows nothing when the recording is of another length than the print kept', async () => {
+    const at = (size) => `/api/v1/documents/d/media?v=1797036248202-${size}`;
+    const saved = { ...kept(REGIONS), media: '41277644:fe81fd29990db8fb' };
+    const other = await renderComponent(<Probe saved={saved} blob={null} mediaKey={at(4096)} />);
+    expect(shown(other)).toBe('');
+    await other.unmount();
+    const same = await renderComponent(<Probe saved={saved} blob={null} mediaKey={at(41277644)} />);
+    expect(shown(same)).toBe('vad-0.420-3.100 vad-3.800-7.550');
+    await same.unmount();
+  });
+
+  it('keeps a discard made before the print once the print agrees', async () => {
+    vi.useFakeTimers();
+    const onPersist = vi.fn();
+    let api = null;
+    const props = { saved: kept(REGIONS), onPersist, onReady: (v) => (api = v), blob: null };
+    const r = await renderComponent(<Probe {...props} mediaKey="blob:take-1" />);
+    await r.step(() => api.dismiss('vad-0.420-3.100'));
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).not.toHaveBeenCalled();
+    await r.rerender(<Probe {...props} mediaKey="blob:take-1" mediaPrint="print:take-1" />);
+    expect(shown(r)).toBe('vad-3.800-7.550');
+    await r.step(() => vi.advanceTimersByTime(2000));
+    expect(onPersist).toHaveBeenCalledTimes(1);
+    expect(onPersist).toHaveBeenLastCalledWith(kept(REGIONS, ['vad-0.420-3.100']));
     await r.unmount();
   });
 
