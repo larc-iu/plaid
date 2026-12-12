@@ -2415,8 +2415,6 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus, or the row before it when it was the last. On the timeline, the selected one goes the same way.
 
-| **Tab** / **Shift+Tab** (timeline) | Select the next or the previous segment or proposal. Past the last or the first, or after **Esc**, leave the timeline.
-
 | **Alt+Enter** | Split the segment at playback, its text between the words at the caret. In a time box too. Outside a row, the selected segment, or the one playback is in.
 
 | **Alt+M** | Merge the segment with the next one. In a time box too.

@@ -15,13 +15,12 @@ import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
 import { WaveformPlaceholder } from './WaveformPlaceholder.jsx';
 import { formatTime } from './formatTime.js';
 import { ribbonPlace } from './ribbonPlace.js';
-import { tabTarget } from './timelineTab.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';
 import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
-import { playsRange, rowSelection } from './selectionRow.js';
+import { playsRange } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
@@ -644,52 +643,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   React.useLayoutEffect(() => {
     takeHead(clock.get());
   }, [isPlaying, selection?.start, selection?.end, clock, takeHead]);
-
-  // Tab and Shift+Tab on the timeline step through its boxes (tabTarget),
-  // the focus staying on the scroll box: each is selected as by any other
-  // route, brought into view while playback rests, with playback left where
-  // it is. Past the last box or the first, and on the Tab after an Escape,
-  // the focus leaves the timeline. What is selected is said in a live
-  // region, since no box takes the focus.
-  const [spoken, setSpoken] = React.useState('');
-  const leaveNext = React.useRef(false);
-  const sayRow = (row, rows) => {
-    const times = t('{from} to {to}', {
-      from: formatTime(row.timeBegin),
-      to: formatTime(row.timeEnd),
-    });
-    if (row.kind !== 'segment') return [t('Proposed segment'), times].join(', ');
-    const n = rows.filter((r) => r.kind === 'segment').findIndex((r) => r.id === row.id) + 1;
-    const text = sliceBody(row.item.begin, row.item.end).trim();
-    return [t('Segment {n}', { n }), row.item.metadata?.speaker, times, text]
-      .filter(Boolean)
-      .join(', ');
-  };
-  const onTimelineKeyDown = (e) => {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Escape') {
-      // The selection goes (useMediaOperations), and the next Tab leaves.
-      leaveNext.current = true;
-      return;
-    }
-    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
-    const selected = mediaOps.selectedRow();
-    if (!selected && leaveNext.current) {
-      leaveNext.current = false;
-      return;
-    }
-    const rows = mediaOps.rowsNow();
-    const at = mediaOps.getCurrentTime() ?? clock.get();
-    const row = tabTarget(rows, selected?.id ?? null, at, e.shiftKey ? -1 : 1);
-    if (!row) return;
-    e.preventDefault();
-    leaveNext.current = false;
-    mediaOps.setSelection(rowSelection(row));
-    revealRange({ start: row.timeBegin, end: row.timeEnd });
-    // A Tab moves no playback, so the stretch is read ahead as on entry.
-    mediaOps.readAhead?.(row.timeBegin);
-    setSpoken(sayRow(row, rows));
-  };
   // After a render that moved its block, zoomed, or changed what it holds:
   // declared after useTimelineOperations, so a zoom's scroll is already set.
   React.useLayoutEffect(() => {
@@ -912,11 +865,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
               ref={attachTimelineContainer}
               tabIndex={0}
               aria-label={t('Timeline')}
-              onKeyDown={onTimelineKeyDown}
-              onBlur={() => {
-                leaveNext.current = false;
-                setSpoken('');
-              }}
               style={{
                 overflowX: 'auto',
                 border: '1px solid hsl(var(--border))',
@@ -1089,9 +1037,6 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 ))}
               </div>
             </div>
-            <span aria-live="polite" className="sr-only" data-timeline-spoken="">
-              {spoken}
-            </span>
             {ribbonKind && (
               <SelectionRibbon
                 ref={ribbonRef}

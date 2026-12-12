@@ -1,7 +1,7 @@
 import { settledId } from '@ui/domain/pendingIds.js';
 
 // What the Media tab has selected. A box or a row picked (a click on the
-// timeline, Tab there, a row entered, the result of a split or a merge) is
+// timeline, a row entered, the result of a split or a merge) is
 // selected by the row's kind and id, `{ start, end, kind, id }`, so two
 // speakers' segments over the same times are two selections, and every
 // command acts on the one picked. A stretch dragged out on the timeline is

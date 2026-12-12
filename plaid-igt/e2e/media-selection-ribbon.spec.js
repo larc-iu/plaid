@@ -10,9 +10,9 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // the selected segment"). The ribbon follows the block through edge drags and
 // scrolls, stays inside the view, is gone with the block out of view, and
 // leaves the ruler, both edges and the neighbours to the pointer. The wheel
-// over its band is the timeline's. Its buttons are for the pointer, Tab
-// stepping through the boxes instead, and each names its key: S, M, Escape
-// and the rest act as before. A 40 s recording, two segments typed into
+// over its band is the timeline's. Its buttons are for the pointer, and each
+// names its key: S, M, Escape and the rest act as before. Tab passes over the
+// timeline as one stop. A 40 s recording, two segments typed into
 // proposals, a 0.2 s proposal and one near the end, on a throwaway project.
 
 let client;
@@ -126,8 +126,7 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   }
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveCount(1);
 
-  // Its buttons are no Tab stops (Tab steps through the boxes), and each
-  // names its key.
+  // Its buttons are no Tab stops, and each names its key.
   for (const [name, key] of [
     ['Play selection', 'Shift+Space'],
     ['Split', 'S'],
@@ -137,6 +136,18 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
     const b = ribbon.getByRole('button', { name, exact: true });
     await expect(b).toHaveAttribute('tabindex', '-1');
     await expect(b).toHaveAttribute('aria-keyshortcuts', key);
+  }
+  // The timeline is one Tab stop: Tab from it goes on to what comes next,
+  // with a block selected too, and steps through no blocks.
+  {
+    const scroller = page.locator('[aria-label="Timeline"][tabindex="0"]');
+    await scroller.focus();
+    await expect(scroller).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(scroller).not.toBeFocused();
+    expect(
+      await page.evaluate(() => !!document.activeElement?.closest?.('[data-selection-ribbon]')),
+    ).toBe(false);
   }
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await clickAt(2.5);

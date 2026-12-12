@@ -2295,10 +2295,6 @@ export const useMediaOperations = () => {
     handlePlaySelection,
     handleClearSelection,
     getCurrentTime,
-    // The transcript's rows in its order, and the selected one (Timeline's
-    // Tab).
-    rowsNow,
-    selectedRow,
     playRange,
     playRangeFromHere,
     pausePlayback,
