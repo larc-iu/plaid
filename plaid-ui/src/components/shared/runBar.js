@@ -19,8 +19,10 @@ export const HELP_TOGGLE =
 export const HELP_MARK =
   'inline-flex h-4 w-4 items-center justify-center rounded-full border border-border font-medium group-aria-expanded:border-primary group-aria-expanded:bg-primary group-aria-expanded:text-primary-foreground';
 
+// The panel holds legend.js's rows, as the Media tab's popover does, and
+// scrolls past three quarters of the window as that popover does.
 export const HELP_PANEL =
-  'mt-2 max-w-3xl rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground';
+  'mt-2 max-h-[75vh] max-w-3xl overflow-y-auto rounded-md border border-border bg-muted/30 px-3 py-2 text-sm';
 
 // The document's sentence count, and its pager once the sentences run past one
 // page, sit in the row after the run. The same pager closes the list at the

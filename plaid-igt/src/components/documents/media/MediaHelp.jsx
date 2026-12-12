@@ -1,41 +1,15 @@
-import { Fragment } from 'react';
-import { cn } from '@ui/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover';
+import { Kbd } from '@ui/components/shared/Kbd.jsx';
+import { KeyChord } from '@ui/components/shared/KeyChord.jsx';
+import { LegendRow as Row } from '@ui/components/shared/LegendRow.jsx';
+import { HELP_BUTTON } from '@ui/components/shared/legend.js';
 import { keys } from '@/lib/keymap.js';
 import { t, tx } from '@ui/lib/i18n.js';
 
 // The Media tab's "?" legend, the counterpart of the Analyze grid's: a quick
 // reference of the tab's keys and gestures, one short clause each. What they
-// lead to, and the rules behind them, are in the guide.
-
-const Kbd = ({ children }) => (
-  <kbd className="rounded-sm border bg-background px-1.5 py-0.5 font-mono text-[11px]">
-    {children}
-  </kbd>
-);
-
-// An action's chord as keycaps, in whatever the person has bound it to.
-const Chord = ({ id }) =>
-  keys.caps(id).map((cap, i) => (
-    <Fragment key={i}>
-      {i > 0 && '+'}
-      <Kbd>{cap}</Kbd>
-    </Fragment>
-  ));
-
-// A row's clauses, each a message of its own and a bullet of its own.
-const Row = ({ label, clauses }) => (
-  <div className="flex gap-3 py-1">
-    <strong className="w-20 shrink-0 pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-      {label}
-    </strong>
-    <ul className="min-w-0 flex-1 list-disc space-y-0.5 ps-4 leading-6 marker:text-muted-foreground">
-      {clauses.map((clause, i) => (
-        <li key={i}>{clause}</li>
-      ))}
-    </ul>
-  </div>
-);
+// lead to, and the rules behind them, are in the guide. Its rows and caps are
+// plaid-ui's, as every legend's are.
 
 // The "?" at the end of the player row. The legend floats over the tab, so
 // opening it moves nothing on the page.
@@ -47,11 +21,7 @@ export function MediaHelpPopover() {
           type="button"
           aria-label={t('Keyboard help')}
           title={t('Keyboard help')}
-          className={cn(
-            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold text-muted-foreground',
-            'hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            'data-[state=open]:border-primary data-[state=open]:bg-primary data-[state=open]:text-primary-foreground',
-          )}
+          className={HELP_BUTTON}
         >
           ?
         </button>
@@ -81,7 +51,7 @@ const BACKSPACE = <Kbd>⌫</Kbd>;
 const TIMES = <Kbd>×</Kbd>;
 
 function MediaHelp() {
-  const chord = (id) => <Chord id={id} />;
+  const chord = (id) => <KeyChord caps={keys.caps(id)} />;
   return (
     <div
       className="rounded-md bg-muted/40 px-3 py-2 text-sm"
@@ -89,7 +59,7 @@ function MediaHelp() {
       aria-label={t('Keyboard help')}
     >
       <Row
-        label={t('Playback')}
+        title={t('Playback')}
         clauses={[
           tx('{keys} play / pause, outside a text box', { keys: chord('media.playPause') }),
           tx('{keys} play / pause the segment or the selected stretch', {
@@ -108,7 +78,7 @@ function MediaHelp() {
         ]}
       />
       <Row
-        label={t('Transcript')}
+        title={t('Transcript')}
         clauses={[
           tx('{enter} to save the row and move to the next', { enter: ENTER }),
           tx('{esc} to put the row back', { esc: ESC }),
@@ -131,7 +101,7 @@ function MediaHelp() {
         ]}
       />
       <Row
-        label={t('Times')}
+        title={t('Times')}
         clauses={[
           tx('{keys} or a click on a time to edit it', { keys: chord('media.editTimes') }),
           tx('{tab} from the start to the end', { tab: TAB }),
@@ -146,7 +116,7 @@ function MediaHelp() {
         ]}
       />
       <Row
-        label={t('Timeline')}
+        title={t('Timeline')}
         clauses={[
           t('drag to mark a stretch for a new segment'),
           t('drag an edge to trim'),
@@ -160,7 +130,7 @@ function MediaHelp() {
         ]}
       />
       <Row
-        label={t('Detection')}
+        title={t('Detection')}
         clauses={[
           t('type into a proposal to make it a segment'),
           tx('{x} or {keys} to discard it', { x: TIMES, keys: chord('media.deleteRow') }),
