@@ -194,3 +194,20 @@ def test_no_path_is_built_from_an_id_that_could_leave_its_folder(tmp_path):
     (tmp_path / 'home' / 'cache' / 'linked').symlink_to(tmp_path / 'outside')
     (tmp_path / 'home' / 'cache' / 'we.ird').mkdir()
     assert home.known_project_dirs() == set()
+
+
+def test_a_home_folder_serves_the_server_its_first_pass_named(tmp_path):
+    import pytest
+    import igt_fake as F
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.trainer import Trainer
+    home = Home(tmp_path)
+    client = F.FakeClient(F.project(), [])
+    client.base_url = 'http://prod:8080/'
+    Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run()
+    assert (tmp_path / 'server').read_text() == 'http://prod:8080\n'
+    other = F.FakeClient(F.project(), [])
+    other.base_url = 'http://localhost:8085'
+    with pytest.raises(SystemExit, match='holds the models of http://prod:8080'):
+        Trainer(other, home, Plugins(), 'lookup', log=lambda m: None).run()

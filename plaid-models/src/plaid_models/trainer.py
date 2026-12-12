@@ -133,6 +133,7 @@ class Trainer:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit(f'Another training pass is running on {self.home.path}.') from None
+            self._check_server()
             preflight = getattr(self.plugin, 'preflight', None)
             if preflight:
                 preflight()
@@ -141,6 +142,23 @@ class Trainer:
                 shutil.rmtree(self.home.path / 'work', ignore_errors=True)
                 self._end_interrupted()
             self._run(project_ids)
+
+    def _check_server(self) -> None:
+        """A home folder serves one Plaid server, the one its first pass
+        named: a pass against another would prune every project of the
+        first as gone."""
+        url = getattr(self.client, 'base_url', None)
+        if not url:
+            return
+        url = url.rstrip('/')
+        bound = self.home.path / 'server'
+        if bound.exists():
+            was = bound.read_text(encoding='utf-8').strip()
+            if was != url:
+                raise SystemExit(f'{self.home.path} holds the models of {was}, not {url}. '
+                                 'Give this server a --home of its own.')
+        elif not self.dry_run:
+            bound.write_text(url + '\n', encoding='utf-8')
 
     def _run(self, project_ids: Optional[List[str]]) -> None:
         wanted = set(project_ids or [])
