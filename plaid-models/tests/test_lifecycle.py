@@ -59,21 +59,38 @@ def test_a_failure_leaves_the_model_in_use_serving(tmp_path):
     assert st['state'] == 'ready' and st['reason'] == 'last-run-failed' and st['model']
 
 
-def test_a_run_a_killed_pass_left_training_ends_failed_and_is_tried_again(tmp_path):
+def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_one(tmp_path):
+    from plaid_models.trainer import data_digest
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
+    digest = data_digest(F.GLOSS, 'lookup', LookupPlugin.version, {f'd{i}': 1 for i in range(12)})
     run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
-                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24, digest='d')
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24,
+                                  digest=digest)
     home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 24)
     (home.model_dir(F.PID, F.GLOSS, run_id)).mkdir(parents=True)
     t = trainer(client, home)
     t.run()
     old = home.records.run(run_id)
-    assert old['status'] == 'failed' and old['reason'].startswith('interrupted')
+    assert old['status'] == 'failed' and old['reason'].startswith('interrupted') and old['digest'] == digest
     assert not home.model_dir(F.PID, F.GLOSS, run_id).exists()
-    # The data did not fail, so the field trains again in the same pass.
+    # The same data waits, as after a failure, so it cannot kill every pass.
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
+    assert status_of(client)['fields'][F.GLOSS] == {
+        'state': 'failed', 'reason': 'training-failed', 'eligibleSentences': 24, 'minimumSentences': 10}
+    # Changed data, or --retry-failed, tries it again.
+    t = trainer(client, home, retry_failed=True)
+    t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
     assert status_of(client)['fields'][F.GLOSS]['state'] == 'ready'
+    client2 = F.FakeClient(F.project(), docs(12))
+    home2 = Home(tmp_path / 'other')
+    home2.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                          plugin_version=LookupPlugin.version, status=TRAINING, eligible=24, digest=digest)
+    client2.put(docs(12, version=2)[0])
+    t = trainer(client2, home2)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
 
 
 def test_a_project_with_no_gloss_field_gets_no_status(tmp_path):

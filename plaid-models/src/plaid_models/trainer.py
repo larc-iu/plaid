@@ -180,12 +180,15 @@ class Trainer:
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with
         their fields' states, and delete any model folder they moved in.
-        Their data is tried again (no digest), since the data did not fail."""
+        A run keeps its digest and waits as a failed one does, until the data
+        or the plug-in's version changes or ``--retry-failed``: a field whose
+        training kills the process would otherwise be tried first every
+        night, and the projects after it never reached."""
         for run in self.records.interrupted_runs():
             pid, fid = run['project_id'], run['field_id']
             self.log(f'Run {run["id"]} of field {fid} was interrupted: marked failed.')
             self.records.update_run(run['id'], status='failed', finished_at=now_iso(), reason=INTERRUPTED,
-                                    digest=None, artifact_deleted=1)
+                                    artifact_deleted=1)
             shutil.rmtree(self.home.model_dir(pid, fid, run['id']), ignore_errors=True)
             state = (self.records.states(pid).get(fid) or {}).get('state')
             if state == TRAINING:
