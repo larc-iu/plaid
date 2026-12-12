@@ -72,9 +72,10 @@ export async function storedSegments(client, documentId) {
   return (layer?.tokens || [])
     .map((tok) => [
       cpSlice(tl.text.body, tok.begin, tok.end),
-      tok.metadata.timeBegin,
-      tok.metadata.timeEnd,
-      tok.metadata.speaker ?? null,
+      // Read mid-way through a clear, a token may have no times yet.
+      tok.metadata?.timeBegin ?? null,
+      tok.metadata?.timeEnd ?? null,
+      tok.metadata?.speaker ?? null,
     ])
     .sort((a, b) => a[1] - b[1] || a[2] - b[2] || String(a[3]).localeCompare(String(b[3])));
 }
