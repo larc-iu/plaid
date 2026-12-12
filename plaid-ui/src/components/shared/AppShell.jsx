@@ -18,6 +18,8 @@ import { headerItem } from './headerItem.js';
 import { AssistantChrome } from '../assistant/AssistantChrome.jsx';
 import { AssistantSubjectProvider } from '../assistant/AssistantSubject.jsx';
 import { FillsWindowContext } from './fillsWindow.js';
+import { Suspended } from './Suspended.jsx';
+import { NewVersionLine } from './NewVersionLine.jsx';
 import { AnnouncementsBell } from '../announcements/AnnouncementsBell.jsx';
 import { ImportantAnnouncement } from '../announcements/ImportantAnnouncement.jsx';
 import { useAnnouncements } from '../announcements/useAnnouncements.js';
@@ -115,6 +117,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
         <>
           {children}
           {user && <ImportantAnnouncement announcements={announcements} />}
+          <NewVersionLine />
           {/* The first Tab stop on every page. Not an in-page `#` link: the
               apps route on the hash. */}
           <a
@@ -248,7 +251,10 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
               }
             >
               <FillsWindowContext.Provider value={assistantRoute}>
-                <Outlet />
+                {/* A lazy screen loads, or fails to, under the header. */}
+                <Suspended>
+                  <Outlet />
+                </Suspended>
               </FillsWindowContext.Provider>
             </div>
           </main>
