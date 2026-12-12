@@ -1008,29 +1008,35 @@ export const useMediaOperations = () => {
   // The start of a stretch about to be played, read while paused
   // (readAhead.js) when a row is entered: the play then starts from bytes in
   // hand, not one round trip later. Playback does not move. Nothing is read
-  // while the recording plays, nor what the player already holds, and one
-  // read ahead at a time, the newest.
+  // while the recording plays, nor what is already held, and one read ahead
+  // at a time, the newest.
   //
   // What was read ahead and never played stays in the page's memory until the
   // tab is left, about 2 MB a stretch, while a stretch played after its read
-  // adds nothing. So one visit reads ahead at most READ_AHEADS_UNPLAYED
-  // stretches that were not then played, about 120 MB, and none after.
+  // adds nothing. So a read is counted once it has finished, a play within
+  // 2 s of the last one counted gives it back, and once READ_AHEADS_UNPLAYED
+  // are counted, about 120 MB, nothing more is read ahead in this visit.
   const readAheadRef = useRef(null);
   const readAheadsRef = useRef({ unplayed: 0, at: null });
+  const countFinished = useCallback(() => {
+    const at = readAheadRef.current?.finished() ?? null;
+    if (at === null) return;
+    readAheadsRef.current.unplayed += 1;
+    readAheadsRef.current.at = at;
+  }, []);
   const readAhead = useCallback(
     (time) => {
       const el = playableElement();
       if (!el || !el.paused || !Number.isFinite(time)) return;
+      const ahead = (readAheadRef.current ??= createReadAhead());
+      countFinished();
       // Two seconds are enough for a play to start.
+      if (ahead.has(time)) return;
       if (holds(el.buffered, time, Math.min(time + 2, el.duration || Infinity))) return;
-      const reads = readAheadsRef.current;
-      if (reads.unplayed >= READ_AHEADS_UNPLAYED) return;
-      reads.unplayed += 1;
-      reads.at = time;
-      readAheadRef.current ??= createReadAhead();
-      readAheadRef.current.start(mediaUrlRef.current, time);
+      if (readAheadsRef.current.unplayed >= READ_AHEADS_UNPLAYED) return;
+      ahead.start(mediaUrlRef.current, time);
     },
-    [playableElement],
+    [playableElement, countFinished],
   );
   useEffect(() => {
     readAheadsRef.current = { unplayed: 0, at: null };
@@ -1038,18 +1044,25 @@ export const useMediaOperations = () => {
   }, [media.url]);
   // The player sent elsewhere lets the read ahead go, which would otherwise
   // share the line with the player's own read. A play inside the stretch
-  // still joins it, and gives the read back to the visit's count.
+  // still joins it, and is not counted.
   useEffect(() => {
     const el = mediaElement;
     if (!el) return undefined;
     const near = (at) => at != null && Math.abs(el.currentTime - at) <= 2;
     const onSeeking = () => {
+      countFinished();
       const at = readAheadRef.current?.target();
       if (at != null && !near(at)) readAheadRef.current.halt();
     };
     const onPlaying = () => {
+      const ahead = readAheadRef.current;
       const reads = readAheadsRef.current;
-      if (near(reads.at)) reads.unplayed -= 1;
+      if (near(ahead?.target())) {
+        ahead.forget();
+      } else {
+        countFinished();
+        if (near(reads.at)) reads.unplayed -= 1;
+      }
       reads.at = null;
     };
     el.addEventListener('seeking', onSeeking);
@@ -1058,7 +1071,7 @@ export const useMediaOperations = () => {
       el.removeEventListener('seeking', onSeeking);
       el.removeEventListener('playing', onPlaying);
     };
-  }, [mediaElement]);
+  }, [mediaElement, countFinished]);
 
   const pausePlayback = useCallback(() => {
     mediaElementRef.current?.pause();

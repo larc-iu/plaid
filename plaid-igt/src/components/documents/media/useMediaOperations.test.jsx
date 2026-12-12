@@ -20,23 +20,37 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
   notifyWarning: vi.fn(),
 }));
 // The silent element that reads ahead (readAhead.js), seen from the hook.
-const readAheadFake = vi.hoisted(() => ({ start: null, stop: null, at: null }));
+// `held` is the start of each stretch it holds, as its `buffered` would say.
+const readAheadFake = vi.hoisted(() => ({ start: null, stop: null, at: null, held: new Set() }));
 vi.mock('./readAhead.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  createReadAhead: () => ({
-    start: (...args) => {
-      readAheadFake.at = args[1];
-      readAheadFake.start(...args);
-    },
-    stop: () => {
-      readAheadFake.at = null;
-    },
-    halt: () => {
-      readAheadFake.at = null;
-      readAheadFake.stop();
-    },
-    target: () => readAheadFake.at,
-  }),
+  createReadAhead: () => {
+    const f = readAheadFake;
+    return {
+      start: (...args) => {
+        f.at = args[1];
+        f.start(...args);
+      },
+      stop: () => {
+        f.at = null;
+      },
+      halt: () => {
+        if (f.at !== null && !f.held.has(f.at)) f.stop();
+        f.at = null;
+      },
+      has: (time) => f.held.has(time),
+      finished: () => {
+        if (f.at === null || !f.held.has(f.at)) return null;
+        const done = f.at;
+        f.at = null;
+        return done;
+      },
+      forget: () => {
+        f.at = null;
+      },
+      target: () => f.at,
+    };
+  },
 }));
 vi.mock('../../../domain/media/transcodeToMp3.js', () => ({ transcodeToMp3: vi.fn() }));
 // The built-in detector's model, as a seam: each run waits for the test, and a
@@ -2866,14 +2880,15 @@ describe('useMediaOperations: Transcribe starting', () => {
 // never while playing nor when the player holds it, and a seek of the
 // player's elsewhere lets the read go.
 describe('useMediaOperations: reading ahead', () => {
-  it('reads ahead while paused, not while playing nor what the player holds, and stops on a far seek', async () => {
+  const setUp = async () => {
     readAheadFake.start = vi.fn();
     readAheadFake.stop = vi.fn();
     readAheadFake.at = null;
+    readAheadFake.held = new Set();
     const listeners = {};
     const held = [];
     const el = fakeMediaElement([], {
-      duration: 300,
+      duration: 3600,
       buffered: {
         get length() {
           return held.length;
@@ -2887,7 +2902,16 @@ describe('useMediaOperations: reading ahead', () => {
     const fire = (type) => listeners[type]?.forEach((fn) => fn());
     const h = await mountMedia();
     await loadRecording(h, el);
+    return { h, el, held, fire };
+  };
+  // Enter a row and let its read finish.
+  const readFully = async (h, time) => {
+    await h.step(() => h.api.readAhead(time));
+    readAheadFake.held.add(time);
+  };
 
+  it('reads ahead while paused, not while playing nor what the player holds, and stops on a far seek', async () => {
+    const { h, el, held, fire } = await setUp();
     await h.step(() => h.api.readAhead(120));
     expect(readAheadFake.start).toHaveBeenCalledWith('link:a', 120);
 
@@ -2913,25 +2937,55 @@ describe('useMediaOperations: reading ahead', () => {
     await h.unmount();
   });
 
-  it('reads ahead at most 60 stretches a visit that were not then played, and a play gives one back', async () => {
-    readAheadFake.start = vi.fn();
-    readAheadFake.stop = vi.fn();
-    const listeners = {};
-    const el = fakeMediaElement([], {
-      duration: 3600,
-      buffered: { length: 0 },
-      addEventListener: vi.fn((type, fn) => (listeners[type] ??= new Set()).add(fn)),
-      removeEventListener: vi.fn((type, fn) => listeners[type]?.delete(fn)),
-    });
-    const fire = (type) => listeners[type]?.forEach((fn) => fn());
-    const h = await mountMedia();
-    await loadRecording(h, el);
-    for (let i = 0; i < 61; i++) await h.step(() => h.api.readAhead(10 + 11 * i));
+  it('counts a read only once it has finished: a burst of entries counts nothing', async () => {
+    const { h } = await setUp();
+    // Held Alt+Down: each entry replaces the last before any of it came in.
+    for (let i = 0; i < 100; i++) await h.step(() => h.api.readAhead(10 + 11 * i));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(100);
+    // All 60 places are still free.
+    for (let i = 0; i < 60; i++) await readFully(h, 2000 + 11 * i);
+    await h.step(() => h.api.readAhead(3000));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(160);
+    await h.unmount();
+  });
+
+  it('neither counts nor seeks for a stretch already held, so going back and forth costs nothing', async () => {
+    const { h } = await setUp();
+    await readFully(h, 40);
+    await readFully(h, 62);
+    for (let i = 0; i < 70; i++) await h.step(() => h.api.readAhead(i % 2 ? 62 : 40));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(2);
+    // Two counted: 58 more may be read, and then no more.
+    for (let i = 0; i < 58; i++) await readFully(h, 200 + 11 * i);
     expect(readAheadFake.start).toHaveBeenCalledTimes(60);
-    // The last one read ahead is played: one more may be read.
+    await h.step(() => h.api.readAhead(3000));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(60);
+    await h.unmount();
+  });
+
+  it('stops at 60 finished reads not then played, and a play of the last gives one back', async () => {
+    const { h, el, fire } = await setUp();
+    for (let i = 0; i < 60; i++) await readFully(h, 10 + 11 * i);
+    // The 61st entry counts the 60th, and is not read.
+    await h.step(() => h.api.readAhead(2000));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(60);
     el.currentTime = 10 + 11 * 59;
     fire('playing');
-    await h.step(() => h.api.readAhead(2000));
+    await h.step(() => h.api.readAhead(2100));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(61);
+    await h.unmount();
+  });
+
+  it('does not count a read the player plays while it is under way', async () => {
+    const { h, el, fire } = await setUp();
+    for (let i = 0; i < 59; i++) await readFully(h, 10 + 11 * i);
+    await h.step(() => h.api.readAhead(1000));
+    el.currentTime = 1000;
+    fire('playing');
+    readAheadFake.held.add(1000);
+    // Still one place: the 60th is read, and counted at the next entry.
+    await readFully(h, 2000);
+    expect(readAheadFake.start).toHaveBeenCalledTimes(61);
     await h.step(() => h.api.readAhead(2100));
     expect(readAheadFake.start).toHaveBeenCalledTimes(61);
     await h.unmount();

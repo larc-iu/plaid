@@ -148,4 +148,28 @@ describe('createReadAhead', () => {
     ahead.start('link:a', 200);
     expect(el.currentTime).toBe(200);
   });
+
+  it('gives a finished read once, says what it holds, and forgets a read', () => {
+    const el = fakeElement();
+    const ahead = createReadAhead(() => el);
+    expect(ahead.has(10)).toBe(false);
+    expect(ahead.finished()).toBeNull();
+    ahead.start('link:a', 120);
+    el.fire('loadedmetadata');
+    el.duration = 600;
+    el.buffered = ranges([0, 20], [120, 121]);
+    expect(ahead.has(5)).toBe(true);
+    expect(ahead.finished()).toBeNull();
+    expect(ahead.target()).toBe(120);
+    el.buffered = ranges([0, 20], [120, 122.8]);
+    expect(ahead.finished()).toBe(120);
+    expect(ahead.finished()).toBeNull();
+    expect(ahead.target()).toBeNull();
+    ahead.start('link:a', 300);
+    ahead.forget();
+    expect(ahead.target()).toBeNull();
+    // Let go of the link, it holds nothing.
+    ahead.stop();
+    expect(ahead.has(5)).toBe(false);
+  });
 });

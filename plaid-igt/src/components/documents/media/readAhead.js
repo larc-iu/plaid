@@ -67,6 +67,12 @@ export function createReadAhead(make = () => document.createElement('audio')) {
     }
   };
 
+  // Whether the element holds the first two seconds from `time`, enough for
+  // a play to start. Its `buffered` shows the link's whole store, what the
+  // player read included, once it has the link.
+  const has = (time) =>
+    !!el && url !== null && holds(el.buffered, time, Math.min(time + 2, el.duration || Infinity));
+
   // The player sent elsewhere: a read still under way is stopped, since it
   // shares the line with the player's own. One already done is only
   // forgotten, keeping the link, so the next read ahead is a seek and not a
@@ -74,12 +80,27 @@ export function createReadAhead(make = () => document.createElement('audio')) {
   // on with it for a while.
   const halt = () => {
     if (!el || at === null) return;
-    if (holds(el.buffered, at, Math.min(at + 2, el.duration || Infinity))) at = null;
+    if (has(at)) at = null;
     else stop();
   };
 
-  // Where the element was last sent, or null once it was halted or let go.
+  // The last read, once it has finished: its time, given once, and then
+  // forgotten. Null while it is under way, or when there is none.
+  const finished = () => {
+    if (at === null || !has(at)) return null;
+    const done = at;
+    at = null;
+    return done;
+  };
+
+  // The last read, forgotten whether it finished or not.
+  const forget = () => {
+    at = null;
+  };
+
+  // Where the element was last sent, or null once it finished, was halted or
+  // was let go.
   const target = () => at;
 
-  return { start, stop, halt, target };
+  return { start, stop, halt, has, finished, forget, target };
 }
