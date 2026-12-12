@@ -422,7 +422,7 @@ Both are kept per document, in this browser.
 === New segments from the timeline
 
 A dragged stretch goes to the **New segment** row under the transcript, which shows its times and takes the caret.
-Type its text and press **Enter**, or press **Esc** to empty the row, let the stretch go and leave the row.
+Type its text and press **Enter**, or press **Esc** to empty the row, let the stretch go and go back to the last row.
 **Existing text**, at the end of that row, takes words already in the baseline instead: select the words the segment covers, then press **Enter**.
 This is how you align a text that was typed before the recording was attached.
 
@@ -2429,7 +2429,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **↑** / **↓** (segment time) | Step the digit box under the caret: milliseconds by 10, or 100 with Shift. **←** / **→** move between boxes, **Backspace** zeroes the box, **Enter** saves and **Esc** puts the time back.
 
-| **Enter** / **Esc** (new-segment row) | Save the segment over the stretch marked on the timeline, or empty the row, let the stretch go and leave the row.
+| **Enter** / **Esc** (new-segment row) | Save the segment over the stretch marked on the timeline, or empty the row, let the stretch go and go back to the last row.
 
 | **Esc** (outside a text box) | Clear the selection.
 
