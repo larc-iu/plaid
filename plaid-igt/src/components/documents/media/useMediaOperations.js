@@ -1020,6 +1020,19 @@ export const useMediaOperations = () => {
     [playableElement],
   );
   useEffect(() => () => readAheadRef.current?.stop(), [media.url]);
+  // The player sent elsewhere lets the read ahead go, which would otherwise
+  // share the line with the player's own read. A play inside the stretch
+  // still joins it.
+  useEffect(() => {
+    const el = mediaElement;
+    if (!el) return undefined;
+    const onSeeking = () => {
+      const at = readAheadRef.current?.target();
+      if (at != null && Math.abs(el.currentTime - at) > 2) readAheadRef.current.stop();
+    };
+    el.addEventListener('seeking', onSeeking);
+    return () => el.removeEventListener('seeking', onSeeking);
+  }, [mediaElement]);
 
   const pausePlayback = useCallback(() => {
     mediaElementRef.current?.pause();

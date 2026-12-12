@@ -67,5 +67,8 @@ export function createReadAhead(make = () => document.createElement('audio')) {
     }
   };
 
-  return { start, stop };
+  // Where the element was last sent, or null once it was let go.
+  const target = () => at;
+
+  return { start, stop, target };
 }

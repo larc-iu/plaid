@@ -19,6 +19,22 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
   notifyInfo: vi.fn(),
   notifyWarning: vi.fn(),
 }));
+// The silent element that reads ahead (readAhead.js), seen from the hook.
+const readAheadFake = vi.hoisted(() => ({ start: null, stop: null, at: null }));
+vi.mock('./readAhead.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  createReadAhead: () => ({
+    start: (...args) => {
+      readAheadFake.at = args[1];
+      readAheadFake.start(...args);
+    },
+    stop: () => {
+      readAheadFake.at = null;
+      readAheadFake.stop();
+    },
+    target: () => readAheadFake.at,
+  }),
+}));
 vi.mock('../../../domain/media/transcodeToMp3.js', () => ({ transcodeToMp3: vi.fn() }));
 // The built-in detector's model, as a seam: each run waits for the test, and a
 // stop ends it at once, as the real one does (speechProbabilities.test.js).
@@ -2839,6 +2855,58 @@ describe('useMediaOperations: Transcribe starting', () => {
     expect(said).toBe('Failed to reach the server. Check your connection and try again.');
     expect(readRunRecord('doc-1')).toMatchObject({ label: 'Transcribe' });
     expect(h.locks.state.held).toBeNull();
+    await h.unmount();
+  });
+});
+
+// Reading ahead (readAhead.js): the start of a stretch is read while paused,
+// never while playing nor when the player holds it, and a seek of the
+// player's elsewhere lets the read go.
+describe('useMediaOperations: reading ahead', () => {
+  it('reads ahead while paused, not while playing nor what the player holds, and stops on a far seek', async () => {
+    readAheadFake.start = vi.fn();
+    readAheadFake.stop = vi.fn();
+    readAheadFake.at = null;
+    const listeners = {};
+    const held = [];
+    const el = fakeMediaElement([], {
+      duration: 300,
+      buffered: {
+        get length() {
+          return held.length;
+        },
+        start: (i) => held[i][0],
+        end: (i) => held[i][1],
+      },
+      addEventListener: vi.fn((type, fn) => (listeners[type] ??= new Set()).add(fn)),
+      removeEventListener: vi.fn((type, fn) => listeners[type]?.delete(fn)),
+    });
+    const fire = (type) => listeners[type]?.forEach((fn) => fn());
+    const h = await mountMedia();
+    await loadRecording(h, el);
+
+    await h.step(() => h.api.readAhead(120));
+    expect(readAheadFake.start).toHaveBeenCalledWith('link:a', 120);
+
+    el.paused = false;
+    await h.step(() => h.api.readAhead(200));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(1);
+
+    el.paused = true;
+    held.push([0, 30]);
+    await h.step(() => h.api.readAhead(10));
+    expect(readAheadFake.start).toHaveBeenCalledTimes(1);
+
+    // A play inside the stretch joins the read.
+    el.currentTime = 121;
+    fire('seeking');
+    expect(readAheadFake.stop).not.toHaveBeenCalled();
+    // Sent elsewhere, the player has the line to itself.
+    el.currentTime = 60;
+    fire('seeking');
+    expect(readAheadFake.stop).toHaveBeenCalledTimes(1);
+    fire('seeking');
+    expect(readAheadFake.stop).toHaveBeenCalledTimes(1);
     await h.unmount();
   });
 });

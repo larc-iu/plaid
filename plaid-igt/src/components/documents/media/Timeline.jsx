@@ -686,6 +686,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     leaveNext.current = false;
     mediaOps.setSelection(rowSelection(row));
     revealRange({ start: row.timeBegin, end: row.timeEnd });
+    // A Tab moves no playback, so the stretch is read ahead as on entry.
+    mediaOps.readAhead?.(row.timeBegin);
     setSpoken(sayRow(row, rows));
   };
   // After a render that moved its block, zoomed, or changed what it holds:
