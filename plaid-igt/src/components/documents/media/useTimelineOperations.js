@@ -245,6 +245,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     updateDrawn();
     scheduleSave();
   }, [updateDrawn, scheduleSave]);
+
   useEffect(() => {
     const container = timelineContainer;
     if (!container || typeof ResizeObserver === 'undefined') return undefined;
@@ -749,6 +750,8 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     timelineRef,
     needleRef,
     attachTimelineContainer,
+    timelineContainerRef,
+    timelineContainer,
 
     // State setters for external use
     handleTimelineScroll,

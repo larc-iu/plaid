@@ -194,7 +194,7 @@ function MediaHelp() {
           ),
           t('click the ruler to move playback'),
           t(
-            "the timeline's header shows what is selected, with Split at playback and Merge with the next for a segment or a proposal",
+            'a ribbon over what is selected plays it, and for a segment or a proposal has Split at playback and Merge with the next',
           ),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
           t(

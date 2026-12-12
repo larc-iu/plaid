@@ -14,6 +14,7 @@ import { drawWaveform } from './useWaveform.js';
 import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
 import { WaveformPlaceholder } from './WaveformPlaceholder.jsx';
 import { formatTime } from './formatTime.js';
+import { ribbonPlace } from './ribbonPlace.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';
 import { speakerHue } from '../../../domain/speakerHue.js';
@@ -21,6 +22,7 @@ import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
 import { caretInRow } from './segmentCaret.js';
 import { t } from '@ui/lib/i18n.js';
+import { cn } from '@ui/lib/utils';
 
 // A segment's colours: its speaker's hue (speakerHue.js), or the theme's
 // primary colour when it has none.
@@ -104,29 +106,42 @@ const laneColor = (speaker, speakers) =>
 // ring), clear of the segment borders it sits on.
 const RING_OUTSET = 3;
 
-// What is selected on the track, in the timeline's header: play, its times,
-// and for a segment or a proposal Split and Merge. Nothing selected, it says
-// what a drag does.
-const SelectionStrip = ({
-  selection,
-  playing,
-  onPlay,
-  segmentId = null,
-  onSplit = null,
-  onMerge = null,
-  hint = null,
-}) => {
-  if (!selection) {
-    return hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null;
-  }
+// The ribbon over the selected block: its actions, standing on the block's
+// top edge in the band above the track, so it is plain what they act on.
+// Play, and for a segment or a proposal Split and Merge. Nothing else: the
+// row in the transcript shows the times. Placed by the Timeline (placeRibbon),
+// never by a render, so a scroll moves it with no layout.
+export const RIBBON_HEIGHT = 24;
+const RIBBON_BUTTON = 'h-[22px] shrink-0 rounded-[3px]';
+const SelectionRibbon = React.forwardRef(function SelectionRibbon(
+  { kind, playing, onPlay, segmentId = null, onSplit = null, onMerge = null, top },
+  ref,
+) {
   return (
-    <div className="flex min-w-0 items-center gap-1" data-selection-strip="">
+    <div
+      ref={ref}
+      role="group"
+      aria-label={
+        kind === 'segment'
+          ? t('Selected segment')
+          : kind === 'proposal'
+            ? t('Proposed segment')
+            : t('Selected stretch')
+      }
+      data-selection-ribbon={kind}
+      className={cn(
+        'absolute left-0 z-20 flex items-center gap-px rounded-md border bg-popover p-px text-popover-foreground shadow-sm',
+        kind === 'proposal' ? 'border-dashed border-primary/70' : 'border-ring',
+      )}
+      // Hidden until placed, so it never shows a frame at the left end.
+      style={{ top: `${top}px`, height: `${RIBBON_HEIGHT}px`, visibility: 'hidden' }}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7 shrink-0"
+            className={cn(RIBBON_BUTTON, 'w-[22px]')}
             aria-label={playing ? t('Pause selection') : t('Play selection')}
             onClick={onPlay}
           >
@@ -139,20 +154,15 @@ const SelectionStrip = ({
             : t('Play selection · {keys}', { keys: keys.words('media.playSegment') })}
         </TooltipContent>
       </Tooltip>
-      <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-foreground">
-        {formatTime(selection.start)}
-        <span className="px-1 text-muted-foreground">–</span>
-        {formatTime(selection.end)}
-      </span>
       {segmentId != null && onSplit && (
         <>
-          <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 shrink-0 gap-1 px-2 text-xs"
+                className={cn(RIBBON_BUTTON, 'gap-1 px-1.5 text-xs')}
                 // The press leaves the focus where it was (DocumentMedia), so
                 // a caret in the segment's row is still there to cut the text.
                 onClick={() => onSplit(segmentId, caretInRow(document.activeElement, segmentId))}
@@ -170,7 +180,7 @@ const SelectionStrip = ({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-7 shrink-0 gap-1 px-2 text-xs"
+                className={cn(RIBBON_BUTTON, 'gap-1 px-1.5 text-xs')}
                 onClick={() => onMerge(segmentId)}
               >
                 <FoldHorizontal className="h-3.5 w-3.5" />
@@ -185,7 +195,7 @@ const SelectionStrip = ({
       )}
     </div>
   );
-};
+});
 
 // The grip on an edge of a segment or a proposal, by one fixed rule. On an
 // edge no other block touches it is 10 px centred on the line, so a press on
@@ -471,10 +481,77 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     timelineRef,
     needleRef,
     attachTimelineContainer,
+    timelineContainerRef,
     handleTimelineScroll,
     autoScrollToTime,
     TIMELINE_HEIGHT,
   } = timelineOps;
+
+  // The ribbon over the selected block (SelectionRibbon): over a segment, a
+  // proposal, or a stretch dragged out. It stands on the block as it is drawn,
+  // so it follows an edge being dragged.
+  const ribbonKind = !selection
+    ? null
+    : selectedSegment
+      ? 'segment'
+      : selectedProposal
+        ? 'proposal'
+        : 'stretch';
+  const selectedId = selectedSegment?.id ?? selectedProposal?.id ?? null;
+  const ribbonOn =
+    selection && isResizing && tempTokenBounds && resizingId != null && resizingId === selectedId
+      ? tempTokenBounds
+      : selection;
+  const ribbonRef = React.useRef(null);
+  const ribbonOnRef = React.useRef(ribbonOn);
+  ribbonOnRef.current = ribbonOn;
+  const ppsRef = React.useRef(pixelsPerSecond);
+  ppsRef.current = pixelsPerSecond;
+  // Its width, read once per change of what it holds, never during a scroll.
+  const ribbonWidth = React.useRef(0);
+  // The ribbon put over its block's visible part (ribbonPlace). A transform,
+  // so neither a scroll nor a zoom lays anything out for it.
+  const placeRibbon = React.useCallback(() => {
+    const el = ribbonRef.current;
+    const box = timelineContainerRef.current;
+    const on = ribbonOnRef.current;
+    const pps = ppsRef.current;
+    if (!el || !box || !on || !(pps > 0)) return;
+    const x = ribbonPlace(
+      on.start * pps - box.scrollLeft,
+      on.end * pps - box.scrollLeft,
+      box.clientWidth,
+      ribbonWidth.current,
+    );
+    el.style.visibility = x === null ? 'hidden' : 'visible';
+    if (x !== null) el.style.transform = `translateX(${Math.round(box.clientLeft + x)}px)`;
+  }, [timelineContainerRef]);
+  // After a render that moved its block, zoomed, or changed what it holds:
+  // declared after useTimelineOperations, so a zoom's scroll is already set.
+  React.useLayoutEffect(() => {
+    if (!ribbonRef.current) return;
+    ribbonWidth.current = ribbonRef.current.offsetWidth;
+  }, [ribbonKind, selectionPlaying, readOnly]);
+  React.useLayoutEffect(placeRibbon, [
+    placeRibbon,
+    ribbonKind,
+    ribbonOn?.start,
+    ribbonOn?.end,
+    pixelsPerSecond,
+    timelineWidth,
+  ]);
+  const onTimelineScroll = React.useCallback(() => {
+    placeRibbon();
+    handleTimelineScroll();
+  }, [placeRibbon, handleTimelineScroll]);
+  // And when the view's width changes.
+  const timelineBox = timelineOps.timelineContainer;
+  React.useEffect(() => {
+    if (!timelineBox || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(placeRibbon);
+    observer.observe(timelineBox);
+    return () => observer.disconnect();
+  }, [timelineBox, placeRibbon]);
 
   const proposals = mediaOps.vad?.proposals;
   // Where blocks start and end, to the millisecond, so a grip knows whether
@@ -595,20 +672,18 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   return (
     <TooltipProvider>
       <div className="rounded-lg border bg-card px-2 pb-2 pt-1">
-        <div className="flex flex-col gap-1">
-          {/* Timeline Controls */}
+        {/* The gap under the header holds the ribbon's top, clear of the
+            zoom buttons. */}
+        <div className="flex flex-col gap-2.5">
+          {/* The timeline's own controls. The selection's are on its ribbon. */}
           <div className="flex h-8 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 text-sm font-medium">{t('Timeline')}</span>
-              <SelectionStrip
-                selection={selection}
-                playing={selectionPlaying}
-                onPlay={onPlaySelection}
-                segmentId={readOnly ? null : (selectedSegment?.id ?? selectedProposal?.id ?? null)}
-                onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
-                onMerge={mediaOps.handleMergeSegment}
-                hint={readOnly ? null : t('Drag on the timeline to add a segment')}
-              />
+              {!readOnly && (
+                <span className="truncate text-xs text-muted-foreground">
+                  {t('Drag on the timeline to add a segment')}
+                </span>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
               <Tooltip>
@@ -661,176 +736,193 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
           </div>
 
           {/* Timeline Visualization */}
-          <div
-            ref={attachTimelineContainer}
-            style={{
-              overflowX: 'auto',
-              border: '1px solid hsl(var(--border))',
-              borderRadius: '4px',
-              paddingTop: `${RULER_BAND}px`,
-            }}
-            onScroll={handleTimelineScroll}
-          >
+          <div className="relative">
             <div
-              ref={timelineRef}
-              data-timeline="track"
+              ref={attachTimelineContainer}
               style={{
-                position: 'relative',
-                height: `${TIMELINE_HEIGHT}px`,
-                width: `${timelineWidth}px`,
-                minWidth: '100%',
-                cursor: canCreateSelection && isDragging ? 'grabbing' : 'pointer',
-                backgroundColor: 'hsl(var(--muted) / 0.5)',
-                userSelect: 'none',
+                overflowX: 'auto',
+                border: '1px solid hsl(var(--border))',
+                borderRadius: '4px',
+                paddingTop: `${RULER_BAND}px`,
               }}
-              onMouseDown={handleMouseDown}
-              onMouseMove={handleMouseMove}
-              onMouseUp={handleMouseUp}
-              onMouseLeave={handleMouseUp} // End drag if mouse leaves timeline
+              onScroll={onTimelineScroll}
             >
-              <TimeRuler
-                from={drawn.from}
-                to={drawn.to}
-                duration={duration}
-                pixelsPerSecond={pixelsPerSecond}
-              />
+              <div
+                ref={timelineRef}
+                data-timeline="track"
+                style={{
+                  position: 'relative',
+                  height: `${TIMELINE_HEIGHT}px`,
+                  width: `${timelineWidth}px`,
+                  minWidth: '100%',
+                  cursor: canCreateSelection && isDragging ? 'grabbing' : 'pointer',
+                  backgroundColor: 'hsl(var(--muted) / 0.5)',
+                  userSelect: 'none',
+                }}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp} // End drag if mouse leaves timeline
+              >
+                <TimeRuler
+                  from={drawn.from}
+                  to={drawn.to}
+                  duration={duration}
+                  pixelsPerSecond={pixelsPerSecond}
+                />
 
-              {/* Waveform, for the drawn stretch only, so it stays sharp at
+                {/* Waveform, for the drawn stretch only, so it stays sharp at
                   every zoom on a recording of any length. With a speaker per
                   channel, one lane per channel, stacked, in the speaker's
                   colour. */}
-              {waveformEnvelope && duration > 0 && (
-                <ScaleLayer width={timelineWidth}>
-                  {channelLanes ? (
-                    channelLanes.map((envelope, c) => (
+                {waveformEnvelope && duration > 0 && (
+                  <ScaleLayer width={timelineWidth}>
+                    {channelLanes ? (
+                      channelLanes.map((envelope, c) => (
+                        <WaveformCanvas
+                          key={c}
+                          channel={c}
+                          envelope={envelope}
+                          from={drawn.from}
+                          to={drawn.to}
+                          duration={duration}
+                          pixelsPerSecond={pixelsPerSecond}
+                          lane={c}
+                          laneCount={channelLanes.length}
+                          color={laneColor(channelSpeakers?.[c], speakers)}
+                        />
+                      ))
+                    ) : (
                       <WaveformCanvas
-                        key={c}
-                        channel={c}
-                        envelope={envelope}
+                        envelope={waveformEnvelope}
                         from={drawn.from}
                         to={drawn.to}
                         duration={duration}
                         pixelsPerSecond={pixelsPerSecond}
-                        lane={c}
-                        laneCount={channelLanes.length}
-                        color={laneColor(channelSpeakers?.[c], speakers)}
                       />
-                    ))
-                  ) : (
-                    <WaveformCanvas
-                      envelope={waveformEnvelope}
-                      from={drawn.from}
-                      to={drawn.to}
-                      duration={duration}
-                      pixelsPerSecond={pixelsPerSecond}
-                    />
-                  )}
-                </ScaleLayer>
-              )}
+                    )}
+                  </ScaleLayer>
+                )}
 
-              {/* The waveform's place until it is there (WaveformPlaceholder.jsx). */}
-              {isLoadingWaveform && (
-                <WaveformPlaceholder
-                  waveform={mediaOps.waveform}
-                  duration={duration}
-                  timelineWidth={timelineWidth}
-                  pixelsPerSecond={pixelsPerSecond}
-                  from={drawn.from}
-                  to={drawn.to}
-                  laneColors={
-                    channelSpeakers?.length > 1
-                      ? channelSpeakers.map((speaker) => laneColor(speaker, speakers))
-                      : [null]
-                  }
-                  onRetry={mediaOps.retryMedia}
-                />
-              )}
+                {/* The waveform's place until it is there (WaveformPlaceholder.jsx). */}
+                {isLoadingWaveform && (
+                  <WaveformPlaceholder
+                    waveform={mediaOps.waveform}
+                    duration={duration}
+                    timelineWidth={timelineWidth}
+                    pixelsPerSecond={pixelsPerSecond}
+                    from={drawn.from}
+                    to={drawn.to}
+                    laneColors={
+                      channelSpeakers?.length > 1
+                        ? channelSpeakers.map((speaker) => laneColor(speaker, speakers))
+                        : [null]
+                    }
+                    onRetry={mediaOps.retryMedia}
+                  />
+                )}
 
-              {/* The selection: a ring round the stretch, or round the lane of
+                {/* The selection: a ring round the stretch, or round the lane of
                   the segment it is when there are lanes. */}
-              {selection && (
-                <div
-                  data-selection=""
-                  style={{
-                    position: 'absolute',
-                    left: `${selection.start * pixelsPerSecond}px`,
-                    width: `${Math.max(1, (selection.end - selection.start) * pixelsPerSecond)}px`,
-                    top: selectionLane === null ? 0 : `${(selectionLane * 100) / laneCount}%`,
-                    height: selectionLane === null ? '100%' : `${100 / laneCount}%`,
-                    backgroundColor: 'hsl(var(--primary) / 0.08)',
-                    // A ring outside the box, clear of the segment borders it
-                    // sits on, as a focus ring stands clear of a field.
-                    boxShadow: `0 0 0 1px hsl(var(--card)), 0 0 0 ${RING_OUTSET}px hsl(var(--ring))`,
-                    pointerEvents: 'none',
-                    zIndex: 4,
-                  }}
-                />
-              )}
+                {selection && (
+                  <div
+                    data-selection=""
+                    style={{
+                      position: 'absolute',
+                      left: `${selection.start * pixelsPerSecond}px`,
+                      width: `${Math.max(1, (selection.end - selection.start) * pixelsPerSecond)}px`,
+                      top: selectionLane === null ? 0 : `${(selectionLane * 100) / laneCount}%`,
+                      height: selectionLane === null ? '100%' : `${100 / laneCount}%`,
+                      backgroundColor: 'hsl(var(--primary) / 0.08)',
+                      // A ring outside the box, clear of the segment borders it
+                      // sits on, as a focus ring stands clear of a field.
+                      boxShadow: `0 0 0 1px hsl(var(--card)), 0 0 0 ${RING_OUTSET}px hsl(var(--ring))`,
+                      pointerEvents: 'none',
+                      zIndex: 4,
+                    }}
+                  />
+                )}
 
-              {/* Temporary selection highlight */}
-              {tempSelection && (
+                {/* Temporary selection highlight */}
+                {tempSelection && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: `${tempSelection.start * pixelsPerSecond}px`,
+                      width: `${(tempSelection.end - tempSelection.start) * pixelsPerSecond}px`,
+                      top: 0,
+                      bottom: 0,
+                      backgroundColor: 'hsl(var(--primary) / 0.2)',
+                      border: '1px solid hsl(var(--primary))',
+                      pointerEvents: 'none',
+                      zIndex: 5,
+                    }}
+                  />
+                )}
+
+                {/* Current time indicator */}
                 <div
+                  ref={needleRef}
+                  // Placed by the clock (useTimelineOperations), never here.
                   style={{
                     position: 'absolute',
-                    left: `${tempSelection.start * pixelsPerSecond}px`,
-                    width: `${(tempSelection.end - tempSelection.start) * pixelsPerSecond}px`,
+                    left: 0,
                     top: 0,
                     bottom: 0,
-                    backgroundColor: 'hsl(var(--primary) / 0.2)',
-                    border: '1px solid hsl(var(--primary))',
+                    width: '1px',
+                    backgroundColor: 'hsl(var(--destructive))',
                     pointerEvents: 'none',
-                    zIndex: 5,
+                    willChange: 'transform',
+                    zIndex: 10,
                   }}
                 />
-              )}
 
-              {/* Current time indicator */}
-              <div
-                ref={needleRef}
-                // Placed by the clock (useTimelineOperations), never here.
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: '1px',
-                  backgroundColor: 'hsl(var(--destructive))',
-                  pointerEvents: 'none',
-                  willChange: 'transform',
-                  zIndex: 10,
-                }}
-              />
-
-              {/* Proposed segments from speech detection. Not data: they hold
+                {/* Proposed segments from speech detection. Not data: they hold
                   no text, nothing has been written, and one becomes a real
                   segment only when it is typed into. Drawn behind the real
                   ones, outlined rather than filled, so the difference is
                   visible at a glance. Memoized so the playhead moving does not
                   re-render a long recording's worth of them. */}
-              <ScaleLayer width={timelineWidth}>
-                {proposalBlocks}
-                {draggedProposal && duration > 0 && proposalBlock(draggedProposal, tempTokenBounds)}
-              </ScaleLayer>
+                <ScaleLayer width={timelineWidth}>
+                  {proposalBlocks}
+                  {draggedProposal &&
+                    duration > 0 &&
+                    proposalBlock(draggedProposal, tempTokenBounds)}
+                </ScaleLayer>
 
-              {/* Alignment tokens */}
-              {getVisibleTokens().map((token) => (
-                <SegmentBlock
-                  key={stableKey(token.id)}
-                  segmentId={token.id}
-                  metadata={token.metadata}
-                  text={sliceBody(token.begin, token.end) || ''}
-                  pixelsPerSecond={pixelsPerSecond}
-                  lane={lanes.get(token.id) ?? 0}
-                  laneCount={laneCount}
-                  speakers={speakers}
-                  readOnly={readOnly}
-                  resizeBounds={isResizing && resizingId === token.id ? tempTokenBounds : null}
-                  touchLeft={edges.ends.has(edgeKey(token.metadata?.timeBegin ?? 0))}
-                  touchRight={edges.starts.has(edgeKey(token.metadata?.timeEnd ?? 0))}
-                  onResizeStart={handleResizeStart}
-                />
-              ))}
+                {/* Alignment tokens */}
+                {getVisibleTokens().map((token) => (
+                  <SegmentBlock
+                    key={stableKey(token.id)}
+                    segmentId={token.id}
+                    metadata={token.metadata}
+                    text={sliceBody(token.begin, token.end) || ''}
+                    pixelsPerSecond={pixelsPerSecond}
+                    lane={lanes.get(token.id) ?? 0}
+                    laneCount={laneCount}
+                    speakers={speakers}
+                    readOnly={readOnly}
+                    resizeBounds={isResizing && resizingId === token.id ? tempTokenBounds : null}
+                    touchLeft={edges.ends.has(edgeKey(token.metadata?.timeBegin ?? 0))}
+                    touchRight={edges.starts.has(edgeKey(token.metadata?.timeEnd ?? 0))}
+                    onResizeStart={handleResizeStart}
+                  />
+                ))}
+              </div>
             </div>
+            {ribbonKind && (
+              <SelectionRibbon
+                ref={ribbonRef}
+                kind={ribbonKind}
+                playing={selectionPlaying}
+                onPlay={onPlaySelection}
+                segmentId={readOnly ? null : selectedId}
+                onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
+                onMerge={mediaOps.handleMergeSegment}
+                // Its bottom on the selection's ring, over the ruler.
+                top={1 + RULER_BAND - RING_OUTSET + 1 - RIBBON_HEIGHT}
+              />
+            )}
           </div>
         </div>
       </div>
