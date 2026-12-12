@@ -1,0 +1,39 @@
+# Configuration for train_retrieval.py
+
+# Language configuration
+language: ???  # Must be specified
+track: "uncovered"  # Use uncovered for gloss data
+
+# Model configuration
+base_model: "sentence-transformers/LaBSE"
+# "sentence-transformers/all-MiniLM-L6-v2"
+
+
+# Training hyperparameters
+batch_size: 64
+learning_rate: 2e-5
+num_epochs: 50
+warmup_steps: 100
+loss_func: MultiPositiveNegativesRankingLoss
+# losses.MultipleNegativesRankingLoss
+
+# Input configuration
+use_translation: true  # Include translation in input 
+use_transcript: true  # Include transcript in input
+use_spaces: true  # Include spaces in transcript text
+
+# Output configuration
+output_dir: "outputs/retrieval"
+use_tensorboard: true
+
+# Training settings
+logging_steps: 10
+eval_steps: 500
+save_steps: 500
+checkpoint_save_total_limit: 1  # Maximum number of checkpoints to keep
+
+# Display settings
+verbose: false  # Print example inputs during training
+
+# Global settings
+seed: 42

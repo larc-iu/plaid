@@ -1,0 +1,24 @@
+The part of CWoMP that plaid-models runs.
+
+CWoMP: Morpheme Representation Learning for Interlinear Glossing, by
+Morris Alper, Enora Rice, Bhargav Shandilya, Alexis Palmer and Lori Levin
+(EMNLP 2026, https://cwomp.github.io, arXiv 2603.18184).
+
+Upstream: https://github.com/morrisalp/CWoMP
+Commit: f0952813e7c7d168493836501b86173a1e93a803 (f095281)
+
+License: MIT, by the authors' permission to the Plaid maintainer.
+
+Every file here is copied from that commit unmodified, at the path it has
+there, so that a diff against upstream stays trivial: the three training
+scripts plaid-models runs (src/make_lexicons.py, src/train_retrieval.py,
+src/train_pointer.py), the modules they import (src/data_utils.py,
+src/retrieval_utils.py, src/models/), and their Hydra configuration
+(config/hydra/). The rest of upstream (evaluation, data, notebooks, its lock
+file) is left out.
+
+Plaid's own changes live outside this folder, in
+plaid_models/plugins/cwomp.py and plaid_models/plugins/cwomp_model.py. They
+copy src/ and config/ into a working folder for each training run, write
+that run's config/languages.json and data there, and run the scripts from
+it.

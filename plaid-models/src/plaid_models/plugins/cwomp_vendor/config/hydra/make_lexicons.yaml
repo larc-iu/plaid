@@ -1,0 +1,8 @@
+# Configuration for make_lexicons.py
+
+# Language configuration
+language: ???  # Must be specified
+track: "uncovered"  # Use uncovered for gloss data
+
+# Output configuration
+output_dir: null  # null means use default: outputs/lexicons/{language}

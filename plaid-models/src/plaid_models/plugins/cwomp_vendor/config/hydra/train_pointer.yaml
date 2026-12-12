@@ -1,0 +1,47 @@
+# Configuration for train_pointer.py
+
+# Language configuration
+language: ???  # Must be specified
+track: "uncovered"  # Use uncovered for gloss data
+
+# Retrieval model configuration
+retrieval_model_path: ???  # Path to trained retrieval model (required)
+use_transcript: true # use transcript context in retrieval prompt
+use_translation: true # use translation in retrieval prompt
+use_spaces: true
+
+
+# Pointer network architecture
+num_blocks: 4  # Number of decoder blocks (causal self-attention only)
+num_heads: 4  # Number of attention heads
+dim_feedforward: 512  # Dimension of feedforward network
+dropout: 0.1  # Dropout probability
+
+# Training hyperparameters
+batch_size: 32  # Training batch size
+encode_batch_size: 1  # Batch size for encoding queries during dataset preparation
+                     # IMPORTANT: Must be 1 for CANINE models due to batch-dependent downsampling
+                     # (see https://github.com/huggingface/transformers/issues/16510)
+learning_rate: 1e-4  # Learning rate
+weight_decay: 0.01  # Weight decay for regularization
+max_grad_norm: 1.0  # Maximum gradient norm for clipping
+num_epochs: 10  # Number of training epochs
+max_gen_length: 20  # Maximum morpheme tokens for generation during validation
+
+# Special tokens
+bos_token: "[BOS]"  # Beginning of sequence token
+eos_token: "[EOS]"  # End of sequence token
+
+# Evaluation settings
+eval_every_n_epochs: 1  # Evaluate every N epochs
+save_every_n_epochs: 16  # Save checkpoint every N epochs
+
+# Output configuration
+output_dir: "outputs/retrieval"
+use_tensorboard: true
+
+# Training settings
+logging_steps: 10  # Log metrics every N steps
+
+# Global settings
+seed: 42
