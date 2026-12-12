@@ -294,6 +294,24 @@ def is_dev(sentence_id: str) -> bool:
     return h / 0xFFFFFFFF < DEV_SHARE
 
 
+def document_records(doc, layers, gloss_field, translation_field, entry_types=None,
+                     confirmed: Optional[Confirmed] = None) -> List[dict]:
+    """One document's training records (`sentence_record`), and its words
+    added to `confirmed` when given. `layers` is `igt_layers`. Also the seam
+    plaid-models reads a document's training data through."""
+    sentences, gloss_layer_id = derive(doc, *layers, gloss_field=gloss_field,
+                                       translation_field=translation_field)
+    records = []
+    for s in sentences:
+        if confirmed is not None:
+            for w in s['words']:
+                confirmed.add_word(w, gloss_layer_id)
+        r = sentence_record(s, gloss_layer_id, entry_types)
+        if r:
+            records.append(r)
+    return records
+
+
 def read_project(client, project_id, gloss_field, translation_field, log=print, own_source=None):
     """-> (training records, Confirmed) over every document. `own_source` is
     the service's provSource, whose links Confirmed leaves out."""
@@ -305,14 +323,7 @@ def read_project(client, project_id, gloss_field, translation_field, log=print, 
     for n, d in enumerate(docs):
         log(f'Reading document {n + 1} of {len(docs)}: {d.get("name") or d["id"]}')
         doc = client.documents.get(d['id'], include_body=True)
-        sentences, gloss_layer_id = derive(doc, *layers, gloss_field=gloss_field,
-                                           translation_field=translation_field)
-        for s in sentences:
-            for w in s['words']:
-                confirmed.add_word(w, gloss_layer_id)
-            r = sentence_record(s, gloss_layer_id, entry_types)
-            if r:
-                records.append(r)
+        records += document_records(doc, layers, gloss_field, translation_field, entry_types, confirmed)
     return records, confirmed
 
 
@@ -601,6 +612,16 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
             'word_accuracy': right / words if words else None}
 
 
+def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:
+    """-> (train, dev): a sentence is dev by the hash of its id (`is_dev`),
+    and with no dev sentence the last training one moves over."""
+    dev = [r for r in records if is_dev(r['id'])]
+    trn = [r for r in records if not is_dev(r['id'])]
+    if not dev and len(trn) > 1:
+        dev = [trn.pop()]
+    return trn, dev
+
+
 def train(args) -> None:
     home = Path(args.home)
     repo = Path(args.repo) if args.repo else home / 'repo'
@@ -610,61 +631,20 @@ def train(args) -> None:
     model_dir = home / project['id']
     print(f'Reading "{project.get("name")}"...')
     records, _ = read_project(client, project['id'], args.gloss_field, args.translation_field)
-    dev = [r for r in records if is_dev(r['id'])]
-    trn = [r for r in records if not is_dev(r['id'])]
-    if not dev and len(trn) > 1:
-        dev = [trn.pop()]
+    trn, dev = split_records(records)
     if len(records) < MIN_SENTENCES:
         raise SystemExit(f'Only {len(records)} sentences are analyzed by a person in every word; '
                          f'CWoMP needs at least {MIN_SENTENCES}.')
     print(f'{len(trn)} sentences to train on, {len(dev)} held out.')
 
     work = model_dir / 'work'
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True)
-    shutil.copytree(repo / 'src', work / 'src')
-    shutil.copytree(repo / 'config', work / 'config')
-    (work / 'config' / 'languages.json').write_text(
-        json.dumps({'language_codes': {LANGUAGE: LANGUAGE_CODE}}), encoding='utf-8')
-    data = work / 'data' / 'new_languages' / LANGUAGE / 'parsed'
-    data.mkdir(parents=True)
-    write_split(data / f'{LANGUAGE_CODE}-train', trn)
-    write_split(data / f'{LANGUAGE_CODE}-dev', dev)
-
-    epochs = args.epochs or (1000 if len(trn) < TINY_CORPUS else 100)
-    python = sys.executable
-    run_step(python, 'make_lexicons.py', [f'language={LANGUAGE}'], work, print)
-    run_step(python, 'train_retrieval.py', [
-        f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={epochs}', 'learning_rate=2e-5',
-        'warmup_steps=100'], work, print)
-    retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
-    encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
-    run_step(python, 'train_pointer.py', [
-        f'language={LANGUAGE}', f'retrieval_model_path={encoder}', 'batch_size=32',
-        f'num_epochs={epochs}', 'learning_rate=1e-4'], work, print)
-    decoder = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}' / 'best_model.pt'
-
-    # The model directory keeps what serving needs and nothing of the run.
     staged = model_dir / 'staged'
-    if staged.exists():
-        shutil.rmtree(staged)
-    staged.mkdir()
-    shutil.copytree(encoder, staged / 'encoder', ignore=shutil.ignore_patterns('checkpoints', 'runs', 'eval'))
-    shutil.copy(decoder, staged / 'decoder.pt')
-    shutil.copy(work / 'outputs' / 'lexicons' / LANGUAGE / 'morpheme_lexicon_train.csv', staged / 'lexicon.csv')
     manifest = {
-        'project_id': project['id'], 'cwomp_commit': CWOMP_COMMIT,
-        'trained_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-        'encoder': 'encoder', 'decoder': 'decoder.pt',
-        'sentences': {'train': len(trn), 'held_out': len(dev)}, 'epochs': epochs,
-        'gloss_field': args.gloss_field, 'translation_field': args.translation_field,
-        'settings': {'use_spaces': True, 'use_transcript': True, 'use_translation': True},
+        'project_id': project['id'], 'gloss_field': args.gloss_field,
+        'translation_field': args.translation_field,
     }
-    (staged / 'model.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-    model = CwompModel(staged, repo, device=args.device)
-    manifest['calibration'] = calibrate(model, dev, print)
-    manifest['temperature'] = manifest['calibration']['temperature']
+    model = train_model(work, staged, trn, dev, repo=repo, epochs=args.epochs, device=args.device,
+                        manifest=manifest)
     manifest['held_out'] = held_out_scores(model, dev)
     print(f'Held out: morpheme error rate {manifest["held_out"]["mer"]:.3f}, '
           f'word accuracy {manifest["held_out"]["word_accuracy"]:.3f}')
@@ -682,6 +662,60 @@ def train(args) -> None:
     if not args.keep_work:
         shutil.rmtree(work)
     print(f'Model ready in {current}.')
+
+
+def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, repo: Path,
+                epochs: Optional[int], device=None, manifest: dict, log=print) -> 'CwompModel':
+    """Train CWoMP on `trn` in `work`, leave what serving needs in `staged`,
+    and calibrate it on `dev`. `manifest` is the caller's start of
+    `model.json` (project and fields), completed here in place and written.
+    Returns the model, loaded from `staged`. The command's `train` runs it,
+    and so does plaid-models, with a split of its own."""
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    shutil.copytree(repo / 'src', work / 'src')
+    shutil.copytree(repo / 'config', work / 'config')
+    (work / 'config' / 'languages.json').write_text(
+        json.dumps({'language_codes': {LANGUAGE: LANGUAGE_CODE}}), encoding='utf-8')
+    data = work / 'data' / 'new_languages' / LANGUAGE / 'parsed'
+    data.mkdir(parents=True)
+    write_split(data / f'{LANGUAGE_CODE}-train', trn)
+    write_split(data / f'{LANGUAGE_CODE}-dev', dev)
+
+    epochs = epochs or (1000 if len(trn) < TINY_CORPUS else 100)
+    python = sys.executable
+    run_step(python, 'make_lexicons.py', [f'language={LANGUAGE}'], work, log)
+    run_step(python, 'train_retrieval.py', [
+        f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={epochs}', 'learning_rate=2e-5',
+        'warmup_steps=100'], work, log)
+    retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
+    encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
+    run_step(python, 'train_pointer.py', [
+        f'language={LANGUAGE}', f'retrieval_model_path={encoder}', 'batch_size=32',
+        f'num_epochs={epochs}', 'learning_rate=1e-4'], work, log)
+    decoder = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}' / 'best_model.pt'
+
+    # The model directory keeps what serving needs and nothing of the run.
+    if staged.exists():
+        shutil.rmtree(staged)
+    staged.mkdir(parents=True)
+    shutil.copytree(encoder, staged / 'encoder', ignore=shutil.ignore_patterns('checkpoints', 'runs', 'eval'))
+    shutil.copy(decoder, staged / 'decoder.pt')
+    shutil.copy(work / 'outputs' / 'lexicons' / LANGUAGE / 'morpheme_lexicon_train.csv', staged / 'lexicon.csv')
+    manifest.update({
+        'cwomp_commit': CWOMP_COMMIT,
+        'trained_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
+        'encoder': 'encoder', 'decoder': 'decoder.pt',
+        'sentences': {'train': len(trn), 'held_out': len(dev)}, 'epochs': epochs,
+        'settings': {'use_spaces': True, 'use_transcript': True, 'use_translation': True},
+    })
+    (staged / 'model.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    model = CwompModel(staged, repo, device=device)
+    manifest['calibration'] = calibrate(model, dev, log)
+    manifest['temperature'] = manifest['calibration']['temperature']
+    (staged / 'model.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    return model
 
 
 # --- the service ---------------------------------------------------------------
@@ -738,6 +772,18 @@ class CwompService(BaseService):
             m = self.models[project_id] = CwompModel(d, self.repo, device=self.device)
         return m
 
+    def field_refusal(self, model, gloss_field) -> Optional[str]:
+        """Why `model` may not write `gloss_field`, or None. A model knows the
+        glosses of the field it was trained on. Another field (a second gloss
+        language, say) would get this one's glosses. plaid-models replaces
+        this: it names the field by id and fills it in itself."""
+        trained_field = model.manifest.get('gloss_field')
+        if trained_field and trained_field != gloss_field:
+            return (f'This project\'s CWoMP model was trained on the "{trained_field}" field, '
+                    f'not "{gloss_field}". Choose "{trained_field}", or train a model for '
+                    f'"{gloss_field}" on the service\'s machine.')
+        return None
+
     def confirmed_for(self, project_id, gloss_field, translation_field, progress) -> Confirmed:
         """What the project's people have confirmed (entries and their links),
         read again at most every LEXICON_REFRESH_S. The paper's mutable
@@ -777,14 +823,9 @@ class CwompService(BaseService):
                 f'igt_analyze_cwomp.py train {project_id}')
             return
 
-        # A model knows the glosses of the field it was trained on. Another
-        # field (a second gloss language, say) would get this one's glosses.
-        trained_field = model.manifest.get('gloss_field')
-        if trained_field and trained_field != gloss_field:
-            response_helper.error(
-                f'This project\'s CWoMP model was trained on the "{trained_field}" field, '
-                f'not "{gloss_field}". Choose "{trained_field}", or train a model for '
-                f'"{gloss_field}" on the service\'s machine.')
+        refusal = self.field_refusal(model, gloss_field)
+        if refusal:
+            response_helper.error(refusal)
             return
 
         response_helper.progress(5, 'Reading the project’s confirmed morphemes…')
