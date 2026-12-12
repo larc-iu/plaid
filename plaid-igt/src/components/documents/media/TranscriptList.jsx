@@ -37,7 +37,7 @@ import { PLAYBACK_RATE_STEP } from './useMediaOperations';
 import { useDocumentCtx, useUnsavedDraft } from '../contexts/DocumentContext.jsx';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import { formatTime } from './formatTime.js';
-import { MIN_SEGMENT, rangeProblem } from '../../../domain/alignmentTimes.js';
+import { MIN_SEGMENT, mayOverlap, rangeProblem } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
 import { useRunningTime } from './playbackClock.js';
@@ -48,6 +48,7 @@ import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
+import { proposalSelection, segmentSelection } from './selectionRow.js';
 import { snapToWords } from './selectWords.js';
 import { alignableRange } from '../../../domain/mutations/alignment.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
@@ -109,6 +110,9 @@ const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
 // The cell engine's key for a segment's text (see above).
 const segmentKey = (tok) => `segment:${settledId(tok.id)}`;
+// Whether segment `tok` hides proposal `p`: the two could not stand together
+// as segments (useVadProposals shows proposals by the same rule).
+const hidesProposal = (p, tok) => !mayOverlap({ metadata: { speaker: p.speaker ?? '' } }, tok);
 
 // Up and Down move between rows, but only from an edge of the text: in the
 // middle of a wrapped line they are the caret keys the box is entitled to, and
@@ -440,6 +444,7 @@ const SegmentRow = memo(function SegmentRow({
   onPlayToggle,
   registerText,
   registerRemove,
+  registerReshape,
   cells,
   cellKey,
 }) {
@@ -587,7 +592,7 @@ const SegmentRow = memo(function SegmentRow({
     if (keyed) keyAsk.current = 'chosen';
     setAskText(null);
     onDelete(segmentId, opts);
-    if (keyed) onStep(rowBegin, 1);
+    if (keyed) onStep(segmentId, 1);
   };
   // The trash pressed: straight through, or the question when the text has
   // annotations. The timeline's ribbon presses it too (registerRemove).
@@ -618,7 +623,7 @@ const SegmentRow = memo(function SegmentRow({
       return;
     }
     onDelete(segmentId, { deleteText: true, asked: loss });
-    onStep(rowBegin, 1);
+    onStep(segmentId, 1);
   };
 
   // Split at playback, the text cut between the words at the caret (taken
@@ -629,6 +634,19 @@ const SegmentRow = memo(function SegmentRow({
     if (which === 'media.split') onSplit(segmentId, caret);
     else onMerge(segmentId);
   };
+  // The timeline's ribbon splits and merges by this row (registerReshape),
+  // the caret taken from the row's text when the focus is in it.
+  const reshapeRef = useRef(reshape);
+  reshapeRef.current = reshape;
+  useEffect(() => {
+    if (readOnly || !registerReshape) return undefined;
+    return registerReshape(segmentId, (which) =>
+      reshapeRef.current(
+        which,
+        which === 'media.split' ? caretInRow(document.activeElement, segmentId) : null,
+      ),
+    );
+  }, [segmentId, readOnly, registerReshape]);
 
   const onTextKeyDown = async (e) => {
     // A key pressed while an input method composes is the input method's.
@@ -652,14 +670,12 @@ const SegmentRow = memo(function SegmentRow({
         setDraft(mine);
         setDirty(true);
       }
-      const timeBegin = rowBegin;
-      if (await commit()) onAdvance(timeBegin);
+      if (await commit()) onAdvance(segmentId);
     } else if (step) {
       // Committed first, like Enter, so the move does not race the blur that
       // follows it.
       e.preventDefault();
-      const timeBegin = rowBegin;
-      if (await commit()) onStep(timeBegin, step);
+      if (await commit()) onStep(segmentId, step);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       revert();
@@ -685,8 +701,7 @@ const SegmentRow = memo(function SegmentRow({
       if (await commit()) textRef.current?.focus({ preventScroll: true });
     } else if (step) {
       e.preventDefault();
-      const timeBegin = rowBegin;
-      if (await commit()) onStep(timeBegin, step);
+      if (await commit()) onStep(segmentId, step);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       revert();
@@ -711,6 +726,9 @@ const SegmentRow = memo(function SegmentRow({
       data-segment-id={segmentId}
       data-row-time={rowBegin}
       data-selected={selected ? '' : undefined}
+      // Entering the row by any of its boxes, the speaker as the text, is one
+      // entry (handleFocusRow), as a proposal's row has it.
+      onFocus={readOnly ? undefined : () => onFocusRow(segmentId)}
       className={cn(
         ROW_GRID,
         'rounded-md border px-2 py-1',
@@ -827,7 +845,6 @@ const SegmentRow = memo(function SegmentRow({
               editingRef.current = true;
               typedRef.current = false;
               cell.onFocus();
-              onFocusRow(segmentId);
             }}
             onSelect={editLog.capture}
             onMouseUp={editLog.capture}
@@ -929,6 +946,7 @@ const ProposalRow = memo(function ProposalRow({
   onReshape,
   registerText,
   registerRemove,
+  registerReshape,
   documentId,
 }) {
   const [draft, setDraftState] = useState('');
@@ -948,9 +966,6 @@ const ProposalRow = memo(function ProposalRow({
   const draftRef = useRef('');
   const speakerRef = useRef(speaker);
   const inFlight = useRef(null);
-  // Set once the proposal has become a segment. This row is unmounting by
-  // then, and the blur it fires on the way out must not create a second one.
-  const acceptedRef = useRef(false);
   const speakerTyped = useRef(false);
 
   const setDraft = (value) => {
@@ -975,7 +990,6 @@ const ProposalRow = memo(function ProposalRow({
   // there to warn about. Now it saves the way every other row does.
   const commit = () => {
     if (inFlight.current) return inFlight.current;
-    if (acceptedRef.current) return Promise.resolve(true);
     const run = async () => {
       const text = draftRef.current.trim();
       // Nothing typed: still a proposal, and a segment cannot exist without
@@ -987,9 +1001,15 @@ const ProposalRow = memo(function ProposalRow({
         timeEnd: proposal.timeEnd,
         speaker: speakerRef.current.trim(),
       });
+      // Made: the row is emptied, as a fresh proposal row. Most often it goes
+      // (its segment hides it), and the blur on its way out then has nothing
+      // to make a second segment of. One that stays (its segment has another
+      // speaker than the proposal) takes what is typed next as a new segment.
       if (ok) {
-        acceptedRef.current = true;
         setStickySpeaker(documentId, speakerRef.current);
+        setDraft('');
+        speakerTyped.current = false;
+        setSpeaker(own ? proposal.speaker || '' : speakerRef.current);
       }
       return ok;
     };
@@ -998,7 +1018,7 @@ const ProposalRow = memo(function ProposalRow({
     });
     return inFlight.current;
   };
-  useSavedOnLeave(() => !acceptedRef.current && draftRef.current.trim() !== '', commit);
+  useSavedOnLeave(() => draftRef.current.trim() !== '', commit);
 
   // Split at playback or merge with the next row. With text typed, the row
   // is saved first, as a segment row is, and the segment it makes is what is
@@ -1010,8 +1030,18 @@ const ProposalRow = memo(function ProposalRow({
       return;
     }
     const caret = el?.tagName === 'TEXTAREA' ? caretInText(el) : null;
-    if (await commit()) onReshape(which, proposal, { typed: true, caret });
+    const speaker = speakerRef.current.trim();
+    if (await commit()) onReshape(which, proposal, { typed: true, caret, speaker });
   };
+  // The timeline's ribbon splits and merges by this row, as for a segment.
+  const reshapeRef = useRef(reshape);
+  reshapeRef.current = reshape;
+  useEffect(() => {
+    if (!registerReshape) return undefined;
+    return registerReshape(proposal.id, (which) =>
+      reshapeRef.current(which, document.activeElement === ref.current ? ref.current : null),
+    );
+  }, [proposal.id, registerReshape]);
 
   // A discard drops the proposal and whatever was typed into it, by the ×
   // and by the key alike. The draft is emptied first, so the blur that
@@ -1043,15 +1073,15 @@ const ProposalRow = memo(function ProposalRow({
       // Discarded, and focus goes on to the next row. The × is not a Tab stop.
       e.preventDefault();
       discard();
-      onStep?.(proposal.timeBegin, 1);
+      onStep?.(proposal.id, 1);
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
       // exactly as it does after a segment-text commit.
-      commit().then((ok) => ok && onAdvance(proposal.timeBegin));
+      commit().then((ok) => ok && onAdvance(proposal.id));
     } else if (step && onStep) {
       e.preventDefault();
-      onStep(proposal.timeBegin, step);
+      onStep(proposal.id, step);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setDraft('');
@@ -1348,7 +1378,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
       // This row is after every segment, so up from its start is the last one,
       // and Alt+Up from anywhere in it.
       e.preventDefault();
-      onStep(Infinity, -1);
+      onStep(null, -1);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setDraft('');
@@ -1579,6 +1609,7 @@ export const TranscriptList = memo(function TranscriptList({
 
   const playingId = useMemo(() => {
     if (!isPlaying || !playingSelection) return null;
+    if (playingSelection.id != null) return playingSelection.id;
     const hit = segments.find(
       (tok) =>
         timeBeginOf(tok) === playingSelection.start && timeEndOf(tok) === playingSelection.end,
@@ -1743,12 +1774,20 @@ export const TranscriptList = memo(function TranscriptList({
     revealRow(activeId, { onlyIfHidden: true });
   }, [activeId, revealRow]);
 
-  // Entering a row brings its box into view on the timeline too, while
-  // nothing plays (revealRange in useTimelineOperations). An entry is focus
-  // arriving in another row than the last one that had it: focus moved inside
-  // a row, put back into it after a time edit or a dialog, or back with the
+  // Entering a row selects it, plays it with Play segment on entry, and
+  // brings its box into view on the timeline too, while nothing plays
+  // (revealRange in useTimelineOperations). An entry is focus arriving in
+  // another row than the last one that had it, or arriving in a row after the
+  // focus was elsewhere on the page: focus moved inside a row (speaker to
+  // text), put back into it after a time edit or a dialog, or back with the
   // window or the tab, is none, and a scroll by hand stays.
   const lastRow = useRef(null);
+  const handleListBlur = useCallback((e) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    // Another window took the focus: coming back is no entry.
+    if (!e.relatedTarget && !document.hasFocus()) return;
+    lastRow.current = null;
+  }, []);
   const enters = useCallback((id) => {
     const entered = lastRow.current !== id;
     lastRow.current = id;
@@ -1764,10 +1803,12 @@ export const TranscriptList = memo(function TranscriptList({
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
-      const range = { start: timeBeginOf(live), end: timeEndOf(live) };
-      ops.setSelection(range);
-      if (ops.autoPlayOnFocus && !quietFocus.current) ops.playRange(range);
-      if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
+      const range = { start: timeBeginOf(live), end: timeEndOf(live), id: live.id };
+      ops.setSelection(segmentSelection(live));
+      if (entered && !quietFocus.current) {
+        if (ops.autoPlayOnFocus) ops.playRange(range);
+        ops.revealOnTimeline?.(range);
+      }
       revealEntered(id);
     },
     [doc, revealEntered, enters],
@@ -1778,7 +1819,7 @@ export const TranscriptList = memo(function TranscriptList({
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
-      const range = { start: timeBeginOf(live), end: timeEndOf(live) };
+      const range = { start: timeBeginOf(live), end: timeEndOf(live), id: live.id };
       const isThis =
         ops.playingSelection &&
         ops.playingSelection.start === range.start &&
@@ -1988,13 +2029,18 @@ export const TranscriptList = memo(function TranscriptList({
   // A proposal's split or merge. One typed into is a segment by now, shown
   // over the proposal's times, and that segment is split or merged.
   const handleReshapeProposal = useCallback(
-    (which, proposal, { typed, caret = null }) => {
+    (which, proposal, { typed, caret = null, speaker = '' }) => {
       const ops = opsRef.current;
       let id = proposal.id;
       if (typed) {
-        const made = (doc.alignmentTokens || []).find(
+        // The one it made: its times and its speaker, as another speaker's
+        // segment may stand over the same times (else the one at its times).
+        const same = (doc.alignmentTokens || []).filter(
           (tok) => timeBeginOf(tok) === proposal.timeBegin && timeEndOf(tok) === proposal.timeEnd,
         );
+        const made =
+          same.find((tok) => (tok.metadata?.speaker || '') === speaker) ??
+          (same.length === 1 ? same[0] : null);
         if (!made) return;
         id = made.id;
       }
@@ -2010,10 +2056,12 @@ export const TranscriptList = memo(function TranscriptList({
     (proposal) => {
       const entered = enters(proposal.id);
       const ops = opsRef.current;
-      const range = { start: proposal.timeBegin, end: proposal.timeEnd };
-      ops.setSelection(range);
-      if (ops.autoPlayOnFocus) ops.playRange(range);
-      if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
+      const range = { start: proposal.timeBegin, end: proposal.timeEnd, id: proposal.id };
+      ops.setSelection(proposalSelection(proposal));
+      if (entered && !quietFocus.current) {
+        if (ops.autoPlayOnFocus) ops.playRange(range);
+        ops.revealOnTimeline?.(range);
+      }
       revealEntered(proposal.id);
     },
     [revealEntered, enters],
@@ -2021,7 +2069,7 @@ export const TranscriptList = memo(function TranscriptList({
 
   const handlePlayToggleProposal = useCallback((proposal, byKey = false) => {
     const ops = opsRef.current;
-    const range = { start: proposal.timeBegin, end: proposal.timeEnd };
+    const range = { start: proposal.timeBegin, end: proposal.timeEnd, id: proposal.id };
     const isThis =
       ops.playingSelection &&
       ops.playingSelection.start === range.start &&
@@ -2033,7 +2081,7 @@ export const TranscriptList = memo(function TranscriptList({
   const handleDiscardProposal = useCallback((id) => {
     const ops = opsRef.current;
     const proposal = ops.vad?.proposals?.find((p) => p.id === id);
-    if (proposal) ops.letGoOf?.(proposal.timeBegin, proposal.timeEnd);
+    if (proposal) ops.letGoOf?.(proposal.timeBegin, proposal.timeEnd, proposal.id);
     ops.vad?.dismiss(id);
   }, []);
   // Each row's own delete, by its id, for the timeline's ribbon
@@ -2044,6 +2092,25 @@ export const TranscriptList = memo(function TranscriptList({
     return () => {
       if (removers.current.get(id) === fn) removers.current.delete(id);
     };
+  }, []);
+  // Each row's own split and merge, by its id, for the ribbon
+  // (ops.reshapeRow).
+  const reshapers = useRef(new Map());
+  const registerReshape = useCallback((id, fn) => {
+    reshapers.current.set(id, fn);
+    return () => {
+      if (reshapers.current.get(id) === fn) reshapers.current.delete(id);
+    };
+  }, []);
+  useEffect(() => {
+    const ops = opsRef.current;
+    ops.setReshapeRow?.((id, which) => {
+      const fn = reshapers.current.get(id);
+      if (!fn) return false;
+      fn(which);
+      return true;
+    });
+    return () => ops.setReshapeRow?.(null);
   }, []);
   useEffect(() => {
     const ops = opsRef.current;
@@ -2057,35 +2124,48 @@ export const TranscriptList = memo(function TranscriptList({
     return () => ops.setRemoveRow?.(null);
   }, [revealRow]);
 
-  // The next row is found by time rather than by position. Segments come from
-  // the document, which is always current; the proposals are last render's,
-  // re-filtered here against the live segments so the one just accepted is
-  // not offered back.
-  // Move focus to the row before or after a time. Proposals are rows too, so
-  // they are in the order; the row after the last one is the new-segment row,
-  // and there is nothing before the first.
+  // Move focus to the row before or after row `fromId` (null: the
+  // new-segment row, after the last), by the rows as they are shown, so rows
+  // that start together (cross-talk) are each a step. Proposals are rows too.
+  // The row after the last one is the new-segment row, and there is nothing
+  // before the first. A row gone since it was shown (deleted, or a proposal
+  // just made a segment) is passed over, by the document as it is now: a
+  // segment no longer in it, a proposal a segment now hides by the rule the
+  // list shows proposals by.
+  const shownRef = useRef(rows);
+  shownRef.current = rows;
   const handleStep = useCallback(
-    (fromTime, direction) => {
+    (fromId, direction) => {
+      const shown = shownRef.current;
       const tokens = doc.alignmentTokens || [];
+      const liveIds = new Set(tokens.map((tok) => settledId(tok.id)));
       const segments = segmentTimeIndex(tokens);
-      const live = (opsRef.current.vad?.proposals || []).filter(
-        (p) => !segments.some(p.timeBegin, p.timeEnd),
-      );
-      const rows = [
-        ...tokens.map((tok) => ({ id: tok.id, time: timeBeginOf(tok) })),
-        ...live.map((p) => ({ id: p.id, time: p.timeBegin })),
-      ].sort((a, b) => a.time - b.time);
-      const target =
-        direction < 0
-          ? [...rows].reverse().find((c) => c.time < fromTime)
-          : rows.find((c) => c.time > fromTime);
+      const idOf = (row) => (row.kind === 'segment' ? row.token.id : row.proposal.id);
+      const live = (row) =>
+        row.kind === 'segment'
+          ? liveIds.has(settledId(row.token.id))
+          : !segments.some(row.proposal.timeBegin, row.proposal.timeEnd, (tok) =>
+              hidesProposal(row.proposal, tok),
+            );
+      const from =
+        fromId == null
+          ? shown.length
+          : shown.findIndex((row) => settledId(idOf(row)) === settledId(fromId));
+      if (from < 0) return;
+      let target = null;
+      for (let i = from + direction; i >= 0 && i < shown.length; i += direction) {
+        if (live(shown[i])) {
+          target = shown[i];
+          break;
+        }
+      }
       if (!target) {
         // Past the end is the new-segment row; before the start is nowhere.
         if (direction > 0) newTextRef.current?.focus({ preventScroll: true });
         return;
       }
       // The row's own scroll box follows; the page does not.
-      textRefs.current.get(target.id)?.focus({ preventScroll: true });
+      textRefs.current.get(idOf(target))?.focus({ preventScroll: true });
     },
     [doc],
   );
@@ -2104,15 +2184,9 @@ export const TranscriptList = memo(function TranscriptList({
     else ops.togglePlayback();
   }, []);
 
-  // The row of the segment or proposal selected: one picked on the timeline,
-  // or the row moved into. A segment before a proposal over the same times.
-  const selectedId = useMemo(() => {
-    if (!selection || selection.free) return null;
-    const same = (b, e) => b === selection.start && e === selection.end;
-    const token = segments.find((tok) => same(timeBeginOf(tok), timeEndOf(tok)));
-    if (token) return token.id;
-    return proposals.find((p) => same(p.timeBegin, p.timeEnd))?.id ?? null;
-  }, [selection, segments, proposals]);
+  // The row of the segment or proposal selected, by its id: one picked on
+  // the timeline, or the row moved into.
+  const selectedId = selection?.id ?? null;
 
   // A segment or a proposal picked on the timeline scrolls its row into view,
   // without taking focus: Enter, or a click on the row, goes into its text.
@@ -2178,6 +2252,7 @@ export const TranscriptList = memo(function TranscriptList({
             onStep={handleStep}
             onDelete={handleDelete}
             registerRemove={registerRemove}
+            registerReshape={registerReshape}
             onSplit={handleSplit}
             onMerge={handleMerge}
             lossFor={lossFor}
@@ -2199,6 +2274,7 @@ export const TranscriptList = memo(function TranscriptList({
             onStep={handleStep}
             onDiscard={handleDiscardProposal}
             registerRemove={registerRemove}
+            registerReshape={registerReshape}
             onPlayToggle={handlePlayToggleProposal}
             onReshape={handleReshapeProposal}
             registerText={registerText}
@@ -2234,6 +2310,7 @@ export const TranscriptList = memo(function TranscriptList({
       handleAccept,
       handleDiscardProposal,
       registerRemove,
+      registerReshape,
       handlePlayToggleProposal,
       handleReshapeProposal,
       doc.id,
@@ -2327,6 +2404,7 @@ export const TranscriptList = memo(function TranscriptList({
         ref={listRef}
         className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1 [overflow-anchor:none]"
         onPointerDownCapture={handlePressRow}
+        onBlur={handleListBlur}
         // Caught here rather than in each row's own handler: keydown bubbles,
         // so one listener covers the text, the speaker and both time boxes of
         // every row, present and proposed, and adding a row cannot forget it.
@@ -2350,10 +2428,10 @@ export const TranscriptList = memo(function TranscriptList({
           }
           const unit = unitStepOf(e);
           if (unit) {
-            const row = e.target.closest?.('[data-row-time]');
+            const row = e.target.closest?.('[data-segment-id]');
             if (!row) return;
             e.preventDefault();
-            handleStep(Number(row.dataset.rowTime), unit);
+            handleStep(row.dataset.segmentId, unit);
             return;
           }
           const step = rateStepOf(e);

@@ -21,7 +21,7 @@ import { assignLanes } from '../../../domain/alignmentTimes.js';
 import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
-import { caretInRow } from './segmentCaret.js';
+import { rowSelection } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
@@ -199,7 +199,7 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
                 tabIndex={-1}
                 // The press leaves the focus where it was (DocumentMedia), so
                 // a caret in the segment's row is still there to cut the text.
-                onClick={() => onSplit(segmentId, caretInRow(document.activeElement, segmentId))}
+                onClick={() => onSplit(segmentId)}
               >
                 <Scissors className="h-3.5 w-3.5" />
                 {t('Split')}
@@ -508,16 +508,11 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     () => assignLanes(doc.alignmentTokens || []),
     [doc.alignmentTokens],
   );
-  // The lane of the segment the selection is, when there are lanes and the
-  // selection is exactly one segment: its ring then goes round that lane
-  // only, not the other speaker's.
+  // The segment selected, by its id (selectionRow.js), when there are lanes:
+  // its ring then goes round its lane only, not the other speaker's.
   const selectedSegment = React.useMemo(() => {
-    if (!selection) return null;
-    const hits = (doc.alignmentTokens || []).filter(
-      (tok) =>
-        tok.metadata?.timeBegin === selection.start && tok.metadata?.timeEnd === selection.end,
-    );
-    return hits.length === 1 ? hits[0] : null;
+    if (selection?.kind !== 'segment') return null;
+    return (doc.alignmentTokens || []).find((tok) => tok.id === selection.id) ?? null;
   }, [selection, doc.alignmentTokens]);
   const selectionLane =
     selectedSegment && laneCount > 1 ? (lanes.get(selectedSegment.id) ?? null) : null;
@@ -525,13 +520,9 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   // as it does a segment.
   const proposalsNow = mediaOps.vad?.proposals;
   const selectedProposal = React.useMemo(() => {
-    if (!selection || selectedSegment) return null;
-    return (
-      (proposalsNow || []).find(
-        (p) => p.timeBegin === selection.start && p.timeEnd === selection.end,
-      ) ?? null
-    );
-  }, [selection, selectedSegment, proposalsNow]);
+    if (selection?.kind !== 'proposal') return null;
+    return (proposalsNow || []).find((p) => p.id === selection.id) ?? null;
+  }, [selection, proposalsNow]);
 
   // Use timeline operations hook directly
   const timelineOps = useTimelineOperations(mediaOps, { readOnly });
@@ -697,9 +688,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     if (!row) return;
     e.preventDefault();
     leaveNext.current = false;
-    const range = { start: row.timeBegin, end: row.timeEnd };
-    mediaOps.setSelection(range);
-    revealRange(range);
+    mediaOps.setSelection(rowSelection(row));
+    revealRange({ start: row.timeBegin, end: row.timeEnd });
     setSpoken(sayRow(row, rows));
   };
   // After a render that moved its block, zoomed, or changed what it holds:
@@ -1111,8 +1101,14 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 playing={selectionPlaying}
                 onPlay={onPlaySelection}
                 segmentId={readOnly ? null : selectedId}
-                onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
-                onMerge={mediaOps.handleMergeSegment}
+                // By the row, as its Alt+Enter and Alt+M: what is typed in it
+                // is saved first, and a split cuts it at the caret.
+                onSplit={(id) =>
+                  mediaOps.reshapeRow(id, 'media.split') || mediaOps.handleSplitSegment(id)
+                }
+                onMerge={(id) =>
+                  mediaOps.reshapeRow(id, 'media.merge') || mediaOps.handleMergeSegment(id)
+                }
                 onRemove={mediaOps.removeRow}
                 stemRef={stemRef}
                 // Down to the block's top edge: the air under the ribbon, the

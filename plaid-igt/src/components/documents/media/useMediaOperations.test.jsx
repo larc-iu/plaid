@@ -1374,7 +1374,7 @@ describe('useMediaOperations: split and merge', () => {
     expect(dialog()).toBeNull();
     expect(h.doc.segmentSplitPlan).toHaveBeenCalledWith('s1', { time: 2.5, at: null });
     expect(h.doc.splitSegment).toHaveBeenCalledWith('s1', { time: 2.5, at: 5 });
-    expect(h.api.selection).toEqual({ start: 0, end: 2.5 });
+    expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     await h.unmount();
   });
 
@@ -1454,7 +1454,7 @@ describe('useMediaOperations: split and merge', () => {
         loss: { speaker: 'Ana', keys: [] },
       })),
     });
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     await h.step(async () => {
       press({ key: 'm', code: 'KeyM', altKey: true });
       await settle();
@@ -1463,7 +1463,7 @@ describe('useMediaOperations: split and merge', () => {
     expect(dialog().textContent).toContain("Removes speaker Ana. The merged segment is Tom's.");
     await answer(h, 'Merge');
     expect(h.doc.mergeSegment).toHaveBeenCalledWith('s1');
-    expect(h.api.selection).toEqual({ start: 0, end: 6 });
+    expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     await h.unmount();
   });
 
@@ -1570,10 +1570,35 @@ describe('useMediaOperations: the selected segment', () => {
   it('a click on a block selects it and moves playback there, the caret staying put', async () => {
     const h = await mountWith();
     await h.step(() => h.api.selectBlock('s2', 5.2));
-    expect(h.api.selection).toEqual({ start: 4, end: 6 });
+    expect(h.api.selection).toEqual({ start: 4, end: 6, kind: 'segment', id: 's2' });
     expect(h.el.currentTime).toBe(5.2);
     expect(h.el.play).not.toHaveBeenCalled();
     expect(h.api.segmentFocusRequest).toBeNull();
+    await h.unmount();
+  });
+
+  // ASTRA F1: two speakers over the same times. The block picked is the one
+  // selected, so Alt+Delete deletes it and not the other.
+  it('selects the block picked among two at the same times, and Alt+Delete takes that one', async () => {
+    const ana = {
+      id: 'ana',
+      begin: 0,
+      end: 3,
+      metadata: { timeBegin: 10, timeEnd: 12, speaker: 'Ana' },
+    };
+    const bo = {
+      id: 'bo',
+      begin: 4,
+      end: 6,
+      metadata: { timeBegin: 10, timeEnd: 12, speaker: 'Bo' },
+    };
+    const h = await mountWith({ alignmentTokens: [ana, bo] });
+    const removed = vi.fn(() => true);
+    await h.step(() => h.api.setRemoveRow(removed));
+    await h.step(() => h.api.selectBlock('bo', 11));
+    expect(h.api.selection).toEqual({ start: 10, end: 12, kind: 'segment', id: 'bo' });
+    await h.step(() => press({ key: 'Delete', code: 'Delete', altKey: true }));
+    expect(removed).toHaveBeenCalledWith('bo', { focus: true });
     await h.unmount();
   });
 
@@ -1589,7 +1614,7 @@ describe('useMediaOperations: the selected segment', () => {
 
   it('S splits the selected segment at playback', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     await h.step(async () => {
       press({ key: 's', code: 'KeyS' });
       await settle();
@@ -1600,13 +1625,13 @@ describe('useMediaOperations: the selected segment', () => {
 
   it('M merges the selected segment with the next, Shift+M with the previous', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     await h.step(async () => {
       press({ key: 'm', code: 'KeyM' });
       await settle();
     });
     expect(h.doc.mergeSegment).toHaveBeenLastCalledWith('s1');
-    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(() => h.api.setSelection({ start: 4, end: 6, kind: 'segment', id: 's2' }));
     await h.step(async () => {
       press({ key: 'M', code: 'KeyM', shiftKey: true });
       await settle();
@@ -1619,7 +1644,7 @@ describe('useMediaOperations: the selected segment', () => {
   it('Shift+M on the first segment says so and merges nothing', async () => {
     notifyError.mockClear();
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     await h.step(async () => {
       press({ key: 'M', code: 'KeyM', shiftKey: true });
       await settle();
@@ -1640,7 +1665,7 @@ describe('useMediaOperations: the selected segment', () => {
       press({ key: 'm', code: 'KeyM' });
       await settle();
     });
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     const box = document.createElement('textarea');
     document.body.appendChild(box);
     await h.step(async () => {
@@ -1659,7 +1684,7 @@ describe('useMediaOperations: the selected segment', () => {
   // header, and merged by M on a button in the assistant's panel.
   it('S, M, Shift+M and Enter do nothing from outside the tab', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     const header = document.createElement('a');
     header.href = '#vocab';
     const panel = document.createElement('button');
@@ -1697,7 +1722,7 @@ describe('useMediaOperations: the selected segment', () => {
 
   it('Enter goes into the row of the selected segment', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(() => h.api.setSelection({ start: 4, end: 6, kind: 'segment', id: 's2' }));
     await h.step(() => press({ key: 'Enter', code: 'Enter' }));
     expect(h.api.segmentFocusRequest?.id).toBe('s2');
     await h.unmount();
@@ -1706,7 +1731,7 @@ describe('useMediaOperations: the selected segment', () => {
   // B4: Alt+Down on a button scrolled the page.
   it('Alt+Down and Alt+Up outside a row go into the row after or before the selected one', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 0, end: 4 }));
+    await h.step(() => h.api.setSelection({ start: 0, end: 4, kind: 'segment', id: 's1' }));
     let down;
     await h.step(() => {
       down = new KeyboardEvent('keydown', {
@@ -1720,7 +1745,7 @@ describe('useMediaOperations: the selected segment', () => {
     });
     expect(down.defaultPrevented).toBe(true);
     expect(h.api.segmentFocusRequest?.id).toBe('s2');
-    await h.step(() => h.api.setSelection({ start: 4, end: 6 }));
+    await h.step(() => h.api.setSelection({ start: 4, end: 6, kind: 'segment', id: 's2' }));
     await h.step(() => press({ key: 'ArrowUp', code: 'ArrowUp', altKey: true }));
     expect(h.api.segmentFocusRequest?.id).toBe('s1');
     await h.unmount();
@@ -1867,7 +1892,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
       'vad-3.000-5.000',
       'vad-8.000-9.000',
     ]);
-    expect(h.api.selection).toEqual({ start: 1, end: 2 });
+    expect(h.api.selection).toEqual({ start: 1, end: 2, kind: 'proposal', id: 'vad-1.000-2.000' });
     expect(await keptTimes(h)).toEqual([1, 2, 2, 3, 3, 5, 8, 9]);
     await h.unmount();
   });
@@ -1894,7 +1919,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
       await h.api.handleMergeSegment('vad-1.000-3.000');
     });
     expect(ids(h)).toEqual(['vad-1.000-5.000', 'vad-8.000-9.000']);
-    expect(h.api.selection).toEqual({ start: 1, end: 5 });
+    expect(h.api.selection).toEqual({ start: 1, end: 5, kind: 'proposal', id: 'vad-1.000-5.000' });
     expect(await keptTimes(h)).toEqual([1, 5, 8, 9]);
     await h.unmount();
   });
@@ -1907,7 +1932,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
       await h.api.handleMergeSegment('vad-3.000-5.000');
     });
     expect(h.doc.updateAlignmentBounds).toHaveBeenCalledWith('s1', { timeBegin: 3, timeEnd: 7 });
-    expect(h.api.selection).toEqual({ start: 3, end: 7 });
+    expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     // The proposal the segment took over is no longer kept (REV S1).
     expect(await keptTimes(h)).toEqual([1, 3, 8, 9]);
     await h.unmount();
@@ -1985,7 +2010,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
 
   it('stretches a segment over the next proposal, from the keys with the segment selected', async () => {
     const h = await mountWith();
-    await h.step(() => h.api.setSelection({ start: 5.5, end: 7 }));
+    await h.step(() => h.api.setSelection({ start: 5.5, end: 7, kind: 'segment', id: 's1' }));
     await h.step(async () => {
       press({ key: 'm', code: 'KeyM', altKey: true });
       await settle();
@@ -2019,6 +2044,50 @@ describe('useMediaOperations: split and merge of proposals', () => {
     await h.unmount();
   });
 
+  // ASTRA gap 2: with nothing kept on the document and no print by range,
+  // the half was dropped (no print was ever read), and nothing was kept.
+  it('proposes the half with no print yet, and reads the whole file to keep it', async () => {
+    let shown = null;
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      alignmentTokens: [S1],
+      segmentTimesProblem: vi.fn(() => null),
+      segmentSplitPlan: vi.fn(() => ({
+        segment: S1,
+        time: 6,
+        at: null,
+        times: { timeBegin: 5.5, timeEnd: 6 },
+        proposal: { timeBegin: 6, timeEnd: 7 },
+        loss: { annotations: 0, links: 0 },
+      })),
+      splitSegment: vi.fn(async () => {
+        shown.alignmentTokens = [{ ...S1, metadata: { ...S1.metadata, timeEnd: 6 } }];
+        return true;
+      }),
+    });
+    const h = await mountMedia({ doc });
+    shown = h.doc;
+    await loadRecording(h, fakeMediaElement([], { currentTime: 6 }));
+    await h.step(async () => {
+      await settle();
+      await settle();
+    });
+    await h.step(async () => {
+      await h.api.handleSplitSegment('s1');
+      await settle();
+    });
+    expect(h.api.vad.proposals.map((p) => p.id)).toEqual(['vad-6.000-7.000']);
+    // Kept once the whole file is read and printed.
+    expect(fetches).toHaveLength(1);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+      await settle();
+    });
+    expect(await keptTimes(h)).toEqual([6, 7]);
+    await h.unmount();
+  });
+
   it('proposes the half a segment of one word gives up, with its speaker', async () => {
     // The split shows the segment's new times, as the document's would.
     let shown = null;
@@ -2048,7 +2117,7 @@ describe('useMediaOperations: split and merge of proposals', () => {
       timeEnd: 7,
       speaker: 'Ana',
     });
-    expect(h.api.selection).toEqual({ start: 5.5, end: 6 });
+    expect(h.api.selection).toMatchObject({ kind: 'segment', id: 's1' });
     await h.unmount();
   });
 
@@ -2747,7 +2816,9 @@ describe('useMediaOperations: Transcribe starting', () => {
     await h.unmount();
   });
 
-  it('a request lost on its way did not start: it says what the network did and keeps no run', async () => {
+  // Lost with every rejoin (pending): the server may have taken it, so the
+  // run is kept for a reload to rejoin, as one the server took is.
+  it('a request lost on its way says what the network did and keeps the run for a reload', async () => {
     const client = fakeClient({
       messages: {
         discoverServices: vi.fn(async () => SERVICES),
@@ -2766,7 +2837,7 @@ describe('useMediaOperations: Transcribe starting', () => {
       await settle();
     });
     expect(said).toBe('Failed to reach the server. Check your connection and try again.');
-    expect(readRunRecord('doc-1')).toBeNull();
+    expect(readRunRecord('doc-1')).toMatchObject({ label: 'Transcribe' });
     expect(h.locks.state.held).toBeNull();
     await h.unmount();
   });

@@ -616,7 +616,6 @@ export function useVadProposals({
   useEffect(() => () => flush(), [flush]);
 
   const hasAnalysis = !!analysis || !!serviceRegions;
-  const canKeep = !!media;
   // One object while nothing in it changes, so what depends on it (the tab's
   // operations, and every row and block drawn from them) is not drawn again
   // for a render of the tab that changed nothing here.
@@ -628,8 +627,6 @@ export function useVadProposals({
       foundCount,
       discardedCount,
       hasAnalysis,
-      // Whether proposals made by hand can be kept: the recording is known.
-      canKeep,
       // The method that made what is shown, `{ key, name }`, or null.
       madeBy,
       status,
@@ -650,7 +647,6 @@ export function useVadProposals({
       foundCount,
       discardedCount,
       hasAnalysis,
-      canKeep,
       madeBy,
       status,
       landed,

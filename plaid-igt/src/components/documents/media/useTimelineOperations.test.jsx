@@ -989,8 +989,12 @@ describe("useTimelineOperations: a proposal's edge", () => {
       { timeBegin: 1, timeEnd: 3 },
       { timeBegin: 3, timeEnd: 4 },
     ]);
+    // Selected, it stays selected under its new id, its times.
     const keep = ops.setSelection.mock.calls.at(-1)[0];
-    expect(keep({ start: 1, end: 2 })).toEqual({ start: 1, end: 3 });
+    const sel = { start: 1, end: 2, kind: 'proposal', id: 'vad-1.000-2.000' };
+    expect(keep(sel)).toEqual({ start: 1, end: 3, kind: 'proposal', id: 'vad-1.000-3.000' });
+    const other = { start: 3, end: 4, kind: 'proposal', id: 'vad-3.000-4.000' };
+    expect(keep(other)).toBe(other);
     await h.unmount();
   });
 
@@ -1062,6 +1066,50 @@ describe('useTimelineOperations: a still press on a grip', () => {
     await h.step(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
     expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
     expect(ops.selectBlock).toHaveBeenCalledWith('a', 2);
+    await h.unmount();
+  });
+});
+
+// ASTRA F3: the segment changed while the grip was held (a save refused
+// read the document again). A still release wrote the times seen at the
+// press back over the new ones. Now it writes nothing, and a real drag over
+// a segment that changed underneath is dropped, the block showing the
+// document's times.
+describe('useTimelineOperations: a segment changed while its grip is held', () => {
+  const grab = (clientX) => ({ clientX, stopPropagation: vi.fn(), preventDefault: vi.fn() });
+  const changed = (doc) => {
+    doc.alignmentTokens = [{ id: 'a', metadata: { timeBegin: 1, timeEnd: 9 } }];
+  };
+
+  it('writes nothing on a still release', async () => {
+    const doc = {
+      alignmentTokens: [{ id: 'a', metadata: { timeBegin: 1, timeEnd: 2 } }],
+      updateAlignmentBounds: vi.fn(),
+    };
+    const ops = makeOps({ doc });
+    const h = await mount(ops);
+    await h.step(() => h.api.handleResizeStart(grab(10), 'a', 'left'));
+    changed(doc);
+    await h.step(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('drops a drag', async () => {
+    const doc = {
+      alignmentTokens: [{ id: 'a', metadata: { timeBegin: 1, timeEnd: 2 } }],
+      updateAlignmentBounds: vi.fn(),
+    };
+    const h = await mount(makeOps({ doc }));
+    await h.step(() => h.api.handleResizeStart(grab(10), 'a', 'left'));
+    await h.step(() => {
+      document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 5 }));
+      raf.pump();
+    });
+    changed(doc);
+    await h.step(() => document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })));
+    expect(doc.updateAlignmentBounds).not.toHaveBeenCalled();
+    expect(h.api.tempTokenBounds).toBeNull();
     await h.unmount();
   });
 });

@@ -159,12 +159,16 @@ describe('a transcript row and the segment it holds', () => {
     await r.step(() => doc.show({ body: 'abxyz cd', alignmentTokens: after }));
     const b = rowTextareas(r.container)[1];
     await r.step(() => b.focus());
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 1, end: 2.5 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 1, end: 2.5 }),
+    );
     const play = r.container.querySelectorAll(
       '[data-segment-id="b"] button[aria-label^="Play"]',
     )[0];
     await r.step(() => play.click());
-    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 1, end: 2.5 });
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 1, end: 2.5 }),
+    );
     await r.unmount();
   });
 
@@ -174,7 +178,9 @@ describe('a transcript row and the segment it holds', () => {
     const r = await renderComponent(element(doc, ops));
     const [a, b] = rowTextareas(r.container);
     await r.step(() => b.focus());
-    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith({ start: 1, end: 2 });
+    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 1, end: 2 }),
+    );
     // From b's speaker back into b's text: the row already had the focus.
     const speaker = r.container.querySelector('input[aria-label="Segment 2 speaker"]');
     await r.step(() => speaker.focus());
@@ -183,7 +189,9 @@ describe('a transcript row and the segment it holds', () => {
     // Into another row.
     await r.step(() => a.focus());
     expect(ops.revealOnTimeline).toHaveBeenCalledTimes(2);
-    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith({ start: 0, end: 1 });
+    expect(ops.revealOnTimeline).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 0, end: 1 }),
+    );
     await r.unmount();
   });
 
@@ -196,12 +204,14 @@ describe('a transcript row and the segment it holds', () => {
     expect(ops.revealOnTimeline).toHaveBeenCalledTimes(1);
     // What Chrome sends on the element that had the focus when the window
     // goes and comes back: no element the focus came from.
+    const away = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     await r.step(() => {
       b.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
       b.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
       b.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }));
       b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
     });
+    away.mockRestore();
     expect(ops.revealOnTimeline).toHaveBeenCalledTimes(1);
     // Another row is an entry, and back into the first one is another.
     await r.step(() => a.focus());

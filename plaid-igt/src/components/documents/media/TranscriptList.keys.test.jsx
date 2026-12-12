@@ -315,7 +315,9 @@ describe("a row's times", () => {
     expect(document.activeElement).toBe(text(r.container, 1));
     expect(ops.playRange).toHaveBeenCalledTimes(1);
     // The stretch selected is the segment's, as on any entry.
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 0, end: 1.5 });
+    expect(ops.setSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 0, end: 1.5 }),
+    );
     await r.unmount();
   });
 
@@ -672,10 +674,14 @@ describe('Shift+Space in the transcript', () => {
     const r = await renderComponent(element(makeDoc(), ops));
     await r.step(() => text(r.container, 2).focus());
     await r.step(() => shiftSpace(text(r.container, 2)));
-    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 1.5, end: 3 });
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 1.5, end: 3 }),
+    );
     await r.step(() => prop(r.container).focus());
     await r.step(() => shiftSpace(prop(r.container)));
-    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 4, end: 4.8 });
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 4, end: 4.8 }),
+    );
     await r.step(() => fresh(r.container).focus());
     await r.step(() => shiftSpace(fresh(r.container)));
     expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
@@ -712,7 +718,9 @@ describe('Shift+Space in the transcript', () => {
     const r = await renderComponent(element(makeDoc(), ops));
     const button = rowOf(r.container, 'a').querySelector('button[aria-label="Play segment"]');
     await r.step(() => button.click());
-    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 0, end: 1.5 });
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
+      expect.objectContaining({ start: 0, end: 1.5 }),
+    );
     expect(ops.pausePlayback).not.toHaveBeenCalled();
     await r.unmount();
   });

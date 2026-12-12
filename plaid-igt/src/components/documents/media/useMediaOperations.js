@@ -25,6 +25,7 @@ import {
   mergePlan,
   mergeRegions,
   previousRowId,
+  proposalId,
   proposalSplitProblem,
   splitRegion,
   toMs,
@@ -33,6 +34,12 @@ import {
   withoutRegion,
 } from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
+import {
+  proposalSelection,
+  resolveSelection,
+  rowSelection,
+  sameSelection,
+} from './selectionRow.js';
 import { detectionSummary } from './detectionSummary.js';
 import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
@@ -140,6 +147,14 @@ const DETECT_STOPPED_ON_RESTORE = () =>
     'Stopped because other proposals are shown now, from a History version or a change made elsewhere.',
   );
 
+// The stretch being played, with the row's id when a row's is played, so the
+// row marked as playing is that row and not another speaker's at its times.
+const playingOf = (range) => ({
+  start: range.start,
+  end: range.end,
+  ...(range.id != null ? { id: range.id } : {}),
+});
+
 // A Transcribe request let go because it was stopped before the server took it.
 const LET_GO = Symbol('let go');
 
@@ -233,11 +248,17 @@ export const useMediaOperations = () => {
   // Always-current mirror of `volume` so the (deps-`[]`) media-element
   // registration callback can apply the latest value without a stale closure.
   const volumeRef = useRef(0.8);
-  const [selection, setSelection] = useState(null);
-  // Let the selection go when it is this stretch: its segment or proposal
-  // was deleted.
-  const letGoOf = useCallback((start, end) => {
-    setSelection((sel) => (sel && sel.start === start && sel.end === end ? null : sel));
+  // As set: a row's kind and id with its times, or a stretch (selectionRow.js).
+  // What the tab reads is `selection`, below, the row's as it stands now.
+  const [rawSelection, setSelection] = useState(null);
+  // Let the selection go when it is this row (by id) or this stretch: its
+  // segment or proposal was deleted.
+  const letGoOf = useCallback((start, end, id = null) => {
+    setSelection((sel) => {
+      if (!sel) return sel;
+      const mine = sel.id != null ? sel.id === id : sel.start === start && sel.end === end;
+      return mine ? null : sel;
+    });
   }, []);
   const [playingSelection, setPlayingSelection] = useState(null);
   // `{ start, end }` of the segment or proposal picked, or `{ start, end,
@@ -758,14 +779,6 @@ export const useMediaOperations = () => {
     },
     [doc],
   );
-  // Proposals kept on the document are shown at once, and dropped if the
-  // recording's print, when it lands, says they are another recording's. A
-  // recording too small to print by range is printed from the whole file,
-  // read for that alone.
-  const keptProposals = !!doc.storedMetadata[VAD_METADATA_KEY];
-  useEffect(() => {
-    if (keptProposals && media.printDone && !media.print) wantWhole();
-  }, [keptProposals, media.printDone, media.print, wantWhole]);
   const vad = useVadProposals({
     mediaBlob,
     loadMediaBlob,
@@ -782,6 +795,26 @@ export const useMediaOperations = () => {
     saved: doc.storedMetadata[VAD_METADATA_KEY] ?? null,
     onPersist: canWrite ? persistCuts : null,
   });
+  // Proposals kept on the document are shown at once, and dropped if the
+  // recording's print, when it lands, says they are another recording's.
+  // Proposals to keep (a service's, a split's other half) are kept once the
+  // print is known. A recording too small to print by range is printed from
+  // the whole file, read for that alone, in either case.
+  const keptProposals = !!doc.storedMetadata[VAD_METADATA_KEY];
+  const proposalsShown = vad.hasAnalysis;
+  useEffect(() => {
+    if ((keptProposals || proposalsShown) && media.printDone && !media.print) wantWhole();
+  }, [keptProposals, proposalsShown, media.printDone, media.print, wantWhole]);
+
+  // The selection as it stands: a row's takes the row's current times, and
+  // goes with the row. The same object while nothing in it changes, so what
+  // reads it is not drawn again for a write elsewhere.
+  const resolvedSelection = resolveSelection(rawSelection, alignmentTokens, vad.proposals);
+  const selectionRef = useRef(resolvedSelection);
+  if (!sameSelection(selectionRef.current, resolvedSelection)) {
+    selectionRef.current = resolvedSelection;
+  }
+  const selection = selectionRef.current;
   // What a run of speech detection found, said once its proposals are drawn:
   // a run lands them in one update, and its count is what the transcript
   // shows. Nothing found, or nothing left to propose, warns.
@@ -837,6 +870,15 @@ export const useMediaOperations = () => {
     removeRowRef.current = fn;
   }, []);
   const removeRow = useCallback((id, opts) => removeRowRef.current?.(id, opts) ?? false, []);
+  // The transcript row's own split or merge, by its id ('media.split' or
+  // 'media.merge'), for the timeline's ribbon: the row saves what it shows
+  // first, as its Alt+Enter and Alt+M do, and the split cuts that text at its
+  // caret. False when no such row is there.
+  const reshapeRowRef = useRef(null);
+  const setReshapeRow = useCallback((fn) => {
+    reshapeRowRef.current = fn;
+  }, []);
+  const reshapeRow = useCallback((id, which) => reshapeRowRef.current?.(id, which) ?? false, []);
 
   const handleTimeUpdate = setCurrentTime;
   // The document whose playback position is kept, read when it is written.
@@ -931,7 +973,7 @@ export const useMediaOperations = () => {
       if (!range || !el) return;
       el.currentTime = range.start;
       setCurrentTime(range.start);
-      setPlayingSelection({ start: range.start, end: range.end });
+      setPlayingSelection(playingOf(range));
       el.play().catch(() => {});
     },
     [playableElement, setCurrentTime],
@@ -952,7 +994,7 @@ export const useMediaOperations = () => {
         el.currentTime = range.start;
         setCurrentTime(range.start);
       }
-      setPlayingSelection({ start: range.start, end: range.end });
+      setPlayingSelection(playingOf(range));
       el.play().catch(() => {});
     },
     [playableElement, setCurrentTime],
@@ -1355,23 +1397,21 @@ export const useMediaOperations = () => {
           await reloadAfterRun(() => doc.reload());
         } catch (error) {
           console.error('Transcription failed:', error);
-          // Refused or lost before the service took it: nothing was written,
-          // and the dialog, if still open, says why. A lost request is taken
-          // as never begun, saying what the network did and keeping no run
-          // for a reload to look for. That holds when the client's rejoin was
-          // answered 404. When every rejoin lost its answer too, the server
-          // may still have the request and its service may write later, which
-          // is rare enough to say the same.
+          // `pending` means the request may still be out there: the client
+          // stopped waiting, and the service may not have stopped working. The
+          // record is kept for a reload to rejoin, as a run the server took is
+          // (a reload that finds no such request forgets it). That holds too
+          // for a request whose acceptance was lost with every rejoin: the
+          // server may have taken it, and its service may write later.
+          stillOut = error?.pending === true;
+          // Refused or lost before the service took it: the dialog, if still
+          // open, says why, in what the network did.
           if (!accepted) {
             launch.settle(
               error?.pending ? humanizeError(error) : error?.said || humanizeError(error),
             );
             return;
           }
-          // `pending` means the request is still out there. The client stopped
-          // waiting and the service did not stop working, so keep the record for
-          // a reload to rejoin.
-          stillOut = error?.pending === true;
           // A run that failed partway may have written what it did before the
           // failure (the proposed segments transcribed so far, or the channels
           // before the one that failed), so the document is read again.
@@ -1620,7 +1660,7 @@ export const useMediaOperations = () => {
       // Selected, it is let go with it, so no stretch is left selected where
       // it was (the ribbon goes with its box).
       const tok = (doc.alignmentTokens || []).find((x) => x.id === alignmentId);
-      if (tok) letGoOf(tok.metadata?.timeBegin, tok.metadata?.timeEnd);
+      if (tok) letGoOf(tok.metadata?.timeBegin, tok.metadata?.timeEnd, alignmentId);
       const ok = await doc.deleteAlignment(alignmentId, { deleteText, asked });
       if (ok && deleteText) notifySuccess(t('Segment and its text deleted'), t('Deleted'));
       return ok;
@@ -1643,8 +1683,7 @@ export const useMediaOperations = () => {
   }, [rowsNow, getCurrentTime, clock]);
   const segmentAtHand = useCallback(
     (which) => {
-      const isSelected = (row) =>
-        !!selection && row.timeBegin === selection.start && row.timeEnd === selection.end;
+      const isSelected = (row) => selection?.id != null && row.id === selection.id;
       const under = underPlayback();
       const selected = (which === 'split' ? under : rowsNow()).find(isSelected);
       if (selected) return selected.id;
@@ -1668,7 +1707,7 @@ export const useMediaOperations = () => {
       time < playing.end
     ) {
       const el = mediaElementRef.current;
-      setPlayingSelection(el && !el.paused ? { start: playing.start, end: time } : null);
+      setPlayingSelection(el && !el.paused ? { ...playing, end: time } : null);
     }
   }, []);
 
@@ -1708,7 +1747,8 @@ export const useMediaOperations = () => {
         }
         stopPlayingAt(proposal, time);
         vad.reshape((regions) => splitRegion(regions, target, time));
-        setSelection({ start: proposal.timeBegin, end: time });
+        const left = { ...proposal, timeEnd: time };
+        setSelection(proposalSelection({ ...left, id: proposalId(left) }));
         return true;
       }
       const token = (doc.alignmentTokens || []).find((tok) => tok.id === target);
@@ -1744,14 +1784,13 @@ export const useMediaOperations = () => {
       if (!ok) return false;
       // Proposed once the segment's new times show: a refusal before then
       // leaves no proposal. One refused by the server later is under the
-      // segment again, which hides it. A recording whose print is not known
-      // (still loading, or unreadable) keeps no proposals, so the other half
-      // is left as a gap.
-      if (plan.proposal && vad.canKeep) {
+      // segment again, which hides it. It is kept on the document once the
+      // recording's print is known (read now if it was not).
+      if (plan.proposal) {
         const half = halfProposal(plan.proposal, plan.segment.metadata?.speaker, channelSpeakers);
         vad.reshape((regions) => withRegion(regions, half));
       }
-      setSelection({ start: begin, end: time });
+      setSelection({ start: begin, end: time, kind: 'segment', id: target });
       return ok;
     },
     [
@@ -1789,7 +1828,7 @@ export const useMediaOperations = () => {
       if (reshaped.kind === 'proposals') {
         const { first, next, merged } = reshaped;
         vad.reshape((regions) => mergeRegions(regions, first.id, next.id, merged));
-        setSelection({ start: merged.timeBegin, end: merged.timeEnd });
+        setSelection(proposalSelection({ ...merged, id: proposalId(merged) }));
         return true;
       }
       if (reshaped.kind === 'stretch') {
@@ -1805,7 +1844,12 @@ export const useMediaOperations = () => {
         const ok = await shownOrRefused(doc, () => doc.updateAlignmentBounds(segment.id, times));
         if (ok) {
           vad.reshape((regions) => withoutRegion(regions, reshaped.proposal.id));
-          setSelection({ start: times.timeBegin, end: times.timeEnd });
+          setSelection({
+            start: times.timeBegin,
+            end: times.timeEnd,
+            kind: 'segment',
+            id: segment.id,
+          });
         }
         return ok;
       }
@@ -1838,7 +1882,14 @@ export const useMediaOperations = () => {
         return false;
       }
       const ok = await shownOrRefused(doc, () => doc.mergeSegment(target));
-      if (ok) setSelection({ start: plan.times.timeBegin, end: plan.times.timeEnd });
+      if (ok) {
+        setSelection({
+          start: plan.times.timeBegin,
+          end: plan.times.timeEnd,
+          kind: 'segment',
+          id: target,
+        });
+      }
       return ok;
     },
     [doc, vad, proposals, confirm, segmentAtHand],
@@ -1858,13 +1909,11 @@ export const useMediaOperations = () => {
     [doc, proposals, handleMergeSegment],
   );
 
-  // The segment or proposal selected, as a transcript row, or null. A stretch
-  // dragged out on the timeline is no row.
+  // The segment or proposal selected, as a transcript row, or null: the row
+  // with its id. A stretch dragged out on the timeline is no row.
   const selectedRow = useCallback(() => {
-    if (!selection || selection.free) return null;
-    return (
-      rowsNow().find((r) => r.timeBegin === selection.start && r.timeEnd === selection.end) ?? null
-    );
+    if (selection?.id == null) return null;
+    return rowsNow().find((r) => r.id === selection.id) ?? null;
   }, [selection, rowsNow]);
 
   // A segment or a proposal clicked on the timeline, by id, at `time`: it is
@@ -1878,7 +1927,7 @@ export const useMediaOperations = () => {
       const row = rowsNow().find((r) => r.id === id);
       if (!row) return;
       const range = { start: row.timeBegin, end: row.timeEnd };
-      setSelection(range);
+      setSelection(rowSelection(row));
       if (autoPlayOnFocus) {
         playRange(range);
         return;
@@ -2166,6 +2215,8 @@ export const useMediaOperations = () => {
     revealOnTimeline,
     setRemoveRow,
     removeRow,
+    setReshapeRow,
+    reshapeRow,
     letGoOf,
     handleTimeUpdate,
     handleDurationChange,

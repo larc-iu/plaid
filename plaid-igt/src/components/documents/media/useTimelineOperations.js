@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { clampResize, freeStretch, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
-import { clampProposalEdge, retimeRegion, toMs } from './proposalReshape.js';
+import { clampProposalEdge, proposalId, retimeRegion, toMs } from './proposalReshape.js';
+import { proposalSelection } from './selectionRow.js';
 
 // Constants
 const TIMELINE_HEIGHT = 100;
@@ -399,7 +400,9 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       const edge = handle === 'left' ? bounds.start : bounds.end;
       const at = getTimeFromPosition(event.clientX);
       const offset = edge - at;
-      resizeRef.current = { id, handle, bounds, offset, proposal: !!proposal, at };
+      // `from`: the bounds as pressed, which say whether the pointer moved the
+      // edge and whether the segment changed under the drag.
+      resizeRef.current = { id, handle, bounds, from: bounds, offset, proposal: !!proposal, at };
       setIsResizing(true);
       setResizingId(id);
       setTempTokenBounds(bounds);
@@ -439,7 +442,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   );
 
   const handleResizeEnd = useCallback(async () => {
-    const { id, bounds, proposal: isProposal, at } = resizeRef.current;
+    const { id, bounds, from, proposal: isProposal, at } = resizeRef.current;
     if (!id || !bounds) return;
     // Taken out of the ref before the write, so a second release during it is
     // a no-op rather than a second write of the same bounds.
@@ -452,42 +455,43 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       ? { start: token.metadata?.timeBegin, end: token.metadata?.timeEnd }
       : proposal && { start: proposal.timeBegin, end: proposal.timeEnd };
     const same = (a, b) => Math.abs(a - (b || 0)) < 0.0005;
-    const moved = !!was && (!same(bounds.start, was.start) || !same(bounds.end, was.end));
+    const sameBounds = (a, b) => same(a.start, b.start) && same(a.end, b.end);
+    // Moved by the pointer: the dragged bounds against the bounds as pressed,
+    // never against the document, which may have changed meanwhile.
+    const moved = !sameBounds(bounds, from);
 
     try {
+      if (!was) return;
       // A press on a grip that moved nothing is a click on its block, which
-      // the grip, half over the block, half beside it, took.
-      if (!moved && was) {
+      // the grip, half over the block, half beside it, took. It writes nothing.
+      if (!moved) {
         mediaOps.selectBlock?.(id, Math.min(was.end, Math.max(was.start, at)));
         return;
       }
-      if (moved && proposal) {
+      // The segment changed under the drag (someone else's edit, read in while
+      // the edge was held): the drag is dropped, and the block shows the
+      // document's bounds.
+      if (!sameBounds(was, from)) return;
+      if (proposal) {
         // To the millisecond, as a kept proposal is. Still a proposal, and
         // still selected when it was.
         const times = { timeBegin: toMs(bounds.start), timeEnd: toMs(bounds.end) };
+        // Its id is its times, so the selection follows it to the new one.
+        const retimed = { ...proposal, ...times };
         mediaOps.setSelection((sel) =>
-          sel && sel.start === was.start && sel.end === was.end
-            ? { start: times.timeBegin, end: times.timeEnd }
+          sel?.kind === 'proposal' && sel.id === id
+            ? proposalSelection({ ...retimed, id: proposalId(retimed) })
             : sel,
         );
         mediaOps.vad.reshape((regions) => retimeRegion(regions, id, times));
         return;
       }
-      // A selected segment stays selected at its new times.
-      if (moved) {
-        mediaOps.setSelection((sel) =>
-          sel && sel.start === was.start && sel.end === was.end
-            ? { start: bounds.start, end: bounds.end }
-            : sel,
-        );
-      }
+      // A selected segment stays selected at its new times, by its id.
       // The domain method does the optimistic patch + reload-on-error.
-      if (moved) {
-        await doc.updateAlignmentBounds(id, {
-          timeBegin: bounds.start,
-          timeEnd: bounds.end,
-        });
-      }
+      await doc.updateAlignmentBounds(id, {
+        timeBegin: bounds.start,
+        timeEnd: bounds.end,
+      });
     } finally {
       // Reset resize state
       setIsResizing(false);

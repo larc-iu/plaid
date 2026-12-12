@@ -269,14 +269,16 @@ describe('TranscriptList', () => {
     const ops = makeOps();
     const r = await renderComponent(element(doc, ops));
     await r.step(() => rowTextareas(r.container)[1].focus());
-    expect(ops.setSelection).toHaveBeenCalledWith({ start: 1.5, end: 3 });
-    expect(ops.playRange).toHaveBeenCalledWith({ start: 1.5, end: 3 });
+    expect(ops.setSelection).toHaveBeenCalledWith(expect.objectContaining({ start: 1.5, end: 3 }));
+    expect(ops.playRange).toHaveBeenCalledWith(expect.objectContaining({ start: 1.5, end: 3 }));
     await r.unmount();
 
     const quiet = makeOps({ autoPlayOnFocus: false });
     const r2 = await renderComponent(element(doc, quiet));
     await r2.step(() => rowTextareas(r2.container)[0].focus());
-    expect(quiet.setSelection).toHaveBeenCalledWith({ start: 0, end: 1.5 });
+    expect(quiet.setSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ start: 0, end: 1.5 }),
+    );
     expect(quiet.playRange).not.toHaveBeenCalled();
     await r2.unmount();
   });
@@ -357,7 +359,9 @@ describe('TranscriptList', () => {
     expect(shifted.defaultPrevented).toBe(true);
     // The resume-or-restart operation, not the seek-to-start one that
     // play-on-entry uses.
-    expect(ops.playRangeFromHere).toHaveBeenCalledWith({ start: 1.5, end: 3 });
+    expect(ops.playRangeFromHere).toHaveBeenCalledWith(
+      expect.objectContaining({ start: 1.5, end: 3 }),
+    );
     expect(ops.playRange).not.toHaveBeenCalled();
     const ctrl = press(second, ' ', { code: 'Space', ctrlKey: true });
     expect(ctrl.defaultPrevented).toBe(false);
@@ -382,7 +386,7 @@ describe('TranscriptList', () => {
     await r.step(() => second.focus());
     press(second, ' ', { code: 'Space', shiftKey: true });
     expect(paused.pausePlayback).not.toHaveBeenCalled();
-    expect(paused.playRangeFromHere).toHaveBeenCalledWith(segment);
+    expect(paused.playRangeFromHere).toHaveBeenCalledWith(expect.objectContaining(segment));
     await r.unmount();
 
     const playing = makeOps({
@@ -439,6 +443,52 @@ describe('TranscriptList', () => {
       await settle();
     });
     expect(ops.handleMergeSegment).toHaveBeenCalledWith('a');
+    await r.unmount();
+  });
+
+  // ASTRA F2: the ribbon's Split cut the stored text, then the blur saved the
+  // draft onto the left half. It goes by the row now, as Alt+Enter does.
+  it('splits by the ribbon as by Alt+Enter: the row saved first, cut at the caret', async () => {
+    const doc = makeDoc({
+      body: 'the big cat',
+      tokens: [
+        { id: 'a', begin: 0, end: 7, metadata: { timeBegin: 0, timeEnd: 1.5 } },
+        { id: 'b', begin: 8, end: 11, metadata: { timeBegin: 1.5, timeEnd: 3 } },
+      ],
+    });
+    let reshapeRow = null;
+    const ops = makeOps({
+      autoPlayOnFocus: false,
+      handleSplitSegment: vi.fn(async () => true),
+      setReshapeRow: (fn) => {
+        reshapeRow = fn;
+      },
+    });
+    const r = await renderComponent(element(doc, ops));
+    const first = rowTextareas(r.container)[0];
+    await r.step(() => first.focus());
+    await r.step(() => setValue(first, 'red swift fox'));
+    await r.step(() => first.setSelectionRange(9, 9));
+    let taken;
+    await r.step(async () => {
+      taken = reshapeRow('a', 'media.split');
+      await settle();
+    });
+    expect(taken).toBe(true);
+    expect(doc.editAlignment).toHaveBeenCalledTimes(1);
+    expect(ops.handleSplitSegment).toHaveBeenCalledWith('a', { offset: 9 });
+    expect(doc.editAlignment.mock.invocationCallOrder[0]).toBeLessThan(
+      ops.handleSplitSegment.mock.invocationCallOrder[0],
+    );
+    // Refused, the save stops the split.
+    doc.editAlignment.mockImplementation(async () => false);
+    await r.step(() => setValue(first, 'red swift foxes'));
+    await r.step(async () => {
+      reshapeRow('a', 'media.split');
+      await settle();
+    });
+    expect(ops.handleSplitSegment).toHaveBeenCalledTimes(1);
+    expect(reshapeRow('zz', 'media.split')).toBe(false);
     await r.unmount();
   });
 
@@ -983,6 +1033,64 @@ describe('TranscriptList', () => {
 // Speech detection's proposals share this list with the real segments. What
 // matters is that they sit in time order, hold nothing until typed into, and
 // go through the same createAlignment a hand-drawn segment does.
+// ASTRA F8: rows that start at the same time (cross-talk) are each a step
+// for Enter and the arrows, in the order the transcript shows them.
+describe('stepping through rows that start together', () => {
+  const TOGETHER = [
+    { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 10, timeEnd: 12, speaker: 'Ana' } },
+    { id: 'b', begin: 4, end: 7, metadata: { timeBegin: 10, timeEnd: 13, speaker: 'Bo' } },
+    { id: 'c', begin: 8, end: 11, metadata: { timeBegin: 14, timeEnd: 15, speaker: 'Ana' } },
+  ];
+  const shownIds = (root) => all(root, '[data-segment-id]').map((row) => row.dataset.segmentId);
+  const textOf = (root, id) => root.querySelector(`[data-segment-id="${id}"] textarea`);
+
+  it('Enter goes to the row below, then back up with the arrow', async () => {
+    const doc = makeDoc({ body: 'aaa bbb ccc', tokens: TOGETHER });
+    const r = await renderComponent(element(doc, makeOps({ autoPlayOnFocus: false })));
+    const order = shownIds(r.container);
+    expect(order).toHaveLength(3);
+    const [first, second, third] = order;
+    await r.step(() => textOf(r.container, first).focus());
+    await r.step(async () => {
+      press(textOf(r.container, first), 'Enter');
+      await settle();
+    });
+    expect(document.activeElement).toBe(textOf(r.container, second));
+    await r.step(async () => {
+      press(textOf(r.container, second), 'Enter');
+      await settle();
+    });
+    expect(document.activeElement).toBe(textOf(r.container, third));
+    const up = textOf(r.container, third);
+    up.setSelectionRange(0, 0);
+    await r.step(async () => {
+      press(up, 'ArrowUp');
+      await settle();
+    });
+    expect(document.activeElement).toBe(textOf(r.container, second));
+    await r.unmount();
+  });
+});
+
+// ASTRA note 2: a row's speaker and text are one row. Entering it by the
+// speaker selects it, and moving on to its text plays nothing again.
+describe('entering a row by its speaker', () => {
+  it('selects the row, and Tab to its text does not play it again', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = makeOps({ autoPlayOnFocus: true });
+    const r = await renderComponent(element(doc, ops));
+    const speaker = r.container.querySelector('input[aria-label="Segment 2 speaker"]');
+    await r.step(() => speaker.focus());
+    expect(ops.setSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'segment', id: 'b' }),
+    );
+    expect(ops.playRange).toHaveBeenCalledTimes(1);
+    await r.step(() => rowTextareas(r.container)[1].focus());
+    expect(ops.playRange).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+});
+
 describe('TranscriptList proposals', () => {
   const PROPOSALS = [
     { id: 'vad-1', timeBegin: 0.75, timeEnd: 1.4 },
@@ -1102,6 +1210,31 @@ describe('TranscriptList proposals', () => {
     await r.unmount();
   });
 
+  // ASTRA F5: a proposal row still shown after its text made a segment (a
+  // segment of another speaker leaves it standing) took no more typing.
+  it('takes new typing in a proposal row that stays after its accept', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, withVad()));
+    const box = proposalText(r.container, 'vad-2');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'one'));
+    await r.step(async () => {
+      press(box, 'Enter');
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(1);
+    expect(box.value).toBe('');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'two'));
+    await r.step(async () => {
+      press(box, 'Enter');
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(2);
+    expect(doc.createAlignment).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'two' }));
+    await r.unmount();
+  });
+
   it('saves a proposal once, though Enter is followed by the blur it causes', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, withVad()));
@@ -1119,8 +1252,10 @@ describe('TranscriptList proposals', () => {
     const ops = withVad();
     const r = await renderComponent(element(doc, ops));
     await r.step(() => proposalText(r.container, 'vad-1').focus());
-    expect(ops.setSelection).toHaveBeenCalledWith({ start: 0.75, end: 1.4 });
-    expect(ops.playRange).toHaveBeenCalledWith({ start: 0.75, end: 1.4 });
+    expect(ops.setSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ start: 0.75, end: 1.4 }),
+    );
+    expect(ops.playRange).toHaveBeenCalledWith(expect.objectContaining({ start: 0.75, end: 1.4 }));
   });
 
   it('discards a proposal without touching the document', async () => {

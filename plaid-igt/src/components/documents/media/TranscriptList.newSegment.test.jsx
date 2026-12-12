@@ -169,7 +169,9 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
 
   it('a segment selected is not a stretch for the row', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
-    const r = await renderComponent(element(doc, makeOps({ selection: { start: 0, end: 1.5 } })));
+    const r = await renderComponent(
+      element(doc, makeOps({ selection: { start: 0, end: 1.5, kind: 'segment', id: 'a' } })),
+    );
     expect(row(r.container).dataset.newSegment).toBe('playback');
     await r.unmount();
   });
@@ -297,7 +299,9 @@ describe('the row of the selected segment', () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TWO });
     const r = await renderComponent(element(doc, makeOps()));
     const before = document.activeElement;
-    await r.rerender(element(doc, makeOps({ selection: { start: 2, end: 3 } })));
+    await r.rerender(
+      element(doc, makeOps({ selection: { start: 2, end: 3, kind: 'segment', id: 'b' } })),
+    );
     expect(rowOf(r.container, 'b').hasAttribute('data-selected')).toBe(true);
     expect(rowOf(r.container, 'a').hasAttribute('data-selected')).toBe(false);
     expect(document.activeElement).toBe(before);
