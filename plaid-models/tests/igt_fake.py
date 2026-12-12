@@ -1,0 +1,147 @@
+"""An IGT project and its documents in the live API's shape, built from a
+compact spec, and a fake client serving them: enough for the trainer's
+whole pass without a core.
+
+A sentence is a list of words, each ``(surface, analysis, prov)``:
+``analysis`` is a list of ``(form, gloss)`` or None for a word nobody
+analyzed, and ``prov`` is ``'human'`` or ``'machine'``.
+"""
+
+import copy
+import itertools
+
+PID = 'p1'
+TEXT_LAYER, SENT, WORD, MORPH = 'tl', 'tk-sent', 'tk-word', 'tk-morph'
+GLOSS, GLOSS2, TRANS, NOTE = 'sl-gloss', 'sl-gloss-fr', 'sl-trans', 'sl-note'
+VOCAB = 'v1'
+
+MACHINE_META = {'prov': 'inferred', 'provSource': 'service:someone'}
+
+
+def project(config=None, second_gloss=False, gloss_name='Gloss'):
+    morph_spans = [{'id': GLOSS, 'name': gloss_name,
+                    'config': {'igt': {'scope': 'Morpheme', 'lexiconField': 'gloss'}}},
+                   # A morpheme field with no Lexicon field: not a gloss field.
+                   {'id': NOTE, 'name': 'Morph note', 'config': {'igt': {'scope': 'Morpheme'}}}]
+    if second_gloss:
+        morph_spans.append({'id': GLOSS2, 'name': 'Gloss (fr)',
+                            'config': {'igt': {'scope': 'Morpheme', 'lexiconField': 'glossFr'}}})
+    return {
+        'id': PID, 'name': 'Demo',
+        'config': {'igt': {'initialized': True, **((config or {}).get('igt') or {})}},
+        'vocabs': [{'id': VOCAB, 'name': 'Lexicon', 'config': {'igt': {'fields': {
+            'gloss': {'inline': True, 'role': 'gloss'}, 'glossFr': {'inline': True, 'role': 'gloss'},
+            'pos': {'role': 'pos'}}}}}],
+        'text_layers': [{
+            'id': TEXT_LAYER, 'name': 'Text', 'config': {'plaid': {'role': 'baseline'}},
+            'token_layers': [
+                {'id': SENT, 'name': 'Sentences', 'config': {'plaid': {'role': 'sentence'}},
+                 'span_layers': [{'id': TRANS, 'name': 'Translation',
+                                  'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}}}]},
+                {'id': WORD, 'name': 'Words',
+                 'config': {'plaid': {'role': 'word',
+                                      'ignoredTokens': {'type': 'unicodePunctuation', 'whitelist': []}}},
+                 'span_layers': []},
+                {'id': MORPH, 'name': 'Morphemes', 'config': {'plaid': {'role': 'morpheme'}},
+                 'span_layers': morph_spans},
+            ]}],
+    }
+
+
+_ids = itertools.count(1)
+
+
+def document(doc_id, sentences, version=1, name=None):
+    """A document of ``sentences`` (see the module docstring), each word's
+    analysis on the Gloss field."""
+    body, sent_toks, word_toks, morph_toks, gloss_spans = '', [], [], [], []
+    for si, words in enumerate(sentences):
+        start = len(body)
+        for wi, (surface, analysis, prov) in enumerate(words):
+            if body and not body.endswith(' '):
+                body += ' '
+            b = len(body)
+            body += surface
+            wid = f'{doc_id}-w{si}-{wi}'
+            word_toks.append({'id': wid, 'text': 't', 'begin': b, 'end': len(body), 'metadata': {}})
+            meta_extra = dict(MACHINE_META) if prov == 'machine' else {}
+            for k, (form, gloss) in enumerate(analysis or []):
+                mid = f'{wid}-m{k}'
+                morph_toks.append({'id': mid, 'text': 't', 'begin': b, 'end': len(body), 'precedence': k + 1,
+                                   'metadata': {'form': form, **meta_extra}})
+                gloss_spans.append({'id': f'{mid}-g', 'tokens': [mid], 'value': gloss,
+                                    'metadata': dict(meta_extra)})
+        body += ' .'
+        sent_toks.append({'id': f'{doc_id}-s{si}', 'text': 't', 'begin': start, 'end': len(body)})
+        body += ' '
+    return {
+        'id': doc_id, 'name': name or doc_id, 'version': version, 'project': PID,
+        'text_layers': [{
+            'id': TEXT_LAYER, 'text': {'id': 't', 'body': body},
+            'token_layers': [
+                {'id': SENT, 'name': 'Sentences', 'tokens': sent_toks,
+                 'span_layers': [{'id': TRANS, 'name': 'Translation',
+                                  'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}},
+                                  'spans': []}], 'vocabs': []},
+                {'id': WORD, 'name': 'Words',
+                 'config': {'plaid': {'ignoredTokens': {'type': 'unicodePunctuation', 'whitelist': []}}},
+                 'tokens': word_toks, 'span_layers': [], 'vocabs': []},
+                {'id': MORPH, 'name': 'Morphemes', 'tokens': morph_toks,
+                 'span_layers': [{'id': GLOSS, 'name': 'Gloss', 'config': {'igt': {'scope': 'Morpheme'}},
+                                  'spans': gloss_spans},
+                                 {'id': NOTE, 'name': 'Morph note', 'config': {'igt': {'scope': 'Morpheme'}},
+                                  'spans': []}],
+                 'vocabs': []},
+            ]}],
+    }
+
+
+def human_sentence(*words):
+    """A sentence of human-analyzed words, each ``'form=gloss'`` or ``'f1+f2=g1+g2'``."""
+    out = []
+    for w in words:
+        forms, glosses = w.split('=')
+        pieces = list(zip(forms.split('+'), glosses.split('+')))
+        out.append((''.join(f for f, _ in pieces), pieces, 'human'))
+    return out
+
+
+class FakeClient:
+    """projects.list/get/list_documents/set_config, documents.get and
+    vocab_layers.get over one project, counting the document fetches."""
+
+    def __init__(self, proj, docs):
+        self.project = proj
+        self.docs = {d['id']: d for d in docs}
+        self.fetched = []
+        self.config_writes = []
+        outer = self
+
+        class Projects:
+            def list(self):
+                return [{'id': outer.project['id'], 'name': outer.project['name'],
+                         'config': copy.deepcopy(outer.project['config'])}]
+
+            def get(self, pid):
+                return copy.deepcopy(outer.project)
+
+            def list_documents(self, pid):
+                return [{'id': d['id'], 'name': d['name'], 'version': d['version']} for d in outer.docs.values()]
+
+            def set_config(self, pid, ns, key, value, audit_message=None):
+                outer.config_writes.append((ns, key, copy.deepcopy(value)))
+                outer.project['config'].setdefault(ns, {})[key] = copy.deepcopy(value)
+
+        class Documents:
+            def get(self, did, include_body=False):
+                outer.fetched.append(did)
+                return copy.deepcopy(outer.docs[did])
+
+        class VocabLayers:
+            def get(self, vid, include_items=False):
+                return {'id': vid, 'items': []}
+
+        self.projects, self.documents, self.vocab_layers = Projects(), Documents(), VocabLayers()
+
+    def put(self, doc):
+        self.docs[doc['id']] = doc

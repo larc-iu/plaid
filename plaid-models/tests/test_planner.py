@@ -1,0 +1,74 @@
+"""The trainer's decisions: when a field trains, which model stays in use,
+and which model folders go."""
+
+from plaid_models import planner as P
+from plaid_models.split import Split
+
+
+def sp(unit='document', held=('d1',), train=20, held_out=3):
+    return Split(unit, list(held), train=[{'id': f't{i}'} for i in range(train)],
+                 held_out=[{'id': f'h{i}'} for i in range(held_out)])
+
+
+def active(eligible=20, unit='document', held=('d1',), plugin='cwomp'):
+    return P.Active(plugin, eligible, unit, tuple(held))
+
+
+def test_no_model_trains():
+    assert P.plan(23, sp(), 'cwomp', None) == P.Decision(P.TRAIN, P.NO_MODEL)
+
+
+def test_fewer_than_ten_sentences_is_not_enough_data():
+    assert P.plan(9, sp(train=8, held_out=1), 'cwomp', None) == P.Decision(P.NOT_ENOUGH_DATA, P.TOO_FEW_SENTENCES)
+
+
+def test_a_split_with_an_empty_side_is_not_enough_data():
+    assert P.plan(12, sp(held_out=0), 'cwomp', None).reason == P.NOTHING_TO_SCORE
+    assert P.plan(12, sp(train=0), 'cwomp', active()).action == P.NOT_ENOUGH_DATA
+
+
+def test_growth_under_a_fifth_skips_and_at_a_fifth_trains():
+    a = active(eligible=100)
+    assert P.plan(119, sp(), 'cwomp', a) == P.Decision(P.SKIP, P.UNCHANGED)
+    assert P.plan(120, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
+
+
+def test_a_changed_held_out_set_trains():
+    a = active(eligible=100)
+    assert P.plan(100, sp(held=('d1', 'd9')), 'cwomp', a).reason == P.HELD_OUT_CHANGED
+    assert P.plan(100, sp(unit='sentence'), 'cwomp', a).reason == P.HELD_OUT_CHANGED
+
+
+def test_another_plugin_trains():
+    assert P.plan(100, sp(), 'lookup', active(eligible=100)).reason == P.PLUGIN_CHANGED
+
+
+def test_data_a_run_failed_on_is_not_tried_again():
+    assert P.plan(23, sp(), 'cwomp', None, failed_digest='x', digest='x') == \
+        P.Decision(P.SKIP, P.FAILED_ON_THIS_DATA)
+    assert P.plan(23, sp(), 'cwomp', None, failed_digest='x', digest='y').action == P.TRAIN
+
+
+def test_the_better_model_is_kept_and_a_tie_keeps_the_incumbent():
+    assert P.choose({'word_accuracy': 0.5}, None) == P.Decision(P.PROMOTE, P.FIRST_MODEL)
+    assert P.choose({'word_accuracy': 0.6}, {'word_accuracy': 0.5}) == P.Decision(P.PROMOTE, P.BETTER)
+    assert P.choose({'word_accuracy': 0.5}, {'word_accuracy': 0.5}) == P.Decision(P.KEEP, P.NOT_BETTER)
+    assert P.choose({'word_accuracy': 0.4}, {'word_accuracy': 0.5}).action == P.KEEP
+    assert P.choose({'word_accuracy': None}, {'word_accuracy': 0.1}).action == P.KEEP
+
+
+def test_an_incumbent_that_saw_the_held_out_set_is_no_comparison():
+    assert P.choose({'word_accuracy': 0.1}, None, incumbent_comparable=False) == \
+        P.Decision(P.PROMOTE, P.INCUMBENT_SAW_HELD_OUT)
+    assert P.overlaps(['d1', 'd2'], ['d2'])
+    assert not P.overlaps(['d1'], ['d2'])
+
+
+def test_an_incumbent_without_a_score_is_replaced():
+    assert P.choose({'word_accuracy': 0.1}, {'word_accuracy': None}).reason == P.INCUMBENT_UNSCORED
+
+
+def test_only_the_model_in_use_and_the_one_before_are_kept():
+    assert P.artifacts_to_delete(['r1', 'r2', 'r3', 'r4'], 'r4', 'r2') == ['r1', 'r3']
+    assert P.artifacts_to_delete(['r1'], 'r1', None) == []
+    assert P.artifacts_to_delete(['r1', 'r2'], None, None) == ['r1', 'r2']

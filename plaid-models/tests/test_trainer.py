@@ -1,0 +1,257 @@
+"""The trainer's whole pass over a fake project, with the lookup plug-in and
+a spy: what trains, what is skipped and read again, the records, the
+published status, keep-the-better and rollback retention, and that nothing
+held out reaches training."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+import igt_fake as F
+from plaid_models import planner
+from plaid_models.home import Home
+from plaid_models.plugins import Plugins
+from plaid_models.plugins.lookup import LookupPlugin
+from plaid_models.split import MIN_DOCUMENTS, hash_fraction
+from plaid_models.trainer import Trainer
+
+WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+
+
+def docs(n_docs, sentences_each=2, version=1, prefix='d'):
+    out = []
+    for i in range(n_docs):
+        sents = [F.human_sentence(*[WORDS[(i + k + j) % len(WORDS)] for j in range(3)])
+                 for k in range(sentences_each)]
+        out.append(F.document(f'{prefix}{i}', sents, version=version))
+    return out
+
+
+class Spy(LookupPlugin):
+    """The lookup plug-in, remembering what it trained on and scored, and
+    scoring as a test says."""
+    name = 'spy'
+
+    def __init__(self):
+        self.trained, self.scored, self.accuracy = [], [], []
+
+    def train(self, examples, workdir, ctx, log):
+        self.trained.append([e['id'] for e in examples])
+        return super().train(examples, workdir, ctx, log)
+
+    def score(self, artifact, examples, log):
+        self.scored.append((Path(artifact).name, [e['id'] for e in examples]))
+        out = super().score(artifact, examples, log)
+        if self.accuracy:
+            out['word_accuracy'] = self.accuracy.pop(0)
+        return out
+
+
+def trainer(client, home, plugin_name='lookup', spy=None, **kw):
+    made = {'spy': spy} if spy else {}
+    return Trainer(client, home, Plugins(made=made), plugin_name, log=lambda m: None, **kw)
+
+
+def status_of(client):
+    return client.project['config']['igt']['trainedModelsStatus']
+
+
+def test_a_first_pass_trains_records_and_publishes(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
+    [run] = home.records.runs(F.PID, F.GLOSS)
+    assert run['status'] == 'trained' and run['decision'] == 'promoted'
+    assert run['plugin'] == 'lookup' and run['field_name'] == 'Gloss'
+    assert run['split']['unit'] == 'document' and run['split']['held_out_ids']
+    assert set(run['snapshot']['documents']) == {f'd{i}' for i in range(12)}
+    assert Path(run['artifact_path']).is_dir() and len(run['artifact_sha256']) == 64
+    assert run['scores']['words'] > 0 and run['scores']['word_accuracy'] == 1.0
+    assert home.records.active(F.PID, F.GLOSS).run_id == run['id']
+    st = status_of(client)
+    assert st['fields'][F.GLOSS]['state'] == 'ready'
+    m = st['fields'][F.GLOSS]['model']
+    assert m['serviceId'] == f'trained-{F.GLOSS}' and m['heldOutDocuments'] == run['split']['held_out_ids']
+    # The note field holds no gloss role: not a gloss field, never trained.
+    assert set(st['fields']) == {F.GLOSS}
+
+
+def test_a_second_pass_with_nothing_new_reads_no_document_and_writes_nothing(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    client.fetched.clear()
+    writes = len(client.config_writes)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert client.fetched == [] and len(client.config_writes) == writes
+    assert len(home.records.runs(F.PID, F.GLOSS)) == 1
+
+
+def test_a_changed_document_alone_is_read_again(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    client.fetched.clear()
+    changed = docs(12, version=2)[3]
+    client.put(changed)
+    trainer(client, home).run()
+    assert client.fetched == ['d3']
+
+
+def test_growth_by_a_fifth_retrains_and_keeps_the_better(tmp_path):
+    held = sorted(f'd{i}' for i in range(40) if hash_fraction(f'd{i}') < 0.1)
+    client = F.FakeClient(F.project(), docs(20))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, 'spy', spy).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    # Twenty more train-side documents: past a fifth more sentences.
+    client.docs.update({d['id']: d for d in docs(40) if d['id'] not in held})
+    spy.accuracy = [0.5, 0.9]  # the candidate scores worse than the incumbent
+    t = trainer(client, home, 'spy', spy)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].reason == planner.GREW
+    last = home.records.last_run(F.PID, F.GLOSS)
+    assert last['decision'] == 'kept-incumbent' and last['incumbent_scores']['word_accuracy'] == 0.9
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
+    # A losing candidate's files go.
+    assert last['artifact_deleted'] == 1 and not Path(last['artifact_path']).exists()
+    assert status_of(client)['fields'][F.GLOSS]['reason'] == 'kept-incumbent'
+    # The incumbent and the candidate were scored on the same held-out sentences.
+    assert spy.scored[-1][1] == spy.scored[-2][1]
+
+
+def test_promotion_keeps_one_previous_model_and_deletes_the_rest(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    spy = Spy()
+    paths = []
+    for n in range(3):
+        if n:
+            client.docs.update({d['id']: d for d in docs(12 + 6 * n, prefix=f'g{n}-')})
+            spy.accuracy = [0.9 + n / 100, 0.5]
+        trainer(client, home, 'spy', spy).run()
+        paths.append(home.records.active(F.PID, F.GLOSS).run_id)
+    assert len(set(paths)) == 3
+    runs = {r['id']: r for r in home.records.runs(F.PID, F.GLOSS)}
+    a = home.records.active(F.PID, F.GLOSS)
+    assert (a.run_id, a.previous_run_id) == (paths[2], paths[1])
+    assert runs[paths[0]]['artifact_deleted'] == 1 and not Path(runs[paths[0]]['artifact_path']).exists()
+    assert Path(runs[paths[1]]['artifact_path']).is_dir()
+    assert home.records.rollback(F.PID, F.GLOSS) == paths[1]
+
+
+def test_nothing_held_out_reaches_training(tmp_path):
+    client = F.FakeClient(F.project(), docs(30))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, 'spy', spy).run()
+    run = home.records.last_run(F.PID, F.GLOSS)
+    held_docs = set(run['split']['held_out_ids'])
+    assert held_docs
+    [trained] = spy.trained
+    assert not {s.rsplit('-s', 1)[0] for s in trained} & held_docs
+    # The lookup model holds no form seen only in held-out documents.
+    held_only = {'zzheld'}
+    hd = sorted(held_docs)[0]
+    client.put(F.document(hd, [F.human_sentence('zzheld=secret', 'ev=house')], version=5))
+    trainer(client, home, 'lookup').run()
+    for r in home.records.runs(F.PID, F.GLOSS):
+        if r['plugin'] == 'lookup' and not r['artifact_deleted']:
+            lexicon = json.loads((Path(r['artifact_path']) / 'lookup.json').read_text())
+            assert not held_only & set(lexicon)
+
+
+def test_too_few_sentences_is_not_enough_data_once(tmp_path):
+    client = F.FakeClient(F.project(), docs(2))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    trainer(client, home).run()
+    runs = home.records.runs(F.PID, F.GLOSS)
+    assert [r['status'] for r in runs] == ['not-enough-data']
+    assert status_of(client)['fields'][F.GLOSS] == {
+        'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligibleSentences': 4}
+
+
+def test_machine_values_never_train(tmp_path):
+    sents = [[('ev', [('ev', 'house')], 'machine')] for _ in range(30)]
+    client = F.FakeClient(F.project(), [F.document('d0', sents)])
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert status_of(client)['fields'][F.GLOSS]['eligibleSentences'] == 0
+
+
+def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'enabled': False}}}, second_gloss=True), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert home.records.runs() == []
+    assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
+
+
+def test_each_gloss_field_is_its_own_model(tmp_path):
+    client = F.FakeClient(F.project(second_gloss=True), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    st = status_of(client)['fields']
+    assert st[F.GLOSS]['state'] == 'ready'
+    # The documents have no French glosses: nothing to train on.
+    assert st[F.GLOSS2]['state'] == 'not-enough-data'
+
+
+def test_a_renamed_field_keeps_its_model(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    client.project = F.project(gloss_name='Glosses')
+    for d in client.docs.values():
+        d['text_layers'][0]['token_layers'][2]['span_layers'][0]['name'] = 'Glosses'
+        d['version'] += 1
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.SKIP
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
+
+
+def test_a_dry_run_writes_nothing(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home, dry_run=True)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
+    assert home.records.runs() == [] and client.config_writes == []
+
+
+def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path):
+    class Broken(LookupPlugin):
+        name = 'broken'
+
+        def train(self, *a, **kw):
+            raise RuntimeError('out of memory')
+
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    t = Trainer(client, home, Plugins(made={'broken': Broken()}), 'broken', log=lambda m: None)
+    t.run()
+    [run] = home.records.runs()
+    assert run['status'] == 'failed' and run['reason'] == 'out of memory'
+    assert status_of(client)['fields'][F.GLOSS]['state'] == 'failed'
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
+    assert len(home.records.runs()) == 1
+
+
+@pytest.mark.parametrize('n', [MIN_DOCUMENTS - 1])
+def test_a_small_project_splits_by_sentence(tmp_path, n):
+    client = F.FakeClient(F.project(), docs(n, sentences_each=3))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run = home.records.last_run(F.PID, F.GLOSS)
+    assert run['split']['unit'] == 'sentence'
+    assert 'heldOutDocuments' not in status_of(client)['fields'][F.GLOSS]['model']

@@ -1,0 +1,201 @@
+"""The server without a core: a channel answering a request with the lookup
+model, a second request waiting its turn instead of being refused, and the
+sync loop opening, reopening and closing channels and forgetting stale ids."""
+
+import copy
+import threading
+import time
+from pathlib import Path
+
+from plaid_client import testing as servicetest
+
+import igt_fake as F
+from plaid_models.home import Home
+from plaid_models.plugins import Plugins
+from plaid_models.serve import ChannelService, Host
+from plaid_models.channels import channel_spec
+from plaid_models.project import Field
+from plaid_models.trainer import Trainer
+
+REQUEST = {'document_id': 'q1', 'project_id': F.PID, 'word_token_layer_id': F.WORD,
+           'morpheme_token_layer_id': F.MORPH, 'sentence_token_layer_id': F.SENT, 'overwrite': False}
+
+
+def trained_home(tmp_path):
+    """A home with a lookup model trained on twelve documents."""
+    docs = [F.document(f'd{i}', [F.human_sentence('ev=house', 'gel+iyor=come+PROG', 'kedi=cat')] * 2)
+            for i in range(12)]
+    home = Home(tmp_path)
+    Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', log=lambda m: None).run()
+    return home
+
+
+def request_doc():
+    """`ev` and `geliyor` unanalyzed, `kedi` analyzed by a person (as `ke+di`)."""
+    return F.document('q1', [[('ev', None, 'human'), ('geliyor', None, 'human'),
+                              ('kedi', [('ke', 'X'), ('di', 'Y')], 'human'), ('zzz', None, 'human')]])
+
+
+def channel(home, client):
+    host = Host(client, home, Plugins(), log=lambda m: None)
+    run = home.records.run(home.records.active(F.PID, F.GLOSS).run_id)
+    spec = channel_spec(run, Field(F.GLOSS, 'Gloss'), host.plugins.get('lookup'))
+    return host, ChannelService(host, spec, host.plugins.get('lookup'))
+
+
+def test_a_request_writes_machine_values_and_leaves_a_persons_alone(tmp_path):
+    home = trained_home(tmp_path)
+    client = servicetest.FakeClient([request_doc()], project=F.project())
+    host, svc = channel(home, client)
+    helper = servicetest.run(svc, REQUEST)
+    assert helper.errors == []
+    [result] = helper.results
+    assert result['words_written'] == 2 and result['skipped'] == {'protected': 1, 'precedent': 0, 'unaligned': 1}
+    morphs = [c['kwargs']['metadata'] for kind, c in client.calls if kind == 'tokens.create']
+    assert [m['form'] for m in morphs] == ['ev', 'gel', 'iyor']
+    assert {m['prov'] for m in morphs} == {'inferred'}
+    assert {m['provSource'] for m in morphs} == {f'service:trained-{F.GLOSS}'}
+    assert {m['provProb'] for m in morphs} == {1.0}
+    glosses = [c['args'][2] for kind, c in client.calls if kind == 'spans.create']
+    assert glosses == ['house', 'come', 'PROG']
+    # The person's `ke-di` is not touched.
+    assert not any(kind == 'tokens.delete' for kind, _ in client.calls)
+    assert host.cache.loaded() == [svc.spec.run_id]
+
+
+def test_the_field_is_filled_from_the_channel_by_id(tmp_path):
+    home = trained_home(tmp_path)
+    renamed = F.project(gloss_name='Glosses')
+    doc = request_doc()
+    doc['text_layers'][0]['token_layers'][2]['span_layers'][0]['name'] = 'Glosses'
+    client = servicetest.FakeClient([doc], project=renamed)
+    _host, svc = channel(home, client)
+    helper = servicetest.run(svc, {**REQUEST, 'gloss_field': 'Some other field'})
+    assert helper.errors == [] and helper.results[0]['words_written'] == 2
+
+
+def test_a_field_that_is_gone_is_refused(tmp_path):
+    home = trained_home(tmp_path)
+    proj = F.project()
+    proj['text_layers'][0]['token_layers'][2]['span_layers'] = []
+    _host, svc = channel(home, servicetest.FakeClient([request_doc()], project=proj))
+    helper = servicetest.run(svc, REQUEST)
+    assert helper.errors == ['The field this model was trained for is no longer a gloss field of this project.']
+
+
+def test_a_second_request_waits_its_turn(tmp_path):
+    home = trained_home(tmp_path)
+    client = servicetest.FakeClient([request_doc()], project=F.project())
+    host, svc = channel(home, client)
+    gate = threading.Event()
+    real = svc.plugin.handle
+
+    def slow(*a, **kw):
+        gate.wait(5)
+        return real(*a, **kw)
+
+    svc.plugin.handle = slow
+    first, second = servicetest.Helper(), servicetest.Helper()
+    t1 = svc.handle_service_request(dict(REQUEST), first)
+    time.sleep(0.1)
+    t2 = svc.handle_service_request(dict(REQUEST), second)
+    time.sleep(0.1)
+    assert (1, 'Waiting for one earlier request to finish…') in second.beats
+    gate.set()
+    t1.join(10)
+    t2.join(10)
+    assert first.errors == [] and second.errors == []
+    assert len(first.results) == 1 and len(second.results) == 1
+
+
+# --- the sync loop ---------------------------------------------------------------
+
+class Registration:
+    def __init__(self, log, key):
+        self.log, self.key, self.running = log, key, True
+
+    def stop(self):
+        self.running = False
+        self.log.append(('stop',) + self.key)
+
+    def is_running(self):
+        return self.running
+
+
+class SyncClient:
+    """projects.list/get and messages.serve/discover/discard, recorded."""
+
+    def __init__(self, project):
+        self.project = project
+        self.log = []
+        self.services = []
+        outer = self
+
+        class Projects:
+            def list(self):
+                return [{'id': outer.project['id'], 'config': copy.deepcopy(outer.project['config'])}]
+
+            def get(self, pid):
+                return copy.deepcopy(outer.project)
+
+        class Messages:
+            def serve(self, pid, info, handler, extras, on_status=None):
+                outer.log.append(('serve', pid, info['service_id'], extras['summary'][:20]))
+                return Registration(outer.log, (pid, info['service_id']))
+
+            def discover_services(self, pid):
+                return outer.services
+
+            def discard_service(self, pid, sid):
+                outer.log.append(('discard', pid, sid))
+
+        self.projects, self.messages = Projects(), Messages()
+
+
+def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    sync.services = [{'service_id': 'trained-old-field', 'online': False},
+                     {'service_id': 'cwomp-analyzer', 'online': False}]
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    assert host.sync()
+    sid = f'trained-{F.GLOSS}'
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, sid), ('discard', F.PID, 'trained-old-field')]
+    sync.log.clear()
+    assert host.sync() and sync.log == []  # nothing changed, nothing done
+    sync.project['config']['igt']['trainedModels'] = {'enabled': False}
+    sync.services = [{'service_id': sid, 'online': False}]
+    host.sync()
+    assert sync.log == [('stop', F.PID, sid), ('discard', F.PID, sid)]
+    assert host.channels == {}
+
+
+def test_a_busy_channel_is_closed_only_once_its_request_ends(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    host.sync()
+    key = (F.PID, F.GLOSS)
+    host.mark_busy(key, +1)
+    sync.project['config']['igt']['trainedModels'] = {'enabled': False}
+    host.sync()
+    assert key in host.channels
+    host.mark_busy(key, -1)
+    host.sync()
+    assert key not in host.channels
+
+
+def test_a_new_model_reopens_the_channel(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    host.sync()
+    first = host.channels[(F.PID, F.GLOSS)][0].run_id
+    run = home.records.run(first)
+    newer = home.records.add_run(**{k: v for k, v in run.items() if k != 'id'})
+    home.records.promote(F.PID, F.GLOSS, newer)
+    sync.log.clear()
+    host.sync()
+    assert [e[0] for e in sync.log] == ['stop', 'serve']
+    assert host.channels[(F.PID, F.GLOSS)][0].run_id == newer
+    assert Path(run['artifact_path']).is_dir()

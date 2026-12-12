@@ -1,0 +1,234 @@
+"""The whole loop against a real core, with the lookup plug-in: an IGT
+project made through the client, ``train`` run as its command, the records
+and the published status read back, ``serve`` offering the model, a
+request sent as an app sends one, the machine values it writes and the
+person's left alone, and the off switch closing the channel.
+
+The core is a private one, booted by plaid-agent's ``tests/private_core.py``
+(its own port, its own database, stopped at the end), or the one
+``PLAID_TEST_URL`` names. ``PLAID_MODELS_CORE_PORT`` pins the private core's
+port. With no core to run the test skips, and ``PLAID_MODELS_REQUIRE_LIVE=1``
+makes that a failure, as ``bb test`` sets it.
+"""
+
+import importlib.util
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+import igt_fake as F
+from plaid_client import PlaidClient
+from plaid_client.ids import uuid7
+from plaid_models.split import HELD_OUT_SHARE, hash_fraction
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _private_core_module():
+    spec = importlib.util.spec_from_file_location('plaid_models_private_core',
+                                                  REPO / 'plaid-agent' / 'tests' / 'private_core.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    port = os.environ.get('PLAID_MODELS_CORE_PORT')
+    if port:
+        module._free_port = lambda: int(port)
+    return module
+
+
+def _skip_or_fail(why):
+    if os.environ.get('PLAID_MODELS_REQUIRE_LIVE'):
+        raise AssertionError(f'{why} (PLAID_MODELS_REQUIRE_LIVE is set)')
+    pytest.skip(why)
+
+
+@pytest.fixture(scope='module')
+def core():
+    """(url, admin client)."""
+    pc = _private_core_module()
+    named = os.environ.get('PLAID_TEST_URL')
+    if named:
+        if not pc.answers(named):
+            _skip_or_fail(f'no Plaid server at PLAID_TEST_URL={named}')
+        yield named, PlaidClient.login(named, os.environ.get('PLAID_TEST_USER', pc.ADMIN_EMAIL),
+                                       os.environ.get('PLAID_TEST_PASSWORD', pc.ADMIN_PASSWORD))
+        return
+    try:
+        c = pc.start()
+    except pc.Unavailable as e:
+        _skip_or_fail(str(e))
+    try:
+        yield c.url, PlaidClient.login(c.url, pc.ADMIN_EMAIL, pc.ADMIN_PASSWORD)
+    finally:
+        c.stop()
+
+
+# --- an IGT project, made through the client -----------------------------------------
+
+def seed(client, docs):
+    """F.project()'s layers and ``docs`` (igt_fake specs) in a new project.
+    Returns {'project': id, 'docs': {spec id: real id}}."""
+    pid = client.projects.create(f'plaid-models live {uuid7()[:8]}', id=uuid7())['id']
+    raw = F.project()
+    ids = {}
+
+    def mint(key):
+        ids[key] = uuid7()
+        return ids[key]
+
+    with client.batched() as b:
+        b.projects.set_config(pid, 'igt', 'initialized', True)
+        for v in raw['vocabs']:
+            b.vocab_layers.create(pid, v['name'], id=mint(v['id']))
+            b.vocab_layers.set_config(ids[v['id']], 'igt', 'fields', v['config']['igt']['fields'])
+        tl = raw['text_layers'][0]
+        b.text_layers.create(pid, tl['name'], id=mint(tl['id']))
+        b.text_layers.set_config(ids[tl['id']], 'plaid', 'role', 'baseline')
+        parents = {F.WORD: F.SENT, F.MORPH: F.WORD}
+        modes = {F.SENT: 'partitioning', F.WORD: 'non-overlapping', F.MORPH: 'any'}
+        for tk in tl['token_layers']:
+            kw = {'overlap_mode': modes[tk['id']]}
+            if tk['id'] in parents:
+                kw['parent_token_layer_id'] = ids[parents[tk['id']]]
+            b.token_layers.create(ids[tl['id']], tk['name'], id=mint(tk['id']), **kw)
+            for ns, cfg in tk['config'].items():
+                for k, val in cfg.items():
+                    b.token_layers.set_config(ids[tk['id']], ns, k, val)
+            for sl in tk['span_layers']:
+                b.span_layers.create(ids[tk['id']], sl['name'], id=mint(sl['id']))
+                for k, val in sl['config']['igt'].items():
+                    b.span_layers.set_config(ids[sl['id']], 'igt', k, val)
+        for d in docs:
+            _document(b, pid, d, ids, mint)
+    return pid, ids
+
+
+def _document(b, pid, d, ids, mint):
+    did = mint(d['id'])
+    if d['id'] == 'd0':
+        # One document certain to be held out, so the split is by document.
+        while hash_fraction(did) >= HELD_OUT_SHARE:
+            did = mint(d['id'])
+    b.documents.create(pid, d['name'], id=did)
+    layer = d['text_layers'][0]
+    text_id = mint(f'{d["id"]}:text')
+    body = layer['text']['body']
+    b.texts.create(ids[F.TEXT_LAYER], did, body, id=text_id)
+    by = {tk['id']: tk for tk in layer['token_layers']}
+    sents = sorted(by[F.SENT]['tokens'], key=lambda t: t['begin'])
+    ends = [s['begin'] for s in sents[1:]] + [len(body)]
+    b.tokens.bulk_create([{'id': mint(s['id']), 'token_layer_id': ids[F.SENT], 'text': text_id,
+                           'begin': (0 if i == 0 else s['begin']), 'end': e}
+                          for i, (s, e) in enumerate(zip(sents, ends))])
+    for w in by[F.WORD]['tokens']:
+        b.tokens.create(ids[F.WORD], text_id, w['begin'], w['end'], id=mint(w['id']))
+    for m in by[F.MORPH]['tokens']:
+        b.tokens.create(ids[F.MORPH], text_id, m['begin'], m['end'], id=mint(m['id']),
+                        precedence=m['precedence'], metadata=m['metadata'])
+    for sp in by[F.MORPH]['span_layers'][0]['spans']:
+        b.spans.create(ids[F.GLOSS], [ids[t] for t in sp['tokens']], sp['value'], sp['metadata'] or {},
+                       id=mint(sp['id']))
+
+
+def _morphs(client, doc_id, ids):
+    doc = client.documents.get(doc_id, include_body=True)
+    for tk in doc['text_layers'][0]['token_layers']:
+        if tk['id'] == ids[F.MORPH]:
+            return tk['tokens'], {sp['tokens'][0]: sp for sl in tk['span_layers'] for sp in sl.get('spans') or []}
+    raise AssertionError('no morpheme layer')
+
+
+def test_train_serve_request_and_switch_off(core, tmp_path):
+    from plaid_models import cli
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import Host
+
+    url, admin = core
+    words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+            for i in range(12)]
+    target = F.document('q1', [[('ev', None, 'human'), ('geliyor', None, 'human'),
+                                ('kedi', [('ke', 'X'), ('di', 'Y')], 'human')]])
+    pid, ids = seed(admin, docs + [target])
+    token_file = tmp_path / 'token'
+    token_file.write_text(admin.token)
+    home_dir = tmp_path / 'home'
+    try:
+        # --- train, as its command ---
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'lookup', '--project', pid])
+        home = Home(home_dir)
+        gloss = ids[F.GLOSS]
+        [run] = home.records.runs(pid, gloss)
+        assert run['status'] == 'trained' and run['decision'] == 'promoted'
+        assert run['split']['unit'] == 'document' and run['eligible'] == 24
+        status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
+        field = status['fields'][gloss]
+        assert field['state'] == 'ready' and field['eligibleSentences'] == 24
+        assert field['model']['serviceId'] == f'trained-{gloss}'
+        assert field['model']['heldOutDocuments'] == run['split']['held_out_ids']
+        assert field['model']['wordAccuracy'] == run['scores']['word_accuracy']
+
+        # A second pass reads nothing again and writes no status.
+        before = admin.projects.get(pid)['config']
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'lookup', '--project', pid])
+        assert len(home.records.runs(pid, gloss)) == 1
+        assert admin.projects.get(pid)['config'] == before
+
+        # --- serve ---
+        host = Host(PlaidClient(url, admin.token), home, Plugins(), sync_client=PlaidClient(url, admin.token),
+                    log=print)
+        try:
+            assert host.sync()
+            sid = f'trained-{gloss}'
+            found = {s['service_id']: s for s in admin.messages.discover_services(pid)}
+            assert found[sid]['online']
+            extras = found[sid]['extras']
+            assert extras['prefer_when_no_default'] is True and extras['tasks'] == ['analyze']
+            assert 'Held-out words it analyzes correctly' in extras['summary']
+
+            # --- a request, as the app sends one ---
+            asker = PlaidClient(url, admin.token)
+            result = asker.messages.request_service(pid, sid, {
+                'document_id': ids['q1'], 'word_token_layer_id': ids[F.WORD],
+                'morpheme_token_layer_id': ids[F.MORPH], 'sentence_token_layer_id': ids[F.SENT],
+                'overwrite': False}, timeout=60)
+            assert result['words_written'] == 2 and result['skipped']['protected'] == 1
+            morphs, glosses = _morphs(admin, ids['q1'], ids)
+            machine = [m for m in morphs if (m.get('metadata') or {}).get('prov') == 'inferred']
+            assert sorted(m['metadata']['form'] for m in machine) == ['ev', 'gel', 'iyor']
+            assert {m['metadata']['provSource'] for m in machine} == {f'service:{sid}'}
+            assert all(m['metadata']['provProb'] == 1.0 for m in machine)
+            assert sorted(glosses[m['id']]['value'] for m in machine) == ['PROG', 'come', 'house']
+            # The person's ke-di is as it was.
+            person = sorted((m['metadata']['form'], glosses[m['id']]['value']) for m in morphs
+                            if 'prov' not in (m.get('metadata') or {}))
+            assert person == [('di', 'Y'), ('ke', 'X')]
+
+            # --- the off switch ---
+            admin.projects.set_config(pid, 'igt', 'trainedModels', {'enabled': False})
+            host.sync()
+            assert host.channels == {}
+            # Forgotten: no member sees it, and an admin sees only the
+            # account's claim on the id (seen: false).
+            def listed():
+                return [s for s in admin.messages.discover_services(pid)
+                        if s['service_id'] == sid and s.get('seen') is not False]
+            deadline = time.monotonic() + 20
+            while listed() and time.monotonic() < deadline:
+                time.sleep(1)
+                host.sync()
+            assert listed() == []
+
+            # And the trainer says so.
+            cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                      '--plugin', 'lookup', '--project', pid])
+            status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
+            assert status['fields'][gloss]['state'] == 'off'
+        finally:
+            host.stop()
+    finally:
+        admin.projects.delete(pid)

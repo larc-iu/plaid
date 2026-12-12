@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "larc-plaid-models"
+version = "0.0.0"
+description = "Models trained on a Plaid IGT project's own analyses, offered back to it as services"
+requires-python = ">=3.11"
+# A model's own libraries (CWoMP's torch and sentence-transformers) are not
+# dependencies: a plug-in imports them only when it trains or loads a model,
+# and runs in the environment that model needs.
+dependencies = ["larc-plaid-client"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+plaid-models = "plaid_models.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/plaid_models"]

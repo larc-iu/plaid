@@ -1,0 +1,45 @@
+"""The records file: runs, the switch to a new model and back, and each field's state."""
+
+from plaid_models.records import Records
+
+
+def test_a_run_keeps_its_json_columns(tmp_path):
+    r = Records(tmp_path / 'r.sqlite')
+    rid = r.add_run(project_id='p', field_id='f', plugin='lookup', status='training',
+                    split={'unit': 'document', 'held_out_ids': ['d1']}, snapshot={'documents': {'d1': 3}})
+    r.update_run(rid, status='trained', scores={'word_accuracy': 0.5, 'words': 4})
+    run = r.run(rid)
+    assert run['split'] == {'unit': 'document', 'held_out_ids': ['d1']}
+    assert run['scores']['words'] == 4 and run['status'] == 'trained'
+    assert r.last_run('p', 'f')['id'] == rid
+    assert r.last_run('p', 'f', status='failed') is None
+    assert [x['id'] for x in r.runs('p')] == [rid]
+
+
+def test_promote_keeps_the_one_before_and_rollback_swaps_them(tmp_path):
+    r = Records(tmp_path / 'r.sqlite')
+    assert r.promote('p', 'f', 'r1') is None
+    assert r.promote('p', 'f', 'r2') == 'r1'
+    a = r.active('p', 'f')
+    assert (a.run_id, a.previous_run_id) == ('r2', 'r1')
+    assert r.rollback('p', 'f') == 'r1'
+    a = r.active('p', 'f')
+    assert (a.run_id, a.previous_run_id) == ('r1', 'r2')
+    r.deactivate('p', 'f')
+    assert r.active('p', 'f') is None and r.rollback('p', 'f') is None
+
+
+def test_a_state_says_whether_it_changed(tmp_path):
+    r = Records(tmp_path / 'r.sqlite')
+    assert r.set_state('p', 'f', 'ready', None, 10)
+    assert not r.set_state('p', 'f', 'ready', None, 12)
+    assert r.states('p')['f']['eligible'] == 12
+    assert r.set_state('p', 'f', 'ready', 'kept-incumbent', 12)
+    r.forget_field('p', 'f')
+    assert r.states('p') == {}
+
+
+def test_two_objects_share_one_file(tmp_path):
+    a, b = Records(tmp_path / 'r.sqlite'), Records(tmp_path / 'r.sqlite')
+    a.promote('p', 'f', 'r1')
+    assert b.all_active()[0].run_id == 'r1'

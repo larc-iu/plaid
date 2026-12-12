@@ -1,0 +1,243 @@
+"""The records file: one SQLite database under the home folder that the
+trainer writes and the server reads. It holds every training run, the
+model in use per field (and the one before it), and each field's last
+known state. Core holds none of it.
+
+The switch to a new model is one row update, in one transaction, so the
+server reads either the old model or the new one.
+"""
+
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    field_name TEXT,
+    plugin TEXT NOT NULL,
+    plugin_version TEXT,
+    status TEXT NOT NULL,          -- training | trained | failed | not-enough-data
+    reason TEXT,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    eligible INTEGER,
+    digest TEXT,                   -- of the data snapshot: documents with versions, field, plug-in
+    snapshot TEXT,                 -- JSON {documents: {id: version}, counts: {...}}
+    split TEXT,                    -- JSON {unit, held_out_ids, train, held_out}
+    trained_on TEXT,               -- JSON {documents: [...], sentences: [...]}
+    scores TEXT,                   -- JSON, the plug-in's, on the held-out set
+    incumbent_run_id TEXT,
+    incumbent_scores TEXT,         -- JSON, the incumbent's on the same held-out set
+    decision TEXT,                 -- promoted | kept-incumbent
+    decision_reason TEXT,
+    artifact_path TEXT,
+    artifact_sha256 TEXT,
+    artifact_deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS runs_by_field ON runs (project_id, field_id, started_at);
+CREATE TABLE IF NOT EXISTS active (
+    project_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    previous_run_id TEXT,
+    switched_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, field_id)
+);
+CREATE TABLE IF NOT EXISTS field_state (
+    project_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    state TEXT NOT NULL,           -- not-enough-data | training | ready | failed | off
+    reason TEXT,
+    eligible INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, field_id)
+);
+"""
+
+JSON_COLUMNS = ('snapshot', 'split', 'trained_on', 'scores', 'incumbent_scores')
+
+
+def now_iso() -> str:
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+def new_run_id() -> str:
+    # Sorts by time, so a field's runs list in the order they were made.
+    return time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()) + '-' + uuid.uuid4().hex[:8]
+
+
+@dataclass
+class ActiveModel:
+    project_id: str
+    field_id: str
+    run_id: str
+    previous_run_id: Optional[str]
+    switched_at: str
+
+
+class Records:
+    """The records file at ``path``. Each call opens its own connection, so
+    one object serves the trainer's thread and the server's sync loop."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._conn() as c:
+            c.executescript(SCHEMA)
+
+    @contextmanager
+    def _conn(self):
+        conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute('PRAGMA journal_mode=WAL')
+            yield conn
+        finally:
+            conn.close()
+
+    # --- runs -----------------------------------------------------------------
+
+    def add_run(self, **fields) -> str:
+        run_id = fields.pop('id', None) or new_run_id()
+        fields.setdefault('started_at', now_iso())
+        row = {'id': run_id, **{k: (json.dumps(v) if k in JSON_COLUMNS and v is not None else v)
+                                for k, v in fields.items()}}
+        cols = ', '.join(row)
+        with self._conn() as c:
+            c.execute(f'INSERT INTO runs ({cols}) VALUES ({", ".join("?" * len(row))})', list(row.values()))
+        return run_id
+
+    def update_run(self, run_id: str, **fields) -> None:
+        if not fields:
+            return
+        sets = ', '.join(f'{k} = ?' for k in fields)
+        vals = [json.dumps(v) if k in JSON_COLUMNS and v is not None else v for k, v in fields.items()]
+        with self._conn() as c:
+            c.execute(f'UPDATE runs SET {sets} WHERE id = ?', [*vals, run_id])
+
+    @staticmethod
+    def _run(row) -> Optional[Dict[str, Any]]:
+        if row is None:
+            return None
+        out = dict(row)
+        for k in JSON_COLUMNS:
+            if out.get(k) is not None:
+                out[k] = json.loads(out[k])
+        return out
+
+    def run(self, run_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not run_id:
+            return None
+        with self._conn() as c:
+            return self._run(c.execute('SELECT * FROM runs WHERE id = ?', (run_id,)).fetchone())
+
+    def runs(self, project_id: Optional[str] = None, field_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        q, args = 'SELECT * FROM runs', []
+        conds = []
+        if project_id:
+            conds.append('project_id = ?')
+            args.append(project_id)
+        if field_id:
+            conds.append('field_id = ?')
+            args.append(field_id)
+        if conds:
+            q += ' WHERE ' + ' AND '.join(conds)
+        with self._conn() as c:
+            return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, id', args).fetchall()]
+
+    def last_run(self, project_id: str, field_id: str, status: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        q = 'SELECT * FROM runs WHERE project_id = ? AND field_id = ?'
+        args = [project_id, field_id]
+        if status:
+            q += ' AND status = ?'
+            args.append(status)
+        with self._conn() as c:
+            return self._run(c.execute(q + ' ORDER BY started_at DESC, id DESC LIMIT 1', args).fetchone())
+
+    # --- the model in use -------------------------------------------------------
+
+    def active(self, project_id: str, field_id: str) -> Optional[ActiveModel]:
+        with self._conn() as c:
+            row = c.execute('SELECT * FROM active WHERE project_id = ? AND field_id = ?',
+                            (project_id, field_id)).fetchone()
+        return ActiveModel(**dict(row)) if row else None
+
+    def all_active(self) -> List[ActiveModel]:
+        with self._conn() as c:
+            return [ActiveModel(**dict(r)) for r in
+                    c.execute('SELECT * FROM active ORDER BY project_id, field_id').fetchall()]
+
+    def promote(self, project_id: str, field_id: str, run_id: str) -> Optional[str]:
+        """Make ``run_id`` the field's model, the one in use until now its
+        previous. Returns that previous run id. One transaction."""
+        with self._conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row = c.execute('SELECT run_id FROM active WHERE project_id = ? AND field_id = ?',
+                            (project_id, field_id)).fetchone()
+            previous = row['run_id'] if row else None
+            c.execute('INSERT INTO active (project_id, field_id, run_id, previous_run_id, switched_at) '
+                      'VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_id, field_id) DO UPDATE SET '
+                      'run_id = excluded.run_id, previous_run_id = excluded.previous_run_id, '
+                      'switched_at = excluded.switched_at',
+                      (project_id, field_id, run_id, previous, now_iso()))
+            c.execute('COMMIT')
+        return previous
+
+    def rollback(self, project_id: str, field_id: str) -> Optional[str]:
+        """Put the previous model back in use, the current one becoming the
+        previous. Returns the run now in use, or None when there is no previous."""
+        with self._conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row = c.execute('SELECT run_id, previous_run_id FROM active WHERE project_id = ? AND field_id = ?',
+                            (project_id, field_id)).fetchone()
+            if not row or not row['previous_run_id']:
+                c.execute('ROLLBACK')
+                return None
+            c.execute('UPDATE active SET run_id = ?, previous_run_id = ?, switched_at = ? '
+                      'WHERE project_id = ? AND field_id = ?',
+                      (row['previous_run_id'], row['run_id'], now_iso(), project_id, field_id))
+            c.execute('COMMIT')
+            return row['previous_run_id']
+
+    def deactivate(self, project_id: str, field_id: str) -> None:
+        with self._conn() as c:
+            c.execute('DELETE FROM active WHERE project_id = ? AND field_id = ?', (project_id, field_id))
+
+    # --- each field's state -------------------------------------------------------
+
+    def set_state(self, project_id: str, field_id: str, state: str, reason: Optional[str] = None,
+                  eligible: Optional[int] = None) -> bool:
+        """Record a field's state. Returns whether it changed (state or reason)."""
+        with self._conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            row = c.execute('SELECT state, reason, eligible FROM field_state WHERE project_id = ? AND field_id = ?',
+                            (project_id, field_id)).fetchone()
+            changed = row is None or (row['state'], row['reason']) != (state, reason)
+            c.execute('INSERT INTO field_state (project_id, field_id, state, reason, eligible, updated_at) '
+                      'VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, field_id) DO UPDATE SET '
+                      'state = excluded.state, reason = excluded.reason, eligible = excluded.eligible, '
+                      'updated_at = CASE WHEN field_state.state = excluded.state '
+                      'AND field_state.reason IS excluded.reason THEN field_state.updated_at '
+                      'ELSE excluded.updated_at END',
+                      (project_id, field_id, state, reason, eligible, now_iso()))
+            c.execute('COMMIT')
+        return changed
+
+    def states(self, project_id: str) -> Dict[str, Dict[str, Any]]:
+        with self._conn() as c:
+            return {r['field_id']: dict(r) for r in
+                    c.execute('SELECT * FROM field_state WHERE project_id = ?', (project_id,)).fetchall()}
+
+    def forget_field(self, project_id: str, field_id: str) -> None:
+        """A field that is gone: no model in use, no state. Its runs stay on record."""
+        with self._conn() as c:
+            c.execute('DELETE FROM active WHERE project_id = ? AND field_id = ?', (project_id, field_id))
+            c.execute('DELETE FROM field_state WHERE project_id = ? AND field_id = ?', (project_id, field_id))
