@@ -144,6 +144,17 @@ describe('mediaFingerprintByRange', () => {
     expect(most).toBe(31);
   });
 
+  // The link is the player's own, and Chrome lets one request at a time use
+  // a URL's cache entry: through the cache the reads went one after another,
+  // and a seek of the player's waited behind them all.
+  it('reads past the browser cache', async () => {
+    const server = serving(noise(3, 1_920_044));
+    vi.stubGlobal('fetch', server.fetch);
+    await mediaFingerprintByRange('link:rec');
+    expect(server.fetch).toHaveBeenCalledTimes(32);
+    for (const [, init] of server.fetch.mock.calls) expect(init.cache).toBe('no-store');
+  });
+
   it('gives null where the server answers no range, and reads none of the whole file', async () => {
     const bytes = noise(3, 1_920_044);
     const server = serving(bytes, { status: 200 });

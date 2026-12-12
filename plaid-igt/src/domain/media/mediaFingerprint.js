@@ -80,8 +80,13 @@ export async function mediaFingerprintByRange(url, { signal } = {}) {
     const stop = () => controller.abort();
     signal?.addEventListener('abort', stop);
     try {
+      // Past the browser's cache. Chrome lets one request at a time use a
+      // URL's cache entry, and this is the player's own link: the 32 reads
+      // went one round trip after another, and a seek of the player's,
+      // queued behind them, played seconds late. Each is read once.
       const response = await fetch(url, {
         headers: { Range: `bytes=${from}-${to - 1}` },
+        cache: 'no-store',
         signal: controller.signal,
       });
       const range = response.headers?.get('Content-Range') ?? '';
