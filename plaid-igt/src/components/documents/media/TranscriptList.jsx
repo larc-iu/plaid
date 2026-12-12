@@ -2168,13 +2168,14 @@ export const TranscriptList = memo(function TranscriptList({
   // New segment row if it is drawn already, 'new' (Enter) goes to the New
   // segment row, drawing it, and 'back' (a delete or discard of the row by
   // key) goes to the live row before it, or with none to the New segment row
-  // (Luke 2026-12-12: the arrows do not reach a row that is not drawn). A row gone since it was shown (deleted, or a proposal
-  // just made a segment) is passed over, by the document as it is now: a
-  // segment no longer in it, a proposal a segment now hides by the rule the
-  // list shows proposals by. A row no longer shown at all (a proposal whose
-  // accept has already drawn it as a segment) steps by `fromTime`, its start,
-  // as the list did before it stepped by row: to the first row starting
-  // after it, or the last starting before it.
+  // (Luke 2026-12-12: the arrows do not reach a row that is not drawn). A row
+  // gone since it was shown (deleted, or a proposal just made a segment) is
+  // passed over, by the document as it is now: a segment no longer in it, a
+  // proposal a segment now hides by the rule the list shows proposals by. A
+  // row no longer shown at all (a proposal whose accept has already drawn it
+  // as a segment) steps by `fromTime`, its start, as the list did before it
+  // stepped by row: to the first row starting after it, or the last starting
+  // before it.
   // The New segment row shows only while a new segment is being made (Luke
   // 2026-12-12): while a stretch is marked on the timeline, while the focus
   // is in the row, and while it holds typed text. Else it is not drawn. In a
