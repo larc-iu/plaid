@@ -40,7 +40,7 @@ import { MIN_SEGMENT, rangeProblem } from '../../../domain/alignmentTimes.js';
 import { allAsLabelled } from '../../../domain/placeholderSpeakers.js';
 import { TimecodeField } from './TimecodeField.jsx';
 import { useRunningTime } from './playbackClock.js';
-import { setStickySpeaker, useStickySpeaker } from './stickySpeaker.js';
+import { offeredSpeaker, setStickySpeaker, useStickySpeaker } from './stickySpeaker.js';
 import { keys } from '@/lib/keymap.js';
 import { settledId, stableKey } from '@ui/domain/pendingIds.js';
 import { useEditLog } from '@ui/hooks/useEditLog.js';
@@ -1141,6 +1141,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   textRef,
   documentId,
   onFocusRow,
+  segments,
 }) {
   const [draft, setDraft] = useState('');
   // 'new' or 'align' (Existing text).
@@ -1155,7 +1156,9 @@ const NewSegmentRow = memo(function NewSegmentRow({
   // The speaker of the segment saved last in this document, here or anywhere
   // else on the tab (a proposal, the timeline). A speaker typed into the box
   // stays, whatever is saved elsewhere, until this row makes its segment.
-  const sticky = useStickySpeaker(documentId);
+  // None over a stretch on a segment of that speaker (offeredSpeaker).
+  const remembered = useStickySpeaker(documentId);
+  const sticky = offeredSpeaker(remembered, segments, stretch);
   const [speaker, setSpeaker] = useState(sticky);
   const speakerTyped = useRef(false);
   useEffect(() => {
@@ -1240,7 +1243,8 @@ const NewSegmentRow = memo(function NewSegmentRow({
         speaker: sp,
       });
       if (!ok) return; // the document said why
-      setStickySpeaker(documentId, sp);
+      // A speaker left out over a segment of the same one stays remembered.
+      if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
       speakerTyped.current = false;
       leaveAlign();
       if (stretch) onClearStretch?.();
@@ -1263,7 +1267,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
         speaker: sp,
       });
       if (!ok) return;
-      setStickySpeaker(documentId, sp);
+      if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
       speakerTyped.current = false;
       if (draftNow.current === draft) setDraft('');
       onClearStretch?.();
@@ -2355,6 +2359,7 @@ export const TranscriptList = memo(function TranscriptList({
             onFocusRow={handleFocusNew}
             textRef={newTextRef}
             documentId={doc.id}
+            segments={doc.alignmentTokens}
           />
         </div>
       )}

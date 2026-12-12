@@ -4,6 +4,7 @@ import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
 import { createPlaybackClock } from './playbackClock.js';
 import { notifyError } from '@/utils/feedback';
+import { setStickySpeaker } from './stickySpeaker.js';
 
 vi.mock('@/utils/feedback', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -171,6 +172,49 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
     const r = await renderComponent(element(doc, makeOps({ selection: { start: 0, end: 1.5 } })));
     expect(row(r.container).dataset.newSegment).toBe('playback');
     await r.unmount();
+  });
+});
+
+describe('the speaker saved last, over a stretch dragged from inside a segment', () => {
+  // "the" is Ana's, 0 to 1.5 s, and Ana is the speaker saved last.
+  const ANA = [
+    { id: 'a', begin: 0, end: 3, metadata: { timeBegin: 0, timeEnd: 1.5, speaker: 'Ana' } },
+  ];
+  const speakerBox = (root) => root.querySelector('input[aria-label="New segment speaker"]');
+
+  it('is not offered over a segment of that speaker, and the save asks for none', async () => {
+    setStickySpeaker('doc-1', 'Ana');
+    const doc = makeDoc({ body: 'the cat sat', tokens: ANA });
+    const ops = makeOps({ selection: { start: 1, end: 3, free: true } });
+    const r = await renderComponent(element(doc, ops));
+    expect(speakerBox(r.container).value).toBe('');
+    await r.step(() => setValue(newText(r.container), 'hm'));
+    await r.step(() => press(newText(r.container), 'Enter'));
+    expect(doc.createAlignment).toHaveBeenCalledWith({
+      text: 'hm',
+      timeBegin: 1,
+      timeEnd: 3,
+      speaker: '',
+    });
+    await r.unmount();
+    // Still the speaker saved last, for the next stretch clear of her.
+    const next = await renderComponent(
+      element(doc, makeOps({ selection: { start: 4, end: 6, free: true } })),
+    );
+    expect(speakerBox(next.container).value).toBe('Ana');
+    await next.unmount();
+    setStickySpeaker('doc-1', '');
+  });
+
+  it('is offered over a segment of another speaker', async () => {
+    setStickySpeaker('doc-1', 'Ben');
+    const doc = makeDoc({ body: 'the cat sat', tokens: ANA });
+    const r = await renderComponent(
+      element(doc, makeOps({ selection: { start: 1, end: 3, free: true } })),
+    );
+    expect(speakerBox(r.container).value).toBe('Ben');
+    await r.unmount();
+    setStickySpeaker('doc-1', '');
   });
 });
 

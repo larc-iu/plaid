@@ -26,3 +26,21 @@ const subscribe = (listener) => {
 /** The document's sticky speaker, drawn again whenever a save changes it. */
 export const useStickySpeaker = (documentId) =>
   useSyncExternalStore(subscribe, () => getStickySpeaker(documentId));
+
+/**
+ * The sticky speaker as offered over `stretch` (`{start, end}` or null): none
+ * where the stretch overlaps a segment of that speaker, since one voice never
+ * overlaps itself and the save would be refused. A stretch dragged from inside
+ * a segment is an overlap meant, and the save then gives it a placeholder
+ * (placeholderSpeakers.js).
+ */
+export const offeredSpeaker = (sticky, segments, stretch) => {
+  if (!sticky || !stretch) return sticky;
+  const clash = (segments || []).some(
+    (tok) =>
+      (tok.metadata?.speaker || '').trim() === sticky &&
+      (tok.metadata?.timeBegin ?? 0) < stretch.end &&
+      (tok.metadata?.timeEnd ?? tok.metadata?.timeBegin ?? 0) > stretch.start,
+  );
+  return clash ? '' : sticky;
+};
