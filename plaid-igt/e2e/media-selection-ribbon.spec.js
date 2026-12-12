@@ -119,7 +119,7 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
     expect(Math.abs(st.x - x(1))).toBeLessThan(3);
     expect(Math.abs(st.y + st.height - t.y)).toBeLessThan(3);
   }
-  for (const name of ['Play selection', 'Split', 'Merge']) {
+  for (const name of ['Play selection', 'Split', 'Merge', 'Delete segment']) {
     await expect(ribbon.getByRole('button', { name, exact: true })).toBeVisible();
   }
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveCount(1);
@@ -139,6 +139,8 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   expect(await focusedName()).toBe('Split');
   await page.keyboard.press('Tab');
   expect(await focusedName()).toBe('Merge');
+  await page.keyboard.press('Tab');
+  expect(await focusedName()).toBe('Delete segment');
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await clickAt(2.5);
 
@@ -255,6 +257,17 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
     expect(r.x).toBeLessThan(x(37));
     expect(r.x + r.width).toBeGreaterThan(x(37));
   }
+  // Its last button is the proposal row's ×: it discards the proposal, and
+  // the ribbon goes with it.
+  {
+    const discard = ribbon.getByRole('button', { name: 'Discard proposed segment', exact: true });
+    await expect(discard).toHaveAttribute('aria-keyshortcuts', 'Alt+Delete');
+    await discard.click();
+    await expect(page.getByLabel('Proposed segment at 0:37.000, text')).toHaveCount(0, {
+      timeout: 10000,
+    });
+    await expect(ribbon).toHaveCount(0);
+  }
 
   // A stretch dragged out in a gap has Play only.
   {
@@ -346,6 +359,80 @@ test('the stem reaches a block in the lower lane', async ({ page }) => {
     expect(Math.abs(st.y + st.height - (t.y + t.height / 2))).toBeLessThan(3);
     const r = await ribbon.boundingBox();
     expect(Math.abs(st.y - (r.y + r.height))).toBeLessThan(3);
+  } finally {
+    await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
+  }
+});
+
+// The ribbon's trash is the row's: a plain segment goes at once, with its
+// text, and one whose text has annotations asks first, at its row.
+test("the ribbon's trash deletes as the row's does", async ({ page }) => {
+  test.setTimeout(60_000);
+  const { projectId: pid, documentId: did } = await createScratchProject({
+    name: `media ribbon trash ${Date.now()}`,
+    docName: 'ribbon trash',
+    body: 'aa bb cc',
+  });
+  try {
+    await client.documents.uploadMedia(
+      did,
+      new File([wavBytes(12)], 'trash.wav', { type: 'audio/wav' }),
+    );
+    const raw = await client.documents.get(did, true);
+    const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
+    const of = (role) => tl.tokenLayers.find((l) => roleOf(l) === role);
+    const segment = (begin, timeBegin) => ({
+      tokenLayerId: of(ROLES.TIME_ALIGNMENT).id,
+      text: tl.text.id,
+      begin,
+      end: begin + 2,
+      metadata: { timeBegin, timeEnd: timeBegin + 2 },
+    });
+    await client.tokens.bulkCreate([segment(0, 1), segment(3, 4), segment(6, 7)]);
+    // A note on the word in the second segment, made a word if it is not one.
+    const W = of(ROLES.WORD);
+    if (!W.tokens?.some((w) => w.begin === 3)) {
+      await client.tokens.bulkCreate([{ tokenLayerId: W.id, text: tl.text.id, begin: 3, end: 5 }]);
+    }
+    const words = (await client.documents.get(did, true)).textLayers
+      .find((l) => roleOf(l) === ROLES.BASELINE)
+      .tokenLayers.find((l) => roleOf(l) === ROLES.WORD).tokens;
+    const notes = await client.spanLayers.create(W.id, 'Notes');
+    await client.spans.create(notes.id, [words.find((w) => w.begin === 3).id], 'n');
+
+    await seedAuth(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/#/projects/${pid}/documents/${did}?tab=media`);
+    const track = page.locator('[data-timeline="track"]');
+    await expect(track).toBeVisible({ timeout: 20000 });
+    await expect(page.getByLabel('Segment 3 text')).toBeVisible({ timeout: 20000 });
+    const ribbon = page.locator('[data-selection-ribbon]');
+    const clickAt = async (sec) => {
+      const t = await track.boundingBox();
+      await page.mouse.click(t.x + (sec * t.width) / 12, t.y + 60);
+    };
+    const trash = ribbon.getByRole('button', { name: 'Delete segment', exact: true });
+
+    // Plain: gone at once, with its text, and the ribbon with it.
+    await clickAt(2);
+    await expect(trash).toBeVisible();
+    await expect(trash).toHaveAttribute('aria-keyshortcuts', 'Alt+Delete');
+    await trash.click();
+    await expect(page.getByLabel('Segment 3 text')).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByLabel('Segment 1 text')).toHaveValue('bb');
+    await expect(ribbon).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Annotated: the row's question first, and nothing goes until it is answered.
+    await clickAt(5);
+    await trash.click();
+    const ask = page.getByRole('dialog');
+    await expect(ask).toContainText(/annotation/);
+    await expect(page.getByLabel('Segment 2 text')).toBeVisible();
+    await ask.getByRole('button', { name: 'Delete text' }).click();
+    await expect(page.getByLabel('Segment 2 text')).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByLabel('Segment 1 text')).toHaveValue('cc');
+    await expect(ribbon).toHaveCount(0);
   } finally {
     await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
   }
