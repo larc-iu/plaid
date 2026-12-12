@@ -9,6 +9,7 @@ score and the incumbent's on the same held-out set, and the better of the
 two in use. The project's status is published after each state change.
 """
 
+import fcntl
 import hashlib
 import json
 import shutil
@@ -115,6 +116,18 @@ class Trainer:
     # --- the pass ---------------------------------------------------------------
 
     def run(self, project_ids: Optional[List[str]] = None) -> None:
+        # One pass at a time per home: two would train the same field at
+        # once, and one's retention would delete the other's candidate.
+        with open(self.home.path / 'train.lock', 'w') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit(f'Another training pass is running on {self.home.path}.') from None
+            # Scratch a killed pass left behind.
+            shutil.rmtree(self.home.path / 'work', ignore_errors=True)
+            self._run(project_ids)
+
+    def _run(self, project_ids: Optional[List[str]]) -> None:
         wanted = set(project_ids or [])
         for p in self.client.projects.list() or []:
             if wanted and p['id'] not in wanted:

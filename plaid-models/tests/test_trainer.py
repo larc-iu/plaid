@@ -288,3 +288,14 @@ def test_the_trainer_writes_the_status_key_and_nothing_else(tmp_path):
     assert {(ns, key) for ns, key, _ in client.config_writes} == {('igt', 'trainedModelsStatus')}
     assert client.project['config']['igt']['trainedModels'] == {'enabled': False}
 
+
+def test_one_pass_at_a_time_per_home(tmp_path):
+    import fcntl
+    home = Home(tmp_path)
+    with open(home.path / 'train.lock', 'w') as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(SystemExit, match='Another training pass'):
+            trainer(F.FakeClient(F.project(), docs(12)), home).run()
+    (home.path / 'work' / 'killed-run').mkdir(parents=True)
+    trainer(F.FakeClient(F.project(), docs(12)), home).run()
+    assert not (home.path / 'work' / 'killed-run').exists()
