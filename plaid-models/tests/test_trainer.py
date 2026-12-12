@@ -320,3 +320,25 @@ def test_one_pass_at_a_time_per_home(tmp_path):
     (home.path / 'work' / 'killed-run').mkdir(parents=True)
     trainer(F.FakeClient(F.project(), docs(12)), home).run()
     assert not (home.path / 'work' / 'killed-run').exists()
+
+
+def test_a_field_the_plugin_cannot_train_ends_with_nothing_to_score(tmp_path):
+    """A plug-in's ``can_train`` says no (CWoMP: its calibration set has no
+    word its training can evaluate): nothing trains, nothing fails, and the
+    field reads not-enough-data with nothing-to-score."""
+    spy = Spy()
+    spy.can_train = lambda examples: False
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home, 'spy', spy)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
+    assert spy.trained == []
+    [run] = home.records.runs(F.PID, F.GLOSS)
+    assert run['status'] == 'not-enough-data' and run['reason'] == 'nothing-to-score'
+    f = status_of(client)['fields'][F.GLOSS]
+    assert (f['state'], f['reason']) == ('not-enough-data', 'nothing-to-score')
+    # Once it can, it trains.
+    spy.can_train = lambda examples: True
+    trainer(client, home, 'spy', spy).run()
+    assert len(spy.trained) == 1

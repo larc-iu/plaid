@@ -326,6 +326,9 @@ class Trainer:
         failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
                          else None)
         decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest)
+        can_train = getattr(self.plugin, 'can_train', None)
+        if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
+            decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
         self.decisions[pid][f.id] = decision
         self.log(f'  {f.name} ({f.id}): {eligible} eligible sentences, split by {sp.unit} '
                  f'({len(sp.train)} train, {len(sp.held_out)} held out): {decision.action}, {decision.reason}.')
