@@ -39,8 +39,8 @@ CREATE TABLE IF NOT EXISTS runs (
     decision TEXT,                 -- promoted | kept-incumbent
     decision_reason TEXT,
     artifact_path TEXT,
-    artifact_sha256 TEXT,
-    artifact_deleted INTEGER NOT NULL DEFAULT 0
+    artifact_deleted INTEGER NOT NULL DEFAULT 0,
+    closed_at TEXT                 -- its project or field is gone, and its files with it
 );
 CREATE INDEX IF NOT EXISTS runs_by_field ON runs (project_id, field_id, started_at);
 CREATE TABLE IF NOT EXISTS active (
@@ -236,8 +236,40 @@ class Records:
             return {r['field_id']: dict(r) for r in
                     c.execute('SELECT * FROM field_state WHERE project_id = ?', (project_id,)).fetchall()}
 
-    def forget_field(self, project_id: str, field_id: str) -> None:
-        """A field that is gone: no model in use, no state. Its runs stay on record."""
+    def close(self, project_id: str, field_id: Optional[str] = None) -> None:
+        """A project, or one field of it, that is gone: no model in use, no
+        state, and its runs marked closed with their files deleted (the
+        caller deletes the folders). The runs stay on record."""
+        where, args = 'project_id = ?', [project_id]
+        if field_id is not None:
+            where += ' AND field_id = ?'
+            args.append(field_id)
         with self._conn() as c:
-            c.execute('DELETE FROM active WHERE project_id = ? AND field_id = ?', (project_id, field_id))
-            c.execute('DELETE FROM field_state WHERE project_id = ? AND field_id = ?', (project_id, field_id))
+            c.execute('BEGIN IMMEDIATE')
+            c.execute(f'DELETE FROM active WHERE {where}', args)
+            c.execute(f'DELETE FROM field_state WHERE {where}', args)
+            c.execute(f'UPDATE runs SET artifact_deleted = 1, closed_at = COALESCE(closed_at, ?) WHERE {where}',
+                      [now_iso(), *args])
+            c.execute('COMMIT')
+
+    def project_ids(self) -> List[str]:
+        """Every project the records know, closed ones aside."""
+        with self._conn() as c:
+            rows = c.execute('SELECT project_id FROM runs WHERE closed_at IS NULL UNION '
+                             'SELECT project_id FROM active UNION SELECT project_id FROM field_state').fetchall()
+        return sorted(r[0] for r in rows)
+
+    def field_ids(self, project_id: str) -> List[str]:
+        """Every field of a project the records know, closed ones aside."""
+        with self._conn() as c:
+            rows = c.execute('SELECT field_id FROM runs WHERE project_id = ? AND closed_at IS NULL UNION '
+                             'SELECT field_id FROM active WHERE project_id = ? UNION '
+                             'SELECT field_id FROM field_state WHERE project_id = ?',
+                             (project_id,) * 3).fetchall()
+        return sorted(r[0] for r in rows)
+
+    def interrupted_runs(self) -> List[Dict[str, Any]]:
+        """Runs left ``training`` by a pass that was killed."""
+        with self._conn() as c:
+            return [self._run(r) for r in
+                    c.execute("SELECT * FROM runs WHERE status = 'training' ORDER BY rowid").fetchall()]

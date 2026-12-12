@@ -68,7 +68,7 @@ def test_a_first_pass_trains_records_and_publishes(tmp_path):
     assert run['plugin'] == 'lookup' and run['field_name'] == 'Gloss'
     assert run['split']['unit'] == 'document' and run['split']['held_out_ids']
     assert set(run['snapshot']['documents']) == {f'd{i}' for i in range(12)}
-    assert Path(run['artifact_path']).is_dir() and len(run['artifact_sha256']) == 64
+    assert Path(run['artifact_path']).is_dir()
     assert run['scores']['words'] > 0 and run['scores']['word_accuracy'] == 1.0
     assert home.records.active(F.PID, F.GLOSS).run_id == run['id']
     st = status_of(client)
@@ -226,6 +226,7 @@ def test_a_dry_run_writes_nothing(tmp_path):
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
     assert home.records.runs() == [] and client.config_writes == []
+    assert not home.cache_dir(F.PID).exists()
 
 
 def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path):
@@ -241,7 +242,9 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     t.run()
     [run] = home.records.runs()
     assert run['status'] == 'failed' and run['reason'] == 'out of memory'
-    assert status_of(client)['fields'][F.GLOSS]['state'] == 'failed'
+    # The status says a code, never the exception's text.
+    assert status_of(client)['fields'][F.GLOSS] == {'state': 'failed', 'reason': 'training-failed',
+                                                     'eligibleSentences': 24}
     t.run()
     assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
     assert len(home.records.runs()) == 1

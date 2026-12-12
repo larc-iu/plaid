@@ -9,8 +9,6 @@ A model's folder is written once, under its run's id, and never changed,
 so the server can load whichever the records name.
 """
 
-import hashlib
-import os
 from pathlib import Path
 
 from .records import Records
@@ -33,18 +31,15 @@ class Home:
     def cache_dir(self, project_id: str) -> Path:
         return self.path / 'cache' / project_id
 
+    def project_models_dir(self, project_id: str) -> Path:
+        return self.path / 'models' / project_id
 
-def tree_sha256(root: Path) -> str:
-    """One checksum over a folder: every file's path and bytes, in path order."""
-    h = hashlib.sha256()
-    root = Path(root)
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames.sort()
-        for name in sorted(filenames):
-            p = Path(dirpath) / name
-            h.update(str(p.relative_to(root)).encode() + b'\0')
-            with open(p, 'rb') as f:
-                for chunk in iter(lambda: f.read(1 << 20), b''):
-                    h.update(chunk)
-            h.update(b'\0')
-    return h.hexdigest()
+    def known_project_dirs(self) -> set:
+        """The project ids with a cache or model folder here."""
+        out = set()
+        for sub in ('cache', 'models'):
+            d = self.path / sub
+            if d.is_dir():
+                out |= {p.name for p in d.iterdir() if p.is_dir()}
+        return out
+

@@ -11,18 +11,37 @@ order rather than being refused: a requester gives up only after a stretch
 of silence, so the wait reports progress while it lasts.
 """
 
+import gc
+import sys
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Hashable, Optional
 
 
+def free_memory() -> None:
+    """Give back what dropped models held: collect them, then hand CUDA's
+    cached blocks back to the driver. torch is used only when something
+    already imported it (the lookup plug-in and the tests never do)."""
+    gc.collect()
+    torch = sys.modules.get('torch')
+    if torch is not None and torch.cuda.is_available() and torch.cuda.is_initialized():
+        torch.cuda.empty_cache()
+
+
 class ModelCache:
-    def __init__(self, capacity: int = 2):
+    """Dropping a model loses the cache's reference only. Its memory is
+    given back by :meth:`free_pending`, which runs before the next load and
+    on each sync of the server, once the request that used it has ended and
+    nothing else refers to it."""
+
+    def __init__(self, capacity: int = 2, on_free: Callable[[], None] = free_memory):
         self.capacity = max(1, int(capacity))
         self._models: 'OrderedDict[Hashable, Any]' = OrderedDict()
         self._pins: Dict[Hashable, int] = {}
         self._lock = threading.Lock()
+        self._on_free = on_free
+        self._pending = False
         #: Keys dropped, in order, for the operator's log and for tests.
         self.dropped = []
 
@@ -33,14 +52,18 @@ class ModelCache:
     @contextmanager
     def using(self, key: Hashable, load: Callable[[], Any]):
         """The model under ``key``, loaded with ``load()`` when it is not,
-        and pinned until the block ends."""
+        and pinned until the block ends. Room is made before a load, so no
+        more than ``capacity`` models are held at once when one can go."""
         with self._lock:
             model = self._models.get(key)
             if model is not None:
                 self._models.move_to_end(key)
+            else:
+                self._evict(room_for=1)
             self._pins[key] = self._pins.get(key, 0) + 1
         try:
             if model is None:
+                self.free_pending()
                 # Loaded outside the lock: a load takes long, and only one
                 # request runs at a time anyway.
                 model = load()
@@ -50,19 +73,28 @@ class ModelCache:
                     self._evict()
             yield model
         finally:
+            model = None
             with self._lock:
                 self._pins[key] -= 1
                 if not self._pins[key]:
                     del self._pins[key]
                 self._evict()
 
-    def _evict(self) -> None:
-        while len(self._models) > self.capacity:
+    def _evict(self, room_for: int = 0) -> None:
+        while len(self._models) > max(0, self.capacity - room_for):
             idle = next((k for k in self._models if k not in self._pins), None)
             if idle is None:
                 return
             del self._models[idle]
             self.dropped.append(idle)
+            self._pending = True
+
+    def free_pending(self) -> None:
+        """Give back the memory of the models dropped since the last call."""
+        with self._lock:
+            pending, self._pending = self._pending, False
+        if pending:
+            self._on_free()
 
     def discard(self, keep: Callable[[Hashable], bool]) -> None:
         """Drop every idle model ``keep`` says no to (a model no channel serves now)."""
@@ -70,6 +102,7 @@ class ModelCache:
             for k in [k for k in self._models if k not in self._pins and not keep(k)]:
                 del self._models[k]
                 self.dropped.append(k)
+                self._pending = True
 
 
 class RequestQueue:

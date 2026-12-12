@@ -110,3 +110,102 @@ def test_a_request_uses_the_pinned_model_and_stamps_the_channels_id():
     morphs = [c['kwargs']['metadata'] for kind, c in client.calls if kind == 'tokens.create']
     assert [m['provSource'] for m in morphs] == ['service:trained-x']
     assert morphs[0]['provProb'] == 0.7
+
+
+# --- one GPU ------------------------------------------------------------------
+
+import os
+
+import pytest
+
+from plaid_models.plugins.cwomp import CwompPlugin, device_visibility
+
+
+@pytest.mark.parametrize('given, visible, inner', [
+    (None, None, None), ('cpu', '', 'cpu'), ('cuda:1', '1', 'cuda:0'), ('1', '1', 'cuda:0'),
+    ('cuda:0', '0', 'cuda:0'), ('GPU-5c1f0e2a-aaaa', 'GPU-5c1f0e2a-aaaa', 'cuda:0'),
+])
+def test_a_device_is_one_visible_gpu_seen_inside_as_the_first(given, visible, inner):
+    assert device_visibility(given) == (visible, inner)
+
+
+@pytest.mark.parametrize('given', ['cuda', 'cuda:0,1', 'gpu1'])
+def test_a_device_that_names_no_single_gpu_is_refused(given):
+    with pytest.raises(SystemExit):
+        CwompPlugin(device=given)
+
+
+def stub_training(p, monkeypatch, body):
+    def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log):
+        body(work, device, log)
+        staged.mkdir(parents=True)
+        (staged / 'model.json').write_text('{}')
+
+    monkeypatch.setattr(p.cw, 'train_model', train_model)
+    monkeypatch.setattr(p.cw, 'cwomp_src', lambda repo: None)
+
+
+EXAMPLES = [{'id': f's{i}', 't': 'a', 'm': 'a', 'g': 'A', 'l': ''} for i in range(20)]
+
+
+def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
+    p = CwompPlugin(device='cuda:3')
+    seen = {}
+
+    def body(work, device, log):
+        # The service's own step runner, on a script that reports what it sees.
+        src = tmp_path / 'repo' / 'src'
+        src.mkdir(parents=True)
+        (src / 'env.py').write_text(
+            'import os, pathlib\n'
+            "pathlib.Path('seen').write_text(os.environ.get('CUDA_VISIBLE_DEVICES', 'unset') + ' '"
+            " + os.environ.get('CUDA_DEVICE_ORDER', 'unset'))\n")
+        p.cw.run_step(sys.executable, 'env.py', [], tmp_path / 'repo', log)
+        seen['device'] = device
+
+    stub_training(p, monkeypatch, body)
+    p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+    assert (tmp_path / 'repo' / 'seen').read_text() == '3 PCI_BUS_ID'
+    assert seen['device'] == 'cuda:0'
+
+
+def test_a_uuid_is_passed_through(tmp_path, monkeypatch):
+    p = CwompPlugin(device='GPU-abc')
+    stub_training(p, monkeypatch, lambda work, device, log: None)
+    p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == 'GPU-abc' and 'CUDA_DEVICE_ORDER' not in os.environ
+
+
+def test_with_several_gpus_visible_and_none_named_training_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '0,1')
+    p = CwompPlugin()
+    stub_training(p, monkeypatch, lambda *a: pytest.fail('trained'))
+    with pytest.raises(RuntimeError, match='refuses on purpose'):
+        p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+    with pytest.raises(SystemExit, match='More than one GPU'):
+        p.preflight()
+    # One visible GPU, or a named one, is fine.
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '1')
+    p.preflight()
+
+
+def test_a_pass_with_several_gpus_and_none_named_records_nothing(tmp_path, monkeypatch):
+    from plaid_models.home import Home
+    from plaid_models.trainer import Trainer
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '0,1')
+    home = Home(tmp_path)
+    client = F.FakeClient(F.project(), [])
+    with pytest.raises(SystemExit):
+        Trainer(client, home, Plugins(), 'cwomp', log=lambda m: None).run()
+    assert home.records.runs() == [] and client.config_writes == []
+
+
+def test_a_failed_training_script_is_an_error_not_an_exit(tmp_path, monkeypatch):
+    p = CwompPlugin(device='cpu')
+
+    def body(work, device, log):
+        raise SystemExit('train_retrieval.py failed (exit 1).')
+
+    stub_training(p, monkeypatch, body)
+    with pytest.raises(RuntimeError, match='train_retrieval.py failed'):
+        p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)

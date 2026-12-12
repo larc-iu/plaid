@@ -115,12 +115,19 @@ class FakeClient:
         self.docs = {d['id']: d for d in docs}
         self.fetched = []
         self.config_writes = []
+        #: Other projects the listing names, by id (not IGT unless their config says).
+        self.others = {}
+        self.list_fails = False
+        self.is_admin = True
         outer = self
 
         class Projects:
             def list(self):
+                if outer.list_fails:
+                    raise ConnectionError('the server is down')
                 return [{'id': outer.project['id'], 'name': outer.project['name'],
-                         'config': copy.deepcopy(outer.project['config'])}]
+                         'config': copy.deepcopy(outer.project['config'])}] + \
+                    [{'id': pid, 'name': pid, 'config': {}} for pid in outer.others]
 
             def get(self, pid):
                 return copy.deepcopy(outer.project)
@@ -132,6 +139,16 @@ class FakeClient:
                 outer.config_writes.append((ns, key, copy.deepcopy(value)))
                 outer.project['config'].setdefault(ns, {})[key] = copy.deepcopy(value)
 
+            def delete_config(self, pid, ns, key, audit_message=None):
+                outer.config_writes.append((ns, key, None))
+                outer.project['config'].get(ns, {}).pop(key, None)
+
+        class Admin:
+            def server(self):
+                if not outer.is_admin:
+                    raise PermissionError('HTTP 403 admin only')
+                return {}
+
         class Documents:
             def get(self, did, include_body=False):
                 outer.fetched.append(did)
@@ -142,6 +159,7 @@ class FakeClient:
                 return {'id': vid, 'items': []}
 
         self.projects, self.documents, self.vocab_layers = Projects(), Documents(), VocabLayers()
+        self.admin = Admin()
 
     def put(self, doc):
         self.docs[doc['id']] = doc

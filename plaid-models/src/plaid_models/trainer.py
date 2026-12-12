@@ -20,13 +20,13 @@ from typing import Callable, Dict, Iterable, List, Optional
 from plaid_client.workflows.igt import project_entry_types
 
 from . import planner
-from .home import Home, tree_sha256
+from .home import Home
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import Field, IgtShape, igt_shape, is_igt, models_enabled
 from .records import now_iso
 from .split import DOCUMENT, Split, split
-from .status import build_status, publish
+from .status import build_status, publish, shown_run
 
 # Field states
 NOT_ENOUGH_DATA = 'not-enough-data'
@@ -35,7 +35,11 @@ READY = 'ready'
 FAILED = 'failed'
 OFF = 'off'
 
+# Published reasons for a failure: codes, never the exception's text, which
+# stays in the records and the log.
 LAST_RUN_FAILED = 'last-run-failed'
+TRAINING_FAILED = 'training-failed'
+INTERRUPTED = 'interrupted: the pass was stopped before this run ended'
 
 
 def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
@@ -105,13 +109,16 @@ class ExampleCache:
 
 class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: str, *,
-                 dry_run: bool = False, log: Callable[[str], None] = print):
+                 dry_run: bool = False, retry_failed: bool = False, log: Callable[[str], None] = print):
         self.client = client
         self.home = home
         self.records = home.records
         self.plugins = plugins
         self.plugin = plugins.get(plugin_name)
         self.dry_run = dry_run
+        #: Train a field again even on the data its last run failed on (a
+        #: failure of the machine rather than of the data, fixed since).
+        self.retry_failed = retry_failed
         self.log = log
         #: Per project id, per field id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
@@ -126,13 +133,19 @@ class Trainer:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit(f'Another training pass is running on {self.home.path}.') from None
-            # Scratch a killed pass left behind.
-            shutil.rmtree(self.home.path / 'work', ignore_errors=True)
+            preflight = getattr(self.plugin, 'preflight', None)
+            if preflight:
+                preflight()
+            if not self.dry_run:
+                # Scratch, and runs, a killed pass left behind.
+                shutil.rmtree(self.home.path / 'work', ignore_errors=True)
+                self._end_interrupted()
             self._run(project_ids)
 
     def _run(self, project_ids: Optional[List[str]]) -> None:
         wanted = set(project_ids or [])
-        for p in self.client.projects.list() or []:
+        listed = self.client.projects.list() or []
+        for p in listed:
             if wanted and p['id'] not in wanted:
                 continue
             if not is_igt(p.get('config')):
@@ -141,6 +154,52 @@ class Trainer:
                 self.project_pass(p['id'])
             except Exception:  # noqa: BLE001 - one project's failure is not the others'
                 self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
+        # Only a whole listing says a project is gone: never one narrowed by
+        # --project, and a listing that failed raised before this.
+        if not wanted:
+            self._prune_projects({p['id'] for p in listed})
+
+    def _end_interrupted(self) -> None:
+        """End as failed the runs a killed pass left ``training``, with
+        their fields' states, and delete any model folder they moved in.
+        Their data is tried again (no digest), since the data did not fail."""
+        for run in self.records.interrupted_runs():
+            pid, fid = run['project_id'], run['field_id']
+            self.log(f'Run {run["id"]} of field {fid} was interrupted: marked failed.')
+            self.records.update_run(run['id'], status='failed', finished_at=now_iso(), reason=INTERRUPTED,
+                                    digest=None, artifact_deleted=1)
+            shutil.rmtree(self.home.model_dir(pid, fid, run['id']), ignore_errors=True)
+            state = (self.records.states(pid).get(fid) or {}).get('state')
+            if state == TRAINING:
+                if self.records.active(pid, fid):
+                    self.records.set_state(pid, fid, READY, LAST_RUN_FAILED, run.get('eligible'))
+                else:
+                    self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
+
+    def _prune_projects(self, listed: set) -> None:
+        """Delete what the home folder holds of projects the server no longer
+        lists (a project delete is a true delete): example cache, model and
+        work folders, and the records closed. Only from an admin's listing,
+        which is every project: another token's would miss the ones it has
+        no role on."""
+        gone = (set(self.records.project_ids()) | self.home.known_project_dirs()) - listed
+        if not gone:
+            return
+        if self.dry_run:
+            self.log(f'Would delete what is kept of {len(gone)} project(s) no longer on the server.')
+            return
+        try:
+            self.client.admin.server()
+        except Exception:  # noqa: BLE001 - not an admin, or not now: prune nothing
+            self.log('The token is not an admin\'s, so its project list may be partial: nothing is pruned.')
+            return
+        for pid in sorted(gone):
+            for run in self.records.runs(pid):
+                shutil.rmtree(self.home.work_dir(run['id']), ignore_errors=True)
+            shutil.rmtree(self.home.cache_dir(pid), ignore_errors=True)
+            shutil.rmtree(self.home.project_models_dir(pid), ignore_errors=True)
+            self.records.close(pid)
+            self.log(f'Project {pid} is no longer on the server: its cache, models and records are closed.')
 
     def project_pass(self, project_id: str) -> None:
         project = self.client.projects.get(project_id)
@@ -172,14 +231,18 @@ class Trainer:
         self._publish(project, shape)
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
+        """Close the fields of a project read whole that are gone or lost
+        their gloss role, and delete their model folders."""
         live = {f.id for f in shape.gloss_fields}
-        known = set(self.records.states(project_id)) | {a.field_id for a in self.records.all_active()
-                                                        if a.project_id == project_id}
-        for fid in known - live:
+        folder = self.home.project_models_dir(project_id)
+        on_disk = {p.name for p in folder.iterdir() if p.is_dir()} if folder.is_dir() else set()
+        for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
             if self.dry_run:
+                self.log(f'Field {fid} is no longer a gloss field of project {project_id}: would be closed.')
                 continue
-            self.log(f'Field {fid} is no longer a gloss field of project {project_id}: its model is no longer offered.')
-            self.records.forget_field(project_id, fid)
+            self.log(f'Field {fid} is no longer a gloss field of project {project_id}: its models are deleted.')
+            shutil.rmtree(folder / fid, ignore_errors=True)
+            self.records.close(project_id, fid)
 
     def _examples(self, project, shape, contexts, entry_types):
         """-> ({field id: {document id: [example]}}, {document id: version})."""
@@ -203,11 +266,13 @@ class Trainer:
                     except ValueError as e:  # a Refusal: the document lacks the field or a layer
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []
-                cache.put(d['id'], d.get('version'), fingerprint, got)
+                if not self.dry_run:
+                    cache.put(d['id'], d.get('version'), fingerprint, got)
                 fetched += 1
             for fid in field_ids:
                 by_field[fid][d['id']] = got.get(fid) or []
-        cache.keep_only(versions)
+        if not self.dry_run:
+            cache.keep_only(versions)
         self.log(f'{project.get("name")} ({pid}): {len(docs)} documents, {fetched} read again.')
         return by_field, versions
 
@@ -236,7 +301,8 @@ class Trainer:
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
         digest = data_digest(f.id, self.plugin.name, self.plugin.version, used)
         last = self.records.last_run(pid, f.id)
-        failed_digest = last['digest'] if last and last['status'] == 'failed' else None
+        failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
+                         else None)
         decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest)
         self.decisions[pid][f.id] = decision
         self.log(f'  {f.name} ({f.id}): {eligible} eligible sentences, split by {sp.unit} '
@@ -260,7 +326,8 @@ class Trainer:
                 keep_reason = prior.get('reason') if prior.get('state') == READY else None
                 self.records.set_state(pid, f.id, READY, keep_reason, eligible)
             elif last and last['status'] == 'failed':
-                self.records.set_state(pid, f.id, FAILED, last.get('reason'), eligible)
+                self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
+                self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
             return
         self.train_field(project, shape, f, ctx, by_doc, sp, eligible, digest, used, active_run)
 
@@ -285,27 +352,29 @@ class Trainer:
             made = plugin.train(list(sp.train), work, ctx, self.log)
             final.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(made), str(final))
-            checksum = tree_sha256(final)
-            self.records.update_run(run_id, artifact_path=str(final), artifact_sha256=checksum)
+            self.records.update_run(run_id, artifact_path=str(final))
             scores = plugin.score(final, list(sp.held_out), self.log)
             inc_scores, comparable = self._score_incumbent(active_run, sp)
             choice = planner.choose(scores, inc_scores, comparable)
-            if choice.action == planner.PROMOTE:
-                self.records.promote(pid, f.id, run_id)
+            # Recorded before the switch: a pass killed between the two
+            # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,
                                     incumbent_scores=inc_scores, decision=choice.action,
                                     decision_reason=choice.reason)
+            if choice.action == planner.PROMOTE:
+                self.records.promote(pid, f.id, run_id)
             self.log(f'  Held-out word accuracy {_pct(scores)}, incumbent {_pct(inc_scores)}: '
                      f'{choice.action} ({choice.reason}).')
             self.records.set_state(pid, f.id, READY, None if choice.action == planner.PROMOTE else planner.KEEP,
                                    eligible)
-        except Exception as e:  # noqa: BLE001 - recorded, and the model in use stays
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - recorded, and the model in use stays
+            # SystemExit too: CWoMP's training steps say a failed script so.
             self.log(f'  Training failed:\n{traceback.format_exc()}')
             self.records.update_run(run_id, status='failed', finished_at=now_iso(), reason=_short(e))
             if self.records.active(pid, f.id):
                 self.records.set_state(pid, f.id, READY, LAST_RUN_FAILED, eligible)
             else:
-                self.records.set_state(pid, f.id, FAILED, _short(e), eligible)
+                self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
         finally:
             shutil.rmtree(work, ignore_errors=True)
             self._retain(pid, f.id)
@@ -344,7 +413,7 @@ class Trainer:
         actives = {}
         for fid in fids:
             a = self.records.active(pid, fid)
-            actives[fid] = self.records.run(a.run_id) if a else None
+            actives[fid] = shown_run(self.records, pid, fid, self.records.run(a.run_id) if a else None)
         status = build_status(fids, self.records.states(pid), actives)
         if self.dry_run:
             return

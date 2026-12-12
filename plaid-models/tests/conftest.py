@@ -15,3 +15,13 @@ for _name in ('plaid_client', 'plaid_models'):
             f'{_name} is imported from {_spec.origin if _spec else "nowhere"}, not from {REPO}. Run this suite '
             f'with PYTHONPATH={REPO}/plaid-client-py/src:{REPO}/plaid-models/src, as `bb test` does.'
         )
+
+
+@pytest.fixture(autouse=True)
+def no_gpu(monkeypatch):
+    """No test sees a GPU, and none asks nvidia-smi: CUDA_VISIBLE_DEVICES is
+    empty unless a test sets it."""
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '')
+    # Set, then unset: monkeypatch then removes what a test's pin sets.
+    monkeypatch.setenv('CUDA_DEVICE_ORDER', '')
+    monkeypatch.delenv('CUDA_DEVICE_ORDER')

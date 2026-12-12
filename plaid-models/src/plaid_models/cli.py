@@ -55,6 +55,8 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument('--project', action='append', default=[], metavar='ID', help='Only this project (repeatable)')
     t.add_argument('--plugin', default='cwomp', help='The model to train (default: cwomp, also: lookup)')
     t.add_argument('--dry-run', action='store_true', help='Say what would be trained, train and write nothing')
+    t.add_argument('--retry-failed', action='store_true',
+                   help='Train a field again even on the data its last run failed on')
     add_plugin_arguments(t)
 
     s = sub.add_parser('serve', help='Offer the models in use as services')
@@ -84,7 +86,7 @@ def main(argv=None) -> None:
     if args.command == 'train':
         from .trainer import Trainer
         Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin,
-                dry_run=args.dry_run).run(args.project)
+                dry_run=args.dry_run, retry_failed=args.retry_failed).run(args.project)
     elif args.command == 'serve':
         from .serve import Host
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,

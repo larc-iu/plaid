@@ -1,0 +1,179 @@
+"""What ends a run, a field or a project: a training that fails (an exit
+included), a pass killed mid-run, a field that loses its role, a project
+deleted from the server. And what the status shows of a model kept over a
+candidate on a new held-out set."""
+
+from pathlib import Path
+
+import igt_fake as F
+from plaid_models import planner
+from plaid_models.channels import summary_for
+from plaid_models.home import Home
+from plaid_models.plugins import Plugins
+from plaid_models.plugins.lookup import LookupPlugin
+from plaid_models.split import hash_fraction
+from plaid_models.status import shown_run
+from plaid_models.trainer import TRAINING, Trainer
+from test_trainer import Spy, docs, status_of, trainer
+
+
+class Exits(LookupPlugin):
+    """Fails as CWoMP's training steps do, with SystemExit."""
+    name = 'exits'
+    fail = True
+
+    def train(self, examples, workdir, ctx, log):
+        if self.fail:
+            raise SystemExit('train_retrieval.py failed (exit 1).')
+        return super().train(examples, workdir, ctx, log)
+
+
+def exits_trainer(client, home, plugin, **kw):
+    return Trainer(client, home, Plugins(made={'exits': plugin}), 'exits', log=lambda m: None, **kw)
+
+
+def test_a_training_that_exits_ends_failed_not_training(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    exits_trainer(client, home, Exits()).run()
+    [run] = home.records.runs()
+    assert run['status'] == 'failed' and 'train_retrieval.py failed' in run['reason']
+    assert status_of(client)['fields'][F.GLOSS]['state'] == 'failed'
+    assert status_of(client)['fields'][F.GLOSS]['reason'] == 'training-failed'
+    assert not (tmp_path / 'work').exists() or not any((tmp_path / 'work').iterdir())
+
+
+def test_a_failure_leaves_the_model_in_use_serving(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    p = Exits()
+    p.fail = False
+    exits_trainer(client, home, p).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    p.fail = True
+    client.docs.update({d['id']: d for d in docs(30, prefix='g')})  # grown: trains again
+    exits_trainer(client, home, p).run()
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
+    assert home.records.last_run(F.PID, F.GLOSS)['status'] == 'failed'
+    st = status_of(client)['fields'][F.GLOSS]
+    assert st['state'] == 'ready' and st['reason'] == 'last-run-failed' and st['model']
+
+
+def test_a_run_a_killed_pass_left_training_ends_failed_and_is_tried_again(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24, digest='d')
+    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 24)
+    (home.model_dir(F.PID, F.GLOSS, run_id)).mkdir(parents=True)
+    t = trainer(client, home)
+    t.run()
+    old = home.records.run(run_id)
+    assert old['status'] == 'failed' and old['reason'].startswith('interrupted')
+    assert not home.model_dir(F.PID, F.GLOSS, run_id).exists()
+    # The data did not fail, so the field trains again in the same pass.
+    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
+    assert status_of(client)['fields'][F.GLOSS]['state'] == 'ready'
+
+
+def test_a_project_with_no_gloss_field_gets_no_status(tmp_path):
+    proj = F.project()
+    span = proj['text_layers'][0]['token_layers'][2]['span_layers'][0]
+    del span['config']['igt']['lexiconField']
+    client = F.FakeClient(proj, docs(12))
+    trainer(client, Home(tmp_path)).run()
+    assert client.config_writes == []
+
+
+def unrole(client):
+    span = client.project['text_layers'][0]['token_layers'][2]['span_layers'][0]
+    del span['config']['igt']['lexiconField']
+
+
+def test_a_field_that_lost_its_role_is_closed_and_its_files_deleted(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    [run] = home.records.runs()
+    assert Path(run['artifact_path']).is_dir()
+    unrole(client)
+    trainer(client, home).run()
+    [run] = home.records.runs()
+    assert run['closed_at'] and run['artifact_deleted'] == 1
+    assert not (home.project_models_dir(F.PID) / F.GLOSS).exists()
+    assert home.records.active(F.PID, F.GLOSS) is None and home.records.states(F.PID) == {}
+    # Its last field gone, the project's status key is removed, once.
+    assert 'trainedModelsStatus' not in client.project['config']['igt']
+    writes = len(client.config_writes)
+    trainer(client, home).run()
+    assert len(client.config_writes) == writes
+
+
+def test_a_dry_run_closes_no_field(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    unrole(client)
+    trainer(client, home, dry_run=True).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None
+
+
+def gone_project(tmp_path):
+    """A home that trained the demo project, and a server that lists only
+    another project now."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert home.cache_dir(F.PID).is_dir() and home.project_models_dir(F.PID).is_dir()
+    other = F.FakeClient(F.project(), [])
+    other.project['id'] = 'p-other'
+    return home, other
+
+
+def test_a_project_the_server_no_longer_lists_is_pruned(tmp_path):
+    home, other = gone_project(tmp_path)
+    trainer(other, home).run()
+    assert not home.cache_dir(F.PID).exists() and not home.project_models_dir(F.PID).exists()
+    assert home.records.active(F.PID, F.GLOSS) is None
+    assert all(r['closed_at'] for r in home.records.runs(F.PID))
+    assert F.PID not in home.records.project_ids()
+
+
+def test_nothing_is_pruned_from_a_narrowed_failed_or_partial_listing(tmp_path):
+    home, other = gone_project(tmp_path)
+    trainer(other, home).run(['p-other'])
+    trainer(other, home, dry_run=True).run()
+    # Not an admin's token: its listing may miss projects it has no role on.
+    other.is_admin = False
+    trainer(other, home).run()
+    other.is_admin, other.list_fails = True, True
+    try:
+        trainer(other, home).run()
+    except ConnectionError:
+        pass
+    assert home.cache_dir(F.PID).is_dir() and home.project_models_dir(F.PID).is_dir()
+    assert home.records.active(F.PID, F.GLOSS) is not None
+
+
+def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
+    client = F.FakeClient(F.project(), docs(20))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, 'spy', spy).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    first_run = home.records.run(first)
+    # Twenty more documents, some of them held out: a new held-out set.
+    client.docs.update({d['id']: d for d in docs(40)})
+    assert any(hash_fraction(f'd{i}') < 0.1 for i in range(20, 40))
+    spy.accuracy = [0.5, 0.9]
+    trainer(client, home, 'spy', spy).run()
+    last = home.records.last_run(F.PID, F.GLOSS)
+    assert last['decision'] == 'kept-incumbent' and home.records.active(F.PID, F.GLOSS).run_id == first
+    assert last['split']['held_out_ids'] != first_run['split']['held_out_ids']
+    m = status_of(client)['fields'][F.GLOSS]['model']
+    assert m['heldOutDocuments'] == last['split']['held_out_ids']
+    assert m['wordAccuracy'] == 0.9 and m['heldOutWords'] == last['incumbent_scores']['words']
+    assert m['heldOutSentences'] == last['split']['held_out']
+    assert m['trainSentences'] == first_run['split']['train'] and m['trainedAt'] == first_run['finished_at']
+    shown = shown_run(home.records, F.PID, F.GLOSS, first_run)
+    assert '90%' in summary_for('Spy', 'Gloss', shown) or '90.0%' in summary_for('Spy', 'Gloss', shown)

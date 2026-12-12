@@ -380,3 +380,38 @@ def test_the_result_is_the_analyze_shape_and_the_run_is_held_from_the_read():
     kinds = service.client.kinds
     reads = [i for i, k in enumerate(kinds) if k == 'read']
     assert kinds.index('lock') < min(reads) and kinds[-1] == 'unlock'
+
+
+# --- the lexicon a request sets ----------------------------------------------------
+
+def test_a_requests_lexicon_replaces_the_last_ones():
+    """A served model is given each project's confirmed entries per request.
+    Embeddings are kept for the entries in use only, so they do not grow
+    with every request, and an entry is embedded once while it stays."""
+    import contextlib
+
+    class Torch:
+        no_grad = staticmethod(contextlib.nullcontext)
+        stack = staticmethod(lambda xs: list(xs))
+        cat = staticmethod(lambda parts: type('V', (), {'to': lambda self, d: self})())
+
+    class Encoder:
+        encoded = []
+
+        def encode(self, passages, **kw):
+            self.encoded += passages
+            return list(passages)
+
+    class Eos:
+        def unsqueeze(self, d):
+            return 'eos'
+
+    m = object.__new__(cwomp.CwompModel)
+    m.torch, m.encoder, m.eos, m.device = Torch(), Encoder(), Eos(), 'cpu'
+    m.use_spaces, m.trained, m._embedded = False, [('ev', 'house')], {}
+    m.passage = lambda e: f'{e[0]}={e[1]}'
+    m.set_lexicon([('a', 'A')])
+    m.set_lexicon([('b', 'B')])
+    assert set(m._embedded) == {('ev', 'house'), ('b', 'B')}
+    m.set_lexicon([('b', 'B')])
+    assert m.encoder.encoded == ['a=A', 'ev=house', 'b=B']

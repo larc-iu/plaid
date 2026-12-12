@@ -35,7 +35,7 @@ def test_a_state_says_whether_it_changed(tmp_path):
     assert not r.set_state('p', 'f', 'ready', None, 12)
     assert r.states('p')['f']['eligible'] == 12
     assert r.set_state('p', 'f', 'ready', 'kept-incumbent', 12)
-    r.forget_field('p', 'f')
+    r.close('p', 'f')
     assert r.states('p') == {}
 
 

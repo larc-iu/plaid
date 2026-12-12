@@ -16,14 +16,21 @@ Loading the file imports plaid-client only. torch, sentence-transformers and
 CWoMP's own code (a checkout outside the repo, no licence yet, not vendored)
 are imported when a model is trained or loaded, so this plug-in runs in
 CWoMP's environment and nowhere else needs them.
+
+One GPU per process: ``--cwomp-device`` names it, and the process and every
+training script it starts see that GPU alone (``CUDA_VISIBLE_DEVICES``),
+since CWoMP's training spreads over every GPU it can see. With more than
+one visible and none named, it refuses rather than take them all.
 """
 
 import hashlib
 import importlib.util
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Tuple
 
 from plaid_client import TASKS
 
@@ -48,6 +55,40 @@ def file_digest(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()[:8]
 
 
+def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """``--cwomp-device`` as (what ``CUDA_VISIBLE_DEVICES`` is set to, the
+    device named inside the process). One GPU only: ``cuda:1`` or ``1`` (an
+    index as ``nvidia-smi`` lists them), or a UUID such as ``GPU-5c1f...``
+    (``nvidia-smi -L``), each seen inside as ``cuda:0``. ``cpu`` hides every
+    GPU. None is (None, None): nothing is pinned."""
+    if device is None or str(device).strip() == '':
+        return None, None
+    d = str(device).strip()
+    if d == 'cpu':
+        return '', 'cpu'
+    name = d[len('cuda:'):] if d.startswith('cuda:') else d
+    if name.isdigit() or name.startswith(('GPU-', 'MIG-')):
+        return name, 'cuda:0'
+    raise ValueError(f'--cwomp-device {d}: name one GPU, as cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu.')
+
+
+def visible_gpu_count() -> int:
+    """How many GPUs a process started now would see, without importing torch."""
+    visible = os.environ.get('CUDA_VISIBLE_DEVICES')
+    if visible is not None:
+        return len([v for v in visible.split(',') if v.strip() and not v.strip().startswith('-')])
+    try:
+        out = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return len([line for line in out.stdout.splitlines() if line.startswith('GPU ')]) if out.returncode == 0 else 0
+
+
+SPREAD_REFUSAL = ('More than one GPU is visible and no --cwomp-device names one. CWoMP\'s training spreads '
+                  'over every GPU it can see, so plaid-models refuses on purpose rather than take them all. '
+                  'Name one, as --cwomp-device cuda:1 or a GPU UUID from nvidia-smi -L.')
+
+
 class CwompPlugin:
     name = 'cwomp'
     examples_version = '1'
@@ -59,6 +100,10 @@ class CwompPlugin:
         self.cw = load_service_module(self.service_path)
         self.repo = Path(repo) if repo else self.cw.DEFAULT_HOME / 'repo'
         self.device = device
+        try:
+            self.visible, self.inner_device = device_visibility(device)
+        except ValueError as e:
+            raise SystemExit(str(e)) from None
         self.epochs = epochs
         self.version = f'cwomp@{self.cw.CWOMP_COMMIT}+{file_digest(self.service_path)}'
         self._service = None
@@ -70,7 +115,9 @@ class CwompPlugin:
                        help=f'igt_analyze_cwomp.py to load (default: ${SERVICE_ENV}, else this checkout\'s)')
         g.add_argument('--cwomp-repo', default=None,
                        help='The CWoMP checkout (default: ~/.cache/plaid/cwomp/repo)')
-        g.add_argument('--cwomp-device', default=None, help='cuda | cpu | cuda:1 (default: auto)')
+        g.add_argument('--cwomp-device', default=None,
+                       help='The one GPU to use: cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu. Required '
+                            'when more than one GPU is visible')
         g.add_argument('--cwomp-epochs', type=int, default=None,
                        help='Epochs for both stages (default: CWoMP\'s, 1000 under 100 sentences, else 100)')
 
@@ -78,6 +125,35 @@ class CwompPlugin:
     def from_args(cls, args) -> 'CwompPlugin':
         return cls(getattr(args, 'cwomp_service', None), getattr(args, 'cwomp_repo', None),
                    getattr(args, 'cwomp_device', None), getattr(args, 'cwomp_epochs', None))
+
+    # --- the one GPU -----------------------------------------------------------
+
+    def pin(self) -> None:
+        """Make the named device the only one this process and every process
+        it starts can see, as CUDA_VISIBLE_DEVICES: CWoMP's training scripts
+        wrap their model in DataParallel over every visible GPU, whatever
+        device they are told. Refuses, when no device is named and more than
+        one GPU is visible. Run before torch first touches CUDA."""
+        if self.visible is None:
+            if visible_gpu_count() > 1:
+                raise RuntimeError(SPREAD_REFUSAL)
+            return
+        torch = sys.modules.get('torch')
+        if (torch is not None and torch.cuda.is_initialized()
+                and os.environ.get('CUDA_VISIBLE_DEVICES') != self.visible):
+            raise RuntimeError('CUDA was started in this process before plaid-models could pin '
+                               f'--cwomp-device {self.device}. Start it again.')
+        if self.visible and not self.visible.startswith(('GPU-', 'MIG-')):
+            # Indices as nvidia-smi numbers them, not CUDA's fastest-first order.
+            os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
+        os.environ['CUDA_VISIBLE_DEVICES'] = self.visible
+
+    def preflight(self) -> None:
+        """What the commands check before a pass or a server starts."""
+        try:
+            self.pin()
+        except RuntimeError as e:
+            raise SystemExit(str(e)) from None
 
     # --- the service, as a request handler --------------------------------------
 
@@ -97,7 +173,12 @@ class CwompPlugin:
         svc.client = ctx.client
         svc.service_id = ctx.service_id
         svc.model_for = lambda project_id: model
-        svc.process_request(request_data, response_helper)
+        try:
+            svc.process_request(request_data, response_helper)
+        finally:
+            # No reference to the model outlives the request, so a model the
+            # cache drops is freed.
+            svc.model_for = lambda project_id: None
 
     # --- data, training, scoring ------------------------------------------------
 
@@ -112,20 +193,25 @@ class CwompPlugin:
             raise RuntimeError(str(e)) from None
 
     def train(self, examples, workdir: Path, ctx, log) -> Path:
+        self.pin()
         self._checkout()
         trn, dev = self.cw.split_records(list(examples))
         log(f'{len(trn)} sentences to train on, {len(dev)} of them set aside for calibration.')
         work, staged = Path(workdir) / 'work', Path(workdir) / 'model'
         manifest = {'project_id': ctx.project_id, 'gloss_field': ctx.field_name,
                     'gloss_field_id': ctx.field_id, 'translation_field': ctx.translation_field}
-        self.cw.train_model(work, staged, trn, dev, repo=self.repo, epochs=self.epochs, device=self.device,
-                            manifest=manifest, log=log)
+        try:
+            self.cw.train_model(work, staged, trn, dev, repo=self.repo, epochs=self.epochs,
+                                device=self.inner_device, manifest=manifest, log=log)
+        except SystemExit as e:  # a training script failed: the command's way to say it, not a host's
+            raise RuntimeError(str(e)) from None
         shutil.rmtree(work, ignore_errors=True)
         return staged
 
     def load(self, artifact: Path):
+        self.pin()
         self._checkout()
-        return self.cw.CwompModel(Path(artifact), self.repo, device=self.device)
+        return self.cw.CwompModel(Path(artifact), self.repo, device=self.inner_device)
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)

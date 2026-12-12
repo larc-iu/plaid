@@ -29,6 +29,7 @@ from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_servi
 from .home import Home
 from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
+from .status import shown_run
 
 
 def waiting_message(ahead: int) -> str:
@@ -156,7 +157,7 @@ class Host:
                 except Exception as e:  # noqa: BLE001 - a plug-in that cannot load serves nothing
                     self.log(f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}')
                     continue
-                spec = channel_spec(run, f, plugin)
+                spec = channel_spec(shown_run(self.records, pid, a.field_id, run), f, plugin)
                 out[spec.key] = spec
         return out
 
@@ -183,6 +184,7 @@ class Host:
         self._forget_stale(projects, desired)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
         self.cache.discard(lambda run_id: run_id in serving_runs)
+        self.cache.free_pending()
         return True
 
     def _open(self, spec: ChannelSpec) -> None:
@@ -250,7 +252,17 @@ class Host:
         for key in list(self.channels):
             self._close(key)
 
+    def preflight(self) -> None:
+        """Each plug-in a model in use needs checks its setup (CWoMP: one
+        GPU) before anything loads."""
+        for name in sorted({r['plugin'] for r in (self.records.run(a.run_id) for a in self.records.all_active())
+                            if r}):
+            check = getattr(self.plugins.get(name), 'preflight', None)
+            if check:
+                check()
+
     def run_forever(self) -> None:
+        self.preflight()
         self.log(f'plaid-models serving from {self.home.path}, syncing every {self.sync_interval:g}s. '
                  'Ctrl+C to stop.')
         try:

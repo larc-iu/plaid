@@ -403,7 +403,7 @@ class CwompModel:
 
     def set_lexicon(self, entries) -> None:
         """The entries the decoder picks from: the trained lexicon plus whatever
-        the project has confirmed since. New entries are embedded once."""
+        the project has confirmed since. New entries are embedded once, and kept while they stay in it."""
         torch = self.torch
         lexicon = sorted(set(entries) | set(self.trained))
         new = [e for e in lexicon if e not in self._embedded]
@@ -413,6 +413,9 @@ class CwompModel:
                                            batch_size=64, show_progress_bar=False)
             for e, v in zip(new, embs):
                 self._embedded[e] = v
+        # Only this lexicon's embeddings are kept, so a model that serves for
+        # weeks holds what it uses now, not every entry it ever saw.
+        self._embedded = {e: self._embedded[e] for e in lexicon}
         self.lexicon = lexicon
         self.same_form: Dict[str, List[int]] = {}
         for i, (form, _) in enumerate(lexicon):

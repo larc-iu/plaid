@@ -104,3 +104,30 @@ def test_a_request_stopped_while_waiting_leaves_the_queue():
     t1.join(5)
     t3.join(5)
     assert order == ['left', 'last'] and q.waiting() == 0
+
+
+def test_a_dropped_model_is_freed_before_the_next_loads():
+    import weakref
+
+    class Model:
+        pass
+
+    refs, freed = [], []
+    c = ModelCache(1, on_free=lambda: freed.append([r() is None for r in refs]))
+
+    def load():
+        m = Model()
+        refs.append(weakref.ref(m))
+        return m
+
+    with c.using('a', load):
+        pass
+    with c.using('b', load):
+        pass
+    # Room was made, and memory given back, before b loaded: a is gone by then.
+    assert freed == [[True]] and c.loaded() == ['b']
+    c.discard(lambda k: False)
+    c.free_pending()
+    assert freed[-1] == [True, True]
+    c.free_pending()
+    assert len(freed) == 2  # nothing dropped since: nothing to give back

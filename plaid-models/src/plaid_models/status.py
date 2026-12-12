@@ -8,7 +8,8 @@ Its shape, version 1::
      "fields": {
        "<gloss field's span layer id>": {
          "state": "ready",            # not-enough-data | training | ready | failed | off
-         "reason": "kept-incumbent",  # optional, a code (see planner.py), never prose
+         "reason": "kept-incumbent",  # optional, a code, never prose: kept-incumbent,
+                                      # last-run-failed (ready), training-failed (failed)
          "eligibleSentences": 132,    # sentences a person analyzed or verified in every word
          "model": {                   # the model in use, when there is one
            "serviceId": "trained-<field id>",
@@ -16,11 +17,15 @@ Its shape, version 1::
            "trainedAt": "2026-12-12T03:12:09Z",
            "trainSentences": 118,
            "heldOutSentences": 14,
-           "wordAccuracy": 0.8125,    # on the held-out sentences, when trained
+           "wordAccuracy": 0.8125,    # on the held-out sentences shown here, when scored
            "heldOutWords": 96,        # what wordAccuracy is over
            "split": "document",       # or "sentence"
            "heldOutDocuments": ["<document id>", ...]   # with split "document" only
          }}}}
+
+When a later candidate lost to the model in use, the held-out set, its
+counts and the score are that comparison's: the score shown is always over
+the held-out set shown. A project with no gloss field has no status key.
 
 It changes only when a state or the model in use does, so a nightly pass
 that changes nothing writes nothing (core leaves no audit row for a value
@@ -29,6 +34,7 @@ the key already holds, and the trainer does not send one).
 
 from typing import Dict, Iterable, Optional
 
+from .planner import KEEP
 from .project import STATUS_KEY
 from .split import DOCUMENT
 
@@ -41,6 +47,22 @@ def service_id_for(field_id: str) -> str:
     any string as a service id (a path segment, URL-encoded by the client),
     and a field's span layer id is unique across the server."""
     return SERVICE_PREFIX + field_id
+
+
+def shown_run(records, project_id: str, field_id: str, active_run: Optional[dict]) -> Optional[dict]:
+    """The model in use as the app is shown it. When a later candidate lost
+    to it, the comparison scored it on that day's held-out set, and those
+    scores and that held-out set are shown, so the score shown is always
+    over the held-out set shown. Its own training count stays its own."""
+    if not active_run:
+        return None
+    last = records.last_run(project_id, field_id, status='trained')
+    if (last and last.get('decision') == KEEP and last.get('incumbent_run_id') == active_run['id']
+            and last.get('incumbent_scores')):
+        own = active_run.get('split') or {}
+        return {**active_run, 'scores': last['incumbent_scores'],
+                'split': {**(last.get('split') or {}), 'train': own.get('train')}}
+    return active_run
 
 
 def model_status(run: dict) -> dict:
@@ -85,7 +107,16 @@ def published_status(project: dict) -> Optional[dict]:
 
 def publish(client, project: dict, status: dict) -> bool:
     """Write ``status`` into the project's config unless it is there already.
-    Returns whether it wrote. ``project['config']`` is kept current."""
+    A status with no field is no status: a project that has none yet gets no
+    key (the app shows its Models page only where the key is), and one that
+    lost its last gloss field has the key removed. Returns whether it wrote.
+    ``project['config']`` is kept current."""
+    if not status.get('fields'):
+        if published_status(project) is None:
+            return False
+        client.projects.delete_config(project['id'], 'igt', STATUS_KEY, audit_message='Trained models: status')
+        ((project.get('config') or {}).get('igt') or {}).pop(STATUS_KEY, None)
+        return True
     if published_status(project) == status:
         return False
     client.projects.set_config(project['id'], 'igt', STATUS_KEY, status,
