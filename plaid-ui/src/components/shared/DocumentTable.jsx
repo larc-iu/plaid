@@ -36,6 +36,9 @@ import { t } from '../../lib/i18n.js';
  *
  * `actions`, optional, are drawn at the end of the row that holds the search
  * box and the count.
+ *
+ * `nameMark(document)`, optional, is the app's: a small mark drawn after a
+ * document's name, or nothing.
  */
 export const DocumentTable = ({
   documents,
@@ -48,6 +51,7 @@ export const DocumentTable = ({
   href,
   defaultSort,
   actions = null,
+  nameMark,
 }) => {
   // documentId -> word count. A document with a word layer but no tokens is
   // absent (rendered 0); `hasWordLayer` false means there is no layer to count.
@@ -192,6 +196,7 @@ export const DocumentTable = ({
                 REV-HFT-8). */}
             <div className="max-w-[min(32rem,60vw)] break-words font-text font-medium">
               {d.name}
+              {nameMark?.(d)}
             </div>
           </div>,
         ),

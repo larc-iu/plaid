@@ -15,6 +15,7 @@ import { t } from '../../lib/i18n.js';
  * - `project`: the project, whose plaid an empty list shows.
  * - `wordLayerId`, `seedLayerId`, `wordValue`: what `DocumentTable` counts.
  * - `href(documentId, counts)`: where a row opens.
+ * - `nameMark(document)`: a small mark after a document's name, or nothing.
  * - `error` and `onRetry`: a listing that failed, said above the table.
  */
 export const ProjectDocumentsList = ({
@@ -29,6 +30,7 @@ export const ProjectDocumentsList = ({
   seedLayerId,
   wordValue,
   href,
+  nameMark,
   error = '',
   onRetry,
 }) => (
@@ -50,6 +52,7 @@ export const ProjectDocumentsList = ({
       seedLayerId={seedLayerId}
       wordValue={wordValue}
       href={href}
+      nameMark={nameMark}
       defaultSort={{ key: 'updated', dir: 'desc' }}
       actions={
         canEdit && (NewDocument || actions) ? (

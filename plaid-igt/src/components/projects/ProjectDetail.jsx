@@ -23,6 +23,8 @@ import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { contentTabsFor, isMaintainerTab, TAB_ALIASES } from '@/domain/projectTabs';
+import { hasTrainedModels, heldOutDocumentIds } from '@/domain/trainedModels';
+import { HeldOutMark } from './models/HeldOutMark.jsx';
 import { notifyNotAMaintainer } from '@ui/hooks/useManagedProject.js';
 import { useComposeProject } from '@/hooks/useCompose';
 import { useAssistantAvailable } from '@ui/components/assistant/useAssistantAvailable.js';
@@ -52,6 +54,7 @@ const GuidelinesTab = lazyNamed(
 const ProjectExport = lazyNamed(() => import('./ProjectExport.jsx'), 'ProjectExport');
 const ProjectJobs = lazyNamed(() => import('./jobs/ProjectJobs.jsx'), 'ProjectJobs');
 const JobPage = lazyNamed(() => import('./jobs/JobPage.jsx'), 'JobPage');
+const ProjectModels = lazyNamed(() => import('./models/ProjectModels.jsx'), 'ProjectModels');
 
 // The settings sections live behind these path suffixes; keeping them in the
 // URL means deep links and the back button still land on the right section.
@@ -116,9 +119,10 @@ const useProjectTab = (projectId, project) => {
   const { user } = useAuth();
   const { section, onExport, onJob } = usePlace(projectId);
   const canManage = canManageProject(project, user);
+  const hasModels = hasTrainedModels(project?.config);
   // `ready` while the project is still loading would correct a good link:
   // `canManage` answers false until it lands, so the list can still grow.
-  const contentTabs = useMemo(() => contentTabsFor(canManage), [canManage]);
+  const contentTabs = useMemo(() => contentTabsFor(canManage, hasModels), [canManage, hasModels]);
   const [contentTab, , tabHref] = useTabParam(contentTabs, 'documents', {
     aliases: TAB_ALIASES,
     ready: !!project,
@@ -130,13 +134,13 @@ const useProjectTab = (projectId, project) => {
       : section && canManage
         ? 'settings'
         : contentTab;
-  return { active, section, tabHref, canManage };
+  return { active, section, tabHref, canManage, hasModels };
 };
 
 // This app's project tabs, as data for the shared strip.
 const ProjectTabs = ({ projectId, project }) => {
   const { client } = useAuth();
-  const { active, tabHref, canManage } = useProjectTab(projectId, project);
+  const { active, tabHref, canManage, hasModels } = useProjectTab(projectId, project);
   // A job's page tells the assistant panel about the job itself (JobPage).
   const { onJob } = usePlace(projectId);
   const assistantAvailable = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
@@ -180,6 +184,14 @@ const ProjectTabs = ({ projectId, project }) => {
       show: canManage,
       more: true,
     },
+    // Every member's, where something trains models on the project.
+    {
+      value: 'models',
+      label: t('Models'),
+      to: tabHref(at, 'models'),
+      show: hasModels,
+      more: true,
+    },
     { value: 'export', label: tc('noun', 'Export'), to: `${at}/export` },
     // Entered at its first section. The path drives the panel.
     { value: 'settings', label: t('Settings'), to: `${at}/general`, show: canManage },
@@ -201,6 +213,8 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
   const location = useLocation();
   const { user } = useAuth();
   const { active, section, canManage } = useProjectTab(projectId, project);
+  // The documents some trained model is scored on, marked in the list.
+  const heldOut = useMemo(() => heldOutDocumentIds(project.config), [project.config]);
   // Creating/editing documents needs WRITE, which writers have but managing
   // (settings/access) does not. Gate document-create on this so a reader isn't
   // shown a button that 403s on submit.
@@ -302,6 +316,7 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
           readIgnoredTokens(getIgtLayerInfo(project).primaryTokenLayer?.config),
         )}
         href={(documentId) => `/projects/${projectId}/documents/${documentId}`}
+        nameMark={heldOut.size ? (d) => heldOut.has(d.id) && <HeldOutMark /> : undefined}
         // Beside New document: the Assistant button, the header chip's twin.
         actions={<AssistantButton projectId={projectId} client={client} />}
       />
@@ -354,6 +369,17 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
         <SectionHeader title={t('Activity')} />
         <ProjectActivity client={client} project={project} projectId={projectId} />
       </>
+    );
+  } else if (active === 'models') {
+    body = (
+      <ProjectModels
+        project={project}
+        projectId={projectId}
+        client={client}
+        documents={documents}
+        canManage={canManage}
+        onProjectUpdate={refreshProject}
+      />
     );
   } else if (active === 'assistant') {
     body = (

@@ -7,7 +7,9 @@
 // open to everyone, since it acts under the reader's own permissions, and so
 // are Guidelines: a reader reads the manual, and the writes inside it are
 // gated on the tab's own canWrite. So are Jobs: a reader sees what a job did,
-// and Start job and Stop are gated on their own.
+// and Start job and Stop are gated on their own. So are Models, whose switch is
+// gated on its own, and which exist only where something trains models on the
+// project (it writes their status into the project's config).
 const CONTENT_TABS = [
   'documents',
   'search',
@@ -17,6 +19,7 @@ const CONTENT_TABS = [
   'activity',
   'assistant',
   'jobs',
+  'models',
 ];
 
 const MAINTAINER_TABS = new Set(['bulk', 'validate', 'activity']);
@@ -27,8 +30,10 @@ const MAINTAINER_TABS = new Set(['bulk', 'validate', 'activity']);
  * sitting there naming a tab that is not on screen. Correcting it at render
  * time instead left the URL saying one thing and the page showing another.
  */
-export const contentTabsFor = (canManage) =>
-  canManage ? CONTENT_TABS : CONTENT_TABS.filter((t) => !MAINTAINER_TABS.has(t));
+export const contentTabsFor = (canManage, hasModels = false) =>
+  CONTENT_TABS.filter(
+    (t) => (canManage || !MAINTAINER_TABS.has(t)) && (hasModels || t !== 'models'),
+  );
 
 // The spellings a person types from reading the tab bar, mapped onto the slugs
 // this group uses. `?tab=validation` used to render Documents.

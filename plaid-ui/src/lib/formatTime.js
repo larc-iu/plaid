@@ -66,3 +66,10 @@ export const fullTimestamp = (iso) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale());
 };
+
+// A localized date with no time, e.g. "Dec 12, 2026". '' for falsy/invalid.
+export const fullDate = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale(), { dateStyle: 'medium' });
+};

@@ -41,6 +41,20 @@ describe('contentTabsFor', () => {
     ]);
   });
 
+  it('gives every member Models, only where the project has trained models', () => {
+    expect(contentTabsFor(true)).not.toContain('models');
+    expect(contentTabsFor(false)).not.toContain('models');
+    expect(contentTabsFor(true, true)).toContain('models');
+    expect(contentTabsFor(false, true)).toEqual([
+      'documents',
+      'search',
+      'guidelines',
+      'assistant',
+      'jobs',
+      'models',
+    ]);
+  });
+
   it('opens the Jobs tab to a reader from a link', async () => {
     const { read, unmount } = await mount('/projects/p1?tab=jobs', false);
     expect(read().active).toBe('jobs');

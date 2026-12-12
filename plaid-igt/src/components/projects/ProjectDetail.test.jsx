@@ -18,13 +18,24 @@ const listed = vi.hoisted(() => []);
 vi.mock('../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
   getIgtLayerInfo: (project) => ({ primaryTokenLayer: { id: project?.id } }),
 }));
+// The real list draws its rows under a TooltipProvider, as the stand-in does.
+const { TooltipProvider } = await import('@ui/components/ui/tooltip');
 vi.mock('@ui/components/shared/ProjectDocumentsList.jsx', () => ({
-  ProjectDocumentsList: ({ documents, projectId, wordLayerId, actions }) => {
+  ProjectDocumentsList: ({ documents, projectId, wordLayerId, actions, nameMark }) => {
     listed.push({ projectId, of: wordLayerId, ids: documents.map((d) => d.id).join(',') });
     return (
       <>
         <div data-testid="docs">{documents.map((d) => d.id).join(',')}</div>
         <div data-testid="docs-actions">{actions}</div>
+        <TooltipProvider>
+          <ul data-testid="docs-marks">
+            {documents.map((d) => (
+              <li key={d.id} data-doc={d.id}>
+                {nameMark?.(d)}
+              </li>
+            ))}
+          </ul>
+        </TooltipProvider>
       </>
     );
   },
@@ -370,6 +381,111 @@ describe('the project page header', () => {
     }
   });
 });
+
+// A project something trains models on: a Models tab for every member, under
+// More, and a mark on each document a model is scored on.
+describe('trained models on the project page', () => {
+  const at = (path) => (
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/projects/:projectId" element={<ProjectDetail />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const withStatus = (acl = {}) => ({
+    ...PROJECTS.A,
+    ...acl,
+    config: {
+      igt: {
+        initialized: true,
+        trainedModelsStatus: {
+          version: 1,
+          fields: {
+            g: {
+              state: 'ready',
+              model: { split: 'document', heldOutDocuments: ['A-doc'] },
+            },
+          },
+        },
+      },
+    },
+  });
+  const menu = async (view) => {
+    const more = view.container.querySelector('[data-testid="tab-row-more"]');
+    await view.step(() =>
+      more.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })),
+    );
+    return [...document.body.querySelectorAll('[role="menuitem"]')].map((i) => [
+      i.textContent,
+      i.getAttribute('href'),
+    ]);
+  };
+
+  it('offers a maintainer Models under More', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const view = await renderComponent(at('/projects/A'));
+    await view.step(async () => d.settleWith('A', withStatus()));
+    expect(await menu(view)).toContainEqual(['Models', '/projects/A?tab=models']);
+    await view.unmount();
+  });
+
+  it('offers a reader Models under More too, and opens it from a link', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    auth.user = { id: 'r', isAdmin: false };
+    try {
+      const view = await renderComponent(at('/projects/A'));
+      await view.step(async () =>
+        d.settleWith('A', withStatus({ maintainers: [], writers: [], readers: ['r'] })),
+      );
+      expect(await menu(view)).toEqual([['Models', '/projects/A?tab=models']]);
+      await view.unmount();
+
+      const d2 = deferred();
+      auth.client = d2.client;
+      const open = await renderComponent(at('/projects/A?tab=models'));
+      await open.step(async () =>
+        d2.settleWith('A', withStatus({ maintainers: [], writers: [], readers: ['r'] })),
+      );
+      await open.step(async () => {});
+      expect(tabs(open.container).find((t) => t.active)?.name).toBe('Models');
+      await open.unmount();
+    } finally {
+      auth.user = { id: 'u', isAdmin: true };
+    }
+  });
+
+  it('offers no Models where nothing trains, and marks no document', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const view = await renderComponent(at('/projects/A'));
+    await view.step(async () => d.settle('A'));
+    expect((await menu(view)).map(([name]) => name)).not.toContain('Models');
+    expect(view.container.querySelector('[data-held-out]')).toBe(null);
+    await view.unmount();
+  });
+
+  it('marks a held-out document in the list', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const view = await renderComponent(at('/projects/A'));
+    await view.step(async () => d.settleWith('A', withStatus()));
+    await view.step(async () => {});
+    const mark = view.container.querySelector('[data-doc="A-doc"] [data-held-out]');
+    expect(mark.textContent).toContain('Held out');
+    expect(mark.textContent).toContain(
+      'Models are scored on this document and do not learn from it.',
+    );
+    await view.unmount();
+  });
+});
+
+const tabs = (container) =>
+  [...container.querySelectorAll('[role="tab"]')].map((t) => ({
+    name: t.textContent,
+    active: t.getAttribute('data-state') === 'active',
+  }));
 
 // Settles one project read with extra ACL fields.
 const pendingReader = (d, id, acl) => d.settleWith(id, { ...PROJECTS[id], ...acl });

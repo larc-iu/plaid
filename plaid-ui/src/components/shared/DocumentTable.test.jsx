@@ -66,6 +66,16 @@ describe('DocumentTable', () => {
     await unmount();
   });
 
+  it('draws the app’s mark after a name, inside the link', async () => {
+    const { container, unmount } = await mount({
+      nameMark: (d) => d.id === 'd2' && <span data-mark>marked</span>,
+    });
+    const [alpha, beta] = all(container, 'tbody tr td:first-child');
+    expect(alpha.querySelector('[data-mark]')).toBe(null);
+    expect(beta.querySelector('a [data-mark]').textContent).toBe('marked');
+    await unmount();
+  });
+
   it('counts a word value spec with core token count, not the query', async () => {
     const spec = { regex: '[^\\p{P}]' };
     const query = vi.fn(async () => ({ results: [['d1', 42]] }));
