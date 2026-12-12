@@ -155,6 +155,7 @@ export function DocumentMedia() {
           alignmentTokens={mediaOps.alignmentTokens}
           proposals={mediaOps.vad?.proposals}
           onDiscardProposals={mediaOps.vad?.clear}
+          detecting={mediaOps.vad?.status === 'running'}
         />
       </div>
     </div>

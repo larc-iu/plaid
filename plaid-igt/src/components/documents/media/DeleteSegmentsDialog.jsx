@@ -22,7 +22,8 @@ const SCOPES = [
 const NONE = [];
 
 // `proposals`, the proposals shown (vad.proposals), and `onDiscardProposals`,
-// what Discard in speech detection does with them (vad.clear).
+// what Discard in speech detection does with them (vad.clear). `detecting`,
+// whether a detection run is going on.
 export function DeleteSegmentsDialog({
   open,
   onOpenChange,
@@ -30,6 +31,7 @@ export function DeleteSegmentsDialog({
   alignmentTokens,
   proposals = NONE,
   onDiscardProposals,
+  detecting = false,
 }) {
   const [scope, setScope] = useState('empty');
   const [value, setValue] = useState('');
@@ -65,7 +67,8 @@ export function DeleteSegmentsDialog({
   // and stay as they were when it is refused or fails (the document says why).
   // All segments discards the kept proposals whatever is shown of them: those
   // hidden under segments (typed into) would come back once those go. The
-  // count says what was shown.
+  // count says what was shown. A detection going on is left to land, as
+  // when nothing is shown.
   const confirm = async () => {
     onOpenChange(false);
     if (n) {
@@ -75,7 +78,7 @@ export function DeleteSegmentsDialog({
           : await doc.deleteAlignments(targets.segments.map((s) => s.id));
       if (!ok) return;
     }
-    if (p || scope === 'all') onDiscardProposals?.();
+    if (p || (scope === 'all' && !detecting)) onDiscardProposals?.();
     notifySuccess(
       n && p
         ? t(

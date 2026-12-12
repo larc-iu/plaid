@@ -154,6 +154,20 @@ describe('DeleteSegmentsDialog with proposals', () => {
     await r.unmount();
   });
 
+  // REV-ASTRAFIX L4: with none shown, a detection going on is left to land.
+  it('leaves a detection going on alone under All segments when none is shown', async () => {
+    const { props, view } = mount({ proposals: [], detecting: true });
+    const r = await view;
+    await r.step(() => choose('all'));
+    await r.step(async () => {
+      button('Delete 1 segment').click();
+      await settle();
+    });
+    expect(props.doc.clearAlignments).toHaveBeenCalled();
+    expect(props.onDiscardProposals).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
   it('leaves the proposals as they were when the segments are not deleted', async () => {
     const { props, view } = mount({
       doc: { body: 'ab', clearAlignments: vi.fn(async () => false), deleteAlignments: vi.fn() },
