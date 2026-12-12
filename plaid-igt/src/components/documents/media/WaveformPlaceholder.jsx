@@ -179,7 +179,10 @@ export function WaveformPlaceholder({
             </>
           ) : (
             <>
-              <span>{t('Loading waveform…')}</span>
+              {/* The byte count is the recording's, so the line says what is
+                  being read: beside "Loading waveform" it read as the
+                  waveform's own size. */}
+              <span>{known ? t('Reading the recording…') : t('Loading waveform…')}</span>
               {/* The bar steps rather than glides: it moves several times a
                   second, and a width transition is a layout every frame. */}
               <Progress
