@@ -12,6 +12,7 @@ import {
   TASKS,
   servesTask,
   takesRegions,
+  prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,
   getServiceSummary,
@@ -48,6 +49,18 @@ test('takesRegions reads only a declared regions: true', () => {
   assert.equal(takesRegions(null), false);
   // Recased from what a Python service declares, unchanged.
   assert.equal(takesRegions({ extras: transformResponse({ regions: true }) }), true);
+});
+
+test('prefersWhenNoDefault reads only a declared preferWhenNoDefault: true', () => {
+  assert.equal(prefersWhenNoDefault({ extras: { preferWhenNoDefault: true } }), true);
+  assert.equal(prefersWhenNoDefault({ extras: { preferWhenNoDefault: 'yes' } }), false);
+  assert.equal(prefersWhenNoDefault({ extras: {} }), false);
+  assert.equal(prefersWhenNoDefault(null), false);
+  // A Python service declares prefer_when_no_default, recased on the way in.
+  assert.equal(
+    prefersWhenNoDefault({ extras: transformResponse({ 'prefer-when-no-default': true }) }),
+    true,
+  );
 });
 
 test('servesTask reads only the declared tasks array', () => {

@@ -16,8 +16,9 @@
 //
 // Maintainers edit this on the Services settings tab; editors read it to seed
 // their selection. Per-user localStorage still overrides on top (resolution
-// order: valid localStorage -> project default -> spot built-in -> first
-// online service).
+// order: valid localStorage -> project default -> the first online service
+// that declares `preferWhenNoDefault` -> spot built-in -> first online
+// service).
 //
 // Selections are encoded as strings, shared by localStorage values and select
 // option values:
@@ -27,6 +28,7 @@
 // The built-in NAMES belong to the app that implements them, so each app keeps
 // its own list of them.
 
+import { prefersWhenNoDefault } from '@larc-iu/plaid-client';
 import { configNamespace } from '../lib/uiConfig.js';
 
 export const encodeServiceSelection = (serviceId) => `service:${serviceId}`;
@@ -79,6 +81,9 @@ export const fieldParamNames = (entry, fieldIds) => {
 // Pick the selection an editor should start from. `services` are the spot's
 // task-matching services; only ONLINE ones are runnable. `builtins` is a list
 // of built-in names (always runnable). Returns a selection string or null.
+// A service that says it prefers to be chosen where nothing else was (a model
+// trained on this project, say) comes after the person's own choice and the
+// project's default, and before the app's built-in.
 export const resolveInitialSelection = ({
   services = [],
   builtins = [],
@@ -94,6 +99,8 @@ export const resolveInitialSelection = ({
   if (valid(cached)) return cached;
   const dflt = selectionFromConfig(projectDefault);
   if (valid(dflt)) return dflt;
+  const preferred = services.find((s) => s.online !== false && prefersWhenNoDefault(s));
+  if (preferred) return encodeServiceSelection(preferred.serviceId);
   if (builtins.length) return encodeBuiltinSelection(builtins[0]);
   const firstOnline = services.find((s) => s.online !== false);
   return firstOnline ? encodeServiceSelection(firstOnline.serviceId) : null;

@@ -26,6 +26,7 @@
  *         scope?, role? }               // field: 'Sentence' | 'Word' | 'Morpheme'
  *     ],
  *     regions?: true,                   // transcribe: takes `regions` (below)
+ *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
  * A `transcribe` service declaring `regions: true` takes `regions` in a
@@ -33,6 +34,10 @@
  * `{timeBegin, timeEnd, speaker?}` in seconds. It transcribes each on its own
  * and writes the text there, at those times, and without them it transcribes
  * the whole recording.
+ *
+ * A service declaring `preferWhenNoDefault: true` asks to be the one a
+ * picker starts on where the project names no default for the task and the
+ * person has not chosen: a model trained on the project itself, say.
  *
  * A `field` parameter names one of the project's annotation fields at its
  * `scope`. A UI that knows the project offers those fields to choose from; to
@@ -145,6 +150,9 @@ export const TASKS = Object.freeze({
  *   into a form by the UI.
  * @property {string} [version] Which version of the service is connected
  *   (every service built on plaid-client-py's `BaseService` registers it).
+ * @property {boolean} [regions] `transcribe` only: takes `regions` in a request.
+ * @property {boolean} [preferWhenNoDefault] A picker starts on this service
+ *   where the project sets no default for the task and nobody has chosen.
  * @property {string} [model] The model it runs, when it names one.
  * @property {string} [modelPool] The name of the model key it draws on.
  * @property {number} [maxOutputTokens] Assistants: the most one model call may write.
@@ -200,6 +208,16 @@ export function servesTask(service, task) {
  */
 export function takesRegions(service) {
   return service?.extras?.regions === true;
+}
+
+/**
+ * Does `service` ask to be chosen where the project sets no default for its
+ * task, as its declared `extras.preferWhenNoDefault` says?
+ * @param {{extras?: {preferWhenNoDefault?: boolean}}} service
+ * @returns {boolean}
+ */
+export function prefersWhenNoDefault(service) {
+  return service?.extras?.preferWhenNoDefault === true;
 }
 
 /**
