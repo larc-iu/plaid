@@ -494,6 +494,9 @@ test('the ribbon stands over the playhead in its block, and holds still while pl
       await expect.poll(playback).toBeCloseTo(sec, 1);
     };
 
+    // The recording ready to play first: before, a click selects without
+    // moving playback.
+    await page.waitForFunction(() => document.querySelector('audio, video')?.readyState >= 3);
     // Selected by a click at 3 s, which moves playback there: centred on it,
     // the stem on the needle.
     await page.mouse.click(await x(3), (await track.boundingBox()).y + 60);
@@ -520,6 +523,125 @@ test('the ribbon stands over the playhead in its block, and holds still while pl
     await page.keyboard.press('Space');
     await expect.poll(async () => Math.abs((await centre()) - (await needleX()))).toBeLessThan(3);
     expect(Math.abs((await ribbon.boundingBox()).x - before)).toBeGreaterThan(20);
+  } finally {
+    await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
+  }
+});
+
+// The ribbon's trash with the segment's row scrolled out of the transcript:
+// the row is brought into view first, so its question opens on screen, and
+// a key meant for playback answers nothing. A plain segment out of view is
+// brought into view and deleted the same way.
+test("the ribbon's trash brings a row out of view into view before it asks", async ({ page }) => {
+  test.setTimeout(90_000);
+  const words = Array.from({ length: 60 }, (_, i) => `w${i + 1}`);
+  const { projectId: pid, documentId: did } = await createScratchProject({
+    name: `media ribbon trash far ${Date.now()}`,
+    docName: 'ribbon trash far',
+    body: words.join(' '),
+  });
+  try {
+    await client.documents.uploadMedia(
+      did,
+      new File([wavBytes(70)], 'far.wav', { type: 'audio/wav' }),
+    );
+    const raw = await client.documents.get(did, true);
+    const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
+    const of = (role) => tl.tokenLayers.find((l) => roleOf(l) === role);
+    let at = 0;
+    const segments = words.map((w, i) => {
+      const op = {
+        tokenLayerId: of(ROLES.TIME_ALIGNMENT).id,
+        text: tl.text.id,
+        begin: at,
+        end: at + w.length,
+        metadata: { timeBegin: i + 1, timeEnd: i + 1.8 },
+      };
+      at += w.length + 1;
+      return op;
+    });
+    await client.tokens.bulkCreate(segments);
+    // A note on the word of segment 50.
+    const W = of(ROLES.WORD);
+    const s50 = segments[49];
+    if (!W.tokens?.some((w) => w.begin === s50.begin)) {
+      await client.tokens.bulkCreate([
+        { tokenLayerId: W.id, text: tl.text.id, begin: s50.begin, end: s50.end },
+      ]);
+    }
+    const word = (await client.documents.get(did, true)).textLayers
+      .find((l) => roleOf(l) === ROLES.BASELINE)
+      .tokenLayers.find((l) => roleOf(l) === ROLES.WORD)
+      .tokens.find((w) => w.begin === s50.begin);
+    const notes = await client.spanLayers.create(W.id, 'Notes');
+    await client.spans.create(notes.id, [word.id], 'n');
+
+    await seedAuth(page);
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto(`/#/projects/${pid}/documents/${did}?tab=media`);
+    await expect(page.getByLabel('Segment 60 text')).toBeAttached({ timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector('audio, video')?.readyState >= 3);
+    const rows = page.locator('[data-segment-id]');
+    const ribbon = page.locator('[data-selection-ribbon="segment"]');
+    const trash = ribbon.getByRole('button', { name: 'Delete segment', exact: true });
+    const toTop = () =>
+      rows.first().evaluate((el) => {
+        let p = el.parentElement;
+        while (
+          p &&
+          !(p.scrollHeight > p.clientHeight + 5 && getComputedStyle(p).overflowY !== 'visible')
+        )
+          p = p.parentElement;
+        p.scrollTop = 0;
+      });
+    const inViewport = async (loc) => {
+      const b = await loc.boundingBox();
+      return !!b && b.y >= 0 && b.y + b.height <= page.viewportSize().height;
+    };
+
+    // Segment 50 selected from its row, the rows scrolled back to the top.
+    await page.getByLabel('Segment 50 text').click();
+    await page.mouse.click(5, 5);
+    // By hand, until it holds: the row's own reveal on entry settles over a
+    // few frames.
+    await expect
+      .poll(async () => {
+        await toTop();
+        await page.waitForTimeout(100);
+        return inViewport(page.getByLabel('Segment 50 text'));
+      })
+      .toBe(false);
+    await expect(trash).toBeVisible();
+    await trash.click();
+    const ask = page.getByRole('dialog');
+    await expect(ask).toContainText(/annotation/);
+    await expect.poll(() => inViewport(ask)).toBe(true);
+    await expect.poll(() => inViewport(page.getByLabel('Segment 50 text'))).toBe(true);
+    // Space, meant for playback, answers nothing.
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(800);
+    await expect(rows).toHaveCount(60);
+    await expect(ask).toBeVisible();
+    await page.keyboard.press('Space');
+    await ask.getByRole('button', { name: 'Delete text' }).click();
+    await expect(rows).toHaveCount(59, { timeout: 10000 });
+    await expect(page.getByLabel('Segment 50 text')).toHaveValue('w51');
+
+    // A plain segment out of view: brought into view and deleted.
+    await page.getByLabel('Segment 40 text').click();
+    await page.mouse.click(5, 5);
+    await expect
+      .poll(async () => {
+        await toTop();
+        await page.waitForTimeout(100);
+        return inViewport(page.getByLabel('Segment 40 text'));
+      })
+      .toBe(false);
+    await trash.click();
+    await expect(rows).toHaveCount(58, { timeout: 10000 });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => inViewport(page.getByLabel('Segment 40 text'))).toBe(true);
+    await expect(page.getByLabel('Segment 40 text')).toHaveValue('w41');
   } finally {
     await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
   }
