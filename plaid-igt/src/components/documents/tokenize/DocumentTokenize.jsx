@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { Info, ChevronUp, Scissors, HelpCircle } from 'lucide-react';
+import { Info, ChevronUp, Scissors } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
   Tooltip,
@@ -10,6 +10,10 @@ import {
 import { useTokenOperations } from './useTokenOperations.js';
 import { ConfirmDeleteDialog } from '@ui/components/shared/ConfirmDeleteDialog';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { Kbd } from '@ui/components/shared/Kbd.jsx';
+import { LegendRow } from '@ui/components/shared/LegendRow.jsx';
+import { HELP_BUTTON } from '@ui/components/shared/legend.js';
+import { HELP_PANEL } from '@ui/components/shared/runBar.js';
 import { DELETE_BUTTON_CLASS } from '@ui/lib/destructive.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { lossPhrase } from '@ui/domain/annotationLoss.js';
@@ -28,7 +32,11 @@ import './DocumentTokenize.css';
 import { t, tx, msg } from '@ui/lib/i18n.js';
 import { analyzeFocus, tokenizeFocus } from '../hooks/focusHandoff.js';
 
-const kbd = (c) => <kbd className="rounded-sm border bg-muted px-1.5 py-0.5 text-xs">{c}</kbd>;
+// Key names stay as the keyboard shows them.
+const CTRL = <Kbd>Ctrl</Kbd>; // i18n-ignore: a key name
+const CMD = <Kbd>Cmd</Kbd>; // i18n-ignore: a key name
+const ALT = <Kbd>Alt</Kbd>; // i18n-ignore: a key name
+const ESC = <Kbd>Esc</Kbd>; // i18n-ignore: a key name
 const strong = (c) => <strong>{c}</strong>;
 
 export function DocumentTokenize() {
@@ -174,19 +182,17 @@ export function DocumentTokenize() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-semibold">{t('Tokens')}</h3>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground"
-                      onClick={() => setHelpOpen((v) => !v)}
-                    >
-                      <HelpCircle className="h-5 w-5" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{helpOpen ? t('Hide help') : t('Show help')}</TooltipContent>
-                </Tooltip>
+                {/* The round "?" of every legend, its rows under the header. */}
+                <button
+                  type="button"
+                  aria-label={t('Keyboard help')}
+                  title={t('Keyboard help')}
+                  aria-expanded={helpOpen}
+                  className={HELP_BUTTON}
+                  onClick={() => setHelpOpen((v) => !v)}
+                >
+                  ?
+                </button>
               </div>
 
               {/* On canWrite, not readOnly: a run of its own takes the
@@ -225,38 +231,33 @@ export function DocumentTokenize() {
             </div>
 
             {helpOpen && (
-              <div>
-                <p className="text-sm mb-2 mt-2">
-                  {t('Existing tokens are highlighted. Untokenized text appears as plain text.')}
-                </p>
-                <div className="flex flex-col gap-[0.4rem] mb-2">
-                  <div>
-                    {tx(
-                      '<kbd>Left click</kbd> + <kbd>Drag</kbd>: Create token from selection, or merge tokens',
-                      { kbd },
-                    )}
-                  </div>
-                  <div>{tx('<kbd>Left click</kbd>: Split token', { kbd })}</div>
-                  <div>{tx('<kbd>Esc</kbd>: Close the split points', { kbd })}</div>
-                  <div>{tx('<kbd>Right click</kbd>: Delete token', { kbd })}</div>
-                  <div>
-                    {tx(
-                      '<kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>Left click</kbd> on token: Split sentence here',
-                      { kbd },
-                    )}
-                  </div>
-                  <div>
-                    {tx('<kbd>Alt</kbd> + <kbd>Left click</kbd> on token: Open it in Analyze', {
-                      kbd,
-                    })}
-                  </div>
-                  <div>
-                    {tx(
-                      '<icon></icon> button above a sentence: Merge it with the previous sentence',
-                      { icon: () => <ChevronUp className="h-3 w-3 inline" /> },
-                    )}
-                  </div>
-                </div>
+              <div className={HELP_PANEL}>
+                <LegendRow title={t('Marks')}>
+                  {t('highlighted: a token')}
+                  {' · '}
+                  {t('plain: not yet a token')}
+                </LegendRow>
+                <LegendRow
+                  title={t('Tokens')}
+                  clauses={[
+                    t('drag across text to make a token, or across tokens to merge them'),
+                    tx('click a token to split it, {esc} to close the split points', { esc: ESC }),
+                    t('right-click a token to delete it'),
+                    tx('{alt}+click a token to open it in Analyze', { alt: ALT }),
+                  ]}
+                />
+                <LegendRow
+                  title={t('Sentences')}
+                  clauses={[
+                    tx('{ctrl}/{cmd}+click a token to split the sentence there', {
+                      ctrl: CTRL,
+                      cmd: CMD,
+                    }),
+                    tx('{icon} beside the number to merge with the sentence above', {
+                      icon: <ChevronUp className="inline h-3 w-3" />,
+                    }),
+                  ]}
+                />
               </div>
             )}
           </div>

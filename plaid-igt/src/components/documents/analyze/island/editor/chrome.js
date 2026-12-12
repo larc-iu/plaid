@@ -25,15 +25,34 @@ import {
   PAGER_LABEL,
   PAGER_FOOT,
 } from '@ui/components/shared/runBar.js';
+import {
+  LEGEND_ROW,
+  LEGEND_TITLE,
+  LEGEND_CLAUSES,
+  LEGEND_LINE,
+  LEGEND_KEY,
+} from '@ui/components/shared/legend.js';
 import { t } from '@ui/lib/i18n.js';
 import { PAGE_SIZES, writePageSize } from './pageSize.js';
 
 // The grid's frame: the page template, the pager and toolbar, the legend,
 // the tooltips' wording, and one sentence's block.
 // An action's chord as keycaps, in whatever the person has bound it to.
-const kbd = (id) => keys.caps(id).map((cap, i) => html`${i ? '+' : ''}<kbd>${cap}</kbd>`);
+const kbd = (id) =>
+  keys.caps(id).map((cap, i) => html`${i ? '+' : ''}<kbd class=${LEGEND_KEY}>${cap}</kbd>`);
 // A key's cap by its name, which is the key's and stays as it is.
-const cap = (name) => html`<kbd>${name}</kbd>`;
+const cap = (name) => html`<kbd class=${LEGEND_KEY}>${name}</kbd>`;
+// A legend row in plaid-ui's look (legend.js), as LegendRow draws it in ud,
+// umr and the Media tab: its clauses one bullet each, or else one line.
+const legendRow = (title, { clauses, line }) =>
+  html`<div class="igt-legend__row ${LEGEND_ROW}">
+    <strong class=${LEGEND_TITLE}>${title}</strong>
+    ${clauses
+      ? html`<ul class=${LEGEND_CLAUSES}>
+          ${clauses.map((c) => html`<li>${c}</li>`)}
+        </ul>`
+      : html`<span class=${LEGEND_LINE}>${line}</span>`}
+  </div>`;
 
 // lucide's Sparkles, the Auto-analyze dialog's own icon, and its spinner while
 // a run is on, as ServiceRunButton draws them in ud and umr.
@@ -512,21 +531,21 @@ export const chrome = {
   _legend(ctx) {
     const enter = cap('↵');
     const esc = cap('Esc'); // i18n-ignore: a key's name
+    const hasVocabs = Object.keys(this.doc.vocabularies || {}).length > 0;
     return html`
       <div class="igt-legend ${HELP_PANEL}">
-        <div class="igt-legend__row">
-          <strong>${t('Scopes')}</strong>
-          <span class="igt-legend__chip igt-legend__chip--orth">${t('Orthography')}</span>
-          <span class="igt-legend__chip igt-legend__chip--word">${t('Word')}</span>
-          ${ctx.hasMorphemes
-            ? html`<span class="igt-legend__chip igt-legend__chip--morph">${t('Morpheme')}</span>`
-            : nothing}
-          <span class="igt-legend__chip igt-legend__chip--sent">${t('Sentence')}</span>
-        </div>
-        <div class="igt-legend__row">
-          <strong>${t('Marks')}</strong>
-          <span
-            ><span class="igt-legend__prov--machine">${t('machine-made')}</span> ·
+        ${legendRow(t('Scopes'), {
+          line: html`<span class="igt-legend__chip igt-legend__chip--orth"
+              >${t('Orthography')}</span
+            >
+            <span class="igt-legend__chip igt-legend__chip--word">${t('Word')}</span>
+            ${ctx.hasMorphemes
+              ? html`<span class="igt-legend__chip igt-legend__chip--morph">${t('Morpheme')}</span>`
+              : nothing}
+            <span class="igt-legend__chip igt-legend__chip--sent">${t('Sentence')}</span>`,
+        })}
+        ${legendRow(t('Marks'), {
+          line: html`<span class="igt-legend__prov--machine">${t('machine-made')}</span> ·
             <span class="igt-legend__prov--machine igt-legend__prov--doubtful"
               >${t('low confidence')}</span
             >
@@ -534,142 +553,80 @@ export const chrome = {
             ${ctx.reviewsSomeone
               ? html`<span class="igt-legend__prov--contributed">${t('contributed')}</span> · `
               : nothing}<span class="igt-legend__prov--verified">${t('confirmed')}</span> ·
-            ${t("plain: a person's")} ·
-            ${tlit(
-              {
-                enter,
-                accept: kbd('analyze.accept'),
-                discard: kbd('analyze.discard'),
-                prev: kbd('analyze.prevUnverified'),
-                next: kbd('analyze.nextUnverified'),
-              },
-              (m) =>
-                t(
-                  "{enter} to accept a cell, {accept} to accept a word's proposal, {discard} to discard it, {prev} and {next} to jump between them",
-                  m,
-                ),
-            )}</span
-          >
-        </div>
-        <div class="igt-legend__row">
-          <strong>${t('Suggestions')}</strong>
-          <span
-            ><span class="igt-legend__guess">${t('from this project')}</span> ·
+            ${t("plain: a person's")}`,
+        })}
+        ${legendRow(t('Suggestions'), {
+          line: html`<span class="igt-legend__guess">${t('from this project')}</span> ·
             <span class="igt-legend__guess igt-legend__guess--entry"
               >${t('from the linked entry')}</span
-            >
-            ·
-            ${tlit(
-              {
-                enter,
-                key: kbd('analyze.alternatives'),
-              },
-              (m) => t('{enter} to accept one, {key} to list the rest', m),
-            )}</span
-          >
-        </div>
-        ${ctx.hasMorphemes
-          ? html` <div class="igt-legend__row">
-              <strong>${t('Lexicon')}</strong>
-              <span
-                >${t(
-                  'the form under a morpheme is the entry it is linked to, and nothing under it means no link',
-                )}
-                · ${t('click it to manage the link')}</span
-              >
-            </div>`
-          : nothing}
-        <div class="igt-legend__row">
-          <strong>${t('Navigate')}</strong>
-          <span
-            >${tlit(
+            >`,
+        })}
+        ${legendRow(t('Review'), {
+          clauses: [
+            tlit({ enter }, (m) => t('{enter} to accept a suggestion or a marked cell', m)),
+            tlit({ key: kbd('analyze.accept') }, (m) =>
+              t('{key} to accept a word and move to the next', m),
+            ),
+            tlit({ key: kbd('analyze.discard') }, (m) => t('{key} to discard its proposal', m)),
+            tlit(
+              { prev: kbd('analyze.prevUnverified'), next: kbd('analyze.nextUnverified') },
+              (m) => t('{prev} {next} the previous / next proposal', m),
+            ),
+          ],
+        })}
+        ${legendRow(t('Grid'), {
+          clauses: [
+            tlit(
               {
                 enter: cap('Enter'), // i18n-ignore: a key's name
                 tab: cap('Tab'), // i18n-ignore: a key's name
+                shift: cap('⇧'),
               },
-              (m) => t('{enter}/{tab} next cell in the same row', m),
-            )}
-            · ${tlit({ shift: cap('⇧') }, (m) => t('{shift}+ previous', m))} ·
-            ${tlit({ keys: [cap('↑'), cap('↓')] }, (m) => t('{keys} to move between rows', m))} ·
-            ${tlit(
-              {
-                keys: [cap('←'), cap('→')],
-              },
-              (m) => t('{keys} to move along the row from the ends of a value', m),
-            )}
-            · ${tlit({ esc }, (m) => t('{esc} to cancel an edit', m))} ·
-            ${tlit(
-              {
-                alt: cap('Alt'), // i18n-ignore: a key's name
-              },
+              (m) => t('{enter} or {tab} to the next cell, {shift}+ to the previous', m),
+            ),
+            tlit({ up: cap('↑'), down: cap('↓') }, (m) =>
+              t('{up} {down} the row above or below', m),
+            ),
+            tlit({ left: cap('←'), right: cap('→') }, (m) =>
+              t('{left} {right} along the row, from the ends of a value', m),
+            ),
+            tlit({ esc }, (m) => t('{esc} to cancel the edit', m)),
+            tlit({ key: kbd('analyze.alternatives') }, (m) => t('{key} to list earlier values', m)),
+            tlit({ key: kbd('analyze.respell') }, (m) => t('{key} to respell the word', m)),
+            tlit(
+              { alt: cap('Alt') }, // i18n-ignore: a key's name
               (m) => t('{alt}+click a word to open it in Tokenize', m),
-            )}</span
-          >
-        </div>
-        <div class="igt-legend__row">
-          <strong>${t('Spelling')}</strong>
-          <span
-            >${tlit({ key: kbd('analyze.respell') }, (m) => t('{key} on a word to respell it', m))}
-            · ${tlit({ enter }, (m) => t('{enter} to save', m))} ·
-            ${tlit({ esc }, (m) => t('{esc} to cancel', m))}</span
-          >
-        </div>
-        <div class="igt-legend__row">
-          <strong>${t('Rows')}</strong>
-          <span
-            >${tlit(
-              {
-                enter,
-                space: cap('Space'), // i18n-ignore: a key's name
-              },
-              (m) => t('click a row label (or {enter}/{space} on it) to pick which rows show', m),
-            )}
-            · ${t('minimized rows stay as a thin stripe')} ·
-            ${tlit({ esc }, (m) => t('{esc} to close the menu', m))}</span
-          >
-        </div>
-        ${ctx.hasMorphemes
-          ? html` <div class="igt-legend__row">
-              <strong>${t('Morphemes')}</strong>
-              <span
-                >${tlit(
-                  { hyphen: cap('-'), equals: cap('='), example: html`<em>a-b=c</em>` },
-                  (m) =>
-                    t(
-                      'type {hyphen} to split, {equals} to split at a clitic (pasting {example} splits too)',
-                      m,
-                    ),
-                )}
-                ·
-                ${tlit(
-                  {
-                    backspace: cap('⌫'),
-                  },
-                  (m) => t('{backspace} at the start to merge with the previous', m),
-                )}
-                ·
-                ${tlit(
-                  {
-                    hyphen: kbd('morph.literalHyphen'),
-                    equals: kbd('morph.literalEquals'),
-                  },
-                  (m) => t('{hyphen} / {equals} literal character', m),
-                )}
-                ·
-                ${tlit(
-                  {
-                    key: kbd('morph.zero'),
-                    zero: html`<em>∅</em>`,
-                  },
-                  (m) => t('{key} to type a zero morph {zero}', m),
-                )}</span
-              >
-            </div>`
+            ),
+            t('click a row label to pick the rows shown'),
+          ],
+        })}
+        ${hasVocabs
+          ? legendRow(t('Lexicon'), {
+              clauses: [t('click the entry or link under a word or morpheme to manage its link')],
+            })
           : nothing}
-        <div class="igt-legend__row">
-          <strong>${t('Special characters')}</strong>
-          <span
-            >${tlit(
+        ${ctx.hasMorphemes
+          ? legendRow(t('Morphemes'), {
+              clauses: [
+                tlit({ hyphen: cap('-'), equals: cap('='), example: html`<em>a-b=c</em>` }, (m) =>
+                  t('{hyphen} to split, {equals} to split at a clitic (a pasted {example} too)', m),
+                ),
+                tlit({ backspace: cap('⌫') }, (m) =>
+                  t('{backspace} at the start to merge with the previous', m),
+                ),
+                tlit(
+                  { hyphen: kbd('morph.literalHyphen'), equals: kbd('morph.literalEquals') },
+                  (m) => t('{hyphen} / {equals} literal character', m),
+                ),
+                tlit({ key: kbd('morph.zero'), zero: html`<em>∅</em>` }, (m) =>
+                  t('{key} to type a zero morph {zero}', m),
+                ),
+              ],
+            })
+          : nothing}
+        ${legendRow(t('Characters'), {
+          clauses: [
+            tlit(
               {
                 backslash: cap('\\'),
                 sw: html`<em>\\sw</em>`, // i18n-ignore: one of Praat's codes
@@ -679,27 +636,18 @@ export const chrome = {
               },
               (m) =>
                 t(
-                  'type {backslash} and a two-letter code in any text field: {sw} → ə, {ng} → ŋ, {glottal} → ʔ, {zero} → ∅',
+                  '{backslash} and a two-letter code in any text field: {sw} → ə, {ng} → ŋ, {glottal} → ʔ, {zero} → ∅',
                   m,
                 ),
-            )}
-            · ${t("these are Praat's codes")} ·
-            ${tlit(
-              {
-                example: html`<em>\\u0250</em>`,
-              },
-              (m) => t('{example} → any character by number', m),
-            )}
-            ·
-            ${tlit(
-              {
-                backslashes: [cap('\\'), cap('\\')],
-              },
-              (m) => t('{backslashes} for a plain backslash', m),
-            )}
-            · ${t('add codes for this project under Settings → Text and vocab')}</span
-          >
-        </div>
+            ),
+            tlit({ example: html`<em>\\u0250</em>` }, (m) =>
+              t('{example} → any character by number', m),
+            ),
+            tlit({ backslashes: [cap('\\'), cap('\\')] }, (m) =>
+              t('{backslashes} for a plain backslash', m),
+            ),
+          ],
+        })}
       </div>
     `;
   },

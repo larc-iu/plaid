@@ -201,28 +201,11 @@
 }
 
 /* ---- help / scope legend ---- */
-/* The box is plaid-ui's HELP_PANEL, as ud's and umr's legends are. */
+/* The box is plaid-ui's HELP_PANEL, and the rows, labels and key caps are its
+   legend.js classes, as ud's, umr's and the Media tab's legends are. Only the
+   samples below are the grid's own. */
 .igt-legend {
   margin-bottom: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.igt-legend__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.igt-legend__row > strong {
-  flex: 0 0 84px;
-  color: var(--igt-gray-900);
-}
-/* A row of one label and one line wraps the line beside the label, inside the
-   panel's reading width, rather than dropping it under the label. */
-.igt-legend__row > strong + span:last-child {
-  flex: 1 1 0;
-  min-width: 0;
 }
 .igt-legend__chip {
   font-size: 11px;
@@ -278,16 +261,6 @@
   background: var(--igt-teal-fill);
   border-radius: 2px;
   padding: 0 3px;
-}
-.igt-legend kbd {
-  font: inherit;
-  font-size: 10px;
-  background: var(--igt-surface);
-  border: 1px solid var(--igt-gray-300);
-  border-bottom-width: 2px;
-  border-radius: 3px;
-  padding: 0 4px;
-  color: var(--igt-gray-700);
 }
 
 /* ---- sentence block ----
