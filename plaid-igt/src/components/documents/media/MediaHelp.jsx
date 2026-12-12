@@ -23,20 +23,17 @@ const Chord = ({ id }) =>
     </Fragment>
   ));
 
-// A row's clauses, each a message of its own, with a dot between them.
+// A row's clauses, each a message of its own and a bullet of its own.
 const Row = ({ label, clauses }) => (
   <div className="flex gap-3 py-1">
     <strong className="w-20 shrink-0 pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">
       {label}
     </strong>
-    <span className="leading-6">
+    <ul className="min-w-0 flex-1 list-disc space-y-0.5 ps-4 leading-6 marker:text-muted-foreground">
       {clauses.map((clause, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' · '}
-          {clause}
-        </Fragment>
+        <li key={i}>{clause}</li>
       ))}
-    </span>
+    </ul>
   </div>
 );
 
