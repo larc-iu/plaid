@@ -878,8 +878,17 @@ export const useMediaOperations = () => {
     setDuration(d);
   }, []);
 
+  // A stretch plays until it ends or playback pauses, however it pauses (a
+  // key, a button, the system's media keys). Every way of playing again says
+  // what it plays: a row or the selection sets its stretch again, and the
+  // Play button plays on freely. A stretch kept over a pause ended free
+  // playback at its end, and at once when playback was already at or past it
+  // (a split at playback while paused ends the stretch there), so a play
+  // flipped the button and stopped. Not when a play came straight after the
+  // pause, before its event: then the element is playing that play.
   const handlePlayingChange = useCallback((playing) => {
     setIsPlaying(playing);
+    if (!playing && mediaElementRef.current?.paused !== false) setPlayingSelection(null);
   }, []);
 
   const handleVolumeChange = useCallback((v) => {
@@ -1934,6 +1943,9 @@ export const useMediaOperations = () => {
       // Windows and GNOME.
       if (keys.is('media.playSegment', e)) {
         e.preventDefault();
+        // Once per press: each repeat of a held key toggled again, so a long
+        // press ended wherever the count left it.
+        if (e.repeat) return;
         const el = playableElement();
         if (!el) return;
         if (!el.paused) el.pause();
@@ -2015,9 +2027,9 @@ export const useMediaOperations = () => {
       if (e.key === 'Escape' && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) {
         if (selection) setSelection(null);
       } else if (keys.is('media.playPause', e)) {
-        // Space key to toggle playback
+        // Space key to toggle playback, once per press, as Shift+Space.
         e.preventDefault();
-        const el = playableElement();
+        const el = e.repeat ? null : playableElement();
         if (el) {
           if (!el.paused) {
             el.pause();

@@ -673,6 +673,83 @@ describe('useMediaOperations: playing one stretch', () => {
   });
 });
 
+// A stretch plays until it ends or is paused. One kept over a pause ended the
+// next free play at its end, and at once when playback was already past it
+// (after a split at playback): the Play button flipped and nothing played.
+describe('useMediaOperations: a pause ends the stretch', () => {
+  it('free play after a pause in a stretch goes on past its end', async () => {
+    const raf = fakeRaf().install();
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    el.play = vi.fn(() => {
+      el.paused = false;
+      return Promise.resolve();
+    });
+    el.pause = vi.fn(() => {
+      el.paused = true;
+    });
+    await loadRecording(h, el);
+    await h.step(() => h.api.playRange({ start: 1, end: 2 }));
+    await h.step(() => h.api.handlePlayingChange(true));
+    el.currentTime = 1.5;
+    await h.step(() => raf.pump());
+    // Paused partway, by anything at all.
+    el.pause();
+    await h.step(() => h.api.handlePlayingChange(false));
+    expect(h.api.playingSelection).toBeNull();
+    // Space with nothing selected plays on freely, past the old end.
+    await h.step(async () => {
+      press({ code: 'Space', key: ' ' });
+      await settle();
+    });
+    await h.step(() => h.api.handlePlayingChange(true));
+    el.currentTime = 2.5;
+    await h.step(() => raf.pump());
+    expect(el.pause).toHaveBeenCalledTimes(1);
+    expect(el.currentTime).toBe(2.5);
+    expect(el.paused).toBe(false);
+    await h.unmount();
+  });
+
+  it('keeps the stretch of a play made straight after the pause, before its event', async () => {
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    await h.step(() => h.api.playRange({ start: 1, end: 2 }));
+    el.paused = false;
+    await h.step(() => h.api.handlePlayingChange(false));
+    expect(h.api.playingSelection).toEqual({ start: 1, end: 2 });
+    await h.unmount();
+  });
+});
+
+// One press, one action: the repeats of a held Space or Shift+Space do
+// nothing. Each toggled again, so a long press ended wherever the count left
+// it, with the Play button flickering.
+describe('useMediaOperations: a held key', () => {
+  it('plays or pauses once, on the first keydown', async () => {
+    const h = await mountMedia();
+    const el = fakeMediaElement([]);
+    await loadRecording(h, el);
+    for (const shiftKey of [false, true]) {
+      await h.step(async () => {
+        press({ code: 'Space', key: ' ', shiftKey, repeat: true });
+        await settle();
+      });
+    }
+    expect(el.play).not.toHaveBeenCalled();
+    el.paused = false;
+    for (const shiftKey of [false, true]) {
+      await h.step(async () => {
+        press({ code: 'Space', key: ' ', shiftKey, repeat: true });
+        await settle();
+      });
+    }
+    expect(el.pause).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+});
+
 const SERVICES = [
   { serviceId: 'asr-1', serviceName: 'Whisper', online: true, extras: { tasks: ['transcribe'] } },
   {
