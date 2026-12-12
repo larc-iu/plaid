@@ -397,7 +397,7 @@ You work on it with the mouse:
 A ribbon above the ruler, tied to what is selected by a thin line, has a button to play it.
 For a segment or a proposal it also has **Split**, at playback, **Merge**, with the next row, and last the row's own delete: the bin for a segment, the × for a proposal.
 Near either end of the timeline it stays in view, and it is gone while the selection is scrolled out of view.
-**Tab** reaches its buttons after **Fit**.
+Its buttons are for the pointer, and each names its key when you hover over it.
 
 === Keys outside a text box
 
@@ -2408,7 +2408,9 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **F2** (transcript row) | Edit the segment's start time as boxes of digits. **Tab** moves to the end time, and **Enter**, **Esc** or **Tab** past the end goes back where you were in the row. A click on a time opens it too.
 
-| **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus.
+| **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus. On the timeline, the selected one goes the same way.
+
+| **Tab** / **Shift+Tab** (timeline) | Select the next or the previous segment or proposal. Past the last or the first, or after **Esc**, leave the timeline.
 
 | **Alt+Enter** | Split the segment at playback, its text between the words at the caret. In a time box too. Outside a row, the selected segment, or the one playback is in.
 
