@@ -648,35 +648,51 @@ describe('useTimelineOperations: resizing a segment', () => {
   });
 });
 
-// A drag that ends a hair inside a neighbouring segment made a selection the
-// save then refused, after the text was typed. The selection stops at the
-// neighbours' edges as it is drawn, as a dragged edge does.
-describe('useTimelineOperations: a drag beside other segments', () => {
+// Every drag marks exactly the stretch dragged, from a gap as from inside a
+// segment, straight over its neighbours (Luke 2026-12-12: "I still can't seem
+// to drag to create an overlapping segment"). Only a dragged edge stops at a
+// neighbour, below.
+describe('useTimelineOperations: a drag over other segments', () => {
   const seg = (id, timeBegin, timeEnd) => ({ id, metadata: { timeBegin, timeEnd } });
 
-  it('stops at the edge of the segment before it and of the one after it', async () => {
+  it('from a gap goes over the segment before it and the one after it', async () => {
     const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2), seg('b', 9, 12)] });
     const h = await mount(ops);
     await mouse(h, 'mousedown', 80);
-    await mouse(h, 'mousemove', 61);
-    expect(h.api.tempSelection).toEqual({ start: 6.2, end: 8 });
-    await mouse(h, 'mouseup', 61);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 6.2, end: 8, free: true });
+    await mouse(h, 'mousemove', 50);
+    expect(h.api.tempSelection).toEqual({ start: 5, end: 8 });
+    await mouse(h, 'mouseup', 50);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 5, end: 8, free: true });
 
     await mouse(h, 'mousedown', 70);
-    await mouse(h, 'mouseup', 95);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9, free: true });
+    await mouse(h, 'mousemove', 100);
+    expect(h.api.tempSelection).toEqual({ start: 7, end: 10 });
+    await mouse(h, 'mouseup', 100);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 10, free: true });
     await h.unmount();
   });
 
-  // A drag aimed at a neighbour's edge overshoots by a pixel or a few: it
-  // lands on the edge, and nobody is given a speaker.
-  it.each([1, 2, 4])('a slip of %i px into the next segment ends at its edge', async (px) => {
+  it('from a gap goes across two segments, wholly over both', async () => {
     const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2), seg('b', 9, 12)] });
     const h = await mount(ops);
+    await mouse(h, 'mousedown', 20);
+    await mouse(h, 'mouseup', 140);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 2, end: 14, free: true });
+
+    await mouse(h, 'mousedown', 140);
+    await mouse(h, 'mouseup', 20);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 2, end: 14, free: true });
+    await h.unmount();
+  });
+
+  // A press that moves less than the click slop is still a click: it seeks
+  // and marks nothing, beside a segment as anywhere.
+  it.each([1, 2])('a press that moves %i px is a click', async (px) => {
+    const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2)] });
+    const h = await mount(ops);
     await mouse(h, 'mousedown', 70);
-    await mouse(h, 'mouseup', 90 + px);
-    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9, free: true });
+    await mouse(h, 'mouseup', 70 - px);
+    expect(ops.setSelection).not.toHaveBeenCalled();
     await h.unmount();
   });
 

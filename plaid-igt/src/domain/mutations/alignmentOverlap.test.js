@@ -218,6 +218,42 @@ describe('placeholder speakers on overlap', () => {
     expect(batches(doc)).toBe(1);
   });
 
+  // A stretch dragged from a gap wholly across two segments, as every drag
+  // now runs free (FREEDRAG 2026-12-12).
+  describe('a new segment wholly over two segments, one of them Ana', () => {
+    const made = (doc) => doc.alignmentTokens.find((t) => !['a-1', 'a-2'].includes(t.id));
+
+    it('with no speaker, labels itself and the unlabelled one', async () => {
+      const doc = withText(two({ speaker: 'Ana' }));
+      expect(
+        await doc.createAlignment({ text: 'zzz', timeBegin: 0.5, timeEnd: 9, speaker: '' }),
+      ).toBe(true);
+      expect(made(doc).metadata.speaker).toBe('Speaker 1');
+      expect(speakerOf(doc, 'a-1')).toBe('Speaker 2');
+      expect(speakerOf(doc, 'a-2')).toBe('Ana');
+      expect(batches(doc)).toBe(1);
+    });
+
+    it('with another speaker, keeps it and labels the unlabelled one', async () => {
+      const doc = withText(two({ speaker: 'Ana' }));
+      expect(
+        await doc.createAlignment({ text: 'zzz', timeBegin: 0.5, timeEnd: 9, speaker: 'Ben' }),
+      ).toBe(true);
+      expect(made(doc).metadata.speaker).toBe('Ben');
+      expect(speakerOf(doc, 'a-1')).toBe('Speaker 1');
+      expect(speakerOf(doc, 'a-2')).toBe('Ana');
+    });
+
+    it('with the speaker of one of them, is refused and writes nothing', async () => {
+      const doc = withText(two({ speaker: 'Ana' }));
+      expect(
+        await doc.createAlignment({ text: 'zzz', timeBegin: 0.5, timeEnd: 9, speaker: 'Ana' }),
+      ).toBe(false);
+      expect(doc.error).toMatch(/^Overlaps the segment from 6\.000 s to 8\.000 s\./);
+      expect(writes(doc)).toEqual([]);
+    });
+  });
+
   it('a new segment that overlaps nothing gets no speaker', async () => {
     const doc = withText(two());
     expect(await doc.createAlignment({ text: 'zzz', timeBegin: 9, timeEnd: 10 })).toBe(true);

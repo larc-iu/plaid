@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
-import { clampResize, freeStretch, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
+import { clampResize, MIN_SEGMENT } from '../../../domain/alignmentTimes.js';
 import { readPlaybackPosition, readTimelineView, writeTimelineView } from './timelineView.js';
 import { clampProposalEdge, proposalId, retimeRegion, toMs } from './proposalReshape.js';
 import { proposalSelection } from './selectionRow.js';
@@ -501,19 +501,14 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     }
   }, [doc, mediaOps, proposalOf, cancelTempTokenBounds]);
 
-  // Where the drag from `dragStart` has reached at `time`: from a gap,
-  // stopped at the edges of the segments either side, as a dragged edge is
-  // (freeStretch), so a slip of a pixel into a neighbour never makes an
-  // overlap. From inside a segment it is drawn as it is, an overlap meant,
-  // which the save keeps with placeholder speakers where needed
-  // (placeholderSpeakers.js).
+  // The stretch the drag from `dragStart` has marked at `time`: exactly the
+  // stretch dragged, from anywhere on the track or the ruler, straight over
+  // any segment or proposal in it (Luke 2026-12-12). The save checks it, and
+  // gives placeholder speakers where needed (placeholderSpeakers.js). Only a
+  // dragged edge stops at a neighbour (clampResize).
   const dragRange = useCallback(
-    (time) => {
-      const free = freeStretch(doc.alignmentTokens || [], dragStart);
-      const reached = free ? Math.min(free.ceiling, Math.max(free.floor, time)) : time;
-      return { start: Math.min(dragStart, reached), end: Math.max(dragStart, reached) };
-    },
-    [doc, dragStart],
+    (time) => ({ start: Math.min(dragStart, time), end: Math.max(dragStart, time) }),
+    [dragStart],
   );
 
   const handleMouseMove = useCallback(

@@ -162,26 +162,6 @@ export function clampResize(
 }
 
 /**
- * Where a new segment dragged out from `origin` may reach: from the end of
- * the last segment before it to the start of the first one after it. A new
- * segment carries no speaker yet, so it may overlap nothing. Null when
- * `origin` lies inside a segment, where the drag is drawn as it is (cross-talk
- * with that segment, which the save checks once a speaker is given).
- */
-export function freeStretch(tokens, origin) {
-  let floor = 0;
-  let ceiling = Infinity;
-  for (const tok of tokens || []) {
-    const begin = timeBeginOf(tok);
-    const end = timeEndOf(tok);
-    if (begin < origin && origin < end) return null;
-    if (end <= origin) floor = Math.max(floor, end);
-    else ceiling = Math.min(ceiling, begin);
-  }
-  return { floor, ceiling };
-}
-
-/**
  * Why `[timeBegin, timeEnd)` is not a legal range for segment `id`, or null.
  * `format` renders a time for the message.
  */
