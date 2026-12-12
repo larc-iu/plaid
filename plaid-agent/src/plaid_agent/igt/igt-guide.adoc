@@ -283,7 +283,7 @@ The options of a mix, and what happens to each kind of file, are in the referenc
 The transcript is a list of segments in time order, and it is built for typing what you hear.
 Play the recording, then type the utterance you just heard into the **New segment** row and press Enter.
 The new segment runs from the end of the previous one to wherever playback is when you save.
-The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row or **↓** at the end of it.
+The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row.
 It goes when you leave it with nothing typed and no stretch marked on the timeline.
 It takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
 
@@ -2413,7 +2413,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **F2** (transcript row) | Edit the segment's start time as boxes of digits. **Tab** moves to the end time, and **Enter**, **Esc** or **Tab** past the end goes back where you were in the row. A click on a time opens it too.
 
-| **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus. On the timeline, the selected one goes the same way.
+| **Alt+Delete** (transcript row) | Delete the segment, as its trash does, or discard a proposed segment. The next row takes the focus, or the row before it when it was the last. On the timeline, the selected one goes the same way.
 
 | **Tab** / **Shift+Tab** (timeline) | Select the next or the previous segment or proposal. Past the last or the first, or after **Esc**, leave the timeline.
 

@@ -134,8 +134,8 @@ function MediaHelp() {
           tx('{esc} to put the row back', { esc: ESC }),
           tx('{tab} between the speaker and the text', { tab: TAB }),
           tx(
-            'the New segment row, after a drag on the timeline or {down} past the last row, adds a segment at {enter}, over the stretch marked, or else from the end of the previous one to playback',
-            { down: DOWN, enter: ENTER },
+            'the New segment row, after a drag on the timeline or {enter} in the last row, adds a segment at {enter}, over the stretch marked, or else from the end of the previous one to playback',
+            { enter: ENTER },
           ),
           tx('{esc} there empties it, lets the stretch go and goes back to the last row', {
             esc: ESC,
