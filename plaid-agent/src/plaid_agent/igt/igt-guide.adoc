@@ -1714,7 +1714,7 @@ There are six integration points:
 
 | **Analysis**
 | **Auto-analyze**, step 3
-| Proposes a morpheme segmentation and glosses for every word. There is no built-in. Three examples are bundled: PolyGloss, CWoMP, and a language model given the project's own analyses as examples.
+| Proposes a morpheme segmentation and glosses for every word. There is no built-in. Two examples are bundled: PolyGloss, and a language model given the project's own analyses as examples. A server can also train models on the project itself (see <<_trained_models>>).
 
 | **Auto-link vocabulary**
 | **Auto-analyze**, step 4
@@ -1746,6 +1746,8 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 On a server that trains them, an IGT project gets **trained models**: one analysis model per gloss field, trained on the project's own checked analyses.
 A sentence counts as checked when a person made or confirmed the morphemes and glosses of every word in it.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
+The model is CWoMP (Alper et al. 2026), which learns a lexicon of morphemes from the project's analyses and gives its confidence for every morpheme.
+Morphemes the project confirms after training are used without training it again.
 
 A trained model is offered in **Auto-analyze** like any other analysis service (see <<_auto_analyze>>).
 Where the project sets no default for analysis under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
@@ -3114,7 +3116,6 @@ A Tokenize service run that ends early says what state it left:
 === Bundled analysis services
 
 * **PolyGloss** is a multilingual glossing model.
-* **CWoMP** learns a lexicon of morphemes from the project's own analyses and gives its confidence for every morpheme. It is trained on the machine that runs it, and morphemes the project confirms after training are used without training it again.
 * **A language model** is given the project's own analyses as examples.
 
 == Import and Export

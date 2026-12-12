@@ -242,9 +242,9 @@
     (step "Run the Python test suite (plaid-models)")
     ;; Trained models: the trainer and the server with the lookup plug-in,
     ;; and the whole loop against a private core booted the assistant's way
-    ;; (plaid-agent/tests/private_core.py). CWoMP's own model is stood in at
-    ;; its seams, so no torch and no GPU. PLAID_MODELS_REQUIRE_LIVE fails
-    ;; rather than skips when no core can start.
+    ;; (plaid-agent/tests/private_core.py). CWoMP's model and its vendored
+    ;; training scripts are stood in at their seams, so no torch and no GPU.
+    ;; PLAID_MODELS_REQUIRE_LIVE fails rather than skips when no core can start.
     (p/shell {:dir "plaid-models" :extra-env (assoc env "PLAID_MODELS_REQUIRE_LIVE" "1")} py "-m" "pytest" "-q")
     (step "Run the Python test suite (plaid-igt services)")
     (run "plaid-igt" "-m" "pytest" "-q" "services/tests")

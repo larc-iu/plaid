@@ -2751,6 +2751,63 @@ A student who already has an account signs in from the link and joins with the s
 A student who forgets a password gets a password-reset link from the administrator, made in **Settings > Access**.
 The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permissions] section covers the roles.
 
+== Trained models
+
+The IGT app can offer each project models trained on its own checked analyses (see the IGT guide's chapter on trained models).
+Two commands of the `plaid-models` package do the work, on a machine with a GPU: `train`, one pass over the projects, run nightly, and `serve`, which offers the models in use as services.
+Both reach Plaid through its API with an administrator's named API token, kept in a file.
+
+=== Installing plaid-models
+
+The model, CWoMP, needs PyTorch and a few other libraries, which come with the package's `cwomp` extra.
+In a Python 3.11 or later environment of its own, from a Plaid checkout:
+
+[source,console]
+----
+$ pip install -e plaid-client-py -e 'plaid-models[cwomp]'
+----
+
+Without the extra, `train` and `serve` stop at once and say what to install.
+The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
+
+=== Training nightly
+
+[source,console]
+----
+$ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0
+----
+
+A pass trains a gloss field when it has no model yet, when its checked sentences grew by a fifth, or when its held-out set changed.
+It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
+Run it from a timer at night, when the GPU is free.
+`--dry-run` says what a pass would train, and trains and writes nothing.
+
+=== Serving
+
+[source,console]
+----
+$ python -m plaid_models serve --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0
+----
+
+`serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
+It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
+`python -m plaid_models rollback --project ID --field ID` puts a field's previous model back in use.
+
+=== The GPU
+
+CWoMP's training spreads over every GPU it can see.
+`--cwomp-device` names the one to use, as `cuda:1`, `1` or a GPU UUID from `nvidia-smi -L`, and `cpu` uses none.
+On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
+A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and a device outside it is refused.
+
+=== One home folder per server
+
+The home folder (`--home`, by default `~/.local/share/plaid-models`) holds the records, the models and a cache of training examples.
+It remembers the server its first pass trained for and refuses any other, since a pass deletes the models of projects its server no longer lists.
+Give every Plaid server a home folder of its own, and point that server's `train` and `serve` at the same one.
+
 == Reading the log
 
 Plaid writes one line per request, plus a line for anything that went wrong:
