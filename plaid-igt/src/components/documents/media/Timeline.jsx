@@ -15,6 +15,7 @@ import { TIMELINE_HEIGHT as TRACK_HEIGHT } from './waveform.js';
 import { WaveformPlaceholder } from './WaveformPlaceholder.jsx';
 import { formatTime } from './formatTime.js';
 import { ribbonPlace } from './ribbonPlace.js';
+import { tabTarget } from './timelineTab.js';
 import { TimeRuler, RULER_BAND } from './TimeRuler.jsx';
 import { assignLanes } from '../../../domain/alignmentTimes.js';
 import { speakerHue } from '../../../domain/speakerHue.js';
@@ -172,6 +173,8 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
             size="icon"
             className={cn(RIBBON_BUTTON, 'w-[22px]')}
             aria-label={playing ? t('Pause selection') : t('Play selection')}
+            aria-keyshortcuts={ariaKeys('media.playSegment')}
+            tabIndex={-1}
             onClick={onPlay}
           >
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -192,6 +195,8 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
                 variant="ghost"
                 size="sm"
                 className={cn(RIBBON_BUTTON, 'gap-1 px-1.5 text-xs')}
+                aria-keyshortcuts={ariaKeys('media.splitSelected')}
+                tabIndex={-1}
                 // The press leaves the focus where it was (DocumentMedia), so
                 // a caret in the segment's row is still there to cut the text.
                 onClick={() => onSplit(segmentId, caretInRow(document.activeElement, segmentId))}
@@ -210,6 +215,8 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
                 variant="ghost"
                 size="sm"
                 className={cn(RIBBON_BUTTON, 'gap-1 px-1.5 text-xs')}
+                aria-keyshortcuts={ariaKeys('media.mergeNext')}
+                tabIndex={-1}
                 onClick={() => onMerge(segmentId)}
               >
                 <FoldHorizontal className="h-3.5 w-3.5" />
@@ -242,6 +249,7 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
                   kind === 'segment' ? t('Delete segment') : t('Discard proposed segment')
                 }
                 aria-keyshortcuts={ariaKeys('media.deleteRow')}
+                tabIndex={-1}
                 onClick={() => onRemove(segmentId)}
               >
                 {kind === 'segment' ? (
@@ -648,6 +656,51 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   React.useLayoutEffect(() => {
     takeHead(clock.get());
   }, [isPlaying, selection?.start, selection?.end, clock, takeHead]);
+
+  // Tab and Shift+Tab on the timeline step through its boxes (tabTarget),
+  // the focus staying on the scroll box: each is selected as by any other
+  // route, brought into view while playback rests, with playback left where
+  // it is. Past the last box or the first, and on the Tab after an Escape,
+  // the focus leaves the timeline. What is selected is said in a live
+  // region, since no box takes the focus.
+  const [spoken, setSpoken] = React.useState('');
+  const leaveNext = React.useRef(false);
+  const sayRow = (row, rows) => {
+    const times = t('{from} to {to}', {
+      from: formatTime(row.timeBegin),
+      to: formatTime(row.timeEnd),
+    });
+    if (row.kind !== 'segment') return [t('Proposed segment'), times].join(', ');
+    const n = rows.filter((r) => r.kind === 'segment').findIndex((r) => r.id === row.id) + 1;
+    const text = sliceBody(row.item.begin, row.item.end).trim();
+    return [t('Segment {n}', { n }), row.item.metadata?.speaker, times, text]
+      .filter(Boolean)
+      .join(', ');
+  };
+  const onTimelineKeyDown = (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Escape') {
+      // The selection goes (useMediaOperations), and the next Tab leaves.
+      leaveNext.current = true;
+      return;
+    }
+    if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+    const selected = mediaOps.selectedRow();
+    if (!selected && leaveNext.current) {
+      leaveNext.current = false;
+      return;
+    }
+    const rows = mediaOps.rowsNow();
+    const at = mediaOps.getCurrentTime() ?? clock.get();
+    const row = tabTarget(rows, selected?.id ?? null, at, e.shiftKey ? -1 : 1);
+    if (!row) return;
+    e.preventDefault();
+    leaveNext.current = false;
+    const range = { start: row.timeBegin, end: row.timeEnd };
+    mediaOps.setSelection(range);
+    revealRange(range);
+    setSpoken(sayRow(row, rows));
+  };
   // After a render that moved its block, zoomed, or changed what it holds:
   // declared after useTimelineOperations, so a zoom's scroll is already set.
   React.useLayoutEffect(() => {
@@ -868,6 +921,13 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
           >
             <div
               ref={attachTimelineContainer}
+              tabIndex={0}
+              aria-label={t('Timeline')}
+              onKeyDown={onTimelineKeyDown}
+              onBlur={() => {
+                leaveNext.current = false;
+                setSpoken('');
+              }}
               style={{
                 overflowX: 'auto',
                 border: '1px solid hsl(var(--border))',
@@ -1040,6 +1100,9 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 ))}
               </div>
             </div>
+            <span aria-live="polite" className="sr-only" data-timeline-spoken="">
+              {spoken}
+            </span>
             {ribbonKind && (
               <SelectionRibbon
                 ref={ribbonRef}

@@ -1979,6 +1979,15 @@ export const useMediaOperations = () => {
         return;
       }
       const inDialog = !!e.target?.closest?.('[role="dialog"], [role="alertdialog"]');
+      // Alt+Delete outside a row: the selected segment or proposal goes as by
+      // its row's trash or × (removeRow), the ribbon's last button.
+      if (keys.is('media.deleteRow', e) && !readOnly && !inDialog) {
+        const row = selectedRow();
+        if (!row) return;
+        e.preventDefault();
+        removeRow(row.id);
+        return;
+      }
       // S, M and Shift+M: the selected segment or proposal split at playback,
       // merged with the next, merged with the previous. With nothing selected
       // the letter is left alone.
@@ -2083,6 +2092,7 @@ export const useMediaOperations = () => {
     underPlayback,
     getCurrentTime,
     clock,
+    removeRow,
   ]);
 
   // Trigger service discovery on component mount
@@ -2165,6 +2175,10 @@ export const useMediaOperations = () => {
     handlePlaySelection,
     handleClearSelection,
     getCurrentTime,
+    // The transcript's rows in its order, and the selected one (Timeline's
+    // Tab).
+    rowsNow,
+    selectedRow,
     playRange,
     playRangeFromHere,
     pausePlayback,

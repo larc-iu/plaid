@@ -354,5 +354,8 @@
   "{p, plural, one {Delete {p} proposed segment} other {Delete {p} proposed segments}}": "{p, plural, one {Supprimer {p} segment proposé} other {Supprimer {p} segments proposés}}",
   "{n, plural, one {Delete {n} segment} other {Delete {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {Supprimer {n} segment} other {Supprimer {n} segments}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
   "{p, plural, one {Deleted {p} proposed segment} other {Deleted {p} proposed segments}}": "{p, plural, one {{p} segment proposé supprimé} other {{p} segments proposés supprimés}}",
-  "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}"
+  "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
+  "Segment {n}": "Segment {n}",
+  "{from} to {to}": "{from} à {to}",
+  "{tab} and {shift}+{tab} on the timeline to select the next and the previous one, leaving it past either end or after {esc}": "{tab} et {shift}+{tab} sur la frise pour sélectionner le suivant et le précédent, et la quitter au-delà de chaque bout ou après {esc}"
 }

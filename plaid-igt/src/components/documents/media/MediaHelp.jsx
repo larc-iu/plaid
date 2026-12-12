@@ -186,6 +186,10 @@ function MediaHelp() {
           t('click a segment or a proposal to select it and mark its row'),
           tx('{enter}, or a click on the row, to type in it', { enter: ENTER }),
           tx(
+            '{tab} and {shift}+{tab} on the timeline to select the next and the previous one, leaving it past either end or after {esc}',
+            { tab: TAB, shift: SHIFT, esc: ESC },
+          ),
+          tx(
             '{split} to split the selected one at playback, {next} to merge it with the next, {previous} with the previous',
             {
               split: chord('media.splitSelected'),
