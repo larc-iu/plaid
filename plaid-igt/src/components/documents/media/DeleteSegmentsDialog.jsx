@@ -63,6 +63,9 @@ export function DeleteSegmentsDialog({
 
   // The segments first: the proposals go only once their delete has landed,
   // and stay as they were when it is refused or fails (the document says why).
+  // All segments discards the kept proposals whatever is shown of them: those
+  // hidden under segments (typed into) would come back once those go. The
+  // count says what was shown.
   const confirm = async () => {
     onOpenChange(false);
     if (n) {
@@ -72,7 +75,7 @@ export function DeleteSegmentsDialog({
           : await doc.deleteAlignments(targets.segments.map((s) => s.id));
       if (!ok) return;
     }
-    if (p) onDiscardProposals?.();
+    if (p || scope === 'all') onDiscardProposals?.();
     notifySuccess(
       n && p
         ? t(

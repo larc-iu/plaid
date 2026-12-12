@@ -128,6 +128,32 @@ describe('DeleteSegmentsDialog with proposals', () => {
     await r.unmount();
   });
 
+  // ASTRA F7: proposals typed into are hidden under their segments, so none
+  // was shown and none discarded, and they came back once the segments went.
+  it('discards the kept proposals under All segments though none is shown', async () => {
+    const order = [];
+    const { view } = mount({
+      proposals: [],
+      doc: {
+        body: 'ab',
+        clearAlignments: vi.fn(async () => {
+          order.push('segments');
+          return true;
+        }),
+        deleteAlignments: vi.fn(),
+      },
+      onDiscardProposals: vi.fn(() => order.push('proposals')),
+    });
+    const r = await view;
+    await r.step(() => choose('all'));
+    await r.step(async () => {
+      button('Delete 1 segment').click();
+      await settle();
+    });
+    expect(order).toEqual(['segments', 'proposals']);
+    await r.unmount();
+  });
+
   it('leaves the proposals as they were when the segments are not deleted', async () => {
     const { props, view } = mount({
       doc: { body: 'ab', clearAlignments: vi.fn(async () => false), deleteAlignments: vi.fn() },
