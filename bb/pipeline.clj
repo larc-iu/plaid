@@ -69,7 +69,8 @@
 ;; from anywhere else.
 (defn python-env []
   {"PYTHONPATH" (str/join ":" [(str (fs/absolutize "plaid-client-py/src"))
-                               (str (fs/absolutize "plaid-agent/src"))])})
+                               (str (fs/absolutize "plaid-agent/src"))
+                               (str (fs/absolutize "plaid-models/src"))])})
 
 ;; The SPA build (Vite) needs a recent Node; CI uses 24. Node 20 ships npm 10,
 ;; which cannot read the lockfiles npm 11 writes, and that is exactly how the
@@ -207,7 +208,7 @@
 ;; The Python source trees, each compiled by the gate.
 (def ^:private python-trees
   ["plaid-agent/src" "plaid-agent/bench" "plaid-client-py/src" "plaid-igt/services" "plaid-ud/services"
-   "plaid-umr/services"])
+   "plaid-umr/services" "plaid-models/src"])
 
 ;; Run after the JavaScript packages are installed, deliberately: the
 ;; assistant's mirror tests run the apps' own domain modules through node, and
@@ -238,6 +239,13 @@
     ;; makes a core that cannot start a failure here, where a skip would pass
     ;; the gate having run none of those tests.
     (p/shell {:dir "plaid-agent" :extra-env (assoc env "PLAID_AGENT_REQUIRE_LIVE" "1")} py "-m" "pytest" "-q")
+    (step "Run the Python test suite (plaid-models)")
+    ;; Trained models: the trainer and the server with the lookup plug-in,
+    ;; and the whole loop against a private core booted the assistant's way
+    ;; (plaid-agent/tests/private_core.py). CWoMP's own model is stood in at
+    ;; its seams, so no torch and no GPU. PLAID_MODELS_REQUIRE_LIVE fails
+    ;; rather than skips when no core can start.
+    (p/shell {:dir "plaid-models" :extra-env (assoc env "PLAID_MODELS_REQUIRE_LIVE" "1")} py "-m" "pytest" "-q")
     (step "Run the Python test suite (plaid-igt services)")
     (run "plaid-igt" "-m" "pytest" "-q" "services/tests")
     (step "Run the Python test suite (plaid-ud services)")
