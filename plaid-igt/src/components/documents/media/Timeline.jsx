@@ -578,29 +578,76 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   ppsRef.current = pixelsPerSecond;
   // Its width, read once per change of what it holds, never during a scroll.
   const ribbonWidth = React.useRef(0);
-  // The ribbon put over its block's visible part (ribbonPlace). A transform,
-  // so neither a scroll nor a zoom lays anything out for it.
+  // The playhead the ribbon goes by: taken while playback rests, at a seek,
+  // when playback starts or stops and when the selection changes, but not
+  // as it plays, so the buttons do not slide under the pointer (takeHead).
+  const headRef = React.useRef(null);
+  // The ribbon put over its block's visible part (ribbonPlace), centred on
+  // the playhead when that is in the block. A transform, so neither a scroll
+  // nor a zoom lays anything out for it.
   const placeRibbon = React.useCallback(() => {
     const el = ribbonRef.current;
     const box = timelineContainerRef.current;
     const on = ribbonOnRef.current;
     const pps = ppsRef.current;
     if (!el || !box || !on || !(pps > 0)) return;
+    const time = headRef.current;
+    const onHead = time !== null && on.start <= time && time <= on.end;
+    // The needle's own x (useTimelineOperations), on a whole device pixel,
+    // so a stem on it is the same line.
+    const dpr = window.devicePixelRatio || 1;
+    const needle = onHead ? Math.round(time * pps * dpr) / dpr - box.scrollLeft : null;
     const at = ribbonPlace(
       on.start * pps - box.scrollLeft,
       on.end * pps - box.scrollLeft,
       box.clientWidth,
       ribbonWidth.current,
+      needle,
     );
     el.style.visibility = at === null ? 'hidden' : 'visible';
     if (at === null) return;
     const x = Math.round(box.clientLeft + at.x);
     el.style.transform = `translateX(${x}px)`;
-    if (stemRef.current) {
-      const stem = Math.round(box.clientLeft + at.x + at.stem) - x;
-      stemRef.current.style.transform = `translateX(${stem}px)`;
-    }
+    const stem = stemRef.current;
+    if (!stem) return;
+    // On the playhead in view, the stem is the needle carried up to the
+    // ribbon, in its red: where the two cross a lane they are one line.
+    const onNeedle = onHead && needle >= 0 && needle <= box.clientWidth;
+    const stemX = onNeedle
+      ? box.clientLeft + needle - x
+      : Math.round(box.clientLeft + at.x + at.stem) - x;
+    stem.style.transform = `translateX(${stemX}px)`;
+    stem.style.backgroundColor = onNeedle ? 'hsl(var(--destructive))' : '';
   }, [timelineContainerRef]);
+  const isPlayingRef = React.useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const takeHead = React.useCallback(
+    (time) => {
+      headRef.current = time;
+      placeRibbon();
+    },
+    [placeRibbon],
+  );
+  const { clock, mediaElement } = mediaOps;
+  // While playback rests, every move of the playhead.
+  React.useEffect(
+    () =>
+      clock.subscribe((time) => {
+        if (!isPlayingRef.current) takeHead(time);
+      }),
+    [clock, takeHead],
+  );
+  // A seek, playing or not.
+  React.useEffect(() => {
+    if (!mediaElement) return undefined;
+    const seeked = () => takeHead(mediaElement.currentTime);
+    mediaElement.addEventListener('seeked', seeked);
+    return () => mediaElement.removeEventListener('seeked', seeked);
+  }, [mediaElement, takeHead]);
+  // Playback starting or stopping, and another selection.
+  React.useLayoutEffect(() => {
+    takeHead(clock.get());
+  }, [isPlaying, selection?.start, selection?.end, clock, takeHead]);
   // After a render that moved its block, zoomed, or changed what it holds:
   // declared after useTimelineOperations, so a zoom's scroll is already set.
   React.useLayoutEffect(() => {
@@ -945,6 +992,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 {/* Current time indicator */}
                 <div
                   ref={needleRef}
+                  data-playhead=""
                   // Placed by the clock (useTimelineOperations), never here.
                   style={{
                     position: 'absolute',

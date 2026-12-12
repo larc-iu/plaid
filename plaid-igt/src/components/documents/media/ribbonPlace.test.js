@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ribbonPlace } from './ribbonPlace.js';
 
 // A view 1000 px wide and a ribbon 150 px wide throughout.
-const place = (from, to) => ribbonPlace(from, to, 1000, 150);
+const place = (from, to, head = null) => ribbonPlace(from, to, 1000, 150, head);
 
 describe('ribbonPlace', () => {
   it('stands at the left end of a block in view, its stem at its own left end', () => {
@@ -29,5 +29,30 @@ describe('ribbonPlace', () => {
     expect(place(-500, 0)).toBeNull();
     expect(place(1000, 1200)).toBeNull();
     expect(place(1300, 1500)).toBeNull();
+    expect(place(1300, 1500, 1400)).toBeNull();
+  });
+
+  describe('with the playhead in the block', () => {
+    it('is centred on the playhead, its stem coming down from its middle', () => {
+      expect(place(200, 600, 400)).toEqual({ x: 325, stem: 75 });
+    });
+
+    it('is centred on the playhead at the block start and at its end', () => {
+      expect(place(200, 600, 200)).toEqual({ x: 125, stem: 75 });
+      expect(place(200, 600, 600)).toEqual({ x: 525, stem: 75 });
+    });
+
+    it('is kept inside the view at the left edge, its stem still on the playhead', () => {
+      expect(place(-300, 400, 30)).toEqual({ x: 0, stem: 30 });
+    });
+
+    it('is kept inside the view at the right edge, its stem still on the playhead', () => {
+      expect(place(800, 1400, 980)).toEqual({ x: 850, stem: 130 });
+    });
+
+    it('with the playhead scrolled out of view, stands at that edge of the view', () => {
+      expect(place(-300, 400, -100)).toEqual({ x: 0, stem: 0 });
+      expect(place(800, 1400, 1200)).toEqual({ x: 850, stem: 150 });
+    });
   });
 });
