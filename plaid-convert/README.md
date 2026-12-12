@@ -43,7 +43,7 @@ own. In a browser it needs ES modules and Web Workers.
 | `srt`            | SubRip subtitles (.srt)                                        | yes   | yes    |
 | `vtt`            | WebVTT subtitles (.vtt)                                        | yes   | yes    |
 | `native`         | Plaid IGT archive (.zip)                                       | yes   |        |
-| `lexicon`        | Lexicon table (.tsv, .csv), into a vocabulary                  | yes   |        |
+| `lexicon`        | Word list (.tsv, .csv, .txt), into a vocabulary                | yes   |        |
 | `plaid-igt-json` | Plaid IGT archive (.zip)                                       |       | yes    |
 | `latex`          | LaTeX book (.zip)                                              |       | yes    |
 | `plaintext`      | Plain text                                                     |       | yes    |
@@ -189,7 +189,7 @@ which is all a static host such as GitHub Pages allows.
 
 Each import asks what Plaid IGT's import screen asks a person: which texts
 and writing systems of a FLEx backup, what each ELAN tier becomes, where each
-CLDF column goes, what each column of a lexicon table holds, the project's
+CLDF column goes, what each column of a word list holds, the project's
 name. `describe(files, {from})` reads the files and answers, without
 converting, `{from, files, choices, problems, notes, targets}`. Each choice
 has a `label`, its `options` where it has some, and a `value`, the screen's
@@ -277,7 +277,7 @@ for (const t of report.targets) console.log(t.to, t.sentence);
   (`tiers`, `fields`, `columns`, `tables`, `label`, `details`). `kind` is
   `unread` for data the reader left out (ELAN tiers given no role, FLEx
   texts and writing systems not chosen, CLDF columns and tables nothing
-  reads, a lexicon table's columns and rows left out, and the like) and
+  reads, a word list's columns and rows left out, and the like) and
   `message` for the import's own warnings, which `warnings` also holds.
 - `targets`: per output format
   `{to, list, check, measured, summary, sentence, counts, lost, dropped, changed, unknown, groups, leftOut}`.
@@ -335,7 +335,8 @@ vocabularies, ...}`.
   stored project, `reads` as `asStored` answers, with its `warnings`,
   `notes`, `notRead` and the importer's `review`.
 - `listFormats()`, synchronous: the formats as `{id, label, direction}`.
-  `IMPORTS` and `EXPORTS` are the import and export formats by id.
+  `IMPORTS` and `EXPORTS` are the import and export formats by id, with an
+  import's `about` a line saying what it is where it has one.
 - `formatMessage(message)`: a problem or other message kept as data, as
   English text.
 

@@ -92,8 +92,35 @@ group('describe hands out what convert takes back', () => {
     }
     expect(await targets('lexicon')).toEqual(['plaid-igt-json']);
     await expect(convert(ALL().lexicon, { from: 'lexicon', to: 'cldf' })).rejects.toThrow(
-      /a lexicon table has none/,
+      /a word list has none/,
     );
+  });
+});
+
+group('a .txt is read only as a word list', () => {
+  const txt = (name, lines) => ({ name, bytes: strToU8(lines.join('\n')) });
+  const NOT_A_TABLE =
+    /is not a table: no row has a tab, comma or semicolon\. A text file is read only as a word list\. Interlinear text is read from FLEx, ELAN, Praat TextGrid, subtitles, CLDF or a Plaid IGT archive\./;
+
+  it('refuses running prose and interlinear lines, which have no separator in any row', async () => {
+    const prose = txt('story.txt', ['Once there was a fox.', 'The fox ran into the forest.']);
+    const lines = txt('igt.TXT', ['ni-ka-soma kitabu', '1SG-PRS-read book', 'I am reading a book']);
+    for (const f of [prose, lines]) {
+      await expect(describe([f], { from: 'lexicon' })).rejects.toThrow(ChoiceError);
+      await expect(describe([f], { from: 'lexicon' })).rejects.toThrow(NOT_A_TABLE);
+      await expect(convert([f], { from: 'lexicon', to: 'plaid-igt-json' })).rejects.toThrow(
+        NOT_A_TABLE,
+      );
+    }
+  });
+
+  it('reads a .txt with a separator in a row, and a .tsv or .csv of one column', async () => {
+    const tabbed = txt('words.txt', ['mbwa\tdog', 'paka\tcat']);
+    expect((await describe([tabbed], { from: 'lexicon' })).targets).toEqual(['plaid-igt-json']);
+    for (const name of ['forms.tsv', 'forms.csv']) {
+      const one = txt(name, ['mbwa', 'paka']);
+      expect((await describe([one], { from: 'lexicon' })).targets).toEqual(['plaid-igt-json']);
+    }
   });
 });
 

@@ -764,10 +764,19 @@ export const lexiconSetup = (projectName, vocabName) =>
   setupDataFor({ projectName, vocabularies: [{ id: 'new-lexicon', name: vocabName }] });
 
 async function readLexicon(files) {
-  if (files.length !== 1) throw new ChoiceError('Choose one table (.tsv, .csv or .txt).');
+  if (files.length !== 1) throw new ChoiceError('Choose one word list (.tsv, .csv or .txt).');
   const [table] = files;
   const { rows } = parseTable(decodeText(table.bytes, table.name), table.name);
   if (!rows.length) throw new ChoiceError(`${table.name} holds no rows.`);
+  // A .txt is a table only when some row has a separator in it. Running
+  // prose or interlinear lines have none, and would read as a list of whole
+  // lines, so they are refused. A .tsv or .csv of one column is a list of
+  // forms and is read.
+  if (/\.txt$/i.test(table.name) && rows.every((r) => r.cells.length === 1)) {
+    throw new ChoiceError(
+      `${table.name} is not a table: no row has a tab, comma or semicolon. A text file is read only as a word list. Interlinear text is read from FLEx, ELAN, Praat TextGrid, subtitles, CLDF or a Plaid IGT archive.`,
+    );
+  }
   // The fields a new vocabulary has, as setup seeds them and core serves
   // them.
   const [vocabulary] = planNewProject(lexiconSetup('Fields', 'Fields'), {
@@ -967,7 +976,11 @@ function reviewLexicon(source, answers, { limits, mint }) {
 
 // ---------------------------------------------------------------------------
 
-/** The import formats, by the id `convert` takes as `from`, with the file extensions each reads. */
+/**
+ * The import formats, by the id `convert` takes as `from`, with the file
+ * extensions each reads. `about`, where a format has it, is a line a page
+ * shows under the format's name.
+ */
 export const IMPORTS = {
   fwbackup: {
     label: 'FLEx backup (.fwbackup)',
@@ -1008,7 +1021,9 @@ export const IMPORTS = {
     review: reviewNative,
   },
   lexicon: {
-    label: 'Lexicon table (.tsv, .csv)',
+    label: 'Word list (.tsv, .csv, .txt), into a vocabulary',
+    about:
+      'Each row is one word or morpheme with its gloss. The result is a vocabulary in a Plaid IGT archive, not texts.',
     extensions: ['.tsv', '.csv', '.txt'],
     read: readLexicon,
     review: reviewLexicon,

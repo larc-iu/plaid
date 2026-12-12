@@ -14,6 +14,7 @@ import {
   listFormats,
 } from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
+import { IMPORTS } from '../src/importers.js';
 import { english } from './english.js';
 import { ALL, eaf, srt, wav } from './fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
@@ -52,7 +53,7 @@ afterAll(async () => {
 // The sources with times. A format of times is refused for the others.
 const TIMED_SOURCES = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
 const TIMED_TARGETS = new Set(['textgrid', 'srt', 'vtt']);
-// A lexicon table holds no text, so only the archive takes it.
+// A word list holds no text, so only the archive takes it.
 const TARGETS = (from) =>
   from === 'lexicon'
     ? ['plaid-igt-json']
@@ -301,6 +302,19 @@ describe('what a conversion carries', () => {
   it('lists every format with its direction', () => {
     const formats = Object.fromEntries(listFormats().map((f) => [f.id, f.direction]));
     expect(formats).toMatchObject({ eaf: 'in', elan: 'out', flextext: 'both', textgrid: 'both' });
+  });
+
+  it('names the table reader a word list, and says it makes a vocabulary and no texts', () => {
+    const lexicon = listFormats().find((f) => f.id === 'lexicon');
+    expect(lexicon).toEqual({
+      id: 'lexicon',
+      label: 'Word list (.tsv, .csv, .txt), into a vocabulary',
+      direction: 'in',
+    });
+    expect(IMPORTS.lexicon.about).toBe(
+      'Each row is one word or morpheme with its gloss. The result is a vocabulary in a Plaid IGT archive, not texts.',
+    );
+    expect(Object.keys(IMPORTS).filter((id) => IMPORTS[id].about)).toEqual(['lexicon']);
   });
 });
 

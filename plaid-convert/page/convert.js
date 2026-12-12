@@ -120,6 +120,13 @@ function reset() {
   $('go').hidden = true;
 }
 
+/** The line the chosen format says of itself, where it has one. */
+const showAbout = () => {
+  const about = (from && lib.IMPORTS[from].about) || '';
+  $('format-about').textContent = about;
+  $('format-about').hidden = !about;
+};
+
 function takeFiles(list) {
   files = [...list];
   reset();
@@ -131,6 +138,7 @@ function takeFiles(list) {
   if (fits.length === 1) {
     from = fits[0][0];
     $('format-text').textContent = `Format: ${fits[0][1].label}`;
+    showAbout();
     describeFiles();
   } else {
     from = null;
@@ -139,6 +147,7 @@ function takeFiles(list) {
       el('option', { value: '', textContent: '' }),
       ...offered.map(([id, f]) => el('option', { value: id, textContent: f.label })),
     );
+    showAbout();
   }
 }
 
@@ -403,6 +412,7 @@ if (lib) {
   $('from').addEventListener('change', () => {
     from = $('from').value || null;
     reset();
+    showAbout();
     if (from) describeFiles();
   });
   // Another output format: the result shown was for the last one.

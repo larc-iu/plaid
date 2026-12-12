@@ -64,7 +64,7 @@ const targetsOf = (review) =>
 /** Why `to` cannot take what a review read, or null. */
 const refusalOf = (review, to) => {
   if (review.lexiconOnly && to !== 'plaid-igt-json') {
-    return `${EXPORTS[to]} holds texts, and a lexicon table has none: it converts to the Plaid IGT archive only.`;
+    return `${EXPORTS[to]} holds texts, and a word list has none: it converts to the Plaid IGT archive only.`;
   }
   if (TIMED.has(to) && !review.timed) {
     return `${EXPORTS[to]} holds times in a recording, and nothing read from these files is timed, so there is nothing to convert to it.`;

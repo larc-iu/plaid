@@ -9,10 +9,10 @@
 // choices, ids and time, the loss report on the page with each sentence once,
 // the tiers' roles in words, a changed choice reaching the conversion, another
 // output format clearing the last result, a drop with no files changing
-// nothing, a file
-// the package refuses showing the package's own message, and a file large
-// enough that the zip is made in a blob: worker, under the page's own
-// Content Security Policy with no violation.
+// nothing, a file the package refuses showing the package's own message
+// (running prose in a .txt among them), the line a format says of itself
+// under its name, and a file large enough that the zip is made in a blob:
+// worker, under the page's own Content Security Policy with no violation.
 //
 // And what the page says of itself: no request to another host ever, during
 // the load too, no request with a body, none at all once it has loaded (the
@@ -127,6 +127,10 @@ async function main() {
   ];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
   fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
+  // Running prose in a .txt, which only the word list reads, and refuses.
+  fixtures.prose = [
+    { name: 'story.txt', bytes: strToU8('Once there was a fox.\nThe fox ran into the forest.\n') },
+  ];
   const paths = {};
   for (const [key, files] of Object.entries(fixtures)) {
     await mkdir(join(tmp, 'inputs', key), { recursive: true });
@@ -281,6 +285,13 @@ async function main() {
       if (c.pick ? format !== c.from : format !== `Format: ${node.IMPORTS[c.from].label}`) {
         fail(`read ${c.input}`, `read as ${format}`);
       }
+      // The line a format says of itself, under its name, where it has one.
+      const about = (await tab.isVisible('#format-about'))
+        ? (await tab.textContent('#format-about')).trim()
+        : '';
+      if (about !== (node.IMPORTS[c.from].about ?? '')) {
+        fail(`read ${c.input}`, `the line under the format says ${JSON.stringify(about)}`);
+      }
       for (const to of c.to) {
         const label = `${c.input} to ${to}`;
         const expected = await node.convert(fixtures[c.input], { from: c.from, to, ...fixed() });
@@ -395,6 +406,7 @@ async function main() {
       fail('a file no format reads', `the formats offered are ${offered.join(', ')}`);
     }
     await refusal('a file no format reads, read as ELAN', 'unknown', 'eaf', 'eaf');
+    await refusal('running prose in a .txt', 'prose', 'lexicon', null);
 
     // The downloads are blob: URLs the page made, which leave nothing.
     const after = requests.slice(loaded).filter((u) => !u.startsWith('blob:'));
