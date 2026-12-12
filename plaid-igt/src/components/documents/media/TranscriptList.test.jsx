@@ -195,6 +195,45 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
+  // A row entered by a press of the pointer was moved to its quarter under
+  // the pointer: the click on its play button missed and the rows jumped.
+  it('a row entered stays put when in view or pressed, and comes into view otherwise', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, makeOps({ currentTime: 0 })));
+    const row = (id) => r.container.querySelector(`[data-segment-id="${id}"]`);
+    const box = row('a').parentElement.closest('.overflow-y-auto');
+    Object.defineProperty(box, 'clientHeight', { value: 100, configurable: true });
+    box.getBoundingClientRect = () => ({ top: 0, height: 100 });
+    const at = (top) => {
+      row('b').getBoundingClientRect = () => ({ top: top - box.scrollTop, height: 40 });
+      Object.defineProperty(row('b'), 'offsetHeight', { value: 40, configurable: true });
+      box.scrollTop = 0;
+    };
+    const text = () => row('b').querySelector('textarea');
+    const enter = async () => {
+      await r.step(() => text().blur());
+      await r.step(() => row('a').querySelector('textarea').focus());
+      await r.step(() => text().focus());
+    };
+    // Wholly in view, half way down: it stays.
+    at(50);
+    await enter();
+    expect(box.scrollTop).toBe(0);
+    // Half out at the bottom, entered by a press on it: it stays.
+    at(80);
+    await r.step(() => row('a').querySelector('textarea').focus());
+    await r.step(() => {
+      text().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      text().focus();
+    });
+    expect(box.scrollTop).toBe(0);
+    await r.step(() => new Promise((done) => setTimeout(done, 20)));
+    // The same row entered by the keyboard: a quarter of the way down.
+    await enter();
+    expect(box.scrollTop).toBe(55);
+    await r.unmount();
+  });
+
   it('lists segments in time order with millisecond times and the stored text', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));

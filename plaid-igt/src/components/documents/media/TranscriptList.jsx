@@ -1646,6 +1646,24 @@ export const TranscriptList = memo(function TranscriptList({
     revealFrame.current = requestAnimationFrame(settle);
   }, []);
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), []);
+  // A row entered stays where it is when it is wholly in view, and wherever
+  // it is when a press of the pointer on it is what entered it: moved to its
+  // quarter under the pointer, the row left the press behind, so a click on
+  // its play button played nothing and the rows jumped.
+  const pressedRow = useRef(null);
+  const handlePressRow = useCallback((e) => {
+    pressedRow.current = e.target.closest?.('[data-segment-id]')?.dataset.segmentId ?? null;
+    // The focus the press gives comes in this same turn, before any timer.
+    setTimeout(() => {
+      pressedRow.current = null;
+    }, 0);
+  }, []);
+  const revealEntered = useCallback(
+    (id) => {
+      if (pressedRow.current !== id) revealRow(id, { onlyIfHidden: true });
+    },
+    [revealRow],
+  );
 
   // The rows follow playback, playing or seeking, while the caret is in none
   // of them: a row being typed in stays put. A scroll of the rows by hand
@@ -1714,9 +1732,9 @@ export const TranscriptList = memo(function TranscriptList({
       ops.setSelection(range);
       if (ops.autoPlayOnFocus && !quietFocus.current) ops.playRange(range);
       if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
-      revealRow(id);
+      revealEntered(id);
     },
-    [doc, revealRow, enters],
+    [doc, revealEntered, enters],
   );
 
   const handlePlayToggle = useCallback(
@@ -1960,9 +1978,9 @@ export const TranscriptList = memo(function TranscriptList({
       ops.setSelection(range);
       if (ops.autoPlayOnFocus) ops.playRange(range);
       if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
-      revealRow(proposal.id);
+      revealEntered(proposal.id);
     },
-    [revealRow, enters],
+    [revealEntered, enters],
   );
 
   const handlePlayToggleProposal = useCallback((proposal, byKey = false) => {
@@ -2244,6 +2262,7 @@ export const TranscriptList = memo(function TranscriptList({
       <div
         ref={listRef}
         className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1 [overflow-anchor:none]"
+        onPointerDownCapture={handlePressRow}
         // Caught here rather than in each row's own handler: keydown bubbles,
         // so one listener covers the text, the speaker and both time boxes of
         // every row, present and proposed, and adding a row cannot forget it.
