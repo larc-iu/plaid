@@ -117,7 +117,6 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
         <>
           {children}
           {user && <ImportantAnnouncement announcements={announcements} />}
-          <NewVersionLine />
           {/* The first Tab stop on every page. Not an in-page `#` link: the
               apps route on the hash. */}
           <a
@@ -179,6 +178,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
               {user && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {chip}
+                  <NewVersionLine />
                   <AnnouncementsBell client={client} announcements={announcements} />
                   {/* On a phone the band has room for the name and the account
                       only, so the nav and the guide fold into one menu of the

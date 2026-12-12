@@ -36,11 +36,18 @@ describe('NewVersionLine', () => {
     await shown(view);
     expect(readBuild).toHaveBeenCalledTimes(1);
     expect(view.container.textContent).toContain(LINE);
-    const button = view.container.querySelector('button');
-    expect(button.textContent.trim()).toBe('Reload');
-    // Over the page, so nothing below moves, and quiet.
-    expect(view.container.firstChild.className).toContain('fixed');
-    expect(view.container.innerHTML).not.toMatch(/destructive|red-|bg-error/);
+    // From `lg` up the sentence beside Reload, below it Reload alone, named
+    // and titled by the sentence. CSS picks one: jsdom has both.
+    const [wide, narrow] = view.container.querySelectorAll('button');
+    expect(wide.textContent.trim()).toBe('Reload');
+    expect(wide.parentElement.className).toMatch(/\bhidden\b.*\blg:flex\b/);
+    expect(wide.parentElement.textContent).toContain(LINE);
+    expect(narrow.textContent.trim()).toBe('Reload');
+    expect(narrow.className).toContain('lg:hidden');
+    expect(narrow.getAttribute('aria-label')).toBe(LINE);
+    expect(narrow.getAttribute('title')).toBe(LINE);
+    // In the header's flow, never over the page, and quiet.
+    expect(view.container.innerHTML).not.toMatch(/\bfixed\b|destructive|red-|bg-error/);
 
     // It stays, and nothing more is asked.
     await shown(view);
