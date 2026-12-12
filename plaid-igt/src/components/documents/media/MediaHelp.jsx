@@ -134,10 +134,10 @@ function MediaHelp() {
           tx('{esc} to put the row back', { esc: ESC }),
           tx('{tab} between the speaker and the text', { tab: TAB }),
           tx(
-            'the last row adds a segment at {enter}, over the stretch marked on the timeline, or else from the end of the previous one to playback',
-            { enter: ENTER },
+            'the New segment row, after a drag on the timeline or {down} past the last row, adds a segment at {enter}, over the stretch marked, or else from the end of the previous one to playback',
+            { down: DOWN, enter: ENTER },
           ),
-          tx('{esc} there lets the stretch go', { esc: ESC }),
+          tx('{esc} there empties it, lets the stretch go and leaves it', { esc: ESC }),
           t('Existing text, at its end, makes the segment from words already in the baseline'),
           t(
             "a new segment's text is a sentence of its own, unless it lands inside one, and Existing text leaves the sentences as they are",

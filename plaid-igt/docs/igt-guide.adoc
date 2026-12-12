@@ -283,6 +283,8 @@ The options of a mix, and what happens to each kind of file, are in the referenc
 The transcript is a list of segments in time order, and it is built for typing what you hear.
 Play the recording, then type the utterance you just heard into the **New segment** row and press Enter.
 The new segment runs from the end of the previous one to wherever playback is when you save.
+The row is under the transcript only while you are making a new segment: in a document with no segments or proposals yet, after a drag on the timeline, or after **Enter** in the last row or **↓** at the end of it.
+It goes when you leave it with nothing typed and no stretch marked on the timeline.
 It takes the speaker of the last segment made in this document since the page was loaded, so a run of turns by one speaker needs nothing more than Enter.
 
 Every segment is a row you can edit:
@@ -389,7 +391,7 @@ You work on it with the mouse:
 
 * Click a segment or a proposal to select it. Its row is marked and scrolled into view, and playback moves to where you clicked, or the segment plays when **Play segment on entry** is on.
 * Press **Enter**, or click the row, to type in it. A click on the timeline takes the caret out of the row it was in, so a single key acts on the block rather than typing.
-* Drag across the timeline to mark a stretch for a new segment. **Shift+Space** in the **New segment** row plays it.
+* Drag anywhere on the timeline or the ruler to mark a stretch for a new segment, over any segments in the way. **Shift+Space** in the **New segment** row plays it.
 * Drag an edge of a segment or a proposal to trim it. Its times show as you drag. Press on the edge's line or just beside it. Where two blocks touch, press just left of the line to move the earlier one's end, and just right of it to move the later one's start. A proposal's edge stops at a segment.
 * Click the ruler, or a stretch with no segment, to move playback there.
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
@@ -420,18 +422,21 @@ Both are kept per document, in this browser.
 === New segments from the timeline
 
 A dragged stretch goes to the **New segment** row under the transcript, which shows its times and takes the caret.
-Type its text and press **Enter**, or press **Esc** to let the stretch go.
+Type its text and press **Enter**, or press **Esc** to empty the row, let the stretch go and leave the row.
 **Existing text**, at the end of that row, takes words already in the baseline instead: select the words the segment covers, then press **Enter**.
 This is how you align a text that was typed before the recording was attached.
 
 The timeline colors each speaker's segments alike.
 Two segments may overlap in time only when both have a speaker and the speakers differ, which is how cross-talk is recorded.
-A dragged edge, and a drag that starts between segments, stops at any segment it may not overlap.
+A drag marks exactly the stretch dragged, over any segment or proposal in its way.
+A dragged edge stops at any segment it may not overlap.
 
-Before the speakers are known, a segment without one may still overlap another: drag from inside that other segment, type a time, merge, or make a segment from text or a proposal.
+Before the speakers are known, a segment without one may still overlap another: drag across that other segment, type a time, merge, or make a segment from text or a proposal.
 Each segment without a speaker in that overlap is given one, **Speaker 1**, **Speaker 2** and so on, the lowest number none of the segments it overlaps has.
 These are ordinary speakers, to rename like any other, but clearing the speaker of a segment that overlaps another is refused.
 Two segments with the same speaker never overlap.
+Over a segment of the speaker saved last, the **New segment** row offers no speaker, and the new segment is given one of these.
+A proposal under a new segment is hidden, as under any segment, unless the two have different speakers.
 
 == Speech detection
 
@@ -2424,7 +2429,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **↑** / **↓** (segment time) | Step the digit box under the caret: milliseconds by 10, or 100 with Shift. **←** / **→** move between boxes, **Backspace** zeroes the box, **Enter** saves and **Esc** puts the time back.
 
-| **Enter** / **Esc** (new-segment row) | Save the segment over the stretch marked on the timeline, or let the stretch go.
+| **Enter** / **Esc** (new-segment row) | Save the segment over the stretch marked on the timeline, or empty the row, let the stretch go and leave the row.
 
 | **Esc** (outside a text box) | Clear the selection.
 
