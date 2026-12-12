@@ -235,7 +235,7 @@ class Trainer:
         their gloss role, and delete their model folders."""
         live = {f.id for f in shape.gloss_fields}
         folder = self.home.project_models_dir(project_id)
-        on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and is_safe_id(p.name)}
+        on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
         for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
             if self.dry_run:
