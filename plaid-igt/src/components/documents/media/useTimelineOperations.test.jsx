@@ -434,6 +434,36 @@ describe('useTimelineOperations: the wheel', () => {
     expect(wheel(true).defaultPrevented).toBe(true);
     await h.unmount();
   });
+
+  // Review M1: over the ribbon's band, the wheel scrolled or zoomed the page.
+  it("is the timeline's over the band above it too: a wheel pans, Ctrl+wheel zooms", async () => {
+    const ops = makeOps();
+    const h = await mountDocumentHook(useTimelineOperations, {
+      args: [ops],
+      render: (api) => (
+        <div ref={api.attachWheelArea} data-testid="area">
+          <div data-testid="band" />
+          <div ref={api.attachTimelineContainer} data-testid="box" />
+          <div ref={api.timelineRef} data-testid="lane" />
+        </div>
+      ),
+    });
+    await h.setInputs({ args: [ops] });
+    const band = h.container.querySelector('[data-testid="band"]');
+    const box = h.container.querySelector('[data-testid="box"]');
+    Object.defineProperty(box, 'scrollWidth', { value: 1000, configurable: true });
+    const wheel = (ctrlKey = false) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+      Object.defineProperty(e, 'ctrlKey', { value: ctrlKey });
+      band.dispatchEvent(e);
+      return e;
+    };
+    expect(wheel().defaultPrevented).toBe(true);
+    expect(box.scrollLeft).toBe(120);
+    expect(wheel(true).defaultPrevented).toBe(true);
+    expect(ops.setPixelsPerSecond).toHaveBeenCalled();
+    await h.unmount();
+  });
 });
 
 describe('useTimelineOperations: the stretch drawn', () => {

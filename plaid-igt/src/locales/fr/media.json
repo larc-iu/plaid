@@ -215,7 +215,7 @@
   "a row marked <machine>machine</machine> was made by a service": "une ligne marquée <machine>machine</machine> a été produite par un service",
   "click a start or end to edit it as boxes of digits": "cliquez sur un début ou une fin pour le modifier en cases de chiffres",
   "click the ruler to move playback": "cliquez sur la règle pour déplacer la lecture",
-  "a ribbon over what is selected plays it, and for a segment or a proposal has Split at playback and Merge with the next": "un ruban sur la sélection la lit, et pour un segment ou une proposition offre Couper à la lecture et Fusionner avec le suivant",
+  "a ribbon above the ruler, tied to what is selected, plays it, and for a segment or a proposal has Split at playback and Merge with the next": "un ruban au-dessus de la règle, relié à la sélection, la lit, et pour un segment ou une proposition offre Couper à la lecture et Fusionner avec le suivant",
   "rewriting its text makes it yours, unmarked": "réécrire son texte en fait la vôtre, sans marque",
   "trimming it or changing its speaker confirms it": "la rogner ou changer son locuteur la confirme",
   "format {code}": "format {code}",

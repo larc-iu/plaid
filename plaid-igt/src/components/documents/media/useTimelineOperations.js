@@ -87,6 +87,12 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     timelineContainerRef.current = node;
     setTimelineContainer(node);
   }, []);
+  // What takes the wheel, when the Timeline gives one: the box holding the
+  // scrolling box and the ribbon's band over it, so a wheel over the band or
+  // the ribbon pans and zooms as one over the track does. Else the scrolling
+  // box itself.
+  const [wheelArea, setWheelArea] = useState(null);
+  const attachWheelArea = useCallback((node) => setWheelArea(node), []);
   // A resize in progress: the token, which edge, the bounds the last move
   // computed, and how far the edge sat from where the press landed, so the
   // edge moves by the pointer's movement rather than jumping to the pointer. In a ref because the move and the release are separate native
@@ -620,6 +626,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   useEffect(() => {
     const container = timelineContainer;
     if (!container) return;
+    const area = wheelArea ?? container;
 
     const handleWheel = (event) => {
       const zoom = event.ctrlKey || event.metaKey;
@@ -669,11 +676,11 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
       }
     };
 
-    container.addEventListener('wheel', handleWheel, { passive: false });
+    area.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
-      container.removeEventListener('wheel', handleWheel);
+      area.removeEventListener('wheel', handleWheel);
     };
-  }, [timelineContainer, mediaOps.pixelsPerSecond, handlePixelsPerSecondChange]);
+  }, [timelineContainer, wheelArea, mediaOps.pixelsPerSecond, handlePixelsPerSecondChange]);
 
   // Apply a pending zoom-to-pointer anchor after the new pixelsPerSecond (and
   // therefore the timeline width) has committed to the DOM. Keeping the time
@@ -774,6 +781,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
     timelineRef,
     needleRef,
     attachTimelineContainer,
+    attachWheelArea,
     timelineContainerRef,
     timelineContainer,
 

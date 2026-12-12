@@ -106,15 +106,19 @@ const laneColor = (speaker, speakers) =>
 // ring), clear of the segment borders it sits on.
 const RING_OUTSET = 3;
 
-// The ribbon over the selected block: its actions, standing on the block's
-// top edge in the band above the track, so it is plain what they act on.
-// Play, and for a segment or a proposal Split and Merge. Nothing else: the
-// row in the transcript shows the times. Placed by the Timeline (placeRibbon),
-// never by a render, so a scroll moves it with no layout.
+// The ribbon over the selected block: its actions, in a band of its own over
+// the ruler, with a stem down to the block's top edge at its left end, so it
+// is plain what they act on. Play, and for a segment or a proposal Split and
+// Merge. Nothing else: the row in the transcript shows the times. Placed by
+// the Timeline (placeRibbon), never by a render, so a scroll moves it with no
+// layout. The band is there whether or not anything is selected, so nothing
+// moves on a selection, and nothing else is in it.
 export const RIBBON_HEIGHT = 24;
+// The band: the ribbon, and a little air between it and the ruler.
+export const RIBBON_BAND = RIBBON_HEIGHT + 2;
 const RIBBON_BUTTON = 'h-[22px] shrink-0 rounded-[3px]';
 const SelectionRibbon = React.forwardRef(function SelectionRibbon(
-  { kind, playing, onPlay, segmentId = null, onSplit = null, onMerge = null, top },
+  { kind, playing, onPlay, segmentId = null, onSplit = null, onMerge = null, stemRef, stemLength },
   ref,
 ) {
   return (
@@ -130,12 +134,26 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
       }
       data-selection-ribbon={kind}
       className={cn(
-        'absolute left-0 z-20 flex items-center gap-px rounded-md border bg-popover p-px text-popover-foreground shadow-sm',
+        'absolute left-0 top-0 z-20 flex items-center gap-px rounded-md rounded-bl-none border bg-popover p-px text-popover-foreground shadow-sm',
         kind === 'proposal' ? 'border-dashed border-primary/70' : 'border-ring',
       )}
       // Hidden until placed, so it never shows a frame at the left end.
-      style={{ top: `${top}px`, height: `${RIBBON_HEIGHT}px`, visibility: 'hidden' }}
+      style={{ height: `${RIBBON_HEIGHT}px`, visibility: 'hidden' }}
     >
+      {/* The stem, from under its left end down to the block's top edge,
+          through the ruler (and the upper lane, for a block in a lower one).
+          Moved along by the ribbon's transform, and by its own when the
+          ribbon is held inside the view to the left of the block. */}
+      <div
+        ref={stemRef}
+        aria-hidden="true"
+        data-selection-stem=""
+        className={cn(
+          'pointer-events-none absolute -left-px top-full w-px',
+          kind === 'proposal' ? 'bg-primary/70' : 'bg-ring',
+        )}
+        style={{ height: `${stemLength}px` }}
+      />
       <Tooltip>
         <TooltipTrigger asChild>
           <Button
@@ -482,6 +500,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     needleRef,
     attachTimelineContainer,
     timelineContainerRef,
+    attachWheelArea,
     handleTimelineScroll,
     autoScrollToTime,
     revealRange,
@@ -504,6 +523,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
       ? tempTokenBounds
       : selection;
   const ribbonRef = React.useRef(null);
+  const stemRef = React.useRef(null);
   const ribbonOnRef = React.useRef(ribbonOn);
   ribbonOnRef.current = ribbonOn;
   const ppsRef = React.useRef(pixelsPerSecond);
@@ -518,14 +538,20 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     const on = ribbonOnRef.current;
     const pps = ppsRef.current;
     if (!el || !box || !on || !(pps > 0)) return;
-    const x = ribbonPlace(
+    const at = ribbonPlace(
       on.start * pps - box.scrollLeft,
       on.end * pps - box.scrollLeft,
       box.clientWidth,
       ribbonWidth.current,
     );
-    el.style.visibility = x === null ? 'hidden' : 'visible';
-    if (x !== null) el.style.transform = `translateX(${Math.round(box.clientLeft + x)}px)`;
+    el.style.visibility = at === null ? 'hidden' : 'visible';
+    if (at === null) return;
+    const x = Math.round(box.clientLeft + at.x);
+    el.style.transform = `translateX(${x}px)`;
+    if (stemRef.current) {
+      const stem = Math.round(box.clientLeft + at.x + at.stem) - x;
+      stemRef.current.style.transform = `translateX(${stem}px)`;
+    }
   }, [timelineContainerRef]);
   // After a render that moved its block, zoomed, or changed what it holds:
   // declared after useTimelineOperations, so a zoom's scroll is already set.
@@ -677,9 +703,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
   return (
     <TooltipProvider>
       <div className="rounded-lg border bg-card px-2 pb-2 pt-1">
-        {/* The gap under the header holds the ribbon's top, clear of the
-            zoom buttons. */}
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-1">
           {/* The timeline's own controls. The selection's are on its ribbon. */}
           <div className="flex h-8 items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
@@ -740,8 +764,13 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
             </div>
           </div>
 
-          {/* Timeline Visualization */}
-          <div className="relative">
+          {/* Timeline Visualization, under the ribbon's band. The wheel is
+              the timeline's over the band and the ribbon too. */}
+          <div
+            ref={attachWheelArea}
+            className="relative"
+            style={{ paddingTop: `${RIBBON_BAND}px` }}
+          >
             <div
               ref={attachTimelineContainer}
               style={{
@@ -924,8 +953,16 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 segmentId={readOnly ? null : selectedId}
                 onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
                 onMerge={mediaOps.handleMergeSegment}
-                // Its bottom on the selection's ring, over the ruler.
-                top={1 + RULER_BAND - RING_OUTSET + 1 - RIBBON_HEIGHT}
+                stemRef={stemRef}
+                // Down to the block's top edge: the air under the ribbon, the
+                // timeline's border, the ruler, and the lanes above its own.
+                stemLength={
+                  RIBBON_BAND -
+                  RIBBON_HEIGHT +
+                  1 +
+                  RULER_BAND +
+                  (selectionLane === null ? 0 : (selectionLane * TIMELINE_HEIGHT) / laneCount)
+                }
               />
             )}
           </div>

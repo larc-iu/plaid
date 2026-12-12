@@ -5,23 +5,23 @@ import { ribbonPlace } from './ribbonPlace.js';
 const place = (from, to) => ribbonPlace(from, to, 1000, 150);
 
 describe('ribbonPlace', () => {
-  it('stands at the left end of a block in view', () => {
-    expect(place(200, 600)).toBe(200);
+  it('stands at the left end of a block in view, its stem at its own left end', () => {
+    expect(place(200, 600)).toEqual({ x: 200, stem: 0 });
   });
 
-  it('stands at the left end of the view over a block that starts out of it', () => {
-    expect(place(-300, 400)).toBe(0);
-    expect(place(-300, 2)).toBe(0);
+  it('stands at the left end of the view over a block that starts out of it, the stem with it', () => {
+    expect(place(-300, 400)).toEqual({ x: 0, stem: 0 });
+    expect(place(-300, 2)).toEqual({ x: 0, stem: 0 });
   });
 
-  it('stays inside the view over a block near its right end, still over the block', () => {
-    expect(place(950, 1400)).toBe(850);
-    expect(place(990, 991)).toBe(850);
+  it('stays inside the view over a block near its right end, its stem on the block', () => {
+    expect(place(950, 1400)).toEqual({ x: 850, stem: 100 });
+    expect(place(990, 991)).toEqual({ x: 850, stem: 140 });
   });
 
   it('is whole over a block narrower than itself', () => {
     // 0.2 s at 4 px/s: under a pixel, drawn as one.
-    expect(place(400, 400.8)).toBe(400);
+    expect(place(400, 400.8)).toEqual({ x: 400, stem: 0 });
   });
 
   it('is gone with a block wholly out of view', () => {
