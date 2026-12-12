@@ -248,8 +248,9 @@ export const TimecodeField = memo(function TimecodeField({
       revert();
       onDone?.();
     } else if (keymap.is('media.playSegment', e)) {
+      // Once per press: a held key's repeats do nothing.
       e.preventDefault();
-      onPlayToggle?.();
+      if (!e.repeat) onPlayToggle?.();
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       // Only the plain key zeroes the box. A chord, such as the row's
       // Alt+Delete or a word delete, does nothing in a time.

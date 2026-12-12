@@ -510,3 +510,95 @@ describe('Alt+Delete in a row', () => {
     await r.unmount();
   });
 });
+
+// Shift+Space is the player's Play/Pause pressed from wherever the caret is:
+// one press, one action. While anything plays it pauses, and the row's own
+// stretch plays only from a pause. In a row it played the row's stretch on
+// over free playback, which went on as before while the row's button turned
+// to Pause (the owner, 2026-12-12: "appears to do nothing while still
+// toggling the play/pause button"). A held key's repeats do nothing.
+describe('Shift+Space in the transcript', () => {
+  const shiftSpace = (el, init = {}) => press(el, ' ', { code: 'Space', shiftKey: true, ...init });
+  const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
+  const playingOps = (over = {}) =>
+    makeOps({ playingNow: () => true, vad: { proposals, dismiss: vi.fn() }, ...over });
+  const prop = (root) => root.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+  const fresh = (root) => root.querySelector('textarea[aria-label="New segment text"]');
+
+  it('pauses whatever plays, from every box in the transcript', async () => {
+    const ops = playingOps({ selection: { start: 5, end: 6, free: true } });
+    const r = await renderComponent(element(makeDoc(), ops));
+    const boxes = [
+      text(r.container, 1),
+      speaker(r.container, 2),
+      prop(r.container),
+      fresh(r.container),
+    ];
+    for (const el of boxes) {
+      await r.step(() => el.focus());
+      let ev;
+      await r.step(() => {
+        ev = shiftSpace(el);
+      });
+      expect(ev.defaultPrevented).toBe(true);
+    }
+    await r.step(() => clickTime(r.container, 1, 'start'));
+    const digits = box(r.container, 1, 'start', 'seconds');
+    await r.step(() => digits.focus());
+    await r.step(() => shiftSpace(digits));
+    expect(ops.pausePlayback).toHaveBeenCalledTimes(5);
+    expect(ops.playRangeFromHere).not.toHaveBeenCalled();
+    expect(ops.togglePlayback).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it("plays the row's stretch on from a pause, the marked stretch from the New segment row, and else the recording", async () => {
+    const ops = makeOps({ vad: { proposals, dismiss: vi.fn() } });
+    const r = await renderComponent(element(makeDoc(), ops));
+    await r.step(() => text(r.container, 2).focus());
+    await r.step(() => shiftSpace(text(r.container, 2)));
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 1.5, end: 3 });
+    await r.step(() => prop(r.container).focus());
+    await r.step(() => shiftSpace(prop(r.container)));
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 4, end: 4.8 });
+    await r.step(() => fresh(r.container).focus());
+    await r.step(() => shiftSpace(fresh(r.container)));
+    expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
+    expect(ops.pausePlayback).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('does nothing on the repeats of a held key, and types nothing', async () => {
+    const ops = playingOps();
+    const r = await renderComponent(element(makeDoc(), ops));
+    const boxes = [
+      text(r.container, 1),
+      speaker(r.container, 1),
+      prop(r.container),
+      fresh(r.container),
+    ];
+    for (const el of boxes) {
+      await r.step(() => el.focus());
+      let ev;
+      await r.step(() => {
+        ev = shiftSpace(el, { repeat: true });
+      });
+      expect(ev.defaultPrevented).toBe(true);
+    }
+    expect(ops.pausePlayback).not.toHaveBeenCalled();
+    expect(ops.playRangeFromHere).not.toHaveBeenCalled();
+    expect(ops.togglePlayback).not.toHaveBeenCalled();
+    expect(text(r.container, 1).value).toBe('the');
+    await r.unmount();
+  });
+
+  it("leaves the row's play button its own: over free playback it plays its stretch", async () => {
+    const ops = playingOps();
+    const r = await renderComponent(element(makeDoc(), ops));
+    const button = rowOf(r.container, 'a').querySelector('button[aria-label="Play segment"]');
+    await r.step(() => button.click());
+    expect(ops.playRangeFromHere).toHaveBeenLastCalledWith({ start: 0, end: 1.5 });
+    expect(ops.pausePlayback).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});

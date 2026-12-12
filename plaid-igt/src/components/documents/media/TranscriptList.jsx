@@ -79,7 +79,11 @@ import { baselineLossSentence } from '../baseline/useBaselineOperations.js';
 // Play/pause inside a row is Shift+Space: the one modifier every platform
 // leaves alone in a text box (Ctrl+Space and Cmd+Space belong to macOS,
 // Alt+Space to Windows and GNOME). Matched on the key code so it holds
-// whatever character the layout would have typed.
+// whatever character the layout would have typed. It is the player's own
+// Play/Pause button pressed from the row: while anything plays it pauses,
+// and while nothing plays it plays the row's stretch on from where playback
+// is. The row's play button is the row's own: it pauses only its own
+// stretch, and over anything else it plays its own.
 
 const SPEAKER_LIST_ID = 'transcript-speaker-options';
 // One frozen array, so "no proposals" is a stable dependency.
@@ -143,6 +147,13 @@ const ariaKeys = (id) =>
     .replace(/(^|\+)([a-z])$/, (_, sep, ch) => sep + ch.toUpperCase());
 
 const isPlayChord = (e) => keys.is('media.playSegment', e);
+// Shift+Space once per press. The key's repeats, while it is held, do
+// nothing (each toggled playback again, so a long press ended wherever the
+// count left it), and type nothing either.
+const playKeyPressed = (e) => {
+  e.preventDefault();
+  return !e.repeat;
+};
 
 // Slower / faster, without the hand leaving the keyboard. Shift, because on
 // this tab Shift is the transport modifier (Shift+Space plays, Shift+Left/Right
@@ -573,6 +584,7 @@ const SegmentRow = memo(function SegmentRow({
   useSavedOnLeave(() => dirtyRef.current && draftRef.current.trim() !== '', commit);
 
   const playToggle = () => onPlayToggle(segmentId);
+  const playKey = () => onPlayToggle(segmentId, true);
 
   // Delete the segment, as its trash does.
   const remove = (opts) => {
@@ -611,8 +623,7 @@ const SegmentRow = memo(function SegmentRow({
     const step = leavingBy(e) || unitStepOf(e);
     const which = reshapeOf(e);
     if (isPlayChord(e)) {
-      e.preventDefault();
-      playToggle();
+      if (playKeyPressed(e)) playKey();
     } else if (which) {
       e.preventDefault();
       reshape(which, which === 'media.split' ? caretInRow(e.target) : null);
@@ -649,8 +660,7 @@ const SegmentRow = memo(function SegmentRow({
     const step = unitStepOf(e);
     const which = reshapeOf(e);
     if (isPlayChord(e)) {
-      e.preventDefault();
-      playToggle();
+      if (playKeyPressed(e)) playKey();
     } else if (which) {
       e.preventDefault();
       reshape(which);
@@ -710,7 +720,7 @@ const SegmentRow = memo(function SegmentRow({
             duration={getDuration()}
             open={editingTimes}
             onCommit={(which, seconds) => onCommitTime(segmentId, which, seconds)}
-            onPlayToggle={playToggle}
+            onPlayToggle={playKey}
             onClose={onCloseTimes}
             // Alt+Enter and Alt+M from a time: the time is saved, the boxes
             // close, and the row is split or merged.
@@ -1006,8 +1016,7 @@ const ProposalRow = memo(function ProposalRow({
     const step = leavingBy(e) || unitStepOf(e);
     const which = reshapeOf(e);
     if (isPlayChord(e)) {
-      e.preventDefault();
-      onPlayToggle(proposal);
+      if (playKeyPressed(e)) onPlayToggle(proposal, true);
     } else if (which) {
       e.preventDefault();
       reshape(which, e.target);
@@ -1297,8 +1306,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
     // A key pressed while an input method composes is the input method's.
     if (isImeKey(e)) return;
     if (isPlayChord(e)) {
-      e.preventDefault();
-      onToggle();
+      if (playKeyPressed(e)) onToggle();
     } else if (isEnter(e)) {
       e.preventDefault();
       submit();
@@ -1693,7 +1701,7 @@ export const TranscriptList = memo(function TranscriptList({
   );
 
   const handlePlayToggle = useCallback(
-    (id) => {
+    (id, byKey = false) => {
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
@@ -1705,7 +1713,8 @@ export const TranscriptList = memo(function TranscriptList({
       // Pause, or play on: from where playback stopped when that is inside
       // the segment (a transcriber pauses to type and picks up where they
       // left off), from the segment's start when playback is elsewhere.
-      if (ops.playingNow() && isThis) ops.pausePlayback();
+      // The key pauses whatever plays (see the note at the top).
+      if (ops.playingNow() && (byKey || isThis)) ops.pausePlayback();
       else ops.playRangeFromHere(range);
     },
     [doc],
@@ -1935,14 +1944,14 @@ export const TranscriptList = memo(function TranscriptList({
     [revealRow],
   );
 
-  const handlePlayToggleProposal = useCallback((proposal) => {
+  const handlePlayToggleProposal = useCallback((proposal, byKey = false) => {
     const ops = opsRef.current;
     const range = { start: proposal.timeBegin, end: proposal.timeEnd };
     const isThis =
       ops.playingSelection &&
       ops.playingSelection.start === range.start &&
       ops.playingSelection.end === range.end;
-    if (ops.playingNow() && isThis) ops.pausePlayback();
+    if (ops.playingNow() && (byKey || isThis)) ops.pausePlayback();
     else ops.playRangeFromHere(range);
   }, []);
 
@@ -1983,22 +1992,16 @@ export const TranscriptList = memo(function TranscriptList({
 
   const handleAdvance = useCallback((timeBegin) => handleStep(timeBegin, 1), [handleStep]);
 
-  // Shift+Space in the New segment row: the stretch marked on the timeline,
-  // when there is one, paused or played on as a segment's is (REV M1). With
-  // none, the whole recording, from where it is.
+  // Shift+Space in the New segment row pauses whatever plays. Paused, it
+  // plays the stretch marked on the timeline on from where playback is, as a
+  // segment's row does (REV M1), and with none the whole recording, from
+  // where it is.
   const handleToggleFree = useCallback(() => {
     const ops = opsRef.current;
     const sel = ops.selection;
-    if (!sel?.free) {
-      ops.togglePlayback();
-      return;
-    }
-    const isThis =
-      ops.playingSelection &&
-      ops.playingSelection.start === sel.start &&
-      ops.playingSelection.end === sel.end;
-    if (ops.playingNow() && isThis) ops.pausePlayback();
-    else ops.playRangeFromHere({ start: sel.start, end: sel.end });
+    if (ops.playingNow()) ops.pausePlayback();
+    else if (sel?.free) ops.playRangeFromHere({ start: sel.start, end: sel.end });
+    else ops.togglePlayback();
   }, []);
 
   // The row of the segment or proposal selected: one picked on the timeline,
