@@ -291,7 +291,7 @@ Every segment is a row you can edit:
 * **Enter** saves the row and moves to the next. **Tab** moves between the speaker and the text, the only stops in a row.
 * **↑** and **↓** move to the row above or below, from the start or end of the text.
 * **Esc** puts a row back the way it was.
-* **Shift+Space** pauses and resumes the segment you are in without leaving the row.
+* **Shift+Space** pauses whatever plays, and from a pause plays the segment you are in on from playback, without leaving the row.
 * **Shift+←** and **Shift+→** move playback one second.
 * **Space** plays and pauses the whole recording when you are not typing in a box.
 * **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment. Both work from an open time too.
@@ -2386,7 +2386,7 @@ The arrow button beside a sentence's number merges it with the previous one.
 
 | **Space** | Play or pause the recording, when you are not typing in a box. On a button you have clicked too.
 
-| **Shift+Space** | Play or pause the segment you are in, or the selected stretch of the timeline. In a time box too. A row's play button is not a Tab stop.
+| **Shift+Space** | Pause whatever plays, or from a pause play the segment you are in, or the selected stretch of the timeline. In a time box too. A row's play button is not a Tab stop.
 
 | **Shift+←** / **Shift+→** | Move playback one second back or forward, in a row or out of one.
 

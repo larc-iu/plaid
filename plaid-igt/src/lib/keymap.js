@@ -218,7 +218,7 @@ export const KEY_ACTIONS = [
     id: 'media.playSegment',
     scope: 'media',
     group: 'media',
-    label: msg('Play or pause the segment you are in'),
+    label: msg('Pause, or play the segment you are in'),
     keys: ['Shift+Space'],
   },
   {

@@ -93,7 +93,7 @@ function MediaHelp() {
         clauses={[
           tx('{keys} play / pause, outside a text box', { keys: chord('media.playPause') }),
           tx(
-            '{keys} pause / resume the segment you are in, or the selected stretch (from its start when playback is elsewhere)',
+            '{keys} pause, or play on the segment you are in or the selected stretch (from its start when playback is elsewhere)',
             { keys: chord('media.playSegment') },
           ),
           tx('{back} {forward} back / forward 1 s', {

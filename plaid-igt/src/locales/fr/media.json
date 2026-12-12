@@ -243,7 +243,7 @@
   "{esc} to put the row back": "{esc} pour rétablir la ligne",
   "{faster} {slower} faster / slower, in the transcript": "{faster} {slower} plus vite / plus lent, dans la transcription",
   "{from} to {to} (playback). Enter to save.": "De {from} à {to} (lecture). Entrée pour enregistrer.",
-  "{keys} pause / resume the segment you are in, or the selected stretch (from its start when playback is elsewhere)": "{keys} mettre en pause / reprendre le segment où vous êtes, ou la portion sélectionnée (depuis son début si la lecture est ailleurs)",
+  "{keys} pause, or play on the segment you are in or the selected stretch (from its start when playback is elsewhere)": "{keys} mettre en pause, ou reprendre le segment où vous êtes ou la portion sélectionnée (depuis son début si la lecture est ailleurs)",
   "{keys} play / pause, outside a text box": "{keys} lecture / pause, hors d’une zone de texte",
   "{keys} to merge it with the next": "{keys} pour le fusionner avec le suivant",
   "{keys} to play the segment": "{keys} pour lire le segment",
