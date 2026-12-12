@@ -288,12 +288,12 @@ It takes the speaker of the last segment made in this document since the page wa
 Every segment is a row you can edit:
 
 * Turn on **Play segment on entry** to play a segment as you move into its row or click it on the timeline. It is off at first.
-* **Enter** saves the row and moves to the next. **Tab** moves between the speaker and the text, the only stops in a row.
+* **Enter** saves the row and moves to the row below it, a segment or a proposal, even one that starts at the same time. **Tab** moves between the speaker and the text, the only stops in a row.
 * **↑** and **↓** move to the row above or below, from the start or end of the text.
 * **Esc** puts a row back the way it was.
 * **Shift+Space** pauses whatever plays, and from a pause plays the segment you are in on from playback, without leaving the row.
 * **Shift+←** and **Shift+→** move playback one second.
-* **Space** plays and pauses the whole recording when you are not typing in a box.
+* **Space** plays and pauses the whole recording when you are not typing in a box. After a pause inside a segment you played, it plays on to that segment's end, or goes on looping it with **Loop segment** on.
 * **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment. Both work from an open time too.
 
 While the caret is in no row, the rows follow playback, so a seek or a click on the timeline brings the row playback is in into view.
@@ -446,7 +446,7 @@ Two proposals merge into one over both, unless their speakers or their channels 
 
 Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Transcribe** (see <<_machine_transcription>>).
 **Detect** replaces them.
-Detection leaves alone any stretch that already has a segment, so you can run it again after using some of what it proposed.
+Detection proposes nothing over a segment it could not stand beside, so you can run it again after using some of what it proposed. A proposal with another speaker than the segment under it stays, as cross-talk.
 
 **Detect** closes the dialog once the run has started, and the banner at the top of the document shows it, with **Stop** (see <<_a_service_run>>).
 The built-in detector starts at once, and its banner first says it is loading the speech model, which on a first run in a browser is downloaded.
