@@ -10,8 +10,9 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // the selected segment"). The ribbon follows the block through edge drags and
 // scrolls, stays inside the view, is gone with the block out of view, and
 // leaves the ruler, both edges and the neighbours to the pointer. The wheel
-// over its band is the timeline's. Its buttons are Tab stops after Fit, and
-// S, M and Escape act as before. A 40 s recording, two segments typed into
+// over its band is the timeline's. Its buttons are for the pointer, Tab
+// stepping through the boxes instead, and each names its key: S, M, Escape
+// and the rest act as before. A 40 s recording, two segments typed into
 // proposals, a 0.2 s proposal and one near the end, on a throwaway project.
 
 let client;
@@ -125,23 +126,18 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   }
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveCount(1);
 
-  // Tab from Fit reaches its buttons in order.
-  await page.getByRole('button', { name: 'Fit', exact: true }).focus();
-  const focusedName = () =>
-    page.evaluate(
-      () =>
-        document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent,
-    );
-  for (let i = 0; i < 3 && (await focusedName()) !== 'Play selection'; i++) {
-    await page.keyboard.press('Tab');
+  // Its buttons are no Tab stops (Tab steps through the boxes), and each
+  // names its key.
+  for (const [name, key] of [
+    ['Play selection', 'Shift+Space'],
+    ['Split', 'S'],
+    ['Merge', 'M'],
+    ['Delete segment', 'Alt+Delete'],
+  ]) {
+    const b = ribbon.getByRole('button', { name, exact: true });
+    await expect(b).toHaveAttribute('tabindex', '-1');
+    await expect(b).toHaveAttribute('aria-keyshortcuts', key);
   }
-  expect(await focusedName()).toBe('Play selection');
-  await page.keyboard.press('Tab');
-  expect(await focusedName()).toBe('Split');
-  await page.keyboard.press('Tab');
-  expect(await focusedName()).toBe('Merge');
-  await page.keyboard.press('Tab');
-  expect(await focusedName()).toBe('Delete segment');
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await clickAt(2.5);
 
