@@ -129,7 +129,9 @@ const FieldModel = ({ row, projectId, names }) => {
   const { fieldName, state, reason, eligibleSentences, model } = row;
   const score = modelScore(model);
   const heldOut =
-    model?.split === 'document' ? (model.heldOutDocuments || []).filter((id) => names.has(id)) : [];
+    model?.split === 'document' && Array.isArray(model.heldOutDocuments)
+      ? model.heldOutDocuments.filter((id) => names.has(id))
+      : [];
   return (
     <li className="rounded-md border bg-card px-4 py-3 text-sm" data-field-id={row.fieldId}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">

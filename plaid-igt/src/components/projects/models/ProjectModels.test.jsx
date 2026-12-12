@@ -105,6 +105,17 @@ describe('the Models tab', () => {
     expect(all(el, 'a')).toHaveLength(0);
   });
 
+  it('draws a model whose held-out documents are not a list, with no links', async () => {
+    for (const heldOutDocuments of ['d2', { d2: true }]) {
+      const model = { ...MODEL, heldOutDocuments };
+      const v = await mount(project(status({ g1: { state: 'ready', model } })));
+      const el = block(v.container, 'g1');
+      expect(lines(el)).toContain('Trained Dec 12, 2026 on 118 sentences.');
+      expect(all(el, 'a')).toHaveLength(0);
+      await v.unmount();
+    }
+  });
+
   it('says how many checked sentences there are when there is not enough data', async () => {
     const v = await mount(
       project(
