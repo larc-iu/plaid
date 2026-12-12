@@ -1731,7 +1731,6 @@ export const useMediaOperations = () => {
       const tok = (doc.alignmentTokens || []).find((x) => x.id === alignmentId);
       if (tok) letGoOf(tok.metadata?.timeBegin, tok.metadata?.timeEnd, alignmentId);
       const ok = await doc.deleteAlignment(alignmentId, { deleteText, asked });
-      if (ok && deleteText) notifySuccess(t('Segment and its text deleted'), t('Deleted'));
       return ok;
     },
     [doc, letGoOf],
