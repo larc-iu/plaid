@@ -19,8 +19,9 @@ const EMPTY = [];
 // registered service, and the two are interchangeable to a caller — which is
 // what lets someone bring their own tokenizer or speech detector.
 //
-// Selection resolves cached choice -> project default -> first built-in ->
-// first online service, and a choice is remembered per user in localStorage.
+// Selection resolves cached choice -> project default -> first online service
+// that declares `preferWhenNoDefault` -> first built-in -> first online
+// service, and a choice is remembered per user in localStorage.
 // A service that goes offline between runs falls back rather than leaving a
 // dead selection in the box.
 //
