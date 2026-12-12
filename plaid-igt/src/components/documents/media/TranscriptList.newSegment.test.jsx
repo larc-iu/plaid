@@ -249,7 +249,7 @@ describe('when the new-segment row is drawn', () => {
   // REV-FREEDRAG M1: words picked in Existing text went with the row when a
   // press on the timeline took the caret out of it.
   it.each([
-    ['reached by Alt+Down', null],
+    ['reached by Enter', null],
     ['over a stretch', { start: 4, end: 6.5, free: true }],
   ])('keeps Existing text and the words picked when left, %s', async (how, selection) => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
@@ -257,7 +257,7 @@ describe('when the new-segment row is drawn', () => {
     if (!selection) {
       const last = lastText(r.container);
       await r.step(() => last.focus());
-      await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+      await r.step(() => press(last, 'Enter'));
     }
     await r.step(() => existing(r.container).click());
     const box = r.container.querySelector('textarea[aria-label="Baseline text"]');
@@ -275,20 +275,13 @@ describe('when the new-segment row is drawn', () => {
     await r.unmount();
   });
 
-  it.each([
-    ['Enter', {}],
-    ['ArrowDown', {}],
-    ['ArrowDown', { altKey: true }],
-  ])('%s %o from the end of the last row reaches it, and Alt+Up goes back', async (key, mods) => {
+  it('Enter in the last row reaches it, and Alt+Up goes back', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     doc.editAlignment = vi.fn(async () => true);
     const r = await renderComponent(element(doc, makeOps()));
     const last = lastText(r.container);
-    await r.step(() => {
-      last.focus();
-      last.setSelectionRange(last.value.length, last.value.length);
-    });
-    await r.step(() => press(last, key, mods));
+    await r.step(() => last.focus());
+    await r.step(() => press(last, 'Enter'));
     expect(document.activeElement).toBe(newText(r.container));
     expect(row(r.container).dataset.newSegment).toBe('playback');
     // Empty and left by Alt+Up, it goes.
@@ -297,6 +290,47 @@ describe('when the new-segment row is drawn', () => {
     expect(row(r.container)).toBeNull();
     await r.unmount();
   });
+
+  // Luke 2026-12-12: the arrows do not reach a row that is not drawn.
+  it.each([
+    ['ArrowDown', {}],
+    ['ArrowDown', { altKey: true }],
+  ])(
+    '%s %o from the end of the last row keeps the caret there and draws nothing',
+    async (key, mods) => {
+      const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+      const r = await renderComponent(element(doc, makeOps()));
+      const last = lastText(r.container);
+      await r.step(() => {
+        last.focus();
+        last.setSelectionRange(last.value.length, last.value.length);
+      });
+      await r.step(() => press(last, key, mods));
+      expect(document.activeElement).toBe(last);
+      expect(row(r.container)).toBeNull();
+      await r.unmount();
+    },
+  );
+
+  it.each([
+    ['ArrowDown', {}],
+    ['ArrowDown', { altKey: true }],
+  ])(
+    '%s %o from the end of the last row steps into it when it is drawn already',
+    async (key, mods) => {
+      const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+      const ops = makeOps({ selection: { start: 4, end: 6.5, free: true } });
+      const r = await renderComponent(element(doc, ops));
+      const last = lastText(r.container);
+      await r.step(() => {
+        last.focus();
+        last.setSelectionRange(last.value.length, last.value.length);
+      });
+      await r.step(() => press(last, key, mods));
+      expect(document.activeElement).toBe(newText(r.container));
+      await r.unmount();
+    },
+  );
 
   it('stays while it holds typed text or a typed speaker, and goes once emptied and left', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });

@@ -102,16 +102,17 @@ const END_TEXT = '[role="button"][aria-label^="Segment 2 end,"]';
 describe('leaving the transcript with something typed', () => {
   it('the new-segment row asks on every way out while it holds text, and stops once it is saved', async () => {
     const doc = makeDoc();
-    const r = await renderComponent(element(doc, makeOps()));
-    expect(hasUnsavedDraft()).toBe(null);
-    // Reached by Alt+Down from the last row, as it is drawn only then.
-    const last = q(r.container, PROPOSAL_TEXT);
-    await r.step(() => last.focus());
-    await r.step(() =>
-      last.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
-      ),
+    const r = await renderComponent(
+      element(doc, makeOps({ vad: { proposals: [], dismiss: vi.fn() } })),
     );
+    expect(hasUnsavedDraft()).toBe(null);
+    // Reached by Enter in the last row, as it is drawn only then.
+    const last = q(r.container, 'textarea[aria-label="Segment 2 text"]');
+    await r.step(() => last.focus());
+    await r.step(async () => {
+      last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await settle();
+    });
     const box = q(r.container, NEW_TEXT);
     expect(document.activeElement).toBe(box);
     await r.step(() => setValue(box, 'bisa nan'));

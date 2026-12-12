@@ -117,12 +117,22 @@ const timeText = (root, n, which) =>
   root.querySelector(`[role="button"][aria-label^="Segment ${n} ${which},"]`);
 // A click on a time, as the mouse makes it: the press, then the click.
 // The New segment row is drawn only while a new segment is being made: in a
-// document with rows, a person reaches it by Alt+Down from the last row.
+// document with rows, a person reaches it by Enter in the last row.
 const openNew = async (r) => {
   const texts = all(r.container, '[data-segment-id] textarea');
   const last = texts[texts.length - 1];
   await r.step(() => last.focus());
-  await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+  await r.step(async () => {
+    press(last, 'Enter');
+    await settle();
+  });
+};
+// Where the last row is an empty proposal, Enter in it goes nowhere: a
+// stretch is marked on the timeline, which puts the caret in the row, and let
+// go again, so the row stays for the caret alone, with no stretch.
+const openNewByStretch = async (r, doc, ops) => {
+  await r.rerender(element(doc, { ...ops, selection: { start: 4.5, end: 4.9, free: true } }));
+  await r.rerender(element(doc, ops));
 };
 const clickTime = (root, n, which) => {
   const el = timeText(root, n, which);
@@ -670,7 +680,7 @@ describe('TranscriptList', () => {
     await r.unmount();
   });
 
-  it('Down from the last row reaches the new-segment row, and Up comes back', async () => {
+  it('Down from the last row stays in it, Enter reaches the new-segment row, and Up comes back', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
     const last = rowTextareas(r.container)[1];
@@ -680,6 +690,12 @@ describe('TranscriptList', () => {
     });
     await r.step(async () => {
       press(last, 'ArrowDown');
+      await settle();
+    });
+    expect(document.activeElement).toBe(last);
+    expect(newTextarea(r.container)).toBeNull();
+    await r.step(async () => {
+      press(last, 'Enter');
       await settle();
     });
     const fresh = newTextarea(r.container);
@@ -1443,9 +1459,9 @@ describe('TranscriptList proposals', () => {
 // document (H7-5): one value for the whole session prefilled a speaker typed
 // in one document into every new segment of the next.
 describe('the speaker a new segment starts with', () => {
-  const open = async (el) => {
-    const r = await renderComponent(el);
-    await openNew(r);
+  const open = async (doc, ops) => {
+    const r = await renderComponent(element(doc, ops));
+    await openNewByStretch(r, doc, ops);
     return r;
   };
   const speakerOf = (root) => root.querySelector('input[aria-label="New segment speaker"]').value;
@@ -1463,17 +1479,17 @@ describe('the speaker a new segment starts with', () => {
   it('is the one saved last in this document, and a document with none saved starts with none', async () => {
     const a = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'sticky-a' };
     const b = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'sticky-b' };
-    const r = await open(element(a, makeOps({ currentTime: 5 })));
+    const r = await open(a, makeOps({ currentTime: 5 }));
     expect(speakerOf(r.container)).toBe('');
     await saveNew(r, 'dog', 'Zed');
     expect(a.createAlignment).toHaveBeenCalledWith(expect.objectContaining({ speaker: 'Zed' }));
     await r.unmount();
 
-    const other = await open(element(b, makeOps({ currentTime: 5 })));
+    const other = await open(b, makeOps({ currentTime: 5 }));
     expect(speakerOf(other.container)).toBe('');
     await other.unmount();
 
-    const again = await open(element(a, makeOps({ currentTime: 5 })));
+    const again = await open(a, makeOps({ currentTime: 5 }));
     expect(speakerOf(again.container)).toBe('Zed');
     await again.unmount();
   });
@@ -1490,7 +1506,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await open(element(doc, ops));
+    const r = await open(doc, ops);
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await r.step(() => setValue(row('vad-1').querySelector('input'), 'Ana'));
     await r.step(() => setValue(row('vad-1').querySelector('textarea'), 'hers'));
@@ -1503,7 +1519,7 @@ describe('the speaker a new segment starts with', () => {
     // The accept moved on to vad-2, so the empty New segment row went. Reached
     // again, it offers Ana.
     expect(newTextarea(r.container)).toBeNull();
-    await openNew(r);
+    await openNewByStretch(r, doc, ops);
     expect(speakerOf(r.container)).toBe('Ana');
     await r.unmount();
   });
@@ -1523,7 +1539,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await open(element(doc, ops));
+    const r = await open(doc, ops);
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     const newSpeaker = () => r.container.querySelector('input[aria-label="New segment speaker"]');
     await r.step(() => setValue(row('vad-2').querySelector('input'), 'Ben'));
@@ -1567,7 +1583,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await open(element(doc, ops));
+    const r = await open(doc, ops);
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await saveNew(r, 'dog', 'Cy');
     expect(row('vad-2').querySelector('input').value).toBe('Cy');
@@ -1589,7 +1605,7 @@ describe('the speaker a new segment starts with', () => {
       currentTime: 5,
       vad: { proposals: [{ id: 'vad-1', timeBegin: 3.2, timeEnd: 3.6 }], dismiss: vi.fn() },
     });
-    const r = await open(element(doc, ops));
+    const r = await open(doc, ops);
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await saveNew(r, 'dog', 'Cy');
     expect(speakerOf(r.container)).toBe('Cy');

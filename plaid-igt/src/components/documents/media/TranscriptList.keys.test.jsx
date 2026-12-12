@@ -102,13 +102,13 @@ const group = (root, n, which) =>
   root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`);
 const box = (root, n, which, unit) =>
   root.querySelector(`input[aria-label="Segment ${n} ${which} ${unit}"]`);
-// The New segment row is drawn only while a new segment is being made: in a
-// document with rows, a person reaches it by Alt+Down from the last row.
-const openNew = async (r) => {
-  const texts = all(r.container, '[data-segment-id] textarea');
-  const last = texts[texts.length - 1];
-  await r.step(() => last.focus());
-  await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+// The New segment row is drawn only while a new segment is being made. Here
+// a stretch is marked on the timeline, which puts the caret in the row, and
+// let go again, so the row stays for the caret alone, with no stretch. The
+// last row here may be an empty proposal, where Enter goes nowhere.
+const openNew = async (r, doc, ops) => {
+  await r.rerender(element(doc, { ...ops, selection: { start: 6, end: 7, free: true } }));
+  await r.rerender(element(doc, ops));
   return r.container.querySelector('textarea[aria-label="New segment text"]');
 };
 const clickTime = (root, n, which) => {
@@ -122,9 +122,9 @@ const clickTime = (root, n, which) => {
 describe('a transcript row on the keyboard', () => {
   it('stops Tab on the speaker and the text of each row, and nothing else in it', async () => {
     const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
-    const r = await renderComponent(
-      element(makeDoc(), makeOps({ vad: { proposals, dismiss: vi.fn() } })),
-    );
+    const doc = makeDoc();
+    const ops = makeOps({ vad: { proposals, dismiss: vi.fn() } });
+    const r = await renderComponent(element(doc, ops));
     expect(tabStops(rowOf(r.container, 'a'))).toEqual(['Segment 1 speaker', 'Segment 1 text']);
     expect(tabStops(rowOf(r.container, 'vad-1'))).toEqual([
       'Proposed segment at 0:04.000, speaker',
@@ -143,7 +143,7 @@ describe('a transcript row on the keyboard', () => {
       'Proposed segment at 0:04.000, text',
     ];
     expect(tabStops(r.container)).toEqual(stops);
-    await openNew(r);
+    await openNew(r, doc, ops);
     expect(tabStops(r.container)).toEqual([...stops, 'New segment speaker', 'New segment text']);
     // What is not a stop still has a name and its key, for a screen reader.
     const row = rowOf(r.container, 'a');
@@ -353,13 +353,13 @@ describe("a row's times", () => {
 
   it('F2 opens nothing in a proposal or the new-segment row', async () => {
     const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
-    const r = await renderComponent(
-      element(makeDoc(), makeOps({ vad: { proposals, dismiss: vi.fn() } })),
-    );
+    const doc = makeDoc();
+    const ops = makeOps({ vad: { proposals, dismiss: vi.fn() } });
+    const r = await renderComponent(element(doc, ops));
     const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
     await r.step(() => prop.focus());
     expect(press(prop, 'F2').defaultPrevented).toBe(false);
-    const fresh = await openNew(r);
+    const fresh = await openNew(r, doc, ops);
     expect(document.activeElement).toBe(fresh);
     expect(press(fresh, 'F2').defaultPrevented).toBe(false);
     expect(all(r.container, '[role="group"]')).toHaveLength(0);
@@ -463,6 +463,71 @@ describe('Alt+Delete in a row', () => {
       await settle();
     });
     expect(doc.createAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  // From the last row the focus goes back to the row before, never to the
+  // page and never to a New segment row not drawn (Luke 2026-12-12). The
+  // delete here is a stub, so the row is still in the document when the
+  // focus moves, as it is in the app until the delete is drawn.
+  it.each([
+    ['at once', 0],
+    ['after the question', 2],
+  ])('deletes the last row and goes back to the row before it, %s', async (how, annotations) => {
+    const doc = makeDoc();
+    doc.segmentDeleteLoss.mockReturnValue({
+      annotations,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    });
+    const ops = makeOps();
+    const r = await renderComponent(element(doc, ops));
+    await r.step(() => text(r.container, 2).focus());
+    await r.step(async () => {
+      press(text(r.container, 2), 'Delete', { altKey: true });
+      await settle();
+    });
+    if (annotations) {
+      const del = [...document.querySelectorAll('[role="dialog"] button')].find(
+        (b) => b.textContent === 'Delete text',
+      );
+      await r.step(() => del.click());
+      await r.step(() => new Promise((done) => setTimeout(done, 20)));
+    }
+    expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('b', expect.anything());
+    expect(document.activeElement).toBe(text(r.container, 1));
+    expect(r.container.querySelector('textarea[aria-label="New segment text"]')).toBeNull();
+    await r.unmount();
+  });
+
+  it('discards the last proposal and goes back to the row before it', async () => {
+    const dismiss = vi.fn();
+    const proposals = [{ id: 'vad-1', timeBegin: 4, timeEnd: 4.8 }];
+    const r = await renderComponent(element(makeDoc(), makeOps({ vad: { proposals, dismiss } })));
+    const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+    await r.step(() => prop.focus());
+    await r.step(async () => {
+      press(prop, 'Delete', { altKey: true });
+      await settle();
+    });
+    expect(dismiss).toHaveBeenCalledWith('vad-1');
+    expect(document.activeElement).toBe(text(r.container, 2));
+    expect(r.container.querySelector('textarea[aria-label="New segment text"]')).toBeNull();
+    await r.unmount();
+  });
+
+  it('deletes the only row and puts the caret in the New segment row', async () => {
+    const doc = makeDoc();
+    doc.alignmentTokens = doc.alignmentTokens.slice(0, 1);
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.step(() => text(r.container, 1).focus());
+    await r.step(async () => {
+      press(text(r.container, 1), 'Delete', { altKey: true });
+      await settle();
+    });
+    expect(document.activeElement).toBe(
+      r.container.querySelector('textarea[aria-label="New segment text"]'),
+    );
     await r.unmount();
   });
 
@@ -681,7 +746,8 @@ describe('Shift+Space in the transcript', () => {
 
   it("plays the row's stretch on from a pause, the marked stretch from the New segment row, and else the recording", async () => {
     const ops = makeOps({ vad: { proposals, dismiss: vi.fn() } });
-    const r = await renderComponent(element(makeDoc(), ops));
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, ops));
     await r.step(() => text(r.container, 2).focus());
     await r.step(() => shiftSpace(text(r.container, 2)));
     expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
@@ -692,7 +758,7 @@ describe('Shift+Space in the transcript', () => {
     expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
       expect.objectContaining({ start: 4, end: 4.8 }),
     );
-    await openNew(r);
+    await openNew(r, doc, ops);
     await r.step(() => shiftSpace(fresh(r.container)));
     expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
     expect(ops.pausePlayback).not.toHaveBeenCalled();
@@ -701,10 +767,10 @@ describe('Shift+Space in the transcript', () => {
 
   it('does nothing on the repeats of a held key, and types nothing', async () => {
     const ops = playingOps();
-    const r = await renderComponent(element(makeDoc(), ops));
-    // Alt+Down is no play key, so reaching the row presses none.
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, ops));
     // It goes once the focus leaves it empty, so it is tried first.
-    await openNew(r);
+    await openNew(r, doc, ops);
     const boxes = [
       fresh(r.container),
       text(r.container, 1),

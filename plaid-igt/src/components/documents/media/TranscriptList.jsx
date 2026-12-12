@@ -592,7 +592,7 @@ const SegmentRow = memo(function SegmentRow({
     if (keyed) keyAsk.current = 'chosen';
     setAskText(null);
     onDelete(segmentId, opts);
-    if (keyed) onStep(segmentId, 1, rowBegin);
+    if (keyed) onStep(segmentId, 1, rowBegin, null, 'back');
   };
   // The trash pressed: straight through, or the question when the text has
   // annotations. The timeline's ribbon presses it too (registerRemove).
@@ -613,7 +613,8 @@ const SegmentRow = memo(function SegmentRow({
     return registerRemove(segmentId, (opts) => pressTrashRef.current(opts));
   }, [segmentId, readOnly, registerRemove]);
   // The same by the delete key, from the text or the speaker. The row is
-  // saved first, as for a split, then focus goes on to the next row.
+  // saved first, as for a split, then focus goes on to the next row, or from
+  // the last row to the one before it.
   const removeByKey = async () => {
     if (!(await commit())) return;
     const loss = lossFor(segmentId);
@@ -623,7 +624,7 @@ const SegmentRow = memo(function SegmentRow({
       return;
     }
     onDelete(segmentId, { deleteText: true, asked: loss });
-    onStep(segmentId, 1, rowBegin);
+    onStep(segmentId, 1, rowBegin, null, 'back');
   };
 
   // Split at playback, the text cut between the words at the caret (taken
@@ -1073,10 +1074,11 @@ const ProposalRow = memo(function ProposalRow({
       e.preventDefault();
       reshape(which, e.target);
     } else if (keys.is('media.deleteRow', e)) {
-      // Discarded, and focus goes on to the next row. The × is not a Tab stop.
+      // Discarded, and focus goes on to the next row, or from the last row to
+      // the one before it. The × is not a Tab stop.
       e.preventDefault();
       discard();
-      onStep?.(proposal.id, 1, proposal.timeBegin);
+      onStep?.(proposal.id, 1, proposal.timeBegin, null, 'back');
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
@@ -2161,8 +2163,12 @@ export const TranscriptList = memo(function TranscriptList({
   // Move focus to the row before or after row `fromId` (null: the
   // new-segment row, after the last), by the rows as they are shown, so rows
   // that start together (cross-talk) are each a step. Proposals are rows too.
-  // The row after the last one is the new-segment row, and there is nothing
-  // before the first. A row gone since it was shown (deleted, or a proposal
+  // There is nothing before the first. Past the last row, `pastEnd` says what
+  // happens: 'stay' (the arrows) leaves the caret where it is, or enters the
+  // New segment row if it is drawn already, 'new' (Enter) goes to the New
+  // segment row, drawing it, and 'back' (a delete or discard of the row by
+  // key) goes to the live row before it, or with none to the New segment row
+  // (Luke 2026-12-12: the arrows do not reach a row that is not drawn). A row gone since it was shown (deleted, or a proposal
   // just made a segment) is passed over, by the document as it is now: a
   // segment no longer in it, a proposal a segment now hides by the rule the
   // list shows proposals by. A row no longer shown at all (a proposal whose
@@ -2176,8 +2182,8 @@ export const TranscriptList = memo(function TranscriptList({
   const [newFocused, setNewFocused] = useState(false);
   const [newHolds, setNewHolds] = useState(false);
   const showNew = !readOnly && (!!stretch || newFocused || newHolds || rows.length === 0);
-  // Reached by a key (Enter or Down past the last row) while not drawn: drawn,
-  // then given the caret once it is.
+  // Reached by Enter in the last row while not drawn: drawn, then given the
+  // caret once it is.
   const focusNewWhenShown = useRef(false);
   const goToNew = useCallback(() => {
     const el = newTextRef.current;
@@ -2229,7 +2235,7 @@ export const TranscriptList = memo(function TranscriptList({
   // save has since taken out of the list (a proposal accepted). The next row
   // is then the first after it in that order still shown and live.
   const handleStep = useCallback(
-    (fromId, direction, fromTime = null, before = null) => {
+    (fromId, direction, fromTime = null, before = null, pastEnd = 'stay') => {
       const shown = shownRef.current;
       const tokens = doc.alignmentTokens || [];
       const liveIds = new Set(tokens.map((tok) => settledId(tok.id)));
@@ -2243,6 +2249,22 @@ export const TranscriptList = memo(function TranscriptList({
             );
       const timeOf = (row) =>
         row.kind === 'segment' ? timeBeginOf(row.token) : row.proposal.timeBegin;
+      // No row after: by `pastEnd`. The row just deleted or discarded is
+      // passed over by its id, since `doc` here is from before the delete.
+      const atEnd = (last) => {
+        if (pastEnd === 'new') goToNew();
+        else if (pastEnd === 'stay') newTextRef.current?.focus({ preventScroll: true });
+        else {
+          for (let i = last; i >= 0; i--) {
+            const row = shown[i];
+            if (settledId(idOf(row)) !== settledId(fromId) && live(row)) {
+              textRefs.current.get(idOf(row))?.focus({ preventScroll: true });
+              return;
+            }
+          }
+          goToNew();
+        }
+      };
       let from =
         fromId == null
           ? shown.length
@@ -2258,7 +2280,7 @@ export const TranscriptList = memo(function TranscriptList({
               return;
             }
           }
-          if (direction > 0) goToNew();
+          if (direction > 0) atEnd(shown.length - 1);
           return;
         }
       }
@@ -2278,8 +2300,7 @@ export const TranscriptList = memo(function TranscriptList({
         }
       }
       if (!target) {
-        // Past the end is the new-segment row; before the start is nowhere.
-        if (direction > 0) goToNew();
+        if (direction > 0) atEnd(Math.min(from, shown.length - 1));
         return;
       }
       // The row's own scroll box follows; the page does not.
@@ -2289,7 +2310,7 @@ export const TranscriptList = memo(function TranscriptList({
   );
 
   const handleAdvance = useCallback(
-    (fromId, fromTime, before) => handleStep(fromId, 1, fromTime, before),
+    (fromId, fromTime, before) => handleStep(fromId, 1, fromTime, before, 'new'),
     [handleStep],
   );
 
