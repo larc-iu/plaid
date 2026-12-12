@@ -125,12 +125,8 @@ test('a row entered brings its block into view on the timeline, and nothing else
   }
   await expect.poll(playback).toBeCloseTo(2.5, 1);
   await page.keyboard.press('Space');
-  const moving = await expect
-    .poll(playback, { timeout: 5000 })
-    .toBeGreaterThan(0.2)
-    .then(() => true)
-    .catch(() => false);
-  test.skip(!moving, 'headless playback did not move');
+  // Past where it was put, so it plays.
+  await expect.poll(playback, { timeout: 5000 }).toBeGreaterThan(2.6);
   await row('0:41.000').click();
   await page.waitForTimeout(400);
   expect(await scrollLeft()).toBeLessThan(1000);
