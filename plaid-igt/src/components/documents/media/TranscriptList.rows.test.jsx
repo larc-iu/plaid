@@ -187,6 +187,29 @@ describe('a transcript row and the segment it holds', () => {
     await r.unmount();
   });
 
+  it('does not count the window or the tab coming back as entering the row', async () => {
+    const ops = makeOps({ revealOnTimeline: vi.fn() });
+    const doc = makeDoc({ body: 'ab cd', tokens: before });
+    const r = await renderComponent(element(doc, ops));
+    const [a, b] = rowTextareas(r.container);
+    await r.step(() => b.focus());
+    expect(ops.revealOnTimeline).toHaveBeenCalledTimes(1);
+    // What Chrome sends on the element that had the focus when the window
+    // goes and comes back: no element the focus came from.
+    await r.step(() => {
+      b.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+      b.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      b.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }));
+      b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+    });
+    expect(ops.revealOnTimeline).toHaveBeenCalledTimes(1);
+    // Another row is an entry, and back into the first one is another.
+    await r.step(() => a.focus());
+    await r.step(() => b.focus());
+    expect(ops.revealOnTimeline).toHaveBeenCalledTimes(3);
+    await r.unmount();
+  });
+
   it('turns its play button on once the recording can play, without drawing the row again', async () => {
     const doc = makeDoc({ body: 'ab cd', tokens: before });
     const shared = makeOps({ mediaReady: false });

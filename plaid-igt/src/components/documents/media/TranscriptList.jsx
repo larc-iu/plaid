@@ -814,9 +814,7 @@ const SegmentRow = memo(function SegmentRow({
               editingRef.current = true;
               typedRef.current = false;
               cell.onFocus();
-              // Whether the focus came from outside the row.
-              const row = e.currentTarget.closest('[data-segment-id]');
-              onFocusRow(segmentId, !row?.contains(e.relatedTarget));
+              onFocusRow(segmentId);
             }}
             onSelect={editLog.capture}
             onMouseUp={editLog.capture}
@@ -1054,7 +1052,7 @@ const ProposalRow = memo(function ProposalRow({
         active && 'bg-muted/60',
         selected && ROW_SELECTED,
       )}
-      onFocus={(e) => onFocusRow(proposal, !e.currentTarget.contains(e.relatedTarget))}
+      onFocus={() => onFocusRow(proposal)}
     >
       <div className={TIME_COLUMN}>
         <span>{formatTime(proposal.timeBegin)}</span>
@@ -1142,6 +1140,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
   onStep,
   textRef,
   documentId,
+  onFocusRow,
 }) {
   const [draft, setDraft] = useState('');
   // 'new' or 'align' (Existing text).
@@ -1367,6 +1366,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
     <div
       data-row-time="Infinity"
       data-new-segment={stretch ? 'stretch' : 'playback'}
+      onFocus={onFocusRow}
       className={cn(
         ROW_GRID,
         'rounded-md border border-dashed px-2 py-1',
@@ -1689,11 +1689,24 @@ export const TranscriptList = memo(function TranscriptList({
     revealRow(activeId, { onlyIfHidden: true });
   }, [activeId, revealRow]);
 
-  // Entering a row (`entered`: from outside it) brings its box into view on
-  // the timeline too, while nothing plays (revealRange in
-  // useTimelineOperations). Focus put back, or moved inside the row, does not.
+  // Entering a row brings its box into view on the timeline too, while
+  // nothing plays (revealRange in useTimelineOperations). An entry is focus
+  // arriving in another row than the last one that had it: focus moved inside
+  // a row, put back into it after a time edit or a dialog, or back with the
+  // window or the tab, is none, and a scroll by hand stays.
+  const lastRow = useRef(null);
+  const enters = useCallback((id) => {
+    const entered = lastRow.current !== id;
+    lastRow.current = id;
+    return entered;
+  }, []);
+  // The New segment row is a row too: back from it, the row left is entered.
+  const handleFocusNew = useCallback(() => {
+    lastRow.current = null;
+  }, []);
   const handleFocusRow = useCallback(
-    (id, entered = true) => {
+    (id) => {
+      const entered = enters(id);
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
@@ -1703,7 +1716,7 @@ export const TranscriptList = memo(function TranscriptList({
       if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
       revealRow(id);
     },
-    [doc, revealRow],
+    [doc, revealRow, enters],
   );
 
   const handlePlayToggle = useCallback(
@@ -1940,7 +1953,8 @@ export const TranscriptList = memo(function TranscriptList({
   // Entering a proposal selects and (by preference) plays its stretch, the
   // same as entering a segment row.
   const handleFocusProposal = useCallback(
-    (proposal, entered = true) => {
+    (proposal) => {
+      const entered = enters(proposal.id);
       const ops = opsRef.current;
       const range = { start: proposal.timeBegin, end: proposal.timeEnd };
       ops.setSelection(range);
@@ -1948,7 +1962,7 @@ export const TranscriptList = memo(function TranscriptList({
       if (entered && !quietFocus.current) ops.revealOnTimeline?.(range);
       revealRow(proposal.id);
     },
-    [revealRow],
+    [revealRow, enters],
   );
 
   const handlePlayToggleProposal = useCallback((proposal, byKey = false) => {
@@ -2319,6 +2333,7 @@ export const TranscriptList = memo(function TranscriptList({
             onClearStretch={handleClearStretch}
             onToggle={handleToggleFree}
             onStep={handleStep}
+            onFocusRow={handleFocusNew}
             textRef={newTextRef}
             documentId={doc.id}
           />
