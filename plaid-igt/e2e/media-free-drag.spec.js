@@ -93,8 +93,10 @@ test('a drag from a gap or the ruler runs over its neighbours, and the row shows
   // Saved, the row keeps the caret for the next one. Escape leaves it, and it
   // goes.
   await expect(text).toBeFocused();
+  // Escape goes back to the last row, so the keys still act on a row.
   await text.press('Escape');
   await expect(newRow(page)).toHaveCount(0);
+  await expect(page.locator('[data-segment-id] textarea').last()).toBeFocused();
 
   // Left to right from the gap at 12 s into Cy's segment (14 to 16 s), which
   // has no speaker: Ben, saved last, is offered, and Cy is given Speaker 1.
@@ -151,6 +153,20 @@ test('a drag from a gap or the ruler runs over its neighbours, and the row shows
   // Alt+Up goes back, and the row, empty, goes.
   await text.press('Alt+ArrowUp');
   await expect(newRow(page)).toHaveCount(0);
+  // Tab from the last row's text: nothing on the page can take the focus
+  // after it, so it leaves the page's stops, as from the last box of any page.
+  await expect(last).toBeFocused();
+  const after = await last.evaluate(
+    (el) =>
+      [...document.querySelectorAll('a[href], button, input, textarea, select, [tabindex]')].filter(
+        (other) =>
+          el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING &&
+          other.tabIndex >= 0 &&
+          !other.disabled &&
+          other.getClientRects().length > 0,
+      ).length,
+  );
+  expect(after).toBe(0);
   await client.projects.delete(projectId);
 });
 

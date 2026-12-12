@@ -1291,6 +1291,42 @@ describe('TranscriptList proposals', () => {
     await r.unmount();
   });
 
+  // A second proposal starting at the same millisecond was passed over: the
+  // step after the redraw went by time to the first row starting after the
+  // accepted one. The rows as they were at the key say which row is below.
+  it('Enter in a proposal goes to the next one starting at the same time, after the redraw', async () => {
+    const together = [
+      { id: 'vad-ana', timeBegin: 2, timeEnd: 4, speaker: 'Ana' },
+      { id: 'vad-bo', timeBegin: 2, timeEnd: 5, speaker: 'Bo' },
+      { id: 'vad-ana-2', timeBegin: 7, timeEnd: 8, speaker: 'Ana' },
+    ];
+    const doc = makeDoc({ body: '', tokens: [] });
+    const ops = makeOps({ vad: { proposals: together, dismiss: vi.fn() } });
+    const r = await renderComponent(element(doc, ops));
+    doc.createAlignment = vi.fn(async () => {
+      // Shown at once: Ana's segment, which hides her proposal.
+      doc.body = 'one';
+      doc.alignmentTokens = [
+        { id: 'seg-ana', begin: 0, end: 3, metadata: { timeBegin: 2, timeEnd: 4, speaker: 'Ana' } },
+      ];
+      await r.rerender(
+        element(doc, makeOps({ vad: { proposals: together.slice(1), dismiss: vi.fn() } })),
+      );
+      return true;
+    });
+    const box = proposalText(r.container, 'vad-ana');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'one'));
+    await r.step(async () => {
+      press(box, 'Enter');
+      await settle();
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(proposalText(r.container, 'vad-bo'));
+    await r.unmount();
+  });
+
   it('saves a proposal once, though Enter is followed by the blur it causes', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, withVad()));

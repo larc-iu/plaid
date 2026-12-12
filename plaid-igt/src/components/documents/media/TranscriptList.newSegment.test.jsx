@@ -221,16 +221,57 @@ describe('when the new-segment row is drawn', () => {
     await r.unmount();
   });
 
-  it('Escape empties it, lets the stretch go and leaves it, and it goes', async () => {
+  // REV-FREEDRAG M2: Escape left the focus on the page, where Space played
+  // the whole recording and S and M acted on nothing.
+  it('Escape empties it, lets the stretch go and goes back to the last row, and it goes', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     const ops = makeOps({ selection: { start: 4, end: 6.5, free: true } });
     const r = await renderComponent(element(doc, ops));
     await r.step(() => setValue(newText(r.container), 'dog'));
     await r.step(() => press(newText(r.container), 'Escape'));
     expect(ops.handleClearSelection).toHaveBeenCalled();
-    expect(document.activeElement).not.toBe(newText(r.container));
+    expect(document.activeElement).toBe(lastText(r.container));
     await r.rerender(element(doc, makeOps()));
     expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+
+  it('Escape in a document with no rows keeps the caret in it', async () => {
+    const r = await renderComponent(element(makeDoc({ body: '', tokens: [] }), makeOps()));
+    await r.step(() => newText(r.container).focus());
+    await r.step(() => setValue(newText(r.container), 'dog'));
+    await r.step(() => press(newText(r.container), 'Escape'));
+    expect(newText(r.container).value).toBe('');
+    expect(document.activeElement).toBe(newText(r.container));
+    await r.unmount();
+  });
+
+  // REV-FREEDRAG M1: words picked in Existing text went with the row when a
+  // press on the timeline took the caret out of it.
+  it.each([
+    ['reached by Alt+Down', null],
+    ['over a stretch', { start: 4, end: 6.5, free: true }],
+  ])('keeps Existing text and the words picked when left, %s', async (how, selection) => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, makeOps({ selection, currentTime: 5 })));
+    if (!selection) {
+      const last = lastText(r.container);
+      await r.step(() => last.focus());
+      await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+    }
+    await r.step(() => existing(r.container).click());
+    const box = r.container.querySelector('textarea[aria-label="Baseline text"]');
+    await r.step(() => {
+      box.focus();
+      box.setSelectionRange(1, 8);
+      box.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    });
+    expect(row(r.container).textContent).toContain('Segment: “cat sat”');
+    // A press on the timeline: the caret leaves, and a stretch is let go.
+    await leave(r);
+    await r.rerender(element(doc, makeOps({ currentTime: 5 })));
+    expect(existing(r.container).getAttribute('aria-pressed')).toBe('true');
+    expect(row(r.container).textContent).toContain('Segment: “cat sat”');
     await r.unmount();
   });
 

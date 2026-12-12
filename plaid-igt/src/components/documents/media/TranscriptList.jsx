@@ -950,6 +950,7 @@ const ProposalRow = memo(function ProposalRow({
   registerRemove,
   registerReshape,
   documentId,
+  rowsNow,
 }) {
   const [draft, setDraftState] = useState('');
   // A proposal with a speaker (a channel's, or a service's) makes a segment
@@ -1079,8 +1080,11 @@ const ProposalRow = memo(function ProposalRow({
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
-      // exactly as it does after a segment-text commit.
-      commit().then((ok) => ok && onAdvance(proposal.id, proposal.timeBegin));
+      // exactly as it does after a segment-text commit. The rows as they are
+      // now, before the save redraws them, say which row is below: one
+      // starting at the same time as this one is not passed over.
+      const before = rowsNow?.();
+      commit().then((ok) => ok && onAdvance(proposal.id, proposal.timeBegin, before));
     } else if (step && onStep) {
       e.preventDefault();
       onStep(proposal.id, step, proposal.timeBegin);
@@ -1179,7 +1183,7 @@ const ProposalRow = memo(function ProposalRow({
 // text is typed fresh, or, with Existing text pressed, is words already in
 // the baseline and not yet in a segment, selected in a box that cannot be
 // typed into. Enter saves. Escape clears what was typed and the stretch, and
-// leaves the row. The list draws it only while a new segment is being made
+// goes back to the last row. The list draws it only while a new segment is being made
 // (`showNew` in TranscriptList).
 const NewSegmentRow = memo(function NewSegmentRow({
   prevEnd,
@@ -1201,6 +1205,8 @@ const NewSegmentRow = memo(function NewSegmentRow({
   segments,
 }) {
   const [draft, setDraft] = useState('');
+  // 'new' or 'align' (Existing text).
+  const [mode, setMode] = useState('new');
   // A speaker typed into the box, held until the row makes its segment or is
   // emptied with Escape. A ref, read by the saves, and state, for `holds`.
   const speakerTyped = useRef(false);
@@ -1209,15 +1215,14 @@ const NewSegmentRow = memo(function NewSegmentRow({
     speakerTyped.current = typed;
     setSpeakerHeld(typed);
   };
-  // Whether the row holds typed text or a typed speaker, for the list, which
-  // draws it while it does.
-  const holds = draft !== '' || speakerHeld;
+  // Whether the row holds typed text, a typed speaker, or Existing text
+  // pressed (with the words picked in it), for the list, which draws it
+  // while it does.
+  const holds = draft !== '' || speakerHeld || mode === 'align';
   useEffect(() => {
     onHolds?.(holds);
     return () => onHolds?.(false);
   }, [onHolds, holds]);
-  // 'new' or 'align' (Existing text).
-  const [mode, setMode] = useState('new');
   // Existing text: the part of the free text picked so far, UTF-16 offsets
   // into it, as the box reports them.
   const [picked, setPicked] = useState(null);
@@ -1407,15 +1412,16 @@ const NewSegmentRow = memo(function NewSegmentRow({
       e.preventDefault();
       onStep(null, -1);
     } else if (e.key === 'Escape') {
-      // Empties the row, lets the stretch go, and leaves the row, which then
-      // goes, as a press on the timeline leaves it.
+      // Empties the row, lets the stretch go, and goes back where Alt+Up
+      // goes, the last row, so the row goes and the keys still act on a row.
+      // With no rows the caret stays in it.
       e.preventDefault();
       setDraft('');
       setTyped(false);
       setSpeaker(sticky);
       leaveAlign();
       if (stretch) onClearStretch?.();
-      e.currentTarget.blur();
+      onStep?.(null, -1);
     }
   };
 
@@ -2216,8 +2222,12 @@ export const TranscriptList = memo(function TranscriptList({
 
   const shownRef = useRef(rows);
   shownRef.current = rows;
+  const rowsNow = useCallback(() => shownRef.current, []);
+  // `before`: the rows as shown when the key was pressed, for a row the key's
+  // save has since taken out of the list (a proposal accepted). The next row
+  // is then the first after it in that order still shown and live.
   const handleStep = useCallback(
-    (fromId, direction, fromTime = null) => {
+    (fromId, direction, fromTime = null, before = null) => {
       const shown = shownRef.current;
       const tokens = doc.alignmentTokens || [];
       const liveIds = new Set(tokens.map((tok) => settledId(tok.id)));
@@ -2235,6 +2245,21 @@ export const TranscriptList = memo(function TranscriptList({
         fromId == null
           ? shown.length
           : shown.findIndex((row) => settledId(idOf(row)) === settledId(fromId));
+      if (from < 0 && before) {
+        const was = before.findIndex((row) => settledId(idOf(row)) === settledId(fromId));
+        if (was >= 0) {
+          for (let i = was + direction; i >= 0 && i < before.length; i += direction) {
+            const id = settledId(idOf(before[i]));
+            const now = shown.find((row) => settledId(idOf(row)) === id);
+            if (now && live(now)) {
+              textRefs.current.get(idOf(now))?.focus({ preventScroll: true });
+              return;
+            }
+          }
+          if (direction > 0) goToNew();
+          return;
+        }
+      }
       if (from < 0 && fromTime != null) {
         const at = shown.findIndex((row) =>
           direction > 0 ? timeOf(row) > fromTime : timeOf(row) >= fromTime,
@@ -2262,7 +2287,7 @@ export const TranscriptList = memo(function TranscriptList({
   );
 
   const handleAdvance = useCallback(
-    (fromId, fromTime) => handleStep(fromId, 1, fromTime),
+    (fromId, fromTime, before) => handleStep(fromId, 1, fromTime, before),
     [handleStep],
   );
 
@@ -2373,6 +2398,7 @@ export const TranscriptList = memo(function TranscriptList({
             onReshape={handleReshapeProposal}
             registerText={registerText}
             documentId={doc.id}
+            rowsNow={rowsNow}
           />
         ),
       ),
@@ -2393,6 +2419,7 @@ export const TranscriptList = memo(function TranscriptList({
       handleCommitTime,
       handleAdvance,
       handleStep,
+      rowsNow,
       handleDelete,
       handleSplit,
       handleMerge,

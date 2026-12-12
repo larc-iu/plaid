@@ -685,6 +685,17 @@ describe('useTimelineOperations: a drag over other segments', () => {
     await h.unmount();
   });
 
+  // The 2026-12-10 clamp stopped a slip of a pixel into a neighbour at its
+  // edge. Now the slip is part of the stretch, an overlap the save labels.
+  it('from a gap, a slip of 1 px into the next segment marks the overlap', async () => {
+    const ops = makeOps({ alignmentTokens: [seg('a', 4, 6.2), seg('b', 9, 12)] });
+    const h = await mount(ops);
+    await mouse(h, 'mousedown', 70);
+    await mouse(h, 'mouseup', 91);
+    expect(ops.setSelection).toHaveBeenLastCalledWith({ start: 7, end: 9.1, free: true });
+    await h.unmount();
+  });
+
   // A press that moves less than the click slop is still a click: it seeks
   // and marks nothing, beside a segment as anywhere.
   it.each([1, 2])('a press that moves %i px is a click', async (px) => {
