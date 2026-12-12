@@ -74,7 +74,7 @@ def test_the_orthography_keys_are_the_apps(js):
 def _python_sources():
     own = ROOT / 'plaid-client-py' / 'src' / 'plaid_client' / 'workflows' / 'igt' / 'config.py'
     roots = [ROOT / 'plaid-client-py' / 'src', ROOT / 'plaid-agent' / 'src'] + [
-        ROOT / app / 'services' for app in ('plaid-igt', 'plaid-ud', 'plaid-umr')]
+        ROOT / app / 'services' for app in ('plaid-igt', 'plaid-ud', 'plaid-umr')] + [ROOT / 'plaid-models' / 'src']
     return [p for root in roots for p in sorted(root.rglob('*.py')) if p != own and 'tests' not in p.parts]
 
 

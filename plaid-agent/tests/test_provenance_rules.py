@@ -20,7 +20,8 @@ import pytest
 from plaid_agent.igt.lexview import entry_line
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
-TREES = ['plaid-agent/src', 'plaid-client-py/src', 'plaid-igt/services', 'plaid-ud/services', 'plaid-umr/services']
+TREES = ['plaid-agent/src', 'plaid-client-py/src', 'plaid-igt/services', 'plaid-ud/services', 'plaid-umr/services',
+         'plaid-models/src']
 OWNER = REPO / 'plaid-client-py/src/plaid_client/provenance.py'
 _KEY = r"""['"](?:prov|provSource|provConfirmed|provDetail|provProb)['"]"""
 _CONST = r'\bPROV_(?:SOURCE_|CONFIRMED_|DETAIL_|PROB_)?KEY\b'

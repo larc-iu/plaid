@@ -43,6 +43,8 @@ the key already holds, and the trainer does not send one).
 
 from typing import Dict, Iterable, Optional
 
+from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
+
 from .planner import KEEP, MIN_SENTENCES
 from .project import STATUS_KEY
 from .split import DOCUMENT
@@ -113,7 +115,7 @@ def build_status(field_ids: Iterable[str], states: Dict[str, dict], active_runs:
 
 
 def published_status(project: dict) -> Optional[dict]:
-    return ((project.get('config') or {}).get('igt') or {}).get(STATUS_KEY)
+    return read_igt(project.get('config'), STATUS_KEY)
 
 
 def publish(client, project: dict, status: dict, checked_at: Optional[str] = None) -> bool:
@@ -128,7 +130,7 @@ def publish(client, project: dict, status: dict, checked_at: Optional[str] = Non
         if published_status(project) is None:
             return False
         client.projects.delete_config(project['id'], 'igt', STATUS_KEY, audit_message='Trained models: status')
-        ((project.get('config') or {}).get('igt') or {}).pop(STATUS_KEY, None)
+        read_igt_namespace(project.get('config')).pop(STATUS_KEY, None)
         return True
     old = dict(published_status(project) or {})
     old.pop('checkedAt', None)

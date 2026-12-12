@@ -101,7 +101,8 @@ def test_every_service_that_locks_a_document_writes_in_strict_mode():
     import pathlib
     repo = pathlib.Path(__file__).resolve().parents[2]
     sources = [*repo.glob('plaid-*/services/*.py'),
-               *(repo / 'plaid-client-py/src/plaid_client/workflows').rglob('*.py')]
+               *(repo / 'plaid-client-py/src/plaid_client/workflows').rglob('*.py'),
+               *(repo / 'plaid-models/src').rglob('*.py')]
     sources = [p for p in sources if 'plaid-core' not in p.parts]
     assert len(sources) > 10
     bare = [str(p.relative_to(repo)) for p in sources if 'documents.locked(' in p.read_text()]
