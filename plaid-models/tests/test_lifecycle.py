@@ -177,3 +177,20 @@ def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
     assert m['trainSentences'] == first_run['split']['train'] and m['trainedAt'] == first_run['finished_at']
     shown = shown_run(home.records, F.PID, F.GLOSS, first_run)
     assert '90%' in summary_for('Spy', 'Gloss', shown) or '90.0%' in summary_for('Spy', 'Gloss', shown)
+
+
+def test_no_path_is_built_from_an_id_that_could_leave_its_folder(tmp_path):
+    import pytest
+    from plaid_models.home import Home
+    home = Home(tmp_path / 'home')
+    for bad in ('..', '../x', 'a/b', '', '.', None):
+        with pytest.raises(ValueError):
+            home.cache_dir(bad)
+        with pytest.raises(ValueError):
+            home.field_models_dir('p1', bad)
+    # A folder with such a name, or a link, is never taken for a project.
+    (tmp_path / 'outside').mkdir()
+    (tmp_path / 'home' / 'cache').mkdir()
+    (tmp_path / 'home' / 'cache' / 'linked').symlink_to(tmp_path / 'outside')
+    (tmp_path / 'home' / 'cache' / 'we.ird').mkdir()
+    assert home.known_project_dirs() == set()

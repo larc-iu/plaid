@@ -20,7 +20,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from plaid_client.workflows.igt import project_entry_types
 
 from . import planner
-from .home import Home
+from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import Field, IgtShape, igt_shape, is_igt, models_enabled
@@ -80,7 +80,7 @@ class ExampleCache:
         self.folder = Path(folder)
 
     def _path(self, doc_id: str) -> Path:
-        return self.folder / f'{doc_id}.json'
+        return self.folder / f'{safe_id(doc_id)}.json'
 
     def get(self, doc_id: str, version, fingerprint: str, field_ids: Iterable[str]) -> Optional[Dict[str, list]]:
         try:
@@ -235,13 +235,14 @@ class Trainer:
         their gloss role, and delete their model folders."""
         live = {f.id for f in shape.gloss_fields}
         folder = self.home.project_models_dir(project_id)
-        on_disk = {p.name for p in folder.iterdir() if p.is_dir()} if folder.is_dir() else set()
+        on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and is_safe_id(p.name)}
+                   if folder.is_dir() else set())
         for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
             if self.dry_run:
                 self.log(f'Field {fid} is no longer a gloss field of project {project_id}: would be closed.')
                 continue
             self.log(f'Field {fid} is no longer a gloss field of project {project_id}: its models are deleted.')
-            shutil.rmtree(folder / fid, ignore_errors=True)
+            shutil.rmtree(self.home.field_models_dir(project_id, fid), ignore_errors=True)
             self.records.close(project_id, fid)
 
     def _examples(self, project, shape, contexts, entry_types):

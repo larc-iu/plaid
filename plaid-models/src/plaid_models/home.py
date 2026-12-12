@@ -9,9 +9,25 @@ A model's folder is written once, under its run's id, and never changed,
 so the server can load whichever the records name.
 """
 
+import re
 from pathlib import Path
 
 from .records import Records
+
+#: What an id that names a folder or a file here may hold: a server's UUIDs
+#: and a run's ids do, and ``..``, a slash or an empty id do not, so no path
+#: built from an id leaves its folder.
+_ID = re.compile(r'[A-Za-z0-9_-]+')
+
+
+def is_safe_id(id_) -> bool:
+    return isinstance(id_, str) and bool(_ID.fullmatch(id_))
+
+
+def safe_id(id_) -> str:
+    if not is_safe_id(id_):
+        raise ValueError(f'Not an id plaid-models names a folder by: {id_!r}')
+    return id_
 
 DEFAULT_HOME = Path.home() / '.local' / 'share' / 'plaid-models'
 
@@ -23,16 +39,19 @@ class Home:
         self.records = Records(self.path / 'records.sqlite')
 
     def model_dir(self, project_id: str, field_id: str, run_id: str) -> Path:
-        return self.path / 'models' / project_id / field_id / run_id
+        return self.path / 'models' / safe_id(project_id) / safe_id(field_id) / safe_id(run_id)
 
     def work_dir(self, run_id: str) -> Path:
-        return self.path / 'work' / run_id
+        return self.path / 'work' / safe_id(run_id)
 
     def cache_dir(self, project_id: str) -> Path:
-        return self.path / 'cache' / project_id
+        return self.path / 'cache' / safe_id(project_id)
 
     def project_models_dir(self, project_id: str) -> Path:
-        return self.path / 'models' / project_id
+        return self.path / 'models' / safe_id(project_id)
+
+    def field_models_dir(self, project_id: str, field_id: str) -> Path:
+        return self.project_models_dir(project_id) / safe_id(field_id)
 
     def known_project_dirs(self) -> set:
         """The project ids with a cache or model folder here."""
@@ -40,6 +59,6 @@ class Home:
         for sub in ('cache', 'models'):
             d = self.path / sub
             if d.is_dir():
-                out |= {p.name for p in d.iterdir() if p.is_dir()}
+                out |= {p.name for p in d.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
         return out
 
