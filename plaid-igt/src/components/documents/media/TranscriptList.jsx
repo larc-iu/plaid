@@ -591,8 +591,12 @@ const SegmentRow = memo(function SegmentRow({
   };
   // The trash pressed: straight through, or the question when the text has
   // annotations. The timeline's ribbon presses it too (registerRemove).
-  const pressTrash = () => {
+  // `focus: false` (the ribbon's bin, pressed by the pointer): the question
+  // opens without the focus, so a key meant for playback answers nothing.
+  const askFocus = useRef(true);
+  const pressTrash = ({ focus = true } = {}) => {
     keyAsk.current = null;
+    askFocus.current = focus;
     const loss = lossFor(segmentId);
     if (!hasLoss(loss)) onDelete(segmentId, { deleteText: true, asked: loss });
     else setAskText(loss);
@@ -601,7 +605,7 @@ const SegmentRow = memo(function SegmentRow({
   pressTrashRef.current = pressTrash;
   useEffect(() => {
     if (readOnly || !registerRemove) return undefined;
-    return registerRemove(segmentId, () => pressTrashRef.current());
+    return registerRemove(segmentId, (opts) => pressTrashRef.current(opts));
   }, [segmentId, readOnly, registerRemove]);
   // The same by the delete key, from the text or the speaker. The row is
   // saved first, as for a split, then focus goes on to the next row.
@@ -864,7 +868,7 @@ const SegmentRow = memo(function SegmentRow({
                 aria-label={t('Delete segment')}
                 aria-keyshortcuts={ariaKeys('media.deleteRow')}
                 tabIndex={-1}
-                onClick={pressTrash}
+                onClick={() => pressTrash()}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -872,6 +876,9 @@ const SegmentRow = memo(function SegmentRow({
             <PopoverContent
               align="end"
               className="w-72 text-sm"
+              onOpenAutoFocus={(e) => {
+                if (!askFocus.current) e.preventDefault();
+              }}
               onCloseAutoFocus={(e) => {
                 if (!keyAsk.current) return;
                 e.preventDefault();
@@ -1638,15 +1645,27 @@ export const TranscriptList = memo(function TranscriptList({
   // next four frames, once the rows around it have their real height. The box
   // does no scroll anchoring, which moved the rows again after the last
   // measure as the rows drawn changed height.
+  // `then` runs once the row has settled where it goes (or at once when it
+  // does not move), and a reveal that takes over from this one runs it at its
+  // own end, so it is never lost.
   const revealFrame = useRef(0);
-  const revealRow = useCallback((id, { onlyIfHidden = false } = {}) => {
+  const revealThen = useRef([]);
+  const revealRow = useCallback((id, { onlyIfHidden = false, then = null } = {}) => {
     const box = listRef.current;
     const find = () => box?.querySelector(`[data-segment-id="${id}"]`);
     const row = find();
-    if (!box || !row) return;
+    const done = () => {
+      const fns = revealThen.current;
+      revealThen.current = [];
+      for (const fn of fns) fn();
+    };
+    if (then) revealThen.current.push(then);
+    if (!box || !row) return done();
     const offsetOf = (r) => r.getBoundingClientRect().top - box.getBoundingClientRect().top;
     const offset = offsetOf(row);
-    if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) return;
+    if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) {
+      return done();
+    }
     const place = (r) => {
       box.scrollTop = Math.max(0, offsetOf(r) + box.scrollTop - box.clientHeight * 0.25);
     };
@@ -1655,9 +1674,10 @@ export const TranscriptList = memo(function TranscriptList({
     let left = 4;
     const settle = () => {
       const r = find();
-      if (!r || !listRef.current) return;
+      if (!r || !listRef.current) return done();
       place(r);
       if (--left > 0) revealFrame.current = requestAnimationFrame(settle);
+      else done();
     };
     revealFrame.current = requestAnimationFrame(settle);
   }, []);
@@ -2027,14 +2047,15 @@ export const TranscriptList = memo(function TranscriptList({
   }, []);
   useEffect(() => {
     const ops = opsRef.current;
-    ops.setRemoveRow?.((id) => {
-      const fn = removers.current.get(id);
-      if (!fn) return false;
-      fn();
+    // The row is brought into view first and pressed once it has settled
+    // there, so a question it asks opens on screen, at the row.
+    ops.setRemoveRow?.((id, opts) => {
+      if (!removers.current.has(id)) return false;
+      revealRow(id, { then: () => removers.current.get(id)?.(opts) });
       return true;
     });
     return () => ops.setRemoveRow?.(null);
-  }, []);
+  }, [revealRow]);
 
   // The next row is found by time rather than by position. Segments come from
   // the document, which is always current; the proposals are last render's,

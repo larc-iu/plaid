@@ -250,7 +250,8 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
                 }
                 aria-keyshortcuts={ariaKeys('media.deleteRow')}
                 tabIndex={-1}
-                onClick={() => onRemove(segmentId)}
+                // The pointer's: a question opens without the focus.
+                onClick={() => onRemove(segmentId, { focus: false })}
               >
                 {kind === 'segment' ? (
                   <Trash2 className="h-3.5 w-3.5" />

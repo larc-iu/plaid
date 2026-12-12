@@ -836,7 +836,7 @@ export const useMediaOperations = () => {
   const setRemoveRow = useCallback((fn) => {
     removeRowRef.current = fn;
   }, []);
-  const removeRow = useCallback((id) => removeRowRef.current?.(id) ?? false, []);
+  const removeRow = useCallback((id, opts) => removeRowRef.current?.(id, opts) ?? false, []);
 
   const handleTimeUpdate = setCurrentTime;
   // The document whose playback position is kept, read when it is written.
@@ -1985,7 +1985,7 @@ export const useMediaOperations = () => {
         const row = selectedRow();
         if (!row) return;
         e.preventDefault();
-        removeRow(row.id);
+        removeRow(row.id, { focus: true });
         return;
       }
       // S, M and Shift+M: the selected segment or proposal split at playback,

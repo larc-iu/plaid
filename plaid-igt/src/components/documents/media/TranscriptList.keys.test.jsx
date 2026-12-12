@@ -457,10 +457,14 @@ describe('Alt+Delete in a row', () => {
   // The timeline's ribbon deletes by the row (ops.removeRow), so the two
   // never disagree.
   describe("the ribbon's delete, by the row", () => {
+    // The reveal's frames, five of them, after which the row is pressed.
+    const frames = async () => {
+      for (let i = 0; i < 6; i++) await new Promise((done) => requestAnimationFrame(done));
+    };
     const withRemove = (over = {}) => {
       let remove = null;
       const ops = makeOps({ setRemoveRow: (fn) => (remove = fn), ...over });
-      return { ops, remove: (id) => remove(id) };
+      return { ops, remove: (id, opts) => remove(id, opts) };
     };
 
     it('deletes a plain segment as its trash does, and knows no row it does not have', async () => {
@@ -468,8 +472,12 @@ describe('Alt+Delete in a row', () => {
       const { ops, remove } = withRemove();
       const r = await renderComponent(element(doc, ops));
       let done;
-      await r.step(() => (done = remove('b')));
+      await r.step(async () => {
+        done = remove('b');
+        await frames();
+      });
       expect(done).toBe(true);
+      // Pressed once its row has been brought into view and settled there.
       expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('b', {
         deleteText: true,
         asked: expect.objectContaining({ annotations: 0 }),
@@ -489,11 +497,15 @@ describe('Alt+Delete in a row', () => {
       const r = await renderComponent(element(doc, ops));
       await r.step(async () => {
         remove('a');
+        await frames();
         await settle();
       });
       const pop = document.querySelector('[role="dialog"]');
       expect(pop.textContent).toContain('2 annotations on this text.');
       expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+      // From the keyboard (Alt+Delete on the timeline) the question has the
+      // focus, as the row's own Alt+Delete gives it.
+      expect(pop.contains(document.activeElement)).toBe(true);
       const del = [...pop.querySelectorAll('button')].find((b) => b.textContent === 'Delete text');
       await r.step(() => del.click());
       expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('a', {
@@ -514,6 +526,7 @@ describe('Alt+Delete in a row', () => {
       await r.step(() => setValue(prop, 'typed'));
       await r.step(async () => {
         remove('vad-1');
+        await frames();
         await settle();
       });
       expect(dismiss).toHaveBeenCalledWith('vad-1');
@@ -522,6 +535,28 @@ describe('Alt+Delete in a row', () => {
         await settle();
       });
       expect(doc.createAlignment).not.toHaveBeenCalled();
+      await r.unmount();
+    });
+
+    it('asks without taking the focus when the pointer pressed the ribbon', async () => {
+      const doc = makeDoc();
+      doc.segmentDeleteLoss.mockReturnValue({
+        annotations: 2,
+        links: 0,
+        shortened: { annotations: 0, links: 0 },
+      });
+      const { ops, remove } = withRemove();
+      const r = await renderComponent(element(doc, ops));
+      const before = document.activeElement;
+      await r.step(async () => {
+        remove('a', { focus: false });
+        await frames();
+        await settle();
+      });
+      const pop = document.querySelector('[role="dialog"]');
+      expect(pop.textContent).toContain('2 annotations on this text.');
+      expect(pop.contains(document.activeElement)).toBe(false);
+      expect(document.activeElement).toBe(before);
       await r.unmount();
     });
 
