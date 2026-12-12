@@ -209,3 +209,31 @@ def test_a_failed_training_script_is_an_error_not_an_exit(tmp_path, monkeypatch)
     stub_training(p, monkeypatch, body)
     with pytest.raises(RuntimeError, match='train_retrieval.py failed'):
         p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+
+
+def test_a_device_never_widens_what_the_callers_environment_allows(tmp_path, monkeypatch):
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '2')
+    with pytest.raises(SystemExit, match='already "2"'):
+        CwompPlugin(device='cuda:0').preflight()
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '')
+    with pytest.raises(SystemExit, match='already ""'):
+        CwompPlugin(device='1').preflight()
+    # The same GPU, or cpu, is fine, and the caller's order is kept.
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '2')
+    CwompPlugin(device='cuda:2').preflight()
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == '2' and 'CUDA_DEVICE_ORDER' not in os.environ
+    CwompPlugin(device='cpu').preflight()
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == ''
+
+
+def test_without_nvidia_smi_the_device_files_count(tmp_path, monkeypatch):
+    from plaid_models.plugins import cwomp
+    for name in ('nvidia0', 'nvidia1', 'nvidiactl', 'nvidia-uvm'):
+        (tmp_path / name).touch()
+    assert cwomp.device_files_gpu_count(tmp_path) == 2
+    monkeypatch.undo()
+    monkeypatch.delenv('CUDA_VISIBLE_DEVICES', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path / 'nowhere'))
+    monkeypatch.setattr(cwomp, 'device_files_gpu_count', lambda dev=None: 2)
+    with pytest.raises(SystemExit, match='More than one GPU'):
+        CwompPlugin().preflight()

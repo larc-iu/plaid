@@ -19,9 +19,12 @@ for _name in ('plaid_client', 'plaid_models'):
 
 @pytest.fixture(autouse=True)
 def no_gpu(monkeypatch):
-    """No test sees a GPU, and none asks nvidia-smi: CUDA_VISIBLE_DEVICES is
-    empty unless a test sets it."""
+    """No test sees a GPU, and none asks nvidia-smi or the machine's device
+    files: CUDA_VISIBLE_DEVICES is unset (as an operator who set nothing),
+    and the machine counts none, unless a test says otherwise."""
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '')
+    monkeypatch.delenv('CUDA_VISIBLE_DEVICES')
+    monkeypatch.setattr('plaid_models.plugins.cwomp.machine_gpu_count', lambda: 0)
     # Set, then unset: monkeypatch then removes what a test's pin sets.
     monkeypatch.setenv('CUDA_DEVICE_ORDER', '')
     monkeypatch.delenv('CUDA_DEVICE_ORDER')

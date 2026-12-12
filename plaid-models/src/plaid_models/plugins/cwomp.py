@@ -72,16 +72,30 @@ def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[st
     raise ValueError(f'--cwomp-device {d}: name one GPU, as cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu.')
 
 
+def device_files_gpu_count(dev: Path = Path('/dev')) -> int:
+    """The GPUs the driver made device files for (``/dev/nvidia0``, ...)."""
+    return len([p for p in dev.glob('nvidia*') if p.name[len('nvidia'):].isdigit()])
+
+
+def machine_gpu_count() -> int:
+    """The machine's GPUs: ``nvidia-smi -L``, else its device files, so a
+    machine whose nvidia-smi is missing or failing (a unit's narrow PATH) is
+    never taken for one without GPUs."""
+    try:
+        out = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=30)
+        if out.returncode == 0:
+            return len([line for line in out.stdout.splitlines() if line.startswith('GPU ')])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return device_files_gpu_count()
+
+
 def visible_gpu_count() -> int:
     """How many GPUs a process started now would see, without importing torch."""
     visible = os.environ.get('CUDA_VISIBLE_DEVICES')
     if visible is not None:
         return len([v for v in visible.split(',') if v.strip() and not v.strip().startswith('-')])
-    try:
-        out = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return 0
-    return len([line for line in out.stdout.splitlines() if line.startswith('GPU ')]) if out.returncode == 0 else 0
+    return machine_gpu_count()
 
 
 SPREAD_REFUSAL = ('More than one GPU is visible and no --cwomp-device names one. CWoMP\'s training spreads '
@@ -100,6 +114,9 @@ class CwompPlugin:
         self.cw = load_service_module(self.service_path)
         self.repo = Path(repo) if repo else self.cw.DEFAULT_HOME / 'repo'
         self.device = device
+        #: What the caller's environment already limits CUDA to, if anything.
+        #: A named device may narrow it (cpu) or repeat it, never widen it.
+        self.caller_visible = os.environ.get('CUDA_VISIBLE_DEVICES')
         try:
             self.visible, self.inner_device = device_visibility(device)
         except ValueError as e:
@@ -143,8 +160,13 @@ class CwompPlugin:
                 and os.environ.get('CUDA_VISIBLE_DEVICES') != self.visible):
             raise RuntimeError('CUDA was started in this process before plaid-models could pin '
                                f'--cwomp-device {self.device}. Start it again.')
-        if self.visible and not self.visible.startswith(('GPU-', 'MIG-')):
-            # Indices as nvidia-smi numbers them, not CUDA's fastest-first order.
+        caller = self.caller_visible
+        if caller is not None and self.visible != '' and caller.strip() != self.visible:
+            raise RuntimeError(f'CUDA_VISIBLE_DEVICES is already "{caller}" here, and --cwomp-device '
+                               f'{self.device} names another GPU. Unset it, or name the same GPU.')
+        if caller is None and self.visible and not self.visible.startswith(('GPU-', 'MIG-')):
+            # Indices as nvidia-smi numbers them, not CUDA's fastest-first
+            # order. A caller's own setting keeps the order it was meant in.
             os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
         os.environ['CUDA_VISIBLE_DEVICES'] = self.visible
 
