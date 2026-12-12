@@ -65,7 +65,7 @@ On your profile you set a display name and a picture, change your password, and 
 The editor has a few levels you move between:
 
 * **Projects**: the list of all projects you can access. This is your home screen after signing in.
-* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Assistant** (when an assistant is running), **Jobs**, and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
+* **Documents**: the texts inside one project. Beside the document list sit the project's own tabs: **Search**, **Guidelines**, **Assistant** (when an assistant is running), **Jobs**, **Models** (when the server trains models), and **Export** for everyone, and **Bulk Edit**, **Validation**, **Activity**, and **Settings** for maintainers.
 * **A document's tabs**: **Baseline**, **Media**, **Tokenize**, **Analyze**, **Comments**, **Export**, and **Details**, switched at the top of an open document.
 
 The **Vocabularies** link in the header leads to the vocabularies (see <<_vocabularies>>), and **Guide** opens this document.
@@ -115,6 +115,7 @@ The recording has a chapter of its own (see <<_media>>), and so does the analysi
 A project's **Documents** tab lists its texts with their word counts, when each was last changed by anyone, and when you last changed it yourself.
 Click a column heading to sort by it, and again to reverse it.
 Sorting by **Your last edit** is the quickest way back to what you were working on.
+A document marked **Held out** is one the project's trained models are scored on and do not learn from (see <<_held_out_documents>>).
 
 **New document** offers two ways to start:
 
@@ -1739,6 +1740,33 @@ Speech detection is the exception.
 It writes nothing, so the document stays editable while it runs, and leaving the **Media** tab stops it.
 
 The messages a stopped run leaves are in the reference chapter, under <<_ref_services>>.
+
+== Trained models
+
+On a server that trains them, an IGT project gets **trained models**: one analysis model per gloss field, trained on the project's own checked analyses.
+A sentence counts as checked when a person made or confirmed the morphemes and glosses of every word in it.
+The models are trained again as the project grows, and each is used only in the project it was trained on.
+
+A trained model is offered in **Auto-analyze** like any other analysis service (see <<_auto_analyze>>).
+Where the project sets no default for analysis under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
+
+The project's **Models** tab, under **More**, shows every member each gloss field's model.
+It says whether the model is ready, waiting for enough checked sentences, or training, when it was trained and on how many sentences, and how many words of the held-out sentences it analyzes correctly.
+When a training fails, the model trained before it stays in use.
+The tab appears only on a server that trains models.
+
+=== Held-out documents
+
+Each model is scored on documents it does not learn from, its **held-out** documents.
+About one document in ten is held out, and the **Models** tab links to them.
+They are marked **Held out** in the document list.
+A project with few documents holds out single sentences from across the project instead.
+
+=== Turning training off
+
+A maintainer turns training off for the project with **Train models on this project** on the **Models** tab, and on again the same way.
+The change takes effect at the next training.
+While training is off, the project's trained models are not offered.
 
 == Services of your own
 
