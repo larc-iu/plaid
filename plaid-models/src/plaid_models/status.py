@@ -5,12 +5,14 @@ read project config, and only a maintainer (or an admin) can write it.
 Its shape, version 1::
 
     {"version": 1,
+     "checkedAt": "2026-12-12T03:20:41Z",   # when the trainer last wrote this status
      "fields": {
        "<gloss field's span layer id>": {
          "state": "ready",            # not-enough-data | training | ready | failed | off
          "reason": "kept-incumbent",  # optional, a code, never prose: kept-incumbent,
                                       # last-run-failed (ready), training-failed (failed)
          "eligibleSentences": 132,    # sentences a person analyzed or verified in every word
+         "minimumSentences": 10,      # eligible sentences needed before training is tried
          "model": {                   # the model in use, when there is one
            "serviceId": "trained-<field id>",
            "plugin": "cwomp",
@@ -19,6 +21,7 @@ Its shape, version 1::
            "heldOutSentences": 14,
            "wordAccuracy": 0.8125,    # on the held-out sentences shown here, when scored
            "heldOutWords": 96,        # what wordAccuracy is over
+           "heldOutCorrectWords": 78, # of heldOutWords, the ones analyzed correctly
            "split": "document",       # or "sentence"
            "heldOutDocuments": ["<document id>", ...]   # with split "document" only
          }}}}
@@ -27,6 +30,12 @@ When a later candidate lost to the model in use, the held-out set, its
 counts and the score are that comparison's: the score shown is always over
 the held-out set shown. A project with no gloss field has no status key.
 
+``checkedAt`` is not written on its own: a nightly pass that changes
+nothing else writes nothing, to keep the audit log quiet. So it reads "as
+of the last change": the status was true then and has not changed since,
+and it is not the time of the last pass. A field that is off keeps its
+``model`` block, the last model in use.
+
 It changes only when a state or the model in use does, so a nightly pass
 that changes nothing writes nothing (core leaves no audit row for a value
 the key already holds, and the trainer does not send one).
@@ -34,7 +43,7 @@ the key already holds, and the trainer does not send one).
 
 from typing import Dict, Iterable, Optional
 
-from .planner import KEEP
+from .planner import KEEP, MIN_SENTENCES
 from .project import STATUS_KEY
 from .split import DOCUMENT
 
@@ -76,6 +85,7 @@ def model_status(run: dict) -> dict:
         'heldOutSentences': split.get('held_out'),
         'wordAccuracy': scores.get('word_accuracy'),
         'heldOutWords': scores.get('words'),
+        'heldOutCorrectWords': scores.get('correct'),
         'split': split.get('unit'),
     }
     if split.get('unit') == DOCUMENT:
@@ -94,6 +104,7 @@ def build_status(field_ids: Iterable[str], states: Dict[str, dict], active_runs:
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
             entry['eligibleSentences'] = st['eligible']
+        entry['minimumSentences'] = MIN_SENTENCES
         run = active_runs.get(fid)
         if run:
             entry['model'] = model_status(run)
@@ -105,11 +116,13 @@ def published_status(project: dict) -> Optional[dict]:
     return ((project.get('config') or {}).get('igt') or {}).get(STATUS_KEY)
 
 
-def publish(client, project: dict, status: dict) -> bool:
+def publish(client, project: dict, status: dict, checked_at: Optional[str] = None) -> bool:
     """Write ``status`` into the project's config unless it is there already.
     A status with no field is no status: a project that has none yet gets no
     key (the app shows its Models page only where the key is), and one that
-    lost its last gloss field has the key removed. Returns whether it wrote.
+    lost its last gloss field has the key removed. ``checked_at`` goes in
+    as ``checkedAt`` with a write and is not compared (see above). Returns
+    whether it wrote.
     ``project['config']`` is kept current."""
     if not status.get('fields'):
         if published_status(project) is None:
@@ -117,8 +130,12 @@ def publish(client, project: dict, status: dict) -> bool:
         client.projects.delete_config(project['id'], 'igt', STATUS_KEY, audit_message='Trained models: status')
         ((project.get('config') or {}).get('igt') or {}).pop(STATUS_KEY, None)
         return True
-    if published_status(project) == status:
+    old = dict(published_status(project) or {})
+    old.pop('checkedAt', None)
+    if old == status:
         return False
+    if checked_at:
+        status = {**status, 'checkedAt': checked_at}
     client.projects.set_config(project['id'], 'igt', STATUS_KEY, status,
                                audit_message='Trained models: status')
     project.setdefault('config', {}).setdefault('igt', {})[STATUS_KEY] = status

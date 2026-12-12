@@ -81,7 +81,8 @@ class ModelPlugin(Protocol):
     def score(self, artifact: Path, examples: List[dict], log: Callable[[str], None]) -> dict:
         """The model's scores on held-out ``examples``: at least
         ``word_accuracy`` (0 to 1, the share of words whose whole analysis
-        is right) and ``words``, the count it is over."""
+        is right), ``words``, the count it is over, and ``correct``, how
+        many of them are right."""
 
     def load(self, artifact: Path) -> Any:
         """The model, loaded and ready to answer requests."""

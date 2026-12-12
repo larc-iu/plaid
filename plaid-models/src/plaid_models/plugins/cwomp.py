@@ -237,6 +237,4 @@ class CwompPlugin:
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
-        scores = self.cw.held_out_scores(model, list(examples))
-        scores['words'] = sum(len(r['t'].split()) for r in examples)
-        return scores
+        return self.cw.held_out_scores(model, list(examples))

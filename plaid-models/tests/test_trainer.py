@@ -75,6 +75,8 @@ def test_a_first_pass_trains_records_and_publishes(tmp_path):
     assert st['fields'][F.GLOSS]['state'] == 'ready'
     m = st['fields'][F.GLOSS]['model']
     assert m['serviceId'] == f'trained-{F.GLOSS}' and m['heldOutDocuments'] == run['split']['held_out_ids']
+    assert m['heldOutCorrectWords'] == m['heldOutWords'] == run['scores']['words']
+    assert st['fields'][F.GLOSS]['minimumSentences'] == 10 and st['checkedAt'].endswith('Z')
     # The note field holds no gloss role: not a gloss field, never trained.
     assert set(st['fields']) == {F.GLOSS}
 
@@ -175,7 +177,8 @@ def test_too_few_sentences_is_not_enough_data_once(tmp_path):
     runs = home.records.runs(F.PID, F.GLOSS)
     assert [r['status'] for r in runs] == ['not-enough-data']
     assert status_of(client)['fields'][F.GLOSS] == {
-        'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligibleSentences': 4}
+        'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligibleSentences': 4,
+        'minimumSentences': 10}
 
 
 def test_machine_values_never_train(tmp_path):
@@ -192,6 +195,17 @@ def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
     trainer(client, home).run()
     assert home.records.runs() == []
     assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
+
+
+def test_a_field_switched_off_keeps_its_last_models_block(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    model = status_of(client)['fields'][F.GLOSS]['model']
+    client.project['config']['igt']['trainedModels'] = {'enabled': False}
+    trainer(client, home).run()
+    field = status_of(client)['fields'][F.GLOSS]
+    assert field['state'] == 'off' and field['model'] == model
 
 
 def test_each_gloss_field_is_its_own_model(tmp_path):
@@ -244,7 +258,7 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     assert run['status'] == 'failed' and run['reason'] == 'out of memory'
     # The status says a code, never the exception's text.
     assert status_of(client)['fields'][F.GLOSS] == {'state': 'failed', 'reason': 'training-failed',
-                                                     'eligibleSentences': 24}
+                                                     'eligibleSentences': 24, 'minimumSentences': 10}
     t.run()
     assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
     assert len(home.records.runs()) == 1

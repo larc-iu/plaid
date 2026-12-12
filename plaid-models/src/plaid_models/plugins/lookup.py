@@ -119,7 +119,7 @@ class LookupPlugin:
                 words += 1
                 got = model.get(w['form'])
                 right += bool(got) and key_of(got[0]) == key_of(w)
-        return {'word_accuracy': right / words if words else None, 'words': words, 'right': right}
+        return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right}
 
     def handle(self, model, request_data: dict, response_helper, ctx: RequestContext) -> None:
         client = ctx.client

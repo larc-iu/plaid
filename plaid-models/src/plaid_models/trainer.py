@@ -436,7 +436,7 @@ class Trainer:
         status = build_status(fids, self.records.states(pid), actives)
         if self.dry_run:
             return
-        if publish(self.client, project, status):
+        if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(fids)} field(s).')
 
 

@@ -612,7 +612,7 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
         if gold:
             mers.append(min(1.0, edit_distance(pred, gold) / len(gold)))
     return {'mer': sum(mers) / len(mers) if mers else None,
-            'word_accuracy': right / words if words else None}
+            'word_accuracy': right / words if words else None, 'words': words, 'correct': right}
 
 
 def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:
