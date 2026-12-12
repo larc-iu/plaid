@@ -102,6 +102,15 @@ const group = (root, n, which) =>
   root.querySelector(`[role="group"][aria-label="Segment ${n} ${which}"]`);
 const box = (root, n, which, unit) =>
   root.querySelector(`input[aria-label="Segment ${n} ${which} ${unit}"]`);
+// The New segment row is drawn only while a new segment is being made: in a
+// document with rows, a person reaches it by Alt+Down from the last row.
+const openNew = async (r) => {
+  const texts = all(r.container, '[data-segment-id] textarea');
+  const last = texts[texts.length - 1];
+  await r.step(() => last.focus());
+  await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+  return r.container.querySelector('textarea[aria-label="New segment text"]');
+};
 const clickTime = (root, n, which) => {
   const el = timeText(root, n, which);
   const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
@@ -121,10 +130,10 @@ describe('a transcript row on the keyboard', () => {
       'Proposed segment at 0:04.000, speaker',
       'Proposed segment at 0:04.000, text',
     ]);
-    // The whole list in order, the new-segment row last: Tab from the last
-    // row's text goes there, and Shift+Tab from the first speaker leaves the
-    // rows for the header above them.
-    expect(tabStops(r.container)).toEqual([
+    // The whole list in order, and Shift+Tab from the first speaker leaves the
+    // rows for the header above them. The New segment row, once reached, is
+    // last.
+    const stops = [
       'transcript-play-on-focus',
       'Segment 1 speaker',
       'Segment 1 text',
@@ -132,9 +141,10 @@ describe('a transcript row on the keyboard', () => {
       'Segment 2 text',
       'Proposed segment at 0:04.000, speaker',
       'Proposed segment at 0:04.000, text',
-      'New segment speaker',
-      'New segment text',
-    ]);
+    ];
+    expect(tabStops(r.container)).toEqual(stops);
+    await openNew(r);
+    expect(tabStops(r.container)).toEqual([...stops, 'New segment speaker', 'New segment text']);
     // What is not a stop still has a name and its key, for a screen reader.
     const row = rowOf(r.container, 'a');
     expect(row.querySelector('button[aria-label="Play segment"]').tabIndex).toBe(-1);
@@ -349,8 +359,8 @@ describe("a row's times", () => {
     const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
     await r.step(() => prop.focus());
     expect(press(prop, 'F2').defaultPrevented).toBe(false);
-    const fresh = r.container.querySelector('textarea[aria-label="New segment text"]');
-    await r.step(() => fresh.focus());
+    const fresh = await openNew(r);
+    expect(document.activeElement).toBe(fresh);
     expect(press(fresh, 'F2').defaultPrevented).toBe(false);
     expect(all(r.container, '[role="group"]')).toHaveLength(0);
     await r.unmount();
@@ -682,7 +692,7 @@ describe('Shift+Space in the transcript', () => {
     expect(ops.playRangeFromHere).toHaveBeenLastCalledWith(
       expect.objectContaining({ start: 4, end: 4.8 }),
     );
-    await r.step(() => fresh(r.container).focus());
+    await openNew(r);
     await r.step(() => shiftSpace(fresh(r.container)));
     expect(ops.togglePlayback).toHaveBeenCalledTimes(1);
     expect(ops.pausePlayback).not.toHaveBeenCalled();
@@ -692,11 +702,14 @@ describe('Shift+Space in the transcript', () => {
   it('does nothing on the repeats of a held key, and types nothing', async () => {
     const ops = playingOps();
     const r = await renderComponent(element(makeDoc(), ops));
+    // Alt+Down is no play key, so reaching the row presses none.
+    // It goes once the focus leaves it empty, so it is tried first.
+    await openNew(r);
     const boxes = [
+      fresh(r.container),
       text(r.container, 1),
       speaker(r.container, 1),
       prop(r.container),
-      fresh(r.container),
     ];
     for (const el of boxes) {
       await r.step(() => el.focus());

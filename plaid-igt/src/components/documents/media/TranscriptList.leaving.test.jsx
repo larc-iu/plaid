@@ -104,8 +104,16 @@ describe('leaving the transcript with something typed', () => {
     const doc = makeDoc();
     const r = await renderComponent(element(doc, makeOps()));
     expect(hasUnsavedDraft()).toBe(null);
+    // Reached by Alt+Down from the last row, as it is drawn only then.
+    const last = q(r.container, PROPOSAL_TEXT);
+    await r.step(() => last.focus());
+    await r.step(() =>
+      last.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+      ),
+    );
     const box = q(r.container, NEW_TEXT);
-    await r.step(() => box.focus());
+    expect(document.activeElement).toBe(box);
     await r.step(() => setValue(box, 'bisa nan'));
     expect(hasUnsavedDraft()).toBe('The new segment you have typed');
     await r.step(() => setValue(box, '   '));

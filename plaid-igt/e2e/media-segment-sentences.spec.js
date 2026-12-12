@@ -158,6 +158,9 @@ test('each new segment is a sentence of its own, and split and merge take the se
     .poll(() => page.evaluate(() => document.querySelector('audio, video')?.readyState ?? 0))
     .toBeGreaterThan(0);
   await seek(13);
+  // Drawn only while a new segment is being made: reached from the last row.
+  await page.getByLabel('Segment 5 text').press('Alt+ArrowDown');
+  await expect(fresh).toBeFocused();
   await expect(page.getByText(/to 0:13\.000 \(playback\)/)).toBeVisible();
   await fresh.fill('siete');
   await fresh.press('Enter');

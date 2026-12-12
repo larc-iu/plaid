@@ -136,8 +136,10 @@ test('the transcript adds a segment at the playhead and Enter saves an edit', as
   await speaker.focus();
   await speaker.press('Tab');
   await expect(row).toBeFocused();
-  await row.press('Tab');
-  await expect(page.getByLabel('New segment speaker')).toBeFocused();
+  // The New segment row is drawn only while a new segment is being made, so
+  // Tab from the last row leaves the transcript. Alt+Down reaches it.
+  await row.press('Alt+ArrowDown');
+  await expect(page.getByLabel('New segment text')).toBeFocused();
   await row.focus();
   await row.press('F2');
   await expect(page.getByLabel('Segment 1 start milliseconds')).toBeFocused();

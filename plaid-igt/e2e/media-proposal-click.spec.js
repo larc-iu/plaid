@@ -142,8 +142,9 @@ test('a click selects a proposal, S and M split and merge it, and a drag marks a
   await expect(page.locator('[data-selection-ribbon="stretch"]')).toBeVisible();
   await expect(newRow).toContainText('0:04.5');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Escape lets it go, and the row, empty and left, goes too.
   await page.keyboard.press('Escape');
-  await expect(newRow).toHaveAttribute('data-new-segment', 'playback');
+  await expect(newRow).toHaveCount(0);
 
   // The same over a segment: the typed proposal at 1 s is one now.
   await drag(1.2, 1.8);

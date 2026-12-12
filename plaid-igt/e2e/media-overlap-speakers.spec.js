@@ -4,9 +4,10 @@ import { createScratchProject, roleOf } from './fixtureProject.js';
 import { wavBytes } from './bugbash/harness.mjs';
 import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
-// Transcribing before diarization. An edge or a drag from a gap that slips a
-// pixel or a few into a neighbour lands on its edge, and nobody is given a
-// speaker. Segments with no speaker made to overlap on purpose, by a typed
+// Transcribing before diarization. An edge that slips a pixel or a few into a
+// neighbour lands on its edge, and nobody is given a speaker. (A drag from a
+// gap marks exactly what was dragged since 2026-12-12, see
+// media-free-drag.spec.js.) Segments with no speaker made to overlap on purpose, by a typed
 // time and by a drag from inside another segment, are saved, and each one
 // without a speaker in the overlap is given a placeholder, Speaker 1, Speaker
 // 2, read back from the server. A throwaway project.
@@ -88,9 +89,7 @@ test.describe.configure({ mode: 'serial' });
 // second apart, none with a speaker.
 const NAMES = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'];
 
-test('a slipped edge or gap drag stops at the neighbour, and nobody is labelled', async ({
-  page,
-}) => {
+test('a slipped edge stops at the neighbour, and nobody is labelled', async ({ page }) => {
   test.setTimeout(120_000);
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
@@ -121,22 +120,25 @@ test('a slipped edge or gap drag stops at the neighbour, and nobody is labelled'
   }
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/slip-edge.png` });
 
-  // A new segment dragged from the middle of a gap, ending 1, 2 and 4 px
-  // inside the next segment.
-  for (const [from, to, text, px] of [
-    [2.7, 3, 'g1', 1],
-    [4.7, 5, 'g2', 2],
-    [6.7, 7, 'g3', 4],
+  // A new segment dragged from the middle of a gap to 2 px short of the next
+  // segment, which the next test needs.
+  for (const [from, to, text] of [
+    [2.7, 3, 'g1'],
+    [4.7, 5, 'g2'],
+    [6.7, 7, 'g3'],
   ]) {
-    await drag(xAt(from), xAt(to) + px);
+    await drag(xAt(from), xAt(to) - 2);
     // The new-segment row takes the stretch, with the caret.
     const rowText = page.getByLabel('New segment text');
     await expect(rowText).toBeFocused({ timeout: 5000 });
     await rowText.fill(text);
     await rowText.press('Enter');
     await expect
-      .poll(async () => (await segments()).find((seg) => seg[0] === text)?.slice(2))
-      .toEqual([to, null]);
+      .poll(async () => {
+        const seg = (await segments()).find((one) => one[0] === text);
+        return seg && seg[2] < to && seg[2] > to - 0.05 && seg[3] === null;
+      })
+      .toBe(true);
   }
   expect((await segments()).every((seg) => seg[3] === null)).toBe(true);
 });

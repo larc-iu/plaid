@@ -90,7 +90,7 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
   it("shows the stretch's times and takes the caret", async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps()));
-    expect(row(r.container).dataset.newSegment).toBe('playback');
+    expect(row(r.container)).toBeNull();
     await r.rerender(element(doc, makeOps({ selection: { start: 4, end: 6.5, free: true } })));
     expect(row(r.container).dataset.newSegment).toBe('stretch');
     expect(row(r.container).textContent).toContain('0:04.000');
@@ -167,12 +167,113 @@ describe('the new-segment row and a stretch marked on the timeline', () => {
     await r.unmount();
   });
 
-  it('a segment selected is not a stretch for the row', async () => {
+  it('a segment selected is not a stretch for the row, which is not drawn for it', async () => {
     const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
     const r = await renderComponent(
       element(doc, makeOps({ selection: { start: 0, end: 1.5, kind: 'segment', id: 'a' } })),
     );
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+});
+
+// Luke 2026-12-12: "the 'new segment' thing shouldn't be visible unless i'm
+// actually working on a new segment". The row is drawn while a stretch is
+// marked, while it has the focus, and while it holds typed text, and always
+// in a document with no rows at all.
+describe('when the new-segment row is drawn', () => {
+  const lastText = (root) => root.querySelector('[data-segment-id="a"] textarea');
+  const speakerBox = (root) => root.querySelector('input[aria-label="New segment speaker"]');
+  const leave = (r) => r.step(() => document.activeElement?.blur());
+
+  it('is not drawn on open in a document with rows, and is in one with none', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, makeOps()));
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+    const empty = await renderComponent(element(makeDoc({ body: '', tokens: [] }), makeOps()));
+    expect(row(empty.container).dataset.newSegment).toBe('playback');
+    expect(empty.container.textContent).toContain('No segments yet. Add one below');
+    await empty.unmount();
+  });
+
+  it('is not drawn for proposals alone', async () => {
+    const doc = makeDoc({ body: '', tokens: [] });
+    const ops = makeOps({
+      vad: { proposals: [{ id: 'vad-1', timeBegin: 1, timeEnd: 2 }], dismiss: vi.fn() },
+    });
+    const r = await renderComponent(element(doc, ops));
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+
+  it('comes with a stretch and goes when the stretch is let go and the caret has left', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const r = await renderComponent(element(doc, makeOps()));
+    await r.rerender(element(doc, makeOps({ selection: { start: 4, end: 6.5, free: true } })));
+    expect(row(r.container).dataset.newSegment).toBe('stretch');
+    // A press on the timeline takes the caret out of the row, and a press
+    // outside the stretch lets it go.
+    await leave(r);
+    expect(row(r.container)).not.toBeNull();
+    await r.rerender(element(doc, makeOps()));
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+
+  it('Escape empties it, lets the stretch go and leaves it, and it goes', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const ops = makeOps({ selection: { start: 4, end: 6.5, free: true } });
+    const r = await renderComponent(element(doc, ops));
+    await r.step(() => setValue(newText(r.container), 'dog'));
+    await r.step(() => press(newText(r.container), 'Escape'));
+    expect(ops.handleClearSelection).toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(newText(r.container));
+    await r.rerender(element(doc, makeOps()));
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+
+  it.each([
+    ['Enter', {}],
+    ['ArrowDown', {}],
+    ['ArrowDown', { altKey: true }],
+  ])('%s %o from the end of the last row reaches it, and Alt+Up goes back', async (key, mods) => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    doc.editAlignment = vi.fn(async () => true);
+    const r = await renderComponent(element(doc, makeOps()));
+    const last = lastText(r.container);
+    await r.step(() => {
+      last.focus();
+      last.setSelectionRange(last.value.length, last.value.length);
+    });
+    await r.step(() => press(last, key, mods));
+    expect(document.activeElement).toBe(newText(r.container));
     expect(row(r.container).dataset.newSegment).toBe('playback');
+    // Empty and left by Alt+Up, it goes.
+    await r.step(() => press(newText(r.container), 'ArrowUp', { altKey: true }));
+    expect(document.activeElement).toBe(lastText(r.container));
+    expect(row(r.container)).toBeNull();
+    await r.unmount();
+  });
+
+  it('stays while it holds typed text or a typed speaker, and goes once emptied and left', async () => {
+    const doc = makeDoc({ body: 'the cat sat', tokens: TOKENS });
+    const r = await renderComponent(
+      element(doc, makeOps({ selection: { start: 4, end: 6.5, free: true } })),
+    );
+    await r.step(() => setValue(newText(r.container), 'dog'));
+    await leave(r);
+    await r.rerender(element(doc, makeOps()));
+    expect(newText(r.container).value).toBe('dog');
+    await r.step(() => setValue(newText(r.container), ''));
+    expect(row(r.container)).toBeNull();
+
+    await r.rerender(element(doc, makeOps({ selection: { start: 4, end: 6.5, free: true } })));
+    await r.step(() => setValue(speakerBox(r.container), 'Ben'));
+    await leave(r);
+    await r.rerender(element(doc, makeOps()));
+    expect(speakerBox(r.container).value).toBe('Ben');
     await r.unmount();
   });
 });

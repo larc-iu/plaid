@@ -1178,7 +1178,9 @@ const ProposalRow = memo(function ProposalRow({
 // drag there marks), else from the end of the last segment to playback. Its
 // text is typed fresh, or, with Existing text pressed, is words already in
 // the baseline and not yet in a segment, selected in a box that cannot be
-// typed into. Enter saves. Escape clears what was typed and the stretch.
+// typed into. Enter saves. Escape clears what was typed and the stretch, and
+// leaves the row. The list draws it only while a new segment is being made
+// (`showNew` in TranscriptList).
 const NewSegmentRow = memo(function NewSegmentRow({
   prevEnd,
   clock,
@@ -1195,9 +1197,25 @@ const NewSegmentRow = memo(function NewSegmentRow({
   textRef,
   documentId,
   onFocusRow,
+  onHolds,
   segments,
 }) {
   const [draft, setDraft] = useState('');
+  // A speaker typed into the box, held until the row makes its segment or is
+  // emptied with Escape. A ref, read by the saves, and state, for `holds`.
+  const speakerTyped = useRef(false);
+  const [speakerHeld, setSpeakerHeld] = useState(false);
+  const setTyped = (typed) => {
+    speakerTyped.current = typed;
+    setSpeakerHeld(typed);
+  };
+  // Whether the row holds typed text or a typed speaker, for the list, which
+  // draws it while it does.
+  const holds = draft !== '' || speakerHeld;
+  useEffect(() => {
+    onHolds?.(holds);
+    return () => onHolds?.(false);
+  }, [onHolds, holds]);
   // 'new' or 'align' (Existing text).
   const [mode, setMode] = useState('new');
   // Existing text: the part of the free text picked so far, UTF-16 offsets
@@ -1214,7 +1232,6 @@ const NewSegmentRow = memo(function NewSegmentRow({
   const remembered = useStickySpeaker(documentId);
   const sticky = offeredSpeaker(remembered, segments, stretch);
   const [speaker, setSpeaker] = useState(sticky);
-  const speakerTyped = useRef(false);
   useEffect(() => {
     if (!speakerTyped.current) setSpeaker(sticky);
   }, [sticky]);
@@ -1299,9 +1316,14 @@ const NewSegmentRow = memo(function NewSegmentRow({
       if (!ok) return; // the document said why
       // A speaker left out over a segment of the same one stays remembered.
       if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
-      speakerTyped.current = false;
+      setTyped(false);
+      // The caret, in the box of words, goes on to the typed box that takes
+      // its place: a removed box has no blur, and the list would go on
+      // drawing the row as if it had the focus.
+      const hadCaret = ref.current && ref.current === document.activeElement;
       leaveAlign();
       if (stretch) onClearStretch?.();
+      if (hadCaret) requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     } finally {
       setSaving(false);
     }
@@ -1322,7 +1344,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
       });
       if (!ok) return;
       if (sp || speakerTyped.current) setStickySpeaker(documentId, sp);
-      speakerTyped.current = false;
+      setTyped(false);
       if (draftNow.current === draft) setDraft('');
       onClearStretch?.();
     } finally {
@@ -1345,7 +1367,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
     // playing it can only be ahead of the display, never behind `prevEnd`.
     const exact = readCurrentTime?.();
     setDraft('');
-    speakerTyped.current = false;
+    setTyped(false);
     setStickySpeaker(documentId, speaker);
     const ok = await onCreate({
       text,
@@ -1385,10 +1407,15 @@ const NewSegmentRow = memo(function NewSegmentRow({
       e.preventDefault();
       onStep(null, -1);
     } else if (e.key === 'Escape') {
+      // Empties the row, lets the stretch go, and leaves the row, which then
+      // goes, as a press on the timeline leaves it.
       e.preventDefault();
       setDraft('');
+      setTyped(false);
+      setSpeaker(sticky);
       leaveAlign();
       if (stretch) onClearStretch?.();
+      e.currentTarget.blur();
     }
   };
 
@@ -1444,7 +1471,7 @@ const NewSegmentRow = memo(function NewSegmentRow({
         autoComplete="off"
         className="h-8 text-xs"
         onChange={(e) => {
-          speakerTyped.current = true;
+          setTyped(true);
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
@@ -2134,6 +2161,59 @@ export const TranscriptList = memo(function TranscriptList({
   // accept has already drawn it as a segment) steps by `fromTime`, its start,
   // as the list did before it stepped by row: to the first row starting
   // after it, or the last starting before it.
+  // The New segment row shows only while a new segment is being made (Luke
+  // 2026-12-12): while a stretch is marked on the timeline, while the focus
+  // is in the row, and while it holds typed text. Else it is not drawn. In a
+  // document with no rows at all it always shows, as the way to start.
+  const [newFocused, setNewFocused] = useState(false);
+  const [newHolds, setNewHolds] = useState(false);
+  const showNew = !readOnly && (!!stretch || newFocused || newHolds || rows.length === 0);
+  // Reached by a key (Enter or Down past the last row) while not drawn: drawn,
+  // then given the caret once it is.
+  const focusNewWhenShown = useRef(false);
+  const goToNew = useCallback(() => {
+    const el = newTextRef.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+      return;
+    }
+    focusNewWhenShown.current = true;
+    setNewFocused(true);
+  }, []);
+  useLayoutEffect(() => {
+    if (!showNew || !focusNewWhenShown.current) return;
+    focusNewWhenShown.current = false;
+    newTextRef.current?.focus({ preventScroll: true });
+  }, [showNew]);
+  const handleNewBlur = useCallback((e) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    // Another window took the focus: it comes back to the row.
+    if (!e.relatedTarget && !document.hasFocus()) return;
+    setNewFocused(false);
+  }, []);
+  // The row's going makes the rows' box taller. Scrolled to its end, the box
+  // would scroll back by up to the row's height, and the rows would move
+  // under the pointer: the box is padded at its end by what that takes, until
+  // the row shows again.
+  const listScroll = useRef(0);
+  const handleListScroll = useCallback((e) => {
+    listScroll.current = e.currentTarget.scrollTop;
+  }, []);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    if (showNew) {
+      list.style.paddingBottom = '';
+      return;
+    }
+    const was = listScroll.current;
+    const most = list.scrollHeight - list.clientHeight;
+    if (was > most + 0.5) {
+      list.style.paddingBottom = `${was - most}px`;
+      list.scrollTop = was;
+    }
+  }, [showNew]);
+
   const shownRef = useRef(rows);
   shownRef.current = rows;
   const handleStep = useCallback(
@@ -2172,13 +2252,13 @@ export const TranscriptList = memo(function TranscriptList({
       }
       if (!target) {
         // Past the end is the new-segment row; before the start is nowhere.
-        if (direction > 0) newTextRef.current?.focus({ preventScroll: true });
+        if (direction > 0) goToNew();
         return;
       }
       // The row's own scroll box follows; the page does not.
       textRefs.current.get(idOf(target))?.focus({ preventScroll: true });
     },
-    [doc],
+    [doc, goToNew],
   );
 
   const handleAdvance = useCallback(
@@ -2417,6 +2497,7 @@ export const TranscriptList = memo(function TranscriptList({
       <div
         ref={listRef}
         className="flex min-h-[6rem] flex-1 flex-col gap-1 overflow-y-auto pr-1 [overflow-anchor:none]"
+        onScroll={handleListScroll}
         onPointerDownCapture={handlePressRow}
         onBlur={handleListBlur}
         // Caught here rather than in each row's own handler: keydown bubbles,
@@ -2493,8 +2574,8 @@ export const TranscriptList = memo(function TranscriptList({
         )}
         <CanPlay.Provider value={canPlay}>{rowElements}</CanPlay.Provider>
       </div>
-      {!readOnly && (
-        <div className="mt-1 shrink-0">
+      {showNew && (
+        <div className="mt-1 shrink-0" onFocus={() => setNewFocused(true)} onBlur={handleNewBlur}>
           <NewSegmentRow
             prevEnd={prevEnd}
             clock={clock}
@@ -2509,6 +2590,7 @@ export const TranscriptList = memo(function TranscriptList({
             onToggle={handleToggleFree}
             onStep={handleStep}
             onFocusRow={handleFocusNew}
+            onHolds={setNewHolds}
             textRef={newTextRef}
             documentId={doc.id}
             segments={doc.alignmentTokens}

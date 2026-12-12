@@ -116,6 +116,14 @@ const timeBox = (root, n, which, unit) =>
 const timeText = (root, n, which) =>
   root.querySelector(`[role="button"][aria-label^="Segment ${n} ${which},"]`);
 // A click on a time, as the mouse makes it: the press, then the click.
+// The New segment row is drawn only while a new segment is being made: in a
+// document with rows, a person reaches it by Alt+Down from the last row.
+const openNew = async (r) => {
+  const texts = all(r.container, '[data-segment-id] textarea');
+  const last = texts[texts.length - 1];
+  await r.step(() => last.focus());
+  await r.step(() => press(last, 'ArrowDown', { altKey: true }));
+};
 const clickTime = (root, n, which) => {
   const el = timeText(root, n, which);
   const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
@@ -731,6 +739,7 @@ describe('TranscriptList', () => {
   it('the new-segment row waits for playback to pass the last segment, then creates from its end', async () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const r = await renderComponent(element(doc, makeOps({ currentTime: 1.0 })));
+    await openNew(r);
     expect(r.container.textContent).toContain('A new segment starts at 0:03.000');
     const fresh = newTextarea(r.container);
     await r.step(() => setValue(fresh, 'dog'));
@@ -761,6 +770,7 @@ describe('TranscriptList', () => {
     const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
     const ops = makeOps({ currentTime: 4.2, getCurrentTime: () => 4.37 });
     const r = await renderComponent(element(doc, ops));
+    await openNew(r);
     const fresh = newTextarea(r.container);
     await r.step(() => setValue(fresh, 'dog'));
     await r.step(async () => {
@@ -783,6 +793,7 @@ describe('TranscriptList', () => {
     const answers = [];
     doc.createAlignment = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
     const r = await renderComponent(element(doc, makeOps({ currentTime: 4.2 })));
+    await openNew(r);
     const fresh = newTextarea(r.container);
     for (const text of ['one', 'two']) {
       await r.step(() => setValue(fresh, text));
@@ -1396,6 +1407,11 @@ describe('TranscriptList proposals', () => {
 // document (H7-5): one value for the whole session prefilled a speaker typed
 // in one document into every new segment of the next.
 describe('the speaker a new segment starts with', () => {
+  const open = async (el) => {
+    const r = await renderComponent(el);
+    await openNew(r);
+    return r;
+  };
   const speakerOf = (root) => root.querySelector('input[aria-label="New segment speaker"]').value;
   const saveNew = async (r, text, speaker) => {
     const sp = r.container.querySelector('input[aria-label="New segment speaker"]');
@@ -1411,17 +1427,17 @@ describe('the speaker a new segment starts with', () => {
   it('is the one saved last in this document, and a document with none saved starts with none', async () => {
     const a = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'sticky-a' };
     const b = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'sticky-b' };
-    const r = await renderComponent(element(a, makeOps({ currentTime: 5 })));
+    const r = await open(element(a, makeOps({ currentTime: 5 })));
     expect(speakerOf(r.container)).toBe('');
     await saveNew(r, 'dog', 'Zed');
     expect(a.createAlignment).toHaveBeenCalledWith(expect.objectContaining({ speaker: 'Zed' }));
     await r.unmount();
 
-    const other = await renderComponent(element(b, makeOps({ currentTime: 5 })));
+    const other = await open(element(b, makeOps({ currentTime: 5 })));
     expect(speakerOf(other.container)).toBe('');
     await other.unmount();
 
-    const again = await renderComponent(element(a, makeOps({ currentTime: 5 })));
+    const again = await open(element(a, makeOps({ currentTime: 5 })));
     expect(speakerOf(again.container)).toBe('Zed');
     await again.unmount();
   });
@@ -1438,7 +1454,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await renderComponent(element(doc, ops));
+    const r = await open(element(doc, ops));
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await r.step(() => setValue(row('vad-1').querySelector('input'), 'Ana'));
     await r.step(() => setValue(row('vad-1').querySelector('textarea'), 'hers'));
@@ -1447,8 +1463,12 @@ describe('the speaker a new segment starts with', () => {
       await settle();
     });
     expect(doc.createAlignment).toHaveBeenCalledWith(expect.objectContaining({ speaker: 'Ana' }));
-    expect(speakerOf(r.container)).toBe('Ana');
     expect(row('vad-2').querySelector('input').value).toBe('Ana');
+    // The accept moved on to vad-2, so the empty New segment row went. Reached
+    // again, it offers Ana.
+    expect(newTextarea(r.container)).toBeNull();
+    await openNew(r);
+    expect(speakerOf(r.container)).toBe('Ana');
     await r.unmount();
   });
 
@@ -1467,7 +1487,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await renderComponent(element(doc, ops));
+    const r = await open(element(doc, ops));
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     const newSpeaker = () => r.container.querySelector('input[aria-label="New segment speaker"]');
     await r.step(() => setValue(row('vad-2').querySelector('input'), 'Ben'));
@@ -1511,7 +1531,7 @@ describe('the speaker a new segment starts with', () => {
         dismiss: vi.fn(),
       },
     });
-    const r = await renderComponent(element(doc, ops));
+    const r = await open(element(doc, ops));
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await saveNew(r, 'dog', 'Cy');
     expect(row('vad-2').querySelector('input').value).toBe('Cy');
@@ -1533,7 +1553,7 @@ describe('the speaker a new segment starts with', () => {
       currentTime: 5,
       vad: { proposals: [{ id: 'vad-1', timeBegin: 3.2, timeEnd: 3.6 }], dismiss: vi.fn() },
     });
-    const r = await renderComponent(element(doc, ops));
+    const r = await open(element(doc, ops));
     const row = (id) => r.container.querySelector(`[data-vad-proposal-row="${id}"]`);
     await saveNew(r, 'dog', 'Cy');
     expect(speakerOf(r.container)).toBe('Cy');

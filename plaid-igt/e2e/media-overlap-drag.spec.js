@@ -95,7 +95,8 @@ test('a drag from inside a segment of the speaker saved last makes the overlap',
   await page.locator('body').click({ position: { x: 2, y: 2 } });
   await page.keyboard.press('Escape');
   const speaker = page.getByLabel('New segment speaker');
-  await expect(speaker).toHaveValue('Ana');
+  // The New segment row, empty and left, is not drawn.
+  await expect(page.locator('[data-new-segment]')).toHaveCount(0);
 
   // The whole recording in view.
   await page.getByRole('button', { name: 'Fit', exact: true }).click();
@@ -114,7 +115,7 @@ test('a drag from inside a segment of the speaker saved last makes the overlap',
     'aria-label',
     'Selected segment',
   );
-  await expect(page.locator('[data-new-segment]')).toHaveAttribute('data-new-segment', 'playback');
+  await expect(page.locator('[data-new-segment]')).toHaveCount(0);
 
   // From inside "two", the selected one or not, on past its end.
   await page.mouse.move(x(4.5), y);
