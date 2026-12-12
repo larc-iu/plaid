@@ -234,6 +234,11 @@ export const authService = {
     }
   },
 
+  // The server's /health, unauthenticated: which build it serves (build.js).
+  health() {
+    return PlaidClient.health(BASE_URL);
+  },
+
   // The limits the server enforces, read once. Unauthenticated, since the
   // invite page needs the password minimum before anyone has a session. A
   // failed read is not kept, so the next caller asks again.

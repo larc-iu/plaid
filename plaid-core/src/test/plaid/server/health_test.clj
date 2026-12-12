@@ -7,7 +7,8 @@
   (:require [clojure.data.json :as json]
             [clojure.test :refer :all]
             [plaid.fixtures :refer [db with-db]]
-            [plaid.server.middleware :as mw]))
+            [plaid.server.middleware :as mw]
+            [plaid.server.version :as version]))
 
 (use-fixtures :once with-db)
 
@@ -29,6 +30,16 @@
         ;; field is present with some non-empty value, not a fixed literal.
         (is (re-find #"\"version\":\"[^\"]+\"" body))
         (is (re-find #"\"uptime-ms\":\d+" body))))))
+
+(deftest health-names-the-commit-the-jar-was-built-from
+  ;; The apps compare it with the commit baked into their own bundle. A run
+  ;; from source has none and says none, which turns the comparison off.
+  (let [body #(json/read-str (:body (#'mw/health-response db)) :key-fn keyword)]
+    (with-redefs [mw/start-time-ms (- (System/currentTimeMillis) 1)]
+      (with-redefs [version/commit "abc123"]
+        (is (= "abc123" (:commit (body)))))
+      (with-redefs [version/commit nil]
+        (is (not (contains? (body) :commit)))))))
 
 (deftest health-passes-through-non-matching
   (let [downstream (fn [req] {:status 418 :body (:uri req)})

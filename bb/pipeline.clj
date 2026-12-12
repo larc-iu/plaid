@@ -645,7 +645,11 @@
         ;; npm version + the pyproject stamps mutate TRACKED files; snapshot
         ;; them and restore in `finally` so the build leaves the tree clean.
         js-bak   (when clients? [(slurp js-pkg) (slurp js-lock)])
-        py-baks  (when clients? (mapv slurp py-tomls))]
+        py-baks  (when clients? (mapv slurp py-tomls))
+        ;; HEAD of the tree being built (the tag's commit in release.yml),
+        ;; shown on the admin Server tab. Nil outside a git checkout.
+        commit   (let [{:keys [exit out]} (p/sh "git" "rev-parse" "HEAD")]
+                   (when (zero? exit) (str/trim out)))]
     (println (str "\nBuilding Plaid release artifacts  (version=" version "  pep440=" pep ")"))
     (fs/create-dirs art)
     (try
@@ -659,10 +663,14 @@
       ;; intl-messageformat from plaid-convert's own node_modules.
       (step "Install plaid-convert, whose source every SPA compiles")
       (p/shell {:dir "plaid-convert"} "npm" "ci")
+      ;; Each SPA carries the commit it was built from (VITE_PLAID_BUILD,
+      ;; read by plaid-ui/src/lib/build.js), the same value version.edn
+      ;; gives /health below, so a page left open over a deploy can tell.
       (doseq [[app _] spa-apps]
         (step (str "Build " app " SPA"))
         (p/shell {:dir app} "npm" "ci")
-        (p/shell {:dir app} "npm" "run" "build"))
+        (p/shell {:dir app :extra-env (if commit {"VITE_PLAID_BUILD" commit} {})}
+                 "npm" "run" "build"))
 
       (step "Bundle SPAs + version.edn into plaid-core/resources")
       (doseq [[app served] spa-apps]
@@ -671,13 +679,8 @@
       ;; The mark, for the root landing page the jar serves at /. Same file the
       ;; three SPAs serve, copied rather than duplicated (see wrap-root-landing).
       (fs/copy "plaid-ui/public/plaid.svg" "plaid-core/resources/plaid.svg" {:replace-existing true})
-      ;; The commit is HEAD of the tree being built (the tag's commit in
-      ;; release.yml), shown on the admin Server tab. Nil outside a git checkout.
       (spit "plaid-core/resources/version.edn"
-            (str (pr-str {:version version
-                          :commit (let [{:keys [exit out]} (p/sh "git" "rev-parse" "HEAD")]
-                                    (when (zero? exit) (str/trim out)))})
-                 "\n"))
+            (str (pr-str {:version version :commit commit}) "\n"))
       ;; The JavaScript client, served at /client/plaid-client.js to pages that
       ;; import it instead of bundling their own (see wrap-client-js). The
       ;; package's own files in its own layout, unbundled: its modules import

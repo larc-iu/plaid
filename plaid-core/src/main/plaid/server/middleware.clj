@@ -113,9 +113,14 @@
       {:error (or (.getMessage t) (.. t getClass getSimpleName))})))
 
 (defn- health-body [ds]
-  (let [base {:ok true
-              :version health-version
-              :uptime-ms (- (System/currentTimeMillis) start-time-ms)}]
+  (let [base (cond-> {:ok true
+                      :version health-version
+                      :uptime-ms (- (System/currentTimeMillis) start-time-ms)}
+               ;; The commit the jar was built from, which `bb build` bakes
+               ;; into each app too (VITE_PLAID_BUILD). A page left open over
+               ;; a deploy reads it here when its tab is shown again and says
+               ;; a new version is out when the two differ. Absent from source.
+               version/commit (assoc :commit version/commit))]
     (assoc base :audit (audit-block ds))))
 
 (defn- health-response
