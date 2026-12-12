@@ -297,6 +297,8 @@ Every segment is a row you can edit:
 * **Alt+Enter** splits the segment at playback, its text between the words at the caret, and **Alt+M** merges it with the next segment. Both work from an open time too.
 
 While the caret is in no row, the rows follow playback, so a seek or a click on the timeline brings the row playback is in into view.
+Moving into a row while nothing plays brings its segment into view on the timeline when it is not in view already, with its start a quarter of the way in.
+Playback and the zoom stay as they are.
 After you scroll the rows by hand, they stop following until the next seek or the next press of play.
 A row emptied of its text is put back, with a message, since a segment is deleted with its trash.
 
