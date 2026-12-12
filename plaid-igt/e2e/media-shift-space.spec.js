@@ -164,8 +164,11 @@ test('Shift+Space plays or pauses once per press, whatever was played before', a
   await playButton.click();
   await settled(false);
   await expect(rowButton).toHaveAccessibleName('Pause segment');
-  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(3.8);
-  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeLessThan(2);
+  // Sampled every 50 ms: the default poll slows to once a second, and a loop
+  // 3.5 s long spends too little of each round near its end to be caught there.
+  const often = { timeout: 15000, intervals: [50] };
+  await expect.poll(async () => (await media()).at, often).toBeGreaterThan(3);
+  await expect.poll(async () => (await media()).at, often).toBeLessThan(2);
   expect((await media()).paused).toBe(false);
   await expect(rowButton).toHaveAccessibleName('Pause segment');
   await loop.click();
