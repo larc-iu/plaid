@@ -60,3 +60,14 @@ export const sameSelection = (a, b) =>
     (a.kind ?? null) === (b.kind ?? null) &&
     (a.id ?? null) === (b.id ?? null) &&
     !!a.free === !!b.free);
+
+/**
+ * Whether `playing`, the stretch being played, is `range`'s: the same row
+ * when both name one (two speakers at the same times are two rows), else the
+ * same times.
+ */
+export const playsRange = (playing, range) => {
+  if (!playing || !range) return false;
+  if (playing.id != null && range.id != null) return settledId(playing.id) === settledId(range.id);
+  return playing.start === range.start && playing.end === range.end;
+};

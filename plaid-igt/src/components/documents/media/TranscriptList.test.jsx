@@ -1072,6 +1072,25 @@ describe('stepping through rows that start together', () => {
   });
 });
 
+// REV-ASTRAFIX M1: a click on a row's play button entered the row, which
+// with Play segment on entry played it, and the click then paused it.
+describe("a row's buttons", () => {
+  it('enter nothing: play plays once, with Play segment on entry', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = makeOps({ autoPlayOnFocus: true });
+    const r = await renderComponent(element(doc, ops));
+    const play = r.container.querySelector('[data-segment-id="b"] button[aria-label^="Play"]');
+    await r.step(() => {
+      play.focus();
+      play.click();
+    });
+    expect(ops.playRange).not.toHaveBeenCalled();
+    expect(ops.setSelection).not.toHaveBeenCalled();
+    expect(ops.playRangeFromHere).toHaveBeenCalledTimes(1);
+    await r.unmount();
+  });
+});
+
 // ASTRA note 2: a row's speaker and text are one row. Entering it by the
 // speaker selects it, and moving on to its text plays nothing again.
 describe('entering a row by its speaker', () => {
@@ -1232,6 +1251,32 @@ describe('TranscriptList proposals', () => {
     });
     expect(doc.createAlignment).toHaveBeenCalledTimes(2);
     expect(doc.createAlignment).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'two' }));
+    await r.unmount();
+  });
+
+  // REV-ASTRAFIX S1: the accept draws the list without the proposal before
+  // the step, which then found no row to step from and left the focus on
+  // the page.
+  it('Enter in a proposal goes to the next row once its accept has drawn it as a segment', async () => {
+    const doc = makeDoc({ body: 'the cat', tokens: TOKENS });
+    const ops = withVad();
+    const r = await renderComponent(element(doc, ops));
+    doc.createAlignment = vi.fn(async () => {
+      // The optimistic write shows before the accept answers.
+      await r.rerender(element(doc, withVad({ proposals: [PROPOSALS[1]] })));
+      return true;
+    });
+    const box = proposalText(r.container, 'vad-1');
+    await r.step(() => box.focus());
+    await r.step(() => setValue(box, 'one'));
+    await r.step(async () => {
+      press(box, 'Enter');
+      await settle();
+      await settle();
+    });
+    expect(doc.createAlignment).toHaveBeenCalledTimes(1);
+    // Segment b starts at 1.5, the first row after 0.75.
+    expect(document.activeElement).toBe(rowTextareas(r.container)[1]);
     await r.unmount();
   });
 

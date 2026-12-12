@@ -48,7 +48,7 @@ import { useEditLog } from '@ui/hooks/useEditLog.js';
 import { shownOrRefused } from './shownOrRefused.js';
 import { segmentTimeIndex } from './segmentTimeIndex.js';
 import { caretInRow, caretInText } from './segmentCaret.js';
-import { proposalSelection, segmentSelection } from './selectionRow.js';
+import { playsRange, proposalSelection, segmentSelection } from './selectionRow.js';
 import { snapToWords } from './selectWords.js';
 import { alignableRange } from '../../../domain/mutations/alignment.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
@@ -592,7 +592,7 @@ const SegmentRow = memo(function SegmentRow({
     if (keyed) keyAsk.current = 'chosen';
     setAskText(null);
     onDelete(segmentId, opts);
-    if (keyed) onStep(segmentId, 1);
+    if (keyed) onStep(segmentId, 1, rowBegin);
   };
   // The trash pressed: straight through, or the question when the text has
   // annotations. The timeline's ribbon presses it too (registerRemove).
@@ -623,7 +623,7 @@ const SegmentRow = memo(function SegmentRow({
       return;
     }
     onDelete(segmentId, { deleteText: true, asked: loss });
-    onStep(segmentId, 1);
+    onStep(segmentId, 1, rowBegin);
   };
 
   // Split at playback, the text cut between the words at the caret (taken
@@ -670,12 +670,12 @@ const SegmentRow = memo(function SegmentRow({
         setDraft(mine);
         setDirty(true);
       }
-      if (await commit()) onAdvance(segmentId);
+      if (await commit()) onAdvance(segmentId, rowBegin);
     } else if (step) {
       // Committed first, like Enter, so the move does not race the blur that
       // follows it.
       e.preventDefault();
-      if (await commit()) onStep(segmentId, step);
+      if (await commit()) onStep(segmentId, step, rowBegin);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       revert();
@@ -701,7 +701,7 @@ const SegmentRow = memo(function SegmentRow({
       if (await commit()) textRef.current?.focus({ preventScroll: true });
     } else if (step) {
       e.preventDefault();
-      if (await commit()) onStep(segmentId, step);
+      if (await commit()) onStep(segmentId, step, rowBegin);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       revert();
@@ -726,9 +726,6 @@ const SegmentRow = memo(function SegmentRow({
       data-segment-id={segmentId}
       data-row-time={rowBegin}
       data-selected={selected ? '' : undefined}
-      // Entering the row by any of its boxes, the speaker as the text, is one
-      // entry (handleFocusRow), as a proposal's row has it.
-      onFocus={readOnly ? undefined : () => onFocusRow(segmentId)}
       className={cn(
         ROW_GRID,
         'rounded-md border px-2 py-1',
@@ -808,6 +805,10 @@ const SegmentRow = memo(function SegmentRow({
             setDirty(true);
           }}
           onKeyDown={onSpeakerKeyDown}
+          // The speaker and the text are the row's boxes, and focus in
+          // either is the row entered (handleFocusRow), once for both. Its
+          // buttons are not: a click on play or the trash enters nothing.
+          onFocus={() => onFocusRow(segmentId)}
           onBlur={commit}
         />
       )}
@@ -845,6 +846,7 @@ const SegmentRow = memo(function SegmentRow({
               editingRef.current = true;
               typedRef.current = false;
               cell.onFocus();
+              onFocusRow(segmentId);
             }}
             onSelect={editLog.capture}
             onMouseUp={editLog.capture}
@@ -1073,15 +1075,15 @@ const ProposalRow = memo(function ProposalRow({
       // Discarded, and focus goes on to the next row. The × is not a Tab stop.
       e.preventDefault();
       discard();
-      onStep?.(proposal.id, 1);
+      onStep?.(proposal.id, 1, proposal.timeBegin);
     } else if (isEnter(e)) {
       e.preventDefault();
       // This row is about to unmount, so focus has to move before it does,
       // exactly as it does after a segment-text commit.
-      commit().then((ok) => ok && onAdvance(proposal.id));
+      commit().then((ok) => ok && onAdvance(proposal.id, proposal.timeBegin));
     } else if (step && onStep) {
       e.preventDefault();
-      onStep(proposal.id, step);
+      onStep(proposal.id, step, proposal.timeBegin);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setDraft('');
@@ -1101,7 +1103,6 @@ const ProposalRow = memo(function ProposalRow({
         active && 'bg-muted/60',
         selected && ROW_SELECTED,
       )}
-      onFocus={() => onFocusRow(proposal)}
     >
       <div className={TIME_COLUMN}>
         <span>{formatTime(proposal.timeBegin)}</span>
@@ -1122,6 +1123,9 @@ const ProposalRow = memo(function ProposalRow({
           setSpeaker(e.target.value);
         }}
         onKeyDown={onKeyDown}
+        // Focus in the speaker or the text is the row entered, as in a
+        // segment's row. Its buttons enter nothing.
+        onFocus={() => onFocusRow(proposal)}
         onBlur={commit}
       />
       <Textarea
@@ -1145,6 +1149,7 @@ const ProposalRow = memo(function ProposalRow({
         )}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
+        onFocus={() => onFocusRow(proposal)}
         onBlur={commit}
       />
       <div className={cn(ROW_BUTTONS, 'flex gap-1')}>
@@ -1820,10 +1825,7 @@ export const TranscriptList = memo(function TranscriptList({
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
       const range = { start: timeBeginOf(live), end: timeEndOf(live), id: live.id };
-      const isThis =
-        ops.playingSelection &&
-        ops.playingSelection.start === range.start &&
-        ops.playingSelection.end === range.end;
+      const isThis = playsRange(ops.playingSelection, range);
       // Pause, or play on: from where playback stopped when that is inside
       // the segment (a transcriber pauses to type and picks up where they
       // left off), from the segment's start when playback is elsewhere.
@@ -2070,10 +2072,7 @@ export const TranscriptList = memo(function TranscriptList({
   const handlePlayToggleProposal = useCallback((proposal, byKey = false) => {
     const ops = opsRef.current;
     const range = { start: proposal.timeBegin, end: proposal.timeEnd, id: proposal.id };
-    const isThis =
-      ops.playingSelection &&
-      ops.playingSelection.start === range.start &&
-      ops.playingSelection.end === range.end;
+    const isThis = playsRange(ops.playingSelection, range);
     if (ops.playingNow() && (byKey || isThis)) ops.pausePlayback();
     else ops.playRangeFromHere(range);
   }, []);
@@ -2131,11 +2130,14 @@ export const TranscriptList = memo(function TranscriptList({
   // before the first. A row gone since it was shown (deleted, or a proposal
   // just made a segment) is passed over, by the document as it is now: a
   // segment no longer in it, a proposal a segment now hides by the rule the
-  // list shows proposals by.
+  // list shows proposals by. A row no longer shown at all (a proposal whose
+  // accept has already drawn it as a segment) steps by `fromTime`, its start,
+  // as the list did before it stepped by row: to the first row starting
+  // after it, or the last starting before it.
   const shownRef = useRef(rows);
   shownRef.current = rows;
   const handleStep = useCallback(
-    (fromId, direction) => {
+    (fromId, direction, fromTime = null) => {
       const shown = shownRef.current;
       const tokens = doc.alignmentTokens || [];
       const liveIds = new Set(tokens.map((tok) => settledId(tok.id)));
@@ -2147,11 +2149,20 @@ export const TranscriptList = memo(function TranscriptList({
           : !segments.some(row.proposal.timeBegin, row.proposal.timeEnd, (tok) =>
               hidesProposal(row.proposal, tok),
             );
-      const from =
+      const timeOf = (row) =>
+        row.kind === 'segment' ? timeBeginOf(row.token) : row.proposal.timeBegin;
+      let from =
         fromId == null
           ? shown.length
           : shown.findIndex((row) => settledId(idOf(row)) === settledId(fromId));
-      if (from < 0) return;
+      if (from < 0 && fromTime != null) {
+        const at = shown.findIndex((row) =>
+          direction > 0 ? timeOf(row) > fromTime : timeOf(row) >= fromTime,
+        );
+        const end = at < 0 ? shown.length : at;
+        from = direction > 0 ? end - 1 : end;
+      }
+      if (from < 0 && fromTime == null) return;
       let target = null;
       for (let i = from + direction; i >= 0 && i < shown.length; i += direction) {
         if (live(shown[i])) {
@@ -2170,7 +2181,10 @@ export const TranscriptList = memo(function TranscriptList({
     [doc],
   );
 
-  const handleAdvance = useCallback((timeBegin) => handleStep(timeBegin, 1), [handleStep]);
+  const handleAdvance = useCallback(
+    (fromId, fromTime) => handleStep(fromId, 1, fromTime),
+    [handleStep],
+  );
 
   // Shift+Space in the New segment row pauses whatever plays. Paused, it
   // plays the stretch marked on the timeline on from where playback is, as a

@@ -35,6 +35,7 @@ import {
 } from './proposalReshape.js';
 import { useVadProposals, VAD_METADATA_KEY } from './useVadProposals.js';
 import {
+  playsRange,
   proposalSelection,
   resolveSelection,
   rowSelection,
@@ -1018,11 +1019,7 @@ export const useMediaOperations = () => {
   // Shift+Space do.
   const handlePlaySelection = useCallback(() => {
     if (!selection) return;
-    const isThis =
-      playingSelection &&
-      playingSelection.start === selection.start &&
-      playingSelection.end === selection.end;
-    if (playingNow() && isThis) pausePlayback();
+    if (playingNow() && playsRange(playingSelection, selection)) pausePlayback();
     else playRangeFromHere(selection);
   }, [selection, playingSelection, playingNow, pausePlayback, playRangeFromHere]);
 

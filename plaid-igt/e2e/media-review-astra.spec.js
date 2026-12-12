@@ -325,3 +325,113 @@ test('Enter steps through rows that start together, each in turn', async ({ page
   await expect.poll(focused).toBe('ccc');
   await client.projects.delete(projectId);
 });
+
+const focusedLabel = (page) =>
+  page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
+
+// REV-ASTRAFIX S1: Enter in a proposal left the focus on the page once the
+// accept had drawn the proposal as a segment, so what was typed next was lost.
+test('Enter, the arrows and Alt+Delete move the focus to the next row, from proposals and segments', async ({
+  page,
+}) => {
+  const { client, projectId, documentId } = await mediaProject({
+    name: 'astra-enter-focus',
+    body: 'zz',
+    segments: [{ text: 'zz', b: 9, e: 10 }],
+    proposals: [
+      { b: 1, e: 3 },
+      { b: 5, e: 7 },
+    ],
+  });
+  await seedAuth(page);
+  await openMedia(page, projectId, documentId);
+  const first = page.getByLabel('Proposed segment at 0:01.000, text');
+  await expect(first).toBeVisible({ timeout: 20000 });
+  await first.click();
+  await page.keyboard.type('one');
+  await page.keyboard.press('Enter');
+  // The next row is a proposal.
+  await expect.poll(() => focusedLabel(page)).toBe('Proposed segment at 0:05.000, text');
+  await page.keyboard.type('two');
+  await page.keyboard.press('Enter');
+  // The next row is a segment.
+  await expect.poll(() => focusedLabel(page)).toBe('Segment 3 text');
+  await expect(page.getByLabel('Segment 2 text')).toHaveValue('two');
+  // Enter in a segment, the last row: the New segment row.
+  await page.keyboard.press('Enter');
+  await expect.poll(() => focusedLabel(page)).toBe('New segment text');
+  // The arrows, back up through the segments.
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => focusedLabel(page)).toBe('Segment 3 text');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => focusedLabel(page)).toBe('Segment 2 text');
+  // Alt+Delete deletes the row and goes on to the next.
+  await page.keyboard.press('Alt+Delete');
+  await expect
+    .poll(() => storedSegments(client, documentId))
+    .toEqual([
+      ['one', 1, 3, null],
+      ['zz', 9, 10, null],
+    ]);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.value)).toBe('zz');
+  await client.projects.delete(projectId);
+});
+
+test('Enter in the last row, a proposal, goes to the New segment row', async ({ page }) => {
+  const { client, projectId, documentId } = await mediaProject({
+    name: 'astra-enter-last',
+    proposals: [{ b: 1, e: 3 }],
+  });
+  await seedAuth(page);
+  await openMedia(page, projectId, documentId);
+  const box = page.getByLabel('Proposed segment at 0:01.000, text');
+  await expect(box).toBeVisible({ timeout: 20000 });
+  await box.click();
+  await page.keyboard.type('only');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => focusedLabel(page)).toBe('New segment text');
+  await page.keyboard.type('next');
+  await expect(page.getByLabel('New segment text')).toHaveValue('next');
+  expect(await storedSegments(client, documentId)).toEqual([['only', 1, 3, null]]);
+  await client.projects.delete(projectId);
+});
+
+// REV-ASTRAFIX M1 and L1: with Play segment on entry, a row's play button
+// entered the row, which played it, and the click then paused it. The trash
+// played the row before deleting it.
+test("with Play segment on entry, a row's play button plays and its trash plays nothing", async ({
+  page,
+}) => {
+  const { client, projectId, documentId } = await mediaProject({
+    name: 'astra-row-buttons',
+    body: 'aa bb',
+    segments: [
+      { text: 'aa', b: 1, e: 4 },
+      { text: 'bb', b: 6, e: 9 },
+    ],
+  });
+  await seedAuth(page);
+  await openMedia(page, projectId, documentId);
+  await ready(page);
+  await page.getByLabel('Play segment on entry').check();
+  const paused = () => page.evaluate(() => document.querySelector('audio, video').paused);
+  await page
+    .locator('[data-segment-id]')
+    .filter({ has: page.getByLabel('Segment 2 text') })
+    .getByRole('button', { name: /^Play/ })
+    .click();
+  await page.waitForTimeout(500);
+  expect(await paused()).toBe(false);
+  await page.keyboard.press('Space');
+  await expect.poll(paused).toBe(true);
+  await page
+    .locator('[data-segment-id]')
+    .filter({ has: page.getByLabel('Segment 1 text') })
+    .getByRole('button', { name: 'Delete segment' })
+    .click();
+  await expect.poll(() => storedSegments(client, documentId)).toEqual([['bb', 6, 9, null]]);
+  await page.waitForTimeout(500);
+  expect(await paused()).toBe(true);
+  await client.projects.delete(projectId);
+});

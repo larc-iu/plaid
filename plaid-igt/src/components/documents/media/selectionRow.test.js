@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  playsRange,
   proposalSelection,
   resolveSelection,
   rowSelection,
@@ -51,5 +52,16 @@ describe('the selection of a row', () => {
     expect(sameSelection(segmentSelection(ANA), segmentSelection(BO))).toBe(false);
     expect(sameSelection({ start: 1, end: 2, free: true }, { start: 1, end: 2 })).toBe(false);
     expect(sameSelection(null, null)).toBe(true);
+  });
+});
+
+// REV-ASTRAFIX L3: Ana's row playing is not Bo's at the same times.
+describe('the row being played', () => {
+  it('is told by row when both name one, else by times', () => {
+    const playing = { start: 10, end: 12, id: 'ana' };
+    expect(playsRange(playing, { start: 10, end: 12, id: 'ana' })).toBe(true);
+    expect(playsRange(playing, { start: 10, end: 12, id: 'bo' })).toBe(false);
+    expect(playsRange({ start: 10, end: 12 }, { start: 10, end: 12, id: 'bo' })).toBe(true);
+    expect(playsRange(null, { start: 10, end: 12 })).toBe(false);
   });
 });

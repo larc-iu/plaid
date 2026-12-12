@@ -21,7 +21,7 @@ import { assignLanes } from '../../../domain/alignmentTimes.js';
 import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
-import { rowSelection } from './selectionRow.js';
+import { playsRange, rowSelection } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
@@ -485,11 +485,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
     isPlaying,
     playingSelection,
   } = mediaOps;
-  const selectionPlaying =
-    !!selection &&
-    isPlaying &&
-    playingSelection?.start === selection.start &&
-    playingSelection?.end === selection.end;
+  const selectionPlaying = isPlaying && playsRange(playingSelection, selection);
 
   // The same array while the names are the same: knownSpeakers is made anew on
   // every read, and a segment's colour is its speaker's place in it.
