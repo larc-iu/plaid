@@ -199,3 +199,16 @@ def test_a_new_model_reopens_the_channel(tmp_path):
     assert [e[0] for e in sync.log] == ['stop', 'serve']
     assert host.channels[(F.PID, F.GLOSS)][0].run_id == newer
     assert Path(run['artifact_path']).is_dir()
+
+
+def test_a_deleted_project_closes_its_channel_and_is_not_asked_again(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    host.sync()
+    asked = []
+    sync.projects.list = lambda: []
+    sync.messages.discover_services = lambda pid: asked.append(pid) or (_ for _ in ()).throw(RuntimeError('404'))
+    host.sync()
+    host.sync()
+    assert host.channels == {} and host._to_forget == {} and asked == []

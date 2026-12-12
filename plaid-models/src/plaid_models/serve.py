@@ -224,6 +224,11 @@ class Host:
         """Forget this server's ids a project still lists but nobody serves:
         on every IGT project on the first pass, then where a channel closed."""
         serving = {s.service_id for s in desired.values()}
+        listed = {p['id'] for p in projects}
+        # A project deleted since its channel closed has nothing to forget,
+        # and asking it would fail every pass from now on.
+        for pid in set(self._to_forget) - listed:
+            self._to_forget.pop(pid, None)
         if not self._swept:
             targets = {p['id'] for p in projects if is_igt(p.get('config'))}
         else:
