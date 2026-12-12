@@ -118,9 +118,22 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
       el.addEventListener('playing', () => resolve(performance.now() - t0), { once: true });
     });
   });
+  // What the player asks for between the key and `playing`: watched, not
+  // routed, since routing turns the browser's cache off.
+  const asked = [];
+  const onRequest = (r) => {
+    if (r.resourceType() !== 'media') return;
+    const from = /^bytes=(\d+)-/.exec(r.headers().range ?? '')?.[1];
+    if (from != null) asked.push(Number(from));
+  };
+  page.on('request', onRequest);
   await proposal.press('Shift+Space');
   const ms = await page.evaluate(() => window.__firstPlay);
-  // From bytes in hand, tens of ms. Asked of the server, one round trip of
-  // 400 ms and more.
-  expect(ms).toBeLessThan(300);
+  page.off('request', onRequest);
+  test.info().annotations.push({ type: 'to playing', description: `${Math.round(ms)} ms` });
+  // The stretch's first second was in hand: nothing before its end was asked
+  // for again. The player may ask for what follows. Without the read ahead it
+  // asked from the stretch's start, and played one round trip of 400 ms later.
+  const firstSecondEnd = 44 + 51 * 44100 * 2 * 2;
+  expect(asked.filter((from) => from < firstSecondEnd)).toEqual([]);
 });
