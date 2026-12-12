@@ -102,9 +102,10 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   await expect(ribbon).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveCount(0);
 
-  // A click on segment 1 (1 to 4 s): the ribbon stands over the ruler, its
-  // left end at the block's, with a stem down to the block's top edge, with
-  // Play, Split and Merge, and the only Split.
+  // A click on segment 1 (1 to 4 s), which moves playback to 2.5 s: the
+  // ribbon stands over the ruler centred on the playhead, with a stem down to
+  // the block's top edge there, with Play, Split, Merge and the trash, and
+  // the only Split.
   const stem = page.locator('[data-selection-stem]');
   await clickAt(2.5);
   await rowSelected('Segment 1 text');
@@ -113,10 +114,10 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   {
     const { t, s, x } = await view();
     const r = await ribbon.boundingBox();
-    expect(Math.abs(r.x - x(1))).toBeLessThan(3);
+    expect(Math.abs(r.x + r.width / 2 - x(2.5))).toBeLessThan(3);
     expect(r.y + r.height).toBeLessThanOrEqual(s.y);
     const st = await stem.boundingBox();
-    expect(Math.abs(st.x - x(1))).toBeLessThan(3);
+    expect(Math.abs(st.x - x(2.5))).toBeLessThan(3);
     expect(Math.abs(st.y + st.height - t.y)).toBeLessThan(3);
   }
   for (const name of ['Play selection', 'Split', 'Merge', 'Delete segment']) {
@@ -165,7 +166,8 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
   }
 
   // Both edges of the selected block take the pointer, under the ribbon's
-  // band, and the ribbon follows the left one.
+  // band, and the ribbon stays on the playhead (where the ruler was
+  // clicked), still in the block.
   {
     const { x, t } = await view();
     await drag(x(4) - 2, x(4.5) - 2, t.y + 8);
@@ -180,19 +182,25 @@ test('the selected block carries its controls in a ribbon over it', async ({ pag
     });
   }
   await rowSelected('Segment 1 text');
-  {
-    const { x } = await view();
-    await expect
-      .poll(async () => Math.abs((await ribbon.boundingBox()).x - x(0.5)))
-      .toBeLessThan(3);
-  }
+  await expect
+    .poll(async () => {
+      const r = await ribbon.boundingBox();
+      return Math.abs(r.x + r.width / 2 - (await page.locator('[data-playhead]').boundingBox()).x);
+    })
+    .toBeLessThan(3);
 
-  // A click on the neighbour (5 to 8 s) selects it, and the ribbon moves to it.
+  // A click on the neighbour (5 to 8 s) selects it, and the ribbon moves to
+  // it, onto the playhead the click put at 6 s.
   await clickAt(6);
   await rowSelected('Segment 2 text');
   {
     const { x } = await view();
-    await expect.poll(async () => Math.abs((await ribbon.boundingBox()).x - x(5))).toBeLessThan(3);
+    await expect
+      .poll(async () => {
+        const r = await ribbon.boundingBox();
+        return Math.abs(r.x + r.width / 2 - x(6));
+      })
+      .toBeLessThan(3);
   }
 
   // Split on the ribbon splits it at playback (6 s, where it was clicked):
@@ -433,6 +441,89 @@ test("the ribbon's trash deletes as the row's does", async ({ page }) => {
     await expect(page.getByLabel('Segment 2 text')).toHaveCount(0, { timeout: 10000 });
     await expect(page.getByLabel('Segment 1 text')).toHaveValue('cc');
     await expect(ribbon).toHaveCount(0);
+  } finally {
+    await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
+  }
+});
+
+// With the playhead in the selected block the ribbon is centred on it, where
+// Split acts, and its stem is the needle carried up. It takes the playhead at
+// a seek and a pause, never while playing, so its buttons hold still.
+test('the ribbon stands over the playhead in its block, and holds still while playing', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const { projectId: pid, documentId: did } = await createScratchProject({
+    name: `media ribbon playhead ${Date.now()}`,
+    docName: 'ribbon playhead',
+    body: 'aa',
+  });
+  try {
+    await client.documents.uploadMedia(
+      did,
+      new File([wavBytes(60)], 'playhead.wav', { type: 'audio/wav' }),
+    );
+    const raw = await client.documents.get(did, true);
+    const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
+    await client.tokens.bulkCreate([
+      {
+        tokenLayerId: tl.tokenLayers.find((l) => roleOf(l) === ROLES.TIME_ALIGNMENT).id,
+        text: tl.text.id,
+        begin: 0,
+        end: 2,
+        metadata: { timeBegin: 2, timeEnd: 8 },
+      },
+    ]);
+    await seedAuth(page);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/#/projects/${pid}/documents/${did}?tab=media`);
+    const track = page.locator('[data-timeline="track"]');
+    await expect(page.getByLabel('Segment 1 text')).toBeVisible({ timeout: 20000 });
+    const ribbon = page.locator('[data-selection-ribbon="segment"]');
+    const stem = page.locator('[data-selection-stem]');
+    const needle = page.locator('[data-playhead]');
+    const x = async (sec) => {
+      const t = await track.boundingBox();
+      return t.x + (sec * t.width) / 60;
+    };
+    const playback = () => page.evaluate(() => document.querySelector('audio, video').currentTime);
+    const centre = async () => {
+      const r = await ribbon.boundingBox();
+      return r.x + r.width / 2;
+    };
+    const needleX = async () => (await needle.boundingBox()).x;
+    const ruler = async (sec) => {
+      const s = await track.locator('xpath=..').boundingBox();
+      await page.mouse.click(await x(sec), s.y + 8);
+      await expect.poll(playback).toBeCloseTo(sec, 1);
+    };
+
+    // Selected by a click at 3 s, which moves playback there: centred on it,
+    // the stem on the needle.
+    await page.mouse.click(await x(3), (await track.boundingBox()).y + 60);
+    await expect(ribbon).toBeVisible();
+    await expect.poll(async () => Math.abs((await centre()) - (await needleX()))).toBeLessThan(3);
+    await expect
+      .poll(async () => Math.abs((await stem.boundingBox()).x - (await needleX())))
+      .toBeLessThan(1);
+    // Playback out of the block: back to its left end.
+    await ruler(10);
+    await expect
+      .poll(async () => Math.abs((await ribbon.boundingBox()).x - (await x(2))))
+      .toBeLessThan(3);
+    // Into it again.
+    await ruler(5);
+    await expect.poll(async () => Math.abs((await centre()) - (await needleX()))).toBeLessThan(3);
+
+    // Played: the ribbon holds still while the playhead moves on.
+    const before = (await ribbon.boundingBox()).x;
+    await page.keyboard.press('Space');
+    await expect.poll(playback, { timeout: 5000 }).toBeGreaterThan(6);
+    expect(Math.abs((await ribbon.boundingBox()).x - before)).toBeLessThan(1);
+    // Paused: on the playhead again.
+    await page.keyboard.press('Space');
+    await expect.poll(async () => Math.abs((await centre()) - (await needleX()))).toBeLessThan(3);
+    expect(Math.abs((await ribbon.boundingBox()).x - before)).toBeGreaterThan(20);
   } finally {
     await client.projects.delete(pid).catch((e) => console.error('cleanup failed:', e.message));
   }
