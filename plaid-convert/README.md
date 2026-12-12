@@ -48,10 +48,12 @@ own. In a browser it needs ES modules and Web Workers.
 | `latex`          | LaTeX book (.zip)                                              |       | yes    |
 | `plaintext`      | Plain text                                                     |       | yes    |
 
-`listFormats()` gives the same list. TextGrid, SRT and VTT are refused as
-outputs when nothing read is timed, and a lexicon table goes only to the
-archive. Several recordings of one ELAN document are not mixed into one, and
-the warnings say so. An ELAN document with no time at all is written with
+`listFormats()` gives the same list. A word list is a table of one word or
+morpheme per row, with its gloss and other fields, read into a vocabulary
+with no texts: it goes only to the archive, and a .txt with no tab, comma or
+semicolon in any row is refused. TextGrid, SRT and VTT are refused as
+outputs when nothing read is timed. Several recordings of one ELAN document
+are not mixed into one, and the warnings say so. An ELAN document with no time at all is written with
 placeholder times, 2 seconds per sentence in order, and the HEADER property
 `plaid-igt:placeholderTimes`. Reading `eaf` drops those times only while every
 sentence still has one of those 2-second spans, so a sentence deleted in ELAN
