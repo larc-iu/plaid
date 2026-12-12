@@ -7,7 +7,7 @@ import { Suspended } from './Suspended.jsx';
 
 // A lazy part whose module did not load shows a line with Reload in its
 // place. The page's reload itself is checked in a browser
-// (plaid-igt/e2e/stale-chunk.spec.js): jsdom cannot stand in for it.
+// (plaid-igt/e2e/stale-build.spec.js): jsdom cannot stand in for it.
 
 const LINE = 'This part of the page could not be loaded.';
 

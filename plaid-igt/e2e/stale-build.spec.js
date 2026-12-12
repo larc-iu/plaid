@@ -8,9 +8,11 @@ import { getFixture } from './fixtureProject.js';
 //    the part, at the same address. The chunk's request is answered 404 here,
 //    as the new server answers the old build's file.
 // 2. Before anything breaks, a tab shown again hears that the server serves
-//    another build: a line with Reload. The e2e Vite config gives the page a
-//    build (plaid-ui/e2e/vite.e2e.config.js), and /health is answered here as
-//    a server built from another commit answers it.
+//    another build: a line with Reload in the header band. An e2e page has no
+//    build, as a dev page has none, so the check is off in every other spec.
+//    This one gives its page a build by rewriting the one line of
+//    plaid-ui/src/lib/build.js that reads it, and answers /health as a server
+//    built from another commit answers it.
 
 const NOT_LOADED = 'This part of the page could not be loaded.';
 const NEW_VERSION = 'A new version of Plaid is available.';
@@ -52,8 +54,28 @@ test('a lazy tab whose file is gone shows Reload in its place, and Reload brings
   expect(page.url()).toBe(url);
 });
 
-test('a tab shown again hears of a new build and offers Reload', async ({ page }) => {
+const PAGE_BUILD = 'e2e-page-build';
+
+// The page's build, as `bb build` bakes it in. Vite serves each module on its
+// own, so only build.js changes.
+async function giveThePageABuild(page) {
+  const seen = { rewritten: false };
+  await page.route(/\/plaid-ui\/src\/lib\/build\.js(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const text = await response.text();
+    const body = text.replace(
+      /export const PAGE_BUILD = [^;]+;/,
+      `export const PAGE_BUILD = ${JSON.stringify(PAGE_BUILD)};`,
+    );
+    seen.rewritten ||= body !== text;
+    await route.fulfill({ response, body });
+  });
+  return seen;
+}
+
+test('a tab shown again hears of a new build and offers Reload in the header', async ({ page }) => {
   await seedAuth(page);
+  const seen = await giveThePageABuild(page);
   let asked = 0;
   await page.route(/\/health$/, (route) => {
     asked += 1;
@@ -64,26 +86,57 @@ test('a tab shown again hears of a new build and offers Reload', async ({ page }
     });
   });
 
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/#/projects');
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible({ timeout: 15000 });
+  expect(seen.rewritten).toBe(true);
   // Nothing is asked while the tab stays in view.
   expect(asked).toBe(0);
   await expect(page.getByText(NEW_VERSION)).toHaveCount(0);
 
-  // The tab is shown again.
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByText(NEW_VERSION)).toBeVisible();
+  const header = page.locator('header');
+  const band = await header.boundingBox();
+  const shown = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+  // The tab is shown again: the sentence and Reload, in the band, left of
+  // the bell, and the band is as tall as before.
+  await shown();
+  await expect(header.getByText(NEW_VERSION)).toBeVisible();
   expect(asked).toBe(1);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version.png` });
+  const reload = header.getByRole('button', { name: 'Reload', exact: true });
+  await expect(reload).toBeVisible();
+  const bell = header.getByRole('button', { name: /announcement/i }).first();
+  expect((await reload.boundingBox()).x).toBeLessThan((await bell.boundingBox()).x);
+  expect((await header.boundingBox()).height).toBe(band.height);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-1280.png` });
+
+  // Narrower than `lg`: Reload alone, named and titled by the sentence, and
+  // the band's own links still there, on one row.
+  await page.setViewportSize({ width: 800, height: 720 });
+  await expect(header.getByText(NEW_VERSION)).toBeHidden();
+  const alone = header.getByRole('button', { name: NEW_VERSION });
+  await expect(alone).toBeVisible();
+  await expect(alone).toHaveAttribute('title', NEW_VERSION);
+  await expect(header.getByRole('link', { name: 'Vocabularies' })).toBeVisible();
+  expect((await header.boundingBox()).height).toBe(band.height);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-800.png` });
+
+  // On a document too, where the band runs the window's width.
+  await page.goto(`/#/projects/${ctx.projectId}/documents/${ctx.documentId}?tab=analyze`);
+  await shown();
+  await expect(header.getByRole('button', { name: NEW_VERSION })).toBeVisible();
+  expect((await header.boundingBox()).height).toBe(band.height);
+  await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 15000 });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-800-document.png` });
 
   // Reload is the page's own: the same address, a fresh page, no line yet.
   const url = page.url();
   await page.evaluate(() => {
     window.__beforeReload = true;
   });
-  await page.getByRole('button', { name: 'Reload' }).click();
+  await alone.click();
   await expect.poll(() => page.evaluate(() => window.__beforeReload ?? false)).toBe(false);
-  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 15000 });
   expect(page.url()).toBe(url);
-  await expect(page.getByText(NEW_VERSION)).toHaveCount(0);
+  await expect(header.getByRole('button', { name: NEW_VERSION })).toHaveCount(0);
 });
