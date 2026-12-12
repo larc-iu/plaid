@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from '@ui/components/ui/tooltip';
 import { hasLoss, lossWithin } from '@ui/domain/annotationLoss.js';
+import { ariaKeys } from './ariaKeys.js';
 import { t, tx } from '@ui/lib/i18n.js';
 import { Input } from '@ui/components/ui/input';
 import { Label } from '@ui/components/ui/label';
@@ -138,13 +139,6 @@ const ROW_BUTTONS = 'col-start-3 row-start-1 min-[520px]:col-start-auto min-[520
 // (TimecodeField), so the row does not move when they open.
 const TIME_TEXT =
   'flex h-4 w-fit cursor-text items-center rounded-sm border-b border-transparent hover:border-input focus:outline-none focus-visible:ring-1 focus-visible:ring-ring';
-
-// An action's first chord as aria-keyshortcuts spells one: `F2`, `Alt+Delete`.
-const ariaKeys = (id) =>
-  keys
-    .chords(id)[0]
-    .replace(/^Mod\+/, 'Control+')
-    .replace(/(^|\+)([a-z])$/, (_, sep, ch) => sep + ch.toUpperCase());
 
 const isPlayChord = (e) => keys.is('media.playSegment', e);
 // Shift+Space once per press. The key's repeats, while it is held, do
@@ -445,6 +439,7 @@ const SegmentRow = memo(function SegmentRow({
   lossFor,
   onPlayToggle,
   registerText,
+  registerRemove,
   cells,
   cellKey,
 }) {
@@ -594,6 +589,20 @@ const SegmentRow = memo(function SegmentRow({
     onDelete(segmentId, opts);
     if (keyed) onStep(rowBegin, 1);
   };
+  // The trash pressed: straight through, or the question when the text has
+  // annotations. The timeline's ribbon presses it too (registerRemove).
+  const pressTrash = () => {
+    keyAsk.current = null;
+    const loss = lossFor(segmentId);
+    if (!hasLoss(loss)) onDelete(segmentId, { deleteText: true, asked: loss });
+    else setAskText(loss);
+  };
+  const pressTrashRef = useRef(pressTrash);
+  pressTrashRef.current = pressTrash;
+  useEffect(() => {
+    if (readOnly || !registerRemove) return undefined;
+    return registerRemove(segmentId, () => pressTrashRef.current());
+  }, [segmentId, readOnly, registerRemove]);
   // The same by the delete key, from the text or the speaker. The row is
   // saved first, as for a split, then focus goes on to the next row.
   const removeByKey = async () => {
@@ -855,12 +864,7 @@ const SegmentRow = memo(function SegmentRow({
                 aria-label={t('Delete segment')}
                 aria-keyshortcuts={ariaKeys('media.deleteRow')}
                 tabIndex={-1}
-                onClick={() => {
-                  keyAsk.current = null;
-                  const loss = lossFor(segmentId);
-                  if (!hasLoss(loss)) onDelete(segmentId, { deleteText: true, asked: loss });
-                  else setAskText(loss);
-                }}
+                onClick={pressTrash}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -917,6 +921,7 @@ const ProposalRow = memo(function ProposalRow({
   onPlayToggle,
   onReshape,
   registerText,
+  registerRemove,
   documentId,
 }) {
   const [draft, setDraftState] = useState('');
@@ -1009,6 +1014,13 @@ const ProposalRow = memo(function ProposalRow({
     draftRef.current = '';
     onDiscard(proposal.id);
   };
+  // The timeline's ribbon discards by this row, so what was typed goes too.
+  const discardRef = useRef(discard);
+  discardRef.current = discard;
+  useEffect(() => {
+    if (!registerRemove) return undefined;
+    return registerRemove(proposal.id, () => discardRef.current());
+  }, [proposal.id, registerRemove]);
 
   const onKeyDown = (e) => {
     // A key pressed while an input method composes is the input method's.
@@ -1998,7 +2010,31 @@ export const TranscriptList = memo(function TranscriptList({
     else ops.playRangeFromHere(range);
   }, []);
 
-  const handleDiscardProposal = useCallback((id) => opsRef.current.vad?.dismiss(id), []);
+  const handleDiscardProposal = useCallback((id) => {
+    const ops = opsRef.current;
+    const proposal = ops.vad?.proposals?.find((p) => p.id === id);
+    if (proposal) ops.letGoOf?.(proposal.timeBegin, proposal.timeEnd);
+    ops.vad?.dismiss(id);
+  }, []);
+  // Each row's own delete, by its id, for the timeline's ribbon
+  // (ops.removeRow): the segment row's trash, the proposal row's ×.
+  const removers = useRef(new Map());
+  const registerRemove = useCallback((id, fn) => {
+    removers.current.set(id, fn);
+    return () => {
+      if (removers.current.get(id) === fn) removers.current.delete(id);
+    };
+  }, []);
+  useEffect(() => {
+    const ops = opsRef.current;
+    ops.setRemoveRow?.((id) => {
+      const fn = removers.current.get(id);
+      if (!fn) return false;
+      fn();
+      return true;
+    });
+    return () => ops.setRemoveRow?.(null);
+  }, []);
 
   // The next row is found by time rather than by position. Segments come from
   // the document, which is always current; the proposals are last render's,
@@ -2120,6 +2156,7 @@ export const TranscriptList = memo(function TranscriptList({
             onAdvance={handleAdvance}
             onStep={handleStep}
             onDelete={handleDelete}
+            registerRemove={registerRemove}
             onSplit={handleSplit}
             onMerge={handleMerge}
             lossFor={lossFor}
@@ -2140,6 +2177,7 @@ export const TranscriptList = memo(function TranscriptList({
             onAdvance={handleAdvance}
             onStep={handleStep}
             onDiscard={handleDiscardProposal}
+            registerRemove={registerRemove}
             onPlayToggle={handlePlayToggleProposal}
             onReshape={handleReshapeProposal}
             registerText={registerText}
@@ -2174,6 +2212,7 @@ export const TranscriptList = memo(function TranscriptList({
       handleFocusProposal,
       handleAccept,
       handleDiscardProposal,
+      registerRemove,
       handlePlayToggleProposal,
       handleReshapeProposal,
       doc.id,

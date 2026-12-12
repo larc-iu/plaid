@@ -1,6 +1,6 @@
 import React from 'react';
 import { cpSlicer } from '@larc-iu/plaid-client';
-import { ZoomIn, ZoomOut, Play, Pause, Scissors, FoldHorizontal } from 'lucide-react';
+import { ZoomIn, ZoomOut, Play, Pause, Scissors, FoldHorizontal, Trash2, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import {
   Tooltip,
@@ -21,6 +21,7 @@ import { speakerHue } from '../../../domain/speakerHue.js';
 import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
 import { caretInRow } from './segmentCaret.js';
+import { ariaKeys } from './ariaKeys.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 
@@ -118,7 +119,17 @@ const RIBBON_HEIGHT = 24;
 const RIBBON_BAND = RIBBON_HEIGHT + 2;
 const RIBBON_BUTTON = 'h-[22px] shrink-0 rounded-[3px]';
 const SelectionRibbon = React.forwardRef(function SelectionRibbon(
-  { kind, playing, onPlay, segmentId = null, onSplit = null, onMerge = null, stemRef, stemLength },
+  {
+    kind,
+    playing,
+    onPlay,
+    segmentId = null,
+    onSplit = null,
+    onMerge = null,
+    onRemove = null,
+    stemRef,
+    stemLength,
+  },
   ref,
 ) {
   return (
@@ -207,6 +218,43 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
             </TooltipTrigger>
             <TooltipContent>
               {t('Merge with next · {keys}', { keys: keys.words('media.mergeNext') })}
+            </TooltipContent>
+          </Tooltip>
+        </>
+      )}
+      {segmentId != null && onRemove && (
+        <>
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border" />
+          {/* The row's own trash, or its × for a proposal: the same name,
+              key and action (the row's, by ops.removeRow), so the two never
+              disagree. A segment with annotations asks first, at its row. */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  RIBBON_BUTTON,
+                  'w-[22px]',
+                  kind === 'segment' && 'hover:text-destructive',
+                )}
+                aria-label={
+                  kind === 'segment' ? t('Delete segment') : t('Discard proposed segment')
+                }
+                aria-keyshortcuts={ariaKeys('media.deleteRow')}
+                onClick={() => onRemove(segmentId)}
+              >
+                {kind === 'segment' ? (
+                  <Trash2 className="h-3.5 w-3.5" />
+                ) : (
+                  <X className="h-3.5 w-3.5" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {kind === 'segment'
+                ? t('Delete segment · {keys}', { keys: keys.words('media.deleteRow') })
+                : t('Discard proposed segment · {keys}', { keys: keys.words('media.deleteRow') })}
             </TooltipContent>
           </Tooltip>
         </>
@@ -953,6 +1001,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                 segmentId={readOnly ? null : selectedId}
                 onSplit={(id, offset) => mediaOps.handleSplitSegment(id, { offset })}
                 onMerge={mediaOps.handleMergeSegment}
+                onRemove={mediaOps.removeRow}
                 stemRef={stemRef}
                 // Down to the block's top edge: the air under the ribbon, the
                 // timeline's border, the ruler, and the lanes above its own.

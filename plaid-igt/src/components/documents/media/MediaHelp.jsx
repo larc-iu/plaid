@@ -195,7 +195,7 @@ function MediaHelp() {
           ),
           t('click the ruler to move playback'),
           t(
-            'a ribbon above the ruler, tied to what is selected, plays it, and for a segment or a proposal has Split at playback and Merge with the next',
+            "a ribbon above the ruler, tied to what is selected, plays it, and for a segment or a proposal has Split at playback, Merge with the next and the row's delete",
           ),
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
           t(

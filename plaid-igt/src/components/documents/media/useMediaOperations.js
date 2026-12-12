@@ -234,6 +234,11 @@ export const useMediaOperations = () => {
   // registration callback can apply the latest value without a stale closure.
   const volumeRef = useRef(0.8);
   const [selection, setSelection] = useState(null);
+  // Let the selection go when it is this stretch: its segment or proposal
+  // was deleted.
+  const letGoOf = useCallback((start, end) => {
+    setSelection((sel) => (sel && sel.start === start && sel.end === end ? null : sel));
+  }, []);
   const [playingSelection, setPlayingSelection] = useState(null);
   // `{ start, end }` of the segment or proposal picked, or `{ start, end,
   // free: true }` for a stretch dragged out on the timeline, which the
@@ -823,6 +828,15 @@ export const useMediaOperations = () => {
     revealOnTimelineRef.current = fn;
   }, []);
   const revealOnTimeline = useCallback((range) => revealOnTimelineRef.current?.(range), []);
+  // The transcript row's own delete, by its id: a segment row's trash, with
+  // its question when the text has annotations, or a proposal row's ×. Put
+  // here by the TranscriptList, so the timeline's ribbon does just what the
+  // row does. False when no such row is there.
+  const removeRowRef = useRef(null);
+  const setRemoveRow = useCallback((fn) => {
+    removeRowRef.current = fn;
+  }, []);
+  const removeRow = useCallback((id) => removeRowRef.current?.(id) ?? false, []);
 
   const handleTimeUpdate = setCurrentTime;
   // The document whose playback position is kept, read when it is written.
@@ -1603,11 +1617,15 @@ export const useMediaOperations = () => {
   // text (see SegmentRow). Keeping the text is the row's other answer.
   const handleDeleteAlignment = useCallback(
     async (alignmentId, { deleteText = true, asked = null } = {}) => {
+      // Selected, it is let go with it, so no stretch is left selected where
+      // it was (the ribbon goes with its box).
+      const tok = (doc.alignmentTokens || []).find((x) => x.id === alignmentId);
+      if (tok) letGoOf(tok.metadata?.timeBegin, tok.metadata?.timeEnd);
       const ok = await doc.deleteAlignment(alignmentId, { deleteText, asked });
       if (ok && deleteText) notifySuccess(t('Segment and its text deleted'), t('Deleted'));
       return ok;
     },
-    [doc],
+    [doc, letGoOf],
   );
 
   // The row a split or a merge acts on when none is named, a segment or a
@@ -2136,6 +2154,9 @@ export const useMediaOperations = () => {
     setAutoScrollToTime,
     setRevealOnTimeline,
     revealOnTimeline,
+    setRemoveRow,
+    removeRow,
+    letGoOf,
     handleTimeUpdate,
     handleDurationChange,
     handlePlayingChange,

@@ -454,6 +454,86 @@ describe('Alt+Delete in a row', () => {
     await r.unmount();
   });
 
+  // The timeline's ribbon deletes by the row (ops.removeRow), so the two
+  // never disagree.
+  describe("the ribbon's delete, by the row", () => {
+    const withRemove = (over = {}) => {
+      let remove = null;
+      const ops = makeOps({ setRemoveRow: (fn) => (remove = fn), ...over });
+      return { ops, remove: (id) => remove(id) };
+    };
+
+    it('deletes a plain segment as its trash does, and knows no row it does not have', async () => {
+      const doc = makeDoc();
+      const { ops, remove } = withRemove();
+      const r = await renderComponent(element(doc, ops));
+      let done;
+      await r.step(() => (done = remove('b')));
+      expect(done).toBe(true);
+      expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('b', {
+        deleteText: true,
+        asked: expect.objectContaining({ annotations: 0 }),
+      });
+      expect(remove('nope')).toBe(false);
+      await r.unmount();
+    });
+
+    it('asks first, at the row, when the text is annotated', async () => {
+      const doc = makeDoc();
+      doc.segmentDeleteLoss.mockReturnValue({
+        annotations: 2,
+        links: 0,
+        shortened: { annotations: 0, links: 0 },
+      });
+      const { ops, remove } = withRemove();
+      const r = await renderComponent(element(doc, ops));
+      await r.step(async () => {
+        remove('a');
+        await settle();
+      });
+      const pop = document.querySelector('[role="dialog"]');
+      expect(pop.textContent).toContain('2 annotations on this text.');
+      expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+      const del = [...pop.querySelectorAll('button')].find((b) => b.textContent === 'Delete text');
+      await r.step(() => del.click());
+      expect(ops.handleDeleteAlignment).toHaveBeenCalledWith('a', {
+        deleteText: true,
+        asked: expect.objectContaining({ annotations: 2 }),
+      });
+      await r.unmount();
+    });
+
+    it('discards a proposal, and what was typed into it, as its × does', async () => {
+      const dismiss = vi.fn();
+      const proposals = [{ id: 'vad-1', timeBegin: 1, timeEnd: 1.4 }];
+      const doc = makeDoc();
+      const { ops, remove } = withRemove({ vad: { proposals, dismiss } });
+      const r = await renderComponent(element(doc, ops));
+      const prop = r.container.querySelector('[data-vad-proposal-row="vad-1"] textarea');
+      await r.step(() => prop.focus());
+      await r.step(() => setValue(prop, 'typed'));
+      await r.step(async () => {
+        remove('vad-1');
+        await settle();
+      });
+      expect(dismiss).toHaveBeenCalledWith('vad-1');
+      await r.step(async () => {
+        prop.blur();
+        await settle();
+      });
+      expect(doc.createAlignment).not.toHaveBeenCalled();
+      await r.unmount();
+    });
+
+    it('has no row to delete in a read-only document', async () => {
+      const { ops, remove } = withRemove();
+      const r = await renderComponent(element(makeDoc(), ops, { readOnly: true }));
+      expect(remove('a')).toBe(false);
+      expect(ops.handleDeleteAlignment).not.toHaveBeenCalled();
+      await r.unmount();
+    });
+  });
+
   it('the × discards a proposal and what was typed into it, and makes no segment', async () => {
     const dismiss = vi.fn();
     const proposals = [{ id: 'vad-1', timeBegin: 1, timeEnd: 1.4 }];
