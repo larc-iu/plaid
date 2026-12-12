@@ -43,3 +43,13 @@ def test_two_objects_share_one_file(tmp_path):
     a, b = Records(tmp_path / 'r.sqlite'), Records(tmp_path / 'r.sqlite')
     a.promote('p', 'f', 'r1')
     assert b.all_active()[0].run_id == 'r1'
+
+
+def test_a_records_file_of_an_earlier_layout_is_refused_plainly(tmp_path):
+    import sqlite3
+    import pytest
+    path = tmp_path / 'records.sqlite'
+    with sqlite3.connect(path) as c:
+        c.execute('CREATE TABLE runs (id TEXT PRIMARY KEY, artifact_sha256 TEXT)')
+    with pytest.raises(SystemExit, match='earlier plaid-models'):
+        Records(path)

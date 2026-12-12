@@ -91,7 +91,12 @@ class Records:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as c:
-            c.executescript(SCHEMA)
+            columns = {r['name'] for r in c.execute('PRAGMA table_info(runs)')}
+            if not columns or 'closed_at' in columns:
+                c.executescript(SCHEMA)
+        if columns and 'closed_at' not in columns:
+            raise SystemExit(f'{self.path} was made by an earlier plaid-models and has another layout. '
+                             'Move its home folder aside and start a new one.')
 
     @contextmanager
     def _conn(self):
