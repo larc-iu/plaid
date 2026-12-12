@@ -392,8 +392,10 @@ You work on it with the mouse:
 * Click the ruler, or a stretch with no segment, to move playback there.
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
 
-The timeline's header shows the selection's times, with a button to play it.
-For a selected segment or proposal it also has **Split**, at playback, and **Merge**, with the next row.
+A ribbon stands on the top edge of what is selected, with a button to play it.
+For a segment or a proposal it also has **Split**, at playback, and **Merge**, with the next row.
+Near either end of the timeline it stays in view, and it is gone while the selection is scrolled out of view.
+**Tab** reaches its buttons after **Fit**.
 
 === Keys outside a text box
 
