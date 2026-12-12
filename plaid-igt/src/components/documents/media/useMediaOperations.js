@@ -878,17 +878,8 @@ export const useMediaOperations = () => {
     setDuration(d);
   }, []);
 
-  // A stretch plays until it ends or playback pauses, however it pauses (a
-  // key, a button, the system's media keys). Every way of playing again says
-  // what it plays: a row or the selection sets its stretch again, and the
-  // Play button plays on freely. A stretch kept over a pause ended free
-  // playback at its end, and at once when playback was already at or past it
-  // (a split at playback while paused ends the stretch there), so a play
-  // flipped the button and stopped. Not when a play came straight after the
-  // pause, before its event: then the element is playing that play.
   const handlePlayingChange = useCallback((playing) => {
     setIsPlaying(playing);
-    if (!playing && mediaElementRef.current?.paused !== false) setPlayingSelection(null);
   }, []);
 
   const handleVolumeChange = useCallback((v) => {
@@ -1635,7 +1626,10 @@ export const useMediaOperations = () => {
   );
   const proposalOf = useCallback((id) => proposals.find((p) => p.id === id) ?? null, [proposals]);
 
-  // The segment playing stops at a split, where its left half ends.
+  // The segment playing stops at a split, where its left half ends. One kept
+  // over a pause is let go instead: the split is at playback, so its left
+  // half would end where playback rests, and the Play button or Space would
+  // play, stop at once and snap back, the button flipping with nothing heard.
   const stopPlayingAt = useCallback((range, time) => {
     const playing = playingSelectionRef.current;
     if (
@@ -1645,7 +1639,8 @@ export const useMediaOperations = () => {
       time > playing.start &&
       time < playing.end
     ) {
-      setPlayingSelection({ start: playing.start, end: time });
+      const el = mediaElementRef.current;
+      setPlayingSelection(el && !el.paused ? { start: playing.start, end: time } : null);
     }
   }, []);
 

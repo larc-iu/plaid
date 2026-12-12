@@ -673,11 +673,11 @@ describe('useMediaOperations: playing one stretch', () => {
   });
 });
 
-// A stretch plays until it ends or is paused. One kept over a pause ended the
-// next free play at its end, and at once when playback was already past it
-// (after a split at playback): the Play button flipped and nothing played.
-describe('useMediaOperations: a pause ends the stretch', () => {
-  it('free play after a pause in a stretch goes on past its end', async () => {
+// Pause and resume, not replay (the owner's ruling): a stretch paused partway
+// is kept, so Space or the Play button plays on inside it and stops at its
+// end, and Loop goes on looping.
+describe('useMediaOperations: a stretch kept over a pause', () => {
+  it('Space after a pause partway plays on and stops at the end', async () => {
     const raf = fakeRaf().install();
     const h = await mountMedia();
     const el = fakeMediaElement([]);
@@ -693,32 +693,19 @@ describe('useMediaOperations: a pause ends the stretch', () => {
     await h.step(() => h.api.handlePlayingChange(true));
     el.currentTime = 1.5;
     await h.step(() => raf.pump());
-    // Paused partway, by anything at all.
     el.pause();
     await h.step(() => h.api.handlePlayingChange(false));
-    expect(h.api.playingSelection).toBeNull();
-    // Space with nothing selected plays on freely, past the old end.
+    expect(h.api.playingSelection).toEqual({ start: 1, end: 2 });
     await h.step(async () => {
       press({ code: 'Space', key: ' ' });
       await settle();
     });
     await h.step(() => h.api.handlePlayingChange(true));
-    el.currentTime = 2.5;
+    expect(el.currentTime).toBe(1.5);
+    el.currentTime = 2.01;
     await h.step(() => raf.pump());
-    expect(el.pause).toHaveBeenCalledTimes(1);
-    expect(el.currentTime).toBe(2.5);
-    expect(el.paused).toBe(false);
-    await h.unmount();
-  });
-
-  it('keeps the stretch of a play made straight after the pause, before its event', async () => {
-    const h = await mountMedia();
-    const el = fakeMediaElement([]);
-    await loadRecording(h, el);
-    await h.step(() => h.api.playRange({ start: 1, end: 2 }));
-    el.paused = false;
-    await h.step(() => h.api.handlePlayingChange(false));
-    expect(h.api.playingSelection).toEqual({ start: 1, end: 2 });
+    expect(el.pause).toHaveBeenCalledTimes(2);
+    expect(el.currentTime).toBe(2);
     await h.unmount();
   });
 });
@@ -1367,7 +1354,7 @@ describe('useMediaOperations: split and merge', () => {
     const h = await mountMedia({ doc });
     const el = fakeMediaElement([], { currentTime: 2.5 });
     await loadRecording(h, el);
-    return h;
+    return Object.assign(h, { el });
   };
   const dialog = () => document.querySelector('[role="alertdialog"]');
   const answer = async (h, label) => {
@@ -1394,11 +1381,25 @@ describe('useMediaOperations: split and merge', () => {
   it('a split of the segment playing moves its stop to the split', async () => {
     const h = await mountWith();
     await h.step(() => h.api.playRangeFromHere({ start: 0, end: 4 }));
+    h.el.paused = false;
     expect(h.api.playingSelection).toEqual({ start: 0, end: 4 });
     await h.step(async () => {
       await h.api.handleSplitSegment('s1');
     });
     expect(h.api.playingSelection).toEqual({ start: 0, end: 2.5 });
+    await h.unmount();
+  });
+
+  // Paused at the split, the left half would end where playback rests, and the
+  // next play stopped at once: the Play button flipped and nothing was heard.
+  it('a split at playback of a segment paused partway lets its stretch go', async () => {
+    const h = await mountWith();
+    await h.step(() => h.api.playRangeFromHere({ start: 0, end: 4 }));
+    expect(h.el.paused).toBe(true);
+    await h.step(async () => {
+      await h.api.handleSplitSegment('s1');
+    });
+    expect(h.api.playingSelection).toBeNull();
     await h.unmount();
   });
 

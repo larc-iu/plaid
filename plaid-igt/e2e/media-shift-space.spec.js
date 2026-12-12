@@ -9,9 +9,11 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // nothing while still toggling the play/pause button"). Three ways it was:
 // in a row during free playback it played the row's segment on, so nothing
 // changed but the row's button. A held key toggled once per repeat. And a
-// stretch kept over a pause stopped the next free play at its end, at once
-// after a split at playback. One segment from 0.5 to 4.062 s and a proposal,
-// on a throwaway project, with real key events.
+// split at playback while paused ended the kept stretch where playback rests,
+// so the next play stopped at once. A pause still keeps the stretch (pause and
+// resume, not replay): Space and the Play button play on inside it, and Loop
+// goes on looping. One segment from 0.5 to 4.062 s and a proposal, on a
+// throwaway project, with real key events.
 
 let client;
 let projectId;
@@ -133,7 +135,43 @@ test('Shift+Space plays or pauses once per press, whatever was played before', a
   // Nothing was typed into the row.
   await expect(text).toHaveValue('one');
 
-  // 3. Paused partway through the segment and split there with S, then
+  // 3. Played from the row and paused partway with Space on the page, then
+  // Space again: it plays on from there and stops at the segment's end.
+  await toStart();
+  await text.focus();
+  await page.keyboard.press('Shift+Space');
+  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(1);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Space');
+  await settled(true);
+  const restAt = (await media()).at;
+  await page.keyboard.press('Space');
+  await settled(false);
+  expect((await media()).at).toBeGreaterThan(restAt);
+  await expect.poll(async () => (await media()).paused, { timeout: 10000 }).toBe(true);
+  expect((await media()).at).toBeCloseTo(4.062, 1);
+
+  // 4. Loop on, played from the row, paused and played again with the Play
+  // button: it goes on looping inside the segment, and the row says so.
+  const loop = page.getByRole('button', { name: 'Loop segment' });
+  await loop.click();
+  await toStart();
+  await text.focus();
+  await page.keyboard.press('Shift+Space');
+  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(1);
+  await playButton.click();
+  await settled(true);
+  await playButton.click();
+  await settled(false);
+  await expect(rowButton).toHaveAccessibleName('Pause segment');
+  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(3.8);
+  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeLessThan(2);
+  expect((await media()).paused).toBe(false);
+  await expect(rowButton).toHaveAccessibleName('Pause segment');
+  await loop.click();
+  await pauseNow();
+
+  // 5. Paused partway through the segment and split there with S, then
   // the Play button: it plays on past the split, where it stopped at once.
   await toStart();
   await text.focus();
@@ -149,18 +187,5 @@ test('Shift+Space plays or pauses once per press, whatever was played before', a
   await playButton.click();
   await settled(false);
   expect((await media()).at).toBeGreaterThan(splitAt + 0.1);
-  await pauseNow();
-
-  // 4. Paused partway through the segment from its row, then the Play button:
-  // free playback goes on past the segment's end.
-  await toStart();
-  await text.focus();
-  await page.keyboard.press('Shift+Space');
-  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(0.7);
-  await page.keyboard.press('Shift+Space');
-  await settled(true);
-  await playButton.click();
-  await expect.poll(async () => (await media()).at, { timeout: 10000 }).toBeGreaterThan(4.5);
-  expect((await media()).paused).toBe(false);
   await pauseNow();
 });
