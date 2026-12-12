@@ -187,8 +187,10 @@ test('Transcribe closed while it waits shows its banner, and Stop frees the docu
   await page.unroute(/\/services\/[^/]+\/requests/);
 });
 
-// A request lost on its way to the server never started: the dialog says what
-// the network did, not that the run goes on.
+// A request lost on its way: the dialog says what the network did, not that
+// the run goes on. The tab cannot tell a request the server never had from one
+// whose answer was lost (review ASTRA F4), so the run is kept for a reload,
+// and the reload, finding no such request, forgets it.
 test('Transcribe says the server could not be reached when its request is lost on the way', async ({
   page,
 }) => {
@@ -206,17 +208,21 @@ test('Transcribe says the server could not be reached when its request is lost o
   );
   await expect(page.locator('[data-run-banner]')).toHaveCount(0);
   expect(seen.length).toBe(before);
-  // No run is kept for a reload to look for.
-  expect(
-    await page.evaluate(
+  const kept = () =>
+    page.evaluate(
       (id) =>
         Object.keys(sessionStorage)
           .concat(Object.keys(localStorage))
           .filter((k) => k.includes(id)),
       documentId,
-    ),
-  ).toEqual([]);
+    );
+  expect(await kept()).toHaveLength(1);
   await page.unroute(/\/services\/[^/]+\/requests/);
+  await page.reload();
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await expect.poll(kept, { timeout: 15000 }).toEqual([]);
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled();
 });
 
 // The built-in detector has started when Detect is pressed: the model loads on
