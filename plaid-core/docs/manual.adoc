@@ -2800,7 +2800,7 @@ It follows the records in the home folder, so a model the nightly pass trains is
 CWoMP's training spreads over every GPU it can see.
 `--cwomp-device` names the one to use, as `cuda:1`, `1` or a GPU UUID from `nvidia-smi -L`, and `cpu` uses none.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
-A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and a device outside it is refused.
+A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
 
 === One home folder per server
 
