@@ -336,7 +336,7 @@ When its text carries annotations, it asks first:
 * **Delete text** deletes the text and its annotations along with the segment.
 * **Keep text** leaves the text in the baseline.
 
-**Delete segments**, in the **Transcript** header, removes segments in bulk: all of them, the ones with no text, or the ones whose text is a value you give.
+**Delete segments**, in the **Transcript** header, removes segments in bulk: the ones with no text, the ones whose text is a value you give, the proposed segments, or all of them, proposed segments included.
 
 === Segments and sentences
 
@@ -440,7 +440,7 @@ It runs in the browser and needs no service.
 
 A proposal is a stretch of time with no text, dashed on the timeline and in the transcript.
 Type into one and it becomes an ordinary segment with those times.
-The **×** on its row or **Alt+Delete** in it discards it, and **Discard** in the detection dialog discards them all.
+The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the detection dialog discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
