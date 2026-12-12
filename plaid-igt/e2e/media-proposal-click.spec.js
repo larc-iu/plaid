@@ -137,7 +137,10 @@ test('a click selects a proposal, S and M split and merge it, and a drag marks a
   await drag(4.5, 5.5);
   await expect(newRow).toHaveAttribute('data-new-segment', 'stretch');
   await expect(page.getByLabel('New segment text')).toBeFocused();
-  await expect(page.locator('[data-selection-strip]')).toContainText('0:04.5');
+  // The stretch's ribbon stands over it, with Play only, and the row shows
+  // its times.
+  await expect(page.locator('[data-selection-ribbon="stretch"]')).toBeVisible();
+  await expect(newRow).toContainText('0:04.5');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(newRow).toHaveAttribute('data-new-segment', 'playback');
