@@ -55,3 +55,136 @@ describe('DeleteSegmentsDialog', () => {
     expect(lastConfirmLabel).toBe('Delete 1 segment');
   });
 });
+
+// Speech-detection proposals are rows of the same list: a choice of their
+// own, and All segments takes them too.
+describe('DeleteSegmentsDialog with proposals', () => {
+  const proposals = [
+    { id: 'p1', timeBegin: 3, timeEnd: 4 },
+    { id: 'p2', timeBegin: 5, timeEnd: 6 },
+  ];
+  const settle = () => new Promise((done) => setTimeout(done, 0));
+  const button = (text) =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === text);
+  const choose = (value) =>
+    document.querySelector(`input[name="delete-segments-scope"][value="${value}"]`).click();
+  const mount = (over = {}) => {
+    const props = {
+      open: true,
+      onOpenChange: vi.fn(),
+      doc: {
+        body: 'ab',
+        clearAlignments: vi.fn(async () => true),
+        deleteAlignments: vi.fn(async () => true),
+      },
+      alignmentTokens: tokens,
+      proposals,
+      onDiscardProposals: vi.fn(),
+      ...over,
+    };
+    return { props, view: renderComponent(<DeleteSegmentsDialog {...props} />) };
+  };
+
+  it('counts and discards the proposals under Proposed segments, and touches no segment', async () => {
+    segmentsWithText.mockImplementation(() => []);
+    const { props, view } = mount();
+    const r = await view;
+    await r.step(() => choose('proposals'));
+    expect(document.body.textContent).toContain('2 proposed segments.');
+    expect(document.body.textContent).not.toContain('baseline text');
+    await r.step(async () => {
+      button('Delete 2 proposed segments').click();
+      await settle();
+    });
+    expect(props.onDiscardProposals).toHaveBeenCalledTimes(1);
+    expect(props.doc.clearAlignments).not.toHaveBeenCalled();
+    expect(props.doc.deleteAlignments).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('takes the segments and then the proposals under All segments', async () => {
+    const order = [];
+    const { view } = mount({
+      doc: {
+        body: 'ab',
+        clearAlignments: vi.fn(async () => {
+          order.push('segments');
+          return true;
+        }),
+        deleteAlignments: vi.fn(),
+      },
+      onDiscardProposals: vi.fn(() => order.push('proposals')),
+    });
+    const r = await view;
+    await r.step(() => choose('all'));
+    expect(document.body.textContent).toContain(
+      '1 segment and 2 proposed segments. Times and speakers are removed. The baseline text is unchanged.',
+    );
+    await r.step(async () => {
+      button('Delete 1 segment and 2 proposed segments').click();
+      await settle();
+    });
+    expect(order).toEqual(['segments', 'proposals']);
+    await r.unmount();
+  });
+
+  it('leaves the proposals as they were when the segments are not deleted', async () => {
+    const { props, view } = mount({
+      doc: { body: 'ab', clearAlignments: vi.fn(async () => false), deleteAlignments: vi.fn() },
+    });
+    const r = await view;
+    await r.step(() => choose('all'));
+    await r.step(async () => {
+      button('Delete 1 segment and 2 proposed segments').click();
+      await settle();
+    });
+    expect(props.onDiscardProposals).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('leaves the proposals out of the choices on segments', async () => {
+    segmentsWithText.mockImplementation(() => tokens);
+    const { props, view } = mount();
+    const r = await view;
+    // Opened on Segments with no text.
+    expect(
+      document.querySelector('input[name="delete-segments-scope"][value="empty"]').checked,
+    ).toBe(true);
+    expect(button('Delete 1 segment')).toBeTruthy();
+    await r.step(async () => {
+      button('Delete 1 segment').click();
+      await settle();
+    });
+    expect(props.doc.deleteAlignments).toHaveBeenCalledWith(['a']);
+    expect(props.onDiscardProposals).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+
+  it('opens on Proposed segments when there are no segments', async () => {
+    const { view } = mount({ alignmentTokens: [], open: false });
+    const r = await view;
+    await r.rerender(
+      <DeleteSegmentsDialog
+        open
+        onOpenChange={() => {}}
+        doc={{ body: '' }}
+        alignmentTokens={[]}
+        proposals={proposals}
+        onDiscardProposals={() => {}}
+      />,
+    );
+    expect(
+      document.querySelector('input[name="delete-segments-scope"][value="proposals"]').checked,
+    ).toBe(true);
+    expect(button('Delete 2 proposed segments')).toBeTruthy();
+    await r.unmount();
+  });
+
+  it('says so when there are no proposals', async () => {
+    const { view } = mount({ proposals: [] });
+    const r = await view;
+    await r.step(() => choose('proposals'));
+    expect(document.body.textContent).toContain('No proposed segments.');
+    await r.unmount();
+  });
+});

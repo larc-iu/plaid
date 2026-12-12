@@ -5,68 +5,129 @@ import { notifySuccess } from '@/utils/feedback';
 import { segmentsWithText } from '@/domain/segments.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
-// Deleting segments in bulk: all of them, the ones with no text, or the ones
-// whose text is a given value. The baseline text is left alone whichever is
-// chosen. The count is shown as the choice changes, so what the button will
-// do is never a surprise. Placeholders a person makes and never types into
-// were the first request, from transcribing by ear.
+// Deleting segments in bulk: all of them, the ones with no text, the ones
+// whose text is a given value, or the speech-detection proposals, which are
+// rows of the same list to a person. All segments takes the proposals too, so
+// one press leaves the transcript empty. The baseline text is left alone
+// whichever is chosen. The count is shown as the choice changes, so what the
+// button will do is never a surprise. Placeholders a person makes and never
+// types into were the first request, from transcribing by ear.
 const SCOPES = [
   ['empty', msg('Segments with no text')],
   ['text', msg('Segments whose text is')],
+  ['proposals', msg('Proposed segments')],
   ['all', msg('All segments')],
 ];
 
-export function DeleteSegmentsDialog({ open, onOpenChange, doc, alignmentTokens }) {
+const NONE = [];
+
+// `proposals`, the proposals shown (vad.proposals), and `onDiscardProposals`,
+// what Discard in speech detection does with them (vad.clear).
+export function DeleteSegmentsDialog({
+  open,
+  onOpenChange,
+  doc,
+  alignmentTokens,
+  proposals = NONE,
+  onDiscardProposals,
+}) {
   const [scope, setScope] = useState('empty');
   const [value, setValue] = useState('');
+  // Opened: Segments with no text, or Proposed segments when there are no
+  // segments at all.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setScope(alignmentTokens.length === 0 && proposals.length ? 'proposals' : 'empty');
+  }
 
   // Counted only while the dialog is open: closed, it is drawn again on every
   // change to the document, and counting reads every segment's text. Closing,
   // it keeps the last count, which is still on screen while it fades out.
   const counted = useMemo(() => {
     if (!open) return null;
-    if (scope === 'all') return alignmentTokens;
-    if (scope === 'empty') return segmentsWithText(alignmentTokens, doc.body, '');
-    return value.trim() === '' ? [] : segmentsWithText(alignmentTokens, doc.body, value);
-  }, [open, scope, value, alignmentTokens, doc.body]);
-  const [kept, setKept] = useState([]);
+    if (scope === 'all') return { segments: alignmentTokens, proposals };
+    if (scope === 'proposals') return { segments: NONE, proposals };
+    if (scope === 'empty')
+      return { segments: segmentsWithText(alignmentTokens, doc.body, ''), proposals: NONE };
+    return {
+      segments: value.trim() === '' ? NONE : segmentsWithText(alignmentTokens, doc.body, value),
+      proposals: NONE,
+    };
+  }, [open, scope, value, alignmentTokens, proposals, doc.body]);
+  const [kept, setKept] = useState({ segments: NONE, proposals: NONE });
   if (counted && counted !== kept) setKept(counted);
   const targets = counted ?? kept;
-  const count = targets.length;
+  const n = targets.segments.length;
+  const p = targets.proposals.length;
 
+  // The segments first: the proposals go only once their delete has landed,
+  // and stay as they were when it is refused or fails (the document says why).
   const confirm = async () => {
     onOpenChange(false);
-    const ok =
-      scope === 'all'
-        ? await doc.clearAlignments()
-        : await doc.deleteAlignments(targets.map((t) => t.id));
-    if (ok)
-      notifySuccess(
-        t('{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}}', { n: count }),
-        t('Segments deleted'),
-      );
+    if (n) {
+      const ok =
+        scope === 'all'
+          ? await doc.clearAlignments()
+          : await doc.deleteAlignments(targets.segments.map((s) => s.id));
+      if (!ok) return;
+    }
+    if (p) onDiscardProposals?.();
+    notifySuccess(
+      n && p
+        ? t(
+            '{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}',
+            { n, p },
+          )
+        : p
+          ? t(
+              '{p, plural, one {Deleted {p} proposed segment} other {Deleted {p} proposed segments}}',
+              { p },
+            )
+          : t('{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}}', { n }),
+      t('Segments deleted'),
+    );
   };
+
+  const confirmLabel =
+    n && p
+      ? t(
+          '{n, plural, one {Delete {n} segment} other {Delete {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}',
+          { n, p },
+        )
+      : p
+        ? t('{p, plural, one {Delete {p} proposed segment} other {Delete {p} proposed segments}}', {
+            p,
+          })
+        : n
+          ? t('{n, plural, one {Delete {n} segment} other {Delete {n} segments}}', { n })
+          : t('Delete');
+  const description =
+    n && p
+      ? t(
+          '{n, plural, one {{n} segment} other {{n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}. Times and speakers are removed. The baseline text is unchanged.',
+          { n, p },
+        )
+      : p
+        ? t('{p, plural, one {{p} proposed segment} other {{p} proposed segments}}.', { p })
+        : n
+          ? t(
+              '{n, plural, one {{n} segment} other {{n} segments}}. Times and speakers are removed. The baseline text is unchanged.',
+              { n },
+            )
+          : scope === 'proposals'
+            ? t('No proposed segments.')
+            : t('No segments match.');
 
   return (
     <ConfirmDeleteDialog
       open={open}
       onOpenChange={onOpenChange}
       title={t('Delete segments?')}
-      confirmLabel={
-        count
-          ? t('{n, plural, one {Delete {n} segment} other {Delete {n} segments}}', { n: count })
-          : t('Delete')
-      }
-      confirmDisabled={count === 0}
+      confirmLabel={confirmLabel}
+      confirmDisabled={n + p === 0}
       onConfirm={confirm}
-      description={
-        count === 0
-          ? t('No segments match.')
-          : t(
-              '{n, plural, one {{n} segment} other {{n} segments}}. Times and speakers are removed. The baseline text is unchanged.',
-              { n: count },
-            )
-      }
+      description={description}
     >
       <div role="radiogroup" className="flex flex-col gap-2 text-foreground">
         {SCOPES.map(([key, label]) => (

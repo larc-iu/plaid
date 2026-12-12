@@ -69,6 +69,7 @@ export function DocumentMedia() {
   const isProcessing = mediaOps.isProcessing;
   const isUploading = mediaOps.isUploading;
   const segmentCount = mediaOps.alignmentTokens.length;
+  const proposalCount = mediaOps.vad?.proposals?.length ?? 0;
   const playerActions = React.useMemo(
     () =>
       // canWrite, not readOnly: Transcribe carries its own run's progress.
@@ -83,12 +84,12 @@ export function DocumentMedia() {
           size="sm"
           className={DELETE_BUTTON_CLASS}
           onClick={() => setDeleteOpen(true)}
-          disabled={isProcessing || isUploading || !!writeLock || !segmentCount}
+          disabled={isProcessing || isUploading || !!writeLock || !(segmentCount || proposalCount)}
         >
           {t('Delete segments')}
         </Button>
       ),
-    [canWrite, isProcessing, isUploading, writeLock, segmentCount],
+    [canWrite, isProcessing, isUploading, writeLock, segmentCount, proposalCount],
   );
 
   // If no media, show upload interface
@@ -152,6 +153,8 @@ export function DocumentMedia() {
           onOpenChange={setDeleteOpen}
           doc={doc}
           alignmentTokens={mediaOps.alignmentTokens}
+          proposals={mediaOps.vad?.proposals}
+          onDiscardProposals={mediaOps.vad?.clear}
         />
       </div>
     </div>

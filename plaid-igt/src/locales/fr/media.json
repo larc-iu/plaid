@@ -226,7 +226,7 @@
   "mono · {khz} kHz": "mono · {khz} kHz",
   "one row per segment, in time order": "une ligne par segment, dans l’ordre chronologique",
   "moving into a row while nothing plays brings its segment into view on the timeline": "entrer dans une ligne quand rien ne joue fait apparaître son segment sur la frise",
-  "proposals are kept with the document until Discard": "les propositions sont gardées avec le document jusqu’à Abandonner",
+  "proposals are kept with the document until Discard, or Delete segments with Proposed segments or All segments": "les propositions sont gardées avec le document jusqu’à Abandonner, ou Supprimer des segments avec Segments proposés ou Tous les segments",
   "s": "s",
   "speed 0.25× to 5×, click the value for 1×": "vitesse de 0,25× à 5×, cliquez sur la valeur pour revenir à 1×",
   "stereo, mixed to one channel · {khz} kHz": "stéréo, mixé sur un canal · {khz} kHz",
@@ -346,5 +346,13 @@
   "Left {tangled, plural, one {# segment} other {# segments}} alone that cannot be taken out without changing the text beside {tangled, plural, one {it} other {them}}.": "{tangled, plural, one {# segment laissé intact, qu’on ne peut retirer} other {# segments laissés intacts, qu’on ne peut retirer}} sans changer le texte voisin.",
   "Kept {unchanged, plural, one {# segment that came} other {# segments that came}} out the same.": "{unchanged, plural, one {# segment conservé, ressorti à l’identique} other {# segments conservés, ressortis à l’identique}}.",
   "{gaps, plural, one {# stretch beside a kept segment now has} other {# stretches beside kept segments now have}} no text.": "{gaps, plural, one {# passage à côté d’un segment conservé n’a plus de texte} other {# passages à côté de segments conservés n’ont plus de texte}}.",
-  "Replaced {replaced, plural, one {# segment} other {# segments}} already here.": "{replaced, plural, one {# segment déjà présent remplacé} other {# segments déjà présents remplacés}}."
+  "Replaced {replaced, plural, one {# segment} other {# segments}} already here.": "{replaced, plural, one {# segment déjà présent remplacé} other {# segments déjà présents remplacés}}.",
+  "Proposed segments": "Segments proposés",
+  "No proposed segments.": "Aucun segment proposé.",
+  "{p, plural, one {{p} proposed segment} other {{p} proposed segments}}.": "{p, plural, one {{p} segment proposé} other {{p} segments proposés}}.",
+  "{n, plural, one {{n} segment} other {{n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}. Times and speakers are removed. The baseline text is unchanged.": "{n, plural, one {{n} segment} other {{n} segments}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}. Les temps et les locuteurs sont retirés. Le texte de base est inchangé.",
+  "{p, plural, one {Delete {p} proposed segment} other {Delete {p} proposed segments}}": "{p, plural, one {Supprimer {p} segment proposé} other {Supprimer {p} segments proposés}}",
+  "{n, plural, one {Delete {n} segment} other {Delete {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {Supprimer {n} segment} other {Supprimer {n} segments}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
+  "{p, plural, one {Deleted {p} proposed segment} other {Deleted {p} proposed segments}}": "{p, plural, one {{p} segment proposé supprimé} other {{p} segments proposés supprimés}}",
+  "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}"
 }

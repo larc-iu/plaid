@@ -220,7 +220,9 @@ function MediaHelp() {
           tx('{x} or {keys} to discard it', { x: TIMES, keys: chord('media.deleteRow') }),
           t('split and merge a proposal by the same keys and buttons as a segment'),
           t("the dialog's settings re-propose without running the model again"),
-          t('proposals are kept with the document until Discard'),
+          t(
+            'proposals are kept with the document until Discard, or Delete segments with Proposed segments or All segments',
+          ),
         ]}
       />
       <Row
