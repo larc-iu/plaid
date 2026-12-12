@@ -245,6 +245,10 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     t.run()
     assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
     assert len(home.records.runs()) == 1
+    # A new version of the plug-in tries again.
+    t.plugin.version = '2'
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].reason == planner.NO_MODEL
 
 
 @pytest.mark.parametrize('n', [MIN_DOCUMENTS - 1])

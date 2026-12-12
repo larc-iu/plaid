@@ -52,8 +52,11 @@ def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def data_digest(field_id: str, plugin_name: str, versions: Dict[str, int]) -> str:
-    return hashlib.sha256(json.dumps([field_id, plugin_name, sorted(versions.items())]).encode()).hexdigest()
+def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: Dict[str, int]) -> str:
+    """What a failed run is not tried again on: the field, the plug-in and its
+    version (a fixed plug-in tries again), and the documents' versions."""
+    return hashlib.sha256(json.dumps([field_id, plugin_name, plugin_version,
+                                      sorted(versions.items())]).encode()).hexdigest()
 
 
 def trained_on(sp: Split, examples_by_document: Dict[str, List[dict]]) -> dict:
@@ -231,7 +234,7 @@ class Trainer:
         sp = split(by_doc)
         active, active_run = self._active(pid, f.id)
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
-        digest = data_digest(f.id, self.plugin.name, used)
+        digest = data_digest(f.id, self.plugin.name, self.plugin.version, used)
         last = self.records.last_run(pid, f.id)
         failed_digest = last['digest'] if last and last['status'] == 'failed' else None
         decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest)
