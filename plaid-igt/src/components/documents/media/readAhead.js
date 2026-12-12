@@ -1,0 +1,71 @@
+// Reading the start of a stretch before it is played, so that a play
+// starts from bytes already in hand rather than one round trip later.
+//
+// A second, silent media element on the player's own link is seeked to the
+// stretch. Chrome keeps what media elements read in one store per link and
+// page, shared by every element on that link, so the player seeking there
+// later reads those bytes and asks the server only for what follows. A
+// `fetch` of the same range does not do it: the player never reads what a
+// script stored in the HTTP cache, and asks the server for all of it again.
+// Nothing here moves the player: its playback position is never touched. A
+// play pressed while a read ahead is under way joins its request rather than
+// waiting behind it.
+//
+// The element stays, on the same link, and each read ahead seeks it: a new
+// element, or this one given its link again, reads the head of the file
+// again first, a round trip and about 230 KB. With `preload="metadata"`
+// Chrome reads about three seconds from where it is seeked and stops.
+
+// Whether `ranges` (a TimeRanges) holds all of [from, to].
+export const holds = (ranges, from, to) => {
+  for (let i = 0; i < (ranges?.length ?? 0); i++) {
+    if (ranges.start(i) <= from + 0.05 && ranges.end(i) >= to - 0.05) return true;
+  }
+  return false;
+};
+
+/**
+ * One silent element, seeked to the newest stretch asked for.
+ * @param {() => HTMLMediaElement} [make] the element, made on first use
+ */
+export function createReadAhead(make = () => document.createElement('audio')) {
+  let el = null;
+  let url = null;
+  let at = null;
+
+  const seek = () => {
+    if (at !== null) el.currentTime = at;
+  };
+
+  const start = (link, time) => {
+    at = time;
+    if (!el) {
+      el = make();
+      el.muted = true;
+      el.preload = 'metadata';
+      el.addEventListener('loadedmetadata', seek);
+    }
+    if (url !== link) {
+      url = link;
+      el.src = link;
+    } else if (el.readyState >= 1) {
+      seek();
+    }
+  };
+
+  // No src and a load: the element stops reading and lets the link go. What
+  // it read stays in the store the player reads from.
+  const stop = () => {
+    if (!el || url === null) return;
+    url = null;
+    at = null;
+    el.removeAttribute('src');
+    try {
+      el.load();
+    } catch {
+      // A test DOM has no media loading.
+    }
+  };
+
+  return { start, stop };
+}

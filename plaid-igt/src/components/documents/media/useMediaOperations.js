@@ -63,6 +63,7 @@ import {
 } from '../../../domain/media/channelSpeakers.js';
 import { channelGains, createChannelMixer } from '../../../domain/media/channelMixer.js';
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
+import { createReadAhead, holds } from './readAhead.js';
 
 // Hotkeys ignore key events from form fields, with one exception: the tab's
 // own boxes (transcript rows, time boxes, the alignment popover) sit under a
@@ -1000,6 +1001,25 @@ export const useMediaOperations = () => {
     },
     [playableElement, setCurrentTime],
   );
+
+  // The start of a stretch about to be played, read while paused
+  // (readAhead.js) when a row is entered: the play then starts from bytes in
+  // hand, not one round trip later. Playback does not move. Nothing is read
+  // while the recording plays, nor what the player already holds, and one
+  // read ahead at a time, the newest.
+  const readAheadRef = useRef(null);
+  const readAhead = useCallback(
+    (time) => {
+      const el = playableElement();
+      if (!el || !el.paused || !Number.isFinite(time)) return;
+      // Two seconds are enough for a play to start.
+      if (holds(el.buffered, time, Math.min(time + 2, el.duration || Infinity))) return;
+      readAheadRef.current ??= createReadAhead();
+      readAheadRef.current.start(mediaUrlRef.current, time);
+    },
+    [playableElement],
+  );
+  useEffect(() => () => readAheadRef.current?.stop(), [media.url]);
 
   const pausePlayback = useCallback(() => {
     mediaElementRef.current?.pause();
@@ -2215,6 +2235,7 @@ export const useMediaOperations = () => {
     setReshapeRow,
     reshapeRow,
     letGoOf,
+    readAhead,
     handleTimeUpdate,
     handleDurationChange,
     handlePlayingChange,

@@ -1846,6 +1846,7 @@ export const TranscriptList = memo(function TranscriptList({
       if (entered && !quietFocus.current) {
         if (ops.autoPlayOnFocus) ops.playRange(range);
         ops.revealOnTimeline?.(range);
+        ops.readAhead?.(range.start);
       }
       revealEntered(id);
     },
@@ -2096,6 +2097,7 @@ export const TranscriptList = memo(function TranscriptList({
       if (entered && !quietFocus.current) {
         if (ops.autoPlayOnFocus) ops.playRange(range);
         ops.revealOnTimeline?.(range);
+        ops.readAhead?.(range.start);
       }
       revealEntered(proposal.id);
     },
