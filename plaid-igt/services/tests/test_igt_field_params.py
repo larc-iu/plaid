@@ -13,7 +13,6 @@ from plaid_client import testing as servicetest
 from test_igt_model_down import REQUEST, _service, analyze, translate
 
 SERVICES = pathlib.Path(__file__).resolve().parent.parent
-cwomp = servicetest.load_service(SERVICES / 'igt_analyze_cwomp.py')
 polygloss = servicetest.load_service(SERVICES / 'igt_analyze_polygloss.py')
 
 
@@ -23,7 +22,7 @@ def _params(service):
 
 @pytest.mark.parametrize('module, cls', [
     (analyze, 'LLMAnalyzeService'), (translate, 'LLMTranslateService'),
-    (polygloss, 'PolyGlossService'), (cwomp, 'CwompService'),
+    (polygloss, 'PolyGlossService'),
 ])
 def test_no_field_parameter_defaults_to_a_name(module, cls):
     params = _params(getattr(module, cls)())

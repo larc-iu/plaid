@@ -9,6 +9,17 @@ Everything a plug-in is given about the project is a :class:`FieldContext`.
 Examples are what the plug-in reads out of a document for one field, plain
 JSON (they are cached between passes), each a dict whose ``id`` is its
 sentence's id.
+
+Beside :class:`ModelPlugin`'s members, a plug-in may have these, which the
+host looks up with ``getattr`` and skips when absent:
+
+- ``check_installed()``: exits with one plain line when the libraries its
+  models need are not installed. ``train`` (not a dry run) and ``serve``
+  (for a model of it in use) call it first.
+- ``preflight()``: checks before a pass or a server starts.
+- ``can_train(examples) -> bool``: False when the train side, though large
+  enough, gives the model nothing to train on. The field then ends
+  ``not-enough-data`` with reason ``nothing-to-score``.
 """
 
 import argparse

@@ -1,14 +1,21 @@
-"""The CWoMP plug-in drives plaid-igt's service file through its seams, with
-no torch, no GPU and no CWoMP checkout: the training and the model are
-stood in at those seams."""
+"""The CWoMP plug-in with no torch and no GPU: training and the model are
+stood in at their seams, and the cwomp extra's presence is faked."""
 
+import json
+import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from plaid_client import testing as servicetest
 
 import igt_fake as F
+from plaid_models import cli
+from plaid_models.home import Home
 from plaid_models.plugins import FieldContext, Plugins, RequestContext
+from plaid_models.plugins import cwomp, cwomp_model as cw
+from plaid_models.plugins.cwomp import CwompPlugin, device_visibility
 from plaid_models.project import igt_shape
 
 
@@ -34,6 +41,19 @@ def test_a_documents_examples_are_cwomps_training_records():
     assert rec == {'id': 'd1-s0', 't': 'ev geliyor', 'm': 'ev gel-iyor', 'g': 'house come-PROG', 'l': ''}
 
 
+def test_the_channels_parameters_are_as_before():
+    """What a channel declared before the model code moved into the package,
+    copied from its extras then."""
+    assert plugin().parameters() == [
+        {'default': '', 'description': 'The sentence-scope field holding the free translation.',
+         'key': 'translation_field', 'label': 'Translation field', 'required': False, 'role': 'translation',
+         'scope': 'Sentence', 'type': 'field'},
+        {'default': False, 'description': 'Also replace copied analyses and ones a person made or verified.',
+         'key': 'overwrite', 'label': 'Overwrite human-edited annotations', 'required': False,
+         'type': 'boolean'}]
+    assert plugin().version.startswith('cwomp@f095281+')
+
+
 def test_training_gets_the_train_side_only_and_calibrates_on_a_part_of_it(tmp_path, monkeypatch):
     p = plugin()
     seen = {}
@@ -44,35 +64,48 @@ def test_training_gets_the_train_side_only_and_calibrates_on_a_part_of_it(tmp_pa
         (staged / 'model.json').write_text('{}')
         work.mkdir(parents=True, exist_ok=True)
 
-    monkeypatch.setattr(p.cw, 'train_model', train_model)
-    monkeypatch.setattr(p.cw, 'cwomp_src', lambda repo: None)
+    monkeypatch.setattr(cw, 'train_model', train_model)
+    monkeypatch.setattr(cw, 'cwomp_src', lambda repo: None)
     examples = [{'id': f's{i}', 't': 'a', 'm': 'a', 'g': 'A', 'l': ''} for i in range(40)]
     out = p.train(examples, tmp_path / 'w', ctx(), lambda m: None)
     assert out == tmp_path / 'w' / 'model' and (out / 'model.json').exists()
     assert sorted(seen['trn'] + seen['dev']) == sorted(e['id'] for e in examples)
-    assert seen['dev'] == [e['id'] for e in examples if p.cw.is_dev(e['id'])] and seen['dev']
+    assert seen['dev'] == [e['id'] for e in examples if cw.is_dev(e['id'])] and seen['dev']
     assert seen['manifest']['gloss_field_id'] == F.GLOSS
     assert not seen['work'].exists()  # the scratch goes, the model stays
 
 
-def test_a_missing_checkout_is_an_error_not_an_exit(tmp_path):
-    p = Plugins().get('cwomp')
-    p.repo = tmp_path / 'no-checkout'
-    try:
-        p.load(tmp_path)
-    except RuntimeError as e:
-        assert 'No CWoMP checkout' in str(e)
-    else:
-        raise AssertionError('loaded without a checkout')
+def test_can_train_asks_whether_the_calibration_set_has_a_word_to_evaluate():
+    examples = [{'id': f's{i}', 't': 'a', 'm': 'a', 'g': 'A', 'l': ''} for i in range(40)]
+    assert plugin().can_train(examples)
+    # Every dev sentence's morphemes unseen on the train side.
+    trn, dev = cw.split_records(examples)
+    unseen = [dict(r, m='zz', g='Z') if r in dev else r for r in examples]
+    assert not plugin().can_train(unseen)
+
+
+def test_cwomps_code_is_the_vendored_copy():
+    """What train_model copies and CwompModel imports from is in the package,
+    with its NOTICE."""
+    p = plugin()
+    assert p.repo == cwomp.VENDORED
+    for f in ('NOTICE', 'src/make_lexicons.py', 'src/train_retrieval.py', 'src/train_pointer.py',
+              'src/data_utils.py', 'src/retrieval_utils.py', 'src/models/__init__.py', 'src/models/pointer.py',
+              'config/hydra/make_lexicons.yaml', 'config/hydra/train_retrieval.yaml',
+              'config/hydra/train_pointer.yaml'):
+        assert (p.repo / f).is_file(), f
+    assert 'f0952813e7c7d168493836501b86173a1e93a803' in (p.repo / 'NOTICE').read_text()
+
+
+def test_a_missing_copy_is_an_error_not_an_exit(tmp_path):
+    with pytest.raises(RuntimeError, match='No CWoMP code'):
+        cw.cwomp_src(tmp_path)
 
 
 class StubModel:
-    """Stands in for a loaded CwompModel (as plaid-igt's own tests do)."""
+    """Stands in for a loaded CwompModel."""
 
     def __init__(self):
-        # Trained on a field of another name: the channel names its field by
-        # id, so the service's check of the name is off.
-        self.manifest = {'gloss_field': 'Old name'}
         self.lexicon = []
 
     def describe(self):
@@ -91,13 +124,13 @@ class StubModel:
         return [{'form': emb, 'gloss': 'G', 'prob': 0.7, 'form_prob': 0.7, 'alternatives': {}}]
 
 
-def test_a_request_uses_the_pinned_model_and_stamps_the_channels_id():
+def test_a_request_uses_the_given_model_and_stamps_the_channels_id():
     p = plugin()
     doc = F.document('d1', [[('ev', None, 'human'), ('kedi', [('kedi', 'cat')], 'human')]])
     client = servicetest.FakeClient([doc], project={'id': F.PID, 'config': {}, 'vocabs': []})
-    svc = p.service
-    svc.confirmed_for = lambda *a: p.cw.Confirmed()
-    svc.live_vocab = lambda project: (set(), {})
+    a = p.analyzer
+    a.confirmed_for = lambda *args: cw.Confirmed()
+    a.live_vocab = lambda project: (set(), {})
     request = {'document_id': 'd1', 'project_id': F.PID, 'word_token_layer_id': F.WORD,
                'morpheme_token_layer_id': F.MORPH, 'sentence_token_layer_id': F.SENT,
                'gloss_field': 'Gloss', 'translation_field': '', 'overwrite': False}
@@ -110,16 +143,11 @@ def test_a_request_uses_the_pinned_model_and_stamps_the_channels_id():
     morphs = [c['kwargs']['metadata'] for kind, c in client.calls if kind == 'tokens.create']
     assert [m['provSource'] for m in morphs] == ['service:trained-x']
     assert morphs[0]['provProb'] == 0.7
+    assert morphs[0]['provDetail']['model'] == 'cwomp-stub'
+    assert morphs[0]['provDetail']['version'].endswith('+' + cw.service_version(cw.__file__).split('+')[1])
 
 
 # --- one GPU ------------------------------------------------------------------
-
-import os
-
-import pytest
-
-from plaid_models.plugins.cwomp import CwompPlugin, device_visibility
-
 
 @pytest.mark.parametrize('given, visible, inner', [
     (None, None, None), ('cpu', '', 'cpu'), ('cuda:1', '1', 'cuda:0'), ('1', '1', 'cuda:0'),
@@ -135,14 +163,14 @@ def test_a_device_that_names_no_single_gpu_is_refused(given):
         CwompPlugin(device=given)
 
 
-def stub_training(p, monkeypatch, body):
+def stub_training(monkeypatch, body):
     def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log):
         body(work, device, log)
         staged.mkdir(parents=True)
         (staged / 'model.json').write_text('{}')
 
-    monkeypatch.setattr(p.cw, 'train_model', train_model)
-    monkeypatch.setattr(p.cw, 'cwomp_src', lambda repo: None)
+    monkeypatch.setattr(cw, 'train_model', train_model)
+    monkeypatch.setattr(cw, 'cwomp_src', lambda repo: None)
 
 
 EXAMPLES = [{'id': f's{i}', 't': 'a', 'm': 'a', 'g': 'A', 'l': ''} for i in range(20)]
@@ -153,17 +181,17 @@ def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
     seen = {}
 
     def body(work, device, log):
-        # The service's own step runner, on a script that reports what it sees.
+        # The model's own step runner, on a script that reports what it sees.
         src = tmp_path / 'repo' / 'src'
         src.mkdir(parents=True)
         (src / 'env.py').write_text(
             'import os, pathlib\n'
             "pathlib.Path('seen').write_text(os.environ.get('CUDA_VISIBLE_DEVICES', 'unset') + ' '"
             " + os.environ.get('CUDA_DEVICE_ORDER', 'unset'))\n")
-        p.cw.run_step(sys.executable, 'env.py', [], tmp_path / 'repo', log)
+        cw.run_step(sys.executable, 'env.py', [], tmp_path / 'repo', log)
         seen['device'] = device
 
-    stub_training(p, monkeypatch, body)
+    stub_training(monkeypatch, body)
     p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
     assert (tmp_path / 'repo' / 'seen').read_text() == '3 PCI_BUS_ID'
     assert seen['device'] == 'cuda:0'
@@ -171,7 +199,7 @@ def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
 
 def test_a_uuid_is_passed_through(tmp_path, monkeypatch):
     p = CwompPlugin(device='GPU-abc')
-    stub_training(p, monkeypatch, lambda work, device, log: None)
+    stub_training(monkeypatch, lambda work, device, log: None)
     p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
     assert os.environ['CUDA_VISIBLE_DEVICES'] == 'GPU-abc' and 'CUDA_DEVICE_ORDER' not in os.environ
 
@@ -179,7 +207,7 @@ def test_a_uuid_is_passed_through(tmp_path, monkeypatch):
 def test_with_several_gpus_visible_and_none_named_training_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '0,1')
     p = CwompPlugin()
-    stub_training(p, monkeypatch, lambda *a: pytest.fail('trained'))
+    stub_training(monkeypatch, lambda *a: pytest.fail('trained'))
     with pytest.raises(RuntimeError, match='refuses on purpose'):
         p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
     with pytest.raises(SystemExit, match='More than one GPU'):
@@ -190,7 +218,6 @@ def test_with_several_gpus_visible_and_none_named_training_is_refused(tmp_path, 
 
 
 def test_a_pass_with_several_gpus_and_none_named_records_nothing(tmp_path, monkeypatch):
-    from plaid_models.home import Home
     from plaid_models.trainer import Trainer
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '0,1')
     home = Home(tmp_path)
@@ -200,15 +227,12 @@ def test_a_pass_with_several_gpus_and_none_named_records_nothing(tmp_path, monke
     assert home.records.runs() == [] and client.config_writes == []
 
 
-def test_a_failed_training_script_is_an_error_not_an_exit(tmp_path, monkeypatch):
-    p = CwompPlugin(device='cpu')
-
-    def body(work, device, log):
-        raise SystemExit('train_retrieval.py failed (exit 1).')
-
-    stub_training(p, monkeypatch, body)
-    with pytest.raises(RuntimeError, match='train_retrieval.py failed'):
-        p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+def test_a_failed_training_script_is_an_error_not_an_exit(tmp_path):
+    src = tmp_path / 'src'
+    src.mkdir()
+    (src / 'fail.py').write_text('raise SystemExit(3)\n')
+    with pytest.raises(RuntimeError, match=r'fail.py failed \(exit 3\)'):
+        cw.run_step(sys.executable, 'fail.py', [], tmp_path, lambda m: None)
 
 
 def test_a_device_never_widens_what_the_callers_environment_allows(tmp_path, monkeypatch):
@@ -227,7 +251,6 @@ def test_a_device_never_widens_what_the_callers_environment_allows(tmp_path, mon
 
 
 def test_without_nvidia_smi_the_device_files_count(tmp_path, monkeypatch):
-    from plaid_models.plugins import cwomp
     for name in ('nvidia0', 'nvidia1', 'nvidiactl', 'nvidia-uvm'):
         (tmp_path / name).touch()
     assert cwomp.device_files_gpu_count(tmp_path) == 2
@@ -237,3 +260,94 @@ def test_without_nvidia_smi_the_device_files_count(tmp_path, monkeypatch):
     monkeypatch.setattr(cwomp, 'device_files_gpu_count', lambda dev=None: 2)
     with pytest.raises(SystemExit, match='More than one GPU'):
         CwompPlugin().preflight()
+
+
+# --- the cwomp extra -----------------------------------------------------------
+
+def without_extra(monkeypatch, missing=('torch', 'hydra')):
+    monkeypatch.setattr(cwomp.importlib.util, 'find_spec', lambda name: None if name in missing else object())
+
+
+def with_extra(monkeypatch):
+    monkeypatch.setattr(cwomp, 'missing_libraries', lambda: [])
+
+
+def test_without_the_extra_it_says_to_install_it_in_one_line(monkeypatch):
+    without_extra(monkeypatch)
+    with pytest.raises(SystemExit) as e:
+        plugin().check_installed()
+    assert str(e.value) == ('CWoMP needs the plaid-models[cwomp] extra, which this Python lacks (torch, hydra). '
+                            "Install it: pip install 'larc-plaid-models[cwomp]', "
+                            "or pip install -e 'plaid-models[cwomp]' in a Plaid checkout.")
+    with_extra(monkeypatch)
+    plugin().check_installed()
+
+
+def test_the_check_imports_nothing(monkeypatch):
+    cwomp.missing_libraries()
+    assert 'torch' not in sys.modules and 'sentence_transformers' not in sys.modules
+
+
+def token_file(tmp_path):
+    f = tmp_path / 'token'
+    f.write_text('t')
+    return str(f)
+
+
+def test_train_without_the_extra_fails_at_once(tmp_path, monkeypatch):
+    without_extra(monkeypatch)
+    monkeypatch.setattr(cli, '_client', lambda *a: pytest.fail('reached the server'))
+    with pytest.raises(SystemExit, match=r"^CWoMP needs the plaid-models\[cwomp\] extra"):
+        cli.main(['train', '--home', str(tmp_path), '--url', 'http://localhost:1',
+                  '--token-file', token_file(tmp_path)])
+
+
+def test_a_dry_run_and_the_lookup_plugin_need_no_extra(tmp_path, monkeypatch):
+    without_extra(monkeypatch)
+    ran = []
+
+    class FakeTrainer:
+        def __init__(self, client, home, plugins, name, **kw):
+            ran.append((name, kw['dry_run']))
+
+        def run(self, projects):
+            pass
+
+    monkeypatch.setattr('plaid_models.trainer.Trainer', FakeTrainer)
+    monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
+    cli.main(['train', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--dry-run'])
+    cli.main(['train', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--plugin', 'lookup'])
+    assert ran == [('cwomp', True), ('lookup', False)]
+
+
+def active_model(home: Home, plugin: str) -> None:
+    run_id = home.records.add_run(project_id='p1', field_id='f1', field_name='Gloss', plugin=plugin,
+                                  plugin_version='1', status='trained')
+    home.records.promote('p1', 'f1', run_id)
+
+
+def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypatch):
+    without_extra(monkeypatch)
+    served = []
+
+    class FakeHost:
+        def __init__(self, *a, **kw):
+            pass
+
+        def run_forever(self):
+            served.append(True)
+
+    monkeypatch.setattr('plaid_models.serve.Host', FakeHost)
+    monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
+    argv = ['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't']
+    home = Home(tmp_path)
+    active_model(home, 'lookup')
+    cli.main(argv)
+    assert served == [True]
+    active_model(home, 'cwomp')
+    with pytest.raises(SystemExit, match=r'^CWoMP needs the plaid-models\[cwomp\] extra'):
+        cli.main(argv)
+    assert served == [True]
+    with_extra(monkeypatch)
+    cli.main(argv)
+    assert served == [True, True]

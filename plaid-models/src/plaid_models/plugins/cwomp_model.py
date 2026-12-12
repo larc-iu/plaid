@@ -1,75 +1,57 @@
-"""
-CWoMP analysis service
+"""CWoMP's model code, as the CWoMP plug-in (``cwomp.py``) trains, scores,
+loads and serves it.
 
-Proposes a morpheme segmentation and morpheme glosses for the words of a
-document with CWoMP (Alper, Rice, Shandilya, Palmer and Levin, EMNLP 2026,
-https://cwomp.github.io), trained on the project's own analyses. Serves the
-`analyze` task.
-
-The method: a dual encoder (LaBSE, trained contrastively) puts each word in
-its sentence and each (form, gloss) morpheme of a lexicon in one space, and a
-small decoder spells a word's analysis by picking lexicon entries one at a
-time. It never invents a morpheme: everything it writes is an entry it was
-trained on or one the project has confirmed since, which a run adds to the
+CWoMP (Alper, Rice, Shandilya, Palmer and Levin, EMNLP 2026,
+https://cwomp.github.io) proposes a morpheme segmentation and morpheme
+glosses for the words of a document, trained on the project's own analyses.
+A dual encoder (LaBSE, trained contrastively) puts each word in its sentence
+and each (form, gloss) morpheme of a lexicon in one space, and a small
+decoder spells a word's analysis by picking lexicon entries one at a time.
+It never invents a morpheme: everything it writes is an entry it was trained
+on or one the project has confirmed since, which a request adds to the
 lexicon without retraining (the paper's mutable lexicon).
 
-Two commands:
-
-  python igt_analyze_cwomp.py train PROJECT_ID --url URL
-      Reads every sentence of the project whose words a person analyzed or
-      verified completely, holds out about a tenth, trains CWoMP's encoder and
-      decoder with its own scripts (the paper's settings), and fits one
-      temperature on the held-out sentences so that the probabilities it
-      writes are calibrated. The model goes under --home/PROJECT_ID.
-      Deleting the project in Plaid leaves that directory as it is: the
-      model, its lexicon of the project's morphemes and glosses, and the
-      training sentences a --keep-work run keeps stay on this machine until
-      the directory is deleted.
-
-  python igt_analyze_cwomp.py [PROJECT_ID ...] --url URL
-      Serves the analyze task on those projects, each with its own model.
-      A project with no model refuses with a message saying how to train one.
+Training runs CWoMP's own scripts (the paper's settings) on the sentences
+whose words a person analyzed or verified completely, then fits one
+temperature on a calibration set carved out of the train side, so that the
+probabilities it writes are calibrated.
 
 What it writes is what every analyze service writes (the morpheme chain, a
 gloss span per morpheme, all stamped machine-made), through
-`plaid_client.workflows.igt.write_analyses`, plus `provProb` on each morpheme
-and its gloss: the decoder's calibrated probability for that entry given the
-ones before it. A model whose held-out data was too small to calibrate writes
-no `provProb`. The write contract is PolyGloss's, see that service.
+``plaid_client.workflows.igt.write_analyses``, plus ``provProb`` on each
+morpheme and its gloss: the decoder's calibrated probability for that entry
+given the ones before it. A model whose calibration set was too small writes
+no ``provProb``.
 
 It also links each morpheme it writes to the vocab item people linked that
-entry to, when they always linked it to the same one (`Confirmed`). An entry
-is a form with its gloss, so the link names the sense, where the built-in link
-step can only go by the form. Entries people never linked, or linked to
-different items, get no link, and Auto-analyze's link step handles them.
-It never creates an item.
+entry to, when they always linked it to the same one (``Confirmed``). An
+entry is a form with its gloss, so the link names the sense, where the
+built-in link step can only go by the form. Entries people never linked, or
+linked to different items, get no link, and Auto-analyze's link step handles
+them. It never creates an item.
 
-Beyond the paper: CWoMP's code reads `=` as `-` and drops it, so clitics lose
-their side. Here a clitic's form carries a mark the code does not split on
-(U+207C) in training and in the lexicon, so a proclitic, an enclitic and an
-affix of the same form are different entries, and the boundary comes back as
-`=`. The word is then typed from its `=` by the grid's rule, with the rule's
-record (R47), as if a person had typed it: a later link to an untyped entry
-keeps the clitic's type, and a later edit reads the same one.
+Beyond the paper: CWoMP's code reads ``=`` as ``-`` and drops it, so clitics
+lose their side. Here a clitic's form carries a mark the code does not split
+on (U+207C) in training and in the lexicon, so a proclitic, an enclitic and
+an affix of the same form are different entries, and the boundary comes back
+as ``=``. The word is then typed from its ``=`` by the grid's rule, with the
+rule's record (R47), as if a person had typed it: a later link to an untyped
+entry keeps the clitic's type, and a later edit reads the same one.
 
-CWoMP's code is not part of Plaid (its repository has no license yet). Clone
-it at the pinned commit, make its environment, and run this file with that
-environment's Python, with plaid-client installed into it:
+The part of CWoMP's own code that this runs (its three training scripts,
+the modules they import and the decoder's class) is vendored unmodified in
+``cwomp_vendor/``, MIT by the authors' permission (see its NOTICE).
 
-  git clone https://github.com/morrisalp/CWoMP.git ~/.cache/plaid/cwomp/repo
-  cd ~/.cache/plaid/cwomp/repo && git checkout f095281 && uv sync
-  uv pip install --python .venv/bin/python -e <plaid>/plaid-client-py
-  .venv/bin/python <plaid>/plaid-igt/services/igt_analyze_cwomp.py ...
-
-A GPU is assumed for training. Analysis runs on a CPU too, more slowly.
+Importing this module imports plaid-client only. torch, sentence-transformers
+and CWoMP's own code (the ``cwomp`` extra) are imported when a model is
+trained or loaded.
 """
 
-import argparse
 import csv
 import datetime as dt
-import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,25 +60,24 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from plaid_client import BaseService, TASKS, Param, service_source
+from plaid_client import service_source
 from plaid_client.provenance import (
     prov_state, read_confidence_threshold, HUMAN, PROV_SOURCE_KEY, VERIFIED)
 from plaid_client.roles import ROLES, find_by_role
-from plaid_client.service import Refusal
+from plaid_client.service import Refusal, machine_detail, service_version
 from plaid_client.workflows.igt import (
-    derive, ANALYZE_REQUEST_FIELDS,
-    project_entry_types, entry_types_of, morph_type, gloss_of, clitic_types,
+    derive, project_entry_types, entry_types_of, morph_type, gloss_of, clitic_types,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
                                                 read_analysis_request)
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from ..split import hash_fraction
+
 CWOMP_COMMIT = 'f095281'
-DEFAULT_HOME = Path.home() / '.cache' / 'plaid' / 'cwomp'
 LANGUAGE = 'Project'  # the language name CWoMP's scripts are run with
 LANGUAGE_CODE = 'prj'
 DEV_SHARE = 0.1
-MIN_SENTENCES = 10
 # Below this many held-out decisions one temperature is noise, and the model
 # writes no probabilities rather than uncalibrated ones.
 MIN_CALIBRATION_STEPS = 50
@@ -109,28 +90,9 @@ MIN_ALTERNATIVE_PROB = 0.01
 # Characters CWoMP's code splits a word on, and what they become inside a
 # form or gloss so that they stay one piece. A clitic's form carries CLITIC on
 # the side of its host.
-CLITIC = '\u207c'  # superscript equals
-INNER = {'-': '\u2010', '=': '\u2e40', ' ': '\u2423'}
+CLITIC = chr(0x207C)  # superscript equals
+INNER = {'-': chr(0x2010), '=': chr(0x2E40), ' ': chr(0x2423)}
 OUTER = {v: k for k, v in INNER.items()}
-
-SUMMARY = """\
-**CWoMP** (Alper et al. 2026) proposes a morpheme **segmentation** and
-**glosses** for every word, by picking entries from a lexicon of morphemes
-learned from this project's own analyses. It never proposes a morpheme the
-project has not used, and every morpheme it writes carries its confidence.
-A morpheme whose form and gloss people always linked to one lexicon entry is
-linked to it.
-Morphemes confirmed after training are used without retraining.
-
-- **Gloss field**: the morpheme-scope field that receives the glosses.
-- **Translation field**: the sentence-scope field holding the free translation.
-- **Overwrite human-edited annotations**: by default the service only writes
-  words that have no analysis yet or whose analysis is entirely machine-made
-  and unverified, other than one copied from a previous analysis.
-
-The model is trained on the service's machine. Everything it writes is stamped
-machine-made and shows as unverified until a person confirms it.
-"""
 
 
 # --- the lexicon's spelling ----------------------------------------------------
@@ -290,15 +252,13 @@ def sentence_record(s, gloss_layer_id, entry_types=None) -> Optional[dict]:
 
 
 def is_dev(sentence_id: str) -> bool:
-    h = int(hashlib.sha256(sentence_id.encode()).hexdigest()[:8], 16)
-    return h / 0xFFFFFFFF < DEV_SHARE
+    return hash_fraction(sentence_id) < DEV_SHARE
 
 
 def document_records(doc, layers, gloss_field, translation_field, entry_types=None,
                      confirmed: Optional[Confirmed] = None) -> List[dict]:
     """One document's training records (`sentence_record`), and its words
-    added to `confirmed` when given. `layers` is `igt_layers`. Also the seam
-    plaid-models reads a document's training data through."""
+    added to `confirmed` when given. `layers` is `igt_layers`."""
     sentences, gloss_layer_id = derive(doc, *layers, gloss_field=gloss_field,
                                        translation_field=translation_field)
     records = []
@@ -343,14 +303,14 @@ def write_split(path: Path, records: List[dict]) -> None:
 def cwomp_src(repo: Path) -> Path:
     src = repo / 'src'
     if not (src / 'models' / 'pointer.py').exists():
-        raise SystemExit(f'No CWoMP checkout at {repo}. See the top of this file for how to make one.')
+        raise RuntimeError(f'No CWoMP code at {repo}: this install of plaid-models lacks its vendored copy.')
     if str(src) not in sys.path:
         sys.path.insert(0, str(src))
     return src
 
 
 class CwompModel:
-    """One project's trained CWoMP: its encoder, its decoder, the lexicon it
+    """One field's trained CWoMP: its encoder, its decoder, the lexicon it
     was trained on, and the temperature that calibrates it."""
 
     def __init__(self, model_dir: Path, repo: Path, device=None):
@@ -358,7 +318,6 @@ class CwompModel:
         self.manifest = json.loads((model_dir / 'model.json').read_text())
         self.repo = repo
         self.device_name = device
-        self.loaded_mtime = (model_dir / 'model.json').stat().st_mtime
         cwomp_src(repo)
         import torch
         from sentence_transformers import SentenceTransformer
@@ -504,15 +463,16 @@ def run_step(python, script, overrides, cwd, log):
     cmd = [python, f'src/{script}', *overrides]
     log('$ ' + ' '.join(cmd))
     # Their scripts import each other from src/, which a PYTHONSAFEPATH
-    # shell leaves off the path.
+    # shell leaves off the path. Everything else, the GPU pin included, is
+    # this process's environment.
     env = {**os.environ, 'PYTHONPATH': str(Path(cwd) / 'src')}
     proc = subprocess.run(cmd, cwd=cwd, env=env)
     if proc.returncode != 0:
-        raise SystemExit(f'{script} failed (exit {proc.returncode}).')
+        raise RuntimeError(f'{script} failed (exit {proc.returncode}).')
 
 
 def calibrate(model: CwompModel, dev_records: List[dict], log) -> dict:
-    """Fit one temperature on the held-out sentences' gold analyses (the
+    """Fit one temperature on the calibration sentences' gold analyses (the
     decoder's own lexicon only, as trained), and measure how well the
     probabilities of its predicted analyses match how often they are right,
     before and after."""
@@ -625,46 +585,34 @@ def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:
     return trn, dev
 
 
-def train(args) -> None:
-    home = Path(args.home)
-    repo = Path(args.repo) if args.repo else home / 'repo'
-    cwomp_src(repo)
-    client = BaseService.get_client(args.url)
-    project = client.projects.get(args.project_id)
-    model_dir = home / project['id']
-    print(f'Reading "{project.get("name")}"...')
-    records, _ = read_project(client, project['id'], args.gloss_field, args.translation_field)
-    trn, dev = split_records(records)
-    if len(records) < MIN_SENTENCES:
-        raise SystemExit(f'Only {len(records)} sentences are analyzed by a person in every word; '
-                         f'CWoMP needs at least {MIN_SENTENCES}.')
-    print(f'{len(trn)} sentences to train on, {len(dev)} held out.')
+def _entries(record: dict):
+    """The (morpheme, gloss) pairs of each word of a record, as CWoMP's
+    scripts read them (``parse_morpheme_boundaries``, then ``clean_morpheme``),
+    one list per word, None for a word whose two sides do not align."""
+    def pieces(word):
+        return [p for p in re.split(r'[-=]', word) if p]
 
-    work = model_dir / 'work'
-    staged = model_dir / 'staged'
-    manifest = {
-        'project_id': project['id'], 'gloss_field': args.gloss_field,
-        'translation_field': args.translation_field,
-    }
-    model = train_model(work, staged, trn, dev, repo=repo, epochs=args.epochs, device=args.device,
-                        manifest=manifest)
-    manifest['held_out'] = held_out_scores(model, dev)
-    print(f'Held out: morpheme error rate {manifest["held_out"]["mer"]:.3f}, '
-          f'word accuracy {manifest["held_out"]["word_accuracy"]:.3f}')
-    (staged / 'model.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-    # Swap in whole, so a running service never loads half a model.
-    current = model_dir / 'current'
-    old = model_dir / 'old'
-    if old.exists():
-        shutil.rmtree(old)
-    if current.exists():
-        current.rename(old)
-    staged.rename(current)
-    if old.exists():
-        shutil.rmtree(old)
-    if not args.keep_work:
-        shutil.rmtree(work)
-    print(f'Model ready in {current}.')
+    t, m, g = record['t'].split(), record['m'].split(), record['g'].split()
+    if not len(t) == len(m) == len(g):
+        return []
+    out = []
+    for seg, gloss in zip(m, g):
+        ms, gs = pieces(seg), pieces(gloss)
+        if len(ms) != len(gs):
+            out.append(None)
+            continue
+        pairs = [(a.strip().strip('-=').strip(), b.strip().strip('-=').strip()) for a, b in zip(ms, gs)]
+        out.append([(a, b) for a, b in pairs if a and b])
+    return out
+
+
+def dev_has_queries(trn: List[dict], dev: List[dict]) -> bool:
+    """Whether CWoMP's retrieval training gets a query to evaluate: a dev word
+    with one of its (morpheme, gloss) pairs in the lexicon of the train side.
+    Without one, its InformationRetrievalEvaluator multiplies an empty query
+    matrix at the first epoch's end and the training script crashes."""
+    lexicon = {p for r in trn for word in _entries(r) if word for p in word}
+    return any(p in lexicon for r in dev for word in _entries(r) if word for p in word)
 
 
 def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, repo: Path,
@@ -672,8 +620,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     """Train CWoMP on `trn` in `work`, leave what serving needs in `staged`,
     and calibrate it on `dev`. `manifest` is the caller's start of
     `model.json` (project and fields), completed here in place and written.
-    Returns the model, loaded from `staged`. The command's `train` runs it,
-    and so does plaid-models, with a split of its own."""
+    Returns the model, loaded from `staged`."""
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -721,7 +668,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     return model
 
 
-# --- the service ---------------------------------------------------------------
+# --- a request -----------------------------------------------------------------
 
 class AnalyzeProgress(AnalysisProgress):
     """The bar's stretch for the model's pass over the words."""
@@ -729,63 +676,19 @@ class AnalyzeProgress(AnalysisProgress):
     ANALYZE = (25, 85)
 
 
-class CwompService(BaseService):
+class CwompAnalyzer:
+    """Answers analyze requests with a loaded model. The plug-in keeps one,
+    and sets ``client`` and ``service_id`` (the channel's, which its writes
+    are stamped with) before each request. Between requests it keeps each
+    project's confirmed entries for ``LEXICON_REFRESH_S``."""
+
     def __init__(self):
-        super().__init__(
-            service_id='cwomp-analyzer',
-            service_name='CWoMP',
-            description='Proposes morpheme segmentation and glosses from a lexicon learned from this project',
-            tasks=[TASKS.ANALYZE],
-            summary=SUMMARY,
-            extras={'request_fields': ANALYZE_REQUEST_FIELDS},
-            parameters=[
-                Param.field('gloss_field', 'Gloss field', 'Morpheme', role='gloss', required=True,
-                            description='The morpheme-scope field that receives the glosses.'),
-                Param.field('translation_field', 'Translation field', 'Sentence', role='translation',
-                            description='The sentence-scope field holding the free translation.'),
-                Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
-                              description='Also replace copied analyses and ones a person made or verified.'),
-            ],
-        )
-        self.home = DEFAULT_HOME
-        self.repo = None
-        self.device = None
-        self.models: Dict[str, CwompModel] = {}
+        self.client = None
+        self.service_id = None
+        #: What its writes stamp as provDetail.version: plaid-client's
+        #: release and the hash of this file (``service_version``).
+        self.version = service_version(__file__)
         self.confirmed: Dict[Tuple[str, str, str], Tuple[float, Confirmed]] = {}
-
-    def add_arguments(self, parser: argparse.ArgumentParser) -> None:
-        parser.add_argument('--home', default=str(DEFAULT_HOME), help='Where models are kept, one per project')
-        parser.add_argument('--repo', default=None, help='The CWoMP checkout (default: HOME/repo)')
-        parser.add_argument('--device', default=None, help='cuda | cpu | cuda:1 (default: auto)')
-
-    def setup(self, args) -> None:
-        self.home = Path(args.home)
-        self.repo = Path(args.repo) if args.repo else self.home / 'repo'
-        self.device = args.device
-        cwomp_src(self.repo)
-
-    def model_for(self, project_id) -> Optional[CwompModel]:
-        """The project's model, loaded again when a training run replaced it."""
-        d = self.home / project_id / 'current'
-        if not (d / 'model.json').exists():
-            return None
-        m = self.models.get(project_id)
-        if m is None or m.loaded_mtime != (d / 'model.json').stat().st_mtime:
-            print(f'Loading the CWoMP model of project {project_id}...')
-            m = self.models[project_id] = CwompModel(d, self.repo, device=self.device)
-        return m
-
-    def field_refusal(self, model, gloss_field) -> Optional[str]:
-        """Why `model` may not write `gloss_field`, or None. A model knows the
-        glosses of the field it was trained on. Another field (a second gloss
-        language, say) would get this one's glosses. plaid-models replaces
-        this: it names the field by id and fills it in itself."""
-        trained_field = model.manifest.get('gloss_field')
-        if trained_field and trained_field != gloss_field:
-            return (f'This project\'s CWoMP model was trained on the "{trained_field}" field, '
-                    f'not "{gloss_field}". Choose "{trained_field}", or train a model for '
-                    f'"{gloss_field}" on the service\'s machine.')
-        return None
 
     def confirmed_for(self, project_id, gloss_field, translation_field, progress) -> Confirmed:
         """What the project's people have confirmed (entries and their links),
@@ -810,26 +713,13 @@ class CwompService(BaseService):
                   for v in project.get('vocabs') or []]
         return {it['id'] for vl in vocabs for it in vl.get('items') or []}, entry_types_of(vocabs)
 
-    def process_request(self, request_data: dict, response_helper) -> None:
+    def process(self, model, request_data: dict, response_helper) -> None:
         request = read_analysis_request(self.client, request_data, response_helper)
         if request is None:
             return
         progress = AnalyzeProgress(response_helper)
         project_id = request.project_id
         gloss_field, translation_field = request.gloss_field, request.translation_field
-
-        response_helper.progress(2, 'Loading the model…')
-        model = self.model_for(project_id)
-        if model is None:
-            response_helper.error(
-                'No CWoMP model for this project. Train one on the service\'s machine: '
-                f'igt_analyze_cwomp.py train {project_id}')
-            return
-
-        refusal = self.field_refusal(model, gloss_field)
-        if refusal:
-            response_helper.error(refusal)
-            return
 
         response_helper.progress(5, 'Reading the project’s confirmed morphemes…')
         project_confirmed = self.confirmed_for(
@@ -899,30 +789,9 @@ class CwompService(BaseService):
                 if w['state'] != 'unanalyzed':
                     replaced += 1
 
-            stamp_detail = self.stamp_detail(request.requester, **model.describe())
+            stamp_detail = machine_detail(self.version, **model.describe())
+            if request.requester is not None:
+                stamp_detail = request.requester.detail(stamp_detail)
             finish_analysis(self.client, response_helper, run, plans, service_id=self.service_id,
                             label='CWoMP analysis', stamp_detail=stamp_detail, replaced=replaced,
                             entry_types=entry_types)
-
-
-def main():
-    if len(sys.argv) > 1 and sys.argv[1] == 'train':
-        p = argparse.ArgumentParser(description='Train CWoMP on a project\'s analyses')
-        p.add_argument('project_id')
-        p.add_argument('--url', default='http://localhost:8080')
-        p.add_argument('--home', default=str(DEFAULT_HOME))
-        p.add_argument('--repo', default=None)
-        p.add_argument('--gloss-field', required=True, help='The morpheme field the model learns')
-        p.add_argument('--translation-field', default=None,
-                       help='The sentence field read as context (none when left out)')
-        p.add_argument('--epochs', type=int, default=None,
-                       help='Epochs for both stages (default: 100, 1000 under 100 sentences)')
-        p.add_argument('--device', default=None)
-        p.add_argument('--keep-work', action='store_true', help='Keep the training run\'s files')
-        train(p.parse_args(sys.argv[2:]))
-        return
-    CwompService().run()
-
-
-if __name__ == '__main__':
-    main()

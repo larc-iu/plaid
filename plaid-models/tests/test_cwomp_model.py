@@ -1,19 +1,18 @@
-"""The CWoMP analyze service: how a project's analyses become training data
-and lexicon entries, and a whole request with the model replaced at its seam
-(``service.model_for``), so no GPU, no checkpoint and no CWoMP checkout are
-needed.
+"""CWoMP's model code at its seams: how a project's analyses become training
+data and lexicon entries, a whole request with the model stood in, the dev
+set CWoMP's training can evaluate, and a model folder as trained before
+the code moved here loading as it did. No torch and no GPU."""
 
-Run: pytest plaid-igt/services/tests
-"""
+import json
+import sys
+import types
 
-import pathlib
+import pytest
+from plaid_client import BaseService, testing as servicetest
 
-from plaid_client import testing as servicetest
+from plaid_models.plugins import cwomp_model as cwomp
 
-SERVICES = pathlib.Path(__file__).resolve().parent.parent
 DOC = 'd1'
-
-cwomp = servicetest.load_service(SERVICES / 'igt_analyze_cwomp.py')
 
 REQUEST = {
     'document_id': DOC,
@@ -159,7 +158,6 @@ class _Model:
 
     def __init__(self, picked):
         self.picked = picked
-        self.manifest = {'gloss_field': 'Gloss'}
         self.lexicon = []
         self.queries = []
 
@@ -208,10 +206,23 @@ def _document():
     }
 
 
+class _Analyzer(cwomp.CwompAnalyzer, BaseService):
+    """The analyzer with its model given, run as a service is (the host's
+    ChannelService does the same with the plug-in's ``handle``)."""
+
+    def __init__(self, model):
+        BaseService.__init__(self, 'trained-g', 'CWoMP (Gloss, trained here)', 'A test channel')
+        cwomp.CwompAnalyzer.__init__(self)
+        self.service_id = 'trained-g'
+        self.model = model
+
+    def process_request(self, request_data, response_helper):
+        self.process(self.model, request_data, response_helper)
+
+
 def _service(picked, config=None):
-    service = cwomp.CwompService()
     model = _Model(picked)
-    service.model_for = lambda project_id: model
+    service = _Analyzer(model)
     confirmed = cwomp.Confirmed()
     confirmed.entries = {('ev', 'house'), ('gel', 'come')}
     confirmed.links = {('gel', 'come'): cwomp.Counter({'item-gel': 3})}
@@ -333,21 +344,6 @@ def test_an_uncalibrated_model_writes_no_probability():
     assert morphs and all('provProb' not in m for m in morphs)
 
 
-def test_a_project_with_no_model_is_told_how_to_train_one():
-    service, _ = _service([])
-    service.model_for = lambda project_id: None
-    helper = servicetest.run(service, REQUEST)
-    assert helper.results == []
-    assert 'igt_analyze_cwomp.py train p1' in helper.errors[0]
-
-
-def test_a_request_for_another_gloss_field_than_the_model_knows_is_refused():
-    service, _ = _service([('gel', 'come', 0.9)])
-    helper = servicetest.run(service, {**REQUEST, 'gloss_field': 'Gloss (ru)'})
-    assert helper.results == []
-    assert '"Gloss"' in helper.errors[0] and '"Gloss (ru)"' in helper.errors[0]
-
-
 def test_a_translation_field_of_another_scope_is_named_as_missing():
     # derive reads the translation only from a Sentence-scope field, so a field
     # of that name with another scope gives no translation, and the run says so.
@@ -415,3 +411,185 @@ def test_a_requests_lexicon_replaces_the_last_ones():
     assert set(m._embedded) == {('ev', 'house'), ('b', 'B')}
     m.set_lexicon([('b', 'B')])
     assert m.encoder.encoded == ['a=A', 'ev=house', 'b=B']
+
+
+# --- the type a linked morpheme goes by (R2) -----------------------------------
+
+TYPES_CLITIC = cwomp.encode_form('de', 'enclitic')
+
+
+def _typed_word(entry_ids, own_types):
+    forms = ['ev', 'de']
+    ms = [{'id': f'm{k}', 'metadata': {'form': f, **({'morphType': t} if t else {})}}
+          for k, (f, t) in enumerate(zip(forms, own_types))]
+    return {'surface': 'evde', 'morphs': ms,
+            'morph_links': {m['id']: ([{'vocab_item': {'id': e}, 'metadata': {}}] if e else [])
+                            for m, e in zip(ms, entry_ids)},
+            'morph_spans': {m['id']: [('glossL', {'value': g, 'metadata': {}})]
+                            for m, g in zip(ms, ['house', 'LOC'])}}
+
+
+def test_a_linked_morpheme_is_spelled_by_its_entrys_type():
+    types = {'e-de': 'enclitic'}
+    w = _typed_word([None, 'e-de'], [None, None])
+    assert cwomp.trusted_analysis(w, 'glossL', types) == [('ev', 'house'), (TYPES_CLITIC, 'LOC')]
+    # Without the lexicon the morpheme has no type of its own to go by.
+    assert cwomp.trusted_analysis(w, 'glossL') == [('ev', 'house'), ('de', 'LOC')]
+
+
+def test_an_entry_with_no_type_leaves_the_morphemes_own():
+    w = _typed_word([None, 'e-de'], [None, 'enclitic'])
+    assert cwomp.trusted_analysis(w, 'glossL', {}) == [('ev', 'house'), (TYPES_CLITIC, 'LOC')]
+
+
+def test_the_entrys_type_is_read_over_one_the_morpheme_holds():
+    w = _typed_word([None, 'e-de'], [None, 'suffix'])
+    assert cwomp.trusted_analysis(w, 'glossL', {'e-de': 'enclitic'}) == [
+        ('ev', 'house'), (TYPES_CLITIC, 'LOC')]
+
+
+def test_confirmed_entries_and_training_records_take_the_types():
+    types = {'e-de': 'enclitic'}
+    c = cwomp.Confirmed(entry_types=types)
+    c.add_word(_typed_word([None, 'e-de'], [None, None]), 'glossL')
+    assert c.entries == {('ev', 'house'), (TYPES_CLITIC, 'LOC')}
+    s = {'id': 's1', 'translation': '', 'words': [_typed_word([None, 'e-de'], [None, None])]}
+    assert cwomp.sentence_record(s, 'glossL', types)['m'] == f'ev-{TYPES_CLITIC}'
+
+
+# --- the dev set CWoMP's training evaluates ---------------------------------------
+
+def _rec(i, t, m, g):
+    return {'id': f's{i}', 't': t, 'm': m, 'g': g, 'l': ''}
+
+
+def test_a_dev_word_with_a_train_side_entry_is_a_query():
+    trn = [_rec(1, 'evler', 'ev-ler', 'house-PL')]
+    assert cwomp.dev_has_queries(trn, [_rec(2, 'ev', 'ev', 'house')])
+    # One known morpheme of a word is enough, as in the evaluator's relevant docs.
+    assert cwomp.dev_has_queries(trn, [_rec(2, 'kediler', 'kedi-ler', 'cat-PL')])
+
+
+def test_a_dev_side_of_unseen_entries_has_no_query():
+    """The crash seen on a very small field: every calibration word's entries
+    are new, so CWoMP's evaluator gets no query and fails at the first epoch's
+    end (mat1 and mat2 shapes cannot be multiplied)."""
+    trn = [_rec(1, 'evler', 'ev-ler', 'house-PL')]
+    assert not cwomp.dev_has_queries(trn, [_rec(2, 'kedi', 'kedi', 'cat')])
+    # The same form with another gloss is another entry.
+    assert not cwomp.dev_has_queries(trn, [_rec(2, 'ev', 'ev', 'home')])
+    assert not cwomp.dev_has_queries(trn, [])
+    # A word whose two sides do not align is skipped there, and here.
+    assert not cwomp.dev_has_queries(trn, [_rec(2, 'evler', 'ev-ler', 'house')])
+
+
+def test_entries_are_read_as_cwomps_scripts_read_them():
+    """Our pieces never hold - or = (encode_piece), so the scripts' split on
+    both and their strip leave each piece as written, clitic marks included."""
+    enc = cwomp.encode_form('de', 'enclitic')
+    rec = _rec(1, 'evde self-made', f'ev-{enc} {cwomp.encode_piece("self-made")}', 'house-LOC make')
+    assert cwomp._entries(rec) == [[('ev', 'house'), (enc, 'LOC')], [(cwomp.encode_piece('self-made'), 'make')]]
+
+
+# --- a model folder trained before the code moved loads as it did ----------------
+
+#: model.json exactly as plaid-models wrote it at 6e9da6918, when the model
+#: code was plaid-igt/services/igt_analyze_cwomp.py: the plug-in's manifest
+#: (project and fields), train_model's update, then the calibration.
+OLD_MODEL_JSON = {
+    'project_id': 'p1', 'gloss_field': 'Gloss', 'gloss_field_id': 'g1', 'translation_field': 'Translation',
+    'cwomp_commit': 'f095281', 'trained_at': '2026-12-12T03:12:09+00:00',
+    'encoder': 'encoder', 'decoder': 'decoder.pt',
+    'sentences': {'train': 106, 'held_out': 12}, 'epochs': 100,
+    'settings': {'use_spaces': True, 'use_transcript': True, 'use_translation': True},
+    'calibration': {'temperature': 1.37, 'held_out_words': 40, 'held_out_steps': 95, 'nll_before': 0.9,
+                    'nll_after': 0.7, 'ece_before': 0.12, 'ece_after': 0.04, 'morpheme_accuracy': 0.8},
+    'temperature': 1.37,
+}
+
+
+class _Vec(list):
+    def unsqueeze(self, dim):
+        return _Vec([self])
+
+    def to(self, device):
+        return self
+
+
+def _fake_model_libraries(monkeypatch, seen):
+    """torch, sentence-transformers and CWoMP's decoder and retrieval_utils,
+    each just enough for CwompModel to load, recording what it read."""
+    torch = types.ModuleType('torch')
+    torch.device = lambda name: name
+    torch.cuda = types.SimpleNamespace(is_available=lambda: False, is_initialized=lambda: False)
+    torch.no_grad = __import__('contextlib').nullcontext
+    torch.stack = lambda xs: _Vec(xs)
+    torch.cat = lambda parts: _Vec([x for p in parts for x in p])
+
+    def load(path, map_location=None):
+        seen['decoder'] = path
+        return {'embedding_dim': 768, 'vocab_size': 0, 'num_blocks': 4, 'num_heads': 8,
+                'dim_feedforward': 2048, 'dropout': 0.1, 'model_state_dict': {'w': 1}}
+    torch.load = load
+
+    st = types.ModuleType('sentence_transformers')
+
+    class SentenceTransformer:
+        def __init__(self, path, device=None):
+            seen['encoder'] = path
+
+        def eval(self):
+            pass
+
+        def encode(self, x, **kw):
+            return _Vec([x]) if isinstance(x, str) else [_Vec([t]) for t in x]
+    st.SentenceTransformer = SentenceTransformer
+
+    models, pointer = types.ModuleType('models'), types.ModuleType('models.pointer')
+
+    class PointerNetwork:
+        def __init__(self, **kw):
+            seen['pointer'] = kw
+
+        def to(self, device):
+            return self
+
+        def load_state_dict(self, sd):
+            seen['state'] = sd
+
+        def eval(self):
+            pass
+    pointer.PointerNetwork = PointerNetwork
+    models.pointer = pointer
+    ru = types.ModuleType('retrieval_utils')
+    ru.format_passage = lambda entry, use_spaces: f"{entry['morpheme']}|{entry['gloss']}"
+    for name, mod in (('torch', torch), ('sentence_transformers', st), ('models', models),
+                      ('models.pointer', pointer), ('retrieval_utils', ru)):
+        monkeypatch.setitem(sys.modules, name, mod)
+
+
+def test_a_model_folder_written_before_the_move_loads_from_its_place_in_the_home(tmp_path, monkeypatch):
+    from plaid_models.home import Home
+    from plaid_models.plugins.cwomp import CwompPlugin
+    seen = {}
+    _fake_model_libraries(monkeypatch, seen)
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    # Where the trainer put it, and what train_model left in it.
+    folder = Home(tmp_path).model_dir('p1', 'g1', 'r1')
+    (folder / 'encoder').mkdir(parents=True)
+    (folder / 'encoder' / 'modules.json').write_text('[]')
+    (folder / 'decoder.pt').write_bytes(b'')
+    (folder / 'lexicon.csv').write_text('morpheme,gloss,frequency\nev,house,3\nler,PL,2\n', encoding='utf-8')
+    (folder / 'model.json').write_text(json.dumps(OLD_MODEL_JSON, indent=2), encoding='utf-8')
+
+    p = CwompPlugin(device='cpu')
+    model = p.load(folder)
+    assert seen['encoder'] == str(folder / 'encoder') and seen['decoder'] == folder / 'decoder.pt'
+    assert seen['pointer'] == {'embedding_dim': 768, 'vocab_size': 0, 'num_blocks': 4, 'num_heads': 8,
+                               'dim_feedforward': 2048, 'dropout': 0.1}
+    assert seen['state'] == {'w': 1}
+    assert model.temperature == 1.37
+    assert model.trained == [('ev', 'house'), ('ler', 'PL')] and model.lexicon == model.trained
+    assert (model.use_spaces, model.use_transcript, model.use_translation) == (True, True, True)
+    assert model.describe() == {'model': 'cwomp@f095281', 'trainedAt': '2026-12-12T03:12:09+00:00'}
+    assert str(p.repo / 'src') in sys.path

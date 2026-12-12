@@ -71,7 +71,7 @@ def test_a_summary_too_long_for_the_query_string_is_cut_to_its_first_paragraph()
 
 def test_stale_ids_are_this_servers_offline_ones_nobody_serves():
     found = [{'service_id': 'trained-f1', 'online': False}, {'service_id': 'trained-f2', 'online': False},
-             {'service_id': 'trained-f3', 'online': True}, {'service_id': 'cwomp-analyzer', 'online': False},
+             {'service_id': 'trained-f3', 'online': True}, {'service_id': 'polygloss-analyzer', 'online': False},
              {'service_id': 'trained-f4', 'online': False, 'seen': False}]
     assert stale_service_ids(found, {'trained-f2'}) == ['trained-f1']
 

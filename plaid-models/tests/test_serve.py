@@ -156,7 +156,7 @@ def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_
     home = trained_home(tmp_path)
     sync = SyncClient(F.project())
     sync.services = [{'service_id': 'trained-old-field', 'online': False},
-                     {'service_id': 'cwomp-analyzer', 'online': False}]
+                     {'service_id': 'polygloss-analyzer', 'online': False}]
     host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
     assert host.sync()
     sid = f'trained-{F.GLOSS}'

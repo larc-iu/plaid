@@ -1,21 +1,14 @@
-"""The CWoMP plug-in. Everything CWoMP does lives in plaid-igt's service
-file, ``plaid-igt/services/igt_analyze_cwomp.py``, which this loads as a
-module by its path and drives through its seams:
+"""The CWoMP plug-in. The model code is in ``cwomp_model.py``, and the part
+of CWoMP's own code it runs is vendored, unmodified, in ``cwomp_vendor/``
+(see its NOTICE). This file holds what the host asks of a plug-in (its
+options, its parameters, training, scoring, loading and requests) and the
+one GPU.
 
-- ``document_records`` reads a document's training sentences,
-- ``split_records`` carves CWoMP's own dev set out of the train side, which
-  ``train_model`` calibrates on (held-out documents never reach it),
-- ``train_model`` trains and leaves a loadable model directory,
-- ``held_out_scores`` scores a model with its trained lexicon only,
-- ``CwompModel`` loads one,
-- ``CwompService.process_request`` answers a request, with ``model_for``
-  pinned to the model this channel serves and ``field_refusal`` off, since
-  the channel names its field by id and fills it in itself.
-
-Loading the file imports plaid-client only. torch, sentence-transformers and
-CWoMP's own code (a checkout outside the repo, no licence yet, not vendored)
-are imported when a model is trained or loaded, so this plug-in runs in
-CWoMP's environment and nowhere else needs them.
+CWoMP needs torch, sentence-transformers, Hydra and the rest of the
+``cwomp`` extra (``pip install 'larc-plaid-models[cwomp]'``). Training runs
+the vendored scripts with the Python plaid-models runs under, and scoring,
+calibration and serving import torch in this process. Without the extra,
+``train`` and ``serve`` stop at once and say so (``check_installed``).
 
 One GPU per process: ``--cwomp-device`` names it, and the process and every
 training script it starts see that GPU alone (``CUDA_VISIBLE_DEVICES``),
@@ -32,27 +25,32 @@ import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from plaid_client import TASKS
+from plaid_client import TASKS, Param
 
-#: The service file in this checkout: plaid-models/src/plaid_models/plugins/cwomp.py
-#: is four folders below the repository's root.
-DEFAULT_SERVICE = Path(__file__).resolve().parents[4] / 'plaid-igt' / 'services' / 'igt_analyze_cwomp.py'
-SERVICE_ENV = 'PLAID_MODELS_CWOMP_SERVICE'
+from . import cwomp_model as cw
 
+#: CWoMP's own code, where its training scripts and the model expect to
+#: find it: ``src/`` and ``config/``.
+VENDORED = Path(__file__).resolve().parent / 'cwomp_vendor'
 
-def load_service_module(path: Path):
-    """The CWoMP service file as a module (a script, not an installed package)."""
-    path = Path(path)
-    if not path.is_file():
-        raise FileNotFoundError(f'No CWoMP service file at {path}. Pass --cwomp-service.')
-    spec = importlib.util.spec_from_file_location('plaid_models_igt_analyze_cwomp', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+#: What the vendored code and the model import beyond plaid-client: the
+#: ``cwomp`` extra's modules (tensorboard because the training scripts
+#: import ``torch.utils.tensorboard``).
+LIBRARIES = ('torch', 'sentence_transformers', 'hydra', 'omegaconf', 'tqdm', 'tensorboard', 'numpy')
 
 
-def file_digest(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes().replace(b'\r\n', b'\n')).hexdigest()[:8]
+def code_digest(*paths) -> str:
+    """The first 8 hex digits of the SHA-256 of these files, line endings
+    read as the repository stores them."""
+    h = hashlib.sha256()
+    for p in paths:
+        h.update(Path(p).read_bytes().replace(b'\r\n', b'\n'))
+    return h.hexdigest()[:8]
+
+
+#: Recorded with every run and declared by every channel: CWoMP's commit and
+#: the plug-in's own code, this file and the model's.
+VERSION = f'cwomp@{cw.CWOMP_COMMIT}+{code_digest(__file__, cw.__file__)}'
 
 
 def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
@@ -102,17 +100,23 @@ SPREAD_REFUSAL = ('More than one GPU is visible and no --cwomp-device names one.
                   'over every GPU it can see, so plaid-models refuses on purpose rather than take them all. '
                   'Name one, as --cwomp-device cuda:1 or a GPU UUID from nvidia-smi -L.')
 
+def missing_libraries() -> List[str]:
+    """The extra's modules this Python cannot import, found without importing
+    any, so nothing starts CUDA before the GPU is pinned."""
+    return [m for m in LIBRARIES if importlib.util.find_spec(m) is None]
+
 
 class CwompPlugin:
     name = 'cwomp'
     examples_version = '1'
     display_name = 'CWoMP'
     tasks = [TASKS.ANALYZE]
+    version = VERSION
 
-    def __init__(self, service_path: Path = None, repo: Path = None, device=None, epochs=None):
-        self.service_path = Path(service_path or os.environ.get(SERVICE_ENV) or DEFAULT_SERVICE)
-        self.cw = load_service_module(self.service_path)
-        self.repo = Path(repo) if repo else self.cw.DEFAULT_HOME / 'repo'
+    def __init__(self, device=None, epochs=None):
+        #: Where CWoMP's code is, the vendored copy: ``train_model`` copies
+        #: its ``src/`` and ``config/``, and ``CwompModel`` imports from ``src/``.
+        self.repo = VENDORED
         self.device = device
         #: What the caller's environment already limits CUDA to, if anything.
         #: A named device may narrow it (cpu) or repeat it, never widen it.
@@ -122,16 +126,11 @@ class CwompPlugin:
         except ValueError as e:
             raise SystemExit(str(e)) from None
         self.epochs = epochs
-        self.version = f'cwomp@{self.cw.CWOMP_COMMIT}+{file_digest(self.service_path)}'
-        self._service = None
+        self._analyzer = None
 
     @classmethod
     def add_arguments(cls, parser) -> None:
         g = parser.add_argument_group('CWoMP plug-in')
-        g.add_argument('--cwomp-service', default=None,
-                       help=f'igt_analyze_cwomp.py to load (default: ${SERVICE_ENV}, else this checkout\'s)')
-        g.add_argument('--cwomp-repo', default=None,
-                       help='The CWoMP checkout (default: ~/.cache/plaid/cwomp/repo)')
         g.add_argument('--cwomp-device', default=None,
                        help='The one GPU to use: cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu. Required '
                             'when more than one GPU is visible')
@@ -140,8 +139,18 @@ class CwompPlugin:
 
     @classmethod
     def from_args(cls, args) -> 'CwompPlugin':
-        return cls(getattr(args, 'cwomp_service', None), getattr(args, 'cwomp_repo', None),
-                   getattr(args, 'cwomp_device', None), getattr(args, 'cwomp_epochs', None))
+        return cls(getattr(args, 'cwomp_device', None), getattr(args, 'cwomp_epochs', None))
+
+    # --- the libraries ----------------------------------------------------------
+
+    def check_installed(self) -> None:
+        """What ``train`` and ``serve`` check first: one plain line when the
+        ``cwomp`` extra is not installed in this Python."""
+        missing = missing_libraries()
+        if missing:
+            raise SystemExit(f'CWoMP needs the plaid-models[cwomp] extra, which this Python lacks '
+                             f'({", ".join(missing)}). Install it: pip install \'larc-plaid-models[cwomp]\', '
+                             'or pip install -e \'plaid-models[cwomp]\' in a Plaid checkout.')
 
     # --- the one GPU -----------------------------------------------------------
 
@@ -177,64 +186,56 @@ class CwompPlugin:
         except RuntimeError as e:
             raise SystemExit(str(e)) from None
 
-    # --- the service, as a request handler --------------------------------------
+    # --- requests -------------------------------------------------------------
 
     @property
-    def service(self):
-        """One CwompService, never registered: its request path is all this uses."""
-        if self._service is None:
-            self._service = self.cw.CwompService()
-            self._service.field_refusal = lambda model, gloss_field: None
-        return self._service
+    def analyzer(self) -> cw.CwompAnalyzer:
+        if self._analyzer is None:
+            self._analyzer = cw.CwompAnalyzer()
+        return self._analyzer
 
     def parameters(self) -> List[dict]:
-        return [p for p in self.service.extras['parameters'] if p.get('key') != 'gloss_field']
+        return [
+            Param.field('translation_field', 'Translation field', 'Sentence', role='translation',
+                        description='The sentence-scope field holding the free translation.'),
+            Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
+                          description='Also replace copied analyses and ones a person made or verified.'),
+        ]
 
     def handle(self, model, request_data, response_helper, ctx) -> None:
-        svc = self.service
-        svc.client = ctx.client
-        svc.service_id = ctx.service_id
-        svc.model_for = lambda project_id: model
-        try:
-            svc.process_request(request_data, response_helper)
-        finally:
-            # No reference to the model outlives the request, so a model the
-            # cache drops is freed.
-            svc.model_for = lambda project_id: None
+        a = self.analyzer
+        a.client = ctx.client
+        a.service_id = ctx.service_id
+        a.process(model, request_data, response_helper)
 
     # --- data, training, scoring ------------------------------------------------
 
     def examples(self, doc, ctx) -> List[dict]:
-        return self.cw.document_records(doc, ctx.shape.layers, ctx.field_name, ctx.translation_field,
-                                        ctx.entry_types)
+        return cw.document_records(doc, ctx.shape.layers, ctx.field_name, ctx.translation_field,
+                                   ctx.entry_types)
 
-    def _checkout(self) -> None:
-        try:
-            self.cw.cwomp_src(self.repo)
-        except SystemExit as e:  # the command's way to say it, not a host's
-            raise RuntimeError(str(e)) from None
+    def can_train(self, examples) -> bool:
+        """Whether the calibration set ``train`` carves gives CWoMP's own
+        training a word to evaluate. Without one its retrieval evaluator
+        crashes at the end of the first epoch (``cw.dev_has_queries``)."""
+        return cw.dev_has_queries(*cw.split_records(list(examples)))
 
     def train(self, examples, workdir: Path, ctx, log) -> Path:
         self.pin()
-        self._checkout()
-        trn, dev = self.cw.split_records(list(examples))
+        trn, dev = cw.split_records(list(examples))
         log(f'{len(trn)} sentences to train on, {len(dev)} of them set aside for calibration.')
         work, staged = Path(workdir) / 'work', Path(workdir) / 'model'
         manifest = {'project_id': ctx.project_id, 'gloss_field': ctx.field_name,
                     'gloss_field_id': ctx.field_id, 'translation_field': ctx.translation_field}
-        try:
-            self.cw.train_model(work, staged, trn, dev, repo=self.repo, epochs=self.epochs,
-                                device=self.inner_device, manifest=manifest, log=log)
-        except SystemExit as e:  # a training script failed: the command's way to say it, not a host's
-            raise RuntimeError(str(e)) from None
+        cw.train_model(work, staged, trn, dev, repo=self.repo, epochs=self.epochs,
+                       device=self.inner_device, manifest=manifest, log=log)
         shutil.rmtree(work, ignore_errors=True)
         return staged
 
     def load(self, artifact: Path):
         self.pin()
-        self._checkout()
-        return self.cw.CwompModel(Path(artifact), self.repo, device=self.inner_device)
+        return cw.CwompModel(Path(artifact), self.repo, device=self.inner_device)
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
-        return self.cw.held_out_scores(model, list(examples))
+        return cw.held_out_scores(model, list(examples))

@@ -19,7 +19,9 @@ offered back to it as services.
 
 Both train and serve speak only Plaid's REST API, with an admin token
 (``--token-file``, a file holding a named API token). They share a home
-folder (``--home``, default ~/.local/share/plaid-models).
+folder (``--home``, default ~/.local/share/plaid-models). CWoMP, the
+default model, needs the ``cwomp`` extra:
+``pip install 'larc-plaid-models[cwomp]'``.
 """
 
 import argparse
@@ -76,6 +78,19 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
+def check_installed(plugins: Plugins, names) -> None:
+    """Stop with one plain line when a plug-in's libraries are missing (CWoMP:
+    the ``cwomp`` extra), before anything else is read or written."""
+    for name in names:
+        check = getattr(plugins.get(name), 'check_installed', None)
+        if check:
+            check()
+
+
+def plugins_in_use(home: Home) -> set:
+    return {r['plugin'] for r in (home.records.run(a.run_id) for a in home.records.all_active()) if r}
+
+
 def main(argv=None) -> None:
     try:
         sys.stdout.reconfigure(line_buffering=True)
@@ -84,10 +99,13 @@ def main(argv=None) -> None:
     args = parser().parse_args(argv)
     home = Home(args.home)
     if args.command == 'train':
+        if not args.dry_run:
+            check_installed(Plugins(args), [args.plugin])
         from .trainer import Trainer
         Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin,
                 dry_run=args.dry_run, retry_failed=args.retry_failed).run(args.project)
     elif args.command == 'serve':
+        check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file)).run_forever()
