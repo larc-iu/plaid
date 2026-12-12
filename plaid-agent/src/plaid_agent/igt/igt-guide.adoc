@@ -395,7 +395,7 @@ You work on it with the mouse:
 * **Ctrl/Cmd+wheel** zooms the timeline, and the wheel alone pans it.
 
 A ribbon above the ruler, tied to what is selected by a thin line, has a button to play it.
-For a segment or a proposal it also has **Split**, at playback, and **Merge**, with the next row.
+For a segment or a proposal it also has **Split**, at playback, **Merge**, with the next row, and last the row's own delete: the bin for a segment, the × for a proposal.
 Near either end of the timeline it stays in view, and it is gone while the selection is scrolled out of view.
 **Tab** reaches its buttons after **Fit**.
 
