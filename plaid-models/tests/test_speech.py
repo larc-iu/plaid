@@ -167,6 +167,33 @@ def test_a_first_pass_trains_speech_on_the_projects_one_split(tmp_path):
     assert sum(c['count'] for d in docs for c in d['eligibleSentences'] if c['unitId'] == F.ALIGN) == 48
 
 
+def test_the_recipe_takes_the_counts_the_training_used_and_scored_audio_is_forgotten(tmp_path):
+    class Counting(Spy):
+        def __init__(self):
+            super().__init__()
+            self.forgot = 0
+
+        def recipe(self, examples):
+            return [('model', 'trainSegments', len(examples))]
+
+        @staticmethod
+        def trained_recipe(artifact):
+            return [('model', 'trainSegments', 3), ('model', 'segmentsWithoutAudio', 2)]
+
+        def forget_scored(self):
+            self.forgot += 1
+    spy = Counting()
+    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home, speech='sspy', spy=spy).run()
+    [r] = home.records.runs(F.PID, F.ALIGN)
+    recipe = home.records.recipe(r['id'])
+    assert ('model', 'trainSegments', 3) in recipe and ('model', 'segmentsWithoutAudio', 2) in recipe
+    assert [k for g, k, v in recipe].count('trainSegments') == 1
+    # Once per unit of the pass, after its training ended.
+    assert spy.forgot >= 1
+
+
 def test_only_checked_segments_train(tmp_path):
     client = F.FakeClient(F.project(SPEECH_ON, alignment=True),
                           sdocs(12) + sdocs(4, prefix='m', prov='machine') + sdocs(3, prefix='n', media=False))

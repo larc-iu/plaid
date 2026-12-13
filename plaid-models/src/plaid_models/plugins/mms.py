@@ -169,10 +169,18 @@ def warmup_factor(step: int, warmup_steps: int) -> float:
 
 
 def manifest_of(*, base: Optional[str], vocab: List[str], best_epoch, calibration_cer, epochs,
-                device: str) -> dict:
+                device: str, trained: Optional[dict] = None) -> dict:
+    """``trained``: the counts the training used, after the segments with no
+    audio were left out (``trained_counts``)."""
     return {'base_model': BASE_MODEL, 'base_digest': base, 'vocab_size': len(vocab),
             'sample_rate': sp.SAMPLE_RATE, 'best_epoch': best_epoch, 'calibration_cer': calibration_cer,
-            'device': device, 'epochs': epochs}
+            'device': device, 'epochs': epochs, 'trained': trained or {}}
+
+
+def trained_counts(trn: List[dict], cal: List[dict], left_out: int) -> dict:
+    """The recipe's counts of what a training used, by their recipe keys."""
+    return {'trainSegments': len(trn), 'calibrationSegments': len(cal),
+            'trainSeconds': round(sum(e['end'] - e['start'] for e in trn), 1), 'segmentsWithoutAudio': left_out}
 
 
 def read_model_files(artifact: Path) -> tuple:
@@ -379,6 +387,9 @@ class MmsPlugin:
         #: The client scoring downloads recordings with (``bind_client``).
         self.client = None
         self._host: Optional[SpeechHost] = None
+        #: The last ``score``'s held-out audio, by its segments, for the next
+        #: ``score`` of the same set (the incumbent's), until ``forget_scored``.
+        self._scored: Optional[tuple] = None
 
     @classmethod
     def add_arguments(cls, parser) -> None:
@@ -580,13 +591,21 @@ class MmsPlugin:
         (staged / VOCAB_FILE).write_text(json.dumps(vocab, ensure_ascii=False), encoding='utf-8')
         (staged / MANIFEST).write_text(json.dumps(manifest_of(
             base=base_digest(self.base_folder), vocab=vocab, best_epoch=best_epoch, calibration_cer=best,
-            epochs=epochs, device=device), indent=1), encoding='utf-8')
+            epochs=epochs, device=device, trained=trained_counts(trn, cal, len(examples) - len(usable))), indent=1),
+            encoding='utf-8')
         log(f'Kept epoch {best_epoch}, calibration CER {best:.4f}.')
         del loss, enc, labels, model, optimizer, scheduler, trained, adapters, best_state, audio
         gc.collect()
         if device.startswith('cuda'):
             torch.cuda.empty_cache()
         return staged
+
+    @staticmethod
+    def trained_recipe(artifact: Path) -> List[tuple]:
+        """The recipe rows of what the training in ``artifact`` used, in place
+        of the counts ``recipe`` gave before any audio was decoded."""
+        manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
+        return [('model', k, v) for k, v in (manifest.get('trained') or {}).items()]
 
     def _model_files(self, artifact: Path) -> tuple:
         """-> (manifest, vocabulary), after the refusal of another base model."""
@@ -634,13 +653,22 @@ class MmsPlugin:
         if self.client is None:
             raise RuntimeError('MMS scores on recordings it downloads, and was given no client.')
         model = self.load(artifact)
-        with tempfile.TemporaryDirectory(prefix='mms-score-', dir=self._work_folder()) as folder:
-            audio = load_audio(examples, Path(folder), self.client, self._decode, log)
+        key = tuple((e['id'], e['document_id'], e['start'], e['end']) for e in examples)
+        if self._scored is not None and self._scored[0] == key:
+            audio = self._scored[1]
+        else:
+            self._scored = None
+            with tempfile.TemporaryDirectory(prefix='mms-score-', dir=self._work_folder()) as folder:
+                audio = load_audio(examples, Path(folder), self.client, self._decode, log)
+            self._scored = (key, audio)
         # A segment whose recording could not be read is not scored: it says
         # nothing of the model. One past its recording's end is, as heard empty.
         examples = [e for e in examples if e['id'] in audio]
         clips = [sp.Clip(e['start'], e['end'], audio[e['id']]) for e in examples]
         return sp.score(examples, self.predict(model, clips))
+
+    def forget_scored(self) -> None:
+        self._scored = None
 
     def handle(self, model, request_data, response_helper, ctx) -> None:
         sp.transcribe_request(ctx.client, ctx, request_data, response_helper,

@@ -32,7 +32,7 @@ from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
-from .recipe import training_recipe
+from .recipe import plain, training_recipe
 from .records import now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
@@ -293,46 +293,75 @@ class Trainer:
         entry_types = project_entry_types(self.client, project)
         contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
         by_field, _, _ = self._examples(project, contexts, entry_types, {})
-        for u in units:
-            plugin = self.task_plugins[u.task]
-            by_doc = by_field[u.id]
+        try:
+            for u in units:
+                # The last unit's kept audio, never needed again.
+                self._forget_scored()
+                plugin = self.task_plugins[u.task]
+                by_doc = by_field[u.id]
 
-            def held_out(recorded):
-                held = set(recorded.get('held_out_ids') or [])
-                if recorded.get('unit') == DOCUMENT:
-                    return [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
-                return [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
-            for run in kept[u.id]:
-                recorded = run.get('split') or {}
-                examples = held_out(recorded)
-                if not examples:
-                    self.log(f'  {u.name} ({u.id}), run {run["id"]}: its held-out {TASKS[u.task].items} are gone. '
-                             'Kept as it was.')
-                    continue
-                scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
-                rows = scores.pop('sentences', None)
-                if rows is not None:
-                    document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
-                    write_report(self.home.report_path(project_id, u.id, run['id']),
-                                 _report(u.task, run['id'], rows, document_of))
-                # Its held-out count as scored now, so that its entry agrees with its report.
-                self.records.update_run(run['id'], scores=scores, split={**recorded, 'held_out': len(examples)})
-                self.log(f'  {u.name} ({u.id}), run {run["id"]}: held-out {_score(u.task, scores)} '
-                         f'on {len(examples)} {TASKS[u.task].items}.')
-            # The model block shows the model in use over the held-out set of
-            # the later candidate that lost to it (status.shown_run): score it
-            # again there too, as that candidate's incumbent scores.
-            a = self.records.active(project_id, u.id)
-            last = self.records.last_run(project_id, u.id, status='trained')
-            if (a and last and last.get('decision') == planner.KEEP and last.get('incumbent_run_id') == a.run_id
-                    and last.get('incumbent_scores') and last['id'] != a.run_id):
-                inc = self.records.run(a.run_id)
-                examples = held_out(last.get('split') or {})
-                if examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
-                    scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
-                    scores.pop('sentences', None)
-                    self.records.update_run(last['id'], incumbent_scores=scores)
+                def held_out(recorded):
+                    held = set(recorded.get('held_out_ids') or [])
+                    if recorded.get('unit') == DOCUMENT:
+                        return [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
+                    return [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
+                for run in kept[u.id]:
+                    recorded = run.get('split') or {}
+                    examples = held_out(recorded)
+                    if not examples:
+                        self.log(f'  {u.name} ({u.id}), run {run["id"]}: its held-out {TASKS[u.task].items} '
+                                 'are gone. Kept as it was.')
+                        continue
+                    scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
+                    rows = scores.pop('sentences', None)
+                    if rows is not None:
+                        document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
+                        write_report(self.home.report_path(project_id, u.id, run['id']),
+                                     _report(u.task, run['id'], rows, document_of))
+                    # Its held-out count as scored now, so that its entry agrees with its report.
+                    self.records.update_run(run['id'], scores=scores,
+                                            split={**recorded, 'held_out': len(examples)})
+                    self.log(f'  {u.name} ({u.id}), run {run["id"]}: held-out {_score(u.task, scores)} '
+                             f'on {len(examples)} {TASKS[u.task].items}.')
+                # The model block shows the model in use over the held-out set of
+                # the later candidate that lost to it (status.shown_run): score it
+                # again there too, as that candidate's incumbent scores.
+                a = self.records.active(project_id, u.id)
+                last = self.records.last_run(project_id, u.id, status='trained')
+                if (a and last and last.get('decision') == planner.KEEP
+                        and last.get('incumbent_run_id') == a.run_id
+                        and last.get('incumbent_scores') and last['id'] != a.run_id):
+                    inc = self.records.run(a.run_id)
+                    examples = held_out(last.get('split') or {})
+                    if examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
+                        scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
+                        scores.pop('sentences', None)
+                        self.records.update_run(last['id'], incumbent_scores=scores)
+        finally:
+            self._forget_scored()
         self._publish(project, shape)
+
+    def _amend_recipe(self, run_id: str, plugin, artifact: Path) -> None:
+        """Put in the recipe what the plug-in says its training used
+        (``trained_recipe``), in place of the rows of the same keys."""
+        trained = getattr(plugin, 'trained_recipe', None)
+        recipe = self.records.recipe(run_id)
+        if not trained or recipe is None:
+            return
+        try:
+            new = {(g, k): plain(v) for g, k, v in trained(artifact)}
+            rows = [(g, k, new.pop((g, k), v)) for g, k, v in recipe]
+            self.records.set_recipe(run_id, rows + [(g, k, v) for (g, k), v in new.items()])
+        except Exception:  # noqa: BLE001 - a recipe is a record, never a reason to fail
+            self.log(f'  The recipe of run {run_id} keeps the counts from before the training:\n'
+                     f'{traceback.format_exc()}')
+
+    def _forget_scored(self) -> None:
+        """Every plug-in drops what its last ``score`` kept for the next one."""
+        for plugin in self.plugins.made():
+            forget = getattr(plugin, 'forget_scored', None)
+            if forget:
+                forget()
 
     def _pass_units(self, shape: IgtShape) -> List[Unit]:
         """The units this pass trains: each of a task this pass has a plug-in for."""
@@ -458,7 +487,11 @@ class Trainer:
             self._record_split(project_id, documents, overrides, by_field, splits)
         self.decisions[project_id] = {}
         for u in live:
-            self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id], overrides)
+            try:
+                self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id],
+                                overrides)
+            finally:
+                self._forget_scored()
         self._publish(project, shape)
 
     def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
@@ -663,6 +696,7 @@ class Trainer:
             final.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(made), str(final))
             self.records.update_run(run_id, artifact_path=str(final))
+            self._amend_recipe(run_id, plugin, final)
             scores = dict(plugin.score(final, list(sp.held_out), self.log))
             free_memory()
             if predicts_nothing(u.task, scores):

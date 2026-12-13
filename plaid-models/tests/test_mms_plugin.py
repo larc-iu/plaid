@@ -274,6 +274,37 @@ def test_scoring_leaves_out_segments_whose_recording_could_not_be_read(tmp_path,
     assert [r['id'] for r in scores['sentences']] == ['a']
 
 
+def test_the_incumbent_is_scored_on_the_candidates_decoded_audio_until_forgotten(tmp_path, monkeypatch):
+    p = MmsPlugin(home=tmp_path)
+    p.client = object()
+    loads = []
+    monkeypatch.setattr(p, 'load', lambda artifact: str(artifact))
+    monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log:
+                        loads.append([e['id'] for e in examples]) or {e['id']: [0.0] * 10 for e in examples})
+    monkeypatch.setattr(p, 'predict', lambda model, clips: ['x' for _ in clips])
+    held = [{'id': 'a', 'document_id': 'd1', 'start': 0.0, 'end': 1.0, 'text': 'x'}]
+    p.score(tmp_path / 'candidate', held, lambda m: None)
+    p.score(tmp_path / 'incumbent', held, lambda m: None)
+    assert loads == [['a']]
+    other = [{**held[0], 'end': 2.0}]
+    p.score(tmp_path / 'candidate', other, lambda m: None)
+    assert loads == [['a'], ['a']]
+    p.forget_scored()
+    assert p._scored is None
+    p.score(tmp_path / 'candidate', other, lambda m: None)
+    assert len(loads) == 3
+
+
+def test_the_trained_recipe_is_the_manifests_counts(tmp_path):
+    trn = [{'id': 'a', 'start': 0.0, 'end': 1.25}, {'id': 'b', 'start': 2.0, 'end': 3.0}]
+    manifest = mms.manifest_of(base='x', vocab=list(mms.SPECIALS), best_epoch=1, calibration_cer=0.5, epochs=[],
+                               device='cpu', trained=mms.trained_counts(trn, trn[:1], 4))
+    (tmp_path / mms.MANIFEST).write_text(json.dumps(manifest))
+    assert MmsPlugin.trained_recipe(tmp_path) == [
+        ('model', 'trainSegments', 2), ('model', 'calibrationSegments', 1), ('model', 'trainSeconds', 2.2),
+        ('model', 'segmentsWithoutAudio', 4)]
+
+
 def test_scoring_needs_the_trainers_client(tmp_path):
     with pytest.raises(RuntimeError, match='no client'):
         MmsPlugin(home=tmp_path).score(tmp_path, [], lambda m: None)

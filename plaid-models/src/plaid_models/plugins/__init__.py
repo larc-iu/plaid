@@ -23,6 +23,13 @@ host looks up with ``getattr`` and skips when absent:
 - ``task``: the task it trains, ``gloss`` (the default), ``translation`` or
   ``speech-to-text`` (``plaid_models.tasks``). The trainer runs one plug-in
   per task.
+- ``trained_recipe(artifact) -> rows``: recipe rows ``(group, key, value)``
+  of what a training used, read from its model folder once it is trained.
+  They replace the rows of the same keys, which ``recipe`` gave before the
+  training ran (MMS: the counts after segments with no audio are left out).
+- ``forget_scored()``: drops what ``score`` kept for the next ``score`` of
+  the same held-out set (MMS's decoded audio). The trainer calls it when a
+  unit's training or rescoring ends.
 - ``bind_client(client)``: takes the trainer's client before any ``score``,
   for a plug-in that reads more of the server than its examples (MMS
   downloads the held-out segments' recordings).
@@ -186,3 +193,7 @@ class Plugins:
                 raise KeyError(f'No plug-in "{name}". There are: {", ".join(sorted(classes))}.')
             self._made[name] = classes[name].from_args(self.args)
         return self._made[name]
+
+    def made(self) -> list:
+        """The plug-ins made so far."""
+        return list(self._made.values())
