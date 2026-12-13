@@ -127,7 +127,7 @@ test.afterAll(async () => {
 });
 
 async function transcribe(page, { overwrite = false } = {}) {
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   // Whisper asks for speech detection first, so the box starts on only on a
   // document with no segment and no proposal yet. A rerun starts with it off,
@@ -155,7 +155,9 @@ test('a second run replaces the unchecked segments and leaves the one a person r
 }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
-  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Speech-to-text' })).toBeEnabled({
+    timeout: 20_000,
+  });
 
   await transcribe(page);
   await expect(page.getByText('Added 3 segments.')).toBeVisible({ timeout: 30_000 });
@@ -250,7 +252,9 @@ test("a second person's edit to a row a run replaces is not saved, and both end 
 }, testInfo) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
-  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Speech-to-text' })).toBeEnabled({
+    timeout: 20_000,
+  });
   // Three machine segments, whatever the test before left.
   hear(SECOND);
   await transcribe(page, { overwrite: true });
@@ -329,7 +333,9 @@ test("a second person's edit to a row a run replaces is not saved, and both end 
 test('a segment whose text a person corrected on Baseline is kept', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
-  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Speech-to-text' })).toBeEnabled({
+    timeout: 20_000,
+  });
   hear(FIRST);
   await transcribe(page, { overwrite: true });
   await expect(page.getByLabel('Segment 2 text')).toHaveValue('tres', { timeout: 30_000 });

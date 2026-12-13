@@ -102,7 +102,7 @@ test('Transcribe sends the proposed segments to a service that takes them, and s
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
 
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
   await expect(dialog).toContainText(SERVICE.serviceName);
@@ -141,7 +141,7 @@ test('Transcribe waits in its dialog for the server to take the run, then shows 
     await route.continue();
   });
   const before = seen.length;
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
@@ -170,7 +170,7 @@ test('Transcribe closed while it waits shows its banner, and Stop frees the docu
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   await page.route(/\/services\/[^/]+\/requests/, () => {});
   const before = seen.length;
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Transcribe', exact: true })).toBeDisabled();
@@ -182,7 +182,7 @@ test('Transcribe closed while it waits shows its banner, and Stop frees the docu
   await banner.getByRole('button', { name: 'Stop' }).click();
   await expect(banner).toHaveCount(0, { timeout: 5000 });
   await expect(page.getByText('Stopped. The transcript is unchanged.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Speech-to-text' })).toBeEnabled();
   expect(seen.length).toBe(before);
   await page.unroute(/\/services\/[^/]+\/requests/);
 });
@@ -199,7 +199,7 @@ test('Transcribe says the server could not be reached when its request is lost o
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   await page.route(/\/services\/[^/]+\/requests/, (route) => route.abort('connectionreset'));
   const before = seen.length;
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(
@@ -222,7 +222,7 @@ test('Transcribe says the server could not be reached when its request is lost o
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   await expect.poll(kept, { timeout: 15000 }).toEqual([]);
   await expect(page.locator('[data-run-banner]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Transcribe' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Speech-to-text' })).toBeEnabled();
 });
 
 // The built-in detector has started when Detect is pressed: the model loads on
@@ -235,8 +235,8 @@ test('speech detection loads its model on the banner, and Stop ends a model that
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   // The service is chosen first. Speech detection alone is the last method.
   await dialog.getByRole('combobox').first().click();
   await page.getByRole('option', { name: 'Proposed segments only' }).click();
@@ -260,7 +260,7 @@ test('Transcribe stays open and says why when its service has gone', async ({ pa
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(SERVICE.serviceName);
 

@@ -127,8 +127,8 @@ test('with proposals on the document the box starts off, and Transcribe sends th
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   const before = { heard: heard.length, asked: asked.length };
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog.getByRole('checkbox', { name: 'Detect speech first' })).not.toBeChecked();
   await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
@@ -152,8 +152,8 @@ test('Transcribe with the box on detects speech first, then fills what detection
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   await expect(page.getByRole('button', { name: 'Detect speech' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog).toContainText(TRANSCRIBER.serviceName);
   const first = dialog.getByRole('checkbox', { name: 'Detect speech first' });
   await expect(first).not.toBeChecked();
@@ -197,8 +197,8 @@ test('with the box turned on over a segment, Transcribe sends only the stretches
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(1);
 
   const before = { heard: heard.length, asked: asked.length };
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   const box = dialog.getByRole('checkbox', { name: 'Detect speech first' });
   await expect(box).not.toBeChecked();
   await box.check();

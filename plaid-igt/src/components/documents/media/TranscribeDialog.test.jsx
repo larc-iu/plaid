@@ -88,7 +88,7 @@ afterEach(async () => {
   writeLock = null;
 });
 const opener = () =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Transcribe');
+  [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Speech-to-text');
 const dialog = () => document.querySelector('[role="dialog"]');
 const button = (text) =>
   [...dialog().querySelectorAll('button')].find((b) => b.textContent.trim() === text);

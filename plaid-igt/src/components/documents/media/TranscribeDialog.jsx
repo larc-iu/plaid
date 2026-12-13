@@ -51,7 +51,10 @@ export function TranscribeDialog({ mediaOps }) {
     alignmentTokens,
   } = mediaOps;
   const channels = useChosenChannels(channelSpeakers, channelCount);
+  // The run and its button are Transcribe. The page's button and the dialog
+  // are named for all they do, which includes proposing segments alone.
   const label = t('Transcribe');
+  const name = t('Speech-to-text');
 
   const segmentsOnly = transcribeSpot.isBuiltin;
   const service = transcribeSpot.service;
@@ -131,7 +134,7 @@ export function TranscribeDialog({ mediaOps }) {
   return (
     <>
       <ServiceRunButton
-        label={label}
+        label={name}
         icon={Mic}
         size="sm"
         onClick={() => setOpen(true)}
@@ -142,7 +145,7 @@ export function TranscribeDialog({ mediaOps }) {
       <ServiceRunDialog
         open={open}
         onOpenChange={setOpen}
-        title={label}
+        title={name}
         icon={Mic}
         description={description}
         className="sm:max-w-md"

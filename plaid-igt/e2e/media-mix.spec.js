@@ -209,8 +209,8 @@ test('speech detection lists the channels and labels each proposal with its spea
   await expect(page.locator('[data-channel-list]')).toBeVisible({ timeout: 20000 });
 
   // No transcription service here: the Method is proposed segments only.
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog).toContainText('Proposed segments only');
   const boxes = dialog.locator('[data-channel-checklist] input[type=checkbox]');
   await expect(boxes).toHaveCount(2);
@@ -222,7 +222,7 @@ test('speech detection lists the channels and labels each proposal with its spea
   // The dialog closes once the model has loaded, and the run shows on the
   // banner over the document. It ends in a toast saying what it found, and the
   // button that turned while it ran opens the dialog again.
-  const opener = page.getByRole('button', { name: 'Transcribe' });
+  const opener = page.getByRole('button', { name: 'Speech-to-text' });
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 150_000 });
   await expect(page.getByText(/^(Speech detection complete|Speech detection)$/)).toBeVisible({
@@ -293,8 +293,8 @@ test('a plain stereo recording plays as it is, with nothing extra on the Media t
     await shot(page, '06-plain-stereo');
 
     // Speech detection runs on the whole recording: no channel boxes.
-    await page.getByRole('button', { name: 'Transcribe' }).click();
-    const detect = page.getByRole('dialog', { name: 'Transcribe' });
+    await page.getByRole('button', { name: 'Speech-to-text' }).click();
+    const detect = page.getByRole('dialog', { name: 'Speech-to-text' });
     await expect(detect).toBeVisible();
     await expect(detect.locator('[data-channel-checklist]')).toHaveCount(0);
     await detect.getByRole('button', { name: 'Close Transcribe' }).click();

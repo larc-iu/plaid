@@ -158,7 +158,7 @@ test('a Transcribe request whose answer is lost keeps its run for a reload', asy
     await route.abort('connectionreset');
   });
   await page.route(/\/service-requests\//, (route) => route.abort('connectionreset'));
-  await page.getByRole('button', { name: 'Transcribe' }).click();
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 20000 });
@@ -237,8 +237,8 @@ test("a detection service's proposals on a small recording are kept", async ({ p
   await ready(page);
   // No transcription service here: the Method is proposed segments only, and
   // the one list is detection's.
-  await page.getByRole('button', { name: 'Transcribe' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await page.getByRole('button', { name: 'Speech-to-text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog).toContainText('Proposed segments only');
   await dialog.getByRole('combobox').click();
   await page.getByRole('option', { name: service.serviceName }).click();

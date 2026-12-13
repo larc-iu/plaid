@@ -246,7 +246,7 @@ A WAV that browsers cannot play, such as the ADPCM files ELAN and some recorders
 Any other file the browser cannot play is refused, as in `story.wav cannot be played in a browser (GSM 6.10 WAV).`
 Convert such a file to MP3 or PCM WAV with an audio editor first.
 
-The player is one row at the top of the tab, with **Transcribe**, **Keys and marks** and the trash for the recording at its end.
+The player is one row at the top of the tab, with **Speech-to-text**, **Keys and marks** and the trash for the recording at its end.
 **Keys and marks** lists the tab's keys and what each mark on a segment means.
 With the seek bar focused, **Home** and **End** go to the start and the end of the recording.
 A video shows beside the transcript on a wide screen and above the player on a narrow one.
@@ -352,7 +352,7 @@ A transcription service also makes each segment's text a sentence of its own.
 
 === Machine transcription
 
-**Transcribe**, in the player's row, has a transcription service write segments and their text into the document (see <<_services>>).
+**Speech-to-text**, in the player's row, opens a dialog whose **Transcribe** button has a transcription service write segments and their text into the document (see <<_services>>).
 Its dialog lists each transcription service under **Method**, and last **Proposed segments only**, which runs speech detection alone (see <<_speech_detection>>).
 
 A segment's text is marked as in the Analyze grid (see <<_provenance>>).
@@ -458,7 +458,7 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 
 == Speech detection
 
-**Proposed segments only**, the last method in the **Transcribe** dialog, detects speech in the recording and proposes where the utterances are.
+**Proposed segments only**, the last method in the **Speech-to-text** dialog, detects speech in the recording and proposes where the utterances are.
 The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead under **Speech detection**.
 
 A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
@@ -467,7 +467,7 @@ The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the di
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
-Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Transcribe** (see <<_machine_transcription>>).
+Proposals are kept with the document, so they can be transcribed another day, by someone else, or by **Speech-to-text** (see <<_machine_transcription>>).
 **Detect** replaces them.
 Detection proposes nothing over a segment it could not stand beside, so you can run it again after using some of what it proposed. A proposal with another speaker than the segment under it stays, as cross-talk.
 
