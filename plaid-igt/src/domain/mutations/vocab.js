@@ -7,7 +7,6 @@
 // link/create operation is identical either way.
 
 import {
-  stampInferred,
   mergeMetadata,
   metadataOps,
   createdId,
@@ -139,55 +138,6 @@ export const vocabMutations = {
         ],
       })),
     );
-  },
-
-  // Write link suggestions (autoLink.js) as unconfirmed machine links, the
-  // toolbar's "Accept suggestions": `proposals` is [{ tokenId, vocabItemId }],
-  // each token to its own entry. Every link, and every morpheme made for one
-  // (an unanalyzed word's), is stamped { prov: 'inferred', provSource } with
-  // the producer's own `detail` (the rule's model and version), for a person
-  // to confirm. Only a token with no link takes one: one already linked keeps
-  // its link, and a proposal whose entry or word is gone drops out. Shown at
-  // once, then sent as one batch: the morphemes, one bulk create of the links
-  // (no per-batch cap on it, so a whole document is one transaction), and the
-  // stored types the links take off. Returns the number of links written
-  // (false on failure). `kind` and `ref` are the write's operation.
-  async bulkLinkVocab(proposals, provSource, { detail, kind, ref } = {}) {
-    const metadata = stampInferred(provSource, { detail });
-    const { itemOf } = vocabIndex(this._vocabularies);
-    const wanted = (proposals || []).filter((p) => itemOf.has(p.vocabItemId));
-    if (!wanted.length) return 0;
-    const label = msg('Failed to link to the lexicon');
-    if (!this._canWrite(label)) return false;
-    const { ids, creates } = this._planMorphemes(
-      wanted.map((p) => p.tokenId),
-      undefined,
-      { stamp: metadata },
-    );
-    const plan = this._planLinks(
-      wanted.map((p, i) => ({ tokenId: ids[i], vocabItemId: p.vocabItemId, metadata })),
-      creates,
-    );
-    if (!plan.links.length) return 0;
-    this._applyRawPatch((next, info, vocabs) => this._showLinks(info, vocabs, plan));
-    const ok = await this._queueWrite(
-      label,
-      async () => {
-        const got = new Map();
-        let morphemes;
-        let readLinks;
-        const results = await this._client.batched(async (b) => {
-          morphemes = this._queueMorphemes(b, plan.creates);
-          readLinks = this._queueLinks(b, plan, morphemes.tokenRef);
-        });
-        morphemes.read(results, got);
-        readLinks(results, got);
-        this._settle(got);
-      },
-      undefined,
-      { kind, ref },
-    );
-    return ok ? plan.links.length : false;
   },
 
   // Links of several tokens, each to its own entry, in three parts so a write

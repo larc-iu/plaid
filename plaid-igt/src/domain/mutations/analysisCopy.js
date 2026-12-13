@@ -227,7 +227,7 @@ export const analysisCopyMutations = {
   // tokenId, vocabItemId }], each with its rule's source and provDetail. The
   // operation is a service run naming the copy rule when it writes any
   // analysis, else the link rule. Returns { analyses, links }, the counts
-  // written, or false on failure.
+  // written, or false on failure. Nothing left to write opens no operation.
   async acceptSuggestions({ analyses = [], links = [], analysisRule, linkRule }) {
     const todo = this._planAnalysisApply(analyses);
     if (todo === false) return false;
@@ -238,10 +238,12 @@ export const analysisCopyMutations = {
     if (!todo.length && !wantedLinks.length) return { analyses: 0, links: 0 };
     const label = msg('Failed to accept suggestions');
     if (!this._canWrite(label)) return false;
-    const plan = this._planAnalysesApply(
-      todo,
-      stampInferred(analysisRule.source, { detail: analysisRule.detail }),
-    );
+    const plan = todo.length
+      ? this._planAnalysesApply(
+          todo,
+          stampInferred(analysisRule.source, { detail: analysisRule.detail }),
+        )
+      : { words: [] };
     const { ids: planned, creates } = this._planMorphemes(
       wantedLinks.map((l) => l.tokenId),
       undefined,
@@ -255,6 +257,7 @@ export const analysisCopyMutations = {
       })),
       creates,
     );
+    if (!plan.words.length && !linkPlan.links.length) return { analyses: 0, links: 0 };
     this._showAnalysesApply(plan);
     if (linkPlan.links.length) {
       this._applyRawPatch((next, info, vocabs) => this._showLinks(info, vocabs, linkPlan));

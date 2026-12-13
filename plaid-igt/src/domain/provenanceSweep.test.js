@@ -345,11 +345,6 @@ const TABLE = {
   },
 
   // vocab.js
-  bulkLinkVocab: {
-    run: (d) => d.bulkLinkVocab(MACHINE_PROPOSALS, SOURCE),
-    contributor: MACH,
-    verifier: MACH,
-  },
   confirmVocabLink: {
     run: (d) => d.confirmVocabLink('m-1'),
     contributor: C,
@@ -495,6 +490,7 @@ const TABLE = {
     run: (d) =>
       d.acceptSuggestions({
         analyses: [{ wordTokenId: 'w-5', form: 'ran', analysis: analysisOf(d, 'w-2') }],
+        links: MACHINE_PROPOSALS,
         analysisRule: { source: SOURCE, ref: 'builtin:analysis-copy' },
         linkRule: { source: SOURCE, ref: 'builtin:precedent' },
       }),

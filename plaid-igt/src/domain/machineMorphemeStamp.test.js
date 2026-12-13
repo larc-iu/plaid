@@ -1,6 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from './test-helpers.js';
 
+// Accept suggestions with link suggestions alone (mutations/analysisCopy.js):
+// the number of links written, or false.
+const acceptLinks = async (doc, links, source = 'rule:test', { detail, ref } = {}) => {
+  const res = await doc.acceptSuggestions({
+    links,
+    linkRule: { source, detail, ref: ref ?? 'builtin:precedent' },
+    analysisRule: { source: 'rule:analysis-test', ref: 'builtin:analysis-copy' },
+  });
+  return res && res.links;
+};
+
 // What "Accept suggestions" writes for analyses alone (acceptSuggestions), as
 // Auto-analyze's copy step wrote them. The count of words written, or false.
 const applyAnalyses = async (doc, analyses, source, { detail } = {}) => {
@@ -50,7 +61,8 @@ describe('a morpheme made for a machine write', () => {
     const client = makeFakeClient();
     const doc = docAs(ANN, client);
     expect(doc.contributorId).toBe(ANN.id);
-    await doc.bulkLinkVocab(
+    await acceptLinks(
+      doc,
       [
         { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
         { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },

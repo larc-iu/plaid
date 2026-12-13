@@ -6,6 +6,17 @@ import {
   virtualMorphemeWordId,
 } from './virtualMorpheme.js';
 
+// Accept suggestions with link suggestions alone (mutations/analysisCopy.js):
+// the number of links written, or false.
+const acceptLinks = async (doc, links, source = 'rule:test', { detail, ref } = {}) => {
+  const res = await doc.acceptSuggestions({
+    links,
+    linkRule: { source, detail, ref: ref ?? 'builtin:precedent' },
+    analysisRule: { source: 'rule:analysis-test', ref: 'builtin:analysis-copy' },
+  });
+  return res && res.links;
+};
+
 // A word nobody has analyzed shows a morpheme that is not stored anywhere, and
 // the first write to it makes it real. These cover both halves: what derive
 // hands the editor, and what each mutation does when handed a virtual id.
@@ -229,7 +240,7 @@ describe('a gesture with nothing to act on', () => {
 // Auto-link can name an unanalyzed word's morpheme. That morpheme is made in
 // the same batch as the link to it, so a refused link leaves no bare morpheme
 // behind (REV-F-IGT O3).
-describe('bulkLinkVocab over unanalyzed words', () => {
+describe('Accept suggestions’ links over unanalyzed words', () => {
   const vocabularies = () => ({
     v1: { id: 'v1', items: [{ id: 'i-1', form: 'the' }], vocabLinks: [] },
   });
@@ -251,7 +262,8 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     const doc = linkDoc(client);
     const scans = vi.spyOn(doc, '_currentMorphemeId');
     expect(
-      await doc.bulkLinkVocab(
+      await acceptLinks(
+        doc,
         [
           { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
           { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
@@ -290,7 +302,8 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     });
     const looks = vi.spyOn(typed, '_typedMorphemes');
     expect(
-      await typed.bulkLinkVocab(
+      await acceptLinks(
+        typed,
         [
           { tokenId: 'm-1', vocabItemId: 'i-1' },
           { tokenId: 'm-2', vocabItemId: 'i-1' },
@@ -306,7 +319,8 @@ describe('bulkLinkVocab over unanalyzed words', () => {
   it('makes the morphemes and their links in one batch, the links naming them by ref', async () => {
     const client = makeFakeClient();
     const doc = linkDoc(client);
-    const n = await doc.bulkLinkVocab(
+    const n = await acceptLinks(
+      doc,
       [
         { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
         { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
@@ -335,7 +349,8 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     const client = makeFakeClient();
     const doc = linkDoc(client);
     expect(
-      await doc.bulkLinkVocab(
+      await acceptLinks(
+        doc,
         [
           { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
           { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
@@ -357,7 +372,8 @@ describe('bulkLinkVocab over unanalyzed words', () => {
       return batched(fn);
     };
     const doc = linkDoc(client);
-    const pending = doc.bulkLinkVocab(
+    const pending = acceptLinks(
+      doc,
       [
         { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
         { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
@@ -373,7 +389,7 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     expect(await pending).toBe(2);
     // A second write over the same tokens: linked already, nothing to do.
     expect(
-      await doc.bulkLinkVocab([{ tokenId: words[0].morphemes[0].id, vocabItemId: 'i-1' }], 'r'),
+      await acceptLinks(doc, [{ tokenId: words[0].morphemes[0].id, vocabItemId: 'i-1' }], 'r'),
     ).toBe(0);
   });
 
@@ -381,11 +397,13 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     const client = makeFakeClient();
     const doc = linkDoc(client);
     expect(
-      await doc.bulkLinkVocab([{ tokenId: 'virtual:w-gone', vocabItemId: 'i-1' }], 'rule:test'),
+      await acceptLinks(doc, [{ tokenId: 'virtual:w-gone', vocabItemId: 'i-1' }], 'rule:test'),
     ).toBe(0);
     expect(callsOf(client, 'tokens.bulkCreate')).toHaveLength(0);
     expect(callsOf(client, 'tokens.create')).toHaveLength(0);
     expect(callsOf(client, 'vocabLinks.bulkCreate')).toHaveLength(0);
+    // Nothing left to write opens no operation in the audit log.
+    expect(callsOf(client, 'beginOperation')).toHaveLength(0);
   });
 
   it('makes no morpheme on its own when the links are refused', async () => {
@@ -400,7 +418,7 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     client.documents.get = async () => buildRawDoc({ morphemes: [] });
     const doc = linkDoc(client);
     expect(
-      await doc.bulkLinkVocab([{ tokenId: 'virtual:w-1', vocabItemId: 'i-1' }], 'rule:test'),
+      await acceptLinks(doc, [{ tokenId: 'virtual:w-1', vocabItemId: 'i-1' }], 'rule:test'),
     ).toBe(false);
     expect(made).toEqual([]);
   });

@@ -289,6 +289,5 @@
   "Split the selected segment or proposal at playback": "Couper le segment ou la proposition sélectionnés à la lecture",
   "Merge the selected segment or proposal with the next": "Fusionner le segment ou la proposition sélectionnés avec le suivant",
   "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent",
-  "Failed to link to the lexicon": "Échec de la liaison au lexique",
   "Failed to accept suggestions": "Échec de l’acceptation des suggestions"
 }
