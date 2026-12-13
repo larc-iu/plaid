@@ -294,8 +294,9 @@ export const documentRows = (documents, status, overrides, channel) => {
 // ---------------------------------------------------------------------------
 // A training's held-out report (the channel's `report` answer).
 
+const text = (v) => (typeof v === 'string' ? v : '');
 const analysis = (a) =>
-  isObject(a) ? { morphemes: String(a.morphemes ?? ''), glosses: String(a.glosses ?? '') } : null;
+  isObject(a) ? { morphemes: text(a.morphemes), glosses: text(a.glosses) } : null;
 
 /** A report page's sentences, read: words with their analyses, nothing malformed. */
 export const reportSentences = (page) =>
@@ -307,7 +308,7 @@ export const reportSentences = (page) =>
       words: list(s.words)
         .filter(isObject)
         .map((w) => ({
-          form: String(w.form ?? ''),
+          form: text(w.form),
           expected: analysis(w.expected),
           predicted: analysis(w.predicted),
           correct: w.correct === true,

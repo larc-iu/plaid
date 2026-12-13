@@ -350,6 +350,13 @@ describe('a report', () => {
   });
 });
 
+it('reads a value that is not text as empty, never as [object Object]', () => {
+  const [s] = reportSentences({
+    sentences: [{ words: [{ form: { a: 1 }, expected: { morphemes: 3, glosses: ['x'] } }] }],
+  });
+  expect(s.words[0]).toMatchObject({ form: '', expected: { morphemes: '', glosses: '' } });
+});
+
 describe('the control service', () => {
   it('is running when discovery lists its id online', () => {
     expect(serviceLive([{ serviceId: 'trained-models' }], 'trained-models')).toBe(true);
