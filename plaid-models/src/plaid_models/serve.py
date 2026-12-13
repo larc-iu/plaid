@@ -42,6 +42,7 @@ from .home import Home, is_safe_id
 from . import settings
 from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
+from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import CONTROL_SERVICE_ID, extra_scores, project_status, publish, shown_run
 from .records import now_iso
@@ -116,6 +117,7 @@ NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
 NO_REPORT = 'This training has no report.'
 
 
+NO_RECIPE = 'This training has no recipe.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
@@ -153,7 +155,7 @@ def control_extras() -> dict:
     """No task, so no spot in the app offers the channel, and delegation, so
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
-                          'held-out report of a training, Train now, and Use this model for a kept model.',
+                          'held-out report and recipe of a training, Train now, and Use this model for a kept model.',
                           delegation=True)
     return extras
 
@@ -192,10 +194,12 @@ class ControlService(BaseService):
                                  request_data.get('wrong_only') is not False)
         elif action == 'train':
             result = host.train_now(pid, requester)
+        elif action == 'recipe':
+            result = host.recipe(pid, request_data.get('run_id'))
         elif action == 'use':
             result = host.use(pid, request_data.get('unit_id'), request_data.get('run_id'), requester)
         else:
-            raise Refusal(f'Unknown action {action!r}. One of: documents, report, train, use.')
+            raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use.')
         response_helper.complete(result)
 
 
@@ -394,6 +398,17 @@ class Host:
             raise Refusal('offset and limit must be whole numbers.') from None
         return {'unitId': run['field_id'], **report_page(report, offset, limit, wrong_only),
                 **extra_scores(run.get('scores'))}
+
+    def recipe(self, project_id: str, run_id) -> dict:
+        """The recipe of one of this project's trainings, with its times."""
+        run = self.records.run(run_id) if is_safe_id(run_id) else None
+        recipe = self.records.recipe(run['id']) if run and run['project_id'] == project_id \
+            and not run.get('closed_at') else None
+        if recipe is None:
+            raise Refusal(NO_RECIPE)
+        times = [('run', 'status', run['status']), ('run', 'startedAt', run.get('started_at')),
+                 ('run', 'finishedAt', run.get('finished_at'))]
+        return {'unitId': run['field_id'], 'runId': run['id'], 'rows': as_rows(times + recipe)}
 
     def is_maintainer(self, project_id: str, user_id: Optional[str]) -> bool:
         """Whether ``user_id`` maintains the project or is an admin, as the

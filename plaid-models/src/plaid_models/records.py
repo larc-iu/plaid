@@ -14,7 +14,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS left_use (
     seq INTEGER NOT NULL,          -- grows with every switch, newest highest
     left_at TEXT NOT NULL,
     PRIMARY KEY (project_id, field_id, run_id)
+);
+-- Each training's recipe (plaid_models.recipe), kept while its run is shown.
+CREATE TABLE IF NOT EXISTS recipes (
+    run_id TEXT PRIMARY KEY,
+    recipe TEXT NOT NULL           -- JSON [[group, key, value], ...]
 );
 CREATE TABLE IF NOT EXISTS field_state (
     project_id TEXT NOT NULL,
@@ -238,6 +243,27 @@ class Records:
                 'AND NOT r.artifact_deleted AND r.closed_at IS NULL AND u.run_id IS NOT ? '
                 'ORDER BY u.seq DESC LIMIT ?', (project_id, field_id, a.run_id if a else None, limit)).fetchall()]
 
+    def set_recipe(self, run_id: str, recipe: List[tuple]) -> None:
+        with self._conn() as c:
+            c.execute('INSERT OR REPLACE INTO recipes (run_id, recipe) VALUES (?, ?)',
+                      (run_id, json.dumps([list(r) for r in recipe], ensure_ascii=False)))
+
+    def recipe(self, run_id: str) -> Optional[List[tuple]]:
+        with self._conn() as c:
+            row = c.execute('SELECT recipe FROM recipes WHERE run_id = ?', (run_id,)).fetchone()
+        return [tuple(r) for r in json.loads(row['recipe'])] if row else None
+
+    def recipe_ids(self, project_id: str, field_id: str) -> set:
+        """The runs of a field that have a recipe."""
+        with self._conn() as c:
+            return {r['run_id'] for r in c.execute(
+                'SELECT x.run_id FROM recipes x JOIN runs r ON r.id = x.run_id '
+                'WHERE r.project_id = ? AND r.field_id = ?', (project_id, field_id)).fetchall()}
+
+    def delete_recipes(self, run_ids: Iterable[str]) -> None:
+        with self._conn() as c:
+            c.executemany('DELETE FROM recipes WHERE run_id = ?', [(r,) for r in run_ids])
+
     def deactivate(self, project_id: str, field_id: str) -> None:
         with self._conn() as c:
             c.execute('DELETE FROM active WHERE project_id = ? AND field_id = ?', (project_id, field_id))
@@ -279,6 +305,7 @@ class Records:
             c.execute('BEGIN IMMEDIATE')
             c.execute(f'DELETE FROM active WHERE {where}', args)
             c.execute(f'DELETE FROM left_use WHERE {where}', args)
+            c.execute(f'DELETE FROM recipes WHERE run_id IN (SELECT id FROM runs WHERE {where})', args)
             c.execute(f'DELETE FROM field_state WHERE {where}', args)
             if field_id is None:
                 c.execute('DELETE FROM project_split WHERE project_id = ?', (project_id,))

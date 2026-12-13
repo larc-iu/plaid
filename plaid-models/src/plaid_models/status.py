@@ -114,7 +114,8 @@ def model_status(run: dict) -> dict:
             'heldOutSentences': split.get('held_out'), **_scores(run.get('scores')), 'split': split.get('unit')}
 
 
-def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: bool) -> dict:
+def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: bool,
+                  has_recipe: bool = False) -> dict:
     """One training of a unit as its history shows it, with the run's own
     held-out set and scores (and the incumbent's on the same set, when it
     was compared)."""
@@ -137,6 +138,7 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
     # A kept model other than the one in use, which a maintainer may put in use.
     out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
     out['report'] = has_report and outcome != 'failed'
+    out['recipe'] = has_recipe
     return out
 
 
@@ -203,8 +205,9 @@ def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
             next_at[fid] = next_training_at(basis.get('eligible') or 0)
         kept = (records.kept_models(project_id, fid, settings.current().other_models_kept) + [a.run_id]
                 if a else [])
+        recipes = records.recipe_ids(project_id, fid)
         histories[fid] = [history_entry(r, a.run_id if a else None, kept,
-                                        home.report_path(project_id, fid, r['id']).is_file())
+                                        home.report_path(project_id, fid, r['id']).is_file(), r['id'] in recipes)
                           for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,

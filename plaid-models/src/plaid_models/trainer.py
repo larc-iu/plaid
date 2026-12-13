@@ -26,6 +26,7 @@ from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import Field, IgtShape, igt_shape, is_igt, models_enabled, read_overrides
+from .recipe import training_recipe
 from .records import now_iso
 from .reports import build_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
@@ -343,7 +344,7 @@ class Trainer:
             self._record_split(project_id, documents, overrides, by_field, splits)
         self.decisions[project_id] = {}
         for f in shape.gloss_fields:
-            self._field_pass(project, shape, f, contexts[f.id], by_field[f.id], versions, splits[f.id])
+            self._field_pass(project, shape, f, contexts[f.id], by_field[f.id], versions, splits[f.id], overrides)
         self._publish(project, shape)
 
     def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
@@ -429,7 +430,8 @@ class Trainer:
                       tuple(sp.get('held_out_ids') or ()),
                       (basis.get('snapshot') or {}).get('training_version')), run
 
-    def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions, sp: Split) -> None:
+    def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions, sp: Split,
+                    overrides: Optional[dict] = None) -> None:
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
         eligible = len(examples)
@@ -470,12 +472,13 @@ class Trainer:
                 self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
             return
         self.train_field(project, shape, f, ctx, by_doc, sp, eligible, digest, used, active_run,
-                         trigger=decision.reason)
+                         trigger=decision.reason, overrides=overrides)
 
     # --- one training run ---------------------------------------------------------
 
     def train_field(self, project, shape, f: Field, ctx: FieldContext, by_doc, sp: Split, eligible: int,
-                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None) -> str:
+                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None,
+                    overrides: Optional[dict] = None) -> str:
         pid = project['id']
         plugin = self.plugin
         run_id = self.records.add_run(
@@ -490,6 +493,9 @@ class Trainer:
         work = self.home.work_dir(run_id)
         final = self.home.model_dir(pid, f.id, run_id)
         try:
+            self.records.set_recipe(run_id, training_recipe(
+                plugin=plugin, trigger=trigger, digest=digest, split=sp, eligible=eligible,
+                overrides=overrides or {}, train_examples=sp.train))
             self.log(f'  Training {plugin.name} on {len(sp.train)} sentences (run {run_id})...')
             made = plugin.train(list(sp.train), work, ctx, self.log)
             final.parent.mkdir(parents=True, exist_ok=True)
@@ -556,6 +562,7 @@ class Trainer:
         a = self.records.active(project_id, field_id)
         kept = ({a.run_id, *self.records.kept_models(project_id, field_id, s.other_models_kept)} if a else set())
         shown = {r['id'] for r in self.records.history(project_id, field_id, s.history_length)} | kept
+        self.records.delete_recipes(self.records.recipe_ids(project_id, field_id) - shown)
         folder = self.home.reports_dir(project_id, field_id)
         if folder.is_dir():
             for p in folder.glob('*.json'):

@@ -27,8 +27,8 @@ offered back to it as services.
       Puts one of a field's kept models in use, as Use this model on the
       Models page does, and publishes the status.
 
-  python -m plaid_models status [--project ID]
-      Prints the records' view of each field.
+  python -m plaid_models status [--project ID] [--run ID]
+      Prints the records' view of each field, or one training's recipe.
 
 Every command reads the operator's settings from ``settings.toml`` in the
 home folder, if there is one (``plaid_models.settings``).
@@ -102,6 +102,7 @@ def parser() -> argparse.ArgumentParser:
     st = sub.add_parser('status', help='Print the records\' view of each field')
     _common(st, connect=False)
     st.add_argument('--project', default=None, metavar='ID')
+    st.add_argument('--run', default=None, metavar='ID', help='Print this training\'s recipe instead')
     return top
 
 
@@ -189,6 +190,12 @@ def main(argv=None) -> None:
             publish(client, project, project_status(home, args.project, [f.id for f in shape.gloss_fields]),
                     checked_at=now_iso())
         print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
+    elif args.command == 'status' and args.run:
+        recipe = home.records.recipe(args.run)
+        if recipe is None:
+            raise SystemExit(f'Training {args.run} has no recipe.')
+        for group, key, value in recipe:
+            print(json.dumps({'group': group, 'key': key, 'value': value}, ensure_ascii=False))
     elif args.command == 'status':
         for a in home.records.all_active():
             if args.project and a.project_id != args.project:

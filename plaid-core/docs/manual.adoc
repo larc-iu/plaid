@@ -2854,6 +2854,13 @@ A report is read only through `serve`, and only by members of its project.
 `python -m plaid_models rescore`, with the options the nightly pass takes, scores the model in use and the previous one of each field again on their own held-out sets, as those documents read now.
 It replaces their scores and reports and publishes the status, and trains nothing.
 
+=== Training recipes
+
+Each training records its recipe when it starts: the settings in force, the plug-in and its versions, the model's own hyperparameters as passed, the split, the data digest, the trigger, the code and library versions, and whether it ran on a CPU or a GPU.
+It holds no token, URL, path or user name.
+Members read it from a training's entry on the Models tab, and `python -m plaid_models status --run RUN` prints it.
+A recipe is kept as long as its training's report.
+
 === The GPU
 
 CWoMP's training spreads over every GPU it can see.

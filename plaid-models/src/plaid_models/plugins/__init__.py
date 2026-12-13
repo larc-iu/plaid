@@ -101,6 +101,14 @@ class ModelPlugin(Protocol):
         report's rows (see ``plaid_models.reports``): the trainer takes them
         out of the scores and keeps them as the run's report."""
 
+    def recipe(self, examples: List[dict]) -> List[tuple]:
+        """The plug-in's own rows of a training's recipe (``plaid_models.recipe``),
+        for a training on ``examples`` with this plug-in's options: ``(group,
+        key, value)``, each value a string, number, boolean or None. Every
+        hyperparameter as ``train`` will pass it, the device kind (``cpu`` or
+        ``gpu``, never a serial) and its libraries' versions, read without
+        importing them. Never a path, a token or a user name."""
+
     def load(self, artifact: Path) -> Any:
         """The model, loaded and ready to answer requests."""
 

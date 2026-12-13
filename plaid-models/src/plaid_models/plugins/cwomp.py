@@ -27,6 +27,7 @@ from typing import List, Optional, Tuple
 
 from plaid_client import TASKS, Param
 
+from ..recipe import library_version
 from . import cwomp_model as cw
 
 #: CWoMP's own code, where its training scripts and the model expect to
@@ -217,6 +218,28 @@ class CwompPlugin:
     def examples(self, doc, ctx) -> List[dict]:
         return cw.document_records(doc, ctx.shape.layers, ctx.field_name, ctx.translation_field,
                                    ctx.entry_types)
+
+    def recipe(self, examples) -> List[tuple]:
+        """The training's own rows (``plaid_models.recipe``): CWoMP's commit,
+        the calibration split, each stage's config as its script resolves it,
+        the device kind and the library versions, all read from what
+        ``train`` passes, none retyped."""
+        trn, dev = cw.split_records(list(examples))
+        epochs = cw.training_epochs(len(trn), self.epochs)
+        overrides = cw.stage_overrides(epochs)
+        gpu = self.inner_device != 'cpu' and (self.inner_device is not None or machine_gpu_count() > 0)
+        rows = [('model', 'cwompCommit', cw.CWOMP_COMMIT),
+                ('model', 'trainSentences', len(trn)),
+                ('model', 'calibrationSentences', len(dev)),
+                ('model', 'calibrationSalt', cw.CALIBRATION_SALT),
+                ('model', 'epochsFromCommandLine', self.epochs)]
+        for stage in cw.STAGES:
+            config = cw.resolved_stage_config(self.repo, stage, overrides[stage])
+            rows += [(f'stage.{stage}', k, v) for k, v in sorted(config.items())]
+        rows += [('environment', 'device', 'gpu' if gpu else 'cpu')]
+        rows += [('libraries', name, library_version(name))
+                 for name in ('torch', 'sentence-transformers', 'transformers', 'hydra-core', 'numpy')]
+        return rows
 
     def can_train(self, examples) -> bool:
         """Whether the calibration set ``train`` carves gives CWoMP's own

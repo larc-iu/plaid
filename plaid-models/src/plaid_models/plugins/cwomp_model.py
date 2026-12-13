@@ -687,6 +687,51 @@ def validation_records(trn: List[dict], dev: List[dict]) -> List[dict]:
     return out
 
 
+def training_epochs(train_sentences: int, epochs: Optional[int] = None) -> int:
+    """The epochs of each stage: ``--cwomp-epochs`` if given, else the
+    settings' (the paper's appendix A.1: 100, and 1000 for a corpus as
+    small as Gitksan's 31 sentences)."""
+    cs = settings.current().cwomp
+    return epochs or (cs.small_corpus_epochs if train_sentences < cs.small_corpus_sentences else cs.epochs)
+
+
+#: The Hydra configs of CWoMP's three stages, in the vendored copy.
+STAGES = ('make_lexicons', 'train_retrieval', 'train_pointer')
+
+
+def stage_overrides(epochs: int) -> Dict[str, List[str]]:
+    """The Hydra overrides each stage's script is run with, ``key=value``,
+    the paper's settings (appendix A.1: encoder batch 128, decoder batch
+    32). The pointer stage also gets the trained encoder's path."""
+    return {
+        'make_lexicons': [f'language={LANGUAGE}'],
+        'train_retrieval': [f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={epochs}',
+                            'learning_rate=2e-5', 'warmup_steps=100'],
+        'train_pointer': [f'language={LANGUAGE}', 'batch_size=32', f'num_epochs={epochs}', 'learning_rate=1e-4'],
+    }
+
+
+#: Config keys that hold a path or a run's own folder: never in a recipe.
+PATH_KEYS = {'output_dir', 'retrieval_model_path'}
+
+
+def resolved_stage_config(repo: Path, stage: str, overrides: List[str]) -> Dict[str, object]:
+    """A stage's config as Hydra resolves it here: the vendored YAML with
+    the overrides applied (the configs have no defaults list or
+    interpolation), less the path keys and the ones still unset."""
+    import yaml
+    config = yaml.safe_load((Path(repo) / 'config' / 'hydra' / f'{stage}.yaml').read_text(encoding='utf-8')) or {}
+    for o in overrides:
+        key, _, value = o.partition('=')
+        config[key] = yaml.safe_load(value)
+
+    def number(v):  # PyYAML reads 2e-5 as text, where Hydra reads a float
+        if isinstance(v, str) and re.fullmatch(r'[-+]?\d+(\.\d*)?[eE][-+]?\d+', v):
+            return float(v)
+        return v
+    return {k: number(v) for k, v in config.items() if k not in PATH_KEYS and v != '???'}
+
+
 def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, repo: Path,
                 epochs: Optional[int], device=None, manifest: dict, log=print) -> 'CwompModel':
     """Train CWoMP on `trn` in `work`, leave what serving needs in `staged`,
@@ -705,20 +750,14 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     write_split(data / f'{LANGUAGE_CODE}-train', trn)
     write_split(data / f'{LANGUAGE_CODE}-dev', validation_records(trn, dev))
 
-    # The paper's settings (appendix A.1): encoder batch 128, decoder batch
-    # 32, 100 epochs each, 1000 for a corpus as small as Gitksan's 31 sentences.
-    cs = settings.current().cwomp
-    epochs = epochs or (cs.small_corpus_epochs if len(trn) < cs.small_corpus_sentences else cs.epochs)
+    epochs = training_epochs(len(trn), epochs)
+    steps = stage_overrides(epochs)
     python = sys.executable
-    run_step(python, 'make_lexicons.py', [f'language={LANGUAGE}'], work, log)
-    run_step(python, 'train_retrieval.py', [
-        f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={epochs}', 'learning_rate=2e-5',
-        'warmup_steps=100'], work, log)
+    run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log)
+    run_step(python, 'train_retrieval.py', steps['train_retrieval'], work, log)
     retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
     encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
-    run_step(python, 'train_pointer.py', [
-        f'language={LANGUAGE}', f'retrieval_model_path={encoder}', 'batch_size=32',
-        f'num_epochs={epochs}', 'learning_rate=1e-4'], work, log)
+    run_step(python, 'train_pointer.py', [*steps['train_pointer'], f'retrieval_model_path={encoder}'], work, log)
     # The best model by validation F1, which train_pointer saves only when an
     # epoch scores above 0, else the last epoch's.
     pointer = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}'

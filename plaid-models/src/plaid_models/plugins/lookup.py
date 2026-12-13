@@ -99,6 +99,10 @@ class LookupPlugin:
                 out.append({'id': s['id'], 'words': words})
         return out
 
+    def recipe(self, examples) -> list:
+        """No hyperparameter: it only counts."""
+        return [('environment', 'device', 'cpu')]
+
     def train(self, examples, workdir: Path, ctx, log) -> Path:
         counts: Dict[str, Counter] = {}
         for ex in examples:

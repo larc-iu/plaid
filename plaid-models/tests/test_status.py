@@ -50,7 +50,7 @@ def test_a_history_entry_of_a_kept_run_a_failed_one_and_the_one_in_use():
         'outcome': 'kept-incumbent', 'eligibleSentences': 30, 'split': 'document', 'trainSentences': 25,
         'heldOutSentences': 5, 'wordAccuracy': 0.5, 'heldOutWords': 10, 'heldOutCorrectWords': 5,
         'incumbent': {'runId': 'r1', 'wordAccuracy': 0.7, 'heldOutWords': 10, 'heldOutCorrectWords': 7},
-        'inUse': False, 'canUse': False, 'report': True}
+        'inUse': False, 'canUse': False, 'report': True, 'recipe': False}
     # A kept model other than the one in use may be put in use, the one in use not.
     assert history_entry(kept, 'r1', ['r1', 'r2'], True)['canUse'] is True
     assert history_entry(kept, 'r2', ['r2'], True)['canUse'] is False
