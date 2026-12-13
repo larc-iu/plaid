@@ -418,13 +418,16 @@ def test_reports_of_runs_off_the_history_are_deleted(tmp_path, monkeypatch):
     monkeypatch.setattr(status_module, 'HISTORY_LIMIT', 2)
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
-    for _ in range(3):
+    for _ in range(4):
         trainer(client, home, force=True).run()
     runs = home.records.runs(F.PID, F.GLOSS)
-    assert len(runs) == 3
+    assert len(runs) == 4
+    # The first is the model in use (the later ones tie and lose to it), so
+    # its report stays for model.runId though its entry fell off.
+    assert home.records.active(F.PID, F.GLOSS).run_id == runs[0]['id']
     kept = sorted(p.stem for p in home.reports_dir(F.PID, F.GLOSS).glob('*.json'))
-    assert kept == sorted(r['id'] for r in runs[1:])
-    assert [h['runId'] for h in status_of(client)['units'][F.GLOSS]['history']] == [r['id'] for r in runs[:0:-1]]
+    assert kept == sorted([runs[0]['id']] + [r['id'] for r in runs[2:]])
+    assert [h['runId'] for h in status_of(client)['units'][F.GLOSS]['history']] == [r['id'] for r in runs[:1:-1]]
 
 
 def test_train_now_trains_an_unchanged_field_and_the_next_training_is_shown(tmp_path):

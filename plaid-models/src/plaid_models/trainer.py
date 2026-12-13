@@ -461,14 +461,17 @@ class Trainer:
 
     def _retain(self, project_id: str, field_id: str) -> None:
         """Delete the model folders of a field but the one in use and the one
-        before, and the reports of runs its history no longer shows."""
+        before, and the reports of runs its history no longer shows, but the
+        model in use's and the previous one's (the page opens the report of
+        ``model.runId`` too, which may be older than the history shown)."""
+        a = self.records.active(project_id, field_id)
         shown = {r['id'] for r in self.records.history(project_id, field_id, HISTORY_LIMIT)}
+        shown |= {a.run_id, a.previous_run_id} if a else set()
         folder = self.home.reports_dir(project_id, field_id)
         if folder.is_dir():
             for p in folder.glob('*.json'):
                 if p.stem not in shown:
                     p.unlink(missing_ok=True)
-        a = self.records.active(project_id, field_id)
         runs = {r['id']: r for r in self.records.runs(project_id, field_id)
                 if r.get('artifact_path') and not r.get('artifact_deleted')}
         for run_id in planner.artifacts_to_delete(runs, a.run_id if a else None, a.previous_run_id if a else None):
