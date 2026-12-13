@@ -603,7 +603,8 @@
 (def python-packages
   "The Python distributions a release publishes, in build order.
 
-  Just the client. **The assistant (`plaid-agent`, dist `larc-plaid-agent`) is
+  The client and the trained models (`plaid-models`, dist `larc-plaid-models`,
+  its PyPI publisher configured 2026-12-13). **The assistant (`plaid-agent`, dist `larc-plaid-agent`) is
   deliberately NOT here**: it does not go to PyPI yet (Luke's ruling,
   2026-09-12), and a distribution staged in dist-artifacts/ IS a distribution
   published, because release.yml uploads every wheel and sdist in there with
@@ -613,8 +614,9 @@
   publish down with it.
 
   `:pin-client?` stamps a package's `larc-plaid-client` floor to the release
-  version; nothing needs it while the client is the only entry."
-  [{:dir "plaid-client-py" :label "Python client"}])
+  version."
+  [{:dir "plaid-client-py" :label "Python client"}
+   {:dir "plaid-models" :label "Trained models" :pin-client? true}])
 
 (defn python-pyprojects []
   (mapv #(str (:dir %) "/pyproject.toml") python-packages))

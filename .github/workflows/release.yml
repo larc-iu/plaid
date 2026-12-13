@@ -220,7 +220,7 @@ jobs:
       # --- PyPI ----------------------------------------------------------------
       # Keyless via OIDC trusted publishing. Configure a trusted publisher (or a
       # pending publisher for the first release) on PyPI for EACH Python
-      # distribution `bb build` stages, which is `larc-plaid-client` alone: the
+      # distribution `bb build` stages, which are `larc-plaid-client` and `larc-plaid-models`: the
       # assistant does not go to PyPI yet, and this action uploads every
       # wheel/sdist in pydist/, so staging one IS publishing it (and an
       # unconfigured name 403s, taking the client's upload with it).
@@ -265,6 +265,7 @@ jobs:
           ## Clients
           - npm: \`npm install @larc-iu/plaid-client@$VER\`
           - PyPI: \`pip install --pre larc-plaid-client==$PYVER\`
+          - PyPI, trained models: \`pip install --pre 'larc-plaid-models[cwomp]==$PYVER'\`
 
           ## Assistants (optional)
           A bring-your-own-model chat assistant, for IGT projects, UD treebanks and UMR documents: the **Assistant** tab on a project page, and a panel beside a document. Users ask questions about the corpus, the lexicon or the annotation, or ask for edits; edits come back as a plan the user approves, then are applied under that user's own account. Nothing runs unless the instance operator starts the service:
