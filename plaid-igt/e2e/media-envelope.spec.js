@@ -5,10 +5,10 @@ import { createScratchProject } from './fixtureProject.js';
 // A PCM WAV's waveform comes from the envelope core computed at upload
 // (GET /documents/:id/media/envelope), sent gzipped and drawn as it arrives,
 // so on a slow line the stretch on screen is drawn within seconds, long
-// before the recording could have come down, and the recording is never read
-// whole for it: the player streams it by range, and the print is read by
-// range. Without the envelope (here, a 404) the tab reads the recording and
-// draws the very same picture. A throwaway project.
+// before the recording could have come down, and the recording is not read
+// whole for it: it is read whole once, to play from (PLAY_FROM_FILE_LIMIT),
+// and the print is read by range. Without the envelope (here, a 404) the tab
+// draws the very same picture from that one read. A throwaway project.
 
 const SECONDS = 600;
 const RATE = 16000;
@@ -77,7 +77,7 @@ const pictures = (page) =>
     ].map((c) => c.toDataURL()),
   );
 
-test('the waveform comes from the envelope on a slow line, and the recording is never read whole', async ({
+test('the waveform comes from the envelope on a slow line, before the recording could have come down', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -121,12 +121,13 @@ test('the waveform comes from the envelope on a slow line, and the recording is 
   const envelopeReads = reads.filter((r) => r.url.includes('/media/envelope?'));
   expect(envelopeReads).toHaveLength(1);
   expect(envelopeReads[0].url).toMatch(/[?&]v=/);
-  // Every read of the recording by script is by range: the print's. The
-  // element's own reads are media requests.
+  // The reads of the recording by script are the print's, by range, and one
+  // whole read, to play from, which at 4 Mbit/s takes nearly 40 s and which
+  // the waveform did not wait for. The element's own reads are media requests.
   const scriptReads = reads.filter(
     (r) => !r.url.includes('/media/envelope?') && r.type === 'fetch',
   );
-  expect(scriptReads.every((r) => r.range)).toBe(true);
+  expect(scriptReads.filter((r) => !r.range)).toHaveLength(1);
   console.log(
     `first stretch after ${firstMs} ms, waveform after ${tookMs} ms at 4 Mbit/s, ${reads.length} media requests`,
   );
@@ -167,8 +168,10 @@ test('without the envelope the tab reads the recording and draws the same pictur
   };
   const fromFile = await shot(true);
   const fromEnvelope = await shot(false);
+  // One whole read either way: the one to play from, which the waveform drawn
+  // from the file shares.
   expect(fromFile.wholeReads).toBe(1);
-  expect(fromEnvelope.wholeReads).toBe(0);
+  expect(fromEnvelope.wholeReads).toBe(1);
   expect(fromEnvelope.picture.length).toBeGreaterThan(0);
   expect(fromEnvelope.picture).toEqual(fromFile.picture);
 });

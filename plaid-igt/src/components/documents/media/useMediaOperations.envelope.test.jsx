@@ -7,7 +7,7 @@ import {
   fakeClient,
   fakeWriteLock,
 } from '@/test/mountDocumentHook.jsx';
-import { useMediaOperations } from './useMediaOperations.js';
+import { PLAY_FROM_FILE_LIMIT, useMediaOperations } from './useMediaOperations.js';
 import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
 import { VAD_METADATA_KEY } from '../../../domain/media/speechDetectionKey.js';
@@ -57,7 +57,8 @@ const deferred = () => {
 const recording = (name) => ({
   ok: true,
   status: 200,
-  blob: async () => ({ size: name.length, name }),
+  headers: new Headers({ 'Content-Length': String(name.length) }),
+  blob: async () => Object.assign(new Blob([name]), { name }),
 });
 const ENVELOPE = (() => {
   const b = readFileSync(
@@ -139,13 +140,27 @@ const mount = async ({ mediaEnvelope, metadata = {} } = {}) => {
     await settle();
     await settle();
   });
+  // The first read answers with a file longer than PLAY_FROM_FILE_LIMIT: read
+  // to play from, nobody having asked, it stops at the headers, and the file
+  // is read whole only once something asks. Asked for already, it is read.
+  await h.step(async () => {
+    fetches[0].resolve(tooLong);
+    await settle();
+    await settle();
+  });
   return Object.assign(h, { client });
 };
 
+const tooLong = {
+  ok: true,
+  status: 200,
+  headers: new Headers({ 'Content-Length': String(PLAY_FROM_FILE_LIMIT + 1) }),
+  blob: async () => new Blob(['x']),
+};
 const wholeReads = () => fetches.filter((f) => f.url === 'link:a');
 
 describe("useMediaOperations: core's envelope", () => {
-  it("draws core's envelope, asked at the recording's version, and reads no whole file", async () => {
+  it("draws core's envelope, asked at the recording's version, and asks for no whole file", async () => {
     const mediaEnvelope = vi.fn(async () => ENVELOPE);
     const h = await mount({ mediaEnvelope });
     expect(mediaEnvelope).toHaveBeenCalledWith('doc-1', {
@@ -158,7 +173,9 @@ describe("useMediaOperations: core's envelope", () => {
     expect(h.api.waveform.envelope.peaks.length).toBeGreaterThan(0);
     expect(h.api.channelCount).toBe(2);
     expect(h.api.waveform.needsFile).toBe(false);
-    expect(wholeReads()).toHaveLength(0);
+    // Only the read to play from, stopped at the headers.
+    expect(wholeReads()).toHaveLength(1);
+    expect(h.api.mediaBlob).toBeNull();
     // The print is still read by range.
     expect(rangePrint.calls).toEqual(['link:a']);
     await h.unmount();
@@ -192,17 +209,17 @@ describe("useMediaOperations: core's envelope", () => {
 
   it('speech detection reads the whole file it needs, and the run waits for it', async () => {
     const h = await mount({ mediaEnvelope: vi.fn(async () => ENVELOPE) });
-    expect(wholeReads()).toHaveLength(0);
+    expect(wholeReads()).toHaveLength(1);
     let run;
     await h.step(async () => {
       run = h.api.vad.detect();
       await settle();
     });
     expect(h.api.vad.status).toBe('running');
-    expect(wholeReads()).toHaveLength(1);
+    expect(wholeReads()).toHaveLength(2);
     expect(model.runs).toHaveLength(0);
     await h.step(async () => {
-      wholeReads()[0].resolve(recording('a'));
+      wholeReads()[1].resolve(recording('a'));
       await settle();
       await settle();
     });
@@ -227,7 +244,7 @@ describe("useMediaOperations: core's envelope", () => {
       await settle();
     });
     await h.step(async () => {
-      wholeReads()[0].reject(new Error('gone'));
+      wholeReads()[1].reject(new Error('gone'));
       await settle();
       await settle();
     });
@@ -241,7 +258,7 @@ describe("useMediaOperations: core's envelope", () => {
       mediaEnvelope: vi.fn(async () => ENVELOPE),
       metadata: { [VAD_METADATA_KEY]: { media: 'print:a', regions: [] } },
     });
-    expect(wholeReads()).toHaveLength(1);
+    expect(wholeReads()).toHaveLength(2);
     await h.unmount();
   });
 
@@ -251,13 +268,13 @@ describe("useMediaOperations: core's envelope", () => {
       mediaEnvelope: vi.fn(async () => ENVELOPE),
       metadata: { [VAD_METADATA_KEY]: { media: 'print:a', regions: [] } },
     });
-    expect(wholeReads()).toHaveLength(0);
+    expect(wholeReads()).toHaveLength(1);
     await kept.unmount();
     rangePrint.next = null;
     fetches = [];
     links = [];
     const none = await mount({ mediaEnvelope: vi.fn(async () => ENVELOPE) });
-    expect(wholeReads()).toHaveLength(0);
+    expect(wholeReads()).toHaveLength(1);
     await none.unmount();
   });
 });

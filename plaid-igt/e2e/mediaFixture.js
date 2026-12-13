@@ -7,14 +7,16 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // A throwaway project with one document: `body` as its baseline, `segments`
 // (`{ text, b, e, speaker? }`, each text found in the body in turn) as its
 // timed segments, a silent WAV of `seconds`, and `proposals` (`{ b, e,
-// speaker?, channel? }`) kept as speech detection's. Answers the ids and a
-// client. Delete with `client.projects.delete(projectId)`.
+// speaker?, channel? }`) kept as speech detection's. `wav`, the bytes of a
+// recording, stands in for the silent one. Answers the ids and a client.
+// Delete with `client.projects.delete(projectId)`.
 export async function mediaProject({
   name,
   body = '',
   segments = [],
   seconds = 30,
   proposals = null,
+  wav = null,
 }) {
   const client = new PlaidClient(CORE, readToken().token);
   const { projectId, documentId } = await createScratchProject({
@@ -38,7 +40,7 @@ export async function mediaProject({
   }
   await client.documents.uploadMedia(
     documentId,
-    new File([wavBytes(seconds)], `${name}.wav`, { type: 'audio/wav' }),
+    new File([wav ?? wavBytes(seconds)], `${name}.wav`, { type: 'audio/wav' }),
   );
   if (proposals) {
     const media = await fetch(`${CORE}/api/v1/documents/${documentId}/media`, {

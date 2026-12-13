@@ -259,9 +259,10 @@ const playerAndLane = (api) => (
 
 const mountBoth = (showElement, { recording = null } = {}) => {
   if (recording) {
+    // The whole file never arrives: the element plays the link throughout.
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => ({ ok: true, status: 200, blob: async () => ({ name: recording }) })),
+      vi.fn(() => new Promise(() => {})),
     );
   }
   const mediaLink = async () => ({ url: `link:${recording}`, expiresAt: '2026-10-09T23:00:00Z' });

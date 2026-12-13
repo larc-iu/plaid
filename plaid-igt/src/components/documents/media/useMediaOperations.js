@@ -116,6 +116,12 @@ const MEDIA_ERR_DECODE = 3;
 // another reason is not asked for again and again. Measured on the page's own
 // clock, which a wrong system clock cannot move.
 const RELINK_INTERVAL_MS = 5 * 60 * 1000;
+// A recording up to this size is read whole once the player has read its
+// header, and played from that copy once it is here (see `fileUrl`). Above
+// it, the player streams it by range, and the whole file is read only when
+// something needs it. 200 MB is about 20 minutes of CD-quality stereo WAV,
+// and the copy is held for as long as the tab shows the recording.
+export const PLAY_FROM_FILE_LIMIT = 200 * 1024 * 1024;
 
 // How long an ASR service may say NOTHING before the page gives up waiting.
 // Not a cap on the run: the client's clock restarts on every progress event.
@@ -368,12 +374,17 @@ export const useMediaOperations = () => {
   // the bandwidth from the element's first read, and the player waited seconds
   // for it.
   //
-  // And only once something needs it (`wantWhole`): the waveform when neither
-  // the browser's cache nor core has its envelope (core keeps one for a PCM
-  // WAV), speech detection when it runs, and the recording's print when the
-  // document keeps proposals and a read by range gave none. An hour of WAV is
-  // 700 MB, which the waveform no longer waits on and a reader who only reads
-  // the transcript never fetches.
+  // A recording of up to PLAY_FROM_FILE_LIMIT is read whole in any case, and
+  // the element plays that copy once it is here: streamed, every seek to a
+  // stretch the element has not read waits a round trip or more before it
+  // plays (the owner, 2026-12-13: "that pause also happens if i just seek
+  // somewhere and hit play"). A longer one is read whole only once something
+  // needs it (`wantWhole`): the waveform when neither the browser's cache nor
+  // core has its envelope (core keeps one for a PCM WAV), speech detection
+  // when it runs, and the recording's print when the document keeps proposals
+  // and a read by range gave none. An hour of WAV is 700 MB, which the
+  // waveform no longer waits on and a reader who only reads the transcript
+  // never fetches.
   const mediaSrcUrl = doc.document.mediaUrl;
   const documentId = doc.document.id;
   // `url` is the link the element plays. `key` is the versioned media URL,
@@ -436,7 +447,9 @@ export const useMediaOperations = () => {
     const reading = new AbortController();
     setIsLoadingMedia(true);
 
-    const readWhole = async (url) => {
+    // `limit`: read it only if it is no longer than that (the read nothing
+    // asked for, above).
+    const readWhole = async (url, limit = null) => {
       readWholeRef.current = null;
       try {
         const ask = envelopeAskRef.current;
@@ -444,15 +457,24 @@ export const useMediaOperations = () => {
           key: mediaSrcUrl,
           envelope: ask?.duration > 0 ? ask : null,
           signal: reading.signal,
+          limit,
         });
         setMedia((m) => ({ ...m, reading: read }));
         const blob = await read.blob;
         if (!cancelled) setMedia((m) => ({ ...m, blob }));
       } catch (error) {
+        if (cancelled) return;
+        // Too long to read unasked: streamed it stays, and read whole once
+        // something asks, at once if something asked meanwhile.
+        if (error?.overLimit) {
+          setMedia((m) => ({ ...m, reading: null }));
+          if (wholeGateRef.current.wanted) readWhole(url);
+          else readWholeRef.current = readWhole;
+          return;
+        }
         // The player does not need it. The waveform draws a flat line and
         // detection stays off, which say enough, until a renewed link reads
         // it again.
-        if (cancelled) return;
         readWholeRef.current = readWhole;
         for (const resolve of blobWaitersRef.current.splice(0)) resolve(null);
         console.error('Failed to read the whole recording:', error);
@@ -492,17 +514,20 @@ export const useMediaOperations = () => {
     };
   }, [client, documentId, mediaSrcUrl, setCurrentTime]);
 
-  // The whole-file read, once the element is done with its first one.
+  // The whole-file read, once the element is done with its first one, up to
+  // PLAY_FROM_FILE_LIMIT when nothing has asked for it.
   const startWaitingWhole = useCallback(() => {
     const readWhole = waitingWholeRef.current;
     waitingWholeRef.current = null;
-    if (readWhole && mediaUrlRef.current) readWhole(mediaUrlRef.current);
+    if (readWhole && mediaUrlRef.current) {
+      readWhole(mediaUrlRef.current, wholeGateRef.current.wanted ? null : PLAY_FROM_FILE_LIMIT);
+    }
   }, []);
   // The element is done with its first read of this recording: the print by
-  // range may start, and the whole-file read when something wants it.
+  // range may start, and the whole-file read.
   const elementDone = useCallback(() => {
     wholeGateRef.current.ready = true;
-    if (wholeGateRef.current.wanted) startWaitingWhole();
+    startWaitingWhole();
     if (printByRangeRef.current && mediaUrlRef.current) {
       printByRangeRef.current(mediaUrlRef.current);
     }
@@ -605,7 +630,31 @@ export const useMediaOperations = () => {
     if (notice) notifyWarning(notice.message, notice.title);
   }, [doc, doc.document.id, mediaSrcUrl]);
 
-  const authenticatedMediaUrl = media.url;
+  // The whole file, once it is here and no longer than PLAY_FROM_FILE_LIMIT,
+  // is what the element plays (`fileUrl`, a blob: URL of it), so that a seek
+  // anywhere plays at once. The element is handed it at its next pause, never
+  // in the middle of a play, and goes on from where it was (handleMediaLoaded).
+  // The URL is let go with the file: another recording, or the tab left.
+  const [fileUrl, setFileUrl] = useState(null);
+  useEffect(() => {
+    const blob = media.blob;
+    if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
+    const url = URL.createObjectURL(blob);
+    const el = mediaElementRef.current;
+    const swap = () => {
+      if (el) relinkRef.current.resume = { time: el.currentTime, playing: false };
+      setFileUrl(url);
+    };
+    if (!el || el.paused) swap();
+    else el.addEventListener('pause', swap, { once: true });
+    return () => {
+      el?.removeEventListener('pause', swap);
+      setFileUrl((u) => (u === url ? null : u));
+      URL.revokeObjectURL(url);
+    };
+  }, [media.blob]);
+  const srcUrl = fileUrl ?? media.url;
+  const authenticatedMediaUrl = srcUrl;
   const mediaBlob = media.blob;
   const mediaBlobKey = media.key;
 
@@ -743,9 +792,15 @@ export const useMediaOperations = () => {
   // reports it from `loadedmetadata`. The ref is for the callbacks below, which
   // keep their identity across renders.
   const [loadedUrl, setLoadedUrl] = useState(null);
-  const mediaReady = !!media.url && loadedUrl === media.url;
+  const mediaReady = !!srcUrl && loadedUrl === srcUrl;
+  // The link, for what reads the recording over the network. The element
+  // plays `srcUrl`, the link or the file once it is here.
   const mediaUrlRef = useRef(media.url);
   mediaUrlRef.current = media.url;
+  const srcUrlRef = useRef(srcUrl);
+  srcUrlRef.current = srcUrl;
+  const fileUrlRef = useRef(fileUrl);
+  fileUrlRef.current = fileUrl;
   const loadedUrlRef = useRef(null);
   const handleMediaLoaded = useCallback(
     (url) => {
@@ -774,7 +829,7 @@ export const useMediaOperations = () => {
   // The element, only once it has its file.
   const playableElement = useCallback(() => {
     const el = mediaElementRef.current;
-    const url = mediaUrlRef.current;
+    const url = srcUrlRef.current;
     return el && url && loadedUrlRef.current === url ? el : null;
   }, []);
 
@@ -1052,7 +1107,8 @@ export const useMediaOperations = () => {
   const readAhead = useCallback(
     (time) => {
       const el = playableElement();
-      if (!el || !el.paused || !Number.isFinite(time)) return;
+      // Nothing to read ahead once the element plays the whole file.
+      if (!el || !el.paused || !Number.isFinite(time) || fileUrlRef.current) return;
       const ahead = (readAheadRef.current ??= createReadAhead());
       countFinished();
       // Two seconds are enough for a play to start.
@@ -1066,7 +1122,7 @@ export const useMediaOperations = () => {
   useEffect(() => {
     readAheadsRef.current = { unplayed: 0, at: null };
     return () => readAheadRef.current?.stop();
-  }, [media.url]);
+  }, [media.url, fileUrl]);
   // The player sent elsewhere lets the read ahead go, which would otherwise
   // share the line with the player's own read. A play inside the stretch
   // still joins it, and is not counted.

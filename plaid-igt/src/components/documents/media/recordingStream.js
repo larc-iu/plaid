@@ -116,7 +116,7 @@ export async function readArriving(response, { envelope = null, post, now = () =
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   if (!response.body) {
     // Nothing to read as it comes: the file whole, and its envelope from it.
-    post({ type: 'head', total: null });
+    post({ type: 'head', total: totalOf(response) });
     const file = await response.blob();
     post({ type: 'progress', loaded: file.size });
     post({ type: 'done', blob: file, result: null });

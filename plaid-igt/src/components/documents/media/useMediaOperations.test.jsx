@@ -105,7 +105,8 @@ const deferred = () => {
 const recording = (name) => ({
   ok: true,
   status: 200,
-  blob: async () => ({ size: name.length, name }),
+  headers: new Headers({ 'Content-Length': String(name.length) }),
+  blob: async () => Object.assign(new Blob([name]), { name }),
 });
 
 let fetches;
@@ -268,7 +269,9 @@ describe('useMediaOperations: the recording', () => {
       fetches[0].resolve(recording('b'));
       await settle();
     });
-    expect(h.api.authenticatedMediaUrl).toBe('link:b');
+    // The whole file of b is here, and the element plays it.
+    const file = h.api.authenticatedMediaUrl;
+    expect(file).toMatch(/^blob:/);
 
     // The recording the tab left behind answers late.
     await h.step(async () => {
@@ -277,7 +280,12 @@ describe('useMediaOperations: the recording', () => {
     });
 
     expect(fetches).toHaveLength(1);
-    expect(h.seq).toEqual([EMPTY, LOADING, { url: 'link:b', loading: false, error: null }]);
+    expect(h.seq).toEqual([
+      EMPTY,
+      LOADING,
+      { url: 'link:b', loading: false, error: null },
+      { url: file, loading: false, error: null },
+    ]);
     expect(h.api.mediaBlob.name).toBe('b');
     await h.unmount();
   });
@@ -557,6 +565,73 @@ const fakeMediaElement = (refusals, over = {}) => ({
   addEventListener: vi.fn(),
   removeEventListener: vi.fn(),
   ...over,
+});
+
+// A recording no longer than PLAY_FROM_FILE_LIMIT is read whole once the
+// element has its header, and the element plays that copy once it is here, so
+// a seek plays at once rather than a round trip later (the owner, 2026-12-13).
+describe('useMediaOperations: playing from the whole file', () => {
+  const element = (over = {}) =>
+    Object.assign(new EventTarget(), {
+      volume: 0,
+      defaultPlaybackRate: 1,
+      playbackRate: 1,
+      currentTime: 0,
+      duration: 300,
+      paused: true,
+      buffered: { length: 0 },
+      play: vi.fn(async () => {}),
+      pause: vi.fn(),
+      ...over,
+    });
+
+  it('plays the file once it is here, from where playback was, and lets it go with the recording', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const h = await mountMedia();
+    const el = element({ currentTime: 42 });
+    await loadRecording(h, el);
+    // Read with nobody asking, as soon as the element has its header.
+    expect(fetches.map((f) => f.url)).toEqual(['link:a']);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    const file = h.api.authenticatedMediaUrl;
+    expect(file).toMatch(/^blob:/);
+    // Nothing moves or plays the element until it has read the file.
+    expect(h.api.mediaReady).toBe(false);
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(file));
+    expect(h.api.mediaReady).toBe(true);
+    expect(el.currentTime).toBe(42);
+    expect(el.play).not.toHaveBeenCalled();
+    // Another recording: the file's URL is let go.
+    await h.setInputs({ doc: withMedia('/api/v1/documents/doc-1/media?v=b') });
+    expect(revoke).toHaveBeenCalledWith(file);
+    expect(h.api.authenticatedMediaUrl).toBeNull();
+    await h.unmount();
+  });
+
+  it('hands a playing element the file at its next pause, not in the middle of the play', async () => {
+    const h = await mountMedia();
+    const el = element({ paused: false });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    expect(h.api.authenticatedMediaUrl).toBe('link:a');
+    el.paused = true;
+    el.currentTime = 7;
+    await h.step(() => el.dispatchEvent(new Event('pause')));
+    const file = h.api.authenticatedMediaUrl;
+    expect(file).toMatch(/^blob:/);
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(file));
+    expect(el.currentTime).toBe(7);
+    await h.unmount();
+  });
+  // A recording longer than the limit: useMediaOperations.envelope.test.jsx.
 });
 
 const press = (init) =>

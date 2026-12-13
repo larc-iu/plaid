@@ -46,8 +46,14 @@ const abortError = () => new DOMException('The read was stopped.', 'AbortError')
  * and rejects when the read fails or is stopped. `envelope` resolves to the
  * envelope computed on the way (wavEnvelope's shape), or null. `channels`
  * resolves to a WAV's channel count once its header is read, or null.
+ * With `limit` (bytes), a file longer than that, or of a length the server
+ * does not say, is not read: `blob` rejects with an error whose `overLimit`
+ * is true, as soon as the response's headers are in.
  */
-export function readRecording(url, { key = null, envelope = null, signal = null } = {}) {
+export function readRecording(
+  url,
+  { key = null, envelope = null, signal = null, limit = null } = {},
+) {
   const blob = deferred();
   const computed = deferred();
   const channels = deferred();
@@ -124,6 +130,12 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
     if (done || failed) return;
     if (message.type === 'head') {
       total = message.total;
+      if (limit !== null && (total === null || total > limit)) {
+        fail(
+          Object.assign(new Error('The recording is longer than the limit.'), { overLimit: true }),
+        );
+        return;
+      }
       showSoon();
     } else if (message.type === 'progress') {
       loaded = message.loaded;
@@ -160,7 +172,8 @@ export function readRecording(url, { key = null, envelope = null, signal = null 
     const controller = new AbortController();
     stop = () => controller.abort();
     try {
-      const response = await fetch(url, { signal: controller.signal });
+      // Out of the HTTP cache, as in the worker (recordingReadWorker.js).
+      const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
       await readArriving(response, { envelope: null, post: handle });
     } catch (error) {
       fail(error);

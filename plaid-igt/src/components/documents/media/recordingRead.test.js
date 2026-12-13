@@ -199,4 +199,34 @@ describe('readRecording', () => {
     expect(await reading.envelope).toBeNull();
     expect(workers[0].terminated).toBe(true);
   });
+
+  it('with a limit, reads a file within it and stops at the headers of one past it', async () => {
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('fetch', served());
+    const within = readRecording('link:rec', { limit: wav.length });
+    expect((await within.blob).size).toBe(wav.length);
+    const past = readRecording('link:rec', { limit: wav.length - 1 });
+    await expect(past.blob).rejects.toMatchObject({ overLimit: true });
+    expect(workers[1].terminated).toBe(true);
+  });
+
+  it('with a limit, does not read a file whose length the server does not say', async () => {
+    vi.stubGlobal('Worker', undefined);
+    vi.stubGlobal(
+      'fetch',
+      // A length on a compressed body is not the file's.
+      vi.fn(
+        async () =>
+          new Response(wav, {
+            headers: {
+              'Content-Type': 'audio/wav',
+              'Content-Encoding': 'br',
+              'Content-Length': '9',
+            },
+          }),
+      ),
+    );
+    const reading = readRecording('link:rec', { limit: 10 * wav.length });
+    await expect(reading.blob).rejects.toMatchObject({ overLimit: true });
+  });
 });

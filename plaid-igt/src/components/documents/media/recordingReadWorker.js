@@ -5,7 +5,10 @@ import { readArriving } from './recordingStream.js';
 
 self.onmessage = async ({ data: { url, envelope } }) => {
   try {
-    const response = await fetch(url);
+    // Kept out of the HTTP cache: a read writing the link's cache entry holds
+    // it, and the player's range requests on the same link waited behind it
+    // until the whole file was in. The page keeps the file it gets.
+    const response = await fetch(url, { cache: 'no-store' });
     await readArriving(response, {
       envelope,
       post: (message, transfer) => self.postMessage(message, transfer ?? []),
