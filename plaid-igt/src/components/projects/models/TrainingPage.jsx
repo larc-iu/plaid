@@ -150,6 +150,8 @@ const Report = ({ runId, request, projectId, names, entry }) => {
         }));
       } catch (err) {
         if (mine !== asked.current) return;
+        // A first page that fails leaves no list, so the line stands alone.
+        if (!keep) setState(null);
         setFailed(
           err?.notLive ? notRunningLine() : err?.message || t('Failed to read the report.'),
         );
@@ -160,8 +162,9 @@ const Report = ({ runId, request, projectId, names, entry }) => {
     [request, runId, wrongOnly],
   );
 
+  // The list shown stays until the other one lands: clearing it would take the
+  // toggle away under the keyboard's focus.
   useEffect(() => {
-    setState(null);
     load(0, false);
   }, [load]);
 
