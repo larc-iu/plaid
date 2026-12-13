@@ -527,12 +527,8 @@ const CONFIG_KEYS = {
     'project.tagsetValueDescription',
     'project.tagsetOrdered',
   ),
-  'projects igt.trainedModels': notData(
-    'the switch a model trainer outside the app reads, a server matter',
-  ),
-  'projects igt.trainedModelsSplit': notData(
-    'which documents a model trainer outside the app holds out, a server matter',
-  ),
+  'projects igt.trainedModels': covers('project.trainedModelFields'),
+  'projects igt.trainedModelsSplit': covers('project.trainedModelSplit'),
   'projects plaid.review': covers('project.reviewedMembers'),
   'projects plaid.research': covers('project.researchOptIn'),
   'projects plaid.tartan': covers('project.plaidSettings'),

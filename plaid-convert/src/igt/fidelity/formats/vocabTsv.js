@@ -60,6 +60,8 @@ export default {
     'project.speakers': NOT_A_VOCABULARY,
     'project.serviceDefaults': NOT_A_VOCABULARY,
     'project.autoAnalysis': NOT_A_VOCABULARY,
+    'project.trainedModelFields': NOT_A_VOCABULARY,
+    'project.trainedModelSplit': NOT_A_VOCABULARY,
     'project.compose': NOT_A_VOCABULARY,
     'project.exportPresets': NOT_A_VOCABULARY,
     'project.reviewedMembers': NOT_A_VOCABULARY,

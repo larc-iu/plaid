@@ -134,6 +134,8 @@ export const STRIPS = {
   'project.speakers': dropIgt('speakers'),
   'project.serviceDefaults': dropIgt('serviceDefaults'),
   'project.autoAnalysis': dropIgt('autoAnalysis'),
+  'project.trainedModelFields': dropIgt('trainedModels'),
+  'project.trainedModelSplit': dropIgt('trainedModelsSplit'),
   'project.compose': dropIgt('compose'),
   'project.exportPresets': dropIgt('export'),
   'project.reviewedMembers': (s) => {

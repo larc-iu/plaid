@@ -62,6 +62,8 @@ export default {
     'project.speakers': PROJECT_CONFIG,
     'project.serviceDefaults': PROJECT_CONFIG,
     'project.autoAnalysis': PROJECT_CONFIG,
+    'project.trainedModelFields': PROJECT_CONFIG,
+    'project.trainedModelSplit': PROJECT_CONFIG,
     'project.compose': PROJECT_CONFIG,
     'project.exportPresets': inherent(
       'The preset decides what the file holds, but the preset itself is not written into it.',

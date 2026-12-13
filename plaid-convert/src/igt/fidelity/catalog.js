@@ -37,6 +37,7 @@ import {
   isTokenIgnored,
   orthographyKey,
   orthographyName,
+  TRAINED_MODELS_SIDES,
 } from '../domain/igtConfig.js';
 import { CORE_VOCAB_FIELDS, RESERVED_ITEM_KEYS } from '../domain/vocabFields.js';
 
@@ -271,6 +272,19 @@ export const FEATURES = [
     key: 'project.exportPresets',
     what: 'saved export presets',
     detect: (s) => (igt(s).export?.presets || []).length,
+  },
+  {
+    key: 'project.trainedModelFields',
+    what: 'a field switched on for model training',
+    detect: (s) => count(Object.values(igt(s).trainedModels?.fields || {}), (on) => on === true),
+  },
+  {
+    key: 'project.trainedModelSplit',
+    what: 'a document a maintainer put on the training or held-out side for trained models',
+    detect: (s) =>
+      count(Object.values(igt(s).trainedModelsSplit || {}), (side) =>
+        TRAINED_MODELS_SIDES.includes(side),
+      ),
   },
   {
     key: 'project.reviewedMembers',

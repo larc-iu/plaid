@@ -326,6 +326,20 @@ export const FEATURE_COPY = {
     unit: 'setting',
     lost: msg('This format has no place for the automatic analysis settings.'),
   },
+  'project.trainedModelFields': {
+    group: 'settings',
+    unit: 'field',
+    lost: msg(
+      'This format has no place for the model training switch on {n, plural, one {# field} other {# fields}}.',
+    ),
+  },
+  'project.trainedModelSplit': {
+    group: 'settings',
+    unit: 'document',
+    lost: msg(
+      'This format has no place for the training or held-out side chosen for {n, plural, one {# document} other {# documents}}.',
+    ),
+  },
   'project.compose': {
     group: 'settings',
     unit: 'code',

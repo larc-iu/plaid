@@ -59,6 +59,8 @@ export default {
     'project.speakers': carried,
     'project.serviceDefaults': carried,
     'project.autoAnalysis': carried,
+    'project.trainedModelFields': carried,
+    'project.trainedModelSplit': carried,
     'project.compose': carried,
     'project.exportPresets': carried,
     'project.reviewedMembers': {

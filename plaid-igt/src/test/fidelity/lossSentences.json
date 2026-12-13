@@ -89,6 +89,16 @@
     null,
     null
   ],
+  "project.trainedModelFields": [
+    "This format has no place for the model training switch on 3 fields.",
+    null,
+    null
+  ],
+  "project.trainedModelSplit": [
+    "This format has no place for the training or held-out side chosen for 3 documents.",
+    null,
+    null
+  ],
   "project.compose": [
     "This format has no place for 3 compose codes.",
     "This format keeps only 2 of 3 compose codes.",

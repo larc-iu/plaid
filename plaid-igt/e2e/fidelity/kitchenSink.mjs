@@ -254,6 +254,8 @@ async function configureMain(client, projectId, contributorId) {
     'language',
     'en',
   );
+  // And switched on for model training (Models > Settings).
+  await set('trainedModels', { fields: { [span('sentence', 'Translation').id]: true } });
 
   await client.projects.setConfig(projectId, IGT_NAMESPACE, 'export', {
     presets: [newPreset('plaid-igt-json', discoverExportLayers(project), 'Archive')],
@@ -1119,6 +1121,11 @@ export async function buildKitchenSink(client, { suffix = '' } = {}) {
     document_ids: Object.fromEntries(listed.map((d, i) => [`doc${i}`, d.id])),
     layer_ids: { words: foreign.words.id },
     note: `first document ${listed[0].id}`,
+  });
+
+  // A document a maintainer held out of model training (Models > Settings).
+  await client.projects.setConfig(projectId, IGT_NAMESPACE, 'trainedModelsSplit', {
+    [listed[0].id]: 'held-out',
   });
 
   const blacklistId = await buildBlacklist(client, `Kitchen sink blacklist${suffix}`);

@@ -433,14 +433,20 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 /** The marker a reference to an entity becomes (see the header). */
 const marker = (...parts) => `«${JSON.stringify(parts)}»`;
 
-/** `value` with every UUID `named` knows, in any string at any depth, replaced. */
+/**
+ * `value` with every UUID `named` knows, in any string at any depth, replaced,
+ * keys included: igt's trained-models settings key a field by its layer id
+ * and a document by its id.
+ */
 function markIn(value, named) {
   if (typeof value === 'string') {
     return value.replace(UUID, (id) => named.get(id.toLowerCase()) ?? id);
   }
   if (Array.isArray(value)) return value.map((v) => markIn(v, named));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, markIn(v, named)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [markIn(k, named), markIn(v, named)]),
+    );
   }
   return value;
 }

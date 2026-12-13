@@ -195,6 +195,8 @@ export default {
       why: "Not written. The import's setup proposes the default service fields from the fields it makes, by their new ids.",
     },
     'project.autoAnalysis': PROJECT_SETTING,
+    'project.trainedModelFields': PROJECT_SETTING,
+    'project.trainedModelSplit': PROJECT_SETTING,
     'project.compose': PROJECT_SETTING,
     'project.exportPresets': PROJECT_SETTING,
     'project.reviewedMembers': {

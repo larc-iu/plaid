@@ -116,6 +116,8 @@ export default {
     },
     'project.serviceDefaults': PLAID_SETTING,
     'project.autoAnalysis': PLAID_SETTING,
+    'project.trainedModelFields': PLAID_SETTING,
+    'project.trainedModelSplit': PLAID_SETTING,
     'project.compose': {
       carried: false,
       kind: 'inherent',
