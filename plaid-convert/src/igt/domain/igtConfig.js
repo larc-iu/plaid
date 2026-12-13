@@ -90,10 +90,26 @@ export const readSentenceRole = (config) => {
 };
 
 /**
+ * Where a translation field keeps the language a person confirmed for it, a
+ * BCP 47 tag ("en", "pt-BR"). A model trainer outside the app translates into
+ * it and trains nothing without it. Set only by a person, from a closed list
+ * (plaid-igt's domain/translationLanguages.js), never proposed from a name. It is not
+ * `lang`, the writing-system tag the FLEx and ELAN exports label a field by.
+ */
+export const TRANSLATION_LANGUAGE_KEY = 'language';
+
+/** A sentence field's confirmed translation language, or null for none. */
+export const readTranslationLanguage = (config) => {
+  const tag = readIgt(config, TRANSLATION_LANGUAGE_KEY);
+  return typeof tag === 'string' && tag ? tag : null;
+};
+
+/**
  * A field's record as the `[key, value]` cells of its span layer's `igt`
  * config, in the order they are written: its scope, its language when
  * `field.lang` says one, its Lexicon field when `field.lexiconField` names
- * one, and its role when a sentence field's `sentenceRole` names one. Every
+ * one, its role when a sentence field's `sentenceRole` names one, and its
+ * translation language when a sentence field's `language` names one. Every
  * path that makes a field writes these, so a key added to the record is added
  * here once.
  */
@@ -103,6 +119,9 @@ export const fieldConfigCells = (field) => {
   if (field.lexiconField) cells.push([LEXICON_FIELD_KEY, field.lexiconField]);
   if (field.scope === 'Sentence' && field.sentenceRole) {
     cells.push([SENTENCE_ROLE_KEY, field.sentenceRole]);
+  }
+  if (field.scope === 'Sentence' && field.language) {
+    cells.push([TRANSLATION_LANGUAGE_KEY, field.language]);
   }
   return cells;
 };
