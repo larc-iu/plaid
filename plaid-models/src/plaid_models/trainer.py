@@ -570,7 +570,7 @@ class Trainer:
         else:
             decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=self.force,
                                     training_version=getattr(plugin, 'training_version', None),
-                                    language=language)
+                                    language=language, task=u.task)
             can_train = getattr(plugin, 'can_train', None)
             if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
                 decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)

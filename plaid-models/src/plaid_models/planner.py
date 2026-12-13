@@ -50,7 +50,13 @@ class Decision:
     reason: str
 
 
-def next_training_at(basis_eligible: int) -> int:
+def minimum_sentences(task: str = 'gloss') -> int:
+    """The checked sentences a unit of ``task`` needs before it trains."""
+    s = settings.current()
+    return s.translation_minimum_sentences if task == 'translation' else s.minimum_sentences
+
+
+def next_training_at(basis_eligible: int, task: str = 'gloss') -> int:
     """The eligible sentences at which a field with a model retrains for
     growth: the smallest count at least ``growth_share`` above the count the
     model in use was last compared on, or ``growth_sentences`` more than it,
@@ -58,12 +64,12 @@ def next_training_at(basis_eligible: int) -> int:
     Exact arithmetic: 20 grown by 0.2 is 24."""
     s = settings.current()
     by_share = -(-basis_eligible * (1 + settings.exact(s.growth_share)) // 1)
-    return max(s.minimum_sentences, min(by_share, basis_eligible + s.growth_sentences))
+    return max(minimum_sentences(task), min(by_share, basis_eligible + s.growth_sentences))
 
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
          failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False,
-         training_version: Optional[str] = None, language: Optional[str] = None) -> Decision:
+         training_version: Optional[str] = None, language: Optional[str] = None, task: str = 'gloss') -> Decision:
     """Whether to train a field now. ``eligible`` counts its eligible
     sentences, ``split`` is the split they make today, ``active`` the model
     in use (None for none). ``failed_digest`` is the data digest of the last
@@ -73,8 +79,9 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     the minimum or with nothing to score. ``training_version`` is the
     plug-in's: a model whose basis was trained with another trains again.
     ``language`` is a translation unit's field's language: a model whose
-    basis was trained for another trains again."""
-    if eligible < settings.current().minimum_sentences:
+    basis was trained for another trains again. ``task`` is the unit's,
+    whose minimum applies."""
+    if eligible < minimum_sentences(task):
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
     if not split.scorable:
         return Decision(NOT_ENOUGH_DATA, NOTHING_TO_SCORE)
@@ -86,7 +93,7 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
         reason = LANGUAGE_CHANGED
     elif active.split_unit != split.unit or tuple(active.held_out_ids) != tuple(split.held_out_ids):
         reason = HELD_OUT_CHANGED
-    elif eligible >= next_training_at(active.eligible):
+    elif eligible >= next_training_at(active.eligible, task):
         reason = GREW
     elif force:
         return Decision(TRAIN, ASKED)

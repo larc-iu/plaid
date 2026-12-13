@@ -5,10 +5,13 @@ a served model's write contract. All with the memory plug-in or a stub,
 on a CPU, without torch."""
 
 
+from dataclasses import replace
+
+import pytest
 from plaid_client import testing as servicetest
 
 import igt_fake as F
-from plaid_models import planner
+from plaid_models import planner, settings
 from plaid_models.channels import channel_spec
 from plaid_models.home import Home
 from plaid_models.plugins import FieldContext, Plugins
@@ -22,6 +25,17 @@ from plaid_models.trainer import Trainer
 
 WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
 BOTH_ON = {'igt': {'trainedModels': {'fields': {F.GLOSS: True, F.TRANS: True}}}}
+
+
+def small_translation_minimum(minimum=10):
+    settings.use(replace(settings.DEFAULTS, translation_minimum_sentences=minimum))
+
+
+@pytest.fixture(autouse=True)
+def translation_minimum():
+    """These tests' projects are small: a translation unit trains on 10
+    checked sentences here, as a gloss unit does, unless a test says otherwise."""
+    small_translation_minimum()
 
 
 def english(spec):
@@ -624,3 +638,49 @@ def test_no_plugin_choice_or_language_changes_the_split(tmp_path):
     assert split_with(tmp_path, 'c', 'lookup', None) == both
     assert split_with(tmp_path, 'd', 'lookup', 'memory', language=None) == both
     assert split_with(tmp_path, 'e', 'lookup', 'memory', language='tlh') == both
+
+
+
+# --- the minimum is per task --------------------------------------------------------
+
+def test_translation_has_a_minimum_of_its_own(tmp_path):
+    settings.use(settings.DEFAULTS)
+    assert (settings.DEFAULTS.minimum_sentences, settings.DEFAULTS.translation_minimum_sentences) == (10, 200)
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))  # 24 checked sentences each
+    t = trainer(client, Home(tmp_path))
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.NOT_ENOUGH_DATA, planner.TOO_FEW_SENTENCES)
+    units = status_of(client)['units']
+    assert (units[F.TRANS]['minimumSentences'], units[F.TRANS]['nextTrainingSentences']) == (200, 200)
+    assert (units[F.TRANS]['state'], units[F.TRANS]['reason']) == ('not-enough-data', 'too-few-sentences')
+    # The gloss unit goes by its own minimum and trains.
+    assert units[F.GLOSS]['minimumSentences'] == 10 and units[F.GLOSS]['state'] == 'ready'
+
+
+def test_each_task_reads_its_own_minimum():
+    small_translation_minimum(30)
+    assert (planner.minimum_sentences('gloss'), planner.minimum_sentences('translation')) == (10, 30)
+    # The growth thresholds never fall below the unit's own minimum.
+    assert planner.next_training_at(5, 'gloss') == 10 and planner.next_training_at(5, 'translation') == 30
+    assert planner.next_training_at(100, 'translation') == 120
+
+
+def test_a_translation_model_stays_in_use_under_a_raised_minimum(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    in_use = home.records.active(F.PID, F.TRANS).run_id
+    settings.use(settings.DEFAULTS)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS].reason == planner.TOO_FEW_SENTENCES
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason'], u['minimumSentences']) == ('ready', 'too-few-sentences', 200)
+    assert u['model']['runId'] == in_use == home.records.active(F.PID, F.TRANS).run_id
+    host = Host(None, home, Plugins(), sync_client=client, log=lambda m: None)
+    assert {s.field_id for s in host.desired().values()} == {F.GLOSS, F.TRANS}
+    # A gloss unit under its own raised minimum keeps its model the same way.
+    settings.use(replace(settings.DEFAULTS, minimum_sentences=100))
+    trainer(client, home).run()
+    g = status_of(client)['units'][F.GLOSS]
+    assert (g['state'], g['reason'], g['minimumSentences']) == ('ready', 'too-few-sentences', 100)

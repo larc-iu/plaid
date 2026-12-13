@@ -49,7 +49,7 @@ from typing import Dict, Iterable, List, Optional
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
 from . import settings
-from .planner import KEEP, next_training_at
+from .planner import KEEP, minimum_sentences, next_training_at
 from .project import STATUS_KEY
 from .tasks import GLOSS, TRANSLATION, project_units
 
@@ -208,7 +208,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
             entry['eligibleSentences'] = st['eligible']
-        minimum = settings.current().minimum_sentences
+        minimum = minimum_sentences(task)
         entry['minimumSentences'] = minimum
         entry['nextTrainingSentences'] = (next_at or {}).get(uid, minimum)
         run = active_runs.get(uid)
@@ -256,7 +256,7 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
         actives[fid] = shown_run(records, project_id, fid, run)
         basis = compared_on(records, project_id, fid, run)
         if basis:
-            next_at[fid] = next_training_at(basis.get('eligible') or 0)
+            next_at[fid] = next_training_at(basis.get('eligible') or 0, tasks.get(fid, GLOSS))
         kept = (records.kept_models(project_id, fid, settings.current().other_models_kept) + [a.run_id]
                 if a else [])
         recipes = records.recipe_ids(project_id, fid)

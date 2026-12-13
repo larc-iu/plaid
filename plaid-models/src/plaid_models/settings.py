@@ -84,6 +84,9 @@ class Settings:
     growth_sentences: int = 200
     #: No training below this many checked sentences.
     minimum_sentences: int = 10
+    #: No translation training below this many checked sentences: on fewer,
+    #: a translation model makes text up.
+    translation_minimum_sentences: int = 200
     #: The share of documents (or sentences) held out by the hash of their id.
     held_out_share: float = 0.1
     #: A project with fewer documents holding checked sentences is split by sentence.
@@ -107,6 +110,7 @@ RANGES = {
     'growth_share': (0, False, None, False),
     'growth_sentences': (1, True, None, False),
     'minimum_sentences': (2, True, None, False),
+    'translation_minimum_sentences': (2, True, None, False),
     'held_out_share': (0, False, 1, False),
     'minimum_documents': (2, True, None, False),
     'report_mix_ups': (0, True, None, False),

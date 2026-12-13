@@ -40,7 +40,7 @@ from plaid_client import build_extras
 from .cache import ModelCache, RequestQueue
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
-from . import settings
+from . import planner, settings
 from .plugins import Plugins, RequestContext
 from .project import enabled_fields, igt_shape, is_igt, models_enabled
 from .recipe import as_rows
@@ -486,10 +486,10 @@ class Host:
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
         states = self.records.states(project_id)
-        known = [states[u.id].get('eligible') for u in units
+        known = [(states[u.id].get('eligible'), planner.minimum_sentences(u.task)) for u in units
                  if u.id in states and states[u.id].get('eligible') is not None]
-        minimum = settings.current().minimum_sentences
-        if len(known) == len(units) and all(n < minimum for n in known):
+        if len(known) == len(units) and all(n < m for n, m in known):
+            minimum = min(m for _, m in known)
             raise Refusal(f'Not enough checked sentences yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
