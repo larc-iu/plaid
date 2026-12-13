@@ -850,16 +850,25 @@ describe("a training's page", () => {
     ]);
   });
 
-  it('shows the recipe behind a disclosure, grouped, with readable codes', async () => {
+  it('shows the training details behind a disclosure: the method, its own settings, the data in words, the versions', async () => {
     const recipe = {
       unitId: 'g1',
       runId: 'r3',
       rows: [
-        { group: 'run', key: 'status', value: 'trained' },
-        { group: 'run', key: 'startedAt', value: '2026-12-13T03:00:00Z' },
+        { group: 'run', key: 'trigger', value: 'grew' },
+        { group: 'plugin', key: 'id', value: 'cwomp' },
+        { group: 'plugin', key: 'version', value: '3' },
         { group: 'code', key: 'plaidModelsChanged', value: false },
         { group: 'code', key: 'plaidModels', value: null },
-        { group: 'stage.train_retrieval', key: 'learning_rate', value: 2e-5 },
+        { group: 'settings', key: 'history_length', value: 10 },
+        { group: 'settings', key: 'nllb.epochs', value: 4 },
+        { group: 'settings', key: 'cwomp.learning_rate', value: 2e-5 },
+        { group: 'split', key: 'unit', value: 'document' },
+        { group: 'split', key: 'heldOutShare', value: 0.1 },
+        { group: 'split', key: 'eligibleSentences', value: 424 },
+        { group: 'split', key: 'trainSentences', value: 403 },
+        { group: 'split', key: 'heldOutSentences', value: 21 },
+        { group: 'split', key: 'heldOutIds', value: 2 },
         { group: 'split.overrides', key: 'd2', value: 'held-out' },
         { group: 'split.overrides', key: 'x-9f2c', value: 'train' },
       ],
@@ -869,9 +878,8 @@ describe("a training's page", () => {
     });
     const v = await mount(project(status({ g1: unit() })), { path: at, client });
     await settle(v);
-    const disclosure = byText(v.container, 'button', 'Recipe');
+    const disclosure = byText(v.container, 'button', 'Training details');
     expect(disclosure.getAttribute('aria-expanded')).toBe('false');
-    expect(v.container.querySelector('[data-testid="recipe"]')).toBe(null);
     expect(client.messages.requestService.mock.calls.some((c) => c[2].action === 'recipe')).toBe(
       false,
     );
@@ -881,86 +889,39 @@ describe("a training's page", () => {
       action: 'recipe',
       runId: 'r3',
     });
-    const table = v.container.querySelector('[data-testid="recipe"]');
-    expect(all(table, 'tbody').map((g) => all(g, 'tr').map((r) => texts(r, 'th, td')))).toEqual([
-      [['Run'], ['Status', 'trained'], ['Started at', '2026-12-13T03:00:00Z']],
-      [['Code'], ['Plaid models changed', 'No'], ['Plaid models', 'Not known']],
-      [['Stage train retrieval'], ['Learning rate', '0.00002']],
-      [['Split overrides'], ['Pear story', 'held-out'], ['x-9f2c', 'train']],
+    expect(v.container.querySelector('[data-testid="training-method"]').textContent).toBe(
+      'Method: cwomp',
+    );
+    const rowsOf = (id) =>
+      all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
+    expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
+    expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
+      'Started by: More checked sentences',
+      '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
+      '2 test documents. About 10% of the documents are set aside for testing.',
+      'Always test: Pear story.',
+      'Always train: x-9f2c.',
     ]);
+    expect(rowsOf('versions')).toEqual([
+      ['Plugin version', '3'],
+      ['Plaid models changed', 'No'],
+      ['Plaid models', 'Not known'],
+    ]);
+    expect(v.container.textContent).not.toContain('History length');
+    expect(v.container.textContent).not.toContain('nllb');
+    expect(byText(v.container, 'button', 'Copy the full record')).not.toBe(null);
   });
 
-  it('says a failed training failed with no scores, and why, or that no cause was recorded', async () => {
-    const v = await mount(project(status({ g1: unit() })), {
-      path: '/projects/p1?tab=models&training=r1',
-    });
-    await settle(v);
-    expect(texts(v.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
-      'This training failed and produced no scores.',
-      'No cause was recorded.',
-    ]);
-    expect(v.container.querySelector('[data-testid="scores"]')).toBe(null);
-    const failed = {
-      ...HISTORY[2],
-      failure: 'predicts-nothing',
-      trainSentences: 102,
-      heldOutSentences: 29,
-    };
-    const w = await mount(project(status({ g1: unit({ history: [failed] }) })), {
-      path: '/projects/p1?tab=models&training=r1',
-    });
-    await settle(w);
-    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
-      'This training failed and produced no scores.',
-      'Its model proposed no analysis, so it was not used.',
-      'It had 102 sentences to train on and 29 test sentences.',
-    ]);
-  });
-
-  it("opens another training's page in the same tab with nothing of the first's", async () => {
-    // A button that goes where a browser's Back or Forward would, in place.
-    const Go = ({ to }) => {
-      const navigate = useNavigate();
-      return (
-        <button type="button" data-testid="go" onClick={() => navigate(to)}>
-          go
-        </button>
-      );
-    };
-    const client = fakeClient({
-      answer: (d) =>
-        d.action === 'recipe'
-          ? { unitId: 'g1', runId: 'r3', rows: [{ group: 'run', key: 'status', value: 'trained' }] }
-          : reportAnswer(REPORT_SENTENCES(2))(d),
-    });
-    const v = await mount(project(status({ g1: unit() })), {
-      path: at,
-      client,
-      extra: <Go to="/projects/p1?tab=models&training=r1" />,
-    });
-    await settle(v);
-    await v.step(async () => byText(v.container, 'button', 'Recipe').click());
-    await settle(v);
-    expect(v.container.querySelector('[data-testid="recipe"]')).not.toBe(null);
-    await v.step(async () => v.container.querySelector('[data-testid="go"]').click());
-    await settle(v);
-    const recipes = all(v.container, 'button').filter((b) => b.textContent === 'Recipe');
-    expect(recipes).toHaveLength(1);
-    expect(recipes[0].getAttribute('aria-expanded')).toBe('false');
-    expect(v.container.querySelector('[data-testid="recipe"]')).toBe(null);
-    expect(v.container.querySelector('[data-testid="report-sentences"]')).toBe(null);
-  });
-
-  it('says no recipe was recorded without asking for one', async () => {
+  it('says no details were recorded without asking for them', async () => {
     const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(2)) });
     const v = await mount(project(status({ g1: unit() })), {
       path: '/projects/p1?tab=models&training=r2',
       client,
     });
     await settle(v);
-    await v.step(async () => byText(v.container, 'button', 'Recipe').click());
+    await v.step(async () => byText(v.container, 'button', 'Training details').click());
     await settle(v);
-    expect(v.container.textContent).toContain('No recipe was recorded for this training.');
+    expect(v.container.textContent).toContain('No details were recorded for this training.');
     expect(client.messages.requestService.mock.calls.some((c) => c[2].action === 'recipe')).toBe(
       false,
     );

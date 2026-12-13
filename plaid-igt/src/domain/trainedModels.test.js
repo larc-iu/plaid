@@ -20,7 +20,8 @@ import {
   readSplit,
   readSplitOverrides,
   readTrainedModelsStatus,
-  recipeGroups,
+  recipeTsv,
+  trainingDetails,
   reportMixUps,
   reportSentences,
   reportTsv,
@@ -521,37 +522,53 @@ describe('a report', () => {
 });
 
 describe('a recipe', () => {
-  it('groups the rows in the order given, dropping what is not a row', () => {
-    expect(
-      recipeGroups({
-        rows: [
-          { group: 'run', key: 'status', value: 'trained' },
-          { group: 'code', key: 'plaidModels', value: null },
-          { group: 'run', key: 'trigger', value: { x: 1 } },
-          { group: 'settings', key: 'history_length', value: 10 },
-          { group: 'code', key: 'plaidModelsChanged', value: true },
-          { key: 'orphan', value: 1 },
-          null,
-        ],
-      }),
-    ).toEqual([
-      {
-        group: 'run',
-        rows: [
-          { key: 'status', value: 'trained' },
-          { key: 'trigger', value: null },
-        ],
-      },
-      {
-        group: 'code',
-        rows: [
-          { key: 'plaidModels', value: null },
-          { key: 'plaidModelsChanged', value: true },
-        ],
-      },
-      { group: 'settings', rows: [{ key: 'history_length', value: 10 }] },
+  it('reads the method and its own settings only, the data in numbers, and the versions last', () => {
+    const answer = {
+      rows: [
+        { group: 'run', key: 'trigger', value: 'held-out-changed' },
+        { group: 'run', key: 'dataDigest', value: 'abc' },
+        { group: 'unit', key: 'task', value: 'translation' },
+        { group: 'unit', key: 'language', value: 'en' },
+        { group: 'plugin', key: 'id', value: 'nllb' },
+        { group: 'plugin', key: 'version', value: '2' },
+        { group: 'code', key: 'python', value: '3.12.1' },
+        { group: 'settings', key: 'history_length', value: 10 },
+        { group: 'settings', key: 'cwomp.epochs', value: 30 },
+        { group: 'settings', key: 'nllb.epochs', value: 4 },
+        { group: 'split', key: 'unit', value: 'document' },
+        { group: 'split', key: 'heldOutShare', value: 0.1 },
+        { group: 'split', key: 'eligibleSentences', value: 64 },
+        { group: 'split', key: 'trainSentences', value: 58 },
+        { group: 'split', key: 'heldOutSentences', value: 6 },
+        { group: 'split', key: 'heldOutIds', value: 2 },
+        { group: 'split.overrides', key: 'd2', value: 'held-out' },
+        { group: 'split.overrides', key: 'd1', value: 'train' },
+        { group: 'model', key: 'baseModel', value: 'nllb-600m' },
+        { group: 'libraries', key: 'torch', value: '2.4' },
+        { key: 'orphan', value: 1 },
+      ],
+    };
+    expect(trainingDetails(answer)).toEqual({
+      plugin: 'nllb',
+      trigger: 'held-out-changed',
+      language: 'en',
+      split: { unit: 'document', share: 0.1, eligible: 64, train: 58, test: 6, testDocuments: 2 },
+      overrides: { train: ['d1'], test: ['d2'] },
+      method: [
+        { key: 'epochs', value: 4 },
+        { key: 'model.baseModel', value: 'nllb-600m' },
+      ],
+      versions: [
+        { key: 'plugin.version', value: '2' },
+        { key: 'python', value: '3.12.1' },
+        { key: 'torch', value: '2.4' },
+      ],
+    });
+    expect(trainingDetails({})).toBe(null);
+    expect(recipeTsv(answer).split('\n').slice(0, 2)).toEqual([
+      'group\tkey\tvalue',
+      'run\ttrigger\theld-out-changed',
     ]);
-    expect(recipeGroups({})).toEqual([]);
   });
 
   it('makes codes readable by one rule, and leaves ids alone', () => {

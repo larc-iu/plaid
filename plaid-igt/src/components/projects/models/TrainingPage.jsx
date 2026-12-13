@@ -26,7 +26,7 @@ import {
 } from '@/domain/trainedModels';
 import { notRunningLine, resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
-import { RecipeSection } from './RecipeSection.jsx';
+import { TrainingDetails } from './TrainingDetails.jsx';
 
 const PAGE_SIZE = 50;
 // The largest page the service gives, for the copy, which reads them all.
@@ -63,6 +63,11 @@ export const TrainingPage = ({
     entry ? (entry.finishedAt ?? entry.startedAt) : found?.unit.model?.trainedAt,
   );
   const names = new Map((documents || []).map((d) => [d.id, d.name]));
+  // The model's name the service gives is its current method's, so it names
+  // this training's method only when the model in use was made the same way.
+  const plugin = entry?.raw.plugin ?? null;
+  const methodName =
+    plugin && plugin === found?.unit.model?.plugin ? (found.unit.about?.name ?? null) : null;
 
   return (
     <div>
@@ -74,11 +79,13 @@ export const TrainingPage = ({
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && <TrainingFacts entry={entry} task={found.unit.task} />}
-      <RecipeSection
+      <TrainingDetails
         runId={runId}
         recorded={entry ? entry.recipe : null}
         server={server}
         names={names}
+        task={found?.unit.task ?? null}
+        methodName={methodName}
       />
       {entry && !entry.report ? null : server.live === false ? (
         <p className="mt-6 text-sm text-muted-foreground" data-testid="server-down">

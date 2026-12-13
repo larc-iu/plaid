@@ -1838,8 +1838,11 @@ The page gives its sizes, then **Scores**, a table of the training's scores.
 For analysis these are the words analyzed right and, where the server gives them, the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1.
 For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
 Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
-**Recipe**, closed until you open it, lists everything the training was made with: its settings, the code and its versions, and the split.
-A training from before recipes were recorded says so.
+
+**Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: what started the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
+The versions of the method and the code come last.
+**Copy the full record** puts every detail the trainer recorded on the clipboard as tab-separated text.
+A training from before details were recorded says so.
 
 A failed training's page says it failed and produced no scores.
 Under that is its cause where the trainer recorded one, such as a model that proposed nothing, and the data it had to train and test on.

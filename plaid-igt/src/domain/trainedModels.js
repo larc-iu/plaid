@@ -767,21 +767,99 @@ const recipeValue = (v) =>
     ? v
     : null;
 
-/**
- * A recipe's rows grouped by `group`, groups in the order they first appear
- * and rows in the order given: `[{group, rows: [{key, value}]}]`. A value is
- * a string, a number, a boolean, or null when not known. Nothing here knows
- * any group or key.
- */
-export const recipeGroups = (answer) => {
-  const groups = new Map();
-  for (const r of list(answer?.rows)) {
-    if (!isObject(r) || typeof r.group !== 'string' || typeof r.key !== 'string') continue;
-    if (!groups.has(r.group)) groups.set(r.group, []);
-    groups.get(r.group).push({ key: r.key, value: recipeValue(r.value) });
-  }
-  return [...groups].map(([group, rows]) => ({ group, rows }));
+// The groups the trainer writes itself. Any other group is the plug-in's own
+// (its method), but for the machine it ran on and its libraries, which are
+// versions.
+const TRAINER_GROUPS = new Set([
+  'run',
+  'unit',
+  'plugin',
+  'code',
+  'settings',
+  'split',
+  'split.overrides',
+]);
+const VERSION_GROUPS = new Set(['environment', 'libraries']);
+const VERSION_KEYS = {
+  plugin: ['version', 'trainingVersion', 'examplesVersion'],
+  code: ['plaidModels', 'plaidModelsChanged', 'python'],
 };
+
+/**
+ * A recipe read for people: `{plugin, trigger, language, split, overrides,
+ * method, versions}`, null for an answer with no rows.
+ *
+ * - `plugin`: the method's id (`plugin / id`), or null.
+ * - `trigger`: the code of what started it, or null.
+ * - `language`: a translation's target, or null.
+ * - `split`: `{unit, share, eligible, train, test, testDocuments}`, each null
+ *   when not given. `share` is the share of documents set aside for testing.
+ * - `overrides`: `{train, test}`, document ids set by hand to each side.
+ * - `method`: `[{key, value}]`, the method's own settings and rows: settings
+ *   under the method's own id (`<id>.epochs`, shown without the prefix) and
+ *   every group the trainer does not write. Settings of other methods and the
+ *   trainer's own settings are left out.
+ * - `versions`: `[{key, value}]`, the method's and the trainer's versions,
+ *   the machine and the libraries, last.
+ *
+ * Every row is still in the answer itself, for the full record.
+ */
+export const trainingDetails = (answer) => {
+  const rows = list(answer?.rows).filter(
+    (r) => isObject(r) && typeof r.group === 'string' && typeof r.key === 'string',
+  );
+  if (!rows.length) return null;
+  const value = (group, key) => {
+    const r = rows.find((x) => x.group === group && x.key === key);
+    return r ? recipeValue(r.value) : null;
+  };
+  const plugin = str(value('plugin', 'id'));
+  const num = (v) => (typeof v === 'number' ? v : null);
+  const prefix = plugin ? `${plugin}.` : null;
+  const method = [];
+  const versions = [];
+  const overrides = { train: [], test: [] };
+  for (const r of rows) {
+    const v = recipeValue(r.value);
+    if (r.group === 'settings' && prefix && r.key.startsWith(prefix))
+      method.push({ key: r.key.slice(prefix.length), value: v });
+    else if (VERSION_KEYS[r.group]?.includes(r.key))
+      versions.push({ key: r.group === 'plugin' ? `${r.group}.${r.key}` : r.key, value: v });
+    else if (VERSION_GROUPS.has(r.group)) versions.push({ key: r.key, value: v });
+    else if (r.group === 'split.overrides') {
+      if (v === 'train') overrides.train.push(r.key);
+      else if (v === 'held-out') overrides.test.push(r.key);
+    } else if (!TRAINER_GROUPS.has(r.group)) method.push({ key: `${r.group}.${r.key}`, value: v });
+  }
+  return {
+    plugin,
+    trigger: str(value('run', 'trigger')),
+    language: str(value('unit', 'language')),
+    split: {
+      unit: ['document', 'sentence'].includes(value('split', 'unit'))
+        ? value('split', 'unit')
+        : null,
+      share: num(value('split', 'heldOutShare')),
+      eligible: num(value('split', 'eligibleSentences')),
+      train: num(value('split', 'trainSentences')),
+      test: num(value('split', 'heldOutSentences')),
+      testDocuments: num(value('split', 'heldOutIds')),
+    },
+    overrides,
+    method,
+    versions,
+  };
+};
+
+/** The full record as tab-separated text: group, key and value, one row a line. */
+export const recipeTsv = (answer) =>
+  `${['group\tkey\tvalue']
+    .concat(
+      list(answer?.rows)
+        .filter((r) => isObject(r) && typeof r.group === 'string' && typeof r.key === 'string')
+        .map((r) => [r.group, r.key, recipeValue(r.value) ?? ''].map(cell).join('\t')),
+    )
+    .join('\n')}\n`;
 
 /**
  * A code made readable by one generic rule: words split at dots, underscores,
