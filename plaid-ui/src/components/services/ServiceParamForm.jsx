@@ -14,6 +14,8 @@ import { t } from '../../lib/i18n.js';
 // `fields` ({scope: [field name]}) is the project's annotation fields, which a
 // `field` parameter is chosen from. Without it such a parameter is a text box.
 // `idPrefix` keeps two forms in one dialog from sharing control ids.
+// `inlineBooleans` draws a yes-or-no option as one row, its switch beside its
+// label, for a form that sits in a narrow block under a line.
 export function ServiceParamForm({
   schema,
   values,
@@ -22,6 +24,7 @@ export function ServiceParamForm({
   fields = null,
   disabled = false,
   idPrefix = 'svc-param',
+  inlineBooleans = false,
 }) {
   if (!schema || schema.length === 0) return null;
   return (
@@ -36,6 +39,7 @@ export function ServiceParamForm({
           fields={fields}
           disabled={disabled}
           idPrefix={idPrefix}
+          inline={inlineBooleans && param.type === 'boolean'}
         />
       ))}
     </div>
@@ -44,8 +48,27 @@ export function ServiceParamForm({
 
 const FIELD_WIDTH = 260;
 
-function ParamField({ param, value, error, onChange, fields, disabled, idPrefix }) {
+function ParamField({ param, value, error, onChange, fields, disabled, idPrefix, inline }) {
   const id = `${idPrefix}-${param.key}`;
+  if (inline) {
+    const note = error || param.description;
+    return (
+      <div className="flex w-full flex-col gap-0.5">
+        <div className="flex items-center gap-2">
+          <Switch id={id} checked={!!value} onCheckedChange={onChange} disabled={disabled} />
+          <Label htmlFor={id} className="text-sm font-normal">
+            {param.label}
+            {param.required ? ' *' : ''}
+          </Label>
+        </div>
+        {note && (
+          <p className={`ms-11 text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}>
+            {note}
+          </p>
+        )}
+      </div>
+    );
+  }
   const names = param.type === 'field' ? fields?.[param.scope] : null;
   const control = Array.isArray(names)
     ? fieldControl(id, names, value, onChange, disabled)

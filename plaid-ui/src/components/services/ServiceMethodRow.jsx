@@ -69,8 +69,15 @@ export function ServiceMethodChoice({ spot, disabled = false, compact = false, a
 
 // The chosen method's declared parameters, and Reset once they differ from
 // the defaults. `omit` names parameters the caller draws itself. `idPrefix`
-// keeps the ids of two spots' forms in one dialog apart.
-export function ServiceMethodOptions({ spot, disabled = false, omit = null, idPrefix }) {
+// keeps the ids of two spots' forms in one dialog apart. `inlineBooleans` is
+// ServiceParamForm's.
+export function ServiceMethodOptions({
+  spot,
+  disabled = false,
+  omit = null,
+  idPrefix,
+  inlineBooleans = false,
+}) {
   const { params, fields } = spot;
   const schema = omit ? params.schema.filter((p) => !omit.includes(p.key)) : params.schema;
   if (!schema.length) return null;
@@ -84,6 +91,7 @@ export function ServiceMethodOptions({ spot, disabled = false, omit = null, idPr
         fields={fields}
         disabled={disabled}
         idPrefix={idPrefix}
+        inlineBooleans={inlineBooleans}
       />
       {params.isDirty && (
         <button
