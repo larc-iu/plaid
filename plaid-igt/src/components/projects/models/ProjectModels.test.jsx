@@ -773,6 +773,7 @@ const REPORT_SENTENCES = (n) =>
   Array.from({ length: n }, (_, i) => ({
     documentId: 'd2',
     sentenceId: `s${i}`,
+    position: i + 4,
     wrongWords: i % 2,
     words: [
       {
@@ -1075,7 +1076,7 @@ describe("a training's page", () => {
     expect(sentence.querySelector('a').getAttribute('href')).toBe(
       '/projects/p1/documents/d2?tab=analyze&focusSentence=s1',
     );
-    expect(sentence.querySelector('a').textContent).toBe('Pear story');
+    expect(sentence.querySelector('a').textContent).toBe('Pear story, sentence 5');
     expect(sentence.querySelectorAll('[data-wrong]')).toHaveLength(1);
 
     await v.step(async () => byText(v.container, 'button', 'All').click());

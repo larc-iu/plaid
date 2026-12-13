@@ -1853,7 +1853,7 @@ Under that is its cause where the trainer recorded one, such as a model that pro
 
 **Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
 Below it are the test sentences with a wrong word, fifty at a time, or all of them with **All**.
-Each sentence shows the correct analysis, marked **Correct**, over the model's, with the model's wrong words in red, and its document name opens the sentence there.
+Each sentence shows the correct analysis, marked **Correct**, over the model's, with the model's wrong words in red, and its document name, with the sentence's number where the server gives it, opens the sentence there.
 **Copy** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
 
 A translation training's page has no mix-ups and no filter, since a translation is not simply right or wrong.

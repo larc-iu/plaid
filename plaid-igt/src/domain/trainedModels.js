@@ -440,13 +440,18 @@ const text = (v) => (typeof v === 'string' ? v : '');
 const analysis = (a) =>
   isObject(a) ? { morphemes: text(a.morphemes), glosses: text(a.glosses) } : null;
 
-/** A report page's sentences, read: words with their analyses, nothing malformed. */
+/**
+ * A report page's sentences, read: words with their analyses, nothing
+ * malformed. `position` is the sentence's number in its document, or null
+ * where the report does not give it.
+ */
 export const reportSentences = (page) =>
   list(page?.sentences)
     .filter(isObject)
     .map((s) => ({
       documentId: str(s.documentId),
       sentenceId: str(s.sentenceId),
+      position: Number.isInteger(s.position) && s.position > 0 ? s.position : null,
       words: list(s.words)
         .filter(isObject)
         .map((w) => ({

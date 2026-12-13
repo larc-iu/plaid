@@ -464,7 +464,7 @@ describe('a report', () => {
     const sentences = reportSentences(page);
     expect(sentences).toHaveLength(2);
     expect(sentences[0].words).toHaveLength(2);
-    expect(sentences[1]).toEqual({ documentId: null, sentenceId: null, words: [] });
+    expect(sentences[1]).toEqual({ documentId: null, sentenceId: null, position: null, words: [] });
     expect(reportMixUps(page)).toEqual([
       { expected: { morphemes: 'gel-iyor', glosses: 'come-PROG' }, predicted: null, count: 3 },
     ]);

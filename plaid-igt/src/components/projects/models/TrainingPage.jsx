@@ -720,7 +720,12 @@ const ReportSentence = ({ n, sentence, projectId, docName }) => {
             className="underline underline-offset-2"
             dir="auto"
           >
-            {docName || t('Document')}
+            {sentence.position
+              ? t('{document}, sentence {n, number}', {
+                  document: docName || t('Document'),
+                  n: sentence.position,
+                })
+              : docName || t('Document')}
           </Link>
         )}
       </div>
