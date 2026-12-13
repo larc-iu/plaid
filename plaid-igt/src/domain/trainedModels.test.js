@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   alignedGlosses,
+  characterDiff,
+  speechSegments,
+  speechTsv,
   anyTraining,
   controlServiceId,
   documentRows,
@@ -587,5 +590,97 @@ describe('the control service', () => {
     expect(serviceLive([{ serviceId: 'other' }], 'trained-models')).toBe(false);
     expect(serviceLive('x', 'trained-models')).toBe(false);
     expect(serviceLive([{ serviceId: 'x' }], null)).toBe(false);
+  });
+});
+
+describe('speech-to-text', () => {
+  it('is the time-alignment layer by role, first, with its direction and licence', () => {
+    const p = project(
+      v2({
+        al: {
+          task: 'speech-to-text',
+          layerId: 'al',
+          state: 'ready',
+          mainScore: 'cer',
+          mainScoreBetter: 'lower',
+          about: { name: 'MMS', licence: 'CC-BY-NC 4.0' },
+          history: [],
+        },
+        other: { task: 'speech-to-text', layerId: 'g', state: 'ready', history: [] },
+        g: { task: 'gloss', layerId: 'g', state: 'ready', mainScoreBetter: 'up', history: [] },
+      }),
+    );
+    p.textLayers[0].tokenLayers.push({
+      id: 'al',
+      name: 'Segments',
+      config: { plaid: { role: 'time-alignment' } },
+    });
+    const tasks = modelTasks(p);
+    expect(tasks.map((g) => [g.task, g.units.map((u) => u.unitId)])).toEqual([
+      ['speech-to-text', ['al']],
+      ['gloss', ['g']],
+    ]);
+    const [unit] = tasks[0].units;
+    expect(unit).toMatchObject({ name: 'Segments', layerId: 'al', mainScoreBetter: 'lower' });
+    expect(unit.about.licence).toBe('CC-BY-NC 4.0');
+    expect(tasks[1].units[0].mainScoreBetter).toBe(null);
+    p.textLayers[0].tokenLayers.at(-1).config.plaid.role = 'word';
+    expect(modelTasks(p).map((g) => g.task)).toEqual(['gloss']);
+  });
+
+  const join = (runs) => runs.map((r) => r.text).join('');
+
+  it('marks the characters the model left out, replaced or added, by one fixed alignment', () => {
+    const d = characterDiff('ev geliyor', 'ev geliyo');
+    expect(d.reference).toEqual([
+      { text: 'ev geliyo', changed: false },
+      { text: 'r', changed: true },
+    ]);
+    expect(d.prediction).toEqual([{ text: 'ev geliyo', changed: false }]);
+    const e = characterDiff('kitap', 'katapl');
+    expect(e.reference.filter((r) => r.changed).map((r) => r.text)).toEqual(['i']);
+    expect(e.prediction.filter((r) => r.changed).map((r) => r.text)).toEqual(['a', 'l']);
+    expect(join(e.reference)).toBe('kitap');
+    expect(join(e.prediction)).toBe('katapl');
+    // By code point: a letter outside the basic plane is one character.
+    expect(characterDiff('a𝔸b', 'a𝔹b').reference).toEqual([
+      { text: 'a', changed: false },
+      { text: '𝔸', changed: true },
+      { text: 'b', changed: false },
+    ]);
+    expect(characterDiff('x'.repeat(600), 'y'.repeat(600))).toBe(null);
+  });
+
+  it('reads a report page and copies it as tab-separated text', () => {
+    const rows = speechSegments({
+      segments: [
+        {
+          documentId: 'd1',
+          segmentId: 's',
+          start: 1.5,
+          end: 3,
+          reference: 'a\tb',
+          prediction: null,
+          cer: 0.25,
+        },
+        'junk',
+        { documentId: 'd2', start: -1, cer: 'x' },
+      ],
+    });
+    expect(rows[0]).toEqual({
+      documentId: 'd1',
+      segmentId: 's',
+      start: 1.5,
+      end: 3,
+      reference: 'a\tb',
+      prediction: '',
+      cer: 0.25,
+    });
+    expect(rows[1]).toMatchObject({ start: null, end: null, cer: null, reference: '' });
+    expect(speechTsv(rows, (id) => (id === 'd1' ? 'Frog' : ''))).toBe(
+      'document\tstart\tend\tcorrect transcription\tmodel transcription\tCER\n' +
+        'Frog\t1.50\t3.00\ta b\t\t25.0\n' +
+        '\t\t\t\t\t\n',
+    );
   });
 });

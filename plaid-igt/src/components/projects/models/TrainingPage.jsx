@@ -11,11 +11,16 @@ import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
 import {
+  SPEECH_TASK,
   alignedGlosses,
+  characterDiff,
+  isSpeechReport,
   isTranslationReport,
   reportMixUps,
   reportSentences,
   reportTsv,
+  speechSegments,
+  speechTsv,
   translationSentences,
   translationTsv,
 } from '@/domain/trainedModels';
@@ -34,7 +39,10 @@ const COPY_PAGE = 200;
  * sentences it got wrong (or all of them). A translation model's gives every
  * held-out sentence with the model's translation beside the checked one and
  * its chrF, with no filter, since no translation is simply right or wrong.
- * Both come fifty at a time, with a Copy of every one as tab-separated text.
+ * A speech-to-text model's gives every held-out segment with the model's
+ * transcription under the checked one, the characters that differ marked,
+ * and its CER.
+ * Each comes fifty at a time, with a Copy of every one as tab-separated text.
  *
  * `found` is `{unit, entry}` from the status, `entry` null for the model in
  * use when its training is older than the unit's history, or null for a run
@@ -65,7 +73,7 @@ export const TrainingPage = ({
         <ArrowLeft className="h-4 w-4" /> {backLabel}
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
-      {entry && <TrainingFacts entry={entry} />}
+      {entry && <TrainingFacts entry={entry} task={found.unit.task} />}
       <RecipeSection
         runId={runId}
         recorded={entry ? entry.recipe : null}
@@ -83,17 +91,17 @@ export const TrainingPage = ({
           projectId={projectId}
           names={names}
           entry={entry}
-          translation={found?.unit.task === 'translation'}
+          task={found?.unit.task ?? null}
         />
       ) : null}
     </div>
   );
 };
 
-const TrainingFacts = ({ entry }) => {
+const TrainingFacts = ({ entry, task }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
-  const why = triggerLabel(entry);
+  const why = triggerLabel(entry, task);
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-facts">
       <p className="text-muted-foreground">
@@ -101,10 +109,15 @@ const TrainingFacts = ({ entry }) => {
       </p>
       {entry.trainSentences !== null && entry.heldOutSentences !== null && (
         <p>
-          {t(
-            'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# held-out sentence} other {# held-out sentences}}.',
-            { n: entry.trainSentences, held: entry.heldOutSentences },
-          )}
+          {task === SPEECH_TASK
+            ? t(
+                'Trained on {n, plural, one {# segment} other {# segments}}, scored on {held, plural, one {# held-out segment} other {# held-out segments}}.',
+                { n: entry.trainSentences, held: entry.heldOutSentences },
+              )
+            : t(
+                'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# held-out sentence} other {# held-out sentences}}.',
+                { n: entry.trainSentences, held: entry.heldOutSentences },
+              )}
         </p>
       )}
       <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} />
@@ -123,11 +136,21 @@ const Analysis = ({ a, part, wrong = false }) =>
     </span>
   ) : null;
 
-// `translation` says the run is a translation model's, when the status knows
-// the run. A run it does not know shows as its report's `task` says.
-const Report = ({ runId, request, projectId, names, entry, translation: known }) => {
-  // No filter for a translation: the service gives every sentence anyway.
-  const [wrongOnly, setWrongOnly] = useState(!known);
+// The report's rows as they came: a speech-to-text page's segments, any
+// other's sentences.
+const pageRows = (page) =>
+  Array.isArray(page?.segments)
+    ? page.segments
+    : Array.isArray(page?.sentences)
+      ? page.sentences
+      : [];
+
+// `task` is the unit's, when the status knows the run. A run it does not
+// know shows as its report's `task` says.
+const Report = ({ runId, request, projectId, names, entry, task }) => {
+  // No filter for a translation or a transcription: the service gives every
+  // sentence or segment anyway.
+  const [wrongOnly, setWrongOnly] = useState(task !== 'translation' && task !== SPEECH_TASK);
   // `{head, sentences, nextOffset}`: `head` is the counts and mix-ups every
   // page carries, from the latest page read. `sentences` are the pages' rows
   // as they came, read at render by the report's kind.
@@ -153,10 +176,7 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
         setFailed(null);
         setState((prev) => ({
           head: page,
-          sentences: [
-            ...(keep ? prev?.sentences || [] : []),
-            ...(Array.isArray(page?.sentences) ? page.sentences : []),
-          ],
+          sentences: [...(keep ? prev?.sentences || [] : []), ...pageRows(page)],
           nextOffset: Number.isInteger(page?.nextOffset) ? page.nextOffset : null,
         }));
       } catch (err) {
@@ -185,7 +205,7 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
   const copy = async () => {
     setCopying(true);
     const all = [];
-    let translated = known;
+    let kind = task;
     try {
       let offset = 0;
       while (offset !== null) {
@@ -196,8 +216,9 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
           limit: COPY_PAGE,
           wrongOnly,
         });
-        translated = translated || isTranslationReport(page);
-        if (Array.isArray(page?.sentences)) all.push(...page.sentences);
+        if (!kind && isTranslationReport(page)) kind = 'translation';
+        if (!kind && isSpeechReport(page)) kind = SPEECH_TASK;
+        all.push(...pageRows(page));
         offset =
           Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
       }
@@ -208,7 +229,13 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
       return;
     }
     try {
-      if (translated) {
+      if (kind === SPEECH_TASK) {
+        const rows = speechSegments({ segments: all });
+        await navigator.clipboard.writeText(speechTsv(rows, docName));
+        notifySuccess(
+          t('Copied {n, plural, one {# segment} other {# segments}}.', { n: rows.length }),
+        );
+      } else if (kind === 'translation') {
         const rows = translationSentences({ sentences: all });
         await navigator.clipboard.writeText(translationTsv(rows, docName));
         notifySuccess(
@@ -236,7 +263,23 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
   }
   if (!state) return null;
   const { head, nextOffset } = state;
-  const translation = known || isTranslationReport(head);
+  const speech = task ? task === SPEECH_TASK : isSpeechReport(head);
+  const translation = task ? task === 'translation' : isTranslationReport(head);
+  if (speech)
+    return (
+      <SpeechReport
+        head={head}
+        segments={speechSegments({ segments: state.sentences })}
+        entry={entry}
+        failed={failed}
+        loading={loading}
+        copying={copying}
+        onCopy={copy}
+        onMore={nextOffset === null ? null : () => load(nextOffset, true)}
+        projectId={projectId}
+        docName={docName}
+      />
+    );
   const sentences = translation
     ? translationSentences({ sentences: state.sentences })
     : reportSentences({ sentences: state.sentences });
@@ -358,6 +401,134 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
   );
 };
 
+// A speech-to-text report: every held-out segment, its document and times (a
+// link to the document's Media tab), the checked transcription over the
+// model's with the characters that differ marked, and the segment's CER.
+const SpeechReport = ({
+  head,
+  segments,
+  entry,
+  failed,
+  loading,
+  copying,
+  onCopy,
+  onMore,
+  projectId,
+  docName,
+}) => (
+  <div className="mt-6 flex flex-col gap-6">
+    {!entry && <ReportScore head={head} />}
+    <section>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h4 className="text-sm font-semibold">{t('Held-out segments')}</h4>
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          disabled={copying || !segments.length}
+          onClick={onCopy}
+        >
+          {t('Copy')}
+        </Button>
+      </div>
+      {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
+      {segments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('No held-out segments.')}</p>
+      ) : (
+        <ol className="flex flex-col gap-3" data-testid="report-segments">
+          {segments.map((s, i) => (
+            <SpeechSegment
+              key={`${s.segmentId ?? ''}:${i}`}
+              n={i + 1}
+              segment={s}
+              projectId={projectId}
+              docName={docName(s.documentId)}
+            />
+          ))}
+        </ol>
+      )}
+      {onMore && (
+        <Button size="sm" variant="outline" className="mt-3" disabled={loading} onClick={onMore}>
+          {t('Show more')}
+        </Button>
+      )}
+    </section>
+  </div>
+);
+
+// A time in a recording as the Media tab shows a segment's: minutes and
+// seconds to a tenth.
+const clock = (seconds) => {
+  const m = Math.floor(seconds / 60);
+  const s = (seconds - m * 60).toFixed(1).padStart(4, '0');
+  return `${m}:${s}`;
+};
+
+// A text with the runs that differ from the other text marked.
+const Marked = ({ runs }) =>
+  runs.map((r, i) =>
+    r.changed ? (
+      <mark key={i} className="rounded-[2px] bg-highlight text-foreground" data-changed="">
+        {r.text}
+      </mark>
+    ) : (
+      <span key={i}>{r.text}</span>
+    ),
+  );
+
+const SpeechSegment = ({ n, segment, projectId, docName }) => {
+  const diff = segment.prediction ? characterDiff(segment.reference, segment.prediction) : null;
+  const times =
+    segment.start !== null && segment.end !== null
+      ? `${clock(segment.start)}–${clock(segment.end)}`
+      : null;
+  return (
+    <li className="rounded-md border bg-card px-3 py-2 text-sm" data-segment={n}>
+      <div className="mb-1 flex items-baseline gap-2 text-xs">
+        <span className="tabular-nums text-muted-foreground">{n}</span>
+        {segment.documentId && (
+          <Link
+            to={APP_ROUTES.media(projectId, segment.documentId)}
+            className="underline underline-offset-2"
+            dir="auto"
+          >
+            {times
+              ? t('{document}, {times}', { document: docName || t('Document'), times })
+              : docName || t('Document')}
+          </Link>
+        )}
+        {segment.cer !== null && (
+          <span className="ms-auto tabular-nums text-muted-foreground" data-testid="segment-cer">
+            {scoreName('cer')} {scoreValue(segment.cer, 'cer')}
+          </span>
+        )}
+      </div>
+      <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-0.5">
+        <div className="contents" data-part="reference">
+          <dt className="text-xs leading-5 text-muted-foreground">{t('Correct')}</dt>
+          <dd className="font-text" dir="auto">
+            {diff ? <Marked runs={diff.reference} /> : segment.reference}
+          </dd>
+        </div>
+        <div className="contents" data-part="prediction">
+          <dt className="text-xs leading-5 text-muted-foreground">{t('Model')}</dt>
+          <dd className="font-text" dir="auto">
+            {segment.prediction ? (
+              diff ? (
+                <Marked runs={diff.prediction} />
+              ) : (
+                segment.prediction
+              )
+            ) : (
+              <span className="italic text-muted-foreground">{t('No transcription')}</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </li>
+  );
+};
+
 // Without the training's history entry, its scores from the report itself.
 const ReportScore = ({ head }) => <ScoresTable entry={head} />;
 
@@ -392,7 +563,7 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
         )}
         {sentence.chrf !== null && (
           <span className="ms-auto tabular-nums text-muted-foreground" data-testid="sentence-chrf">
-            {scoreName('chrf')} {scoreValue(sentence.chrf)}
+            {scoreName('chrf')} {scoreValue(sentence.chrf, 'chrf')}
           </span>
         )}
       </div>

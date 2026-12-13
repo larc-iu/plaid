@@ -1761,7 +1761,8 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 == Trained models
 
 On a server that trains them, an IGT project gets **trained models**, trained on the project's own checked work.
-There is one analysis model per gloss field, and on a server that also trains translation, one translation model for the project's translation field.
+There is one analysis model per gloss field.
+A server that also trains translation trains one translation model for the project's translation field, and one that trains speech-to-text one transcription model for the project's segments.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
 The Plaid IGT archive carries which fields are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
 
@@ -1774,13 +1775,19 @@ The model is NLLB (NLLB Team 2024), fine-tuned on the project's sentences, their
 It translates into the language confirmed for the translation field (see <<_turning_training_on>>).
 A project with no translation field, or more than one, has no translation model.
 
+For speech-to-text, a segment counts when a person made or confirmed it, in a document with a recording, and it lasts from 0.3 seconds to 30 seconds by default.
+Confirming a segment's times or speaker confirms its text too.
+The model is MMS (Pratap et al. 2024), adapted to the project's segments, and its weights are under the CC-BY-NC 4.0 licence.
+
 A trained model is offered in **Auto-analyze** like any other service: an analysis model for proposing segmentation and glosses, a translation model for translating (see <<_auto_analyze>>).
 Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
+A transcription model is offered in the **Media** tab as a transcription service (see <<_media>>).
+It transcribes inside proposed segments only, so it runs with **Detect speech first** on, and a segment longer than the longest it was trained on stays a proposal.
 
 === The Models tab
 
 The project's **Models** tab, under **More**, is open to every member.
-It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Translation**, then **Morphological analysis**.
+It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Morphological analysis**.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the next training waits for.
@@ -1789,7 +1796,11 @@ A mark beside the switch says when the field is training now or its last trainin
 The score in the block is the task's own.
 An analysis model gives how many words of the held-out sentences it analyzes correctly.
 A translation model gives its scores on the held-out sentences, chrF and BLEU, each from 0 to 100, higher being better.
+A transcription model gives its character error rate (CER) and word error rate (WER) on the held-out segments, as percentages, lower being better.
 A translation field whose language is not set, or is one the model cannot translate into, says so in its block and trains nothing.
+
+The speech-to-text tab has one block, **Transcription**, for the project's segments.
+Its counts, its trainings and its report count segments where the other blocks count sentences.
 
 When a training fails, or does not beat the model in use, the model in use stays.
 Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and the reason each one ran.
@@ -1818,6 +1829,11 @@ It lists every held-out sentence, fifty at a time: the sentence, the correct tra
 Each word of the sentence stands over its gloss where it has glosses for every word.
 Its document name and number open the sentence there.
 **Copy** puts them on the clipboard as tab-separated text, one line per sentence.
+
+A speech-to-text training's page lists every held-out segment, fifty at a time, with no filter.
+Each gives its document and times, which open the document's **Media** tab, then the correct transcription over the model's and the segment's CER.
+The characters where the two differ are highlighted in both.
+**Copy** puts them on the clipboard as tab-separated text, one line per segment.
 
 [[_held_out_documents]]
 === Held-out documents

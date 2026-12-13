@@ -6,20 +6,30 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
-import { entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
-import { REASON_LINES, STATE_BADGES, UNIT_LABELS, notRunningLine, scoresList } from './labels.js';
+import { SPEECH_TASK, entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
+import {
+  REASON_LINES,
+  STATE_BADGES,
+  UNIT_LABELS,
+  directionLine,
+  notRunningLine,
+  scoresList,
+  unitName,
+} from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 
 /**
- * One unit (one gloss field, or the translation field) in its task's section:
+ * One unit (one gloss field, the translation field, or the project's
+ * segments for speech-to-text) in its task's section:
  * its switch, its state, the model in use and its score, what the next
  * training waits for, a maintainer's Train now, and the unit's trainings,
  * where a maintainer puts a kept model in use. A gloss model's score is its
- * words analyzed right. A translation model's is its list of scores, the main
- * one first.
+ * words analyzed right. A translation or speech-to-text model's is its list
+ * of scores, the main one first, with the way they are better. A
+ * speech-to-text unit counts segments where the others count sentences.
  *
  * `enabled` is the field's switch, a maintainer's to flip with `onFlip(on)`.
  * A field that is off shows that line and its past trainings only, since its
@@ -44,7 +54,9 @@ export const UnitBlock = ({
   onUse,
   trainingHref,
 }) => {
-  const { name, state, reason, model } = unit;
+  const { state, reason, model } = unit;
+  const name = unitName(unit);
+  const speech = unit.task === SPEECH_TASK;
   const score = modelScore(model);
   const date = fullDate(model?.trainedAt);
   const next = nextTraining(unit);
@@ -57,26 +69,45 @@ export const UnitBlock = ({
       : FAILED_REASONS.has(reason)
         ? t('The latest training failed. This model is still in use.')
         : null;
+  const trained = model && Number.isInteger(model.trainSentences) ? model.trainSentences : null;
   const inUse =
-    model && Number.isInteger(model.trainSentences)
-      ? date
-        ? t('Current model: trained {date} on {n, plural, one {# sentence} other {# sentences}}.', {
-            date,
-            n: model.trainSentences,
-          })
-        : t('Current model: trained on {n, plural, one {# sentence} other {# sentences}}.', {
-            n: model.trainSentences,
-          })
-      : null;
+    trained === null
+      ? null
+      : speech
+        ? date
+          ? t('Current model: trained {date} on {n, plural, one {# segment} other {# segments}}.', {
+              date,
+              n: trained,
+            })
+          : t('Current model: trained on {n, plural, one {# segment} other {# segments}}.', {
+              n: trained,
+            })
+        : date
+          ? t(
+              'Current model: trained {date} on {n, plural, one {# sentence} other {# sentences}}.',
+              { date, n: trained },
+            )
+          : t('Current model: trained on {n, plural, one {# sentence} other {# sentences}}.', {
+              n: trained,
+            });
   const scores = unit.mainScore ? entryScores(model) : [];
   const held = model && Number.isInteger(model.heldOutSentences) ? model.heldOutSentences : 0;
+  // A listed score line, then the way the main score is better.
+  const listedLine =
+    !scores.length || held <= 0
+      ? null
+      : speech
+        ? t('On {held, plural, one {# held-out segment} other {# held-out segments}}: {scores}.', {
+            scores: scoresList(scores, { spelled: true }),
+            held,
+          })
+        : t('{scores} on {held, plural, one {# held-out sentence} other {# held-out sentences}}.', {
+            scores: scoresList(scores),
+            held,
+          });
+  const direction = directionLine(unit.mainScoreBetter);
   const scoreLine = unit.mainScore
-    ? scores.length && held > 0
-      ? t('{scores} on {held, plural, one {# held-out sentence} other {# held-out sentences}}.', {
-          scores: scoresList(scores),
-          held,
-        })
-      : null
+    ? listedLine && (direction ? `${listedLine} ${direction}` : listedLine)
     : score && held > 0
       ? t(
           'On {held, plural, one {# held-out sentence} other {# held-out sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
@@ -92,17 +123,29 @@ export const UnitBlock = ({
   const nextLine =
     !next || state === 'training' || state === 'off'
       ? null
-      : next.kind === 'minimum'
-        ? t('{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.', {
-            n: next.n,
-            min: next.min,
-          })
-        : next.n > 0
+      : speech
+        ? next.kind === 'minimum'
+          ? t('{n, number} of {min, plural, one {# checked segment} other {# checked segments}}.', {
+              n: next.n,
+              min: next.min,
+            })
+          : next.n > 0
+            ? t(
+                '{n, plural, one {# more checked segment} other {# more checked segments}} until the next training.',
+                { n: next.n },
+              )
+            : t('Enough checked segments for the next training.')
+        : next.kind === 'minimum'
           ? t(
-              '{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.',
-              { n: next.n },
+              '{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.',
+              { n: next.n, min: next.min },
             )
-          : t('Enough checked sentences for the next training.');
+          : next.n > 0
+            ? t(
+                '{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.',
+                { n: next.n },
+              )
+            : t('Enough checked sentences for the next training.');
   const disabled = !enabled || server.live !== true || busy;
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
@@ -158,7 +201,7 @@ export const UnitBlock = ({
       {!enabled ? (
         <div className="mt-1 flex flex-col gap-1">
           <p className="text-muted-foreground" data-testid="training-off">
-            {t('Training is off for this field.')}
+            {speech ? t('Training is off.') : t('Training is off for this field.')}
           </p>
           {noLanguage &&
             (canManage ? (

@@ -8,12 +8,13 @@ import { humanizeError } from '@ui/lib/errors.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY } from '@/domain/igtConfig';
 import {
+  SPEECH_TASK,
   documentRows,
   overridesValue,
   readChannelDocuments,
   readSplitOverrides,
 } from '@/domain/trainedModels';
-import { notRunningLine } from './labels.js';
+import { notRunningLine, unitName } from './labels.js';
 
 const sideLabel = (side) =>
   side === 'train'
@@ -189,9 +190,13 @@ export const ModelDocuments = ({
       ? units.map((u) => ({
           key: `count:${u.unitId}`,
           label:
-            units.length > 1
-              ? t('Checked sentences ({name})', { name: u.name ?? '' })
-              : t('Checked sentences'),
+            u.task === SPEECH_TASK
+              ? units.length > 1
+                ? t('Checked segments ({name})', { name: unitName(u) })
+                : t('Checked segments')
+              : units.length > 1
+                ? t('Checked sentences ({name})', { name: unitName(u) ?? '' })
+                : t('Checked sentences'),
           sort: (r) => r.counts.get(u.unitId) ?? 0,
           align: 'right',
           className: 'tabular-nums',

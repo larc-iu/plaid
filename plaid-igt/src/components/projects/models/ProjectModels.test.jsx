@@ -205,6 +205,12 @@ const project = (st, igt = ON, { language = 'en' } = {}) => ({
             { id: 'g2', name: 'Stem gloss', config: { igt: { scope: 'Morpheme' } } },
           ],
         },
+        {
+          id: 'al',
+          name: 'Alignment',
+          config: { plaid: { role: 'time-alignment' } },
+          spanLayers: [],
+        },
       ],
     },
   ],
@@ -1578,5 +1584,222 @@ describe("a translation training's page", () => {
     expect(
       all(v.container, '[data-testid="scores"] tbody tr').map((r) => texts(r, 'td')[0]),
     ).toEqual(['chrF', 'BLEU']);
+  });
+});
+
+// A speech-to-text unit, the eleventh revision's shape: the time-alignment
+// layer's, counting segments, scored by CER and WER as fractions, lower
+// better.
+const SP_SCORES = [
+  { key: 'cer', value: 0.183 },
+  { key: 'wer', value: 0.472 },
+];
+const SP_HISTORY = [
+  {
+    runId: 's2',
+    plugin: 'mms',
+    startedAt: '2026-12-13T05:00:00Z',
+    finishedAt: '2026-12-13T05:40:00Z',
+    trigger: 'grew',
+    outcome: 'promoted',
+    eligibleSentences: 412,
+    split: 'document',
+    trainSentences: 371,
+    heldOutSentences: 41,
+    scores: SP_SCORES,
+    incumbent: { runId: 's1', scores: [{ key: 'cer', value: 0.251 }] },
+    inUse: true,
+    canUse: false,
+    report: true,
+    recipe: true,
+  },
+];
+const spUnit = (extra = {}) => ({
+  task: 'speech-to-text',
+  layerId: 'al',
+  state: 'ready',
+  mainScore: 'cer',
+  mainScoreBetter: 'lower',
+  eligibleSentences: 412,
+  minimumSentences: 100,
+  nextTrainingSentences: 495,
+  about: { name: 'MMS', description: 'Transcribes speech.', licence: 'CC-BY-NC 4.0' },
+  model: {
+    runId: 's2',
+    serviceId: 'trained-al',
+    plugin: 'mms',
+    trainedAt: '2026-12-13T05:40:00Z',
+    trainSentences: 371,
+    heldOutSentences: 41,
+    split: 'document',
+    scores: SP_SCORES,
+  },
+  history: SP_HISTORY,
+  ...extra,
+});
+const SP_ON = { trainedModels: { fields: { al: true, g1: true } } };
+
+describe('the speech-to-text section', () => {
+  const at = '/projects/p1?tab=models&models=speech-to-text';
+
+  it('comes first among the models, for the time-alignment layer only', async () => {
+    const v = await mount(
+      project(
+        status({ g1: unit(), tr: trUnit(), al: spUnit(), s: spUnit({ layerId: 's' }) }),
+        SP_ON,
+      ),
+      { path: at },
+    );
+    expect(texts(v.container, '[role="tab"]')).toEqual([
+      'Documents',
+      'Speech-to-text',
+      'Translation',
+      'Morphological analysis',
+    ]);
+    expect(all(v.container, '[data-unit-id]').map((b) => b.getAttribute('data-unit-id'))).toEqual([
+      'al',
+    ]);
+  });
+
+  it('has no unit without a time-alignment layer', async () => {
+    const p = project(status({ g1: unit(), al: spUnit() }), SP_ON);
+    p.textLayers[0].tokenLayers = p.textLayers[0].tokenLayers.filter((l) => l.id !== 'al');
+    const v = await mount(p, { path: at });
+    expect(texts(v.container, '[role="tab"]')).toEqual(['Documents', 'Morphological analysis']);
+  });
+
+  it('shows the model, the card in segments and its scores as percentages, lower better', async () => {
+    const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="task-intro"]').textContent).toBe(
+      "A model transcribes each segment of a recording. One model is trained for the project's segments.",
+    );
+    expect(v.container.querySelector('[data-testid="model-licence"]').textContent).toBe(
+      'Licence: CC-BY-NC 4.0',
+    );
+    const b = block(v.container, 'al');
+    expect(b.querySelector('h3').textContent).toBe('Transcription');
+    expect(b.querySelector('.text-xs').textContent).toBe('Speech-to-text');
+    expect(b.querySelector('[role="switch"]').getAttribute('aria-label')).toBe(
+      'Train a model for Transcription',
+    );
+    expect(b.querySelector('[data-unit-state]')).toBe(null);
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
+      / on 371 segments\. On 41 held-out segments: character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%\. Lower is better\.$/,
+    );
+    expect(b.querySelector('[data-testid="model-in-use"] a').textContent).toMatch(
+      /^Current model: trained .* on 371 segments\.$/,
+    );
+    expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
+      '83 more checked segments until the next training.',
+    );
+    expect(v.container.querySelector('[data-testid="switch-note"]').textContent).toBe(
+      'The switch takes effect at the next training.',
+    );
+    const table = b.querySelector('table');
+    expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Held out', 'CER']);
+    expect(texts(table, 'tbody tr td').slice(1, 6)).toEqual([
+      '371',
+      '41',
+      '18.3%',
+      'Success · Current model',
+      'More checked segments',
+    ]);
+  });
+
+  it('counts segments under the minimum, and says so when it is off', async () => {
+    const v = await mount(
+      project(status({ al: spUnit({ eligibleSentences: 40, model: null, history: [] }) }), SP_ON),
+      { path: at },
+    );
+    await settle(v);
+    expect(
+      block(v.container, 'al').querySelector('[data-testid="next-training"]').textContent,
+    ).toBe('40 of 100 checked segments.');
+    const w = await mount(project(status({ al: spUnit() }), ON), { path: at });
+    await settle(w);
+    expect(block(w.container, 'al').querySelector('[data-testid="training-off"]').textContent).toBe(
+      'Training is off.',
+    );
+  });
+
+  it('writes the switch under the layer id', async () => {
+    const client = fakeClient();
+    const v = await mount(project(status({ al: spUnit() }), ON), { path: at, client });
+    await settle(v);
+    await v.step(async () => block(v.container, 'al').querySelector('[role="switch"]').click());
+    await settle(v);
+    const written = client.projects.setConfig.mock.calls.at(-1);
+    expect(JSON.stringify(written)).toContain('"al":true');
+  });
+});
+
+const SP_SEGMENTS = [
+  {
+    documentId: 'd2',
+    segmentId: 'seg1',
+    start: 12.48,
+    end: 75.02,
+    reference: 'ev geliyor',
+    prediction: 'ev geliyo',
+    cer: 0.1,
+  },
+  {
+    documentId: 'd1',
+    segmentId: 'seg2',
+    start: 1,
+    end: 2,
+    reference: 'su',
+    prediction: '',
+    cer: 1,
+  },
+];
+const spReportAnswer = () => ({
+  unitId: 'al',
+  runId: 's2',
+  task: 'speech-to-text',
+  heldOutSegments: 2,
+  scores: SP_SCORES,
+  total: 2,
+  offset: 0,
+  nextOffset: null,
+  segments: SP_SEGMENTS,
+});
+
+describe("a speech-to-text training's page", () => {
+  const at = '/projects/p1?tab=models&training=s2';
+
+  it('shows the facts in segments and the scores as percentages, with the model then in use', async () => {
+    const client = fakeClient({ answer: spReportAnswer });
+    const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at, client });
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
+      'Success · Current model · More checked segments',
+      'Trained on 371 segments, scored on 41 held-out segments.',
+    ]);
+    const scores = v.container.querySelector('[data-testid="scores"]');
+    expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 3))).toEqual([
+      ['CER', '18.3%', '25.1%'],
+      ['WER', '47.2%', ''],
+    ]);
+    expect(texts(scores, 'tbody tr td')[3]).toContain('Lower is better.');
+  });
+
+  it('lists each segment with its document and times, the two texts, the differences and its CER', async () => {
+    const client = fakeClient({ answer: spReportAnswer });
+    const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at, client });
+    await settle(v);
+    const first = v.container.querySelector('[data-segment="1"]');
+    const link = first.querySelector('a');
+    expect(link.textContent).toBe('Pear story, 0:12.5–1:15.0');
+    expect(link.getAttribute('href')).toBe('/projects/p1/documents/d2?tab=media');
+    expect(first.querySelector('[data-testid="segment-cer"]').textContent).toBe('CER 10.0%');
+    expect(all(first, '[data-part]').map((p) => texts(p, 'dt'))).toEqual([['Correct'], ['Model']]);
+    expect(texts(first, '[data-part="reference"] dd')).toEqual(['ev geliyor']);
+    expect(texts(first, '[data-part="reference"] mark')).toEqual(['r']);
+    expect(texts(first, '[data-part="prediction"] mark')).toEqual([]);
+    const second = v.container.querySelector('[data-segment="2"]');
+    expect(texts(second, '[data-part="prediction"] dd')).toEqual(['No transcription']);
+    expect(byText(v.container, 'button', 'All')).toBe(null);
   });
 });

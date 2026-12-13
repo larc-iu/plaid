@@ -9,7 +9,7 @@
 //      split?: {unit: 'document' | 'sentence', heldOutDocuments: [document id]},
 //      units: {<unit id>: {task, layerId?, state, reason?, eligibleSentences?,
 //        minimumSentences, nextTrainingSentences, model?, history: [...],
-//        mainScore?, language?, about?}}}
+//        mainScore?, mainScoreBetter?, language?, about?}}}
 //   config.igt.trainedModels        the switches: {fields: {<layer id>: true}},
 //                                    a field trains only when its id maps to
 //                                    exactly true.
@@ -28,6 +28,8 @@
 // Pure.
 
 import {
+  findAlignmentTokenLayer,
+  findBaselineTextLayer,
   IGT_NAMESPACE,
   readTranslationLanguage,
   TRAINED_MODELS_KEY,
@@ -55,7 +57,10 @@ const TRIGGERS = [
  * task takes its place in that order. A unit whose task is
  * not here is skipped, so a newer trainer never breaks an older app.
  */
-const TASKS = ['translation', 'gloss'];
+const TASKS = ['speech-to-text', 'translation', 'gloss'];
+
+/** The task whose examples are segments, not sentences: every count it shows says so. */
+export const SPEECH_TASK = 'speech-to-text';
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -181,8 +186,8 @@ export const historyRows = (unit) =>
     .filter((e) => e.runId);
 
 /**
- * What the service says of a unit's model: `{name, description, citation,
- * url}`, each a string or null, or null without a name. The words are the
+ * What the service says of a unit's model: `{name, description, licence,
+ * citation, url}`, each a string or null, or null without a name. The words are the
  * service's own, shown as they come. `url` is kept only when it is a web
  * address, since the page makes a link of it.
  */
@@ -192,6 +197,7 @@ const aboutModel = (a) => {
   return {
     name: a.name,
     description: str(a.description),
+    licence: str(a.licence),
     citation: str(a.citation),
     url: url && /^https?:\/\//.test(url) ? url : null,
   };
@@ -218,8 +224,20 @@ const unknownUnit = (field) => ({
   layerId: field.id,
   about: null,
   mainScore: null,
+  mainScoreBetter: null,
   language: null,
 });
+
+/**
+ * The project's time-alignment token layer, `{id, name}`, found by its role
+ * among the baseline text layer's token layers, or null. It is the
+ * speech-to-text unit: its id is the unit's, its layer id and its switch key.
+ */
+const alignmentLayer = (project) => {
+  const baseline = findBaselineTextLayer(list(project?.textLayers));
+  const layer = findAlignmentTokenLayer(list(baseline?.tokenLayers));
+  return layer && str(layer.id) ? { id: layer.id, name: str(layer.name) } : null;
+};
 
 /**
  * The units the page shows, grouped by task in the page's task order:
@@ -227,9 +245,14 @@ const unknownUnit = (field) => ({
  * shown only for a field the project still has, named by that field, in the
  * project's field order. A row is `{unitId, task, name, state, reason,
  * eligibleSentences, minimumSentences, nextTrainingSentences, model, history,
- * layerId, about, mainScore, language}`. `mainScore` is the key of the score
- * to headline, on a unit whose task gives a list of scores (translation),
- * else null.
+ * layerId, about, mainScore, mainScoreBetter, language}`. `mainScore` is the
+ * key of the score to headline, on a unit whose task gives a list of scores
+ * (translation, speech-to-text), else null. `mainScoreBetter` is `'higher'`
+ * or `'lower'`, the direction in which that score is better, or null.
+ *
+ * A speech-to-text unit is shown only for the project's time-alignment layer
+ * (found by role, never by name) and only as the status names it, as a
+ * translation unit is.
  *
  * Every gloss field is a unit (the trainer's rule: a Morpheme field whose
  * Lexicon field holds the gloss role), so one the status does not name yet,
@@ -243,13 +266,17 @@ export const modelTasks = (project) => {
   const fields = Object.values(existingFields(project)).flat();
   const order = new Map(fields.map((f, i) => [f.id, i]));
   const names = new Map(fields.map((f) => [f.id, f.name]));
+  const align = alignmentLayer(project);
+  // A speech-to-text unit is the time-alignment layer's, every other a field's.
+  const known = (u) =>
+    u.task === SPEECH_TASK ? !!align && u.layerId === align.id : names.has(u.layerId);
   const rows = Object.entries(status.units)
     .filter(([, u]) => isObject(u) && TASKS.includes(u.task))
-    .filter(([, u]) => names.has(u.layerId))
+    .filter(([, u]) => known(u))
     .map(([unitId, u]) => ({
       unitId,
       task: u.task,
-      name: names.get(u.layerId) ?? null,
+      name: u.task === SPEECH_TASK ? align.name : (names.get(u.layerId) ?? null),
       state: MODEL_STATES.includes(u.state) ? u.state : null,
       reason: typeof u.reason === 'string' ? u.reason : null,
       eligibleSentences: count(u.eligibleSentences),
@@ -260,6 +287,7 @@ export const modelTasks = (project) => {
       layerId: str(u.layerId),
       about: aboutModel(u.about),
       mainScore: str(u.mainScore),
+      mainScoreBetter: ['higher', 'lower'].includes(u.mainScoreBetter) ? u.mainScoreBetter : null,
       language: str(u.language),
     }));
   const named = new Set(rows.map((r) => r.layerId));
@@ -554,6 +582,124 @@ export const translationTsv = (sentences, documentName) => {
         .join('\t'),
     );
   return `${lines.join('\n')}\n`;
+};
+
+/** Whether a report page is a speech-to-text model's (the channel says so by `task`). */
+export const isSpeechReport = (page) => page?.task === SPEECH_TASK;
+
+const seconds = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+/**
+ * A speech-to-text report page's segments, read: `{documentId, segmentId,
+ * start, end, reference, prediction, cer}`. `start` and `end` are seconds or
+ * null, `prediction` '' where the model gave nothing, `cer` the segment's
+ * character error rate (a fraction) or null.
+ */
+export const speechSegments = (page) =>
+  list(page?.segments)
+    .filter(isObject)
+    .map((s) => ({
+      documentId: str(s.documentId),
+      segmentId: str(s.segmentId),
+      start: seconds(s.start),
+      end: seconds(s.end),
+      reference: text(s.reference),
+      prediction: text(s.prediction),
+      cer: sentenceScore(s.cer),
+    }));
+
+/**
+ * The tab-separated copy of a speech-to-text report's segments, one line per
+ * segment after a header row: document name, start and end in seconds, the
+ * checked transcription, the model's, and the segment's CER as a percentage
+ * to one decimal place. The header stays English, as every file the app
+ * writes does.
+ */
+const SPEECH_TSV_HEADER = [
+  'document',
+  'start',
+  'end',
+  'correct transcription',
+  'model transcription',
+  'CER',
+];
+
+export const speechTsv = (segments, documentName) => {
+  const lines = [SPEECH_TSV_HEADER.join('\t')];
+  for (const s of segments)
+    lines.push(
+      [
+        documentName(s.documentId),
+        s.start === null ? '' : s.start.toFixed(2),
+        s.end === null ? '' : s.end.toFixed(2),
+        s.reference,
+        s.prediction,
+        s.cer === null ? '' : (s.cer * 100).toFixed(1),
+      ]
+        .map(cell)
+        .join('\t'),
+    );
+  return `${lines.join('\n')}\n`;
+};
+
+// Past this many cells the character table is not drawn: the texts are shown
+// plain. A segment is at most 30 seconds, so a real one never comes near it.
+const DIFF_CELLS = 250000;
+
+/**
+ * Where a model's text differs from the checked text, by character (code
+ * point): `{reference, prediction}`, each a list of runs `{text, changed}`
+ * that join back to its text. A run of `reference` is changed where the model
+ * left out or replaced those characters, a run of `prediction` where it added
+ * or replaced them. One edit distance alignment (the one the error rate
+ * counts), ties broken by a fixed order: keep, replace, leave out, add. Null
+ * when the texts are too long to compare.
+ */
+export const characterDiff = (reference, prediction) => {
+  const a = Array.from(reference);
+  const b = Array.from(prediction);
+  const n = a.length;
+  const m = b.length;
+  if ((n + 1) * (m + 1) > DIFF_CELLS) return null;
+  const width = m + 1;
+  const d = new Uint32Array((n + 1) * width);
+  for (let i = 0; i <= n; i++) d[i * width] = i;
+  for (let j = 0; j <= m; j++) d[j] = j;
+  for (let i = 1; i <= n; i++)
+    for (let j = 1; j <= m; j++)
+      d[i * width + j] = Math.min(
+        d[(i - 1) * width + (j - 1)] + (a[i - 1] === b[j - 1] ? 0 : 1),
+        d[(i - 1) * width + j] + 1,
+        d[i * width + (j - 1)] + 1,
+      );
+  const ref = [];
+  const pred = [];
+  let i = n;
+  let j = m;
+  while (i > 0 || j > 0) {
+    const here = d[i * width + j];
+    if (i > 0 && j > 0 && a[i - 1] === b[j - 1] && here === d[(i - 1) * width + (j - 1)]) {
+      ref.push([a[--i], false]);
+      pred.push([b[--j], false]);
+    } else if (i > 0 && j > 0 && here === d[(i - 1) * width + (j - 1)] + 1) {
+      ref.push([a[--i], true]);
+      pred.push([b[--j], true]);
+    } else if (i > 0 && here === d[(i - 1) * width + j] + 1) {
+      ref.push([a[--i], true]);
+    } else {
+      pred.push([b[--j], true]);
+    }
+  }
+  const runs = (chars) => {
+    const out = [];
+    for (const [c, changed] of chars.reverse()) {
+      const last = out[out.length - 1];
+      if (last && last.changed === changed) last.text += c;
+      else out.push({ text: c, changed });
+    }
+    return out;
+  };
+  return { reference: runs(ref), prediction: runs(pred) };
 };
 
 /** Whether the project's control service is running, from a discovery list. */

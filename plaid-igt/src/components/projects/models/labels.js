@@ -5,12 +5,16 @@ import { language, listOf, msg, t } from '@ui/lib/i18n.js';
 
 /** A task's tab. */
 export const TASK_LABELS = {
+  'speech-to-text': msg('Speech-to-text'),
   translation: msg('Translation'),
   gloss: msg('Morphological analysis'),
 };
 
 /** What a task's models do and what each is trained for, above its cards. */
 export const TASK_INTROS = {
+  'speech-to-text': msg(
+    "A model transcribes each segment of a recording. One model is trained for the project's segments.",
+  ),
   translation: msg(
     'A model translates each sentence from its words and glosses. One model is trained for the translation field.',
   ),
@@ -21,9 +25,22 @@ export const TASK_INTROS = {
 
 /** What a task's unit is, above its name on the card. */
 export const UNIT_LABELS = {
+  'speech-to-text': msg('Speech-to-text'),
   translation: msg('Translation field'),
   gloss: msg('Gloss field'),
 };
+
+/**
+ * A unit's name on its card where the task gives it one: the speech-to-text
+ * unit is the time-alignment layer, whose own name says nothing to a reader.
+ * Every other unit is named by its field.
+ */
+const UNIT_NAMES = {
+  'speech-to-text': msg('Transcription'),
+};
+
+/** A unit's name as its card and its switch give it. */
+export const unitName = (unit) => (UNIT_NAMES[unit.task] ? t(UNIT_NAMES[unit.task]) : unit.name);
 
 /**
  * The states a card shows as a badge, in a word or two: only those its lines
@@ -42,7 +59,7 @@ const RESULT_LABELS = {
   failed: msg('Failed'),
 };
 
-/** Why a training ran. */
+/** Why a training ran. A speech-to-text unit counts segments (SEGMENT_TRIGGER_LABELS). */
 const TRIGGER_LABELS = {
   'no-model': msg('First model'),
   grew: msg('More checked sentences'),
@@ -61,9 +78,18 @@ export const resultLabel = (entry) => {
   return result ? `${result} · ${t('Current model')}` : t('Current model');
 };
 
-/** A history entry's reason, or ''. */
-export const triggerLabel = (entry) =>
-  TRIGGER_LABELS[entry.trigger] ? t(TRIGGER_LABELS[entry.trigger]) : '';
+const SEGMENT_TRIGGER_LABELS = {
+  grew: msg('More checked segments'),
+  'held-out-changed': msg('New held-out segments'),
+};
+
+/** A history entry's reason, or '', in the words of the unit's `task`. */
+export const triggerLabel = (entry, task) => {
+  const label =
+    (task === 'speech-to-text' && SEGMENT_TRIGGER_LABELS[entry.trigger]) ||
+    TRIGGER_LABELS[entry.trigger];
+  return label ? t(label) : '';
+};
 
 /** The one line for every control and view that needs the control service. */
 export const notRunningLine = () => t('The model server is not running.');
@@ -97,9 +123,11 @@ export const METRIC_LABELS = {
 };
 
 /**
- * The scores of a task that gives a list of them (translation), by key: a
- * name and a one-line definition. A key not here is shown by the key itself,
- * with no definition, so a new score needs no release of the app.
+ * The scores of a task that gives a list of them (translation,
+ * speech-to-text), by key: a name, a one-line definition, and for a score
+ * given as a fraction (`percent`) its name spelled out, said once on its card.
+ * A key not here is shown by the key itself, with no definition, to one
+ * decimal place, so a new score needs no release of the app.
  */
 const SCORE_LABELS = {
   chrf: {
@@ -112,6 +140,22 @@ const SCORE_LABELS = {
     name: 'BLEU', // i18n-ignore: the metric's own name
     definition: msg('Word overlap with the checked translations, from 0 to 100. Higher is better.'),
   },
+  cer: {
+    name: 'CER', // i18n-ignore: the metric's own name
+    spelled: msg('character error rate'),
+    definition: msg(
+      'Character edits needed to reach the checked transcriptions, per checked character, spaces included. Lower is better.',
+    ),
+    percent: true,
+  },
+  wer: {
+    name: 'WER', // i18n-ignore: the metric's own name
+    spelled: msg('word error rate'),
+    definition: msg(
+      'Word edits needed to reach the checked transcriptions, per checked word. Lower is better.',
+    ),
+    percent: true,
+  },
 };
 
 /** A score's name: the app's own for a key it knows, else the key. */
@@ -120,16 +164,35 @@ export const scoreName = (key) => SCORE_LABELS[key]?.name ?? key;
 /** A score's one-line definition, or '' for a key the app does not know. */
 export const scoreDefinition = (key) => (SCORE_LABELS[key] ? t(SCORE_LABELS[key].definition) : '');
 
-/** A score's value as shown: one decimal place, as both scores run 0 to 100. */
-export const scoreValue = (value) =>
+/**
+ * A score's value as shown, to one decimal place: a fraction (CER, WER) as a
+ * percentage, any other as it comes (chrF and BLEU run 0 to 100).
+ */
+export const scoreValue = (value, key) =>
   new Intl.NumberFormat(language(), {
+    style: SCORE_LABELS[key]?.percent ? 'percent' : 'decimal',
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   }).format(value);
 
-/** Scores as a running list, "chrF 41.4 and BLEU 17.0". */
-export const scoresList = (scores) =>
-  listOf(scores.map((s) => `${scoreName(s.key)} ${scoreValue(s.value)}`));
+/**
+ * Scores as a running list, "chrF 41.4 and BLEU 17.0". `spelled` gives a
+ * score with a spelled-out name that name first, "character error rate (CER)
+ * 18.3%", as its first mention on a card does.
+ */
+export const scoresList = (scores, { spelled = false } = {}) =>
+  listOf(
+    scores.map((s) => {
+      const label = SCORE_LABELS[s.key];
+      const name =
+        spelled && label?.spelled ? `${t(label.spelled)} (${label.name})` : scoreName(s.key);
+      return `${name} ${scoreValue(s.value, s.key)}`;
+    }),
+  );
+
+/** Which way a unit's main score is better, as a sentence, or null when the status does not say. */
+export const directionLine = (better) =>
+  better === 'lower' ? t('Lower is better.') : better === 'higher' ? t('Higher is better.') : null;
 
 /** What a unit's reason says on its card, for the reasons with words of their own. */
 export const REASON_LINES = {

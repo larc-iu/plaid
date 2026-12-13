@@ -13,6 +13,9 @@ export const APP_ROUTES = {
   // The document list is the project screen's first tab, not a route of its own.
   documents: (projectId) => `/projects/${projectId}`,
   document: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}`,
+  // A document's Media tab, where its segments are heard. It takes no segment
+  // or time to land on.
+  media: (projectId, documentId) => `/projects/${projectId}/documents/${documentId}?tab=media`,
   // A sentence is reached on the tab that draws it, which is the grid, and
   // `word` (a word's begin offset) puts the caret on that word. With no
   // sentence it is the document's Analyze tab.

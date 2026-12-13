@@ -249,7 +249,9 @@ export const ProjectModels = ({
               ))}
               {canManage && (
                 <p className="text-sm text-muted-foreground" data-testid="switch-note">
-                  {t("A field's switch takes effect at the next training.")}
+                  {view === 'speech-to-text'
+                    ? t('The switch takes effect at the next training.')
+                    : t("A field's switch takes effect at the next training.")}
                 </p>
               )}
             </div>
@@ -261,7 +263,8 @@ export const ProjectModels = ({
 };
 
 // What the service says of the model a task's fields are trained with: its
-// name, what it does, and the work to cite. The words are the service's.
+// name, what it does, its weights' licence, and the work to cite. The words
+// are the service's.
 const ModelAbout = ({ model }) => (
   <section className="rounded-md border bg-card px-4 py-3 text-sm" data-testid="model-about">
     <div className="text-xs text-muted-foreground">{t('Model')}</div>
@@ -271,6 +274,11 @@ const ModelAbout = ({ model }) => (
     {model.description && (
       <p className="mt-1" dir="auto">
         {model.description}
+      </p>
+    )}
+    {model.licence && (
+      <p className="mt-1 text-muted-foreground" data-testid="model-licence">
+        {t('Licence: {licence}', { licence: model.licence })}
       </p>
     )}
     {model.citation && (

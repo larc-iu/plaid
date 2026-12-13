@@ -13,16 +13,17 @@ const shown = (kind, { value, of }) =>
       })
     : t('{value, number}', { value: Math.round(value * 100) / 100 });
 
-// The rows of an entry with a list of scores (a translation's): each in the
-// order given, named by the app's table or by its key, to one decimal place.
+// The rows of an entry with a list of scores (a translation's or a
+// speech-to-text model's): each in the order given, named by the app's table
+// or by its key, to one decimal place.
 const listedRows = (entry, incumbent) =>
   entryScores(entry).map((s) => {
     const then = incumbent ? scoreOf(incumbent, s.key) : null;
     return {
       key: s.key,
       name: scoreName(s.key),
-      value: scoreValue(s.value),
-      incumbent: then ? scoreValue(then.value) : null,
+      value: scoreValue(s.value, s.key),
+      incumbent: then ? scoreValue(then.value, s.key) : null,
       definition: scoreDefinition(s.key),
     };
   });
