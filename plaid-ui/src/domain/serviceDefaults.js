@@ -83,12 +83,15 @@ export const fieldParamNames = (entry, fieldIds) => {
 // of built-in names (always runnable). Returns a selection string or null.
 // A service that says it prefers to be chosen where nothing else was (a model
 // trained on this project, say) comes after the person's own choice and the
-// project's default, and before the app's built-in.
+// project's default, and before the app's built-in. `builtinsLast` puts the
+// built-in after the first online service too, for a spot whose built-in is
+// the fallback when no service is online.
 export const resolveInitialSelection = ({
   services = [],
   builtins = [],
   cached,
   projectDefault,
+  builtinsLast = false,
 }) => {
   const valid = (selection) => {
     const decoded = decodeSelection(selection);
@@ -101,7 +104,9 @@ export const resolveInitialSelection = ({
   if (valid(dflt)) return dflt;
   const preferred = services.find((s) => s.online !== false && prefersWhenNoDefault(s));
   if (preferred) return encodeServiceSelection(preferred.serviceId);
-  if (builtins.length) return encodeBuiltinSelection(builtins[0]);
   const firstOnline = services.find((s) => s.online !== false);
+  if (builtins.length && !(builtinsLast && firstOnline)) {
+    return encodeBuiltinSelection(builtins[0]);
+  }
   return firstOnline ? encodeServiceSelection(firstOnline.serviceId) : null;
 };

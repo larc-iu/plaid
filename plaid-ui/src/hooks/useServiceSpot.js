@@ -29,6 +29,9 @@ const EMPTY = [];
 //   project:    the open project (for its serviceDefaults)
 //   services:   everything discovery returned, online or not
 //   builtins:   [{ name, label, schema? }], always runnable, listed first
+//   builtinsLast: list the built-ins after the services instead, and start on
+//               the first online service before them: for a built-in that is
+//               the fallback when no service is online.
 //   storageId:  localStorage namespace for this spot, e.g. 'tokenize'
 //   seedParams: values to sit UNDER the project's defaults, for an argument the
 //               app can answer from the project itself (UD seeds `language`).
@@ -50,6 +53,7 @@ export function useServiceSpot({
   project,
   services,
   builtins = EMPTY,
+  builtinsLast = false,
   storageId,
   seedParams = null,
   fields = null,
@@ -66,23 +70,21 @@ export function useServiceSpot({
     [services, task],
   );
 
-  const options = useMemo(
-    () => [
-      ...builtins.map((b) => ({
-        value: encodeBuiltinSelection(b.name),
-        label: b.label,
-        builtin: b,
-        service: null,
-      })),
-      ...online.map((s) => ({
-        value: encodeServiceSelection(s.serviceId),
-        label: s.serviceName || s.serviceId,
-        builtin: null,
-        service: s,
-      })),
-    ],
-    [builtins, online],
-  );
+  const options = useMemo(() => {
+    const fromBuiltins = builtins.map((b) => ({
+      value: encodeBuiltinSelection(b.name),
+      label: b.label,
+      builtin: b,
+      service: null,
+    }));
+    const fromServices = online.map((s) => ({
+      value: encodeServiceSelection(s.serviceId),
+      label: s.serviceName || s.serviceId,
+      builtin: null,
+      service: s,
+    }));
+    return builtinsLast ? [...fromServices, ...fromBuiltins] : [...fromBuiltins, ...fromServices];
+  }, [builtins, online, builtinsLast]);
 
   const projectDefault = readSpotDefault(project, task);
 
@@ -95,8 +97,9 @@ export function useServiceSpot({
         builtins: builtins.map((b) => b.name),
         cached: choice ?? readStored(selectionKey),
         projectDefault,
+        builtinsLast,
       }),
-    [online, builtins, choice, selectionKey, projectDefault],
+    [online, builtins, choice, selectionKey, projectDefault, builtinsLast],
   );
   const selection = options.some((o) => o.value === resolved)
     ? resolved
