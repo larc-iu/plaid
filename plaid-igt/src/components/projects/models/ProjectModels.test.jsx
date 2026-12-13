@@ -784,6 +784,15 @@ describe('the trainings table', () => {
     ]);
   });
 
+  it('gives each row one Tab stop, its date, though every cell links to its page', async () => {
+    const v = await mount(project(status({ g1: unit() })), { canManage: false });
+    for (const r of all(block(v.container), 'tbody tr')) {
+      const links = [...r.querySelectorAll('a')];
+      expect(links.length).toBeGreaterThan(1);
+      expect(links.filter((a) => a.tabIndex >= 0)).toEqual([r.querySelector('td a')]);
+    }
+  });
+
   it('lists the trainings newest first, each row linking to its page', async () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     const rows = all(block(v.container), 'tbody tr');

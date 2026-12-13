@@ -6,7 +6,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { dateTime } from '@ui/lib/formatTime.js';
 import { notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { t } from '@ui/lib/i18n.js';
 import {
@@ -18,7 +17,7 @@ import {
   readTrainedModelsStatus,
   taskModels,
 } from '@/domain/trainedModels';
-import { TASK_INTROS, TASK_LABELS, notRunningLine } from './labels.js';
+import { TASK_INTROS, TASK_LABELS, notRunningLine, trainingTime } from './labels.js';
 import { useModelServer } from './useModelServer.js';
 import { SERVER_DOWN_ID, UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
@@ -126,7 +125,8 @@ export const ProjectModels = ({
   };
 
   const use = async (unit, entry) => {
-    const date = dateTime(entry.finishedAt ?? entry.startedAt);
+    // With the seconds where another training shares its minute, as its page.
+    const date = trainingTime(entry, unit.history);
     const ok = await confirm({
       title: t('Make this the current model?'),
       description: date

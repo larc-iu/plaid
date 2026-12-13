@@ -20,15 +20,22 @@ const noScore = () => <span className="text-muted-foreground">{t('No score')}</s
  * use is on that page. A failed training's score says it has none.
  */
 export const TrainingsTable = ({ unit, scope, href }) => {
-  // Each cell is the link, since an anchor cannot wrap a table row.
-  const linked = (render) => (e) =>
-    e.runId ? (
-      <Link to={href(e.runId)} className="block px-3 py-2 no-underline hover:underline">
-        {render(e)}
-      </Link>
-    ) : (
-      <span className="block px-3 py-2">{render(e)}</span>
-    );
+  // Each cell is the link, since an anchor cannot wrap a table row. Only the
+  // date's takes a Tab stop, so a row is one stop and not six.
+  const linked =
+    (render, { tabStop = false } = {}) =>
+    (e) =>
+      e.runId ? (
+        <Link
+          to={href(e.runId)}
+          tabIndex={tabStop ? undefined : -1}
+          className="block px-3 py-2 no-underline hover:underline"
+        >
+          {render(e)}
+        </Link>
+      ) : (
+        <span className="block px-3 py-2">{render(e)}</span>
+      );
   const columns = [
     {
       key: 'date',
@@ -38,11 +45,14 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       // With the time: two trainings on one day would read alike, and with
       // the seconds where two share a minute (a failed one and the one asked
       // for right after it).
-      render: linked((e) => (
-        <span title={fullTimestamp(when(e))} className="underline underline-offset-2">
-          {trainingTime(e, unit.history)}
-        </span>
-      )),
+      render: linked(
+        (e) => (
+          <span title={fullTimestamp(when(e))} className="underline underline-offset-2">
+            {trainingTime(e, unit.history)}
+          </span>
+        ),
+        { tabStop: true },
+      ),
     },
     {
       key: 'sentences',
