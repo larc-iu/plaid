@@ -6,8 +6,8 @@
 // The tags are the keys of `LANGUAGES` in plaid-models'
 // src/plaid_models/plugins/nllb.py, the languages its NLLB plug-in maps to a
 // code, plus `zh-Hant` from its `SCRIPTS` table for Chinese in traditional
-// characters. Copied by hand on 2026-12-13: when that table changes, change
-// this list. A tag the trainer cannot translate into still shows on the
+// characters. Copied by hand: translationLanguages.test.js reads nllb.py and
+// fails when the two differ. A tag the trainer cannot translate into still shows on the
 // Models page as not supported, so a stale list fails visibly.
 //
 // Pure.
