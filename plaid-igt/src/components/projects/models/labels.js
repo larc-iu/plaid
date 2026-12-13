@@ -37,7 +37,7 @@ const RESULT_LABELS = {
 };
 
 /** Why a training ran. */
-export const TRIGGER_LABELS = {
+const TRIGGER_LABELS = {
   'no-model': msg('First model'),
   grew: msg('More checked sentences'),
   'held-out-changed': msg('New held-out sentences'),

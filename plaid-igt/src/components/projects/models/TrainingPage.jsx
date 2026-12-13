@@ -16,7 +16,7 @@ import { ScoresTable } from './ScoresTable.jsx';
 import { RecipeSection } from './RecipeSection.jsx';
 import { packLines } from './packLines.js';
 
-export const PAGE_SIZE = 50;
+const PAGE_SIZE = 50;
 // The largest page the service gives, for the copy, which reads them all.
 const COPY_PAGE = 200;
 

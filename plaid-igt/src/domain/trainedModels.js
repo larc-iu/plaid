@@ -34,14 +34,14 @@ const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
 const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
-export const TRIGGERS = ['no-model', 'grew', 'held-out-changed', 'plugin-changed', 'asked'];
+const TRIGGERS = ['no-model', 'grew', 'held-out-changed', 'plugin-changed', 'asked'];
 const SIDES = ['train', 'held-out'];
 
 /**
  * The tasks the page knows, in the order of their tabs. A unit whose task is
  * not here is skipped, so a newer trainer never breaks an older app.
  */
-export const TASKS = ['gloss'];
+const TASKS = ['gloss'];
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -334,7 +334,7 @@ const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
  * model's glosses, and `wrong` or nothing. The header stays English in every
  * interface language, as every file the app writes does.
  */
-export const REPORT_TSV_HEADER = [
+const REPORT_TSV_HEADER = [
   'document',
   'sentence',
   'form',
@@ -380,7 +380,7 @@ export const serviceLive = (services, serviceId) =>
  * own `of` key. Shown only where the key holds such a value: a run scored
  * before the trainer gave them lacks them all, and shows none.
  */
-export const METRICS = [
+const METRICS = [
   { key: 'heldOutCorrectWords', kind: 'count', of: 'heldOutWords' },
   { key: 'segmentationCorrectWords', kind: 'count', of: 'heldOutWords' },
   { key: 'glossCorrectAmongSegmentedWords', kind: 'count', of: 'segmentationCorrectWords' },
