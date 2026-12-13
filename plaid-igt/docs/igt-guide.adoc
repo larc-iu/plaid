@@ -1815,13 +1815,13 @@ Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.
 A mark beside the switch says when the field is training now or its last training failed.
 
-The score in the block is the task's own.
+The score in the block is the task's own, followed by its scale and which way is better.
 An analysis model gives how many words of the test sentences it analyzes correctly.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
 A translation field whose language is not set, or is one the model cannot translate into, says so in its block and trains nothing.
 
-The speech-to-text tab has one block, **Transcription**, for the project's segments.
+The speech-to-text tab has one block, **Transcription**, marked **Segments**, for the project's segments.
 Its counts, its trainings and its report count segments where the other blocks count sentences.
 
 The score in the block is the model's on the current test sentences, which may have changed since it trained.

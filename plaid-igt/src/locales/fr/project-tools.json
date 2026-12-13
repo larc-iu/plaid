@@ -398,9 +398,7 @@
   "Training [side]": "Entraînement",
   "All [sentences]": "Toutes",
   "Words segmented right": "Mots bien segmentés",
-  "Words whose morphemes match the checked ones exactly.": "Mots dont les morphèmes sont exactement ceux vérifiés.",
   "Also glossed right": "Aussi bien glosés",
-  "Of the words segmented right, those whose glosses match too.": "Parmi les mots bien segmentés, ceux dont les gloses sont aussi celles vérifiées.",
   "Gloss morpheme error rate": "Taux d’erreur des gloses de morphèmes",
   "Gloss edits needed to reach the checked glosses, per checked gloss. Lower is better.": "Modifications de gloses nécessaires pour obtenir les gloses vérifiées, par glose vérifiée. Plus bas, c’est mieux.",
   "Segmentation F1": "F1 de segmentation",
@@ -413,7 +411,6 @@
   "Model then in use": "Modèle alors en service",
   "Current model": "Modèle actuel",
   "Whole words right": "Mots entièrement justes",
-  "Words whose morphemes and glosses both match the checked ones.": "Mots dont les morphèmes et les gloses correspondent tous deux à ceux vérifiés.",
   "Set this field's language to train a model": "Définir la langue de ce champ pour entraîner un modèle",
   "This field's language is not set.": "La langue de ce champ n’est pas définie.",
   "Train a model for {field}": "Entraîner un modèle pour {field}",
@@ -530,5 +527,9 @@
   "Copy segments": "Copier les segments",
   "Correct gloss": "Glose correcte",
   "Model's gloss": "Glose du modèle",
-  "Segmented {morphemes}": "Segmenté {morphemes}"
+  "Segmented {morphemes}": "Segmenté {morphemes}",
+  "Words whose morphemes and glosses both match the checked ones. Higher is better.": "Mots dont les morphèmes et les gloses correspondent tous deux à ceux vérifiés. Plus c’est haut, mieux c’est.",
+  "Words whose morphemes match the checked ones exactly. Higher is better.": "Mots dont les morphèmes sont exactement ceux vérifiés. Plus c’est haut, mieux c’est.",
+  "Of the words segmented right, those whose glosses match too. Higher is better.": "Parmi les mots bien segmentés, ceux dont les gloses sont aussi celles vérifiées. Plus c’est haut, mieux c’est.",
+  "Scores run from 0 to 100.": "Les scores vont de 0 à 100."
 }

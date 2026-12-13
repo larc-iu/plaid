@@ -11,7 +11,7 @@ import {
   REASON_LINES,
   STATE_BADGES,
   UNIT_LABELS,
-  directionLine,
+  scaleLine,
   notRunningLine,
   scoresList,
   unitName,
@@ -114,18 +114,24 @@ export const UnitBlock = ({
               held,
             },
           );
-  const direction = directionLine(unit.mainScoreBetter);
+  const scale = scaleLine(
+    unit,
+    scores.map((s) => s.key),
+  );
+  const withScale = (line) => line && (scale ? `${line} ${scale}` : line);
   const scoreLine = unit.mainScore
-    ? listedLine && (direction ? `${listedLine} ${direction}` : listedLine)
+    ? withScale(listedLine)
     : score && held > 0
-      ? t(
-          'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-          {
-            held: model.heldOutSentences,
-            right: score.right,
-            words: score.words,
-            share: score.share,
-          },
+      ? withScale(
+          t(
+            'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+            {
+              held: model.heldOutSentences,
+              right: score.right,
+              words: score.words,
+              share: score.share,
+            },
+          ),
         )
       : null;
   // How many more checked ones it waits for: to reach the minimum, or the

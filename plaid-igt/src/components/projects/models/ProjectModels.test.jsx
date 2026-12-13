@@ -306,7 +306,7 @@ describe('a unit block', () => {
     // A model ready says so in its Current model line, with no badge.
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%).',
+      'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%). Higher is better.',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '84 more checked sentences until the next training.',
@@ -1416,7 +1416,7 @@ describe('the translation section', () => {
     expect(b.firstChild.textContent).toContain('Translation field');
     expect(b.querySelector('h3').textContent).toBe('Free translation');
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 58 sentences. On the current 6 test sentences: chrF 41.4 and BLEU 17.0.',
+      'Current model: trained Dec 13, 2026 on 58 sentences. On the current 6 test sentences: chrF 41.4 and BLEU 17.0. Scores run from 0 to 100. Higher is better.',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '13 more checked sentences until the next training.',
@@ -1827,7 +1827,7 @@ describe('the speech-to-text section', () => {
     );
     const b = block(v.container, 'al');
     expect(b.querySelector('h3').textContent).toBe('Transcription');
-    expect(b.querySelector('.text-xs').textContent).toBe('Speech-to-text');
+    expect(b.querySelector('.text-xs').textContent).toBe('Segments');
     expect(b.querySelector('[role="switch"]').getAttribute('aria-label')).toBe(
       'Train a model for Transcription',
     );

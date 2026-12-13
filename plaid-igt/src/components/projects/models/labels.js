@@ -25,7 +25,7 @@ export const TASK_INTROS = {
 
 /** What a task's unit is, above its name on the card. */
 export const UNIT_LABELS = {
-  'speech-to-text': msg('Speech-to-text'),
+  'speech-to-text': msg('Segments'),
   translation: msg('Translation field'),
   gloss: msg('Gloss field'),
 };
@@ -100,15 +100,19 @@ export const notRunningLine = () => t('The model server is not running.');
 export const METRIC_LABELS = {
   heldOutCorrectWords: {
     name: msg('Whole words right'),
-    definition: msg('Words whose morphemes and glosses both match the checked ones.'),
+    definition: msg(
+      'Words whose morphemes and glosses both match the checked ones. Higher is better.',
+    ),
   },
   segmentationCorrectWords: {
     name: msg('Words segmented right'),
-    definition: msg('Words whose morphemes match the checked ones exactly.'),
+    definition: msg('Words whose morphemes match the checked ones exactly. Higher is better.'),
   },
   glossCorrectAmongSegmentedWords: {
     name: msg('Also glossed right'),
-    definition: msg('Of the words segmented right, those whose glosses match too.'),
+    definition: msg(
+      'Of the words segmented right, those whose glosses match too. Higher is better.',
+    ),
   },
   glossMer: {
     name: msg('Gloss morpheme error rate'),
@@ -127,7 +131,8 @@ export const METRIC_LABELS = {
 /**
  * The scores of a task that gives a list of them (translation,
  * speech-to-text), by key: a name, a one-line definition, and for a score
- * given as a fraction (`percent`) its name spelled out, said once on its card.
+ * given as a fraction (`percent`) its name spelled out, said once on its card,
+ * which way it is better (`better`) and for a score out of 100 `of100`.
  * A key not here is shown by the key itself, with no definition, to one
  * decimal place, so a new score needs no release of the app.
  */
@@ -137,10 +142,14 @@ const SCORE_LABELS = {
     definition: msg(
       'Character overlap with the checked translations, from 0 to 100. Higher is better.',
     ),
+    better: 'higher',
+    of100: true,
   },
   bleu: {
     name: 'BLEU', // i18n-ignore: the metric's own name
     definition: msg('Word overlap with the checked translations, from 0 to 100. Higher is better.'),
+    better: 'higher',
+    of100: true,
   },
   cer: {
     name: 'CER', // i18n-ignore: the metric's own name
@@ -148,6 +157,7 @@ const SCORE_LABELS = {
     definition: msg(
       'Character edits needed to reach the checked transcriptions, per checked character, spaces included. Lower is better.',
     ),
+    better: 'lower',
     percent: true,
   },
   wer: {
@@ -156,6 +166,7 @@ const SCORE_LABELS = {
     definition: msg(
       'Word edits needed to reach the checked transcriptions, per checked word. Lower is better.',
     ),
+    better: 'lower',
     percent: true,
   },
 };
@@ -192,9 +203,28 @@ export const scoresList = (scores, { spelled = false } = {}) =>
     }),
   );
 
-/** Which way a unit's main score is better, as a sentence, or null when the status does not say. */
-export const directionLine = (better) =>
-  better === 'lower' ? t('Lower is better.') : better === 'higher' ? t('Higher is better.') : null;
+/**
+ * The scale and direction of a card's first score, as one or two short
+ * sentences, or null where neither is known. A gloss unit's share of words
+ * right is higher-better. A unit with a main score takes the way the status
+ * says, else the app's own for a score it knows, and says "0 to 100" when
+ * all of `keys` run so.
+ */
+export const scaleLine = (unit, keys = []) => {
+  const better = unit.mainScore
+    ? (unit.mainScoreBetter ?? SCORE_LABELS[unit.mainScore]?.better ?? null)
+    : 'higher';
+  const direction =
+    better === 'lower'
+      ? t('Lower is better.')
+      : better === 'higher'
+        ? t('Higher is better.')
+        : null;
+  const of100 = keys.length > 0 && keys.every((k) => SCORE_LABELS[k]?.of100);
+  return (
+    [of100 ? t('Scores run from 0 to 100.') : null, direction].filter(Boolean).join(' ') || null
+  );
+};
 
 /** What a unit's reason says on its card, for the reasons with words of their own. */
 export const REASON_LINES = {
