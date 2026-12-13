@@ -10,6 +10,9 @@ import {
   filterAnalysis,
   computeAnalysisCopyProposals,
   rankSourceDocs,
+  matchSpellings,
+  sourceMatchQueries,
+  sourceLengthQuery,
 } from './analysisMemory.js';
 
 const MACHINE = { prov: 'inferred', provSource: 'rule:test' };
@@ -323,43 +326,66 @@ describe('computeAnalysisCopyProposals', () => {
   });
 });
 
-describe('rankSourceDocs', () => {
-  it('filters to matching forms (casefolded too), excludes the open doc, ranks and caps', () => {
-    const result = {
-      results: [
-        ['d1', 'perros', 5],
-        ['d1', 'gatos', 9], // not a target form
-        ['d2', 'Perros', 2], // casefold match
-        ['d3', 'perros', 3],
-        ['d-self', 'perros', 99],
-      ],
-    };
-    const { docIds, truncated } = rankSourceDocs(result, new Set(['perros']), {
-      excludeDocId: 'd-self',
-      maxDocs: 2,
-    });
-    expect(docIds).toEqual(['d1', 'd3']);
+describe('the source ranking', () => {
+  it('asks for each form and its lowercase, in chunks whose spellings differ', () => {
+    expect(matchSpellings(new Set(['Perros', 'perros', 'gatos']))).toEqual([
+      'Perros',
+      'perros',
+      'gatos',
+    ]);
+    const spellings = Array.from({ length: 4500 }, (_, i) => `f${i}`);
+    const qs = sourceMatchQueries('wl', spellings);
+    expect(qs.map((q) => q.where[1][2].length)).toEqual([2000, 2000, 500]);
+    expect(new Set(qs.flatMap((q) => q.where[1][2])).size).toBe(4500);
+    expect(qs[0].return.group).toEqual(['?d']);
+    expect(sourceLengthQuery('wl').return.group).toEqual(['?d']);
+  });
+
+  it('adds the chunks’ counts, excludes the open doc, ranks and caps', () => {
+    const matches = [
+      {
+        results: [
+          ['d1', 5],
+          ['d2', 2],
+          ['d-self', 99],
+        ],
+      },
+      {
+        results: [
+          ['d2', 4],
+          ['d3', 3],
+        ],
+      },
+    ];
+    const { docIds, truncated } = rankSourceDocs(
+      { matches },
+      { excludeDocId: 'd-self', maxDocs: 2 },
+    );
+    expect(docIds).toEqual(['d2', 'd1']);
     expect(truncated).toBe(true);
   });
 
   // SCL3-3: by the raw count of matches the longest document led for every
   // common form, and a 20,000-word document was read whole on every run.
   it('puts a document of more than 10,000 words after every shorter one', () => {
-    const result = {
+    const matches = [
+      {
+        results: [
+          ['huge', 400],
+          ['short', 20],
+          ['edge', 30],
+        ],
+      },
+    ];
+    const lengths = {
       results: [
-        ['huge', 'perros', 400],
-        ['huge', 'otro', 19600],
-        ['short', 'perros', 20],
-        ['short', 'otro', 220],
-        ['edge', 'perros', 30],
-        ['edge', 'otro', 9970],
+        ['huge', 20000],
+        ['short', 240],
+        ['edge', 10000],
       ],
     };
-    expect(rankSourceDocs(result, new Set(['perros']), { maxDocs: 2 }).docIds).toEqual([
-      'edge',
-      'short',
-    ]);
+    expect(rankSourceDocs({ matches, lengths }, { maxDocs: 2 }).docIds).toEqual(['edge', 'short']);
     // Still read when there are not enough others.
-    expect(rankSourceDocs(result, new Set(['perros'])).docIds).toEqual(['edge', 'short', 'huge']);
+    expect(rankSourceDocs({ matches, lengths }).docIds).toEqual(['edge', 'short', 'huge']);
   });
 });

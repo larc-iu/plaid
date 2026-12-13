@@ -275,14 +275,52 @@ export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes =
 
 // ---- project-wide source discovery -----------------------------------------
 // The QL can't project scalar fields outside group-by, so (matching the
-// concordance pattern) we ask one cheap question — which documents contain
-// which word forms — then fetch the interesting documents and harvest their
-// analyses locally with the same derivation the editor uses.
+// concordance pattern) the server is asked which documents hold the most of
+// the open document's forms, one row per document, and the best of those are
+// read and their analyses harvested locally with the same derivation the
+// editor uses.
 
-// One project-wide query: every (document, word form) pair with counts.
-export const wordFormDocIndexQuery = (wordTokenLayerId) => ({
+// Forms per ranking query: the list rides in one SQL IN, which SQLite caps at
+// 32,766 bound values, and canonically equivalent spellings may double it.
+const MATCH_CHUNK = 2000;
+
+// The spellings a source token must have to count for a document's rank:
+// each target form and its lowercase. resolveAnalysisForForm looks a word up
+// by its exact form, then by its lowercase, so these are the only source
+// spellings that can give a suggestion. A source token in another casing
+// ("PERROS" for "perros") does not count toward the rank, as it never could
+// supply the analysis.
+export function matchSpellings(targetForms) {
+  const out = new Set();
+  for (const f of targetForms) {
+    out.add(f);
+    out.add(f.toLowerCase());
+  }
+  return [...out];
+}
+
+// The ranking queries: per document, how many of its word tokens have one of
+// `spellings`. One row per document whatever the project's size, the list cut
+// in chunks whose counts add up (the chunks hold different spellings).
+export const sourceMatchQueries = (wordTokenLayerId, spellings) => {
+  const out = [];
+  for (let i = 0; i < spellings.length; i += MATCH_CHUNK) {
+    out.push({
+      where: [
+        ['token', '?t', { layer: wordTokenLayerId, doc: { var: '?d' } }],
+        ['in', '?t.value', spellings.slice(i, i + MATCH_CHUNK)],
+      ],
+      return: { group: ['?d'], aggregates: [['count']] },
+    });
+  }
+  return out;
+};
+
+// Every document's length in words, one row per document. It reads no
+// surface, so it is quick.
+export const sourceLengthQuery = (wordTokenLayerId) => ({
   where: [['token', '?t', { layer: wordTokenLayerId, doc: { var: '?d' } }]],
-  return: { group: ['?d', '?t.value'], aggregates: [['count']] },
+  return: { group: ['?d'], aggregates: [['count']] },
 });
 
 // A source document longer than this many words is read only when there are
@@ -291,26 +329,24 @@ export const wordFormDocIndexQuery = (wordTokenLayerId) => ({
 // on every run.
 const LONG_SOURCE_WORDS = 10_000;
 
-// Pick the documents worth fetching for a set of target forms: those
-// containing an exact or casefolded match, ranked by matching-token count,
-// with documents over LONG_SOURCE_WORDS words after all others (the index
-// lists every form of a document, so its rows add up to its length), capped.
-// Returns { docIds, truncated }.
-export function rankSourceDocs(result, targetForms, { excludeDocId = null, maxDocs = 25 } = {}) {
-  const exact = new Set(targetForms);
-  const folded = new Set([...targetForms].map((f) => f.toLowerCase()));
+// Pick the documents worth fetching from the ranking queries' results
+// (`matches`, one per chunk) and the lengths query's: ranked by matching-token
+// count, with documents over LONG_SOURCE_WORDS words after all others,
+// capped. Returns { docIds, truncated }.
+export function rankSourceDocs(
+  { matches = [], lengths = null },
+  { excludeDocId = null, maxDocs = 25 } = {},
+) {
   const counts = new Map();
-  const lengths = new Map();
-  for (const [docId, form, n] of result?.results || []) {
-    const d = String(docId);
-    lengths.set(d, (lengths.get(d) || 0) + n);
-    const f = (form ?? '').toString();
-    if (!f) continue;
-    if (excludeDocId != null && d === String(excludeDocId)) continue;
-    if (!exact.has(f) && !folded.has(f.toLowerCase())) continue;
-    counts.set(d, (counts.get(d) || 0) + n);
+  for (const result of matches) {
+    for (const [docId, n] of result?.results || []) {
+      const d = String(docId);
+      if (excludeDocId != null && d === String(excludeDocId)) continue;
+      counts.set(d, (counts.get(d) || 0) + n);
+    }
   }
-  const long = ([d]) => (lengths.get(d) > LONG_SOURCE_WORDS ? 1 : 0);
+  const len = new Map((lengths?.results || []).map(([d, n]) => [String(d), n]));
+  const long = ([d]) => ((len.get(d) || 0) > LONG_SOURCE_WORDS ? 1 : 0);
   const ranked = [...counts.entries()].sort((a, b) => long(a) - long(b) || b[1] - a[1]);
   return {
     docIds: ranked.slice(0, maxDocs).map(([d]) => d),

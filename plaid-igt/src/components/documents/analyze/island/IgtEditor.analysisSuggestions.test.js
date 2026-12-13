@@ -58,15 +58,14 @@ const analyzed = (raw, wordId, begin, end) => {
 };
 
 // "dogs kai dogs": w-1 analyzed dog-s, w-3 not, kai the only entry of its
-// form. `remote`: another document's raw the index lists for `remoteForm`
-// instead of w-1's analysis. `failRead`: reading that document fails.
+// form. `remote`: another document's raw the ranking lists instead of w-1's
+// analysis. `failRead`: reading that document fails.
 // `hold`: the read waits until the returned release is called. `tagset`: the
 // gloss field's list. `marked`: w-1's suffix is glossed "-PL", with its own
 // boundary mark.
 function mount({
   local = true,
   remote = null,
-  remoteForm = 'dogs',
   failRead = false,
   hold = false,
   tagset = null,
@@ -91,10 +90,11 @@ function mount({
   let release = () => {};
   const gate = hold ? new Promise((r) => (release = r)) : null;
   client.query = async (q) => {
-    const isIndex = JSON.stringify(q.return?.group) === '["?d","?t.value"]';
-    if (!isIndex) return { results: [] };
+    // The source ranking: one row per document, grouped by it alone.
+    const isRanking = JSON.stringify(q.return?.group) === '["?d"]';
+    if (!isRanking) return { results: [] };
     if (gate) await gate;
-    return { results: remote ? [['d-src', remoteForm, 1]] : [] };
+    return { results: remote ? [['d-src', 1]] : [] };
   };
   const doc = makeIgtDoc({
     raw,
@@ -274,7 +274,6 @@ describe('an analysis suggestion', () => {
     const { doc } = mount({
       local: false,
       remote: remoteKai(),
-      remoteForm: 'kai',
       tagset: { mode: 'closed', delimiters: '.', values: [{ value: 'PL' }] },
     });
     await settle(6);

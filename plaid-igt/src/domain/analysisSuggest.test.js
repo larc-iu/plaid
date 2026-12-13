@@ -6,6 +6,7 @@ import {
   analysisTable,
   changedAnalysisForms,
   MAX_SOURCE_DOCS,
+  analysisLayerIds,
 } from './analysisSuggest.js';
 import { resolveAnalysisForForm } from './analysisMemory.js';
 
@@ -21,14 +22,28 @@ const glossed = (id, gloss = 'go') => {
   return raw;
 };
 
-// The open document, "kai kai tolu", nothing analyzed. `index` answers the
-// word form index, `docs` the documents read by id.
+// The open document, "kai kai tolu", nothing analyzed. `index` is the
+// project's word forms as [document, form, count] rows, which the fake server
+// answers the ranking and length queries from. `docs` are the documents read
+// by id.
 function open({ index, docs = {}, truncated = false, failOn = null } = {}) {
   const client = makeFakeClient();
   const asked = [];
-  client.query = async () => ({ results: index, ...(truncated ? { truncated: true } : {}) });
-  client.documents.get = async (id) => {
+  const queries = [];
+  const layersAsked = [];
+  client.query = async (q) => {
+    queries.push(q);
+    const spellings = q.where.find((c) => c[0] === 'in')?.[2];
+    const counts = new Map();
+    for (const [d, form, n] of index) {
+      if (spellings && !spellings.includes(form)) continue;
+      counts.set(d, (counts.get(d) || 0) + n);
+    }
+    return { results: [...counts], ...(truncated ? { truncated: true } : {}) };
+  };
+  client.documents.get = async (id, _body, _asOf, layers) => {
     asked.push(id);
+    layersAsked.push(layers);
     if (id === failOn) throw new Error('gone');
     return docs[id];
   };
@@ -43,7 +58,7 @@ function open({ index, docs = {}, truncated = false, failOn = null } = {}) {
     }),
     client,
   });
-  return { doc, asked };
+  return { doc, asked, queries, layersAsked };
 }
 
 describe('the analysis suggestion sources', () => {
@@ -65,6 +80,35 @@ describe('the analysis suggestion sources', () => {
     const a = resolveAnalysisForForm('kai', analysisTable(doc));
     expect(a.morphemes[0].fields.Gloss).toBe('go');
     expect(resolveAnalysisForForm('tolu', analysisTable(doc))).toBe(null);
+  });
+
+  it('ranks on the server by the forms and their lowercase, and reads only the rule’s layers', async () => {
+    const { doc, asked, queries, layersAsked } = open({
+      index: [
+        ['d-a', 'kai', 1],
+        ['d-b', 'kai', 4],
+        ['d-c', 'KAI', 9], // another casing: never a source, so no rank
+        ['d-d', 'other', 50],
+      ],
+      docs: { 'd-a': glossed('d-a'), 'd-b': glossed('d-b') },
+    });
+    await openAnalysisSources(doc);
+    expect(asked).toEqual(['d-b', 'd-a']);
+    // One row per document: grouped by the document alone.
+    expect(queries.every((q) => q.return.group.length === 1)).toBe(true);
+    expect(queries.find((q) => q.where.length === 2).where[1]).toEqual([
+      'in',
+      '?t.value',
+      ['kai', 'tolu'],
+    ]);
+    const ids = analysisLayerIds(doc.layerInfo);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        doc.layerInfo.primaryTokenLayer.id,
+        doc.layerInfo.morphemeTokenLayer.id,
+      ]),
+    );
+    expect(layersAsked).toEqual([ids, ids]);
   });
 
   it('reads at most the cap of documents', async () => {
