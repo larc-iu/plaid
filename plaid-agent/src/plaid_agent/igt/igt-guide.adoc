@@ -2835,7 +2835,7 @@ A document of more than 10,000 words is read only when there are not 25 shorter 
 === Linking to the lexicon
 
 Suggested links are worked out in the browser from the project's link counts.
-In a project with more links than the server counts at once, or while the counts cannot be read, no link is suggested and **Accept suggestions** is disabled.
+In a project with more links than the server counts at once, or while the counts cannot be read, a word or morpheme is suggested a link only when the lexicon has exactly one entry of its form.
 The entries in the **Alt+↓** list are then ordered by the open document's links alone.
 A read-only view and History show no suggestions.
 

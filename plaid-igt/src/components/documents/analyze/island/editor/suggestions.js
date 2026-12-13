@@ -9,7 +9,7 @@ import {
   linkSuggestions,
   linkSuggestionsForWord,
 } from '@/domain/autoLink';
-import { linkCountsWhole } from '@/domain/precedentCache';
+import { linkCountsState } from '@/domain/precedentCache';
 import { SLOT_LINK } from '@/domain/precedent';
 import { builtinDetail, builtinRun } from '@/domain/builtinVersion';
 import { BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
@@ -24,8 +24,12 @@ const NONE = new Map();
 //
 // Gray italic is a guess's look (a placeholder, nothing stored), never
 // violet, which is what a machine wrote. Read-only views and History draw
-// none, as they draw no gloss guess. Neither do the counts while they are
-// loading, failed or cut at the server's cap: never part of an answer.
+// none, as they draw no gloss guess, and nothing is drawn while the counts
+// load, so a chip never changes its entry a second after the page shows.
+// When the counts were cut at the server's cap or could not be read, the rule
+// runs with no counts at all, never part of them: a form with exactly one
+// entry is suggested it, and a form with several is suggested nothing
+// (REV-CP-3, the owner's option b, as the Auto-analyze link step did).
 //
 // What a chip reads is the redraw's contract (redraw.js): the counts for the
 // forms of its own word (changedForms, with the lowercased forms in
@@ -38,11 +42,15 @@ const NONE = new Map();
 // writes every one in the document as unconfirmed machine work, as the
 // Auto-analyze link step did.
 export const suggestions = {
-  // Whether this view draws link suggestions at all.
+  // Whether this view draws link suggestions, and from what: false for
+  // none, 'whole' from the project's counts, 'cut' or 'failed' from no counts
+  // (the only entry of a form). In the redraw's world list, so a change of
+  // state draws every sentence again.
   _suggestsLinks() {
     if (this.readOnly || !this.doc || this.doc.asOf) return false;
     if (!Object.keys(this.doc.vocabularies || {}).length) return false;
-    return linkCountsWhole(this.doc, this._ignoredCfg);
+    const state = linkCountsState(this.doc, this._ignoredCfg);
+    return state === 'loading' ? false : state;
   },
 
   // The entry index the rule matches forms against, and each entry by id with
@@ -70,8 +78,9 @@ export const suggestions = {
   // What the rule reads, the same object while none of it changed, or null
   // when nothing is suggested.
   _linkSuggestCtx() {
-    if (!this._suggestsLinks()) return null;
-    const tally = this._precedentTally();
+    const state = this._suggestsLinks();
+    if (!state) return null;
+    const tally = state === 'whole' ? this._precedentTally() : null;
     const items = this._itemIndex();
     const morphemes = this._morphemesShown();
     const ignoredCfg = this._ignoredCfg;

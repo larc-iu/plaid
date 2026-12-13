@@ -630,13 +630,22 @@ export function precedentBase(doc, ignoredCfg = null) {
 }
 
 /**
- * Whether the project's link counts are here whole for `doc`: precedentBase
- * has an answer, and no read it is made of was cut at the server's cap for
- * links. The grid suggests links only then, never from part of the counts.
+ * Where the project's link counts stand for `doc`: 'whole' when precedentBase
+ * has an answer and no read it is made of was cut at the server's cap for
+ * links, 'cut' when one was, 'failed' when the project's read or this
+ * document's failed and is not being asked again, else 'loading'. The grid
+ * suggests links from whole counts, from none at all when they are cut or
+ * failed (only a form with one entry, never part of the counts), and nothing
+ * while they load.
  */
-export function linkCountsWhole(doc, ignoredCfg = null) {
-  if (!precedentBase(doc, ignoredCfg)) return false;
-  return !entryFor(doc, false).memo.linksCut;
+export function linkCountsState(doc, ignoredCfg = null) {
+  if (doc?.asOf) return 'loading';
+  if (precedentBase(doc, ignoredCfg)) return entryFor(doc, false).memo.linksCut ? 'cut' : 'whole';
+  const entry = entryFor(doc, false);
+  const project = entry?.project;
+  const own = entry?.docs.get(doc.id);
+  if ((project?.failed && !project.promise) || (own?.failedAt && !own.promise)) return 'failed';
+  return 'loading';
 }
 
 /**

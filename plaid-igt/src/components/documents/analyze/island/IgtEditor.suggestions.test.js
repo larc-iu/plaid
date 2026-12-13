@@ -141,15 +141,28 @@ describe('a gray link suggestion', () => {
     expect(gray()).toEqual(['m-1']);
   });
 
-  it('shows none while the counts are cut at the server’s cap, or failed', async () => {
-    mount({ cut: true });
+  it('goes by no counts at all while they are cut at the server’s cap, or failed', async () => {
+    // kei's counts would pick i-kei2. Cut or failed, they are not read, and
+    // only kai, the one entry of its form, is suggested (REV-CP-3).
+    const linkRows = [['i-kei2', null, 'kei', 'morpheme', null, null, null, 3]];
+    mount({ cut: true, linkRows });
     await settle(4);
-    expect(gray()).toEqual([]);
+    expect(gray()).toEqual(['m-1']);
+    expect(chip('m-1').title).toContain('the only entry with this form');
+    expect(acceptButton().disabled).toBe(false);
     editor.destroy();
     host.remove();
-    mount({ fail: true });
+    mount({ fail: true, linkRows });
     await settle(4);
+    expect(gray()).toEqual(['m-1']);
+  });
+
+  it('shows none while the counts are loading', async () => {
+    mount();
+    // Before the counts' reads answer.
     expect(gray()).toEqual([]);
+    await settle(4);
+    expect(gray()).toEqual(['m-1']);
   });
 
   it('shows none in a read-only view', async () => {
@@ -240,8 +253,10 @@ describe('Accept suggestions', () => {
   });
 
   it('is disabled with nothing to accept', async () => {
-    mount({ cut: true });
+    // kai linked already, kei two entries and no counts.
+    mount({ links: [{ id: 'l-1', tokens: ['m-1'], vocabItem: { id: 'i-kai', form: 'kai' } }] });
     await settle(4);
+    expect(gray()).toEqual([]);
     expect(acceptButton().disabled).toBe(true);
   });
 });
