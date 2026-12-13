@@ -200,7 +200,10 @@ export const MediaPlayer = memo(function MediaPlayer({
         maxHeight: videoSlot ? undefined : '400px',
         display: mediaType === 'video' ? 'block' : 'none',
       }}
-      onPlay={() => {
+      // Playing once the sound moves, not when it is asked for: `play` comes
+      // at once, also when the element has yet to fetch what it plays, and the
+      // buttons said Pause over silence for as long as that took.
+      onPlaying={() => {
         onPlayingChange && onPlayingChange(true);
       }}
       onPause={() => {
