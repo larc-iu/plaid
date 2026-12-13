@@ -123,6 +123,14 @@ class Settings:
     report_mix_ups: int = 20
     #: How long a pass waits for another to end before it gives up.
     lock_wait_hours: float = 12.0
+    #: ``serve`` drops a model nobody used for this many minutes, at its next
+    #: sync. 0 keeps models loaded until room is needed.
+    idle_minutes: float = 15.0
+    #: A cap, in MB, on the GPU memory ``serve``'s loaded models hold, each
+    #: measured as it loads. 0 is no cap: ``--max-loaded`` counts models
+    #: instead. The memory a model works in while it runs is not counted, so
+    #: set it below the card's real limit.
+    gpu_memory_mb: int = 0
     cwomp: CwompSettings = field(default_factory=CwompSettings)
     nllb: NllbSettings = field(default_factory=NllbSettings)
     mms: MmsSettings = field(default_factory=MmsSettings)
@@ -137,6 +145,8 @@ RANGES = {
     'other_models_kept': (0, True, None, False),
     'history_length': (1, True, None, False),
     'growth_share': (0, False, None, False),
+    'idle_minutes': (0, True, None, False),
+    'gpu_memory_mb': (0, True, None, False),
     'growth_sentences': (1, True, None, False),
     'minimum_sentences': (2, True, None, False),
     'translation_minimum_sentences': (2, True, None, False),

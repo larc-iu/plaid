@@ -1,7 +1,8 @@
 """The models the server keeps loaded, and the queue its requests wait in.
 
-At most ``capacity`` models stay loaded. Loading one more drops the least
-recently used model nobody is using. A model in use by a request is pinned
+At most ``capacity`` models stay loaded, or as many as fit under a cap of
+GPU memory. Loading one more drops the least recently used model nobody is
+using, and a model nobody used for a while is dropped at the next sync. A model in use by a request is pinned
 for the length of that request, so a channel switching to a newer model
 never changes the one a request already began with.
 
@@ -14,6 +15,7 @@ of silence, so the wait reports progress while it lasts.
 import gc
 import sys
 import threading
+import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Hashable, Optional
@@ -39,26 +41,69 @@ def _close(models: list) -> None:
     models.clear()
 
 
+MB = 1024 * 1024
+
+
+def gpu_allocated() -> int:
+    """The bytes torch has allocated on every GPU now, or 0 when no plug-in
+    has started CUDA (the CPU plug-ins and the tests never do)."""
+    torch = sys.modules.get('torch')
+    if torch is None or not torch.cuda.is_available() or not torch.cuda.is_initialized():
+        return 0
+    return sum(torch.cuda.memory_allocated(i) for i in range(torch.cuda.device_count()))
+
+
 class ModelCache:
     """Dropping a model loses the cache's reference only, and calls its
-    ``close()`` when it has one (an adapter then leaves its base model). Its
-    memory is given back by :meth:`free_pending`, which runs before the next
-    load and on each sync of the server, once the request that used it has
-    ended and nothing else refers to it.
+    ``close()`` when it has one (an adapter then leaves its base model, and
+    the last adapter of a base takes the base with it). Its memory is given
+    back by :meth:`free_pending`, which runs before the next load and on each
+    sync of the server, once the request that used it has ended and nothing
+    else refers to it.
 
-    ``capacity`` counts models. A model with ``cache_weight`` counts that
-    much instead of 1, and a model with ``shares`` (an adapter's base model)
-    adds 1 for each base it shares, however many adapters share it."""
+    Two budgets, one at a time:
 
-    def __init__(self, capacity: int = 2, on_free: Callable[[], None] = free_memory):
+    * ``capacity`` counts models, when no ``memory_mb`` is given. A model
+      with ``cache_weight`` counts that much instead of 1, and a model with
+      ``shares`` (an adapter's base model) adds 1 for each base it shares,
+      however many adapters share it.
+    * ``memory_mb`` is a cap in megabytes of GPU memory. Each model's cost is
+      measured: what ``probe()`` (``gpu_allocated``) grew by across its load.
+      The load that opened a shared base counts toward the base, which then
+      costs once however many adapters share it, and a later adapter costs
+      its own growth. Before a load, the least recently used idle models go
+      until the model's last measured cost fits, and after it, until
+      everything fits. A model alone over the cap still loads, alone.
+      Working memory while a model runs is not counted.
+
+    ``idle_seconds`` (0 or None: never) drops, at :meth:`drop_idle`, every
+    model nobody used for that long. A model in use is never dropped."""
+
+    def __init__(self, capacity: int = 2, on_free: Callable[[], None] = free_memory, *,
+                 memory_mb: Optional[float] = None, idle_seconds: Optional[float] = None,
+                 probe: Callable[[], int] = gpu_allocated, clock: Callable[[], float] = time.monotonic,
+                 log: Callable[[str], None] = lambda m: None):
         self.capacity = max(1, int(capacity))
+        self.memory_mb = memory_mb or None
+        self.idle_seconds = idle_seconds or None
         self._models: 'OrderedDict[Hashable, Any]' = OrderedDict()
         self._pins: Dict[Hashable, int] = {}
         self._lock = threading.Lock()
         self._on_free = on_free
+        self._probe = probe
+        self._clock = clock
+        self._log = log
         self._pending = False
+        self._used: Dict[Hashable, float] = {}
+        #: The last measured cost of each model, and of each shared base, in
+        #: bytes. Kept after a drop, for the next load's room.
+        self._cost: Dict[Hashable, int] = {}
+        self._base_cost: Dict[int, int] = {}
+        self._base_of: Dict[Hashable, int] = {}
         #: Keys dropped, in order, for the operator's log and for tests.
         self.dropped = []
+        #: (key, reason) of each drop: room, idle or unserved.
+        self.drops = []
 
     def loaded(self):
         with self._lock:
@@ -67,28 +112,39 @@ class ModelCache:
     @contextmanager
     def using(self, key: Hashable, load: Callable[[], Any]):
         """The model under ``key``, loaded with ``load()`` when it is not,
-        and pinned until the block ends. Room is made before a load, so no
-        more than ``capacity`` models are held at once when one can go."""
+        and pinned until the block ends. Room is made before a load, so the
+        budget holds when idle models can go."""
         with self._lock:
             model = self._models.get(key)
             if model is not None:
                 self._models.move_to_end(key)
                 gone = []
             else:
-                gone = self._evict(room_for=1)
+                gone = self._evict(incoming=key)
             self._pins[key] = self._pins.get(key, 0) + 1
+            self._used[key] = self._clock()
         _close(gone)
         try:
             if model is None:
                 self.free_pending()
+                with self._lock:
+                    bases_before = self._bases()
                 # Loaded outside the lock: a load takes long, and only one
                 # request runs at a time anyway.
+                before = self._probe()
                 model = load()
+                grew = max(0, self._probe() - before)
                 with self._lock:
+                    self._measured(key, model, grew, bases_before)
                     self._models[key] = model
                     self._models.move_to_end(key)
+                    self._used[key] = self._clock()
                     gone = self._evict()
+                    alone = self.memory_mb is not None and self._held() > self.memory_mb * MB
                 _close(gone)
+                if alone:
+                    self._log(f'Model {key} needs {self._mb(self._cost_of(key))} MB, over the cap of '
+                              f'{self.memory_mb:g} MB, with nothing else to drop: it is loaded over the cap.')
             yield model
         finally:
             model = None
@@ -96,26 +152,77 @@ class ModelCache:
                 self._pins[key] -= 1
                 if not self._pins[key]:
                     del self._pins[key]
+                self._used[key] = self._clock()
                 gone = self._evict()
             _close(gone)
 
+    # --- what is held -------------------------------------------------------------
+
+    @staticmethod
+    def _mb(n: float) -> int:
+        return round(n / MB)
+
+    def _bases(self) -> set:
+        return {id(m.shares) for m in self._models.values() if getattr(m, 'shares', None) is not None}
+
+    def _measured(self, key, model, grew: int, bases_before: set) -> None:
+        base = getattr(model, 'shares', None)
+        if base is not None and id(base) not in bases_before:
+            # This load opened the base: its growth is the base's.
+            self._base_of[key] = id(base)
+            self._base_cost[id(base)] = grew
+            self._cost.setdefault(key, 0)
+        else:
+            if base is not None:
+                self._base_of[key] = id(base)
+            self._cost[key] = grew
+
+    def _cost_of(self, key) -> int:
+        return self._cost.get(key, 0)
+
+    def _held(self) -> int:
+        """Bytes the loaded models cost, as last measured, each base once."""
+        return (sum(self._cost_of(k) for k in self._models)
+                + sum(self._base_cost.get(b, 0) for b in self._bases()))
+
     def _size(self) -> float:
         models = list(self._models.values())
-        bases = {id(m.shares) for m in models if getattr(m, 'shares', None) is not None}
-        return sum(getattr(m, 'cache_weight', 1) for m in models) + len(bases)
+        return sum(getattr(m, 'cache_weight', 1) for m in models) + len(self._bases())
 
-    def _evict(self, room_for: int = 0) -> list:
-        """Drop idle models until there is room. -> the models dropped, to
-        close once the lock is released."""
+    def _over(self, incoming) -> bool:
+        if self.memory_mb is None:
+            return self._size() > max(0, self.capacity - (1 if incoming is not None else 0))
+        need = 0
+        if incoming is not None:
+            need = self._cost_of(incoming)
+            base = self._base_of.get(incoming)
+            if base is not None and base not in self._bases():
+                need += self._base_cost.get(base, 0)
+        return self._held() + need > self.memory_mb * MB
+
+    def _evict(self, incoming=None) -> list:
+        """Drop idle models, least recently used first, until there is room
+        (for ``incoming``, when it is about to load). -> the models dropped,
+        to close once the lock is released."""
         gone = []
-        while self._size() > max(0, self.capacity - room_for):
+        while self._over(incoming):
+            if self.memory_mb is not None and incoming is None and len(self._models) <= 1:
+                break  # a model alone over the cap stays, alone
             idle = next((k for k in self._models if k not in self._pins), None)
             if idle is None:
                 break
-            gone.append(self._models.pop(idle))
-            self.dropped.append(idle)
-            self._pending = True
+            gone.append(self._drop(idle, 'room'))
         return gone
+
+    def _drop(self, key, reason: str):
+        model = self._models.pop(key)
+        self.dropped.append(key)
+        self.drops.append((key, reason))
+        self._pending = True
+        self._log(f'Dropped model {key} ({reason}).')
+        return model
+
+    # --- dropping on purpose ---------------------------------------------------------
 
     def free_pending(self) -> None:
         """Give back the memory of the models dropped since the last call."""
@@ -129,10 +236,28 @@ class ModelCache:
         gone = []
         with self._lock:
             for k in [k for k in self._models if k not in self._pins and not keep(k)]:
-                gone.append(self._models.pop(k))
-                self.dropped.append(k)
-                self._pending = True
+                gone.append(self._drop(k, 'unserved'))
         _close(gone)
+
+    def drop_idle(self) -> None:
+        """Drop every model not used for ``idle_seconds``."""
+        if not self.idle_seconds:
+            return
+        gone = []
+        with self._lock:
+            now = self._clock()
+            for k in [k for k in self._models
+                      if k not in self._pins and now - self._used.get(k, now) >= self.idle_seconds]:
+                gone.append(self._drop(k, 'idle'))
+        _close(gone)
+
+    def summary(self) -> str:
+        """One line for the operator: models loaded, megabytes held, the budget."""
+        with self._lock:
+            n, held = len(self._models), self._held()
+        budget = (f'cap {self.memory_mb:g} MB' if self.memory_mb is not None
+                  else f'at most {self.capacity} at once')
+        return f'Models loaded: {n}, {self._mb(held)} MB held, {budget}.'
 
 
 class RequestQueue:

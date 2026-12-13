@@ -92,7 +92,15 @@ def parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser('serve', help='Offer the models in use as services')
     _common(s)
-    s.add_argument('--max-loaded', type=int, default=2, help='Models kept loaded at once (default: 2)')
+    s.add_argument('--max-loaded', type=int, default=2,
+                   help='Models kept loaded at once, when no GPU memory cap is set (default: 2)')
+    s.add_argument('--idle-minutes', type=float, default=None,
+                   help='Drop a model nobody used for this many minutes, 0 never (default: idle_minutes '
+                        'in settings.toml, 15)')
+    s.add_argument('--gpu-memory-mb', type=float, default=None,
+                   help='Keep the loaded models under this many MB of GPU memory, measured as each loads, '
+                        'in place of --max-loaded. Not counting the memory a model works in, so set it '
+                        'below the card\'s limit (default: gpu_memory_mb in settings.toml, none)')
     s.add_argument('--sync-interval', type=float, default=30.0, help='Seconds between syncs (default: 30)')
     s.add_argument('--plugin', default='cwomp', help='The model Train now trains for gloss fields (default: cwomp)')
     s.add_argument('--translation-plugin', default=None,
@@ -203,6 +211,7 @@ def main(argv=None) -> None:
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
+             memory_mb=args.gpu_memory_mb, idle_minutes=args.idle_minutes,
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
              train_command=lambda pid: train_argv(args, pid),
              translating=args.translation_plugin is not None,

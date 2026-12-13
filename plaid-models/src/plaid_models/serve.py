@@ -244,6 +244,7 @@ class ControlService(BaseService):
 
 class Host:
     def __init__(self, client, home: Home, plugins: Plugins, *, capacity: int = 2,
+                 memory_mb: Optional[float] = None, idle_minutes: Optional[float] = None,
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
                  translating: bool = False, speaking: bool = False):
@@ -255,7 +256,12 @@ class Host:
         self.home = home
         self.records = home.records
         self.plugins = plugins
-        self.cache = ModelCache(capacity)
+        s = settings.current()
+        memory_mb = s.gpu_memory_mb if memory_mb is None else memory_mb
+        idle_minutes = s.idle_minutes if idle_minutes is None else idle_minutes
+        self.cache = ModelCache(capacity, memory_mb=memory_mb or None, idle_seconds=(idle_minutes or 0) * 60,
+                                log=log)
+        self._said_cache: Optional[str] = None
         self.queue = RequestQueue()
         self.sync_interval = sync_interval
         self.log = log
@@ -353,7 +359,12 @@ class Host:
         self._forget_stale(projects, desired, wanted)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
         self.cache.discard(lambda run_id: run_id in serving_runs)
+        self.cache.drop_idle()
         self.cache.free_pending()
+        said = self.cache.summary()
+        if said != self._said_cache:
+            self.log(said)
+            self._said_cache = said
         return True
 
     def _open(self, spec: ChannelSpec) -> None:

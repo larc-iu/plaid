@@ -214,3 +214,39 @@ def test_a_deleted_project_closes_its_channel_and_is_not_asked_again(tmp_path):
     host.sync()
     host.sync()
     assert host.channels == {} and host._to_forget == {} and asked == []
+
+
+def test_the_idle_time_and_the_memory_cap_come_from_settings_or_the_flags(tmp_path):
+    from dataclasses import replace
+    from plaid_models import settings
+    home = Home(tmp_path)
+    host = Host(None, home, Plugins(), log=lambda m: None)
+    assert (host.cache.idle_seconds, host.cache.memory_mb) == (15 * 60, None)  # the defaults
+    settings.use(replace(settings.DEFAULTS, idle_minutes=5, gpu_memory_mb=8000))
+    host = Host(None, home, Plugins(), log=lambda m: None)
+    assert (host.cache.idle_seconds, host.cache.memory_mb) == (300, 8000)
+    host = Host(None, home, Plugins(), memory_mb=0, idle_minutes=0, log=lambda m: None)
+    assert (host.cache.idle_seconds, host.cache.memory_mb) == (None, None)
+
+
+def test_a_sync_drops_idle_models_and_says_what_is_held_when_it_changes(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    logged = []
+    host = Host(None, home, Plugins(), sync_client=sync, idle_minutes=1, log=logged.append)
+    now = [0.0]
+    host.cache._clock = lambda: now[0]
+    assert host.sync()
+    assert logged[-1] == 'Models loaded: 0, 0 MB held, at most 2 at once.'
+    [spec] = [s for s, _r, _s in host.channels.values()]
+    with host.cache.using(spec.run_id, lambda: object()):
+        pass
+    logged.clear()
+    host.sync()
+    assert logged == ['Models loaded: 1, 0 MB held, at most 2 at once.']
+    logged.clear()
+    host.sync()
+    assert logged == []  # nothing changed, nothing said
+    now[0] = 61
+    host.sync()
+    assert logged == [f'Dropped model {spec.run_id} (idle).', 'Models loaded: 0, 0 MB held, at most 2 at once.']

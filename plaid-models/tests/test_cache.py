@@ -131,3 +131,190 @@ def test_a_dropped_model_is_freed_before_the_next_loads():
     assert freed[-1] == [True, True]
     c.free_pending()
     assert len(freed) == 2  # nothing dropped since: nothing to give back
+
+
+# --- idle drop and the GPU memory cap, with faked costs and a fake clock ---------------
+
+MB = 1024 * 1024
+
+
+class Gpu:
+    """A fake GPU: loads add to what is allocated, and closing gives it back."""
+
+    def __init__(self):
+        self.allocated = 0
+
+    def probe(self):
+        return self.allocated
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+class Model:
+    def __init__(self, gpu, mb):
+        self.gpu, self.mb = gpu, mb
+        gpu.allocated += mb * MB
+
+    def close(self):
+        self.gpu.allocated -= self.mb * MB
+
+
+class Base:
+    """A shared base: open while any adapter is attached."""
+
+    def __init__(self, gpu, mb):
+        self.gpu, self.mb, self.names = gpu, mb, set()
+
+    def attach(self, name, mb):
+        if not self.names:
+            self.gpu.allocated += self.mb * MB
+        self.names.add(name)
+        self.gpu.allocated += mb * MB
+
+    def detach(self, name, mb):
+        self.names.discard(name)
+        self.gpu.allocated -= mb * MB
+        if not self.names:
+            self.gpu.allocated -= self.mb * MB
+
+
+class Adapter:
+    cache_weight = 0
+
+    def __init__(self, base, name, mb=20):
+        self.shares, self.name, self.mb = base, name, mb
+        base.attach(name, mb)
+
+    def close(self):
+        self.shares.detach(self.name, self.mb)
+
+
+def cache(gpu, clock=None, **kw):
+    logged = []
+    c = ModelCache(on_free=lambda: None, probe=gpu.probe, clock=clock or Clock(), log=logged.append, **kw)
+    return c, logged
+
+
+def use(c, key, load):
+    with c.using(key, load):
+        pass
+
+
+def test_a_model_idle_for_idle_seconds_is_dropped_and_the_next_request_loads_it_again():
+    gpu, clock = Gpu(), Clock()
+    c, logged = cache(gpu, clock, idle_seconds=15 * 60)
+    loads = []
+    use(c, 'a', lambda: loads.append('a') or Model(gpu, 100))
+    clock.now = 14 * 60
+    c.drop_idle()
+    assert c.loaded() == ['a']
+    clock.now = 15 * 60
+    c.drop_idle()
+    assert c.loaded() == [] and c.drops == [('a', 'idle')] and gpu.allocated == 0
+    assert 'Dropped model a (idle).' in logged
+    use(c, 'a', lambda: loads.append('a') or Model(gpu, 100))
+    assert loads == ['a', 'a']
+
+
+def test_a_model_in_use_is_never_dropped_for_idling():
+    gpu, clock = Gpu(), Clock()
+    c, _ = cache(gpu, clock, idle_seconds=60)
+    with c.using('a', lambda: Model(gpu, 100)):
+        clock.now = 3600
+        c.drop_idle()
+        assert c.loaded() == ['a']
+    # Its use just ended: idle from now on.
+    c.drop_idle()
+    assert c.loaded() == ['a']
+    clock.now = 3660
+    c.drop_idle()
+    assert c.loaded() == []
+
+
+def test_a_shared_base_leaves_with_its_last_adapter():
+    gpu, clock = Gpu(), Clock()
+    c, _ = cache(gpu, clock, idle_seconds=60)
+    base = Base(gpu, 3000)
+    use(c, 'a', lambda: Adapter(base, 'a'))
+    clock.now = 30
+    use(c, 'b', lambda: Adapter(base, 'b'))
+    assert gpu.allocated == 3040 * MB
+    clock.now = 60
+    c.drop_idle()
+    assert c.loaded() == ['b'] and gpu.allocated == 3020 * MB
+    clock.now = 90
+    c.drop_idle()
+    assert c.loaded() == [] and gpu.allocated == 0 and not base.names
+
+
+def test_zero_and_none_mean_never_and_the_count_holds_without_a_cap():
+    gpu, clock = Gpu(), Clock()
+    for idle in (0, None):
+        c, _ = cache(gpu, clock, idle_seconds=idle, capacity=2)
+        use(c, 'a', lambda: Model(gpu, 100))
+        clock.now += 10 ** 6
+        c.drop_idle()
+        assert c.loaded() == ['a']
+    # No cap: count-based, whatever the costs.
+    for cap in (0, None):
+        c, _ = cache(Gpu(), capacity=2, memory_mb=cap)
+        for k in 'abc':
+            use(c, k, lambda: Model(gpu, 50000))
+        assert c.loaded() == ['b', 'c'] and c.drops == [('a', 'room')]
+
+
+def test_under_a_cap_models_are_juggled_least_recently_used_first():
+    gpu = Gpu()
+    c, logged = cache(gpu, capacity=1, memory_mb=1000)
+    use(c, 'a', lambda: Model(gpu, 400))
+    use(c, 'b', lambda: Model(gpu, 400))
+    use(c, 'a', lambda: pytest.fail('a is loaded'))
+    # c costs 400: b, the least recently used, goes once c is measured.
+    use(c, 'c', lambda: Model(gpu, 400))
+    assert c.loaded() == ['a', 'c'] and c.drops == [('b', 'room')]
+    assert 'Dropped model b (room).' in logged
+    # b's cost is known now: room is made before it loads.
+    seen = []
+    use(c, 'b', lambda: seen.append(gpu.allocated // MB) or Model(gpu, 400))
+    assert seen == [400] and c.loaded() == ['c', 'b'] and c.drops[-1] == ('a', 'room')
+    assert c.summary() == 'Models loaded: 2, 800 MB held, cap 1000 MB.'
+
+
+def test_a_shared_base_counts_once_under_a_cap():
+    gpu = Gpu()
+    c, _ = cache(gpu, memory_mb=3200)
+    base = Base(gpu, 3000)
+    for k in 'abcd':
+        use(c, k, lambda k=k: Adapter(base, k))
+    # The base and four adapters: 3080 MB.
+    assert c.loaded() == list('abcd') and c.summary().startswith('Models loaded: 4, 3080 MB held')
+    use(c, 'other', lambda: Model(gpu, 500))
+    # Room for 500 more: the adapters go, the base with the last of them.
+    assert c.loaded() == ['other'] and not base.names and gpu.allocated == 500 * MB
+
+
+def test_a_pinned_model_survives_the_cap():
+    gpu = Gpu()
+    c, _ = cache(gpu, memory_mb=1000)
+    with c.using('a', lambda: Model(gpu, 600)):
+        with c.using('b', lambda: Model(gpu, 600)):
+            # Both in use: over the cap, and neither goes.
+            assert c.loaded() == ['a', 'b'] and c.drops == []
+        # b's use ended while a's goes on: b is the one that may go.
+        assert c.loaded() == ['a'] and c.drops == [('b', 'room')]
+    assert c.loaded() == ['a']
+
+
+def test_a_model_over_the_cap_loads_alone_and_says_so():
+    gpu = Gpu()
+    c, logged = cache(gpu, memory_mb=1000)
+    use(c, 'small', lambda: Model(gpu, 300))
+    use(c, 'huge', lambda: Model(gpu, 2500))
+    assert c.loaded() == ['huge'] and c.drops == [('small', 'room')]
+    assert any('huge needs 2500 MB, over the cap of 1000 MB' in line for line in logged)
