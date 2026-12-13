@@ -88,9 +88,6 @@ export const FieldSwitches = ({
 
   return (
     <div className="flex flex-col gap-6" data-testid="field-switches">
-      {canManage && (
-        <p className="text-sm text-muted-foreground">{t('Takes effect at the next training.')}</p>
-      )}
       {tasks.map((g) => (
         <section key={g.task} data-task={g.task}>
           <h3 className="mb-2 text-sm font-semibold">{t(TASK_LABELS[g.task])}</h3>
@@ -109,6 +106,11 @@ export const FieldSwitches = ({
           </div>
         </section>
       ))}
+      {canManage && (
+        <p className="text-sm text-muted-foreground" data-testid="switch-note">
+          {t("A field's switch takes effect at the next training.")}
+        </p>
+      )}
     </div>
   );
 };

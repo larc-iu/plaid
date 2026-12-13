@@ -352,7 +352,6 @@
   "And {n, plural, one {# more tier} other {# more tiers}} in other files.": "Et {n, plural, one {# autre tier} other {# autres tiers}} dans d’autres fichiers.",
   "Models": "Modèles",
   "Failed to switch model training.": "Impossible de changer l’entraînement des modèles.",
-  "Takes effect at the next training.": "Prend effet au prochain entraînement.",
   "Not enough data": "Données insuffisantes",
   "Training": "Entraînement",
   "Training now": "Entraînement en cours",
@@ -456,5 +455,6 @@
   "New language": "Nouvelle langue",
   "Character overlap with the checked translations, from 0 to 100. Higher is better.": "Recouvrement de caractères avec les traductions vérifiées, de 0 à 100. Plus c’est haut, mieux c’est.",
   "Word overlap with the checked translations, from 0 to 100. Higher is better.": "Recouvrement de mots avec les traductions vérifiées, de 0 à 100. Plus c’est haut, mieux c’est.",
-  "The model cannot translate into this field's language.": "Le modèle ne sait pas traduire dans la langue de ce champ."
+  "The model cannot translate into this field's language.": "Le modèle ne sait pas traduire dans la langue de ce champ.",
+  "A field's switch takes effect at the next training.": "Le réglage d’un champ prend effet au prochain entraînement."
 }
