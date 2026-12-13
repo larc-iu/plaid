@@ -108,12 +108,15 @@ INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 
 
 def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: bool = True,
-           metric: str = METRIC) -> Decision:
+           metric: str = METRIC, language_changed: bool = False) -> Decision:
     """Whether the candidate replaces the incumbent, both scored on the same
     current held-out set. Higher ``metric`` (the unit's task's main score) wins, and a tie keeps the
     incumbent. An incumbent that trained on part of today's held-out set (the
     split changed unit since), or that could not be scored, is no
-    comparison, and the candidate goes in."""
+    comparison, and the candidate goes in. So is one trained for another
+    language than the candidate (``language_changed``)."""
+    if language_changed:
+        return Decision(PROMOTE, LANGUAGE_CHANGED)
     if incumbent is None and incumbent_comparable:
         return Decision(PROMOTE, FIRST_MODEL)
     if not incumbent_comparable:

@@ -47,7 +47,7 @@ from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
                      shown_units, units_status)
-from .tasks import TRANSLATION, task_of
+from .tasks import GLOSS, TRANSLATION, language_problem, project_units, task_of
 from .records import now_iso
 
 
@@ -130,6 +130,7 @@ NO_REPORT = 'This training has no report.'
 
 
 NO_RECIPE = 'This training has no recipe.'
+NOT_TRAINED_HERE = 'This server does not train the fields switched on here.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
@@ -149,6 +150,13 @@ def check_use(records, project_id: str, unit_id, run_id) -> None:
         raise Refusal(ALREADY_IN_USE)
     if run_id not in records.kept_models(project_id, unit_id, settings.current().other_models_kept):
         raise Refusal(NOT_KEPT)
+
+
+def serves_language(plugin, language, run: dict) -> bool:
+    """Whether a translation model may be offered for its field: only while
+    the field's confirmed language is one the plug-in takes and is the one
+    the model was trained for."""
+    return language_problem(plugin, language) is None and language == (run.get('snapshot') or {}).get('language')
 
 
 def pass_running(home: Home) -> bool:
@@ -291,6 +299,8 @@ class Host:
                     plugin = self.plugins.get(run['plugin'])
                 except Exception as e:  # noqa: BLE001 - a plug-in that cannot load serves nothing
                     self.log(f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}')
+                    continue
+                if task_of(plugin) == TRANSLATION and not serves_language(plugin, f.language, run):
                     continue
                 spec = channel_spec(shown_run(self.records, pid, a.field_id, run), f, plugin)
                 out[spec.key] = spec
@@ -455,13 +465,15 @@ class Host:
             raise Refusal(NOT_A_MAINTAINER)
         project = self.sync_client.projects.get(project_id) or {}
         shape = igt_shape(project)
-        units = shown_units(shape, self.records, project_id, self.translating) if shape is not None else []
-        if not units:
+        eligible = project_units(shape, (GLOSS, TRANSLATION)) if shape is not None else []
+        if not eligible:
             raise Refusal('This project has nothing to train.')
         on = enabled_fields(project.get('config'))
-        units = [u for u in units if u.id in on]
-        if not units:
+        if not any(u.id in on for u in eligible):
             raise Refusal('Training is off for this project.')
+        units = [u for u in shown_units(shape, self.records, project_id, self.translating) if u.id in on]
+        if not units:
+            raise Refusal(NOT_TRAINED_HERE)
         states = self.records.states(project_id)
         known = [states[u.id].get('eligible') for u in units
                  if u.id in states and states[u.id].get('eligible') is not None]

@@ -425,3 +425,137 @@ def test_rescore_scores_a_translation_model_again(tmp_path):
     report.unlink()
     Trainer(client, home, Plugins(), None, translation_plugin='memory', log=lambda m: None).rescore()
     assert report.is_file() and home.records.run(run_id)['scores']['chrf'] > 0
+
+
+# --- fix round: the language a model is served for ---------------------------------
+
+def set_language(client, tag):
+    cfg = client.project['text_layers'][0]['token_layers'][0]['span_layers'][0]['config']['igt']
+    if tag is None:
+        cfg.pop('language', None)
+    else:
+        cfg['language'] = tag
+
+
+def served_fields(home, client, spy=None):
+    made = {'tspy': spy} if spy else {}
+    host = Host(None, home, Plugins(made=made), sync_client=client, log=lambda m: None)
+    return {s.field_id for s in host.desired().values()}
+
+
+def test_a_translation_model_is_not_served_once_its_language_is_removed(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert served_fields(home, client) == {F.GLOSS, F.TRANS}
+    set_language(client, None)
+    assert served_fields(home, client) == {F.GLOSS}
+    # The model stays in use, for when the language comes back.
+    assert home.records.active(F.PID, F.TRANS) is not None
+    set_language(client, 'en')
+    assert served_fields(home, client) == {F.GLOSS, F.TRANS}
+
+
+def test_a_translation_model_is_not_served_for_a_language_the_plugin_lacks(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    spy = Spy(problem=lambda tag: NllbPlugin().language_problem(tag))
+    trainer(client, home, translation='tspy', spy=spy).run()
+    assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
+    set_language(client, 'tlh')
+    assert served_fields(home, client, spy) == {F.GLOSS}
+
+
+def test_a_translation_model_is_not_served_for_another_supported_language(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    set_language(client, 'fr')
+    # Until a pass trains for French, the English model offers nothing.
+    assert served_fields(home, client) == {F.GLOSS}
+    trainer(client, home).run()
+    assert served_fields(home, client) == {F.GLOSS, F.TRANS}
+
+
+def test_after_a_language_change_the_candidate_goes_in_even_with_a_lower_score(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    spy = Spy(chrf=[90.0])
+    trainer(client, home, translation='tspy', spy=spy).run()
+    first = home.records.active(F.PID, F.TRANS).run_id
+    set_language(client, 'fr')
+    spy.chrf = [10.0, 99.0]  # the candidate, then the incumbent if it were scored
+    t = trainer(client, home, translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    last = home.records.last_run(F.PID, F.TRANS)
+    assert home.records.active(F.PID, F.TRANS).run_id == last['id'] != first
+    assert last['decision'] != 'kept-incumbent' and not last.get('incumbent_scores')
+    assert spy.chrf == [99.0]  # the incumbent was never scored
+    assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
+
+
+def test_a_model_that_translates_nothing_keeps_its_reason_at_the_next_pass(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home, translation='tspy', spy=Spy(nothing=True)).run()
+    trainer(client, home, translation='tspy', spy=Spy(nothing=True)).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason']) == ('failed', 'predicts-nothing')
+
+
+# --- fix round: the split is the data's alone ---------------------------------------
+
+def mixed_docs():
+    """Six documents glossed and translated by a person, and eight whose
+    glosses are a machine's but whose translations are a person's."""
+    out = tdocs(6)
+    for i in range(8):
+        specs = [[WORDS[(i + k + j) % len(WORDS)] for j in range(3)] for k in range(2)]
+        sentences = [[(s, p, 'machine') for s, p, _ in F.human_sentence(*w)] for w in specs]
+        out.append(F.document(f'm{i}', sentences, translations=[(english(w), 'human') for w in specs]))
+    return out
+
+
+def split_after(tmp_path, name, config, translation):
+    client = F.FakeClient(F.project(config, language='en'), mixed_docs())
+    home = Home(tmp_path / name)
+    trainer(client, home, translation=translation).run()
+    sp = home.records.project_split(F.PID)
+    return sp['unit'], sp['held_out_documents']
+
+
+def test_the_split_is_the_same_with_and_without_the_translation_plugin(tmp_path):
+    both = split_after(tmp_path, 'a', BOTH_ON, 'memory')
+    gloss_only = split_after(tmp_path, 'b', BOTH_ON, None)
+    # Fourteen documents have a checked sentence: by document, whatever trains.
+    assert both == gloss_only and both[0] == 'document'
+
+
+def test_the_split_is_the_same_with_a_field_switched_off(tmp_path):
+    both = split_after(tmp_path, 'a', BOTH_ON, 'memory')
+    gloss_off = split_after(tmp_path, 'b', {'igt': {'trainedModels': {'fields': {F.TRANS: True}}}}, 'memory')
+    trans_off = split_after(tmp_path, 'c', {'igt': {'trainedModels': {'fields': {F.GLOSS: True}}}}, 'memory')
+    assert both == gloss_off == trans_off
+
+
+# --- fix round: a second translation field ------------------------------------------
+
+def test_a_second_translation_field_deletes_nothing(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    active = home.records.active(F.PID, F.TRANS)
+    folder = home.project_models_dir(F.PID) / F.TRANS
+    assert folder.is_dir()
+    two = F.project(BOTH_ON, language='en', second_translation=True)
+    client.project['text_layers'] = two['text_layers']
+    t = trainer(client, home)
+    t.run()
+    assert F.TRANS not in t.decisions.get(F.PID, {})
+    assert folder.is_dir() and home.records.active(F.PID, F.TRANS) == active
+    assert home.records.runs(F.PID, F.TRANS)
+    assert served_fields(home, client) == {F.GLOSS}
+    # One translation field again: it is served and trains as before.
+    client.project['text_layers'] = F.project(BOTH_ON, language='en')['text_layers']
+    assert served_fields(home, client) == {F.GLOSS, F.TRANS}

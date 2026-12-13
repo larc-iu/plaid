@@ -78,3 +78,18 @@ def project_units(shape: IgtShape, tasks) -> List[Unit]:
     if TRANSLATION in tasks and shape.translation is not None:
         out.append(Unit(shape.translation, TRANSLATION))
     return out
+
+
+#: Reasons a translation unit cannot train for its field's language.
+NO_LANGUAGE = 'no-language'
+LANGUAGE_NOT_SUPPORTED = 'language-not-supported'
+
+
+def language_problem(plugin, tag: Optional[str]) -> Optional[str]:
+    """Why a translation plug-in cannot train or serve for a field whose
+    confirmed language is ``tag``, as the plug-in says it, or None. A
+    plug-in that says nothing takes any tag and refuses none."""
+    check = getattr(plugin, 'language_problem', None)
+    if check:
+        return check(tag)
+    return None if tag else NO_LANGUAGE

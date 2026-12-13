@@ -9,7 +9,7 @@ is never read for what it is.
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from plaid_client.roles import ROLES, find_by_role
 from plaid_client.workflows.igt.config import (CORE_VOCAB_FIELDS, normalize_vocab_fields, read_igt,
@@ -103,6 +103,10 @@ class IgtShape:
     sent_layer_id: str
     gloss_fields: List[Field]
     translation: Optional[Field]
+    #: Every sentence field holding the translation role, however many. A
+    #: unit over one of them is never deleted while it holds the role, even
+    #: when another field shares it and nothing trains.
+    translation_field_ids: Tuple[str, ...] = ()
 
     @property
     def layers(self):
@@ -142,4 +146,4 @@ def igt_shape(project) -> Optional[IgtShape]:
                     and read_igt(sl.get('config'), 'sentenceRole') == TRANSLATION_ROLE]
     # Only when one field holds the role, as the app fills a field parameter.
     return IgtShape(word['id'], morph['id'], sent['id'], gloss,
-                    translations[0] if len(translations) == 1 else None)
+                    translations[0] if len(translations) == 1 else None, tuple(t.id for t in translations))

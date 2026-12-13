@@ -27,6 +27,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from plaid_client.workflows.igt import project_entry_types
 
 from . import planner, settings
+from .cache import free_memory
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
@@ -36,7 +37,13 @@ from .records import now_iso
 from .reports import build_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
 from .status import compared_on, publish, published_abouts, shown_units, units_status
-from .tasks import GLOSS, TASKS, TRANSLATION, Unit, predicts_nothing, project_units, task_of
+from .tasks import GLOSS, TASKS, TRANSLATION, Unit, language_problem, predicts_nothing, project_units, task_of
+
+#: The key of a cached document's checked sentences per unit, read by the
+#: fixed rules that decide the split (``checked_sentence_ids``).
+CHECKED = '__checked__'
+#: Bumped when ``checked_sentence_ids`` reads documents differently.
+CHECKED_VERSION = 1
 
 # Field states
 #: How often a pass waiting for another (``lock_wait_hours``) looks.
@@ -77,6 +84,7 @@ def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
              'entry_types': entry_types, 'plugin': [plugins[0].name, plugins[0].examples_version]}
     if len(plugins) > 1:
         shape['more_plugins'] = [[p.name, p.examples_version] for p in plugins[1:]]
+    shape['checked'] = CHECKED_VERSION
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -90,6 +98,22 @@ def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: 
     if language is not None:
         payload.append(language)
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+
+def checked_sentence_ids(doc: dict, ctx, task: str) -> List[str]:
+    """The ids of a document's checked sentences for a unit, by one fixed rule
+    per task whatever plug-in trains it: for a gloss field, every word made
+    or verified by a person (the lookup plug-in's reading), and for the
+    translation field, a translation a person wrote or verified. These, and
+    nothing about the plug-ins a process was started with or the switches,
+    decide the project's split."""
+    from .plugins.lookup import LookupPlugin
+    from .plugins.translation import translation_examples
+    try:
+        examples = translation_examples(doc, ctx) if task == TRANSLATION else LookupPlugin().examples(doc, ctx)
+    except ValueError:  # the document lacks the field or a layer
+        return []
+    return [e['id'] for e in examples]
 
 
 def trained_on(sp: Split, examples_by_document: Dict[str, List[dict]]) -> dict:
@@ -245,7 +269,7 @@ class Trainer:
             return
         entry_types = project_entry_types(self.client, project)
         contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
-        by_field, _ = self._examples(project, contexts, entry_types)
+        by_field, _, _ = self._examples(project, contexts, entry_types, {})
         for u in units:
             plugin = self.task_plugins[u.task]
             by_doc = by_field[u.id]
@@ -396,12 +420,15 @@ class Trainer:
             self._publish(project, shape)
             return
         entry_types = project_entry_types(self.client, project)
-        # Every unit is read, the ones switched off too, so that the split
-        # does not change when a field is switched on or off.
         contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
-        by_field, versions = self._examples(project, contexts, entry_types)
+        # The split is the project's data's alone: decided over every
+        # eligible unit's checked sentences, whatever plug-ins this process
+        # has and whatever fields are switched on.
+        every = {u.id: (self._context(project, shape, u, entry_types), u.task)
+                 for u in project_units(shape, (GLOSS, TRANSLATION))}
+        by_field, versions, checked = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
-        documents = sorted({d for by_doc in by_field.values() for d, exs in by_doc.items() if exs})
+        documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
         splits = {u.id: split(by_field[u.id], overrides, documents) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits)
@@ -434,7 +461,9 @@ class Trainer:
         """Close the units of a project read whole whose field is gone or
         lost its role (a gloss field, or the one translation field), and
         delete their model folders."""
-        live = {u.id for u in project_units(shape, (GLOSS, TRANSLATION))}
+        # Every translation-role field counts, however many: two of them stop
+        # training and serving, never delete what was trained.
+        live = {f.id for f in shape.gloss_fields} | set(shape.translation_field_ids)
         folder = self.home.project_models_dir(project_id)
         on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
@@ -449,9 +478,12 @@ class Trainer:
             shutil.rmtree(self.home.reports_dir(project_id, fid), ignore_errors=True)
             self.records.close(project_id, fid)
 
-    def _examples(self, project, contexts, entry_types):
-        """``contexts`` is {unit id: (FieldContext, plug-in)}.
-        -> ({unit id: {document id: [example]}}, {document id: version})."""
+    def _examples(self, project, contexts, entry_types, every):
+        """``contexts`` is {unit id: (FieldContext, plug-in)}, the units this
+        pass trains, and ``every`` {unit id: (FieldContext, task)}, every
+        eligible unit, whose checked sentences decide the split.
+        -> ({unit id: {document id: [example]}}, {document id: version},
+        {document id: {unit id: [checked sentence id]}})."""
         pid = project['id']
         plugins = []
         for _ctx, plugin in contexts.values():
@@ -462,11 +494,14 @@ class Trainer:
         field_ids = list(contexts)
         docs = self.client.projects.list_documents(pid) or []
         by_field: Dict[str, Dict[str, list]] = {f: {} for f in field_ids}
+        checked: Dict[str, Dict[str, list]] = {}
         versions = {}
         fetched = 0
         for d in docs:
             versions[d['id']] = d.get('version')
-            got = cache.get(d['id'], d.get('version'), fingerprint, field_ids)
+            got = cache.get(d['id'], d.get('version'), fingerprint, field_ids + [CHECKED])
+            if got is not None and not set(every) <= set(got[CHECKED]):
+                got = None
             if got is None:
                 doc = self.client.documents.get(d['id'], include_body=True)
                 got = {}
@@ -476,15 +511,17 @@ class Trainer:
                     except ValueError as e:  # a Refusal: the document lacks the field or a layer
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []
+                got[CHECKED] = {uid: checked_sentence_ids(doc, ctx, task) for uid, (ctx, task) in every.items()}
                 if not self.dry_run:
                     cache.put(d['id'], d.get('version'), fingerprint, got)
                 fetched += 1
             for fid in field_ids:
                 by_field[fid][d['id']] = got.get(fid) or []
+            checked[d['id']] = {uid: got[CHECKED].get(uid) or [] for uid in every}
         if not self.dry_run:
             cache.keep_only(versions)
         self.log(f'{project.get("name")} ({pid}): {len(docs)} documents, {fetched} read again.')
-        return by_field, versions
+        return by_field, versions, checked
 
     def _active(self, project_id: str, field_id: str):
         a = self.records.active(project_id, field_id)
@@ -498,9 +535,11 @@ class Trainer:
         basis = compared_on(self.records, project_id, field_id, run)
         sp = basis.get('split') or {}
         snapshot = basis.get('snapshot') or {}
+        # The language is the model in use's own: a model trained for another
+        # language trains again, whatever a later candidate was trained for.
         return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
                       tuple(sp.get('held_out_ids') or ()), snapshot.get('training_version'),
-                      snapshot.get('language')), run
+                      (run.get('snapshot') or {}).get('language')), run
 
     @staticmethod
     def _language_problem(u: Unit, plugin) -> Optional[str]:
@@ -508,10 +547,7 @@ class Trainer:
         the plug-in says it, or None."""
         if u.task != TRANSLATION:
             return None
-        check = getattr(plugin, 'language_problem', None)
-        if check:
-            return check(u.language)
-        return None if u.language else 'no-language'
+        return language_problem(plugin, u.language)
 
     def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
                    overrides: Optional[dict] = None) -> None:
@@ -561,7 +597,8 @@ class Trainer:
                 self.records.set_state(pid, u.id, READY, keep_reason, eligible)
             elif last and last['status'] == 'failed':
                 self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
-                self.records.set_state(pid, u.id, FAILED, TRAINING_FAILED, eligible)
+                self.records.set_state(pid, u.id, FAILED, PREDICTS_NOTHING if last.get('reason') == PREDICTS_NOTHING
+                                       else TRAINING_FAILED, eligible)
             return
         self.train_unit(project, shape, u, context, by_doc, sp, eligible, digest, used, active_run,
                         trigger=decision.reason, overrides=overrides)
@@ -601,14 +638,23 @@ class Trainer:
             shutil.move(str(made), str(final))
             self.records.update_run(run_id, artifact_path=str(final))
             scores = dict(plugin.score(final, list(sp.held_out), self.log))
+            free_memory()
             if predicts_nothing(u.task, scores):
                 raise PredictsNothing(f'The model proposed nothing for any of {scores[task.count]} held-out items.')
             rows = scores.pop('sentences', None)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                 write_report(self.home.report_path(pid, u.id, run_id), _report(u.task, run_id, rows, document_of))
-            inc_scores, comparable = self._score_incumbent(active_run, sp)
-            choice = planner.choose(scores, inc_scores, comparable, metric=task.metric)
+            # A model in use trained for another language is no comparison:
+            # its scores are for another language, and the candidate goes in.
+            language_changed = (u.task == TRANSLATION and active_run is not None
+                                and (active_run.get('snapshot') or {}).get('language') != language)
+            if language_changed:
+                inc_scores, comparable = None, True
+            else:
+                inc_scores, comparable = self._score_incumbent(active_run, sp)
+            choice = planner.choose(scores, inc_scores, comparable, metric=task.metric,
+                                    language_changed=language_changed)
             # Recorded before the switch: a pass killed between the two
             # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,
@@ -649,6 +695,7 @@ class Trainer:
             return None, True
         try:
             scores = dict(self.plugins.get(active_run['plugin']).score(Path(path), list(sp.held_out), self.log))
+            free_memory()
             scores.pop('sentences', None)
             return scores, True
         except Exception:  # noqa: BLE001 - an incumbent that cannot be scored is no comparison
