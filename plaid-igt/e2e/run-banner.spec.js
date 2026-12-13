@@ -7,29 +7,22 @@ import { getFixture, roleOf } from './fixtureProject.js';
 // document stops Auto-analyze after the step in flight, and coming back names
 // the steps that did not run.
 //
-// The linking step is a service this spec serves itself, which reports
+// The translation step is a service this spec serves itself, which reports
 // progress and then holds its answer until the spec lets it go, so the run is
-// as long as the spec needs. The translation step after it is a second
-// service of the spec's, which answers at once. Throwaway document in the
-// "E2E IGT Fixture" project, deleted afterwards.
+// as long as the spec needs. Throwaway document in the "E2E IGT Fixture"
+// project, deleted afterwards.
 
 const BODY = 'alpha beta gamma';
 const SERVICE = {
   serviceId: `e2e-run-banner-${Date.now().toString(36)}`,
   serviceName: 'Banner probe',
-  description: 'Holds a linking request until the spec lets it go.',
-};
-const TRANSLATOR = {
-  serviceId: `e2e-run-banner-tr-${Date.now().toString(36)}`,
-  serviceName: 'Banner translator',
-  description: 'Answers a translation request at once.',
+  description: 'Holds a translation request until the spec lets it go.',
 };
 
 let client;
 let projectId;
 let documentId;
 let registration;
-let translator;
 // The requests the service has been sent and not answered, and their helpers.
 const held = [];
 
@@ -68,49 +61,40 @@ test.beforeAll(async () => {
     SERVICE,
     (_data, helper) =>
       new Promise((resolve) => {
-        helper.progress(40, 'Linking word 1 of 3');
+        helper.progress(40, 'Translating sentence 1 of 1');
         held.push({ helper, resolve });
       }),
-    { tasks: [TASKS.LINK_VOCAB] },
-  );
-  translator = client.messages.serve(
-    projectId,
-    TRANSLATOR,
-    (_data, helper) => helper.complete({ sentencesWritten: 0 }),
     { tasks: [TASKS.TRANSLATE] },
   );
   await expect
     .poll(
       async () =>
-        (await client.messages.discoverServices(projectId)).filter(
-          (s) => [SERVICE.serviceId, TRANSLATOR.serviceId].includes(s.serviceId) && s.online,
-        ).length,
+        (await client.messages.discoverServices(projectId)).some(
+          (s) => s.serviceId === SERVICE.serviceId && s.online,
+        ),
       { timeout: 15000 },
     )
-    .toBe(2);
+    .toBe(true);
 });
 
 test.afterAll(async () => {
   for (const h of held.splice(0)) h.resolve(h.helper.complete({ sentencesWritten: 0 }));
   registration?.stop();
-  translator?.stop();
   if (documentId) await client.documents.delete(documentId).catch(() => {});
-  for (const { serviceId } of [SERVICE, TRANSLATOR]) {
-    await client.messages.discardService(projectId, serviceId).catch(() => {});
-    // The id is new every run, so its claim is let go as well, or one more
-    // offline service is listed on the fixture project after every run
-    // (FLK3-8). Refused (409) until the channel has closed.
-    await expect
-      .poll(
-        () =>
-          client.messages.releaseService(projectId, serviceId).then(
-            () => 'released',
-            (e) => (e.status === 409 ? 'connected' : 'none held'),
-          ),
-        { timeout: 15000 },
-      )
-      .not.toBe('connected');
-  }
+  await client.messages.discardService(projectId, SERVICE.serviceId).catch(() => {});
+  // The id is new every run, so its claim is let go as well, or one more
+  // offline service is listed on the fixture project after every run
+  // (FLK3-8). Refused (409) until the channel has closed.
+  await expect
+    .poll(
+      () =>
+        client.messages.releaseService(projectId, SERVICE.serviceId).then(
+          () => 'released',
+          (e) => (e.status === 409 ? 'connected' : 'none held'),
+        ),
+      { timeout: 15000 },
+    )
+    .not.toBe('connected');
 });
 
 // Let the oldest held request answer.
@@ -140,20 +124,15 @@ const toastsOver = async (page, ms) => {
   return [...seen];
 };
 
-// Link, then translate, by default, each by this spec's service. The
-// analysis step is off: no analysis service of this spec's is online, and
-// another spec's on the shared fixture project (popover-scroll's probe) would
-// otherwise add a step (FLK3-5).
+// Translate, then link, by default. The analysis step is off: no analysis
+// service of this spec's is online, and another spec's on the shared fixture
+// project (popover-scroll's probe) would otherwise add a step (FLK3-5).
 const open = async (page, steps = { translate: true, copy: false, analyze: false, link: true }) => {
   if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
   await page.addInitScript(
-    ({ chosen, linker, translator: tr }) => {
-      localStorage.setItem('plaid_igt_auto_analyze_steps', JSON.stringify(chosen));
-      localStorage.setItem('plaid_igt_link_vocab_service', `service:${linker}`);
-      localStorage.setItem('plaid_igt_translate_service', `service:${tr}`);
-    },
-    { chosen: steps, linker: SERVICE.serviceId, translator: TRANSLATOR.serviceId },
+    (chosen) => localStorage.setItem('plaid_igt_auto_analyze_steps', JSON.stringify(chosen)),
+    steps,
   );
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
@@ -167,7 +146,7 @@ const start = async (page) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText(SERVICE.serviceName);
   await dialog.getByRole('button', { name: 'Run 2 steps', exact: true }).click();
-  await waitFor(() => held.length === 1, 'the linking request');
+  await waitFor(() => held.length === 1, 'the translation request');
 };
 
 test('the banner shows the run, its dialog closes on Run and its opener turns', async ({
@@ -182,10 +161,12 @@ test('the banner shows the run, its dialog closes on Run and its opener turns', 
   await expect(banner(page)).toContainText('Auto-analyze');
   await expect(banner(page)).toContainText('Editing paused.');
   await expect(banner(page).locator('ol li')).toHaveText([
-    'Link to the lexicon',
     'Propose translations',
+    'Link to the lexicon',
   ]);
-  await expect(banner(page).getByRole('status')).toHaveText('Step 1 of 2. Linking word 1 of 3');
+  await expect(banner(page).getByRole('status')).toHaveText(
+    'Step 1 of 2. Translating sentence 1 of 1',
+  );
   await expect(banner(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '20');
   await expect(banner(page).getByRole('button', { name: 'Stop' })).toBeVisible();
   await expect(opener(page)).toBeDisabled();
@@ -216,7 +197,7 @@ test('leaving the document stops Auto-analyze after the step in flight, and comi
   answer();
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
   await expect(
-    page.locator('[data-sonner-toast]', { hasText: 'Propose translations did not run.' }),
+    page.locator('[data-sonner-toast]', { hasText: 'Link to the lexicon did not run.' }),
   ).toBeVisible();
   // Said once: the page that was left says nothing of the step (REV-RUN-1).
   await page.waitForTimeout(1000);
@@ -239,7 +220,7 @@ test('a step that answers while the document is away is said once, on coming bac
   expect(await toastsOver(page, 3000)).toEqual([]);
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await expect(toasts(page).filter({ hasText: 'Propose translations did not run.' })).toBeVisible({
+  await expect(toasts(page).filter({ hasText: 'Link to the lexicon did not run.' })).toBeVisible({
     timeout: 15000,
   });
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
@@ -261,7 +242,7 @@ test('a step that fails while the document is away is said once, as a failure, o
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
   await expect(toasts(page)).toHaveText(
-    [/Link to the lexicon failed: The model is not loaded\. Propose translations did not run\./],
+    [/Propose translations failed: The model is not loaded\. Link to the lexicon did not run\./],
     { timeout: 15000 },
   );
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });

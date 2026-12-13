@@ -106,10 +106,10 @@ describe('the Auto-analyze lines', () => {
       (e) => e.textContent,
     );
     expect(names).toEqual([
+      'Translations',
       'Previous analyses',
       'Morphemes and glosses',
       'Lexicon links',
-      'Translations',
     ]);
     expect(dialog().textContent).toContain('6 sentences');
     expect(button('Run 4 steps')).toBeTruthy();

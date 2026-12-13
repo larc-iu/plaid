@@ -950,13 +950,10 @@ Everything it produces shows in violet until you accept or discard it (see <<_pr
 
 The dialog lists the steps in the order they run:
 
-1. **Previous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
-2. **Morphemes and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
-3. **Lexicon links.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs after step 2 so that it can link the stems step 2 produced. Needs the project to have a vocabulary.
-4. **Translations.** A translation service drafts a free translation for every sentence. It runs last because it reads the glosses the steps before it wrote. Needs a connected translation service.
-
-An analysis service reads the free translation too, the one in the document when the run starts.
-A translation drafted in one run reaches the analysis in the next.
+1. **Translations.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
+2. **Previous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
+3. **Morphemes and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
+4. **Lexicon links.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs last so that it can link the stems step 3 produced. Needs the project to have a vocabulary.
 
 Each step is one line: its switch, its name and its method.
 A method chosen from several is a list, and a step with one method states it.
@@ -973,8 +970,8 @@ With no such field the dialog asks for one.
 **Options**, under the steps, is closed when the dialog opens.
 It holds the options of each step's method, and the replace options:
 
-* **Replace analyses a person made, verified or copied**, for **Morphemes and glosses**.
 * **Replace translations a person wrote or verified**, for **Translations**.
+* **Replace analyses a person made, verified or copied**, for **Morphemes and glosses**.
 * **Replace links a person made or verified**, for a linking service that offers it.
 
 A replace option covers one run.

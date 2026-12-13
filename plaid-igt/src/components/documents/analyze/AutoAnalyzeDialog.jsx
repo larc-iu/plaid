@@ -31,19 +31,16 @@ const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 
 // Auto-analyze: one dialog, four ordered steps, each toggleable, one Run.
 // The dialog lists them in the order they run:
-//   1. copy previous analyses (built-in analysis memory) — words that already
+//   1. translate — a service advertising the `translate` task fills the
+//      sentence-scope translation field, first because the analyzers take
+//      the free translation as input;
+//   2. copy previous analyses (built-in analysis memory) — words that already
 //      have an uncontested project-wide analysis get it copied, so the model
 //      only sees what precedent can't answer;
-//   2. propose segmentation + glosses — a service advertising the `analyze`
+//   3. propose segmentation + glosses — a service advertising the `analyze`
 //      task (e.g. PolyGloss), over the whole document;
-//   3. link to the lexicon — the built-in precedent-or-unique rule or a
-//      `link-vocab` service, after the model so it can resolve its stems;
-//   4. translate — a service advertising the `translate` task fills the
-//      sentence-scope translation field, last because a translation service
-//      reads the glosses (copied and proposed) for context. An analysis
-//      service reads the free translation too, so the two depend on each
-//      other: the analyzer gets the translation already in the document, and
-//      a machine translation from this run feeds the next run's analysis.
+//   4. link to the lexicon — the built-in precedent-or-unique rule or a
+//      `link-vocab` service, last so it can resolve the model's stems.
 // Every step writes provenance-stamped material that renders violet until a
 // person confirms it.
 //
@@ -171,12 +168,12 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // ticks through, so what is promised and what is reported cannot drift.
   const plan = useMemo(() => {
     const out = [];
+    if (translateOn) out.push({ key: 'translate', label: t('Propose translations') });
     if (steps.copy) out.push({ key: 'copy', label: t('Copy previous analyses') });
     if (analyzeOn) out.push({ key: 'analyze', label: t('Propose segmentation and glosses') });
     if (linkOn) out.push({ key: 'link', label: t('Link to the lexicon') });
-    if (translateOn) out.push({ key: 'translate', label: t('Propose translations') });
     return out;
-  }, [steps.copy, analyzeOn, linkOn, translateOn]);
+  }, [translateOn, steps.copy, analyzeOn, linkOn]);
 
   const blockingErrors = useMemo(() => {
     const out = [];
@@ -311,7 +308,38 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       if (!left) clearRunRecord(doc.id);
     };
     try {
-      // 1. copy previous analyses (built-in). The words it writes are the
+      // 1. translate (service)
+      if (translateOn) {
+        at('translate');
+        const service = translateSpot.service;
+        const result = await ask(
+          project.id,
+          doc.id,
+          service.serviceId,
+          { ...translateSpot.params.coerced(), ...identifiers },
+          {
+            successTitle: t('Translation complete'),
+            successMessage: t('{name} finished.', { name: service.serviceName }),
+            errorTitle: t('Failed to translate'),
+            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
+            stoppedTitle: runLabel,
+            onRequestId: recordStep('translate', TASKS.TRANSLATE),
+            quiet,
+            onProgress,
+            timeout: ANALYZE_TIMEOUT_MS,
+          },
+        );
+        // Left meanwhile: the record stays for the page that comes back, which
+        // reads the document and names the steps that did not run.
+        if (left) return;
+        // What ran before the stop is in the document, and the request
+        // hook's toast says so: it is read again while the lock is held.
+        if (stopped(result)) return await reload();
+        await reload();
+        note(translateParts(result));
+      }
+      if (halted()) return halt();
+      // 2. copy previous analyses (built-in). The words it writes are the
       // model step's to leave alone, Overwrite or not: the model only sees what
       // precedent cannot answer.
       let copiedWordIds = [];
@@ -351,7 +379,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         }
       }
       if (halted()) return halt();
-      // 2. propose segmentation + glosses (service)
+      // 3. propose segmentation + glosses (service)
       if (analyzeOn) {
         at('analyze');
         const service = analyzeSpot.service;
@@ -385,7 +413,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(analyzeParts(result));
       }
       if (halted()) return halt();
-      // 3. link to the lexicon
+      // 4. link to the lexicon
       if (linkOn) {
         if (linkSpot.isBuiltin) {
           builtinStep('link');
@@ -397,7 +425,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           } = await runBuiltinAnalysis(doc, {
             link: true,
             copy: false,
-            // The words step 1 analyzed keep the links that came with them,
+            // The words step 2 analyzed keep the links that came with them,
             // and what it left unlinked is linked now (H5-5).
             leave: copiedWordIds,
             onProgress,
@@ -459,38 +487,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           wrote = true;
         }
       }
-      if (halted()) return halt();
-      // 4. translate (service), last: it reads the glosses the steps before
-      // it wrote.
-      if (translateOn) {
-        at('translate');
-        const service = translateSpot.service;
-        const result = await ask(
-          project.id,
-          doc.id,
-          service.serviceId,
-          { ...translateSpot.params.coerced(), ...identifiers },
-          {
-            successTitle: t('Translation complete'),
-            successMessage: t('{name} finished.', { name: service.serviceName }),
-            errorTitle: t('Failed to translate'),
-            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-            stoppedTitle: runLabel,
-            onRequestId: recordStep('translate', TASKS.TRANSLATE),
-            quiet,
-            onProgress,
-            timeout: ANALYZE_TIMEOUT_MS,
-          },
-        );
-        // Left meanwhile: the record stays for the page that comes back, which
-        // reads the document and names the steps that did not run.
-        if (left) return;
-        // What ran before the stop is in the document, and the request
-        // hook's toast says so: it is read again while the lock is held.
-        if (stopped(result)) return await reload();
-        await reload();
-        note(translateParts(result));
-      }
       if (left) return;
       const { level, title, message } = partsNotice({ parts, wrote });
       (level === 'success' ? notifySuccess : notifyWarning)(message, title);
@@ -530,6 +526,13 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // options sit in Options, collapsed, and a replace switch that is on is said
   // on its step's line while Options is closed.
   const optionSteps = [
+    translateOn && {
+      key: 'translate',
+      label: t('Translations'),
+      spot: translateSpot,
+      replace: t('Replace translations a person wrote or verified'),
+      replaces: t('Replaces translations a person wrote or verified.'),
+    },
     analyzeOn && {
       key: 'analyze',
       label: t('Morphemes and glosses'),
@@ -545,13 +548,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         replace: t('Replace links a person made or verified'),
         replaces: t('Replaces links a person made or verified.'),
       },
-    translateOn && {
-      key: 'translate',
-      label: t('Translations'),
-      spot: translateSpot,
-      replace: t('Replace translations a person wrote or verified'),
-      replaces: t('Replaces translations a person wrote or verified.'),
-    },
   ].filter((o) => o && o.spot.params?.schema?.length > 0);
   const optionsOf = Object.fromEntries(optionSteps.map((o) => [o.key, o]));
   // What a step's line says about its options while Options is closed.
@@ -582,6 +578,21 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       runDisabled={nothingToRun || blockingErrors.length > 0 || !!writeLock}
     >
       <div className="flex flex-col gap-1">
+        <StepLine
+          stepKey="translate"
+          label={t('Translations')}
+          on={translateOn}
+          disabled={!translateSpot.service}
+          onToggle={toggleStep}
+          spot={translateSpot}
+          unavailable={serviceHint(translateSpot, t('No translation service is online.'))}
+          help={t(
+            'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
+          )}
+          helpLabel={t('About translations')}
+          fact={optionsFact('translate')}
+        />
+
         <StepLine
           stepKey="copy"
           label={t('Previous analyses')}
@@ -634,21 +645,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           }
           helpLabel={t('About lexicon links')}
           fact={optionsFact('link')}
-        />
-
-        <StepLine
-          stepKey="translate"
-          label={t('Translations')}
-          on={translateOn}
-          disabled={!translateSpot.service}
-          onToggle={toggleStep}
-          spot={translateSpot}
-          unavailable={serviceHint(translateSpot, t('No translation service is online.'))}
-          help={t(
-            'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
-          )}
-          helpLabel={t('About translations')}
-          fact={optionsFact('translate')}
         />
       </div>
 
