@@ -264,6 +264,9 @@ class SpeechHost:
             if name not in self.adapters:
                 raise RuntimeError('This model was unloaded since the request started.')
             if self.active != name:
+                # Nobody's until the copy is done: one that fails part-way
+                # leaves the base as no adapter's.
+                self.active = None
                 self.backend.activate(self.model, self.adapters[name])
                 self.active = name
             return fn(self.model, self.extractor)
@@ -328,10 +331,16 @@ class TorchBackend:
 
 
 def _load_adapter_weights(model, weights) -> None:
-    """Copy adapter weights into a model: every key must be one of its own."""
-    result = model.load_state_dict(weights, strict=False)
-    if result.unexpected_keys:
-        raise RuntimeError(f'The adapter holds weights the base model lacks: {result.unexpected_keys[:5]}.')
+    """Copy adapter weights into a model. The file must hold exactly the
+    model's adapter weights (``_get_adapters``, the keys a training saves):
+    one missing would leave the base's own, or on a served base another
+    project's, in place without a word."""
+    expected, given = set(model._get_adapters()), set(weights)
+    if given != expected:
+        missing, extra = sorted(expected - given), sorted(given - expected)
+        raise RuntimeError(f'The adapter file does not hold the model\'s adapter weights (missing: {missing[:5]}, '
+                           f'unexpected: {extra[:5]}).')
+    model.load_state_dict(weights, strict=False)
 
 
 class MmsPlugin:

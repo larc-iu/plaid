@@ -307,6 +307,49 @@ def test_a_bad_adapter_file_opens_no_base():
     assert b.bases == 0 and host.model is None
 
 
+class AdapterModel:
+    """A model as ``_load_adapter_weights`` reads it."""
+    KEYS = ('wav2vec2.encoder.layers.0.adapter_layer.linear_1.weight', 'lm_head.weight', 'lm_head.bias')
+
+    def __init__(self):
+        self.loaded = None
+
+    def _get_adapters(self):
+        return {k: None for k in self.KEYS}
+
+    def load_state_dict(self, weights, strict=True):
+        self.loaded = dict(weights)
+
+
+def test_an_adapter_file_must_hold_every_adapter_weight_and_nothing_else():
+    m = AdapterModel()
+    mms._load_adapter_weights(m, {k: 1 for k in AdapterModel.KEYS})
+    assert set(m.loaded) == set(AdapterModel.KEYS)
+    for weights in ({}, {'lm_head.weight': 1, 'lm_head.bias': 1},
+                    {**{k: 1 for k in AdapterModel.KEYS}, 'wav2vec2.feature_projection.weight': 1}):
+        m = AdapterModel()
+        with pytest.raises(RuntimeError, match='adapter weights'):
+            mms._load_adapter_weights(m, weights)
+        assert m.loaded is None
+
+
+def test_an_adapter_that_fails_to_go_in_leaves_no_model_active():
+    class Failing(FakeBackend):
+        def activate(self, model, weights):
+            if weights == 'weights of /m/b':
+                model['weights'] = 'half of b'
+                raise RuntimeError('bad adapter')
+            super().activate(model, weights)
+    host = mms.SpeechHost(Failing())
+    host.attach('a', Path('/m/a'))
+    host.attach('b', Path('/m/b'))
+    host.run('a', lambda m, ex: None)
+    with pytest.raises(RuntimeError, match='bad adapter'):
+        host.run('b', lambda m, ex: None)
+    assert host.active is None
+    assert host.run('a', lambda m, ex: m['weights']) == 'weights of /m/a'
+
+
 def test_transcription_holds_the_lock_across_projects():
     host = mms.SpeechHost(FakeBackend())
     host.attach('a', Path('/m/a'))
