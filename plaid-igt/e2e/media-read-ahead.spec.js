@@ -8,12 +8,10 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // rather than one round trip later (the owner, 2026-12-12: "look for
 // opportunities to proactively fetch media"). Playback does not move on
 // entry. Here every request takes 400 ms more, as on a far line, and the
-// stretch is one the player has not read. The whole file, read behind the
-// player and played from once it is here (PLAY_FROM_FILE_LIMIT), lands first
-// on a local line, and in a worker that the page's throttling does not slow:
-// then the player holds all of it and asks the network for nothing at all.
-// The read ahead is for the time before it lands, and for a longer
-// recording. A throwaway project.
+// stretch is one the player has not read. The read ahead is for the time
+// before the whole file lands (PLAY_FROM_FILE_LIMIT), and for a longer
+// recording, so here the whole read is refused and the player streams. A
+// throwaway project.
 
 const LATENCY_MS = 400;
 
@@ -80,6 +78,27 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
   test.setTimeout(120_000);
   await seedAuth(page);
   await page.addInitScript(() => localStorage.setItem('plaid_igt_play_on_focus', 'false'));
+  // The whole file never comes (its read fails at once), so the player
+  // streams throughout and the read ahead is what is tested: on a local line
+  // the file would otherwise land first and the player ask for nothing. Not
+  // by routing, which stops the read ahead working: the read is kept on the
+  // page and refused there.
+  await page.addInitScript(() => {
+    const NativeWorker = window.Worker;
+    window.Worker = function (url, options) {
+      if (String(url).includes('recordingReadWorker')) throw new Error('no worker');
+      return new NativeWorker(url, options);
+    };
+    const nativeFetch = window.fetch;
+    window.__wholeReadsRefused = 0;
+    window.fetch = (input, init) => {
+      if (init?.cache === 'no-store' && /\/media\?/.test(String(input?.url ?? input))) {
+        window.__wholeReadsRefused++;
+        return Promise.reject(new TypeError('refused'));
+      }
+      return nativeFetch(input, init);
+    };
+  });
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   const proposal = page.getByLabel('Proposed segment at 0:50.000, text');
   await expect(proposal).toBeVisible({ timeout: 20_000 });
@@ -110,7 +129,9 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
       };
     });
   const before = await player();
-  if (!before.fromFile) expect(before.held.some(([s, e]) => s <= 50 && e >= 51)).toBe(false);
+  expect(await page.evaluate(() => window.__wholeReadsRefused)).toBeGreaterThan(0);
+  expect(before.fromFile).toBe(false);
+  expect(before.held.some(([s, e]) => s <= 50 && e >= 51)).toBe(false);
   await proposal.click();
   await page.waitForTimeout(2500);
   expect(await player()).toMatchObject({ at: before.at, paused: true });
@@ -146,4 +167,7 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
   // asked from the stretch's start, and played one round trip of 400 ms later.
   const firstSecondEnd = 44 + 51 * 44100 * 2 * 2;
   expect(asked.filter((from) => from < firstSecondEnd)).toEqual([]);
+  // The failed read said nothing: the player went on streaming.
+  expect((await player()).fromFile).toBe(false);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
