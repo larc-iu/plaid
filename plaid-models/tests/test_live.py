@@ -21,7 +21,8 @@ import pytest
 import igt_fake as F
 from plaid_client import PlaidClient
 from plaid_client.ids import uuid7
-from plaid_models.split import HELD_OUT_SHARE, hash_fraction
+from plaid_models.settings import DEFAULTS
+from plaid_models.split import hash_fraction
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -109,7 +110,7 @@ def _document(b, pid, d, ids, mint):
     did = mint(d['id'])
     if d['id'] == 'd0':
         # One document certain to be held out, so the split is by document.
-        while hash_fraction(did) >= HELD_OUT_SHARE:
+        while hash_fraction(did) >= DEFAULTS.held_out_share:
             did = mint(d['id'])
     b.documents.create(pid, d['name'], id=did)
     layer = d['text_layers'][0]

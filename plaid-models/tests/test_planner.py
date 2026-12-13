@@ -2,6 +2,7 @@
 and which model folders go."""
 
 from plaid_models import planner as P
+from plaid_models.settings import DEFAULTS
 from plaid_models.split import Split
 
 
@@ -69,16 +70,16 @@ def test_an_incumbent_without_a_score_is_replaced():
 
 
 def test_only_the_model_in_use_and_the_one_before_are_kept():
-    assert P.artifacts_to_delete(['r1', 'r2', 'r3', 'r4'], 'r4', 'r2') == ['r1', 'r3']
-    assert P.artifacts_to_delete(['r1'], 'r1', None) == []
-    assert P.artifacts_to_delete(['r1', 'r2'], None, None) == ['r1', 'r2']
+    assert P.artifacts_to_delete(['r1', 'r2', 'r3', 'r4'], {'r4', 'r2'}) == ['r1', 'r3']
+    assert P.artifacts_to_delete(['r1'], {'r1'}) == []
+    assert P.artifacts_to_delete(['r1', 'r2'], set()) == ['r1', 'r2']
 
 
 def test_the_next_training_is_a_fifth_above_exactly():
     assert P.next_training_at(10) == 12
     assert P.next_training_at(100) == 120
     assert P.next_training_at(101) == 122
-    assert P.next_training_at(0) == P.MIN_SENTENCES
+    assert P.next_training_at(0) == DEFAULTS.minimum_sentences
     a = active(eligible=10)
     assert P.plan(12, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
 

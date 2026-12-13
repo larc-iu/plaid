@@ -21,7 +21,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 from plaid_client.workflows.igt import project_entry_types
 
-from . import planner
+from . import planner, settings
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
@@ -29,12 +29,10 @@ from .project import Field, IgtShape, igt_shape, is_igt, models_enabled, read_ov
 from .records import now_iso
 from .reports import build_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
-from .status import HISTORY_LIMIT, compared_on, project_status, publish
+from .status import compared_on, project_status, publish
 
 # Field states
-#: How long a pass waits for another to end before it gives up, and how
-#: often it looks. Below a day, so that waiting nightlies never pile up.
-LOCK_WAIT_S = 12 * 3600
+#: How often a pass waiting for another (``lock_wait_hours``) looks.
 LOCK_POLL_S = 30
 
 NOT_ENOUGH_DATA = 'not-enough-data'
@@ -143,19 +141,20 @@ class Trainer:
     def _locked(self):
         """One pass at a time per home: two would train the same field at
         once, and one's retention would delete the other's candidate. A pass
-        that finds the lock held waits up to LOCK_WAIT_S for it, so that a
+        that finds the lock held waits up to ``lock_wait_hours`` for it, so that a
         Train now running when the nightly starts delays the nightly rather
         than skipping every project."""
         with open(self.home.path / 'train.lock', 'w') as lock:
+            hours = settings.current().lock_wait_hours
             waited = 0.0
             while True:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
-                    if waited >= LOCK_WAIT_S:
+                    if waited >= hours * 3600:
                         raise SystemExit(f'Another training pass is running on {self.home.path}, '
-                                         f'and still was after {LOCK_WAIT_S // 3600} hours.') from None
+                                         f'and still was after {hours:g} hours.') from None
                     if not waited:
                         self.log(f'Another training pass is running on {self.home.path}: waiting for it.')
                     time.sleep(LOCK_POLL_S)
@@ -548,13 +547,15 @@ class Trainer:
             return None, True
 
     def _retain(self, project_id: str, field_id: str) -> None:
-        """Delete the model folders of a field but the one in use and the one
-        before, and the reports of runs its history no longer shows, but the
-        model in use's and the previous one's (the page opens the report of
-        ``model.runId`` too, which may be older than the history shown)."""
+        """Delete the model folders of a field but the one in use and the
+        ``previous_models`` past ones Go back steps through, and the reports
+        of runs its history no longer shows, but the kept models' (the page
+        opens the report of ``model.runId`` too, which may be older than the
+        history shown)."""
+        s = settings.current()
         a = self.records.active(project_id, field_id)
-        shown = {r['id'] for r in self.records.history(project_id, field_id, HISTORY_LIMIT)}
-        shown |= {a.run_id, a.previous_run_id} if a else set()
+        kept = ({a.run_id, *self.records.past_models(project_id, field_id, s.previous_models)} if a else set())
+        shown = {r['id'] for r in self.records.history(project_id, field_id, s.history_length)} | kept
         folder = self.home.reports_dir(project_id, field_id)
         if folder.is_dir():
             for p in folder.glob('*.json'):
@@ -562,7 +563,7 @@ class Trainer:
                     p.unlink(missing_ok=True)
         runs = {r['id']: r for r in self.records.runs(project_id, field_id)
                 if r.get('artifact_path') and not r.get('artifact_deleted')}
-        for run_id in planner.artifacts_to_delete(runs, a.run_id if a else None, a.previous_run_id if a else None):
+        for run_id in planner.artifacts_to_delete(runs, kept):
             shutil.rmtree(runs[run_id]['artifact_path'], ignore_errors=True)
             self.records.update_run(run_id, artifact_deleted=1)
 

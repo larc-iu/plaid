@@ -2780,10 +2780,11 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 
 A pass looks only at projects whose maintainer turned training on, on the project's **Models** tab.
 In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
+These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 A release that changes how a model trains trains every field once more at its next pass.
 Run it from a timer at night, when the GPU is free.
-A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours, and then gives up.
+A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours by default, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.
 
 === Serving
@@ -2797,6 +2798,7 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
 `python -m plaid_models rollback --project ID --field ID` puts a field's previous model back in use.
+Each Go back steps one model further back, as long as an older model is kept, and the model it leaves is deleted at the next pass.
 The project's Models tab shows the change after the next pass, or at once when a maintainer goes back from the tab.
 
 `serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on.
@@ -2815,7 +2817,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
     --home ~/plaid-models --cwomp-device cuda:0 --project ID --now
 ----
 
-`--now` trains each field that has enough checked sentences, without waiting for the fifth more, and even on data a run failed on.
+`--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
 `serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin` and plug-in options, so give `serve` the `--cwomp-device` the nightly pass uses.
 Its output goes to `serve`'s log.
 While any pass holds the home folder, a Train now or a Go back is refused with "A training is already running".
@@ -2828,8 +2830,8 @@ Passes then leave that field alone until its documents or its held-out set chang
 
 === The split and its overrides
 
-Each project's documents are split once for all its fields: a tenth of them are held out by the hash of their id, and the models are scored on them.
-A project with fewer than ten documents holding checked sentences is split by sentence instead.
+Each project's documents are split once for all its fields: a tenth of them (by default) are held out by the hash of their id, and the models are scored on them.
+A project with fewer than ten documents (by default) holding checked sentences is split by sentence instead.
 A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
 By sentence, such a choice moves the whole document to its side.
 A changed held-out set trains again at the next pass.
@@ -2837,7 +2839,7 @@ A changed held-out set trains again at the next pass.
 === Held-out reports
 
 Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
-A field keeps the reports of its last ten trainings, the same ones its history on the Models tab shows, and those of the model in use and the previous model, and deletes the others.
+A field keeps the reports of its last ten trainings (by default), the same ones its history on the Models tab shows, and those of the model in use and the previous model, and deletes the others.
 A report is read only through `serve`, and only by members of its project.
 `python -m plaid_models rescore`, with the options the nightly pass takes, scores the model in use and the previous one of each field again on their own held-out sets, as those documents read now.
 It replaces their scores and reports and publishes the status, and trains nothing.
@@ -2848,6 +2850,46 @@ CWoMP's training spreads over every GPU it can see.
 `--cwomp-device` names the one to use, as `cuda:1`, `1` or a GPU UUID from `nvidia-smi -L`, and `cpu` uses none.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
 A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
+
+=== Trained model settings
+
+Every number the trainer goes by has a default, and an optional file, `settings.toml` in the home folder, may change any of them.
+Every command reads it when it starts, so a change takes effect at the next pass and at the next start of `serve`.
+A key the file leaves out keeps its default, and without the file every default holds.
+An unknown key, a value of the wrong type, or a value out of range stops the command at once with a message naming the key.
+This file sets every key to its default:
+
+[source,toml]
+----
+previous_models = 1        # past models kept per field for Go back, at least 1
+history_length = 10        # trainings each field's history shows, with their reports, at least 1
+growth_share = 0.2         # growth of the checked sentences that trains again, above 0
+minimum_sentences = 10     # no training below this many checked sentences, at least 2
+held_out_share = 0.1       # share of documents, or sentences, held out, above 0 and below 1
+minimum_documents = 10     # fewer documents with checked sentences split by sentence, at least 2
+report_mix_ups = 20        # mix-ups a held-out report lists, at least 0
+lock_wait_hours = 12       # how long a pass waits for another, at least 0
+
+[cwomp]
+calibration_share = 0.1          # share of the train side set aside to pick and calibrate the model, above 0 and below 1
+minimum_calibration_steps = 50   # fewer calibration decisions write no probabilities, at least 1
+epochs = 100                     # epochs of each of CWoMP's two trainings, at least 1
+small_corpus_epochs = 1000       # the epochs for a train side under small_corpus_sentences, at least 1
+small_corpus_sentences = 100     # at least 0
+----
+
+What a change does at the next pass:
+
+* `held_out_share` and `minimum_documents` change the held-out set of most projects.
+Every field of those projects then trains again, and its new scores are not comparable with the history's older ones, which were taken on another held-out set.
+* `growth_share` and `minimum_sentences` change when a field next trains, and the Models tab shows the new counts.
+* `previous_models` and `history_length` change how many models and reports each field keeps.
+Lowering one deletes the extra models or reports at the field's next training.
+Go back still steps one model at a time.
+* `report_mix_ups` applies to the reports of later trainings.
+* The `[cwomp]` keys apply to later trainings.
+`--cwomp-epochs` on the command line overrides both epoch keys.
+The models in use keep their scores and train again only for the usual reasons.
 
 === One home folder per server
 

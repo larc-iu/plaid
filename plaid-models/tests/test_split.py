@@ -3,6 +3,7 @@ documents are added, by sentence otherwise, and nothing held out on the
 train side."""
 
 from plaid_models import split as S
+from plaid_models.settings import DEFAULTS
 
 
 def corpus(n_docs, per_doc=3, prefix='doc'):
@@ -12,7 +13,7 @@ def corpus(n_docs, per_doc=3, prefix='doc'):
 def test_a_document_is_held_out_by_the_hash_of_its_id():
     sp = S.split(corpus(40))
     assert sp.unit == S.DOCUMENT
-    assert sp.held_out_ids == sorted(d for d in corpus(40) if S.hash_fraction(d) < S.HELD_OUT_SHARE)
+    assert sp.held_out_ids == sorted(d for d in corpus(40) if S.hash_fraction(d) < DEFAULTS.held_out_share)
     assert sp.held_out_ids and len(sp.held_out_ids) < 40
 
 
@@ -34,27 +35,27 @@ def test_held_out_documents_give_nothing_to_the_train_side():
 
 
 def test_too_few_documents_split_by_sentence():
-    sp = S.split(corpus(S.MIN_DOCUMENTS - 1, per_doc=20))
+    sp = S.split(corpus(DEFAULTS.minimum_documents - 1, per_doc=20))
     assert sp.unit == S.SENTENCE
     assert sp.held_out_ids == sorted(e['id'] for e in sp.held_out)
-    assert all(S.hash_fraction(i) < S.HELD_OUT_SHARE for i in sp.held_out_ids)
+    assert all(S.hash_fraction(i) < DEFAULTS.held_out_share for i in sp.held_out_ids)
     assert sp.scorable
 
 
 def test_documents_that_all_hash_to_the_train_side_split_by_sentence():
-    data = {d: exs for d, exs in corpus(200).items() if S.hash_fraction(d) >= S.HELD_OUT_SHARE}
-    data = dict(list(data.items())[:S.MIN_DOCUMENTS + 2])
+    data = {d: exs for d, exs in corpus(200).items() if S.hash_fraction(d) >= DEFAULTS.held_out_share}
+    data = dict(list(data.items())[:DEFAULTS.minimum_documents + 2])
     assert S.split(data).unit == S.SENTENCE
 
 
 def test_documents_without_examples_take_no_part():
-    data = corpus(S.MIN_DOCUMENTS - 1)
+    data = corpus(DEFAULTS.minimum_documents - 1)
     data.update({f'empty{i}': [] for i in range(20)})
     assert S.split(data).unit == S.SENTENCE
 
 
 def test_with_no_sentence_under_the_share_the_smallest_hash_is_held_out():
-    ids = [f's{i}' for i in range(200) if S.hash_fraction(f's{i}') >= S.HELD_OUT_SHARE][:5]
+    ids = [f's{i}' for i in range(200) if S.hash_fraction(f's{i}') >= DEFAULTS.held_out_share][:5]
     sp = S.split({'d': [{'id': i} for i in ids]})
     assert sp.held_out_ids == [min(ids, key=S.hash_fraction)]
     assert len(sp.train) == 4 and sp.scorable
@@ -86,7 +87,7 @@ def test_an_override_replaces_the_hash_of_its_document():
 
 
 def test_by_sentence_an_override_puts_its_whole_document_on_its_side():
-    data = corpus(S.MIN_DOCUMENTS - 1, per_doc=20)
+    data = corpus(DEFAULTS.minimum_documents - 1, per_doc=20)
     sp = S.split(data, {'doc0': 'held-out', 'doc1': 'train'})
     assert sp.unit == S.SENTENCE
     held = {e['id'] for e in sp.held_out}
@@ -106,7 +107,7 @@ def test_overrides_of_unknown_documents_and_other_values_take_no_part():
 
 
 def test_the_projects_documents_decide_the_unit_for_every_field():
-    data = corpus(S.MIN_DOCUMENTS - 1)
+    data = corpus(DEFAULTS.minimum_documents - 1)
     others = sorted(corpus(40))
     assert S.split(data).unit == S.SENTENCE
     sp = S.split(data, documents=others)
@@ -115,7 +116,7 @@ def test_the_projects_documents_decide_the_unit_for_every_field():
 
 
 def test_an_override_that_holds_out_every_document_splits_by_sentence():
-    data = corpus(S.MIN_DOCUMENTS)
+    data = corpus(DEFAULTS.minimum_documents)
     sp = S.split(data, {d: 'held-out' for d in data})
     assert sp.unit == S.SENTENCE and not sp.train
     assert not sp.scorable

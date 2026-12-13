@@ -1,0 +1,153 @@
+"""The operator's settings: every fixed number of the trainer, with its
+default here, overridable in one optional file, ``<home>/settings.toml``.
+
+The file may set any of the keys below, each at most once, and the
+``[cwomp]`` table holds CWoMP's. A key it leaves out keeps its default, and
+a missing file keeps them all. An unknown key or table, a value of the wrong
+type, or one out of its range stops the command with a message naming the
+key: nothing is guessed and nothing falls back silently.
+
+Each process reads the file once, at its start (``cli.main``), and every
+reader asks ``current()``. A test sets other values with ``use``.
+"""
+
+import tomllib
+from dataclasses import dataclass, field, fields, replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Tuple
+
+FILE_NAME = 'settings.toml'
+
+
+@dataclass(frozen=True)
+class CwompSettings:
+    #: The share of a training's train side set aside to pick the best epoch
+    #: and to calibrate, rounded up.
+    calibration_share: float = 0.1
+    #: Below this many decisions on the calibration set, the model writes no
+    #: probabilities rather than uncalibrated ones.
+    minimum_calibration_steps: int = 50
+    #: Epochs of each of CWoMP's two trainings (the paper's appendix A.1),
+    #: and of a corpus under ``small_corpus_sentences``. ``--cwomp-epochs``
+    #: overrides both.
+    epochs: int = 100
+    small_corpus_epochs: int = 1000
+    small_corpus_sentences: int = 100
+
+
+@dataclass(frozen=True)
+class Settings:
+    #: Past models kept per field, besides the one in use, for Go back.
+    previous_models: int = 1
+    #: Trainings a field's history shows, each with its held-out report.
+    history_length: int = 10
+    #: How much the checked sentences must grow before a field trains again.
+    growth_share: float = 0.2
+    #: No training below this many checked sentences.
+    minimum_sentences: int = 10
+    #: The share of documents (or sentences) held out by the hash of their id.
+    held_out_share: float = 0.1
+    #: A project with fewer documents holding checked sentences is split by sentence.
+    minimum_documents: int = 10
+    #: The mix-ups a held-out report lists, most frequent first.
+    report_mix_ups: int = 20
+    #: How long a pass waits for another to end before it gives up.
+    lock_wait_hours: float = 12.0
+    cwomp: CwompSettings = field(default_factory=CwompSettings)
+
+
+#: Each key's range: (lowest, whether the lowest is allowed, highest, whether
+#: the highest is allowed). None is no bound.
+RANGES = {
+    'previous_models': (1, True, None, False),
+    'history_length': (1, True, None, False),
+    'growth_share': (0, False, None, False),
+    'minimum_sentences': (2, True, None, False),
+    'held_out_share': (0, False, 1, False),
+    'minimum_documents': (2, True, None, False),
+    'report_mix_ups': (0, True, None, False),
+    'lock_wait_hours': (0, True, None, False),
+    'cwomp.calibration_share': (0, False, 1, False),
+    'cwomp.minimum_calibration_steps': (1, True, None, False),
+    'cwomp.epochs': (1, True, None, False),
+    'cwomp.small_corpus_epochs': (1, True, None, False),
+    'cwomp.small_corpus_sentences': (0, True, None, False),
+}
+
+DEFAULTS = Settings()
+_current = DEFAULTS
+
+
+def current() -> Settings:
+    return _current
+
+
+def use(settings: Settings) -> None:
+    global _current
+    _current = settings
+
+
+def exact(share: float) -> Fraction:
+    """A share as written, so that 20 grown by 0.2 is 24, not 24.000000000000004."""
+    return Fraction(str(share))
+
+
+def _range_text(lo, lo_in, hi, hi_in) -> str:
+    parts = []
+    if lo is not None:
+        parts.append(f'{"at least" if lo_in else "above"} {lo}')
+    if hi is not None:
+        parts.append(f'{"at most" if hi_in else "below"} {hi}')
+    return ' and '.join(parts)
+
+
+def _value(path: Path, key: str, value, default):
+    wants_int = isinstance(default, int)
+    ok = (isinstance(value, int) if wants_int else isinstance(value, (int, float))) and not isinstance(value, bool)
+    if not ok:
+        raise SystemExit(f'{path}: {key} must be {"a whole number" if wants_int else "a number"}, not {value!r}.')
+    lo, lo_in, hi, hi_in = RANGES[key]
+    if ((lo is not None and (value < lo or (value == lo and not lo_in)))
+            or (hi is not None and (value > hi or (value == hi and not hi_in)))):
+        raise SystemExit(f'{path}: {key} must be {_range_text(lo, lo_in, hi, hi_in)}, not {value!r}.')
+    return value
+
+
+def _section(path: Path, table: dict, defaults, prefix: str) -> Tuple[dict, dict]:
+    """-> (the keys of ``defaults`` that ``table`` sets, its sub-tables)."""
+    known = {f.name: getattr(defaults, f.name) for f in fields(defaults)}
+    values, tables = {}, {}
+    for key, value in table.items():
+        name = prefix + key
+        if key not in known:
+            raise SystemExit(f'{path}: unknown setting {name}.')
+        default = known[key]
+        if isinstance(default, CwompSettings):
+            if not isinstance(value, dict):
+                raise SystemExit(f'{path}: {name} must be a table, [{name}].')
+            tables[key] = value
+        else:
+            values[key] = _value(path, name, value, default)
+    return values, tables
+
+
+def load(path: Path) -> Settings:
+    """The settings in ``path``, the defaults where it says nothing or is missing."""
+    path = Path(path)
+    if not path.exists():
+        return DEFAULTS
+    try:
+        table = tomllib.loads(path.read_text(encoding='utf-8'))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise SystemExit(f'{path} is not valid TOML: {e}') from None
+    values, tables = _section(path, table, DEFAULTS, '')
+    if 'cwomp' in tables:
+        cw, _ = _section(path, tables['cwomp'], DEFAULTS.cwomp, 'cwomp.')
+        values['cwomp'] = replace(DEFAULTS.cwomp, **cw)
+    return replace(DEFAULTS, **values)
+
+
+def load_home(home_path: Path) -> Settings:
+    return load(Path(home_path) / FILE_NAME)
+

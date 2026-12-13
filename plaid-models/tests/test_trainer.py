@@ -13,7 +13,9 @@ from plaid_models import planner
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
 from plaid_models.plugins.lookup import LookupPlugin
-from plaid_models.split import MIN_DOCUMENTS, hash_fraction
+from plaid_models import settings
+from plaid_models.settings import DEFAULTS
+from plaid_models.split import hash_fraction
 from plaid_models.trainer import Trainer
 
 WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
@@ -281,14 +283,15 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     assert t.decisions[F.PID][F.GLOSS].reason == planner.NO_MODEL
 
 
-@pytest.mark.parametrize('n', [MIN_DOCUMENTS - 1])
+@pytest.mark.parametrize('n', [DEFAULTS.minimum_documents - 1])
 def test_a_small_project_splits_by_sentence(tmp_path, n):
     client = F.FakeClient(F.project(), docs(n, sentences_each=3))
     home = Home(tmp_path)
     trainer(client, home).run()
     run = home.records.last_run(F.PID, F.GLOSS)
     assert run['split']['unit'] == 'sentence'
-    assert status_of(client)['split'] == {'unit': 'sentence', 'heldOutDocuments': []}
+    assert status_of(client)['split'] == {'unit': 'sentence', 'heldOutDocuments': [], 'heldOutShare': 0.1,
+                                          'minimumDocuments': 10}
     assert status_of(client)['units'][F.GLOSS]['model']['split'] == 'sentence'
 
 
@@ -334,7 +337,7 @@ def test_one_pass_at_a_time_per_home(tmp_path, monkeypatch):
         fcntl.flock(held, fcntl.LOCK_EX)
         with pytest.raises(SystemExit, match='still was after 12 hours'):
             trainer(F.FakeClient(F.project(), docs(12)), home).run()
-    assert sum(slept) == trainer_module.LOCK_WAIT_S
+    assert sum(slept) == DEFAULTS.lock_wait_hours * 3600
     (home.path / 'work' / 'killed-run').mkdir(parents=True)
     trainer(F.FakeClient(F.project(), docs(12)), home).run()
     assert not (home.path / 'work' / 'killed-run').exists()
@@ -433,10 +436,8 @@ def test_a_run_keeps_its_report_with_document_ids_and_mix_ups(tmp_path):
 
 
 def test_reports_of_runs_off_the_history_are_deleted(tmp_path, monkeypatch):
-    import plaid_models.status as status_module
-    import plaid_models.trainer as trainer_module
-    monkeypatch.setattr(trainer_module, 'HISTORY_LIMIT', 2)
-    monkeypatch.setattr(status_module, 'HISTORY_LIMIT', 2)
+    from dataclasses import replace
+    settings.use(replace(DEFAULTS, history_length=2))
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     for _ in range(4):

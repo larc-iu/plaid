@@ -1760,7 +1760,7 @@ The tab appears only on a server that trains models.
 === Held-out documents
 
 Each model is scored on documents it does not learn from, its **held-out** documents.
-About one document in ten is held out, and the **Models** tab links to them.
+About one document in ten is held out, unless the server's operator chose another share, and the **Models** tab links to them.
 They are marked **Held out** in the document list.
 A project with few documents holds out single sentences from across the project instead.
 

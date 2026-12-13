@@ -6,14 +6,9 @@ one in use, and which models' files go.
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Set
 
+from . import settings
 from .split import Split
 
-#: CWoMP's own floor: below this many eligible sentences nothing trains.
-MIN_SENTENCES = 10
-#: Retrain once the eligible sentences grew by this many percent since the
-#: model in use. Whole percent, so the threshold is exact integer arithmetic.
-GROWTH_PERCENT = 20
-GROWTH = GROWTH_PERCENT / 100
 #: The score a model is judged by. Higher is better.
 METRIC = 'word_accuracy'
 
@@ -53,9 +48,11 @@ class Decision:
 
 def next_training_at(basis_eligible: int) -> int:
     """The eligible sentences at which a field with a model retrains for
-    growth: the smallest count at least ``GROWTH_PERCENT`` above the count
-    the model in use was last compared on, and never below the minimum."""
-    return max(MIN_SENTENCES, -(-basis_eligible * (100 + GROWTH_PERCENT) // 100))
+    growth: the smallest count at least ``growth_share`` above the count the
+    model in use was last compared on, and never below the minimum
+    (``settings``). Exact arithmetic: 20 grown by 0.2 is 24."""
+    s = settings.current()
+    return max(s.minimum_sentences, -(-basis_eligible * (1 + settings.exact(s.growth_share)) // 1))
 
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
@@ -69,7 +66,7 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     without the growth wait and on data a run failed on, but never under
     the minimum or with nothing to score. ``training_version`` is the
     plug-in's: a model whose basis was trained with another trains again."""
-    if eligible < MIN_SENTENCES:
+    if eligible < settings.current().minimum_sentences:
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
     if not split.scorable:
         return Decision(NOT_ENOUGH_DATA, NOTHING_TO_SCORE)
@@ -124,9 +121,7 @@ def overlaps(trained_on: Iterable[str], held_out: Iterable[str]) -> bool:
     return not set(trained_on).isdisjoint(held_out)
 
 
-def artifacts_to_delete(runs_with_artifacts: Iterable[str], active: Optional[str],
-                        previous: Optional[str]) -> List[str]:
-    """The runs of one field whose model files go: all but the model in use
-    and the one before it, kept for a rollback."""
-    keep: Set[str] = {r for r in (active, previous) if r}
+def artifacts_to_delete(runs_with_artifacts: Iterable[str], keep: Set[str]) -> List[str]:
+    """The runs of one field whose model files go: all but ``keep``, the
+    model in use and the past ones kept for Go back."""
     return sorted(r for r in runs_with_artifacts if r not in keep)

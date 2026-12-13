@@ -16,15 +16,34 @@ def test_a_run_keeps_its_json_columns(tmp_path):
     assert [x['id'] for x in r.runs('p')] == [rid]
 
 
-def test_promote_keeps_the_one_before_and_rollback_swaps_them(tmp_path):
+def _promoted(r, n):
+    """n runs of one field, each promoted in turn, oldest first."""
+    ids = []
+    for _ in range(n):
+        rid = r.add_run(project_id='p', field_id='f', field_name='G', plugin='lookup', plugin_version='1',
+                        status='trained', decision='promoted', artifact_path='/x')
+        r.promote('p', 'f', rid)
+        ids.append(rid)
+    return ids
+
+
+def test_promote_keeps_the_one_before_and_rollback_steps_back(tmp_path):
     r = Records(tmp_path / 'r.sqlite')
-    assert r.promote('p', 'f', 'r1') is None
-    assert r.promote('p', 'f', 'r2') == 'r1'
+    r1, r2, r3 = _promoted(r, 3)
     a = r.active('p', 'f')
-    assert (a.run_id, a.previous_run_id) == ('r2', 'r1')
-    assert r.rollback('p', 'f') == 'r1'
+    assert (a.run_id, a.previous_run_id) == (r3, r2)
+    assert r.past_models('p', 'f', 1) == [r2]
+    assert r.past_models('p', 'f', 5) == [r2, r1]
+    assert r.rollback('p', 'f') == r2
     a = r.active('p', 'f')
-    assert (a.run_id, a.previous_run_id) == ('r1', 'r2')
+    assert (a.run_id, a.previous_run_id) == (r2, r1)
+    assert r.past_models('p', 'f', 5) == [r1]  # r3, left, is not gone back to
+    r.update_run(r1, artifact_deleted=1)
+    r.promote('p', 'f', r3)
+    assert r.past_models('p', 'f', 5) == [r2]
+    assert r.rollback('p', 'f') == r2
+    assert r.active('p', 'f').previous_run_id is None  # r1's files are gone
+    assert r.rollback('p', 'f') is None
     r.deactivate('p', 'f')
     assert r.active('p', 'f') is None and r.rollback('p', 'f') is None
 

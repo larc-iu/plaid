@@ -40,7 +40,8 @@ from typing import Dict, Iterable, Optional
 
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
-from .planner import KEEP, MIN_SENTENCES, next_training_at
+from . import settings
+from .planner import KEEP, next_training_at
 from .project import STATUS_KEY
 
 STATUS_VERSION = 2
@@ -50,8 +51,6 @@ SERVICE_PREFIX = 'trained-'
 CONTROL_SERVICE_ID = SERVICE_PREFIX + 'models'
 #: The task code of a model over a gloss field.
 GLOSS_TASK = 'gloss'
-#: The trainings a unit's history shows, and keeps a report for.
-HISTORY_LIMIT = 10
 
 
 def service_id_for(field_id: str) -> str:
@@ -158,8 +157,9 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
             entry['eligibleSentences'] = st['eligible']
-        entry['minimumSentences'] = MIN_SENTENCES
-        entry['nextTrainingSentences'] = (next_at or {}).get(uid, MIN_SENTENCES)
+        minimum = settings.current().minimum_sentences
+        entry['minimumSentences'] = minimum
+        entry['nextTrainingSentences'] = (next_at or {}).get(uid, minimum)
         run = active_runs.get(uid)
         if run:
             entry['model'] = model_status(run)
@@ -167,7 +167,9 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         out_units[uid] = entry
     status = {'version': STATUS_VERSION, 'serviceId': CONTROL_SERVICE_ID}
     if split:
-        status['split'] = {'unit': split['unit'], 'heldOutDocuments': list(split['held_out_documents'])}
+        status['split'] = {'unit': split['unit'], 'heldOutDocuments': list(split['held_out_documents']),
+                           'heldOutShare': settings.current().held_out_share,
+                           'minimumDocuments': settings.current().minimum_documents}
     status['units'] = out_units
     return status
 
@@ -187,7 +189,7 @@ def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
             next_at[fid] = next_training_at(basis.get('eligible') or 0)
         histories[fid] = [history_entry(r, a.run_id if a else None, a.previous_run_id if a else None,
                                         home.report_path(project_id, fid, r['id']).is_file())
-                          for r in records.history(project_id, fid, HISTORY_LIMIT)]
+                          for r in records.history(project_id, fid, settings.current().history_length)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
                         split=split)

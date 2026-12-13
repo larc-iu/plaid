@@ -29,6 +29,9 @@ offered back to it as services.
   python -m plaid_models status [--project ID]
       Prints the records' view of each field.
 
+Every command reads the operator's settings from ``settings.toml`` in the
+home folder, if there is one (``plaid_models.settings``).
+
 Both train and serve speak only Plaid's REST API, with an admin token
 (``--token-file``, a file holding a named API token). They share a home
 folder (``--home``, default ~/.local/share/plaid-models). CWoMP, the
@@ -41,6 +44,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import settings
 from .home import DEFAULT_HOME, Home
 from .plugins import Plugins, add_arguments as add_plugin_arguments
 
@@ -144,6 +148,7 @@ def main(argv=None) -> None:
         pass
     args = parser().parse_args(argv)
     home = Home(args.home)
+    settings.use(settings.load_home(home.path))
     if args.command == 'train':
         if args.now and not args.project:
             raise SystemExit('--now trains one project: name it with --project.')

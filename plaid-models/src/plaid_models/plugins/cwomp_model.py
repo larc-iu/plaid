@@ -72,22 +72,17 @@ from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis
                                                 read_analysis_request)
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from .. import settings
 from ..metrics import analysis_scores
 from ..split import hash_fraction
 
 CWOMP_COMMIT = 'f095281'
 LANGUAGE = 'Project'  # the language name CWoMP's scripts are run with
 LANGUAGE_CODE = 'prj'
-# The calibration set: a tenth of the train side, rounded up, the sentences
-# lowest in ``calibration_rank``.
-DEV_SHARE_DIVISOR = 10
+# The calibration set is ``calibration_share`` of the train side, rounded
+# up, the sentences lowest in ``calibration_rank``. It and the minimum of
+# calibration steps and the epochs are the operator's (``settings``).
 CALIBRATION_SALT = 'cwomp-calibration:'
-# Below this many held-out decisions one temperature is noise, and the model
-# writes no probabilities rather than uncalibrated ones.
-MIN_CALIBRATION_STEPS = 50
-# The paper's settings (appendix A.1): encoder batch 128, decoder batch 32,
-# 100 epochs each, 1000 for a corpus as small as Gitksan's 31 sentences.
-TINY_CORPUS = 100
 LEXICON_REFRESH_S = 15 * 60
 MIN_ALTERNATIVE_PROB = 0.01
 
@@ -498,7 +493,7 @@ def calibrate(model: CwompModel, dev_records: List[dict], log) -> dict:
             if all(g in index for g in gold):
                 items.append((model.query(word, r['t'], r['l']), [index[g] for g in gold]))
     steps = sum(len(g) + 1 for _, g in items)
-    if steps < MIN_CALIBRATION_STEPS:
+    if steps < settings.current().cwomp.minimum_calibration_steps:
         log(f'Only {steps} held-out decisions: too few to calibrate, so the model writes no probabilities.')
         return {'temperature': None, 'held_out_words': len(items), 'held_out_steps': steps}
     embs = model.encode_queries([q for q, _ in items])
@@ -627,12 +622,14 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
 
 
 def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:
-    """-> (train, dev): the dev (calibration) set is a tenth of the
-    sentences, rounded up, those lowest in ``calibration_rank``. None with
-    fewer than two sentences. Both keep the records' order."""
+    """-> (train, dev): the dev (calibration) set is ``calibration_share``
+    of the sentences, rounded up, those lowest in ``calibration_rank``. None
+    with fewer than two sentences, and never all of them. Both keep the
+    records' order."""
     if len(records) < 2:
         return list(records), []
-    count = -(-len(records) // DEV_SHARE_DIVISOR)
+    share = settings.exact(settings.current().cwomp.calibration_share)
+    count = min(len(records) - 1, -(-len(records) * share // 1))
     chosen = {r['id'] for r in sorted(records, key=lambda r: (calibration_rank(r['id']), r['id']))[:count]}
     return ([r for r in records if r['id'] not in chosen], [r for r in records if r['id'] in chosen])
 
@@ -708,7 +705,10 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     write_split(data / f'{LANGUAGE_CODE}-train', trn)
     write_split(data / f'{LANGUAGE_CODE}-dev', validation_records(trn, dev))
 
-    epochs = epochs or (1000 if len(trn) < TINY_CORPUS else 100)
+    # The paper's settings (appendix A.1): encoder batch 128, decoder batch
+    # 32, 100 epochs each, 1000 for a corpus as small as Gitksan's 31 sentences.
+    cs = settings.current().cwomp
+    epochs = epochs or (cs.small_corpus_epochs if len(trn) < cs.small_corpus_sentences else cs.epochs)
     python = sys.executable
     run_step(python, 'make_lexicons.py', [f'language={LANGUAGE}'], work, log)
     run_step(python, 'train_retrieval.py', [

@@ -11,8 +11,9 @@ entry per held-out example, in order, ``{"id": sentence id, "words":
 is the plug-in's own verdict, the one its score counts. A plug-in that
 returns none leaves its runs without a report.
 
-A report is kept for each run a field's history shows (``HISTORY_LIMIT``),
-and deleted with the run's entry when it falls off.
+A report is kept for each run a field's history shows (``history_length``
+in ``settings``) and for the kept models, and deleted with the run's entry
+when it falls off.
 """
 
 import json
@@ -20,9 +21,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from . import settings
+
 REPORT_VERSION = 1
-#: The mix-ups a report lists, the most frequent first.
-MIX_UPS = 20
 #: The sentences one page of a report may hold, and the default.
 PAGE_MAX = 200
 PAGE_DEFAULT = 50
@@ -48,7 +49,7 @@ def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> 
         sentences.append({'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
                           'wrongWords': sum(1 for w in out_words if not w['correct']), 'words': out_words})
     mix_ups = [{'expected': json.loads(e), 'predicted': json.loads(p), 'count': n}
-               for (e, p), n in sorted(mix.items(), key=lambda kv: (-kv[1], kv[0]))[:MIX_UPS]]
+               for (e, p), n in sorted(mix.items(), key=lambda kv: (-kv[1], kv[0]))[:settings.current().report_mix_ups]]
     return {'version': REPORT_VERSION, 'runId': run_id, 'heldOutWords': words, 'heldOutCorrectWords': correct,
             'mixUps': mix_ups, 'sentences': sentences}
 

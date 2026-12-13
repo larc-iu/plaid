@@ -18,6 +18,15 @@ for _name in ('plaid_client', 'plaid_models'):
 
 
 @pytest.fixture(autouse=True)
+def default_settings():
+    """Every test starts from the default settings, whatever one set."""
+    from plaid_models import settings
+    settings.use(settings.DEFAULTS)
+    yield
+    settings.use(settings.DEFAULTS)
+
+
+@pytest.fixture(autouse=True)
 def no_gpu(monkeypatch):
     """No test sees a GPU, and none asks nvidia-smi or the machine's device
     files: CUDA_VISIBLE_DEVICES is unset (as an operator who set nothing),

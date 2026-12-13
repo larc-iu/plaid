@@ -203,9 +203,31 @@ class Records:
             c.execute('COMMIT')
         return previous
 
+    @staticmethod
+    def _kept_before(c, project_id: str, field_id: str, run_id: str, limit: int) -> List[str]:
+        """Up to ``limit`` runs of the field promoted before ``run_id`` whose
+        model files are kept, newest first."""
+        return [r['id'] for r in c.execute(
+            'SELECT r.id FROM runs r, runs x WHERE x.id = ? AND r.project_id = ? AND r.field_id = ? '
+            "AND r.status = 'trained' AND r.decision = 'promoted' AND NOT COALESCE(r.artifact_deleted, 0) "
+            'AND (r.started_at, r.rowid) < (x.started_at, x.rowid) ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?',
+            (run_id, project_id, field_id, limit)).fetchall()]
+
+    def past_models(self, project_id: str, field_id: str, limit: int) -> List[str]:
+        """The models Go back steps through, newest first, at most ``limit``:
+        the previous model, then the models promoted before it whose files
+        are kept. A model left by a Go back is not one of them."""
+        a = self.active(project_id, field_id)
+        if not a or not a.previous_run_id or limit < 1:
+            return []
+        with self._conn() as c:
+            return [a.previous_run_id] + self._kept_before(c, project_id, field_id, a.previous_run_id, limit - 1)
+
     def rollback(self, project_id: str, field_id: str) -> Optional[str]:
-        """Put the previous model back in use, the current one becoming the
-        previous. Returns the run now in use, or None when there is no previous."""
+        """Put the previous model back in use, one step back: the model
+        promoted before it, if its files are kept, becomes the previous. The
+        model replaced is left, and the next pass deletes its files. Returns
+        the run now in use, or None when there is no previous."""
         with self._conn() as c:
             c.execute('BEGIN IMMEDIATE')
             row = c.execute('SELECT run_id, previous_run_id FROM active WHERE project_id = ? AND field_id = ?',
@@ -213,11 +235,13 @@ class Records:
             if not row or not row['previous_run_id']:
                 c.execute('ROLLBACK')
                 return None
+            back = row['previous_run_id']
+            before = self._kept_before(c, project_id, field_id, back, 1)
             c.execute('UPDATE active SET run_id = ?, previous_run_id = ?, switched_at = ? '
                       'WHERE project_id = ? AND field_id = ?',
-                      (row['previous_run_id'], row['run_id'], now_iso(), project_id, field_id))
+                      (back, before[0] if before else None, now_iso(), project_id, field_id))
             c.execute('COMMIT')
-            return row['previous_run_id']
+            return back
 
     def deactivate(self, project_id: str, field_id: str) -> None:
         with self._conn() as c:

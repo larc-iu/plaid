@@ -175,7 +175,7 @@ def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
     assert started == [['train', '--project', 'pc']]
 
 
-def test_go_back_swaps_the_models_and_publishes(tmp_path):
+def test_go_back_steps_back_and_publishes(tmp_path):
     home, host, _ = setup(tmp_path)
     first = home.records.active('pa', F.GLOSS).run_id
     assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [
@@ -192,7 +192,11 @@ def test_go_back_swaps_the_models_and_publishes(tmp_path):
     unit = status['units'][F.GLOSS]
     assert unit['model']['runId'] == first
     assert [h['runId'] for h in unit['history'] if h['inUse']] == [first]
-    assert [h['runId'] for h in unit['history'] if h['previous']] == [second]
+    # One step back: nothing older is kept, so there is no previous now, and
+    # the model left is not one to go back to.
+    assert [h['runId'] for h in unit['history'] if h['previous']] == []
+    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [
+        'There is no previous model to go back to.']
     # Another project's field is not there to go back on.
     assert ask(host, 'pb', {'action': 'rollback', 'unit_id': 'sl-other'}).errors == [
         'This project has no model in use there.']

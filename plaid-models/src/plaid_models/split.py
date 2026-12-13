@@ -1,15 +1,15 @@
 """Which examples a model trains on and which it is scored on.
 
 The unit is the document. A document is held out when the hash of its id
-falls under ``HELD_OUT_SHARE``, so its role never changes as the project
+falls under ``held_out_share`` (``settings``), so its role never changes as the project
 grows: a new document is added to one side and nothing else moves.
 
-A project with fewer than ``MIN_DOCUMENTS`` documents holding eligible
+A project with fewer than ``minimum_documents`` documents holding eligible
 sentences, or whose documents all fall on one side, is split by sentence
 instead, with the same hash of the sentence id (CWoMP's own rule). When no
 sentence hashes under the share, the one with the smallest hash is held
 out, so the choice is still fixed by the ids alone. A project that crosses
-``MIN_DOCUMENTS`` changes unit once, and its next pass retrains, since the
+``minimum_documents`` changes unit once, and its next pass retrains, since the
 held-out set changed.
 
 A maintainer may put a document on one side for good
@@ -33,8 +33,7 @@ import hashlib
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
-HELD_OUT_SHARE = 0.1
-MIN_DOCUMENTS = 10
+from . import settings
 
 DOCUMENT = 'document'
 SENTENCE = 'sentence'
@@ -52,7 +51,7 @@ def hash_fraction(id_: str) -> float:
 
 
 def held_out_by_hash(id_: str) -> bool:
-    return hash_fraction(id_) < HELD_OUT_SHARE
+    return hash_fraction(id_) < settings.current().held_out_share
 
 
 @dataclass
@@ -92,7 +91,7 @@ def project_split(documents: Iterable[str], overrides: Optional[Dict[str, str]] 
         side = overrides.get(d)
         return side == HELD_OUT if side else held_out_by_hash(d)
     held_docs = [d for d in docs if held(d)]
-    if len(docs) >= MIN_DOCUMENTS and held_docs and len(held_docs) < len(docs):
+    if len(docs) >= settings.current().minimum_documents and held_docs and len(held_docs) < len(docs):
         return DOCUMENT, held_docs
     return SENTENCE, [d for d in docs if overrides.get(d) == HELD_OUT]
 

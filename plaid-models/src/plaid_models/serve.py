@@ -39,7 +39,7 @@ from plaid_client import build_extras
 from .cache import ModelCache, RequestQueue
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
-from .planner import MIN_SENTENCES
+from . import settings
 from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
 from .reports import PAGE_DEFAULT, read_report, report_page
@@ -407,8 +407,9 @@ class Host:
         states = self.records.states(project_id)
         known = [states[f.id].get('eligible') for f in shape.gloss_fields
                  if f.id in states and states[f.id].get('eligible') is not None]
-        if len(known) == len(shape.gloss_fields) and all(n < MIN_SENTENCES for n in known):
-            raise Refusal(f'Not enough checked sentences yet: a training needs {MIN_SENTENCES}.')
+        minimum = settings.current().minimum_sentences
+        if len(known) == len(shape.gloss_fields) and all(n < minimum for n in known):
+            raise Refusal(f'Not enough checked sentences yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
         with self._train_lock:
