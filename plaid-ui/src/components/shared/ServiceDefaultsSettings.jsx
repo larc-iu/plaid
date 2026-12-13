@@ -295,13 +295,8 @@ function SpotCard({
  * per spot. Defaults are stored under the app's own `configNamespace`, and an
  * editor seeds from them (a per-user localStorage choice still wins).
  *
- * `spots` is the app's, being a list of places in its own UI. `children` are
- * the app's own cards, drawn after the spots' and saved by the same Save
- * through the next three. `saveExtra(batch)` lets
- * the app write a second config key in the same Save: it queues that write on
- * the batch the defaults go in, so the two land together or not at all, and
- * `onExtraSaved` runs once they have landed, for the app to clear its own
- * `extraDirty`. `fieldsOf(project)` gives the project's
+ * `spots` is the app's, being a list of places in its own UI.
+ * `fieldsOf(project)` gives the project's
  * annotation fields as {scope: [field name]}, for a `field` parameter to be
  * chosen from, and `fieldRolesOf(project)` the role each one's Lexicon field
  * holds ({scope: {field name: role}}), which fills a parameter naming it, and
@@ -313,11 +308,7 @@ export const ServiceDefaultsSettings = ({
   client,
   spots,
   canManage = true,
-  children,
   onProjectLoaded,
-  extraDirty = false,
-  saveExtra,
-  onExtraSaved,
   fieldsOf,
   fieldRolesOf,
   fieldIdsOf,
@@ -342,7 +333,7 @@ export const ServiceDefaultsSettings = ({
   // Whether anything on the page is unsaved, for a reload that must not
   // throw it away.
   const unsavedRef = useRef(false);
-  unsavedRef.current = dirty || extraDirty || thresholdDirty;
+  unsavedRef.current = dirty || thresholdDirty;
   // The draft as it is now, for a Save that lands after a change made while
   // it was out: that change stays unsaved.
   const draftNow = useRef(draft);
@@ -415,8 +406,9 @@ export const ServiceDefaultsSettings = ({
     setSaving(true);
     try {
       // Written only when changed, expecting what the page read, so a save by
-      // someone else since is refused rather than written over. The app's
-      // own key goes in the same batch, so a refusal of either writes neither.
+      // someone else since is refused rather than written over. The
+      // threshold goes in the same batch, so a refusal of either writes
+      // neither.
       const defaultsChanged = !sameConfig(
         draft,
         storedConfig(project, namespace, 'serviceDefaults') || {},
@@ -442,7 +434,6 @@ export const ServiceDefaultsSettings = ({
             expectStored(project, PLAID_NAMESPACE, CONFIDENCE_KEY),
           );
         }
-        if (extraDirty) await saveExtra?.(b, project);
       });
       if (thresholdDirty) {
         setProject((p) =>
@@ -452,7 +443,6 @@ export const ServiceDefaultsSettings = ({
       if (defaultsChanged) {
         setProject((p) => withStoredConfig(p, namespace, 'serviceDefaults', draft));
       }
-      if (extraDirty) onExtraSaved?.();
       setDirty(!sameConfig(draftNow.current, draft));
       notifySuccess(t('Settings saved'));
     } catch (error) {
@@ -523,8 +513,6 @@ export const ServiceDefaultsSettings = ({
         />
       ))}
 
-      {children}
-
       {unmatched.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
@@ -582,9 +570,7 @@ export const ServiceDefaultsSettings = ({
         <Button
           onClick={save}
           disabled={
-            (!dirty && !extraDirty && !thresholdDirty) ||
-            (showConfidence && thresholdValue == null) ||
-            saving
+            (!dirty && !thresholdDirty) || (showConfidence && thresholdValue == null) || saving
           }
         >
           {saving ? t('Saving…') : t('Save defaults')}

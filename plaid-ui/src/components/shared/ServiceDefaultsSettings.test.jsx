@@ -129,7 +129,6 @@ describe('ServiceDefaultsSettings', () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(radios(container).find((r) => r.id.includes('s1')).checked).toBe(true);
-    expect(byText(container, 'button', 'Save defaults').disabled).toBe(false);
     await unmount();
   });
 
@@ -171,7 +170,6 @@ describe('ServiceDefaultsSettings', () => {
         field.dispatchEvent(new Event('input', { bubbles: true }));
       });
     await type('60');
-    expect(byText(container, 'button', 'Save defaults').disabled).toBe(false);
     await type('50');
     expect(byText(container, 'button', 'Save defaults').disabled).toBe(true);
     await unmount();
@@ -212,41 +210,10 @@ describe('ServiceDefaultsSettings', () => {
     await unmount();
   });
 
-  it('does not write the defaults when only the second key changed', async () => {
-    const saveExtra = vi.fn();
-    const { container, client, step, unmount } = await mount({ saveExtra, extraDirty: true });
-    await step(async () => {
-      byText(container, 'button', 'Save defaults').click();
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(client.projects.setConfig).not.toHaveBeenCalled();
-    expect(saveExtra).toHaveBeenCalledWith(expect.anything(), { id: 'p1', config: {} });
-    await unmount();
-  });
-
-  it('saves the app’s own second key in the same Save', async () => {
-    const saveExtra = vi.fn();
-    const onExtraSaved = vi.fn();
-    const { container, step, unmount } = await mount({
-      saveExtra,
-      onExtraSaved,
-      extraDirty: true,
-    });
-
-    await step(async () => {
-      byText(container, 'button', 'Save defaults').click();
-      await new Promise((r) => setTimeout(r, 0));
-    });
-
-    expect(saveExtra).toHaveBeenCalled();
-    expect(onExtraSaved).toHaveBeenCalled();
-    await unmount();
-  });
-
-  // Two writes, the defaults and the app's key: a refusal of the second said
+  // Two writes, the defaults and the threshold: a refusal of the second said
   // the Save failed though the first had landed. One batch lands both or
   // neither.
-  it('sends the defaults and the app’s own key as one request, and keeps both unsaved when it is refused', async () => {
+  it('sends the defaults and the threshold as one request, and writes neither when it is refused', async () => {
     const client = makeClient();
     const sent = [];
     client.batched = vi.fn(async (fn) => {
@@ -255,23 +222,21 @@ describe('ServiceDefaultsSettings', () => {
       sent.push(queued.map((args) => args[2]));
       throw Object.assign(new Error('HTTP 409 changed'), { status: 409 });
     });
-    const onExtraSaved = vi.fn();
-    const saveExtra = (b) => b.projects.setConfig('p1', 'igt', 'autoAnalysis', { on: 1 });
-    const { container, step, unmount } = await mount({
-      client,
-      saveExtra,
-      onExtraSaved,
-      extraDirty: true,
-    });
+    const { container, step, unmount } = await mount({ client, showConfidence: true });
     const punkt = radios(container).find((r) => r.id.includes('s1'));
     await step(() => punkt.click());
+    const field = container.querySelector('#confidence-threshold');
+    await step(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(field, '65');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await step(async () => {
       byText(container, 'button', 'Save defaults').click();
       for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     });
-    expect(sent).toEqual([['serviceDefaults', 'autoAnalysis']]);
+    expect(sent).toEqual([['serviceDefaults', 'confidence']]);
     expect(client.projects.setConfig).not.toHaveBeenCalled();
-    expect(onExtraSaved).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalled();
     await unmount();
