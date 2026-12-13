@@ -56,10 +56,11 @@ test.beforeAll(async () => {
     m: words.map((x) => ml.tokens.find((t) => t.begin === x.begin).id),
     gloss: gloss.id,
   };
-  // One human gloss + one human POS on the first `los`: every other `los` now
-  // gets a guess in both fields.
-  await client.spans.create(gloss.id, [ids.m[0]], 'DET.PL');
-  await client.spans.create(pos.id, [ids.w[0]], 'DET');
+  // One machine gloss + one machine POS on the first `los`: every other `los`
+  // now gets a guess in both fields. A person's would make them a suggested
+  // analysis instead, which a machine's never does (analysisSuggestions.js).
+  await client.spans.create(gloss.id, [ids.m[0]], 'DET.PL', stampInferred('service:test'));
+  await client.spans.create(pos.id, [ids.w[0]], 'DET', stampInferred('service:test'));
 });
 
 // Extra throwaway documents for the tie / Shift+Enter / machine-source rows.
@@ -251,12 +252,13 @@ test('A1-07: a tie yields no guess; breaking the tie brings it back', async ({ p
   const c3 = page.locator(`.igt-field[data-cell-key="ma:${d.m[3]}:Gloss"]`);
   await expect(c2).not.toHaveClass(/igt-field--guess/);
   await expect(c3).not.toHaveClass(/igt-field--guess/);
-  // Break the tie by glossing the third `los` by hand: the fourth now gets a guess.
+  // Break the tie by glossing the third `los` by hand: the fourth now shows
+  // DET.PL in gray, as the suggested analysis a person's plurality gives.
   await c2.click();
   await page.keyboard.type('DET.PL');
   await page.keyboard.press('Enter');
   await expect(c3).toHaveClass(/igt-field--guess/);
-  await expect(c3).toHaveAttribute('data-guess-value', 'DET.PL');
+  await expect(c3).toHaveAttribute('placeholder', 'DET.PL');
 });
 
 test('A1-11: a guess is offered even when its only source is machine-unverified', async ({

@@ -60,8 +60,9 @@ test.beforeAll(async () => {
     gloss: gloss.id,
     pos: pos.id,
   };
-  // A person glossed the first `sol` in both scopes, so the second one shows a
-  // guess in each — and `mesa` has no precedent anywhere, so it shows none.
+  // A person glossed the first `sol` in both scopes, so the second one shows
+  // that analysis as a suggestion in each — and `mesa` has no precedent
+  // anywhere, so it shows none.
   await client.spans.create(ids.gloss, [ids.m[0]], 'sun');
   await client.spans.create(ids.pos, [ids.w[0]], 'N');
 });
@@ -122,8 +123,10 @@ test('K-01: Ctrl+Enter writes every guess on the word, born verified, then hops'
       return [gs?.value, ps?.value];
     })
     .toEqual(['sun', 'N']);
+  // Accepted as the word's suggested analysis, which a person's analysis of
+  // the same form gives (analysisSuggestions.js), not as a gloss guess.
   expect(gs.metadata.provConfirmed).toBe(true);
-  expect(gs.metadata.provSource).toBe('gloss:precedent');
+  expect(gs.metadata.provSource).toBe('rule:analysis-precedent');
   expect(ps.metadata.provConfirmed).toBe(true);
 });
 
