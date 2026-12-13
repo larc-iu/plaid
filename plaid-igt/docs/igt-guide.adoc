@@ -1796,7 +1796,7 @@ A document with no checked sentence yet is decided at the next training.
 === Turning training on
 
 Training starts off.
-A maintainer turns it on for the project with **Train models on this project** on the **Models** tab, and off again the same way.
+A maintainer turns it on for the project with **Train models on this project**, under **General** on the **Models** tab, and off again the same way.
 The change takes effect at the next training.
 While training is off, the project's trained models are not offered.
 

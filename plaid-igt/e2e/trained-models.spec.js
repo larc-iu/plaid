@@ -308,6 +308,7 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
 
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'General' }).click();
   await expect(page.getByTestId('training-state')).toHaveText(
     'Models are trained on this project.',
   );
@@ -414,7 +415,7 @@ test('a maintainer sets a document to held out and back to automatic', async ({ 
 
 test('a maintainer turns training off and on again', async ({ page }) => {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
   const sw = page.getByRole('switch');
   await expect(page.getByText('Train models on this project')).toBeVisible();
   await expect(sw).toBeChecked();
@@ -423,12 +424,14 @@ test('a maintainer turns training off and on again', async ({ page }) => {
   await sw.click();
   await expect(sw).not.toBeChecked();
   await expect.poll(stored).toEqual({ enabled: false });
+  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
   await expect(gloss(page).getByTestId('training-off')).toHaveText('Model training is off.');
+  await page.getByRole('tab', { name: 'General' }).click();
 
   // A reader now reads it as off.
   const readerPage = await page.context().newPage();
   await asReader(readerPage);
-  await readerPage.goto(`/#/projects/${projectId}?tab=models`);
+  await readerPage.goto(`/#/projects/${projectId}?tab=models&models=general`);
   await expect(readerPage.getByTestId('training-state')).toHaveText('Model training is off.');
   await readerPage.close();
 

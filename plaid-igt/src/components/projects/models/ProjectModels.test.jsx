@@ -181,6 +181,7 @@ describe('the task tabs', () => {
     ).toEqual([
       ['Morphological analysis', '/projects/p1?tab=models'],
       ['Documents', '/projects/p1?tab=models&models=documents'],
+      ['General', '/projects/p1?tab=models&models=general'],
     ]);
   });
 
@@ -382,8 +383,13 @@ describe('a unit block', () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     await settle(v);
     expect(button(v.container, 'Train now')).toBe(null);
-    expect(v.container.querySelector('[role="switch"]')).toBe(null);
-    expect(v.container.querySelector('[data-testid="training-state"]').textContent).toBe(
+    const g = await mount(project(status({ g1: unit() })), {
+      canManage: false,
+      path: '/projects/p1?tab=models&models=general',
+    });
+    await settle(g);
+    expect(g.container.querySelector('[role="switch"]')).toBe(null);
+    expect(g.container.querySelector('[data-testid="training-state"]').textContent).toBe(
       'Models are trained on this project.',
     );
   });
@@ -400,7 +406,11 @@ describe('the switch', () => {
         }),
     );
     const update = vi.fn(async () => {});
-    const v = await mount(project(status({ g1: unit() })), { client, update });
+    const v = await mount(project(status({ g1: unit() })), {
+      client,
+      update,
+      path: '/projects/p1?tab=models&models=general',
+    });
     const sw = v.container.querySelector('[role="switch"]');
     expect(v.container.textContent).toContain('Train models on this project');
     expect(sw.getAttribute('aria-checked')).toBe('true');
@@ -417,7 +427,10 @@ describe('the switch', () => {
     const client = fakeClient();
     client.projects.setConfig.mockImplementation(async () => Promise.reject(new Error('nope')));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const v = await mount(project(status({ g1: unit() })), { client });
+    const v = await mount(project(status({ g1: unit() })), {
+      client,
+      path: '/projects/p1?tab=models&models=general',
+    });
     const sw = v.container.querySelector('[role="switch"]');
     await v.step(() => sw.click());
     expect(sw.getAttribute('aria-checked')).toBe('true');

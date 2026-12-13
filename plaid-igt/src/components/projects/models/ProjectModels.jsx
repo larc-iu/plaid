@@ -57,7 +57,7 @@ export const ProjectModels = ({
   const status = readTrainedModelsStatus(project?.config);
   const [params] = useSearchParams();
   const runId = params.get('training');
-  const views = useMemo(() => [...tasks.map((g) => g.task), 'documents'], [tasks]);
+  const views = useMemo(() => [...tasks.map((g) => g.task), 'documents', 'general'], [tasks]);
   const [view, setView, viewHref] = useTabParam(views, views[0], {
     param: 'models',
     clears: ['training'],
@@ -142,20 +142,7 @@ export const ProjectModels = ({
     }
   };
 
-  const header = (
-    <SectionHeader
-      title={t('Models')}
-      actions={
-        <TrainingSwitch
-          project={project}
-          projectId={projectId}
-          client={client}
-          canManage={canManage}
-          onProjectUpdate={onProjectUpdate}
-        />
-      }
-    />
-  );
+  const header = <SectionHeader title={t('Models')} />;
 
   if (runId) {
     const found = findTraining(tasks, runId);
@@ -174,7 +161,7 @@ export const ProjectModels = ({
             if (backTask === views[0]) p.delete('models');
             else p.set('models', backTask);
           })}
-          backLabel={backTask === 'documents' ? t('Documents') : t(TASK_LABELS[backTask])}
+          backLabel={TASK_LABELS[backTask] ? t(TASK_LABELS[backTask]) : t('Documents')}
         />
       </div>
     );
@@ -194,10 +181,21 @@ export const ProjectModels = ({
             <TabsTrigger value="documents" to={viewHref(at, 'documents')}>
               {t('Documents')}
             </TabsTrigger>
+            <TabsTrigger value="general" to={viewHref(at, 'general')}>
+              {t('General')}
+            </TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value={view} className="mt-0" data-view={view}>
-          {view === 'documents' ? (
+          {view === 'general' ? (
+            <TrainingSwitch
+              project={project}
+              projectId={projectId}
+              client={client}
+              canManage={canManage}
+              onProjectUpdate={onProjectUpdate}
+            />
+          ) : view === 'documents' ? (
             <ModelDocuments
               project={project}
               projectId={projectId}
@@ -277,7 +275,7 @@ const TrainingSwitch = ({ project, projectId, client, canManage, onProjectUpdate
   };
 
   return (
-    <label className="flex cursor-pointer items-center gap-3 rounded-md border bg-card px-3 py-2 text-sm">
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-md border bg-card px-4 py-3 text-sm">
       <span className="min-w-0">
         <span className="font-medium">{t('Train models on this project')}</span>
         <span className="block text-xs text-muted-foreground">
