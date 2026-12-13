@@ -3,7 +3,8 @@ offered back to it as services.
 
   python -m plaid_models train --url URL --token-file FILE [--project ID ...] [--dry-run]
       One pass over the IGT projects the token reaches, then exit. Run it
-      from a nightly timer. Trains a gloss field when it has no model yet,
+      from a nightly timer. --translation-plugin nllb also trains each
+      project's translation field. Trains a field switched on when it has no model yet,
       when its eligible sentences grew by a fifth, or when its held-out set
       changed, and keeps the better of the new model and the one in use.
 
@@ -72,7 +73,11 @@ def parser() -> argparse.ArgumentParser:
     t = sub.add_parser('train', help='One training pass over the projects')
     _common(t)
     t.add_argument('--project', action='append', default=[], metavar='ID', help='Only this project (repeatable)')
-    t.add_argument('--plugin', default='cwomp', help='The model to train (default: cwomp, also: lookup)')
+    t.add_argument('--plugin', default='cwomp',
+                   help='The model for gloss fields (default: cwomp, also: lookup, or none)')
+    t.add_argument('--translation-plugin', default=None,
+                   help='The model for the translation field (nllb or memory, default: none, so no translation '
+                        'is trained)')
     t.add_argument('--dry-run', action='store_true', help='Say what would be trained, train and write nothing')
     t.add_argument('--retry-failed', action='store_true',
                    help='Train a field again even on the data its last run failed on')
@@ -84,19 +89,26 @@ def parser() -> argparse.ArgumentParser:
     _common(s)
     s.add_argument('--max-loaded', type=int, default=2, help='Models kept loaded at once (default: 2)')
     s.add_argument('--sync-interval', type=float, default=30.0, help='Seconds between syncs (default: 30)')
-    s.add_argument('--plugin', default='cwomp', help='The model Train now trains (default: cwomp)')
+    s.add_argument('--plugin', default='cwomp', help='The model Train now trains for gloss fields (default: cwomp)')
+    s.add_argument('--translation-plugin', default=None,
+                   help='The model Train now trains for the translation field (default: none). Give it as '
+                        'the nightly train gets it.')
     add_plugin_arguments(s)
 
     rs = sub.add_parser('rescore', help='Score the kept models again on their held-out sets')
     _common(rs)
     rs.add_argument('--project', action='append', default=[], metavar='ID', help='Only this project (repeatable)')
-    rs.add_argument('--plugin', default='cwomp', help='The plug-in whose models to score (default: cwomp)')
+    rs.add_argument('--plugin', default='cwomp',
+                    help='The plug-in whose gloss models to score (default: cwomp, or none)')
+    rs.add_argument('--translation-plugin', default=None,
+                    help='The plug-in whose translation models to score (default: none)')
     add_plugin_arguments(rs)
 
     u = sub.add_parser('use', help='Put one of a field\'s kept models in use')
     _common(u)
     u.add_argument('--project', required=True, metavar='ID')
-    u.add_argument('--field', required=True, metavar='ID', help='The gloss field\'s span layer id')
+    u.add_argument('--field', required=True, metavar='ID',
+                   help='The unit\'s field: a gloss field\'s or the translation field\'s span layer id')
     u.add_argument('--run', required=True, metavar='ID', help='The run of the model, as `status` lists them')
 
     st = sub.add_parser('status', help='Print the records\' view of each field')
@@ -140,6 +152,15 @@ def train_argv(args: argparse.Namespace, project_id: str) -> list:
     return argv + ['--project', project_id, '--now']
 
 
+def gloss_plugin(args):
+    """``--plugin``, or None for ``none``: no gloss field is trained."""
+    return None if args.plugin == 'none' else args.plugin
+
+
+def task_plugin_names(args) -> list:
+    return [n for n in (gloss_plugin(args), args.translation_plugin) if n]
+
+
 def plugins_in_use(home: Home) -> set:
     return {r['plugin'] for r in (home.records.run(a.run_id) for a in home.records.all_active()) if r}
 
@@ -156,26 +177,29 @@ def main(argv=None) -> None:
         if args.now and not args.project:
             raise SystemExit('--now trains one project: name it with --project.')
         if not args.dry_run:
-            check_installed(Plugins(args), [args.plugin])
+            check_installed(Plugins(args), task_plugin_names(args))
         from .trainer import Trainer
-        Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin,
-                dry_run=args.dry_run, retry_failed=args.retry_failed, force=args.now).run(args.project)
+        Trainer(_client(args.url, args.token_file), home, Plugins(args), gloss_plugin(args),
+                translation_plugin=args.translation_plugin, dry_run=args.dry_run, retry_failed=args.retry_failed,
+                force=args.now).run(args.project)
     elif args.command == 'rescore':
-        check_installed(Plugins(args), [args.plugin])
+        check_installed(Plugins(args), task_plugin_names(args))
         from .trainer import Trainer
-        Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin).rescore(args.project)
+        Trainer(_client(args.url, args.token_file), home, Plugins(args), gloss_plugin(args),
+                translation_plugin=args.translation_plugin).rescore(args.project)
     elif args.command == 'serve':
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
-             train_command=lambda pid: train_argv(args, pid)).run_forever()
+             train_command=lambda pid: train_argv(args, pid),
+             translating=args.translation_plugin is not None).run_forever()
     elif args.command == 'use':
         from plaid_client.services import Refusal
         from .project import igt_shape
         from .records import now_iso
         from .serve import ALREADY_RUNNING, check_use, pass_running
-        from .status import project_status, publish, published_about
+        from .status import publish, published_abouts, shown_units, units_status
         try:
             check_use(home.records, args.project, args.field, args.run)
             if pass_running(home):
@@ -187,8 +211,8 @@ def main(argv=None) -> None:
         project = client.projects.get(args.project)
         shape = igt_shape(project)
         if shape is not None:
-            publish(client, project, project_status(home, args.project, [f.id for f in shape.gloss_fields],
-                                                    published_about(project)),
+            units = shown_units(shape, home.records, args.project)
+            publish(client, project, units_status(home, args.project, units, published_abouts(project)),
                     checked_at=now_iso())
         print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
     elif args.command == 'status' and args.run:

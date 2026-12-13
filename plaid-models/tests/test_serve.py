@@ -164,7 +164,7 @@ def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_
                                          ('discard', F.PID, 'trained-old-field')]
     sync.log.clear()
     assert host.sync() and sync.log == []  # nothing changed, nothing done
-    sync.project['config']['igt']['trainedModels'] = {'enabled': False}
+    sync.project['config']['igt']['trainedModels'] = {'fields': {}}
     sync.services = [{'service_id': sid, 'online': False}, {'service_id': 'trained-models', 'online': False}]
     host.sync()
     assert sync.log == [('stop', F.PID, sid), ('stop', F.PID, 'trained-models'),
@@ -179,7 +179,7 @@ def test_a_busy_channel_is_closed_only_once_its_request_ends(tmp_path):
     host.sync()
     key = (F.PID, F.GLOSS)
     host.mark_busy(key, +1)
-    sync.project['config']['igt']['trainedModels'] = {'enabled': False}
+    sync.project['config']['igt']['trainedModels'] = {'fields': {}}
     host.sync()
     assert key in host.channels
     host.mark_busy(key, -1)

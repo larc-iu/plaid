@@ -1,0 +1,390 @@
+"""The NLLB plug-in: NLLB-200 distilled 600M fine-tuned on one project's
+translations, for its translation field.
+
+The base model is never vendored or downloaded by plaid-models. The
+operator downloads it once into ``<home>/base-models/nllb-200-distilled-600M``
+(the manual says how), and every training starts from that folder, read with
+``local_files_only``. Its weights are licensed CC-BY-NC 4.0, which the
+operator accepts by downloading them. Training and serving need torch and
+transformers, imported only when a model trains, scores or loads. The fast
+tokenizer is read from ``tokenizer.json``, so sentencepiece is not needed.
+
+Languages. NLLB names each language by a code such as ``eng_Latn``. The
+target code comes from the translation field's confirmed language, a BCP 47
+tag, through the fixed table below (the primary subtag, and the script
+subtag where NLLB has more than one script for a language). A tag the table
+lacks cannot be trained for (``language-not-supported``). The source side is
+the project's object language, which NLLB does not know, so every project's
+source reads as the one fixed code ``SOURCE_LANGUAGE``. Fine-tuning teaches
+the model what that code stands for in the project.
+
+Training. A tenth of the train side, rounded up, is set aside as the
+calibration set by CWoMP's rule and salt (``split.calibration_split``), so
+it has nothing to do with the held-out set. After each epoch the model
+translates the calibration set, and the epoch with the best corpus chrF is
+kept. Training stops after ``patience`` epochs without a better one, or at
+``epochs``. Every number is in ``[nllb]`` of the settings file.
+"""
+
+import hashlib
+import importlib.util
+import json
+import random
+import shutil
+from pathlib import Path
+from typing import List, Optional
+
+from plaid_client import TASKS
+
+from .. import settings
+from ..home import DEFAULT_HOME
+from ..metrics import corpus_chrf
+from ..recipe import library_version
+from ..split import calibration_split
+from ..tasks import TRANSLATION
+from . import translation as tr
+from .cwomp import code_digest, visible_gpu_count
+from .cwomp_model import CALIBRATION_SALT
+
+BASE_MODEL = 'facebook/nllb-200-distilled-600M'
+#: Where the operator puts the base model, under the home folder.
+BASE_FOLDER = Path('base-models') / 'nllb-200-distilled-600M'
+#: What the base folder must hold. The weights may be either file.
+BASE_FILES = ('config.json', 'tokenizer.json')
+WEIGHT_FILES = ('model.safetensors', 'pytorch_model.bin')
+#: The code every project's source side reads as: Friulian, a language with
+#: little NLLB training data and in the Latin script, unlikely to be any
+#: project's metalanguage.
+SOURCE_LANGUAGE = 'fur_Latn'
+MANIFEST = 'plaid-nllb.json'
+LIBRARIES = ('torch', 'transformers')
+
+#: A BCP 47 primary language subtag (lowercase) -> its NLLB code. Two-letter
+#: subtags where ISO 639-1 has one, as BCP 47 requires, and three-letter
+#: ones otherwise.
+LANGUAGES = {
+    'af': 'afr_Latn', 'am': 'amh_Ethi', 'ar': 'arb_Arab', 'as': 'asm_Beng', 'ay': 'ayr_Latn',
+    'az': 'azj_Latn', 'be': 'bel_Cyrl', 'bg': 'bul_Cyrl', 'bn': 'ben_Beng', 'bo': 'bod_Tibt',
+    'bs': 'bos_Latn', 'ca': 'cat_Latn', 'cs': 'ces_Latn', 'cy': 'cym_Latn', 'da': 'dan_Latn',
+    'de': 'deu_Latn', 'el': 'ell_Grek', 'en': 'eng_Latn', 'eo': 'epo_Latn', 'es': 'spa_Latn',
+    'et': 'est_Latn', 'eu': 'eus_Latn', 'fa': 'pes_Arab', 'fi': 'fin_Latn', 'fj': 'fij_Latn',
+    'fo': 'fao_Latn', 'fr': 'fra_Latn', 'ga': 'gle_Latn', 'gd': 'gla_Latn', 'gl': 'glg_Latn',
+    'gn': 'grn_Latn', 'gu': 'guj_Gujr', 'ha': 'hau_Latn', 'he': 'heb_Hebr', 'hi': 'hin_Deva',
+    'hr': 'hrv_Latn', 'ht': 'hat_Latn', 'hu': 'hun_Latn', 'hy': 'hye_Armn', 'id': 'ind_Latn',
+    'ig': 'ibo_Latn', 'is': 'isl_Latn', 'it': 'ita_Latn', 'ja': 'jpn_Jpan', 'jv': 'jav_Latn',
+    'ka': 'kat_Geor', 'kk': 'kaz_Cyrl', 'km': 'khm_Khmr', 'kn': 'kan_Knda', 'ko': 'kor_Hang',
+    'ky': 'kir_Cyrl', 'lb': 'ltz_Latn', 'ln': 'lin_Latn', 'lo': 'lao_Laoo', 'lt': 'lit_Latn',
+    'lv': 'lvs_Latn', 'mg': 'plt_Latn', 'mi': 'mri_Latn', 'mk': 'mkd_Cyrl', 'ml': 'mal_Mlym',
+    'mn': 'khk_Cyrl', 'mr': 'mar_Deva', 'ms': 'zsm_Latn', 'mt': 'mlt_Latn', 'my': 'mya_Mymr',
+    'nb': 'nob_Latn', 'ne': 'npi_Deva', 'nl': 'nld_Latn', 'nn': 'nno_Latn', 'no': 'nob_Latn',
+    'ny': 'nya_Latn', 'oc': 'oci_Latn', 'pa': 'pan_Guru', 'pl': 'pol_Latn', 'ps': 'pbt_Arab',
+    'pt': 'por_Latn', 'qu': 'quy_Latn', 'ro': 'ron_Latn', 'ru': 'rus_Cyrl', 'rw': 'kin_Latn',
+    'sd': 'snd_Arab', 'si': 'sin_Sinh', 'sk': 'slk_Latn', 'sl': 'slv_Latn', 'sm': 'smo_Latn',
+    'sn': 'sna_Latn', 'so': 'som_Latn', 'sq': 'als_Latn', 'sr': 'srp_Cyrl', 'st': 'sot_Latn',
+    'sv': 'swe_Latn', 'sw': 'swh_Latn', 'ta': 'tam_Taml', 'te': 'tel_Telu', 'tg': 'tgk_Cyrl',
+    'th': 'tha_Thai', 'tk': 'tuk_Latn', 'tl': 'tgl_Latn', 'tr': 'tur_Latn', 'tt': 'tat_Cyrl',
+    'ug': 'uig_Arab', 'uk': 'ukr_Cyrl', 'ur': 'urd_Arab', 'uz': 'uzn_Latn', 'vi': 'vie_Latn',
+    'wo': 'wol_Latn', 'xh': 'xho_Latn', 'yo': 'yor_Latn', 'zh': 'zho_Hans', 'zu': 'zul_Latn',
+    'fil': 'tgl_Latn', 'mni': 'mni_Beng', 'tpi': 'tpi_Latn',
+}
+#: (primary subtag, script subtag) -> NLLB code, where NLLB has another
+#: script for the language than the table's.
+SCRIPTS = {('zh', 'Hant'): 'zho_Hant'}
+#: Chinese with one of these regions and no script is in traditional
+#: characters (the likely-subtags rule of Unicode CLDR).
+TRADITIONAL_REGIONS = {'TW', 'HK', 'MO'}
+
+NO_LANGUAGE = 'no-language'
+NOT_SUPPORTED = 'language-not-supported'
+
+
+def parse_tag(tag: str):
+    """-> (primary language, script or None, region or None) of a BCP 47 tag."""
+    parts = [p for p in str(tag).replace('_', '-').split('-') if p]
+    if not parts:
+        return None, None, None
+    script = region = None
+    for p in parts[1:]:
+        if len(p) == 4 and p.isalpha() and script is None and region is None:
+            script = p.title()
+        elif (len(p) == 2 and p.isalpha()) or (len(p) == 3 and p.isdigit()):
+            region = region or p.upper()
+    return parts[0].lower(), script, region
+
+
+def nllb_code(tag: Optional[str]) -> Optional[str]:
+    """The NLLB code of a BCP 47 tag, or None when the table lacks it."""
+    if not tag:
+        return None
+    lang, script, region = parse_tag(tag)
+    code = LANGUAGES.get(lang)
+    if code is None:
+        return None
+    if script is None and lang == 'zh' and region in TRADITIONAL_REGIONS:
+        script = 'Hant'
+    if script is None or code.endswith('_' + script):
+        return code
+    return SCRIPTS.get((lang, script))
+
+
+def missing_base_files(folder: Path) -> List[str]:
+    """The files the base model's folder lacks."""
+    folder = Path(folder)
+    missing = [f for f in BASE_FILES if not (folder / f).is_file()]
+    if not any((folder / f).is_file() for f in WEIGHT_FILES):
+        missing.append(' or '.join(WEIGHT_FILES))
+    return missing
+
+
+def tokenizer_codes(folder: Path) -> set:
+    """The special tokens of a tokenizer.json (NLLB's language codes are among them)."""
+    try:
+        data = json.loads((Path(folder) / 'tokenizer.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return set()
+    return {t.get('content') for t in data.get('added_tokens') or [] if isinstance(t, dict)}
+
+
+def base_digest(folder: Path) -> Optional[str]:
+    """The first 16 hex digits of the SHA-256 of the base model's config and
+    tokenizer, to tell which download a model started from. None when missing."""
+    h = hashlib.sha256()
+    try:
+        for f in BASE_FILES:
+            h.update((Path(folder) / f).read_bytes())
+    except OSError:
+        return None
+    return h.hexdigest()[:16]
+
+
+def missing_libraries() -> List[str]:
+    return [m for m in LIBRARIES if importlib.util.find_spec(m) is None]
+
+
+#: Recorded with every run and declared by every channel.
+VERSION = f'nllb+{code_digest(__file__, tr.__file__)}'
+
+
+class NllbModel:
+    """A fine-tuned model, loaded: the model, its tokenizer, its manifest and its device."""
+
+    def __init__(self, model, tokenizer, manifest: dict, device: str):
+        self.model = model
+        self.tokenizer = tokenizer
+        self.manifest = manifest
+        self.device = device
+
+
+class NllbPlugin:
+    name = 'nllb'
+    task = TRANSLATION
+    examples_version = '1'
+    training_version = '1'
+    display_name = 'NLLB'
+    # The archival publication, never the preprint.
+    about = {'name': 'NLLB',
+             'description': 'Fine-tunes Meta\'s NLLB-200 translation model (the distilled 600M version) on '
+                            'the project\'s translations. It reads each sentence\'s words, and its glosses '
+                            'when it has any.',
+             'citation': 'NLLB Team. 2024. Scaling neural machine translation to 200 languages. '
+                         'Nature 630, 841 to 846.',
+             'url': 'https://www.nature.com/articles/s41586-024-07335-5'}
+    tasks = [TASKS.TRANSLATE]
+    version = VERSION
+
+    def __init__(self, home=None, device: Optional[str] = None):
+        self.home = Path(home).expanduser() if home else DEFAULT_HOME
+        self.device = device
+
+    @classmethod
+    def add_arguments(cls, parser) -> None:
+        g = parser.add_argument_group('NLLB plug-in')
+        g.add_argument('--nllb-device', default=None,
+                       help='Where NLLB trains and translates: cpu, cuda or cuda:N (default: cuda when a GPU '
+                            'is visible, else cpu)')
+
+    @classmethod
+    def from_args(cls, args) -> 'NllbPlugin':
+        return cls(getattr(args, 'home', None), getattr(args, 'nllb_device', None))
+
+    @property
+    def base_folder(self) -> Path:
+        return self.home / BASE_FOLDER
+
+    # --- checks -------------------------------------------------------------------
+
+    def check_installed(self) -> None:
+        missing = missing_libraries()
+        if missing:
+            raise SystemExit(f'NLLB needs torch and transformers, which this Python lacks ({", ".join(missing)}). '
+                             'Run plaid-models with a Python that has them, such as the one CWoMP runs under.')
+
+    def preflight(self) -> None:
+        missing = missing_base_files(self.base_folder)
+        if missing:
+            raise SystemExit(f'NLLB\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}). '
+                             f'Download {BASE_MODEL} there, as the manual\'s Trained models section says.')
+        if SOURCE_LANGUAGE not in tokenizer_codes(self.base_folder):
+            raise SystemExit(f'{self.base_folder}/tokenizer.json has no language code {SOURCE_LANGUAGE}: '
+                             f'it is not {BASE_MODEL}\'s tokenizer.')
+
+    def language_problem(self, tag: Optional[str]) -> Optional[str]:
+        if not tag:
+            return NO_LANGUAGE
+        return None if nllb_code(tag) else NOT_SUPPORTED
+
+    def can_train(self, examples) -> bool:
+        """At least two sentences: one to train on and one to calibrate on."""
+        return len(list(examples)) >= 2
+
+    # --- data -----------------------------------------------------------------------
+
+    def parameters(self) -> List[dict]:
+        return tr.parameters(glosses=True)
+
+    def examples(self, doc, ctx) -> List[dict]:
+        return tr.translation_examples(doc, ctx)
+
+    def _device_kind(self) -> str:
+        if self.device:
+            return 'cpu' if self.device == 'cpu' else 'gpu'
+        return 'gpu' if visible_gpu_count() > 0 else 'cpu'
+
+    def recipe(self, examples, language) -> List[tuple]:
+        s = settings.current().nllb
+        trn, cal = calibration_split(list(examples), s.calibration_share, CALIBRATION_SALT)
+        rows = [('model', 'baseModel', BASE_MODEL),
+                ('model', 'baseModelDigest', base_digest(self.base_folder)),
+                ('model', 'language', language),
+                ('model', 'targetLanguageCode', nllb_code(language)),
+                ('model', 'sourceLanguageCode', SOURCE_LANGUAGE),
+                ('model', 'trainSentences', len(trn)),
+                ('model', 'calibrationSentences', len(cal)),
+                ('model', 'calibrationSalt', CALIBRATION_SALT),
+                ('model', 'trainingPairs', len(tr.training_pairs(trn))),
+                ('model', 'glossSeparator', tr.GLOSS_SEPARATOR),
+                ('training', 'optimizer', 'AdamW'),
+                ('training', 'gradientClipping', 1.0),
+                ('training', 'seed', 0),
+                ('training', 'bestEpochBy', 'calibration chrF'),
+                ('environment', 'device', self._device_kind())]
+        rows += [('libraries', name, library_version(name)) for name in ('torch', 'transformers', 'tokenizers')]
+        return rows
+
+    # --- the model ----------------------------------------------------------------------
+
+    def _torch_device(self, torch) -> str:
+        if self.device:
+            return self.device
+        return 'cuda' if torch.cuda.is_available() else 'cpu'
+
+    def _open(self, folder: Path, target: str):
+        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+        tokenizer = AutoTokenizer.from_pretrained(str(folder), src_lang=SOURCE_LANGUAGE, tgt_lang=target,
+                                                  use_fast=True, local_files_only=True)
+        model = AutoModelForSeq2SeqLM.from_pretrained(str(folder), local_files_only=True)
+        return model, tokenizer
+
+    @staticmethod
+    def _translate(model, tokenizer, sources: List[str], target: str, device: str) -> List[str]:
+        import torch
+        s = settings.current().nllb
+        out = []
+        model.eval()
+        with torch.no_grad():
+            for start in range(0, len(sources), s.batch_size):
+                batch = sources[start:start + s.batch_size]
+                enc = tokenizer(batch, return_tensors='pt', padding=True, truncation=True,
+                                max_length=s.max_source_tokens).to(device)
+                made = model.generate(**enc, forced_bos_token_id=tokenizer.convert_tokens_to_ids(target),
+                                      num_beams=s.num_beams, max_new_tokens=s.max_target_tokens)
+                out += tokenizer.batch_decode(made, skip_special_tokens=True)
+        return [t.strip() for t in out]
+
+    def train(self, examples, workdir: Path, ctx, log) -> Path:
+        import torch
+        s = settings.current().nllb
+        target = nllb_code(ctx.language)
+        if target is None:
+            raise RuntimeError(f'No NLLB code for the language {ctx.language!r}.')
+        trn, cal = calibration_split(list(examples), s.calibration_share, CALIBRATION_SALT)
+        pairs = tr.training_pairs(trn)
+        log(f'{len(trn)} sentences to train on ({len(pairs)} pairs), {len(cal)} set aside for calibration. '
+            f'Into {target}.')
+        device = self._torch_device(torch)
+        torch.manual_seed(0)
+        rng = random.Random(0)
+        model, tokenizer = self._open(self.base_folder, target)
+        if target not in tokenizer_codes(self.base_folder):
+            raise RuntimeError(f'The base tokenizer has no language code {target}.')
+        model.to(device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=s.learning_rate)
+        bf16 = device.startswith('cuda') and torch.cuda.is_bf16_supported()
+        cal_sources = [tr.source_text(e['words'], e.get('glosses')) for e in cal]
+        cal_refs = [[e['translation']] for e in cal]
+        staged = Path(workdir) / 'model'
+        best, best_epoch, waited, epochs = -1.0, None, 0, []
+        for epoch in range(1, s.epochs + 1):
+            model.train()
+            rng.shuffle(pairs)
+            loss_sum = 0.0
+            for start in range(0, len(pairs), s.batch_size):
+                batch = pairs[start:start + s.batch_size]
+                enc = tokenizer([p[0] for p in batch], return_tensors='pt', padding=True, truncation=True,
+                                max_length=s.max_source_tokens).to(device)
+                labels = tokenizer(text_target=[p[1] for p in batch], return_tensors='pt', padding=True,
+                                   truncation=True, max_length=s.max_target_tokens)['input_ids']
+                labels[labels == tokenizer.pad_token_id] = -100
+                with torch.autocast('cuda', dtype=torch.bfloat16, enabled=bf16):
+                    loss = model(**enc, labels=labels.to(device)).loss
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
+                optimizer.zero_grad()
+                loss_sum += float(loss) * len(batch)
+            chrf = corpus_chrf(self._translate(model, tokenizer, cal_sources, target, device), cal_refs) or 0.0
+            epochs.append({'epoch': epoch, 'loss': loss_sum / max(1, len(pairs)), 'calibrationChrf': chrf})
+            log(f'Epoch {epoch}: loss {epochs[-1]["loss"]:.4f}, calibration chrF {chrf:.2f}.')
+            if chrf > best:
+                best, best_epoch, waited = chrf, epoch, 0
+                shutil.rmtree(staged, ignore_errors=True)
+                model.save_pretrained(str(staged), safe_serialization=True)
+                tokenizer.save_pretrained(str(staged))
+            else:
+                waited += 1
+                if waited >= s.patience:
+                    log(f'No better calibration chrF in {waited} epochs: stopped.')
+                    break
+        g = tr.gloss_field_of(ctx.shape)
+        (staged / MANIFEST).write_text(json.dumps({
+            'base_model': BASE_MODEL, 'language': ctx.language, 'target': target, 'source': SOURCE_LANGUAGE,
+            'gloss_field_id': g.id if g else None, 'best_epoch': best_epoch, 'calibration_chrf': best,
+            'epochs': epochs}, indent=1), encoding='utf-8')
+        log(f'Kept epoch {best_epoch}, calibration chrF {best:.2f}.')
+        del model, optimizer
+        if device.startswith('cuda'):
+            torch.cuda.empty_cache()
+        return staged
+
+    def load(self, artifact: Path) -> NllbModel:
+        import torch
+        manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
+        model, tokenizer = self._open(Path(artifact), manifest['target'])
+        device = self._torch_device(torch)
+        model.to(device)
+        return NllbModel(model, tokenizer, manifest, device)
+
+    def predict(self, model: NllbModel, inputs) -> List[str]:
+        sources = [tr.source_text(words, glosses) for words, glosses in inputs]
+        return self._translate(model.model, model.tokenizer, sources, model.manifest['target'], model.device)
+
+    def score(self, artifact: Path, examples, log) -> dict:
+        model = self.load(artifact)
+        examples = list(examples)
+        return tr.score(examples, self.predict(model, tr.inputs_of(examples)))
+
+    def handle(self, model: NllbModel, request_data, response_helper, ctx) -> None:
+        tr.translate_request(ctx.client, ctx, request_data, response_helper,
+                             predict=lambda inputs: self.predict(model, inputs), version=self.version,
+                             model=f'{BASE_MODEL} fine-tuned ({self.version})', label='NLLB translation',
+                             gloss_field_id=model.manifest.get('gloss_field_id'))

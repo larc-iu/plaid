@@ -2,7 +2,7 @@
 default here, overridable in one optional file, ``<home>/settings.toml``.
 
 The file may set any of the keys below, each at most once, and the
-``[cwomp]`` table holds CWoMP's. A key it leaves out keeps its default, and
+``[cwomp]`` and ``[nllb]`` tables hold those plug-ins'. A key it leaves out keeps its default, and
 a missing file keeps them all. An unknown key or table, a value of the wrong
 type, or one out of its range stops the command with a message naming the
 key: nothing is guessed and nothing falls back silently.
@@ -42,6 +42,25 @@ class CwompSettings:
 
 
 @dataclass(frozen=True)
+class NllbSettings:
+    #: The share of a training's train side set aside to pick the best epoch
+    #: by chrF, rounded up (the same rule and salt as CWoMP's calibration set).
+    calibration_share: float = 0.1
+    #: The most epochs a training runs. Early stopping usually ends it sooner.
+    epochs: int = 30
+    #: Epochs without a better calibration chrF before the training stops.
+    patience: int = 3
+    learning_rate: float = 1e-4
+    #: Sentence pairs per training step, and sentences per translation batch.
+    batch_size: int = 8
+    #: Tokens kept of a source (words and glosses) and of a translation.
+    max_source_tokens: int = 256
+    max_target_tokens: int = 128
+    #: Beams when translating, for calibration, scoring and serving.
+    num_beams: int = 4
+
+
+@dataclass(frozen=True)
 class Settings:
     #: Models kept per field besides the one in use, the most recently in
     #: use, so that a maintainer may put one in use again.
@@ -61,6 +80,10 @@ class Settings:
     #: How long a pass waits for another to end before it gives up.
     lock_wait_hours: float = 12.0
     cwomp: CwompSettings = field(default_factory=CwompSettings)
+    nllb: NllbSettings = field(default_factory=NllbSettings)
+
+#: The tables of the file, each a plug-in's settings.
+TABLES = ('cwomp', 'nllb')
 
 
 #: Each key's range: (lowest, whether the lowest is allowed, highest, whether
@@ -80,6 +103,14 @@ RANGES = {
     'cwomp.retrieval_epochs': (1, True, None, False),
     'cwomp.small_corpus_epochs': (1, True, None, False),
     'cwomp.small_corpus_sentences': (0, True, None, False),
+    'nllb.calibration_share': (0, False, 1, False),
+    'nllb.epochs': (1, True, None, False),
+    'nllb.patience': (1, True, None, False),
+    'nllb.learning_rate': (0, False, None, False),
+    'nllb.batch_size': (1, True, None, False),
+    'nllb.max_source_tokens': (8, True, None, False),
+    'nllb.max_target_tokens': (8, True, None, False),
+    'nllb.num_beams': (1, True, None, False),
 }
 
 DEFAULTS = Settings()
@@ -130,7 +161,7 @@ def _section(path: Path, table: dict, defaults, prefix: str) -> Tuple[dict, dict
         if key not in known:
             raise SystemExit(f'{path}: unknown setting {name}.')
         default = known[key]
-        if isinstance(default, CwompSettings):
+        if key in TABLES:
             if not isinstance(value, dict):
                 raise SystemExit(f'{path}: {name} must be a table, [{name}].')
             tables[key] = value
@@ -149,9 +180,9 @@ def load(path: Path) -> Settings:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         raise SystemExit(f'{path} is not valid TOML: {e}') from None
     values, tables = _section(path, table, DEFAULTS, '')
-    if 'cwomp' in tables:
-        cw, _ = _section(path, tables['cwomp'], DEFAULTS.cwomp, 'cwomp.')
-        values['cwomp'] = replace(DEFAULTS.cwomp, **cw)
+    for name, table in tables.items():
+        own, _ = _section(path, table, getattr(DEFAULTS, name), f'{name}.')
+        values[name] = replace(getattr(DEFAULTS, name), **own)
     return replace(DEFAULTS, **values)
 
 

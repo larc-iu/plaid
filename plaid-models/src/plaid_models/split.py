@@ -121,3 +121,16 @@ def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[
     return Split(SENTENCE, sorted(held_ids),
                  train=[e for e in examples if e['id'] not in held_ids],
                  held_out=[e for e in examples if e['id'] in held_ids])
+
+
+def calibration_split(examples: List[dict], share: float, salt: str) -> Tuple[List[dict], List[dict]]:
+    """-> (train, calibration): ``share`` of the examples, rounded up, those
+    lowest in the hash of ``salt`` and their id, so the choice has nothing
+    to do with the held-out one. None with fewer than two examples, and
+    never all of them. Both keep the examples' order. CWoMP's
+    ``split_records`` is the same rule."""
+    if len(examples) < 2:
+        return list(examples), []
+    count = min(len(examples) - 1, -(-len(examples) * settings.exact(share) // 1))
+    chosen = {e['id'] for e in sorted(examples, key=lambda e: (hash_fraction(salt + e['id']), e['id']))[:count]}
+    return [e for e in examples if e['id'] not in chosen], [e for e in examples if e['id'] in chosen]

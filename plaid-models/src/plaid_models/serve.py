@@ -1,19 +1,20 @@
 """The server (``python -m plaid_models serve``): offers each model in use as
-an ordinary Plaid service on its project, one channel per (project, gloss
-field), and keeps the channels in step with the records.
+an ordinary Plaid service on its project, one channel per (project, unit),
+a unit being a gloss field or the translation field, and keeps the channels in step with the records.
 
 Every ``sync_interval`` seconds it reads the records and the projects,
 works out the channels there should be (channels.py) and opens, closes or
-reopens them. A project whose trained models are switched off, or that is
-no longer an IGT project, gets none, and a field that is no longer a gloss
-field loses its own. The ids it stopped serving are forgotten on their
+reopens them. A field whose trained models are switched off, or that is no
+longer a gloss or translation field, loses its channel, and a project that
+is no longer an IGT project gets none. A field switched off keeps its models
+and history in the home folder. The ids it stopped serving are forgotten on their
 project, so they do not linger in its list as offline services.
 
 Requests run one at a time across the process and the rest wait in turn,
 each saying so while it waits (cache.py). Each request pins the model its
 channel was opened with.
 
-Every IGT project with trained models on also gets one control channel,
+Every IGT project with trained models on for any field also gets one control channel,
 ``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
 asks for a project's documents, a training's held-out report, a training
 now, or a kept model put back in use (:class:`ControlService`). It declares no
@@ -41,11 +42,12 @@ from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_servi
 from .home import Home, is_safe_id
 from . import settings
 from .plugins import Plugins, RequestContext
-from .project import igt_shape, is_igt, models_enabled
+from .project import enabled_fields, igt_shape, is_igt, models_enabled
 from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
-from .status import (CONTROL_SERVICE_ID, extra_scores, project_status, publish, published_about,
-                     shown_run)
+from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
+                     shown_units, units_status)
+from .tasks import TRANSLATION, task_of
 from .records import now_iso
 
 
@@ -103,12 +105,21 @@ class ChannelService(BaseService):
                 model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.plugin.load(path)))
             project = self.client.projects.get(spec.project_id)
             shape = igt_shape(project)
-            f = shape.field(spec.field_id) if shape else None
-            if f is None:
-                raise Refusal('The field this model was trained for is no longer a gloss field of this project.')
-            request_data['gloss_field'] = f.name
+            translation = task_of(self.plugin) == TRANSLATION
+            if translation:
+                f = shape.translation if shape and shape.translation and shape.translation.id == spec.field_id \
+                    else None
+                if f is None:
+                    raise Refusal('The field this model was trained for is no longer the translation field '
+                                  'of this project.')
+                request_data['translation_field'] = f.name
+            else:
+                f = shape.field(spec.field_id) if shape else None
+                if f is None:
+                    raise Refusal('The field this model was trained for is no longer a gloss field of this project.')
+                request_data['gloss_field'] = f.name
             self.plugin.handle(model, request_data, response_helper,
-                               RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name))
+                               RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name, shape))
 
 
 # --- the control channel ------------------------------------------------------------
@@ -207,7 +218,8 @@ class ControlService(BaseService):
 class Host:
     def __init__(self, client, home: Home, plugins: Plugins, *, capacity: int = 2,
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
-                 train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen):
+                 train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
+                 translating: bool = False):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -234,6 +246,8 @@ class Host:
         self.popen = popen
         self._trainings: Dict[str, object] = {}
         self._train_lock = threading.Lock()
+        #: Whether Train now's pass trains translation (``--translation-plugin``).
+        self.translating = translating
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -250,8 +264,9 @@ class Host:
     # --- what should be served ---------------------------------------------------
 
     def desired(self, projects=None) -> Dict[Key, ChannelSpec]:
-        """The channel of every model in use whose project is an IGT project
-        with trained models on and whose field is still a gloss field."""
+        """The channel of every model in use whose project is an IGT project,
+        whose field is still a gloss or translation field, and whose field
+        has trained models on."""
         if projects is None:
             projects = self.sync_client.projects.list() or []
         summaries = {p['id']: p for p in projects}
@@ -261,13 +276,14 @@ class Host:
         out = {}
         for pid, actives in by_project.items():
             p = summaries.get(pid)
-            if not p or not is_igt(p.get('config')) or not models_enabled(p.get('config')):
+            on = enabled_fields(p.get('config')) if p else set()
+            if not p or not is_igt(p.get('config')) or not on:
                 continue
             shape = igt_shape(self.sync_client.projects.get(pid))
             if shape is None:
                 continue
             for a in actives:
-                f = shape.field(a.field_id)
+                f = shape.unit_field(a.field_id) if a.field_id in on else None
                 run = self.records.run(a.run_id)
                 if f is None or not run or run.get('artifact_deleted') or not run.get('artifact_path'):
                     continue
@@ -397,8 +413,10 @@ class Host:
             offset, limit = int(offset), int(limit)
         except (TypeError, ValueError):
             raise Refusal('offset and limit must be whole numbers.') from None
-        return {'unitId': run['field_id'], **report_page(report, offset, limit, wrong_only),
-                **extra_scores(run.get('scores'))}
+        page = report_page(report, offset, limit, wrong_only)
+        if page.get('task') == TRANSLATION:
+            return {'unitId': run['field_id'], **page, 'scores': score_list(run.get('scores'))}
+        return {'unitId': run['field_id'], **page, **extra_scores(run.get('scores'))}
 
     def recipe(self, project_id: str, run_id) -> dict:
         """The recipe of one of this project's trainings, with its times."""
@@ -436,16 +454,19 @@ class Host:
         if not self.is_maintainer(project_id, requester):
             raise Refusal(NOT_A_MAINTAINER)
         project = self.sync_client.projects.get(project_id) or {}
-        if not models_enabled(project.get('config')):
-            raise Refusal('Training is off for this project.')
         shape = igt_shape(project)
-        if shape is None or not shape.gloss_fields:
+        units = shown_units(shape, self.records, project_id, self.translating) if shape is not None else []
+        if not units:
             raise Refusal('This project has nothing to train.')
+        on = enabled_fields(project.get('config'))
+        units = [u for u in units if u.id in on]
+        if not units:
+            raise Refusal('Training is off for this project.')
         states = self.records.states(project_id)
-        known = [states[f.id].get('eligible') for f in shape.gloss_fields
-                 if f.id in states and states[f.id].get('eligible') is not None]
+        known = [states[u.id].get('eligible') for u in units
+                 if u.id in states and states[u.id].get('eligible') is not None]
         minimum = settings.current().minimum_sentences
-        if len(known) == len(shape.gloss_fields) and all(n < minimum for n in known):
+        if len(known) == len(units) and all(n < minimum for n in known):
             raise Refusal(f'Not enough checked sentences yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
@@ -475,9 +496,8 @@ class Host:
         shape = igt_shape(project)
         if shape is not None:
             self.reload_settings()
-            publish(self.sync_client, project, project_status(self.home, project_id,
-                                                              [f.id for f in shape.gloss_fields],
-                                                              published_about(project)),
+            units = shown_units(shape, self.records, project_id, self.translating)
+            publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project)),
                     checked_at=now_iso())
         return {'unitId': unit_id, 'runId': now}
 

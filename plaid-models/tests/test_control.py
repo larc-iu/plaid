@@ -164,14 +164,14 @@ def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
     _home, host, started = setup(tmp_path, n_b=2)
     assert ask(host, 'pb', {'action': 'train'}).errors == [
         'Not enough checked sentences yet: a training needs 10.']
-    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'enabled': False}
+    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {}}
     assert ask(host, 'pa', {'action': 'train'}).errors == ['Training is off for this project.']
     # A project with training on and no pass yet may ask.
     host.sync_client.projects_by_id['pc'] = project('pc')
     assert ask(host, 'pc', {'action': 'train'}).results[0]['started'] is True
     host.train_command = None
     host._trainings.clear()
-    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'enabled': True}
+    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
     assert ask(host, 'pa', {'action': 'train'}).errors == ['This server cannot start a training.']
     assert started == [['train', '--project', 'pc']]
 

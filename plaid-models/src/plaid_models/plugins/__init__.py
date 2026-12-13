@@ -20,6 +20,21 @@ host looks up with ``getattr`` and skips when absent:
 - ``can_train(examples) -> bool``: False when the train side, though large
   enough, gives the model nothing to train on. The field then ends
   ``not-enough-data`` with reason ``nothing-to-score``.
+- ``task``: the task it trains, ``gloss`` (the default) or ``translation``
+  (``plaid_models.tasks``). The trainer runs one plug-in per task.
+- ``language_problem(tag) -> Optional[str]`` (translation): None when it can
+  train for a field whose confirmed language is ``tag`` (a BCP 47 tag, or
+  None for a field with none), else the reason code: ``no-language`` or
+  ``language-not-supported``. Without it, a field with no language is
+  ``no-language`` and any tag will do.
+
+A translation plug-in differs from a gloss one in three places. Its
+``score`` gives ``metrics.translation_scores`` (``chrf``, ``bleu``,
+``sentence_count``, ``predicted_sentences``) and report rows as
+``plaid_models.reports`` describes them. Its ``recipe`` takes the unit's
+language tag after the examples. Its ``handle`` finds
+``request_data['translation_field']`` set to the field's name, and writes
+by the translate service's contract (``plugins.translation``).
 """
 
 import argparse
@@ -32,7 +47,8 @@ from ..project import IgtShape
 
 @dataclass
 class FieldContext:
-    """One gloss field of one project, as a plug-in reads or serves it."""
+    """One unit's field of one project (a gloss field, or the translation
+    field), as a plug-in reads or serves it."""
     client: Any
     project: dict
     shape: IgtShape
@@ -42,6 +58,8 @@ class FieldContext:
     translation_field: Optional[str]
     #: The type each vocabulary entry goes by (plaid_client ``project_entry_types``).
     entry_types: Dict[str, str] = field(default_factory=dict)
+    #: A translation unit's field's confirmed language (a BCP 47 tag), or None.
+    language: Optional[str] = None
 
     @property
     def project_id(self) -> str:
@@ -59,6 +77,8 @@ class RequestContext:
     project_id: str
     field_id: str
     field_name: str
+    #: The project's IGT layers as read for the request, when the host read them.
+    shape: Optional[IgtShape] = None
 
 
 @runtime_checkable
@@ -127,7 +147,9 @@ class ModelPlugin(Protocol):
 def registry() -> Dict[str, type]:
     from .cwomp import CwompPlugin
     from .lookup import LookupPlugin
-    return {CwompPlugin.name: CwompPlugin, LookupPlugin.name: LookupPlugin}
+    from .memory import MemoryPlugin
+    from .nllb import NllbPlugin
+    return {c.name: c for c in (CwompPlugin, LookupPlugin, MemoryPlugin, NllbPlugin)}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

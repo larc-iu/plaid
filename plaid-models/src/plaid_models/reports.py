@@ -11,6 +11,13 @@ entry per held-out example, in order, ``{"id": sentence id, "words":
 is the plug-in's own verdict, the one its score counts. A plug-in that
 returns none leaves its runs without a report.
 
+A translation plug-in's ``sentences`` are one entry per held-out example,
+in order, ``{"id", "position", "source", "glosses", "reference",
+"prediction", "chrf"}``: the sentence's words and its gloss line (None when
+it has none) as the model read them, the checked translation, the model's
+(empty when it gave none) and the sentence's own chrF. Its report holds
+``task: "translation"`` and those rows with their document ids.
+
 A report is kept for each run a field's history shows (``history_length``
 in ``settings``) and for the kept models, and deleted with the run's entry
 when it falls off.
@@ -54,6 +61,27 @@ def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> 
             'mixUps': mix_ups, 'sentences': sentences}
 
 
+TRANSLATION = 'translation'
+
+
+def one_line(text) -> str:
+    """A text as one line of a tab-separated table: tabs and line breaks become spaces."""
+    return ' '.join(str(text or '').replace('\t', ' ').splitlines())
+
+
+def build_translation_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> dict:
+    """The stored report of a translation run from the plug-in's ``sentences``."""
+    sentences = []
+    for row in rows or []:
+        glosses = row.get('glosses')
+        sentences.append({'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
+                          'position': row.get('position'), 'source': one_line(row.get('source')),
+                          'glosses': one_line(glosses) if glosses else None,
+                          'reference': one_line(row.get('reference')), 'prediction': one_line(row.get('prediction')),
+                          'chrf': row.get('chrf')})
+    return {'version': REPORT_VERSION, 'task': TRANSLATION, 'runId': run_id, 'sentences': sentences}
+
+
 def _analysis(a) -> Optional[dict]:
     if not isinstance(a, dict):
         return None
@@ -79,11 +107,17 @@ def report_page(report: dict, offset: int = 0, limit: int = PAGE_DEFAULT, wrong_
     mix-ups on every page, then up to ``limit`` sentences from ``offset``
     (only those with a wrong word unless ``wrong_only`` is false)."""
     all_sentences = report.get('sentences') or []
-    chosen = [s for s in all_sentences if s.get('wrongWords')] if wrong_only else all_sentences
+    translation = report.get('task') == TRANSLATION
+    # A translation is never simply right or wrong, so wrong_only does not apply to it.
+    chosen = [s for s in all_sentences if s.get('wrongWords')] if wrong_only and not translation else all_sentences
     offset = max(0, int(offset))
     limit = min(PAGE_MAX, max(1, int(limit)))
     page = chosen[offset:offset + limit]
     end = offset + len(page)
+    if translation:
+        return {'runId': report.get('runId'), 'task': TRANSLATION, 'heldOutSentences': len(all_sentences),
+                'total': len(chosen), 'offset': offset, 'nextOffset': end if end < len(chosen) else None,
+                'sentences': page}
     return {'runId': report.get('runId'),
             'heldOutSentences': len(all_sentences),
             'wrongSentences': sum(1 for s in all_sentences if s.get('wrongWords')),

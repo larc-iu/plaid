@@ -9,7 +9,8 @@ from typing import Iterable, List, Optional, Set
 from . import settings
 from .split import Split
 
-#: The score a model is judged by. Higher is better.
+#: The score a gloss model is judged by. Higher is better. Each task's is in
+#: ``tasks.TASKS``.
 METRIC = 'word_accuracy'
 
 # Decisions
@@ -23,6 +24,7 @@ ASKED = 'asked'
 GREW = 'grew'
 HELD_OUT_CHANGED = 'held-out-changed'
 PLUGIN_CHANGED = 'plugin-changed'
+LANGUAGE_CHANGED = 'language-changed'
 UNCHANGED = 'unchanged'
 FAILED_ON_THIS_DATA = 'failed-on-this-data'
 TOO_FEW_SENTENCES = 'too-few-sentences'
@@ -38,6 +40,8 @@ class Active:
     held_out_ids: tuple
     #: The plug-in's training version its comparison basis was trained with.
     training_version: Optional[str] = None
+    #: The language its basis was trained for (a translation unit's), or None.
+    language: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -57,7 +61,7 @@ def next_training_at(basis_eligible: int) -> int:
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
          failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False,
-         training_version: Optional[str] = None) -> Decision:
+         training_version: Optional[str] = None, language: Optional[str] = None) -> Decision:
     """Whether to train a field now. ``eligible`` counts its eligible
     sentences, ``split`` is the split they make today, ``active`` the model
     in use (None for none). ``failed_digest`` is the data digest of the last
@@ -65,7 +69,9 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     until it changes. ``force`` is a maintainer's Train now: it trains
     without the growth wait and on data a run failed on, but never under
     the minimum or with nothing to score. ``training_version`` is the
-    plug-in's: a model whose basis was trained with another trains again."""
+    plug-in's: a model whose basis was trained with another trains again.
+    ``language`` is a translation unit's field's language: a model whose
+    basis was trained for another trains again."""
     if eligible < settings.current().minimum_sentences:
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
     if not split.scorable:
@@ -74,6 +80,8 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
         reason = NO_MODEL
     elif active.plugin != plugin or active.training_version != training_version:
         reason = PLUGIN_CHANGED
+    elif active.language != language:
+        reason = LANGUAGE_CHANGED
     elif active.split_unit != split.unit or tuple(active.held_out_ids) != tuple(split.held_out_ids):
         reason = HELD_OUT_CHANGED
     elif eligible >= next_training_at(active.eligible):
@@ -99,9 +107,10 @@ INCUMBENT_SAW_HELD_OUT = 'incumbent-trained-on-held-out'
 INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 
 
-def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: bool = True) -> Decision:
+def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: bool = True,
+           metric: str = METRIC) -> Decision:
     """Whether the candidate replaces the incumbent, both scored on the same
-    current held-out set. Higher ``METRIC`` wins, and a tie keeps the
+    current held-out set. Higher ``metric`` (the unit's task's main score) wins, and a tie keeps the
     incumbent. An incumbent that trained on part of today's held-out set (the
     split changed unit since), or that could not be scored, is no
     comparison, and the candidate goes in."""
@@ -109,9 +118,9 @@ def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: boo
         return Decision(PROMOTE, FIRST_MODEL)
     if not incumbent_comparable:
         return Decision(PROMOTE, INCUMBENT_SAW_HELD_OUT)
-    if incumbent.get(METRIC) is None:
+    if incumbent.get(metric) is None:
         return Decision(PROMOTE, INCUMBENT_UNSCORED)
-    if (candidate.get(METRIC) or 0) > incumbent[METRIC]:
+    if (candidate.get(metric) or 0) > incumbent[metric]:
         return Decision(PROMOTE, BETTER)
     return Decision(KEEP, NOT_BETTER)
 

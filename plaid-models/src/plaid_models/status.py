@@ -43,6 +43,7 @@ from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 from . import settings
 from .planner import KEEP, next_training_at
 from .project import STATUS_KEY
+from .tasks import GLOSS, TRANSLATION, project_units
 
 STATUS_VERSION = 2
 SERVICE_PREFIX = 'trained-'
@@ -50,7 +51,7 @@ SERVICE_PREFIX = 'trained-'
 #: span layer id is a UUID, so it never collides with a model's channel id.
 CONTROL_SERVICE_ID = SERVICE_PREFIX + 'models'
 #: The task code of a model over a gloss field.
-GLOSS_TASK = 'gloss'
+GLOSS_TASK = GLOSS
 
 
 def service_id_for(field_id: str) -> str:
@@ -101,21 +102,39 @@ def extra_scores(scores: Optional[dict]) -> dict:
     return {out: scores[key] for key, out in EXTRA_SCORES if key in scores}
 
 
-def _scores(scores: Optional[dict]) -> dict:
+#: A translation unit's scores, main first: the record's key and the code the
+#: status's ``scores`` list names it by. Definitions in ``plaid_models.metrics``.
+TRANSLATION_SCORES = (('chrf', 'chrf'), ('bleu', 'bleu'))
+#: Each task's main score code, as a unit names it in ``mainScore``.
+MAIN_SCORE = {TRANSLATION: 'chrf'}
+
+
+def score_list(scores: Optional[dict]) -> list:
+    """A translation run's scores as the status and the report give them:
+    ``[{"key": code, "value": number or null}]``, main first, only the keys
+    the run has."""
     scores = scores or {}
+    return [{'key': out, 'value': scores[key]} for key, out in TRANSLATION_SCORES if key in scores]
+
+
+def _scores(scores: Optional[dict], task: str = GLOSS) -> dict:
+    scores = scores or {}
+    if task == TRANSLATION:
+        return {'scores': score_list(scores)}
     return {'wordAccuracy': scores.get('word_accuracy'), 'heldOutWords': scores.get('words'),
             'heldOutCorrectWords': scores.get('correct'), **extra_scores(scores)}
 
 
-def model_status(run: dict) -> dict:
+def model_status(run: dict, task: str = GLOSS) -> dict:
     split = run.get('split') or {}
     return {'runId': run['id'], 'serviceId': service_id_for(run['field_id']), 'plugin': run['plugin'],
             'trainedAt': run.get('finished_at'), 'trainSentences': split.get('train'),
-            'heldOutSentences': split.get('held_out'), **_scores(run.get('scores')), 'split': split.get('unit')}
+            'heldOutSentences': split.get('held_out'), **_scores(run.get('scores'), task),
+            'split': split.get('unit')}
 
 
 def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: bool,
-                  has_recipe: bool = False) -> dict:
+                  has_recipe: bool = False, task: str = GLOSS) -> dict:
     """One training of a unit as its history shows it, with the run's own
     held-out set and scores (and the incumbent's on the same set, when it
     was compared)."""
@@ -129,11 +148,11 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
            'outcome': outcome, 'eligibleSentences': run.get('eligible'), 'split': split.get('unit'),
            'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')}
     if outcome != 'failed':
-        out.update(_scores(run.get('scores')))
+        out.update(_scores(run.get('scores'), task))
         # Only when it was scored on this run's held-out set: not when it
         # trained on part of it, or could not be scored.
         if run.get('incumbent_run_id') and run.get('incumbent_scores'):
-            out['incumbent'] = {'runId': run['incumbent_run_id'], **_scores(run.get('incumbent_scores'))}
+            out['incumbent'] = {'runId': run['incumbent_run_id'], **_scores(run.get('incumbent_scores'), task)}
     out['inUse'] = run['id'] == active_id
     # A kept model other than the one in use, which a maintainer may put in use.
     out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
@@ -150,18 +169,26 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
 def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dict[str, Optional[dict]],
                  *, next_at: Optional[Dict[str, int]] = None, histories: Optional[Dict[str, list]] = None,
                  split: Optional[dict] = None, tasks: Optional[Dict[str, str]] = None,
-                 layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None) -> dict:
+                 layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None,
+                 abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
     each unit's history, ``split`` the project's ``{unit, held_out_documents}``.
     A unit's task defaults to gloss and its layer to its own id. ``about``
-    is the plug-in's word on its model, the same in every unit."""
+    is the plug-in's word on its model, the same in every unit, and
+    ``abouts`` the same per unit, before it. ``languages`` is a translation
+    unit's field's confirmed language."""
     out_units = {}
     for uid in units:
         st = states.get(uid) or {}
-        entry = {'task': (tasks or {}).get(uid, GLOSS_TASK), 'layerId': (layers or {}).get(uid, uid),
+        task = (tasks or {}).get(uid, GLOSS_TASK)
+        entry = {'task': task, 'layerId': (layers or {}).get(uid, uid),
                  'state': st.get('state') or 'not-enough-data'}
+        if task in MAIN_SCORE:
+            entry['mainScore'] = MAIN_SCORE[task]
+        if (languages or {}).get(uid):
+            entry['language'] = languages[uid]
         if st.get('reason'):
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
@@ -171,10 +198,11 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         entry['nextTrainingSentences'] = (next_at or {}).get(uid, minimum)
         run = active_runs.get(uid)
         if run:
-            entry['model'] = model_status(run)
+            entry['model'] = model_status(run, task)
         entry['history'] = list((histories or {}).get(uid) or [])
-        if about:
-            entry['about'] = {k: about[k] for k in ('name', 'description', 'citation', 'url') if about.get(k)}
+        said = (abouts or {}).get(uid) or about
+        if said:
+            entry['about'] = {k: said[k] for k in ('name', 'description', 'citation', 'url') if said.get(k)}
         out_units[uid] = entry
     status = {'version': STATUS_VERSION, 'serviceId': CONTROL_SERVICE_ID}
     if split:
@@ -198,11 +226,14 @@ def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) 
     return shown + older
 
 
-def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None) -> dict:
-    """The status of a project's gloss fields from the records and the
-    reports in ``home``."""
+def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None, *,
+                   tasks: Optional[Dict[str, str]] = None, languages: Optional[Dict[str, str]] = None,
+                   abouts: Optional[Dict[str, dict]] = None) -> dict:
+    """The status of a project's units (``field_ids``, gloss fields unless
+    ``tasks`` says otherwise) from the records and the reports in ``home``."""
     records = home.records
     field_ids = list(field_ids)
+    tasks = tasks or {}
     actives, next_at, histories = {}, {}, {}
     for fid in field_ids:
         a = records.active(project_id, fid)
@@ -215,15 +246,39 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
                 if a else [])
         recipes = records.recipe_ids(project_id, fid)
         histories[fid] = [history_entry(r, a.run_id if a else None, kept,
-                                        home.report_path(project_id, fid, r['id']).is_file(), r['id'] in recipes)
+                                        home.report_path(project_id, fid, r['id']).is_file(), r['id'] in recipes,
+                                        tasks.get(fid, GLOSS))
                           for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
-                        split=split, about=about)
+                        split=split, about=about, tasks=tasks, languages=languages, abouts=abouts)
+
+
+def shown_units(shape, records, project_id: str, translating: bool = False) -> list:
+    """The units a project's status shows: every gloss field, and the
+    translation field when this process trains translation or the records
+    already know its unit (a pass that trained it once)."""
+    units = project_units(shape, (GLOSS, TRANSLATION))
+    known = set(records.field_ids(project_id))
+    return [u for u in units if u.task == GLOSS or translating or u.id in known]
+
+
+def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]] = None) -> dict:
+    """``project_status`` over ``units`` (tasks.Unit)."""
+    return project_status(home, project_id, [u.id for u in units], tasks={u.id: u.task for u in units},
+                          languages={u.id: u.language for u in units if u.language}, abouts=abouts)
 
 
 def published_status(project: dict) -> Optional[dict]:
     return read_igt(project.get('config'), STATUS_KEY)
+
+
+def published_abouts(project: dict) -> Dict[str, dict]:
+    """Each unit's ``about`` as the project's status has it, by unit id.
+    Only a training pass knows a unit's plug-in, so a status written
+    between passes carries these forward."""
+    units = (published_status(project) or {}).get('units') or {}
+    return {uid: u['about'] for uid, u in units.items() if isinstance(u, dict) and u.get('about')}
 
 
 def published_about(project: dict) -> Optional[dict]:

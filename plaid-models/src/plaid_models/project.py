@@ -1,5 +1,5 @@
 """What plaid-models reads off a project: whether it is an IGT project,
-whether trained models are switched off, its IGT layers, and its gloss
+which of its fields have trained models switched on, its IGT layers, and its gloss
 fields, found by role and named by id.
 
 A gloss field is a Morpheme-scope span layer whose stored Lexicon field
@@ -15,8 +15,8 @@ from plaid_client.roles import ROLES, find_by_role
 from plaid_client.workflows.igt.config import (CORE_VOCAB_FIELDS, normalize_vocab_fields, read_igt,
                                                read_lexicon_field, read_scope, read_vocab_fields)
 
-#: ``config.igt.trainedModels``: the switch the app writes, ``{"enabled": true}``
-#: turning trained models on for the project. Absent, or anything else, is off.
+#: ``config.igt.trainedModels``: the switches the app writes, one per field,
+#: ``{"fields": {"<layer id>": true}}``. A field not mapped to exactly true is off.
 SWITCH_KEY = 'trainedModels'
 #: ``config.igt.trainedModelsStatus``: what the trainer publishes for the app.
 #: A key of its own, so the app's write of the switch and the trainer's write
@@ -28,6 +28,10 @@ STATUS_KEY = 'trainedModelsStatus'
 SPLIT_KEY = 'trainedModelsSplit'
 
 GLOSS_ROLE = 'gloss'
+#: ``config.igt.language`` on a translation field's span layer: the BCP 47 tag
+#: of the language its translations are in, written by the app once a person
+#: confirmed it.
+LANGUAGE_KEY = 'language'
 TRANSLATION_ROLE = 'translation'
 
 
@@ -36,11 +40,25 @@ def is_igt(config) -> bool:
     return read_igt(config, 'initialized') is True
 
 
-def models_enabled(config) -> bool:
-    """Whether trained models are on for the project: off unless
-    ``config.igt.trainedModels.enabled`` is exactly true."""
+def enabled_fields(config) -> set:
+    """The layer ids of the fields a model is trained for:
+    ``config.igt.trainedModels`` is ``{"fields": {"<layer id>": true}}``, and a
+    field is on only when its id maps to exactly true. Anything else is off."""
     switch = read_igt(config, SWITCH_KEY)
-    return isinstance(switch, dict) and switch.get('enabled') is True
+    fields = switch.get('fields') if isinstance(switch, dict) else None
+    if not isinstance(fields, dict):
+        return set()
+    return {k for k, v in fields.items() if isinstance(k, str) and v is True}
+
+
+def field_enabled(config, field_id: str) -> bool:
+    """Whether a model is trained for the field with this layer id."""
+    return field_id in enabled_fields(config)
+
+
+def models_enabled(config) -> bool:
+    """Whether a model is trained for any field of the project."""
+    return bool(enabled_fields(config))
 
 
 def read_overrides(config) -> Dict[str, str]:
@@ -71,6 +89,9 @@ def entry_roles_by_key(vocabs) -> Dict[str, str]:
 class Field:
     id: str
     name: str
+    #: A translation field's language as a person confirmed it, a BCP 47 tag
+    #: (``config.igt.language`` on its span layer), or None. Never read from a name.
+    language: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +111,19 @@ class IgtShape:
     def field(self, field_id) -> Optional[Field]:
         return next((f for f in self.gloss_fields if f.id == field_id), None)
 
+    def unit_field(self, unit_id) -> Optional[Field]:
+        """The field a unit works on: a gloss field, or the translation field."""
+        if self.translation is not None and self.translation.id == unit_id:
+            return self.translation
+        return self.field(unit_id)
+
+
+def read_language(config) -> Optional[str]:
+    """A sentence field's confirmed language, ``config.igt.language``: a
+    non-empty string, or None."""
+    tag = read_igt(config, LANGUAGE_KEY)
+    return tag.strip() if isinstance(tag, str) and tag.strip() else None
+
 
 def igt_shape(project) -> Optional[IgtShape]:
     """The project's IGT layers, or None when it has no baseline text layer
@@ -103,7 +137,7 @@ def igt_shape(project) -> Optional[IgtShape]:
     gloss = [Field(sl['id'], sl['name']) for sl in morph.get('span_layers') or []
              if read_scope(sl.get('config')) == 'Morpheme'
              and roles.get(read_lexicon_field(sl.get('config'))) == GLOSS_ROLE]
-    translations = [Field(sl['id'], sl['name']) for sl in sent.get('span_layers') or []
+    translations = [Field(sl['id'], sl['name'], read_language(sl.get('config'))) for sl in sent.get('span_layers') or []
                     if read_scope(sl.get('config')) == 'Sentence'
                     and read_igt(sl.get('config'), 'sentenceRole') == TRANSLATION_ROLE]
     # Only when one field holds the role, as the app fills a field parameter.

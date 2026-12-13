@@ -80,7 +80,6 @@ def seed(client, docs):
 
     with client.batched() as b:
         b.projects.set_config(pid, 'igt', 'initialized', True)
-        b.projects.set_config(pid, 'igt', 'trainedModels', {'enabled': True})
         for v in raw['vocabs']:
             b.vocab_layers.create(pid, v['name'], id=mint(v['id']))
             b.vocab_layers.set_config(ids[v['id']], 'igt', 'fields', v['config']['igt']['fields'])
@@ -101,6 +100,7 @@ def seed(client, docs):
                 b.span_layers.create(ids[tk['id']], sl['name'], id=mint(sl['id']))
                 for k, val in sl['config']['igt'].items():
                     b.span_layers.set_config(ids[sl['id']], 'igt', k, val)
+        b.projects.set_config(pid, 'igt', 'trainedModels', {'fields': {ids[F.GLOSS]: True}})
         for d in docs:
             _document(b, pid, d, ids, mint)
     return pid, ids
@@ -211,7 +211,7 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
             assert person == [('di', 'Y'), ('ke', 'X')]
 
             # --- the off switch ---
-            admin.projects.set_config(pid, 'igt', 'trainedModels', {'enabled': False})
+            admin.projects.set_config(pid, 'igt', 'trainedModels', {'fields': {}})
             host.sync()
             assert host.channels == {}
             # Forgotten: no member sees it, and an admin sees only the

@@ -28,7 +28,7 @@ def project(config=None, second_gloss=False, gloss_name='Gloss'):
                             'config': {'igt': {'scope': 'Morpheme', 'lexiconField': 'glossFr'}}})
     return {
         'id': PID, 'name': 'Demo',
-        'config': {'igt': {'initialized': True, 'trainedModels': {'enabled': True},
+        'config': {'igt': {'initialized': True, 'trainedModels': {'fields': {GLOSS: True, GLOSS2: True}},
                            **((config or {}).get('igt') or {})}},
         'vocabs': [{'id': VOCAB, 'name': 'Lexicon', 'config': {'igt': {'fields': {
             'gloss': {'inline': True, 'role': 'gloss'}, 'glossFr': {'inline': True, 'role': 'gloss'},

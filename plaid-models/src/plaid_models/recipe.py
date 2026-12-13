@@ -3,7 +3,8 @@ again, recorded when it starts.
 
 A recipe is a flat ordered list of ``(group, key, value)`` rows. Each value
 is a string, a number, a boolean, or None when not known. The groups the
-trainer writes are ``run``, ``plugin``, ``code``, ``settings``, ``split``
+trainer writes are ``run``, ``unit`` (the task, and a translation unit's
+language), ``plugin``, ``code``, ``settings``, ``split``
 and ``split.overrides``. A plug-in adds its own rows (``ModelPlugin.recipe``),
 so the trainer never knows a plug-in's keys.
 
@@ -67,18 +68,25 @@ def library_version(name: str) -> Optional[str]:
 def settings_rows(s: Optional[settings.Settings] = None) -> List[Row]:
     """Every setting as used, defaults included, named as in settings.toml."""
     s = s or settings.current()
-    rows = [('settings', f.name, getattr(s, f.name)) for f in fields(s) if f.name != 'cwomp']
-    return rows + [('settings', f'cwomp.{f.name}', getattr(s.cwomp, f.name)) for f in fields(s.cwomp)]
+    rows = [('settings', f.name, getattr(s, f.name)) for f in fields(s) if f.name not in settings.TABLES]
+    for table in settings.TABLES:
+        own = getattr(s, table)
+        rows += [('settings', f'{table}.{f.name}', getattr(own, f.name)) for f in fields(own)]
+    return rows
 
 
 def training_recipe(*, plugin, trigger: Optional[str], digest: str, split, eligible: int,
-                    overrides: dict, train_examples: Iterable[dict]) -> List[Row]:
-    """The recipe of a training about to start."""
+                    overrides: dict, train_examples: Iterable[dict], task: str = 'gloss',
+                    language: Optional[str] = None) -> List[Row]:
+    """The recipe of a training about to start, for a unit of ``task``
+    (with its field's language, for a translation unit)."""
     s = settings.current()
     commit, dirty = code_version()
     rows: List[Row] = [
         ('run', 'trigger', trigger),
         ('run', 'dataDigest', digest),
+        ('unit', 'task', task),
+        *([('unit', 'language', language)] if language is not None else []),
         ('plugin', 'id', plugin.name),
         ('plugin', 'version', plugin.version),
         ('plugin', 'trainingVersion', getattr(plugin, 'training_version', None)),
@@ -98,7 +106,8 @@ def training_recipe(*, plugin, trigger: Optional[str], digest: str, split, eligi
     ]
     own = getattr(plugin, 'recipe', None)
     if own:
-        rows += [(str(g), str(k), v) for g, k, v in own(list(train_examples))]
+        made = own(list(train_examples), language) if task == 'translation' else own(list(train_examples))
+        rows += [(str(g), str(k), v) for g, k, v in made]
     return [(g, k, plain(v)) for g, k, v in rows]
 
 

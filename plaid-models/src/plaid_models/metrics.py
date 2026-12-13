@@ -45,6 +45,7 @@ of forms) is right, of those the words whose glosses are right too, and the
 words the model proposed any analysis for (``predicted_words``).
 """
 
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -137,3 +138,169 @@ def analysis_scores(sentences: Iterable[Iterable[dict]]) -> dict:
         'gloss_correct_among_segmented_words': gloss_right,
         'predicted_words': predicted_words,
     }
+
+
+# --- translation ------------------------------------------------------------------
+#
+# chrF and BLEU as sacreBLEU 2.x computes them by default, at corpus level,
+# so that the numbers compare with published ones. No sacreBLEU is imported:
+# both are written out here from its code.
+#
+# chrF (``sacrebleu.metrics.chrf.CHRF`` with its defaults: char_order 6,
+# word_order 0, beta 2, lowercase off, whitespace off, eps_smoothing off,
+# which is Popović's chrF++.py definition). Whitespace is removed from each
+# line, and per order n from 1 to 6 the character n-grams of hypothesis and
+# reference are counted. A sentence's statistics are per order (hypothesis
+# n-grams, reference n-grams, matched n-grams, matches clipped by the
+# reference's count). With several references the one giving the sentence
+# the best chrF is kept. The corpus sums the statistics over sentences. The
+# score: precision and recall per order, averaged over the orders where both
+# sides have n-grams, then F-beta of the two averages, times 100.
+#
+# BLEU (``sacrebleu.metrics.bleu.BLEU`` with its defaults: tokenize 13a,
+# smooth_method exp, max_ngram_order 4, lowercase off, effective_order off).
+# Each line is tokenised by mteval-v13a's rules (``Tokenizer13a``), word
+# n-grams up to 4 are counted, matches are clipped by the most any reference
+# has, the reference length is the closest reference's (the shorter on a
+# tie), and the brevity penalty applies when the corpus's hypotheses are
+# shorter than its references. An order with no match counts 100 / (2^k *
+# total) for its k-th such order (exp smoothing). No match at all is 0.
+
+CHRF_ORDER = 6
+CHRF_BETA = 2
+BLEU_ORDER = 4
+
+
+def _char_ngrams(line: str, n: int) -> Counter:
+    line = ''.join(line.split())
+    return Counter(line[i:i + n] for i in range(len(line) - n + 1))
+
+
+def chrf_statistics(hypothesis: str, reference: str) -> List[int]:
+    """[hyp, ref, match] per order, flattened, for one pair."""
+    out = []
+    for n in range(1, CHRF_ORDER + 1):
+        h, r = _char_ngrams(hypothesis, n), _char_ngrams(reference, n)
+        out += [sum(h.values()), sum(r.values()), sum((h & r).values())]
+    return out
+
+
+def chrf_from_statistics(stats: Sequence[int]) -> float:
+    """sacreBLEU's ``CHRF._compute_f_score`` with eps_smoothing off: 0 to 100."""
+    factor = CHRF_BETA ** 2
+    avg_prec = avg_rec = 0.0
+    effective = 0
+    for i in range(CHRF_ORDER):
+        n_hyp, n_ref, n_match = stats[3 * i:3 * i + 3]
+        if n_hyp > 0 and n_ref > 0:
+            avg_prec += n_match / n_hyp
+            avg_rec += n_match / n_ref
+            effective += 1
+    if effective:
+        avg_prec /= effective
+        avg_rec /= effective
+    if avg_prec + avg_rec:
+        return 100 * (1 + factor) * avg_prec * avg_rec / (factor * avg_prec + avg_rec)
+    return 0.0
+
+
+def _best_chrf_statistics(hypothesis: str, references: Sequence[str]) -> List[int]:
+    best, best_f = None, -1.0
+    for ref in references:
+        stats = chrf_statistics(hypothesis, ref)
+        f = chrf_from_statistics(stats)
+        if f > best_f:
+            best, best_f = stats, f
+    return best
+
+
+def sentence_chrf(hypothesis: str, reference: str) -> float:
+    return chrf_from_statistics(chrf_statistics(hypothesis, reference))
+
+
+def corpus_chrf(hypotheses: Sequence[str], references: Sequence[Sequence[str]]) -> Optional[float]:
+    """Corpus chrF of ``hypotheses``, each with its own list of references.
+    None with no sentence."""
+    if not hypotheses:
+        return None
+    total = [0] * (3 * CHRF_ORDER)
+    for hyp, refs in zip(hypotheses, references):
+        total = [a + b for a, b in zip(total, _best_chrf_statistics(hyp, refs))]
+    return chrf_from_statistics(total)
+
+
+_13A = [
+    (re.compile(r'([\{-\~\[-\` -\&\(-\+\:-\@\/])'), r' \1 '),
+    (re.compile(r'([^0-9])([\.,])'), r'\1 \2 '),
+    (re.compile(r'([\.,])([^0-9])'), r' \1 \2'),
+    (re.compile(r'([0-9])(-)'), r'\1 \2 '),
+]
+
+
+def tokenize_13a(line: str) -> str:
+    """sacreBLEU's ``Tokenizer13a``: mteval-v13a.pl's tokenisation."""
+    line = line.replace('<skipped>', '').replace('-\n', '').replace('\n', ' ')
+    if '&' in line:
+        line = line.replace('&quot;', '"').replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>')
+    line = f' {line} '
+    for pattern, repl in _13A:
+        line = pattern.sub(repl, line)
+    return ' '.join(line.split())
+
+
+def _word_ngrams(tokens: List[str]) -> Counter:
+    return Counter(tuple(tokens[i:i + n]) for n in range(1, BLEU_ORDER + 1) for i in range(len(tokens) - n + 1))
+
+
+def corpus_bleu(hypotheses: Sequence[str], references: Sequence[Sequence[str]]) -> Optional[float]:
+    """Corpus BLEU of ``hypotheses``, each with its own list of references,
+    0 to 100. None with no sentence."""
+    if not hypotheses:
+        return None
+    correct, total = [0] * BLEU_ORDER, [0] * BLEU_ORDER
+    sys_len = ref_len = 0
+    for hyp, refs in zip(hypotheses, references):
+        h = tokenize_13a(hyp.rstrip()).split()
+        rs = [tokenize_13a(r.rstrip()).split() for r in refs]
+        sys_len += len(h)
+        closest = None
+        for r in rs:
+            if closest is None or abs(len(r) - len(h)) < abs(closest - len(h)) or (
+                    abs(len(r) - len(h)) == abs(closest - len(h)) and len(r) < closest):
+                closest = len(r)
+        ref_len += closest or 0
+        most = Counter()
+        for r in rs:
+            most |= _word_ngrams(r)
+        for gram, count in _word_ngrams(h).items():
+            correct[len(gram) - 1] += min(count, most.get(gram, 0))
+            total[len(gram) - 1] += count
+    if sys_len < ref_len:
+        bp = math.exp(1 - ref_len / sys_len) if sys_len > 0 else 0.0
+    else:
+        bp = 1.0
+    if not any(correct):
+        return 0.0
+    precisions = [0.0] * BLEU_ORDER
+    smooth = 1.0
+    for n in range(BLEU_ORDER):
+        if total[n] == 0:
+            break
+        if correct[n] == 0:
+            smooth *= 2
+            precisions[n] = 100.0 / (smooth * total[n])
+        else:
+            precisions[n] = 100.0 * correct[n] / total[n]
+    return bp * math.exp(sum(math.log(p) if p > 0 else -9999999999 for p in precisions) / BLEU_ORDER)
+
+
+def translation_scores(pairs: Iterable[tuple]) -> dict:
+    """The held-out scores of a translation model from ``(prediction,
+    reference)`` pairs: corpus ``chrf`` (the main score) and ``bleu``, the
+    count scored (``sentence_count``) and the count it proposed a non-empty
+    translation for (``predicted_sentences``)."""
+    pairs = [(p or '', r or '') for p, r in pairs]
+    hyps = [p for p, _ in pairs]
+    refs = [[r] for _, r in pairs]
+    return {'chrf': corpus_chrf(hyps, refs), 'bleu': corpus_bleu(hyps, refs),
+            'sentence_count': len(pairs), 'predicted_sentences': sum(1 for p in hyps if p.strip())}

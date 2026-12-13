@@ -2,7 +2,7 @@
 model in use should have, what to open, close or reopen to get there, and
 which of the server's own ids a project still lists that nobody serves.
 
-A channel is one ``(project, gloss field)``, with its own service id
+A channel is one ``(project, unit)``, a gloss field or the translation field,, with its own service id
 (``status.service_id_for``) and its own ``extras``. Its extras ride the
 channel's query string, so a change to them (a newer model, a renamed
 field) is a reopen. A channel serving a request is left alone until the
@@ -20,6 +20,7 @@ from plaid_client.workflows.igt import ANALYZE_REQUEST_FIELDS
 
 from .project import Field
 from .status import SERVICE_PREFIX, service_id_for
+from .tasks import TRANSLATION, task_of
 
 #: The extras flag saying "offer me first when the project set no default
 #: for this task". Python's snake_case goes on the wire as
@@ -81,13 +82,35 @@ def query_bytes(service_name: str, description: str, extras: dict) -> int:
                                        'extras': json.dumps(transform_request(extras))}))
 
 
+def translation_summary_for(display_name: str, field_name: str, run: dict) -> str:
+    """A translation channel's summary, in Markdown: what it is, when it was
+    trained, and its chrF on the project's held-out sentences, with the count."""
+    trained = (run.get('finished_at') or '')[:10]
+    out = (f'**{display_name}**, trained on this project\'s translations on {trained}, drafts a free '
+           f'translation of each sentence into the {field_name} field, from its words and any glosses.')
+    scores = run.get('scores') or {}
+    chrf, n = scores.get('chrf'), scores.get('sentence_count')
+    if chrf is not None and n:
+        out += f'\n\nchrF on {n} held-out sentences: {chrf:.1f} (0 to 100, higher is better).'
+    out += ('\n\nIt fills sentences with no translation and replaces earlier machine drafts. Translations a '
+            'person wrote or confirmed are left alone unless Overwrite is on. Everything it writes is '
+            'stamped machine-made and shows as unverified until a person confirms it.')
+    return out
+
+
 def channel_spec(run: dict, f: Field, plugin) -> ChannelSpec:
-    """The channel a field's model in use should have."""
+    """The channel a unit's model in use should have: a gloss field's
+    analyzes, the translation field's translates."""
     name = f'{plugin.display_name} ({f.name}, trained here)'
-    description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
-    summary = summary_for(plugin.display_name, f.name, run)
-    extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(),
-                          extra={'request_fields': ANALYZE_REQUEST_FIELDS, PREFER_FLAG: True})
+    if task_of(plugin) == TRANSLATION:
+        description = f'Drafts free translations into {f.name}, learned from this project'
+        summary = translation_summary_for(plugin.display_name, f.name, run)
+        extra = {PREFER_FLAG: True}
+    else:
+        description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
+        summary = summary_for(plugin.display_name, f.name, run)
+        extra = {'request_fields': ANALYZE_REQUEST_FIELDS, PREFER_FLAG: True}
+    extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra)
     extras['version'] = plugin.version
     if query_bytes(name, description, extras) > MAX_QUERY_BYTES:
         extras['summary'] = summary.split('\n\n')[0]

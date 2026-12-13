@@ -212,7 +212,7 @@ def test_machine_values_never_train(tmp_path):
 
 
 def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
-    client = F.FakeClient(F.project({'igt': {'trainedModels': {'enabled': False}}}, second_gloss=True), docs(12))
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {}}}}, second_gloss=True), docs(12))
     home = Home(tmp_path)
     trainer(client, home).run()
     assert home.records.runs() == []
@@ -234,7 +234,7 @@ def test_a_field_switched_off_keeps_its_last_models_block(tmp_path):
     home = Home(tmp_path)
     trainer(client, home).run()
     model = status_of(client)['units'][F.GLOSS]['model']
-    client.project['config']['igt']['trainedModels'] = {'enabled': False}
+    client.project['config']['igt']['trainedModels'] = {'fields': {}}
     trainer(client, home).run()
     field = status_of(client)['units'][F.GLOSS]
     assert field['state'] == 'off' and field['model'] == model
@@ -341,11 +341,11 @@ def test_the_trainer_writes_the_status_key_and_nothing_else(tmp_path):
     trainer(client, home).run()
     client.docs.update({d['id']: d for d in docs(30, prefix='g')})
     trainer(client, home).run()
-    client.project['config']['igt']['trainedModels'] = {'enabled': False}
+    client.project['config']['igt']['trainedModels'] = {'fields': {}}
     trainer(client, home).run()
     assert client.config_writes
     assert {(ns, key) for ns, key, _ in client.config_writes} == {('igt', 'trainedModelsStatus')}
-    assert client.project['config']['igt']['trainedModels'] == {'enabled': False}
+    assert client.project['config']['igt']['trainedModels'] == {'fields': {}}
 
 
 def test_one_pass_at_a_time_per_home(tmp_path, monkeypatch):

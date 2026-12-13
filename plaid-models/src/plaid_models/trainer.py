@@ -1,12 +1,17 @@
 """One training pass over the projects, then exit. An operator's nightly
 timer runs it (``python -m plaid_models train``).
 
-Per IGT project that has trained models on, and per gloss field: read the
-eligible sentences (from the documents that changed since the last pass,
-the rest from the cache), split them, and decide (planner.py). A field
-that trains gets a run in the records, a model folder of its own, its
-score and the incumbent's on the same held-out set, and the better of the
-two in use. The project's status is published after each state change.
+Per IGT project and per unit (a gloss field, or the translation field, each
+trained by the plug-in given for its task): read the eligible sentences
+(from the documents that changed since the last pass, the rest from the
+cache), split them, and decide (planner.py). A unit whose field is not
+switched on is ``off``. A unit that trains gets a run in the records, a
+model folder of its own, its score and the incumbent's on the same held-out
+set, and the better of the two in use. The project's status is published
+after each state change.
+
+The records name a unit by its field's span layer id in their ``field_id``
+columns, whatever its task.
 """
 
 import contextlib
@@ -25,12 +30,13 @@ from . import planner, settings
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
-from .project import Field, IgtShape, igt_shape, is_igt, models_enabled, read_overrides
+from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import training_recipe
 from .records import now_iso
-from .reports import build_report, write_report
+from .reports import build_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
-from .status import compared_on, project_status, publish
+from .status import compared_on, publish, published_abouts, shown_units, units_status
+from .tasks import GLOSS, TASKS, TRANSLATION, Unit, predicts_nothing, project_units, task_of
 
 # Field states
 #: How often a pass waiting for another (``lock_wait_hours``) looks.
@@ -59,24 +65,31 @@ class PredictsNothing(Exception):
 def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
     """What a document's examples depend on beyond the document: the
     project's layers and their config, the vocabularies' field schemas,
-    the type each entry goes by, and the plug-in's reading. A change to any
-    of them reads every document again."""
+    the type each entry goes by, and the plug-ins' reading (``plugin`` is
+    one plug-in or a list of the pass's). A change to any of them reads
+    every document again."""
+    plugins = list(plugin) if isinstance(plugin, (list, tuple)) else [plugin]
     def layer(x):
         return {'id': x.get('id'), 'name': x.get('name'), 'config': x.get('config'),
                 'children': [layer(c) for k in ('token_layers', 'span_layers') for c in x.get(k) or []]}
     shape = {'layers': [layer(t) for t in project.get('text_layers') or []],
              'vocabs': [{'id': v.get('id'), 'config': v.get('config')} for v in project.get('vocabs') or []],
-             'entry_types': entry_types, 'plugin': [plugin.name, plugin.examples_version]}
+             'entry_types': entry_types, 'plugin': [plugins[0].name, plugins[0].examples_version]}
+    if len(plugins) > 1:
+        shape['more_plugins'] = [[p.name, p.examples_version] for p in plugins[1:]]
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: Dict[str, int],
-                split_unit: str, held_out_ids: Iterable[str]) -> str:
+                split_unit: str, held_out_ids: Iterable[str], language: Optional[str] = None) -> str:
     """What a failed run is not tried again on: the field, the plug-in and its
-    version (a fixed plug-in tries again), the documents' versions, and the
-    split (a changed held-out set tries again)."""
-    return hashlib.sha256(json.dumps([field_id, plugin_name, plugin_version, sorted(versions.items()),
-                                      split_unit, sorted(held_out_ids)]).encode()).hexdigest()
+    version (a fixed plug-in tries again), the documents' versions, the
+    split (a changed held-out set tries again), and a translation unit's
+    language (a changed language tries again)."""
+    payload = [field_id, plugin_name, plugin_version, sorted(versions.items()), split_unit, sorted(held_out_ids)]
+    if language is not None:
+        payload.append(language)
+    return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
 
 
 def trained_on(sp: Split, examples_by_document: Dict[str, List[dict]]) -> dict:
@@ -124,14 +137,28 @@ class ExampleCache:
 
 
 class Trainer:
-    def __init__(self, client, home: Home, plugins: Plugins, plugin_name: str, *,
+    def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
+                 translation_plugin: Optional[str] = None,
                  dry_run: bool = False, retry_failed: bool = False, force: bool = False,
                  log: Callable[[str], None] = print):
+        """``plugin_name`` trains the gloss units and ``translation_plugin``
+        the translation unit. Either may be None, and a task with none is not
+        trained (its units stay as the records have them)."""
         self.client = client
         self.home = home
         self.records = home.records
         self.plugins = plugins
-        self.plugin = plugins.get(plugin_name)
+        #: The plug-in of each task this pass trains.
+        self.task_plugins: Dict[str, object] = {}
+        for task, name in ((GLOSS, plugin_name), (TRANSLATION, translation_plugin)):
+            if name is None:
+                continue
+            plugin = plugins.get(name)
+            if task_of(plugin) != task:
+                raise SystemExit(f'The plug-in "{name}" trains {task_of(plugin)}, not {task}.')
+            self.task_plugins[task] = plugin
+        #: The gloss plug-in, or None.
+        self.plugin = self.task_plugins.get(GLOSS)
         self.dry_run = dry_run
         #: Train a field again even on the data its last run failed on (a
         #: failure of the machine rather than of the data, fixed since).
@@ -140,7 +167,7 @@ class Trainer:
         #: without the growth wait and even on data its last run failed on.
         self.force = force
         self.log = log
-        #: Per project id, per field id, what the pass decided (for a caller or a test).
+        #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
 
     # --- the pass ---------------------------------------------------------------
@@ -172,9 +199,10 @@ class Trainer:
     def run(self, project_ids: Optional[List[str]] = None) -> None:
         with self._locked():
             self._check_server()
-            preflight = getattr(self.plugin, 'preflight', None)
-            if preflight:
-                preflight()
+            for plugin in self.task_plugins.values():
+                preflight = getattr(plugin, 'preflight', None)
+                if preflight:
+                    preflight()
             if not self.dry_run:
                 # Scratch, and runs, a killed pass left behind.
                 shutil.rmtree(self.home.path / 'work', ignore_errors=True)
@@ -203,58 +231,69 @@ class Trainer:
     def _rescore_project(self, project_id: str) -> None:
         project = self.client.projects.get(project_id)
         shape = igt_shape(project)
-        if shape is None or not shape.gloss_fields:
+        if shape is None:
             return
-        kept = {f.id: [r for r in self.records.runs(project_id, f.id)
-                       if r['status'] == 'trained' and r['plugin'] == self.plugin.name and r.get('artifact_path')
-                       and not r.get('artifact_deleted') and Path(r['artifact_path']).is_dir()]
-                for f in shape.gloss_fields}
+        units = self._pass_units(shape)
+        kept = {u.id: [r for r in self.records.runs(project_id, u.id)
+                       if r['status'] == 'trained' and r['plugin'] == self.task_plugins[u.task].name
+                       and r.get('artifact_path') and not r.get('artifact_deleted')
+                       and Path(r['artifact_path']).is_dir()]
+                for u in units}
         if not any(kept.values()):
-            self.log(f'{project.get("name")} ({project_id}): no kept {self.plugin.name} model.')
+            names = ', '.join(p.name for p in self.task_plugins.values())
+            self.log(f'{project.get("name")} ({project_id}): no kept {names} model.')
             return
         entry_types = project_entry_types(self.client, project)
-        contexts = {f.id: FieldContext(self.client, project, shape, f.id, f.name,
-                                       shape.translation.name if shape.translation else None, entry_types)
-                    for f in shape.gloss_fields}
-        by_field, _ = self._examples(project, shape, contexts, entry_types)
-        for f in shape.gloss_fields:
-            by_doc = by_field[f.id]
+        contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
+        by_field, _ = self._examples(project, contexts, entry_types)
+        for u in units:
+            plugin = self.task_plugins[u.task]
+            by_doc = by_field[u.id]
 
             def held_out(recorded):
                 held = set(recorded.get('held_out_ids') or [])
                 if recorded.get('unit') == DOCUMENT:
                     return [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
                 return [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
-            for run in kept[f.id]:
+            for run in kept[u.id]:
                 recorded = run.get('split') or {}
                 examples = held_out(recorded)
                 if not examples:
-                    self.log(f'  {f.name} ({f.id}), run {run["id"]}: its held-out sentences are gone. Kept as it was.')
+                    self.log(f'  {u.name} ({u.id}), run {run["id"]}: its held-out sentences are gone. Kept as it was.')
                     continue
-                scores = dict(self.plugin.score(Path(run['artifact_path']), examples, self.log))
+                scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
                 rows = scores.pop('sentences', None)
                 if rows is not None:
                     document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
-                    write_report(self.home.report_path(project_id, f.id, run['id']),
-                                 build_report(run['id'], rows, document_of))
+                    write_report(self.home.report_path(project_id, u.id, run['id']),
+                                 _report(u.task, run['id'], rows, document_of))
                 # Its held-out count as scored now, so that its entry agrees with its report.
                 self.records.update_run(run['id'], scores=scores, split={**recorded, 'held_out': len(examples)})
-                self.log(f'  {f.name} ({f.id}), run {run["id"]}: held-out word accuracy {_pct(scores)} '
+                self.log(f'  {u.name} ({u.id}), run {run["id"]}: held-out {_score(u.task, scores)} '
                          f'on {len(examples)} sentences.')
             # The model block shows the model in use over the held-out set of
             # the later candidate that lost to it (status.shown_run): score it
             # again there too, as that candidate's incumbent scores.
-            a = self.records.active(project_id, f.id)
-            last = self.records.last_run(project_id, f.id, status='trained')
+            a = self.records.active(project_id, u.id)
+            last = self.records.last_run(project_id, u.id, status='trained')
             if (a and last and last.get('decision') == planner.KEEP and last.get('incumbent_run_id') == a.run_id
                     and last.get('incumbent_scores') and last['id'] != a.run_id):
                 inc = self.records.run(a.run_id)
                 examples = held_out(last.get('split') or {})
-                if examples and inc and inc.get('plugin') == self.plugin.name and not inc.get('artifact_deleted'):
-                    scores = dict(self.plugin.score(Path(inc['artifact_path']), examples, self.log))
+                if examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
+                    scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
                     scores.pop('sentences', None)
                     self.records.update_run(last['id'], incumbent_scores=scores)
         self._publish(project, shape)
+
+    def _pass_units(self, shape: IgtShape) -> List[Unit]:
+        """The units this pass trains: each of a task this pass has a plug-in for."""
+        return project_units(shape, self.task_plugins)
+
+    def _context(self, project, shape, unit: Unit, entry_types) -> FieldContext:
+        return FieldContext(self.client, project, shape, unit.id, unit.name,
+                            shape.translation.name if shape.translation else None, entry_types,
+                            language=unit.language if unit.task == TRANSLATION else None)
 
     def _check_server(self) -> None:
         """A home folder serves one Plaid server, the one its first pass
@@ -344,30 +383,30 @@ class Trainer:
             self.log(f'{label}: no IGT word, morpheme and sentence layers. Skipped.')
             return
         self._forget_gone_fields(project_id, shape)
-        if not models_enabled(project.get('config')):
-            self.log(f'{label}: trained models are off.')
-            if not self.dry_run:
-                for f in shape.gloss_fields:
-                    self.records.set_state(project_id, f.id, OFF)
-                self._publish(project, shape)
-            return
-        if not shape.gloss_fields:
-            self.log(f'{label}: no gloss field.')
+        units = self._pass_units(shape)
+        on = enabled_fields(project.get('config'))
+        if not self.dry_run:
+            for u in units:
+                if u.id not in on:
+                    self.records.set_state(project_id, u.id, OFF)
+        live = [u for u in units if u.id in on]
+        if not live:
+            self.log(f'{label}: no field has trained models on.' if units else f'{label}: nothing to train.')
             self._publish(project, shape)
             return
         entry_types = project_entry_types(self.client, project)
-        contexts = {f.id: FieldContext(self.client, project, shape, f.id, f.name,
-                                       shape.translation.name if shape.translation else None, entry_types)
-                    for f in shape.gloss_fields}
-        by_field, versions = self._examples(project, shape, contexts, entry_types)
+        # Every unit is read, the ones switched off too, so that the split
+        # does not change when a field is switched on or off.
+        contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
+        by_field, versions = self._examples(project, contexts, entry_types)
         overrides = read_overrides(project.get('config'))
         documents = sorted({d for by_doc in by_field.values() for d, exs in by_doc.items() if exs})
-        splits = {f.id: split(by_field[f.id], overrides, documents) for f in shape.gloss_fields}
+        splits = {u.id: split(by_field[u.id], overrides, documents) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits)
         self.decisions[project_id] = {}
-        for f in shape.gloss_fields:
-            self._field_pass(project, shape, f, contexts[f.id], by_field[f.id], versions, splits[f.id], overrides)
+        for u in live:
+            self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id], overrides)
         self._publish(project, shape)
 
     def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
@@ -391,25 +430,33 @@ class Trainer:
         self.records.set_project_split(project_id, unit, held_docs, facts)
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
-        """Close the fields of a project read whole that are gone or lost
-        their gloss role, and delete their model folders."""
-        live = {f.id for f in shape.gloss_fields}
+        """Close the units of a project read whole whose field is gone or
+        lost its role (a gloss field, or the one translation field), and
+        delete their model folders."""
+        live = {u.id for u in project_units(shape, (GLOSS, TRANSLATION))}
         folder = self.home.project_models_dir(project_id)
         on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
         for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
             if self.dry_run:
-                self.log(f'Field {fid} is no longer a gloss field of project {project_id}: would be closed.')
+                self.log(f'Field {fid} is no longer a gloss or translation field of project {project_id}: '
+                         'would be closed.')
                 continue
-            self.log(f'Field {fid} is no longer a gloss field of project {project_id}: its models are deleted.')
+            self.log(f'Field {fid} is no longer a gloss or translation field of project {project_id}: '
+                     'its models are deleted.')
             shutil.rmtree(self.home.field_models_dir(project_id, fid), ignore_errors=True)
             shutil.rmtree(self.home.reports_dir(project_id, fid), ignore_errors=True)
             self.records.close(project_id, fid)
 
-    def _examples(self, project, shape, contexts, entry_types):
-        """-> ({field id: {document id: [example]}}, {document id: version})."""
+    def _examples(self, project, contexts, entry_types):
+        """``contexts`` is {unit id: (FieldContext, plug-in)}.
+        -> ({unit id: {document id: [example]}}, {document id: version})."""
         pid = project['id']
-        fingerprint = structure_fingerprint(project, entry_types, self.plugin)
+        plugins = []
+        for _ctx, plugin in contexts.values():
+            if plugin not in plugins:
+                plugins.append(plugin)
+        fingerprint = structure_fingerprint(project, entry_types, plugins)
         cache = ExampleCache(self.home.cache_dir(pid))
         field_ids = list(contexts)
         docs = self.client.projects.list_documents(pid) or []
@@ -422,9 +469,9 @@ class Trainer:
             if got is None:
                 doc = self.client.documents.get(d['id'], include_body=True)
                 got = {}
-                for fid, ctx in contexts.items():
+                for fid, (ctx, plugin) in contexts.items():
                     try:
-                        got[fid] = self.plugin.examples(doc, ctx)
+                        got[fid] = plugin.examples(doc, ctx)
                     except ValueError as e:  # a Refusal: the document lacks the field or a layer
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []
@@ -449,77 +496,102 @@ class Trainer:
         # night on the same data.
         basis = compared_on(self.records, project_id, field_id, run)
         sp = basis.get('split') or {}
+        snapshot = basis.get('snapshot') or {}
         return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
-                      tuple(sp.get('held_out_ids') or ()),
-                      (basis.get('snapshot') or {}).get('training_version')), run
+                      tuple(sp.get('held_out_ids') or ()), snapshot.get('training_version'),
+                      snapshot.get('language')), run
 
-    def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions, sp: Split,
-                    overrides: Optional[dict] = None) -> None:
+    @staticmethod
+    def _language_problem(u: Unit, plugin) -> Optional[str]:
+        """Why a translation unit cannot train for its field's language, as
+        the plug-in says it, or None."""
+        if u.task != TRANSLATION:
+            return None
+        check = getattr(plugin, 'language_problem', None)
+        if check:
+            return check(u.language)
+        return None if u.language else 'no-language'
+
+    def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
+                   overrides: Optional[dict] = None) -> None:
+        ctx, plugin = context
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
         eligible = len(examples)
-        active, active_run = self._active(pid, f.id)
+        active, active_run = self._active(pid, u.id)
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
-        digest = data_digest(f.id, self.plugin.name, self.plugin.version, used, sp.unit, sp.held_out_ids)
-        last = self.records.last_run(pid, f.id)
+        language = u.language if u.task == TRANSLATION else None
+        digest = data_digest(u.id, plugin.name, plugin.version, used, sp.unit, sp.held_out_ids, language)
+        last = self.records.last_run(pid, u.id)
         failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
                          else None)
-        decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest, force=self.force,
-                                training_version=getattr(self.plugin, 'training_version', None))
-        can_train = getattr(self.plugin, 'can_train', None)
-        if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
-            decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
-        self.decisions[pid][f.id] = decision
-        self.log(f'  {f.name} ({f.id}): {eligible} eligible sentences, split by {sp.unit} '
+        problem = self._language_problem(u, plugin)
+        if problem:
+            # Before any count: a field whose language is unknown or not one
+            # the plug-in knows has nothing to train, whatever its data.
+            decision = planner.Decision(planner.NOT_ENOUGH_DATA, problem)
+        else:
+            decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=self.force,
+                                    training_version=getattr(plugin, 'training_version', None),
+                                    language=language)
+            can_train = getattr(plugin, 'can_train', None)
+            if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
+                decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
+        self.decisions[pid][u.id] = decision
+        self.log(f'  {u.name} ({u.id}, {u.task}): {eligible} eligible sentences, split by {sp.unit} '
                  f'({len(sp.train)} train, {len(sp.held_out)} held out): {decision.action}, {decision.reason}.')
         if self.dry_run:
             return
         if decision.action == planner.NOT_ENOUGH_DATA:
             if active is None:
-                if self.records.set_state(pid, f.id, NOT_ENOUGH_DATA, decision.reason, eligible):
-                    self.records.add_run(project_id=pid, field_id=f.id, field_name=f.name, plugin=self.plugin.name,
-                                         plugin_version=self.plugin.version, status=NOT_ENOUGH_DATA,
+                if self.records.set_state(pid, u.id, NOT_ENOUGH_DATA, decision.reason, eligible):
+                    self.records.add_run(project_id=pid, field_id=u.id, field_name=u.name, plugin=plugin.name,
+                                         plugin_version=plugin.version, status=NOT_ENOUGH_DATA,
                                          reason=decision.reason, finished_at=now_iso(), eligible=eligible,
                                          digest=digest, split=sp.manifest(),
                                          snapshot={'documents': used, 'counts': {'eligible': eligible}})
             else:
-                self.records.set_state(pid, f.id, READY, decision.reason, eligible)
+                self.records.set_state(pid, u.id, READY, decision.reason, eligible)
             return
         if decision.action == planner.SKIP:
             if active is not None:
-                prior = self.records.states(pid).get(f.id) or {}
+                prior = self.records.states(pid).get(u.id) or {}
                 keep_reason = prior.get('reason') if prior.get('state') == READY else None
-                self.records.set_state(pid, f.id, READY, keep_reason, eligible)
+                self.records.set_state(pid, u.id, READY, keep_reason, eligible)
             elif last and last['status'] == 'failed':
                 self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
-                self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
+                self.records.set_state(pid, u.id, FAILED, TRAINING_FAILED, eligible)
             return
-        self.train_field(project, shape, f, ctx, by_doc, sp, eligible, digest, used, active_run,
-                         trigger=decision.reason, overrides=overrides)
+        self.train_unit(project, shape, u, context, by_doc, sp, eligible, digest, used, active_run,
+                        trigger=decision.reason, overrides=overrides)
 
     # --- one training run ---------------------------------------------------------
 
-    def train_field(self, project, shape, f: Field, ctx: FieldContext, by_doc, sp: Split, eligible: int,
-                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None,
-                    overrides: Optional[dict] = None) -> str:
+    def train_unit(self, project, shape, u: Unit, context, by_doc, sp: Split, eligible: int,
+                   digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None,
+                   overrides: Optional[dict] = None) -> str:
+        ctx, plugin = context
         pid = project['id']
-        plugin = self.plugin
+        task = TASKS[u.task]
+        language = u.language if u.task == TRANSLATION else None
+        snapshot = {'documents': used, 'trigger': trigger,
+                    'training_version': getattr(plugin, 'training_version', None),
+                    'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}}
+        if language is not None:
+            snapshot['language'] = language
         run_id = self.records.add_run(
-            project_id=pid, field_id=f.id, field_name=f.name, plugin=plugin.name, plugin_version=plugin.version,
-            status=TRAINING, eligible=eligible, digest=digest, split=sp.manifest(),
-            snapshot={'documents': used, 'trigger': trigger,
-                      'training_version': getattr(plugin, 'training_version', None),
-                      'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}},
+            project_id=pid, field_id=u.id, field_name=u.name, plugin=plugin.name, plugin_version=plugin.version,
+            status=TRAINING, eligible=eligible, digest=digest, split=sp.manifest(), snapshot=snapshot,
             trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
-        self.records.set_state(pid, f.id, TRAINING, None, eligible)
+        self.records.set_state(pid, u.id, TRAINING, None, eligible)
         self._publish(project, shape)
         work = self.home.work_dir(run_id)
-        final = self.home.model_dir(pid, f.id, run_id)
+        final = self.home.model_dir(pid, u.id, run_id)
         try:
             try:
                 self.records.set_recipe(run_id, training_recipe(
                     plugin=plugin, trigger=trigger, digest=digest, split=sp, eligible=eligible,
-                    overrides=overrides or {}, train_examples=sp.train))
+                    overrides=overrides or {}, train_examples=sp.train, task=u.task, language=language))
             except Exception:  # noqa: BLE001 - a recipe is a record, never a reason to fail
                 self.log(f'  No recipe recorded for run {run_id}:\n{traceback.format_exc()}')
             self.log(f'  Training {plugin.name} on {len(sp.train)} sentences (run {run_id})...')
@@ -528,24 +600,24 @@ class Trainer:
             shutil.move(str(made), str(final))
             self.records.update_run(run_id, artifact_path=str(final))
             scores = dict(plugin.score(final, list(sp.held_out), self.log))
-            if scores.get('words') and scores.get('predicted_words') == 0:
-                raise PredictsNothing(f'The model proposed no analysis for any of {scores["words"]} held-out words.')
+            if predicts_nothing(u.task, scores):
+                raise PredictsNothing(f'The model proposed nothing for any of {scores[task.count]} held-out items.')
             rows = scores.pop('sentences', None)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
-                write_report(self.home.report_path(pid, f.id, run_id), build_report(run_id, rows, document_of))
+                write_report(self.home.report_path(pid, u.id, run_id), _report(u.task, run_id, rows, document_of))
             inc_scores, comparable = self._score_incumbent(active_run, sp)
-            choice = planner.choose(scores, inc_scores, comparable)
+            choice = planner.choose(scores, inc_scores, comparable, metric=task.metric)
             # Recorded before the switch: a pass killed between the two
             # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,
                                     incumbent_scores=inc_scores, decision=choice.action,
                                     decision_reason=choice.reason)
             if choice.action == planner.PROMOTE:
-                self.records.promote(pid, f.id, run_id)
-            self.log(f'  Held-out word accuracy {_pct(scores)}, incumbent {_pct(inc_scores)}: '
+                self.records.promote(pid, u.id, run_id)
+            self.log(f'  Held-out {_score(u.task, scores)}, incumbent {_score(u.task, inc_scores)}: '
                      f'{choice.action} ({choice.reason}).')
-            self.records.set_state(pid, f.id, READY, None if choice.action == planner.PROMOTE else planner.KEEP,
+            self.records.set_state(pid, u.id, READY, None if choice.action == planner.PROMOTE else planner.KEEP,
                                    eligible)
         except (Exception, SystemExit) as e:  # noqa: BLE001 - recorded, and the model in use stays
             # SystemExit too: CWoMP's training steps say a failed script so.
@@ -553,13 +625,13 @@ class Trainer:
             nothing = isinstance(e, PredictsNothing)
             self.records.update_run(run_id, status='failed', finished_at=now_iso(),
                                     reason=PREDICTS_NOTHING if nothing else _short(e))
-            if self.records.active(pid, f.id):
-                self.records.set_state(pid, f.id, READY, LAST_RUN_FAILED, eligible)
+            if self.records.active(pid, u.id):
+                self.records.set_state(pid, u.id, READY, LAST_RUN_FAILED, eligible)
             else:
-                self.records.set_state(pid, f.id, FAILED, PREDICTS_NOTHING if nothing else TRAINING_FAILED, eligible)
+                self.records.set_state(pid, u.id, FAILED, PREDICTS_NOTHING if nothing else TRAINING_FAILED, eligible)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-            self._retain(pid, f.id)
+            self._retain(pid, u.id)
         self._publish(project, shape)
         return run_id
 
@@ -607,15 +679,30 @@ class Trainer:
     def _publish(self, project: dict, shape: IgtShape) -> None:
         if self.dry_run:
             return
-        fids = [f.id for f in shape.gloss_fields]
-        status = project_status(self.home, project['id'], fids, getattr(self.plugin, 'about', None))
+        units = shown_units(shape, self.records, project['id'], TRANSLATION in self.task_plugins)
+        # Each unit says what its plug-in says of its model. A unit of a task
+        # this pass does not train keeps what the last pass that did wrote.
+        abouts = published_abouts(project)
+        for u in units:
+            about = getattr(self.task_plugins.get(u.task), 'about', None)
+            if about:
+                abouts[u.id] = about
+        status = units_status(self.home, project['id'], units, abouts)
         if publish(self.client, project, status, checked_at=now_iso()):
-            self.log(f'  Published the status of {len(fids)} field(s).')
+            self.log(f'  Published the status of {len(units)} unit(s).')
 
 
-def _pct(scores) -> str:
-    v = (scores or {}).get(planner.METRIC)
-    return 'none' if v is None else f'{v:.3f}'
+def _report(task: str, run_id: str, rows, document_of) -> dict:
+    if task == TRANSLATION:
+        return build_translation_report(run_id, rows, document_of)
+    return build_report(run_id, rows, document_of)
+
+
+def _score(task: str, scores) -> str:
+    """A run's main score for the log."""
+    metric = TASKS[task].metric
+    v = (scores or {}).get(metric)
+    return f'{metric} ' + ('none' if v is None else f'{v:.3f}')
 
 
 def _short(e: Exception) -> str:
