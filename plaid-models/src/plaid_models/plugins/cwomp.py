@@ -140,7 +140,8 @@ class CwompPlugin:
                        help='The one GPU to use: cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu. Required '
                             'when more than one GPU is visible')
         g.add_argument('--cwomp-epochs', type=int, default=None,
-                       help='Epochs for both stages (default: CWoMP\'s, 1000 under 100 sentences, else 100)')
+                       help='Epochs for both stages (default: settings.toml\'s [cwomp] epochs, or small_corpus_epochs '
+                            'under small_corpus_sentences)')
 
     @classmethod
     def from_args(cls, args) -> 'CwompPlugin':
