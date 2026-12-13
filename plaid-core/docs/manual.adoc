@@ -2868,7 +2868,7 @@ $ huggingface-cli download facebook/nllb-200-distilled-600M \
 IMPORTANT: NLLB's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
 By downloading them, the operator accepts that licence for the server.
 
-A translation field trains only once a person has confirmed its language on the Models tab, since NLLB must be told the language it translates into.
+A translation field trains only once a person has picked its language in the IGT app (the field's Language column under Settings, Annotation), since NLLB must be told the language it translates into.
 A language NLLB does not have shows as not supported, and the field does not train.
 A changed language trains the field again at the next pass, and the new model goes into use whatever its scores, since the old one translates into another language.
 A model is offered to the IGT app only while the field's language is the one it was trained for, so between the change and that pass the field has no trained translation service.
@@ -2959,7 +2959,7 @@ lora_rank = 16             # the adapter's rank, at least 1
 lora_alpha = 32            # the adapter's scaling, at least 1
 lora_dropout = 0.05        # dropout on the adapter's input, at least 0 and below 1
 lora_target_modules = ["q_proj", "v_proj", "k_proj", "out_proj"]  # the layers that get an adapter
-warmup_epochs = 1.0        # epochs over which the learning rate rises from 0, at least 0
+warmup_epochs = 1.0        # epochs over which the learning rate rises to its full value, at least 0
 batch_size = 8             # sentences per training step and per translation batch, at least 1
 max_source_tokens = 256    # tokens kept of a sentence's words and glosses, at least 8
 max_target_tokens = 128    # tokens kept of a translation, at least 8
