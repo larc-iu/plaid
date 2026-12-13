@@ -189,8 +189,22 @@ try {
     await client.tokens.patchMetadata(t, metadataOps({ morphType: 'root' }));
   }
 
+  // Spans and links over two tokens: mesa tagged N by one span over both
+  // words and joined by a multi-word expression, which is neither word's own
+  // link; sol's morphemes glossed by one span over both. Each word counts
+  // the span, as a document read shows it on each.
+  const D = await mkdoc('D', 'mesa mesa sol sol');
+  {
+    const [m1, m2] = [at(D, 'mesa', 0).id, at(D, 'mesa', 1).id];
+    await client.spans.create(F.pos, [m1, m2], 'N');
+    await client.vocabLinks.create(I.ka, [m1, m2]);
+    const s1 = await morph(D, at(D, 'sol', 0), 1);
+    const s2 = await morph(D, at(D, 'sol', 1), 1);
+    await client.spans.create(F.gloss, [s1, s2], 'SUN');
+  }
+
   // The open document: nothing analyzed.
-  const O = await mkdoc('Open', 'kai Kai tolu pʰá 𝒙ab KAI');
+  const O = await mkdoc('Open', 'kai Kai tolu pʰá 𝒙ab KAI mesa sol');
   const open = await IgtDocument.load(client, { projectId: PID, documentId: O.id });
   const info = open.layerInfo;
   const ignored = readIgnoredTokens(info.primaryTokenLayer.config);
@@ -258,6 +272,8 @@ try {
   );
   check(JSON.stringify(count(whole, 'pʰá')) === '[1]', 'pʰá once');
   check(JSON.stringify(count(whole, '𝒙ab')) === '[1]', '𝒙ab once');
+  check(JSON.stringify(count(whole, 'mesa')) === '[2]', 'mesa twice, by the span over both');
+  check(JSON.stringify(count(whole, 'sol')) === '[2]', 'sol twice, by the gloss over both');
 
   // And the grid's source gives the same table.
   await openAnalysisSources(open);
