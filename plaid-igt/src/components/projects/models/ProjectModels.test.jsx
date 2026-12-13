@@ -480,6 +480,12 @@ describe('a unit block', () => {
     expect(off.container.querySelector('#make-current-why').textContent).toBe(
       'Training is off for this field.',
     );
+    const down = await mount(p, { path: at2, client: fakeClient({ live: false }) });
+    await settle(down);
+    expect(button(down.container, 'Make this the current model').disabled).toBe(true);
+    expect(down.container.querySelector('#make-current-why').textContent).toBe(
+      'The model server is not running.',
+    );
   });
 
   it('says once per section that the server is not running, and each held button points there', async () => {

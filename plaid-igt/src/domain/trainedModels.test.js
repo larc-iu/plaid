@@ -569,6 +569,12 @@ describe('a recipe', () => {
       'group\tkey\tvalue',
       'run\ttrigger\theld-out-changed',
     ]);
+    // The full record keeps every row the view leaves out, all but the
+    // malformed one, in order.
+    const copied = recipeTsv(answer).trimEnd().split('\n').slice(1);
+    expect(copied).toEqual(
+      answer.rows.filter((r) => r.group).map((r) => `${r.group}\t${r.key}\t${r.value}`),
+    );
   });
 
   it('makes codes readable by one rule, and leaves ids alone', () => {
