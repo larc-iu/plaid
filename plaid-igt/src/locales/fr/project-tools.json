@@ -510,5 +510,8 @@
   "Copy the full record": "Copier la fiche complète",
   "Training details": "Détails de l’entraînement",
   "A training was under way at {time}, when the model server last reported. The server cannot be reached, so its progress is unknown.": "Un entraînement était en cours à {time}, lors du dernier rapport du serveur de modèles. Le serveur est injoignable, son avancement est donc inconnu.",
-  "A training was under way when the model server last reported. The server cannot be reached, so its progress is unknown.": "Un entraînement était en cours lors du dernier rapport du serveur de modèles. Le serveur est injoignable, son avancement est donc inconnu."
+  "A training was under way when the model server last reported. The server cannot be reached, so its progress is unknown.": "Un entraînement était en cours lors du dernier rapport du serveur de modèles. Le serveur est injoignable, son avancement est donc inconnu.",
+  "left out": "omis",
+  "added": "ajouté",
+  "Red: left out by the model. Green: added by the model.": "Rouge : omis par le modèle. Vert : ajouté par le modèle."
 }

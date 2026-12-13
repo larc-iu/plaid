@@ -1819,14 +1819,23 @@ const SP_SEGMENTS = [
     prediction: '',
     cer: 1,
   },
+  {
+    documentId: 'd1',
+    segmentId: 'seg3',
+    start: 3,
+    end: 4,
+    reference: 'kedi su',
+    prediction: 'kedi  zu',
+    cer: 0.286,
+  },
 ];
 const spReportAnswer = () => ({
   unitId: 'al',
   runId: 's2',
   task: 'speech-to-text',
-  heldOutSegments: 2,
+  heldOutSegments: 3,
   scores: SP_SCORES,
-  total: 2,
+  total: 3,
   offset: 0,
   nextOffset: null,
   segments: SP_SEGMENTS,
@@ -1861,9 +1870,33 @@ describe("a speech-to-text training's page", () => {
     expect(link.getAttribute('href')).toBe('/projects/p1/documents/d2?tab=media');
     expect(first.querySelector('[data-testid="segment-cer"]').textContent).toBe('CER 10.0%');
     expect(all(first, '[data-part]').map((p) => texts(p, 'dt'))).toEqual([['Correct'], ['Model']]);
-    expect(texts(first, '[data-part="reference"] dd')).toEqual(['ev geliyor']);
-    expect(texts(first, '[data-part="reference"] mark')).toEqual(['r']);
+    expect(v.container.querySelector('[data-testid="diff-legend"]').textContent).toBe(
+      'Red: left out by the model. Green: added by the model.',
+    );
+    expect(texts(first, '[data-part="reference"] dd')).toEqual(['ev geliyor (left out)']);
+    const left = first.querySelector('[data-part="reference"] mark');
+    expect([left.getAttribute('data-changed'), left.title, left.className]).toEqual([
+      'left-out',
+      'left out',
+      expect.stringContaining('text-destructive'),
+    ]);
     expect(texts(first, '[data-part="prediction"] mark')).toEqual([]);
+    // A replaced character is red on Correct and green on Model, and an
+    // added space is marked like any character.
+    const third = v.container.querySelector('[data-segment="3"]');
+    const marks = (part) =>
+      all(third, `[data-part="${part}"] mark`).map((m) => [
+        m.firstChild.textContent,
+        m.getAttribute('data-changed'),
+      ]);
+    expect(marks('reference')).toEqual([['s', 'left-out']]);
+    expect(marks('prediction')).toEqual([
+      [' ', 'added'],
+      ['z', 'added'],
+    ]);
+    expect(third.querySelector('[data-part="prediction"] mark').className).toContain(
+      'text-success-foreground',
+    );
     const second = v.container.querySelector('[data-segment="2"]');
     expect(texts(second, '[data-part="prediction"] dd')).toEqual(['No transcription']);
     expect(byText(v.container, 'button', 'All')).toBe(null);

@@ -750,7 +750,7 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   const segments = page.locator('[data-segment]');
   await expect(segments).toHaveCount(2);
   await expect(segments.first().getByRole('link')).toHaveText('Frog story, 0:01.2\u20130:03.5');
-  await expect(segments.first().locator('mark')).toHaveText(['s']);
+  await expect(segments.first().locator('mark')).toHaveText(['s (left out)']);
   await expect(segments.nth(1)).toContainText('No transcription');
   await page.getByRole('button', { name: 'Copy' }).click();
   await expect(page.getByText('Copied 2 segments.')).toBeVisible();

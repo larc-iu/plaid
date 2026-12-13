@@ -1860,7 +1860,7 @@ Its document name and number open the sentence there.
 
 A speech-to-text training's page lists every test segment, fifty at a time, with no filter.
 Each gives its document and times, which open the document's **Media** tab, then the correct transcription over the model's and the segment's CER.
-The characters where the two differ are highlighted in both.
+Characters the model left out are red on the correct line and characters it added are green on its own line, a replaced character both, each also underlined.
 **Copy** puts them on the clipboard as tab-separated text, one line per segment.
 
 [[_test_documents]]

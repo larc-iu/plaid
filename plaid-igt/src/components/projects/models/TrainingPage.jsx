@@ -452,7 +452,8 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
 
 // A speech-to-text report: every held-out segment, its document and times (a
 // link to the document's Media tab), the checked transcription over the
-// model's with the characters that differ marked, and the segment's CER.
+// model's with the characters that differ marked as a diff (Marked), and the
+// segment's CER.
 const SpeechReport = ({
   head,
   segments,
@@ -481,6 +482,11 @@ const SpeechReport = ({
         </Button>
       </div>
       {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
+      {segments.some((s) => s.prediction) && (
+        <p className="mb-2 text-xs text-muted-foreground" data-testid="diff-legend">
+          {t('Red: left out by the model. Green: added by the model.')}
+        </p>
+      )}
       {segments.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('No test segments.')}</p>
       ) : (
@@ -513,12 +519,36 @@ const clock = (seconds) => {
   return `${m}:${s}`;
 };
 
-// A text with the runs that differ from the other text marked.
-const Marked = ({ runs }) =>
+// How a changed run reads, as a diff does: on the correct line, what the
+// model left out, red; on the model's line, what it added, green. A replaced
+// character is both. Each has its own underline and words for a screen
+// reader, so colour is never the only cue, and a background, so a space
+// shows.
+const CHANGES = {
+  'left-out': {
+    className:
+      'rounded-[2px] bg-destructive/15 text-destructive underline decoration-dotted underline-offset-2',
+    label: () => t('left out'),
+  },
+  added: {
+    className:
+      'rounded-[2px] bg-success/15 text-success-foreground underline decoration-solid underline-offset-2',
+    label: () => t('added'),
+  },
+};
+
+// A text with the runs that differ from the other text marked as `kind`.
+const Marked = ({ runs, kind }) =>
   runs.map((r, i) =>
     r.changed ? (
-      <mark key={i} className="rounded-[2px] bg-highlight text-foreground" data-changed="">
+      <mark
+        key={i}
+        className={CHANGES[kind].className}
+        title={CHANGES[kind].label()}
+        data-changed={kind}
+      >
         {r.text}
+        <span className="sr-only"> ({CHANGES[kind].label()})</span>
       </mark>
     ) : (
       <span key={i}>{r.text}</span>
@@ -556,7 +586,7 @@ const SpeechSegment = ({ n, segment, projectId, docName }) => {
         <div className="contents" data-part="reference">
           <dt className="text-xs leading-5 text-muted-foreground">{t('Correct')}</dt>
           <dd className="font-text" dir="auto">
-            {diff ? <Marked runs={diff.reference} /> : segment.reference}
+            {diff ? <Marked runs={diff.reference} kind="left-out" /> : segment.reference}
           </dd>
         </div>
         <div className="contents" data-part="prediction">
@@ -564,7 +594,7 @@ const SpeechSegment = ({ n, segment, projectId, docName }) => {
           <dd className="font-text" dir="auto">
             {segment.prediction ? (
               diff ? (
-                <Marked runs={diff.prediction} />
+                <Marked runs={diff.prediction} kind="added" />
               ) : (
                 segment.prediction
               )
