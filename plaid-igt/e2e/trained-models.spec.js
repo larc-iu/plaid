@@ -6,10 +6,10 @@ import { createScratchProject, makeClient } from './fixtureProject.js';
 // (version 2) in the project's config, which this spec writes itself, and the
 // project's control service, which a stand-in registered here answers (no
 // trainer runs). The status has a gloss, a translation and a speech-to-text
-// unit. A member reads the Models page and the held-out mark, a maintainer confirms the
+// unit. A member reads the Models page and the test mark, a maintainer confirms the
 // translation field's language in the field settings, flips each field's
 // switch, asks for a training, puts a kept model in use, opens a training's
-// scores, recipe and report and sets a document's side, and an analysis
+// scores, training details and report and sets a document's side, and an analysis
 // service that asks to be preferred is the one Auto-analyze starts on. A
 // throwaway project, deleted afterwards.
 
@@ -383,9 +383,13 @@ const answer = (data) => {
       unitId: glossId,
       runId: data.runId,
       rows: [
-        { group: 'run', key: 'status', value: 'trained' },
+        { group: 'run', key: 'trigger', value: 'grew' },
+        { group: 'plugin', key: 'id', value: 'cwomp' },
         { group: 'settings', key: 'history_length', value: 10 },
+        { group: 'settings', key: 'cwomp.epochs', value: 3 },
+        { group: 'split', key: 'unit', value: 'document' },
         { group: 'split', key: 'heldOutShare', value: 0.1 },
+        { group: 'split', key: 'heldOutIds', value: 2 },
         { group: 'code', key: 'plaidModels', value: null },
       ],
     };
@@ -473,14 +477,15 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   const block = gloss(page);
   await expect(block.locator('[data-unit-state]')).toHaveCount(0);
   await expect(block.getByTestId('model-in-use')).toHaveText(
-    'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
+    'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%). Higher is better.',
   );
   await expect(block.getByTestId('next-training')).toHaveText(
     '84 more checked sentences until the next training.',
   );
   const rows = block.locator('tbody tr');
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(1)).toContainText('New held-out sentences');
+  await expect(rows.nth(1)).toContainText('Test set changed');
+  await expect(rows.nth(2)).toContainText('No score');
   await expect(rows.nth(2)).toContainText('Failed');
 
   await expect(page.getByRole('switch')).toHaveCount(0);
@@ -492,15 +497,18 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await expect(page.locator(`[data-field="${translationId}"]`)).toContainText(
     "This field's language is not set.",
   );
+  await expect(page.getByTestId('maintainers-note')).toHaveText(
+    'Project maintainers manage training.',
+  );
   // Nothing of the plumbing.
   await expect(page.locator('body')).not.toContainText(/cwomp|e2e-trained|e2e:zzz|20261213T/i);
 });
 
-test('a member sees the held-out mark in the Documents list', async ({ page }) => {
+test('a member sees the test mark in the Documents list', async ({ page }) => {
   await asReader(page);
   await page.goto(`/#/projects/${projectId}`);
   const row = (name) => page.getByRole('row').filter({ hasText: name });
-  await expect(row('Pear story').locator('[data-held-out]')).toHaveText(/^Held out/);
+  await expect(row('Pear story').locator('[data-held-out]')).toHaveText(/^Test/);
   await expect(row('Frog story').locator('[data-held-out]')).toHaveCount(0);
 });
 
@@ -518,12 +526,21 @@ test('a member opens a training and reads its report', async ({ page, context })
   await expect(scores.locator('[data-metric="glossMer"]')).toContainText(
     'Gloss morpheme error rate',
   );
-  // The recipe waits behind its disclosure.
+  await expect(page.getByTestId('same-test')).toHaveText(
+    'Both models were scored on the same test sentences.',
+  );
+  // The details wait behind their disclosure, in plain words.
   await expect(page.getByTestId('recipe')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Recipe' }).click();
-  const recipe = page.getByTestId('recipe');
-  await expect(recipe).toContainText('Held out share');
-  await expect(recipe).toContainText('Not known');
+  await page.getByRole('button', { name: 'Training details' }).click();
+  await expect(page.getByTestId('method-settings')).toContainText('Epochs');
+  await expect(page.getByTestId('method-settings')).not.toContainText('History length');
+  await expect(page.getByTestId('training-data')).toContainText(
+    'Started by: More checked sentences',
+  );
+  await expect(page.getByTestId('training-data')).toContainText(
+    '2 test documents. About 10% of the documents are set aside for testing.',
+  );
+  await expect(page.getByTestId('versions')).toContainText('Not known');
   expect(asked.at(-1)).toMatchObject({ action: 'recipe', runId: '20261213T031209Z-aaaa1111' });
   await expect(page.getByTestId('mix-ups')).toContainText('gel-di');
   const sentences = page.locator('[data-sentence]');
@@ -568,10 +585,13 @@ test('a member reads the translation section and a translation training', async 
   const block = page.locator(`[data-unit-id="${translationId}"]`);
   // The field is off, so its card keeps only its past trainings.
   await expect(block.getByTestId('training-off')).toHaveText('Training is off for this field.');
+  await expect(block.getByTestId('off-model')).toHaveText(
+    'Its model is not offered in Auto-analyze while training is off.',
+  );
   await expect(block.getByTestId('model-in-use')).toHaveCount(0);
   const row = block.locator('tbody tr').first();
   await expect(row).toContainText('41.4');
-  await expect(row).toContainText('New language');
+  await expect(row).toContainText('Language changed');
   await row.getByRole('link').first().click();
   await expect(page).toHaveURL(new RegExp(`training=${TR_RUN}`));
   await expect(page.getByTestId('scores')).toContainText(/chrF\s*41\.4/);
@@ -614,7 +634,7 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   });
 });
 
-test('a maintainer sets a document to held out and back to automatic', async ({ page }) => {
+test('a maintainer sets a document to always test and back to automatic', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}?tab=models&models=documents`);
   const row = (name) => page.getByRole('row').filter({ hasText: name });
@@ -624,7 +644,10 @@ test('a maintainer sets a document to held out and back to automatic', async ({ 
 
   const stored = async () =>
     (await client.projects.get(projectId)).config?.igt?.trainedModelsSplit ?? null;
-  await row('Frog story').getByRole('button', { name: 'Held out' }).click();
+  await expect(page.getByTestId('documents-intro')).toHaveText(
+    'All models use the same test documents, whose sentences are kept out of training.',
+  );
+  await row('Frog story').getByRole('button', { name: 'Always test' }).click();
   await expect.poll(stored).toEqual({ [frogId]: 'held-out' });
   await expect(row('Frog story')).toContainText('Changes at the next training');
   await row('Frog story').getByRole('button', { name: 'Automatic' }).click();
@@ -743,6 +766,7 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   await expect(page.getByTestId('model-licence')).toHaveText('Licence: CC-BY-NC 4.0');
   const block = page.locator(`[data-unit-id="${alignmentId}"]`);
   await expect(block.locator('h3')).toHaveText('Transcription');
+  await expect(block.locator('h3').locator('xpath=preceding-sibling::div')).toHaveText('Segments');
   await expect(block.getByTestId('training-off')).toHaveText('Training is off.');
   const row = block.locator('tbody tr').first();
   await expect(row).toContainText('18.3%');
@@ -750,12 +774,15 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   await row.getByRole('link').first().click();
   await expect(page).toHaveURL(new RegExp(`training=${SP_RUN}`));
   await expect(page.getByTestId('training-facts')).toContainText(
-    'Trained on 371 segments, scored on 41 held-out segments.',
+    'Trained on 371 segments, scored on 41 test segments.',
   );
   await expect(page.getByTestId('scores')).toContainText(/CER\s*18\.3%/);
   const segments = page.locator('[data-segment]');
   await expect(segments).toHaveCount(2);
   await expect(segments.first().getByRole('link')).toHaveText('Frog story, 0:01.2\u20130:03.5');
+  await expect(page.getByTestId('diff-legend')).toHaveText(
+    'Red: left out by the model. Green: added by the model.',
+  );
   await expect(segments.first().locator('mark')).toHaveText(['s (left out)']);
   await expect(segments.nth(1)).toContainText('No transcription');
   await page.getByRole('button', { name: 'Copy segments' }).click();
@@ -792,8 +819,11 @@ test('without the control service the page says so and still shows the status', 
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
   const block = gloss(page);
-  await expect(block.getByTestId('server-down')).toHaveText('The model server is not running.');
-  await expect(block.getByRole('button', { name: 'Train now' })).toBeDisabled();
+  // Said once for the section, and the held button points at it.
+  await expect(page.getByTestId('server-down')).toHaveText('The model server is not running.');
+  const train = block.getByRole('button', { name: 'Train now' });
+  await expect(train).toBeDisabled();
+  await expect(train).toHaveAccessibleDescription('The model server is not running.');
   await expect(block.getByTestId('model-in-use')).toBeVisible();
 
   await page
@@ -801,7 +831,7 @@ test('without the control service the page says so and still shows the status', 
     .getByRole('tab', { name: 'Documents' })
     .click();
   const row = (name) => page.getByRole('row').filter({ hasText: name });
-  await expect(row('Pear story')).toContainText('Held out');
+  await expect(row('Pear story')).toContainText('Testing');
   await expect(row('Frog story')).toContainText('Decided at the next training');
   await expect(page.getByRole('columnheader', { name: 'Checked sentences' })).toHaveCount(0);
 });

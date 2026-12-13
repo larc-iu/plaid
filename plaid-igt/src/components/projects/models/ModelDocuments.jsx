@@ -211,7 +211,7 @@ export const ModelDocuments = ({
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground" data-testid="documents-intro">
         {t('All models use the same test documents, whose sentences are kept out of training.')}
       </p>
       {live === false && (
