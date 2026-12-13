@@ -651,8 +651,13 @@ test("a maintainer confirms the translation field's language, then switches each
     .click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/annotation`));
   // In the Language column, empty although the export tag says fr.
-  const picker = page.getByRole('combobox', { name: /^Language of Sentence Translation$/ });
-  await expect(picker).toHaveText('Choose a language');
+  const picker = page.getByRole('combobox', {
+    name: /^Training language of Sentence Translation$/,
+  });
+  await expect(picker).toHaveText('Choose a training language');
+  // The link lands on the picker, and the stored export tag shows apart.
+  await expect(picker).toBeFocused();
+  await expect(page.getByText('Training language. Export tag: fr')).toBeVisible();
   await picker.click();
   await page.getByRole('option', { name: 'English (en)' }).click();
   const igt = async () =>
@@ -662,7 +667,7 @@ test("a maintainer confirms the translation field's language, then switches each
       .find((sl) => sl.id === translationId).config?.igt;
   await expect.poll(async () => [(await igt()).language, (await igt()).lang]).toEqual(['en', 'en']);
   await expect(
-    page.getByRole('combobox', { name: /^Language of Sentence Translation$/ }),
+    page.getByRole('combobox', { name: /^Training language of Sentence Translation$/ }),
   ).toHaveText('English (en)');
 
   await page.goto(`/#/projects/${projectId}?tab=models&models=translation`);

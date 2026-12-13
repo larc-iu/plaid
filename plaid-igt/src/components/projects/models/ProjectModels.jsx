@@ -251,7 +251,7 @@ export const ProjectModels = ({
                   enabled={switches.isOn(unit.layerId)}
                   onFlip={(on) => switches.flip(unit.layerId, on)}
                   fieldLanguage={fieldLanguage(project, unit.layerId)}
-                  settingsHref={`/projects/${projectId}/annotation`}
+                  settingsHref={`/projects/${projectId}/annotation?language=${encodeURIComponent(unit.name ?? '')}`}
                   canManage={canManage}
                   server={server}
                   busy={busy}

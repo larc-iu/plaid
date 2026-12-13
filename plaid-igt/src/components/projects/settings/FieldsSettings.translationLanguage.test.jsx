@@ -27,10 +27,21 @@ vi.mock('@ui/components/ui/select', () => {
     Select,
     SelectContent: ({ children }) => children,
     SelectItem: ({ value, children }) => <option value={value}>{children}</option>,
-    SelectTrigger: () => null,
+    // The trigger is drawn as nothing, but hands its ref a stand-in that
+    // records a focus, by its label.
+    SelectTrigger: ({ ref, 'aria-label': label }) => {
+      if (typeof ref === 'function') ref(trigger(label));
+      return null;
+    },
     SelectValue: () => null,
   };
 });
+
+const triggers = new Map();
+const trigger = (label) => {
+  if (!triggers.has(label)) triggers.set(label, { focus: vi.fn(), scrollIntoView: vi.fn() });
+  return triggers.get(label);
+};
 
 const { FieldsSettings } = await import('./FieldsSettings.jsx');
 
@@ -110,15 +121,23 @@ const change = async (step, select, value) =>
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
   });
-const mount = async (client = fakeClient()) => {
+const mount = async (client = fakeClient(), focusLanguage = null) => {
   const view = await renderComponent(
-    <FieldsSettings project={project()} projectId="p1" client={client} />,
+    <FieldsSettings
+      project={project()}
+      projectId="p1"
+      client={client}
+      focusLanguage={focusLanguage}
+    />,
   );
   await view.step(async () => {});
   return view;
 };
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.clearAllMocks();
+  triggers.clear();
+});
 
 describe("Settings > Fields > a translation field's language", () => {
   it('is a closed picker in the Language column, only for a field whose role is translation', async () => {
@@ -195,6 +214,31 @@ describe("Settings > Fields > a translation field's language", () => {
     const view = await mount();
     await change(view.step, roleOf('Translation'), 'translation');
     expect(languageOf('Translation').value).toBe('');
+    await view.unmount();
+  });
+
+  it('labels the picker as the training language, apart from an export tag, and shows a differing tag', async () => {
+    const view = await mount();
+    expect(languageCell('Libre').querySelector('span').textContent).toBe(
+      'Training language. Export tag: en',
+    );
+    expect(languageCell('English').querySelector('span').textContent).toBe(
+      'Training language. Export tag: pt',
+    );
+    expect(languageCell('Literal').querySelector('input').getAttribute('aria-label')).toBe(
+      'Export tag of Sentence Literal',
+    );
+    expect(languageCell('Literal').querySelector('input').placeholder).toBe('Export tag');
+    await view.unmount();
+  });
+
+  it("focuses the named field's picker on arrival from the Models page, once", async () => {
+    const view = await mount(fakeClient(), 'English');
+    const english = trigger('Training language of Sentence English');
+    expect(english.focus).toHaveBeenCalledTimes(1);
+    expect(trigger('Training language of Sentence Libre').focus).not.toHaveBeenCalled();
+    await change(view.step, languageOf('Libre'), 'fr');
+    expect(english.focus).toHaveBeenCalledTimes(1);
     await view.unmount();
   });
 });

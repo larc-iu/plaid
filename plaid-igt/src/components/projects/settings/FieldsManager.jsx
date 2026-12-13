@@ -192,6 +192,9 @@ export const FieldsManager = ({
   showMorphemes = true,
   morphemesForced = false,
   onShowMorphemesChange,
+  // The name of a translation field whose language picker takes the focus
+  // once the fields are in (a link from the Models page), or null.
+  focusLanguage = null,
 }) => {
   const [fields, setFields] = useState([]);
   const [ignoredTokens, setIgnoredTokens] = useState(defaultIgnoredTokensSetup);
@@ -228,6 +231,18 @@ export const FieldsManager = ({
   // the project read back after one of them (its echo, older than what has
   // been typed since) is not taken for a change made elsewhere and put into
   // the table and the boxes over the typing.
+  // The language pickers by field name, for focusLanguage.
+  const languageTriggers = useRef(new Map());
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusLanguage || focusedRef.current || !fields.length) return;
+    const el =
+      languageTriggers.current.get(focusLanguage) ?? [...languageTriggers.current.values()][0];
+    if (!el) return;
+    focusedRef.current = true;
+    el.scrollIntoView?.({ block: 'center' });
+    el.focus();
+  }, [focusLanguage, fields]);
   const savedRef = useRef(null);
   const shownRef = useRef(null);
   const sentRef = useRef({ fields: new Set(), ignored: new Set() });
@@ -722,7 +737,9 @@ export const FieldsManager = ({
               <tr>
                 <th className="w-[15%] px-3 py-2 text-left font-medium">{t('Scope')}</th>
                 <th className="px-3 py-2 text-left font-medium">{t('Field name')}</th>
-                <th className="w-[14%] px-3 py-2 text-left font-medium">
+                {/* A fixed width, so a long language name never moves the
+                    other columns. */}
+                <th className="w-52 px-3 py-2 text-left font-medium">
                   <span title={t('Writing-system tag for FLEx export, such as en or tur.')}>
                     {t('Language')}
                   </span>
@@ -772,21 +789,36 @@ export const FieldsManager = ({
                         holds: a tag typed for the exports, or a default, is
                         not a person's confirmation of the language, so the
                         picker never fills itself in from it. */}
+                    {/* Each says what it is: the picker is the language
+                        models train for, the box an export tag, and an
+                        export tag that differs from the picked language
+                        shows under the picker. */}
                     {record.scope === 'Sentence' &&
                     record.sentenceRole === SENTENCE_ROLES.TRANSLATION ? (
-                      <TranslationLanguagePicker
-                        value={record.language ?? null}
-                        field={fieldLabel(record.scope, record.name)}
-                        onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
-                      />
+                      <div className="flex flex-col gap-0.5">
+                        <TranslationLanguagePicker
+                          value={record.language ?? null}
+                          field={fieldLabel(record.scope, record.name)}
+                          onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
+                          triggerRef={(el) => {
+                            if (el) languageTriggers.current.set(record.name, el);
+                            else languageTriggers.current.delete(record.name);
+                          }}
+                        />
+                        <span className="text-xs text-muted-foreground">
+                          {record.lang && record.lang !== record.language
+                            ? t('Training language. Export tag: {tag}', { tag: record.lang })
+                            : t('Training language')}
+                        </span>
+                      </div>
                     ) : (
                       <Input
                         value={langDrafts[record.key] ?? record.lang ?? ''}
-                        aria-label={t('Language of {field}', {
+                        aria-label={t('Export tag of {field}', {
                           field: fieldLabel(record.scope, record.name),
                         })}
                         list="field-language-tags"
-                        placeholder="en" // i18n-ignore: a language tag
+                        placeholder={t('Export tag')}
                         className="h-8 w-24"
                         onChange={(e) =>
                           setLangDrafts((d) => ({ ...d, [record.key]: e.target.value }))

@@ -38,6 +38,7 @@ export const FieldsSettings = ({
   tagsetNames = [],
   violations = {},
   onProjectUpdate,
+  focusLanguage = null,
 }) => {
   // The tags the project's languages record, offered beside each field's own.
   const knownLangs = useMemo(() => {
@@ -255,6 +256,7 @@ export const FieldsSettings = ({
         violations={violations}
         projectId={projectId}
         showTitle={false}
+        focusLanguage={focusLanguage}
         tokenizeNewText={tokenizeNewText}
         onTokenizeNewTextChange={handleTokenizeNewTextChange}
         showMorphemes={showMorphemes}

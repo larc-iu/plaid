@@ -735,7 +735,7 @@ describe("a field's switch", () => {
     expect([link.tagName, link.textContent, link.getAttribute('href')]).toEqual([
       'A',
       "Set this field's language to train a model",
-      '/projects/p1/annotation',
+      '/projects/p1/annotation?language=Free%20translation',
     ]);
     // One already on can still be switched off.
     const w = await mount(both(undefined, { language: null }), { path: atTr });
@@ -1523,7 +1523,7 @@ describe('the translation section', () => {
     );
     const line = block(v.container, 'tr').querySelector('[data-testid="unit-reason"]');
     expect(line.textContent).toBe("This field's language is not set. Set language");
-    expect(line.querySelector('a').getAttribute('href')).toBe('/projects/p1/annotation');
+    expect(line.querySelector('a').getAttribute('href')).toBe('/projects/p1/annotation?language=Free%20translation');
     expect(block(v.container, 'tr').querySelector('[data-testid="next-training"]')).toBe(null);
     const w = await mount(
       project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'tlh' }) })),

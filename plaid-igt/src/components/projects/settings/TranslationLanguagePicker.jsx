@@ -21,8 +21,10 @@ const NO_LANGUAGE = '__none__';
  *
  * `value` is the confirmed tag or null, `field` names the field for a screen
  * reader, `onChange(tag)` saves a pick, `onChange(null)` clears it.
+ * `triggerRef` reaches the button, for a page that focuses it on arrival.
+ * Typing a language's first letters finds it in the open list.
  */
-export const TranslationLanguagePicker = ({ value, field, onChange }) => {
+export const TranslationLanguagePicker = ({ value, field, onChange, triggerRef }) => {
   const locale = language();
   const choices = useMemo(() => translationLanguages(locale), [locale]);
   const label = (tag, name) => t('{name} ({tag})', { name, tag });
@@ -35,11 +37,12 @@ export const TranslationLanguagePicker = ({ value, field, onChange }) => {
       }}
     >
       <SelectTrigger
-        className="h-8"
-        aria-label={t('Language of {field}', { field })}
+        ref={triggerRef}
+        className="h-8 w-full"
+        aria-label={t('Training language of {field}', { field })}
         data-testid="translation-language"
       >
-        <SelectValue placeholder={t('Choose a language')} />
+        <SelectValue placeholder={t('Choose a training language')} />
       </SelectTrigger>
       <SelectContent>
         {value && <SelectItem value={NO_LANGUAGE}>{t('None')}</SelectItem>}

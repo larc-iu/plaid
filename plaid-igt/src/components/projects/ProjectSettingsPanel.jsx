@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { ProjectSettingsLayout } from '@ui/components/shared/ProjectSettingsLayout.jsx';
 import { ProjectAccessSettings } from '@ui/components/shared/ProjectAccessSettings.jsx';
 import { ServicesSettings } from './settings/ServicesSettings';
@@ -6,6 +7,21 @@ import { OrthographyVocabSettings } from './settings/OrthographyVocabSettings.js
 import { AnnotationSettings } from './settings/AnnotationSettings.jsx';
 import { ROLE_OPTIONS } from '@/domain/roleGrants.js';
 import { t, msg } from '@ui/lib/i18n.js';
+
+// The Annotation section, which a link from the Models page opens on a
+// translation field's language picker (?language=<field name>).
+const AnnotationSection = ({ project, projectId, client, onProjectUpdate }) => {
+  const [params] = useSearchParams();
+  return (
+    <AnnotationSettings
+      project={project}
+      projectId={projectId}
+      client={client}
+      onProjectUpdate={onProjectUpdate}
+      focusLanguage={params.get('language')}
+    />
+  );
+};
 
 // What the project is, then what it annotates with, then who may touch it: the
 // order every app lists its settings in. Access holds the members and the API
@@ -41,14 +57,7 @@ const SECTIONS = [
   {
     value: 'annotation',
     label: msg('Annotation'),
-    body: ({ project, projectId, client, onProjectUpdate }) => (
-      <AnnotationSettings
-        project={project}
-        projectId={projectId}
-        client={client}
-        onProjectUpdate={onProjectUpdate}
-      />
-    ),
+    body: (props) => <AnnotationSection {...props} />,
   },
   {
     value: 'access',

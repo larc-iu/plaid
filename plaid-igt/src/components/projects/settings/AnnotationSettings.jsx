@@ -13,7 +13,13 @@ import { Card } from '@ui/components/ui/card';
 // document. They belong together because they refer to each other — a field
 // points at a tagset by name, and the ignored-token rule (rendered inside
 // FieldsSettings) only affects Word-scope fields.
-export const AnnotationSettings = ({ project, projectId, client, onProjectUpdate }) => {
+export const AnnotationSettings = ({
+  project,
+  projectId,
+  client,
+  onProjectUpdate,
+  focusLanguage = null,
+}) => {
   // Read here rather than in FieldsSettings: the two sections are siblings, so
   // a tagset created above has to reach the field table below without a page
   // reload, and this component is the one holding the live project.
@@ -101,6 +107,7 @@ export const AnnotationSettings = ({ project, projectId, client, onProjectUpdate
           tagsetNames={tagsetNames}
           violations={violations}
           onProjectUpdate={onProjectUpdate}
+          focusLanguage={focusLanguage}
         />
       </Card>
 
