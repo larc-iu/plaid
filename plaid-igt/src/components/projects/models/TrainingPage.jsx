@@ -258,7 +258,7 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
             <table className="w-full text-sm" data-testid="mix-ups">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">{t('Checked')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Correct')}</th>
                   <th className="px-3 py-2 font-medium">{t('Model')}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('Words')}</th>
                 </tr>
@@ -375,7 +375,7 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
   const columns = alignedGlosses(sentence.source, sentence.glosses);
   const rows = [
     [t('Sentence'), columns ? <GlossedWords columns={columns} /> : sentence.source, 'source'],
-    [t('Checked'), sentence.reference, 'reference'],
+    [t('Correct'), sentence.reference, 'reference'],
   ];
   return (
     <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
@@ -483,7 +483,7 @@ const ReportSentence = ({ n, sentence, projectId, docName, width }) => {
           <div key={l} className="flex flex-wrap gap-x-4 gap-y-2" data-line>
             <div className="text-xs text-muted-foreground" aria-hidden>
               <span className={ROW} />
-              <span className={ROW}>{t('Checked')}</span>
+              <span className={ROW}>{t('Correct')}</span>
               <span className={ROW} />
               <span className={ROW}>{t('Model')}</span>
               <span className={ROW} />

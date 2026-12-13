@@ -922,7 +922,7 @@ describe("a training's page", () => {
       const sentence = v.container.querySelector('[data-sentence="1"]');
       const lineEls = all(sentence, '[data-line]');
       expect(lineEls.length).toBeGreaterThan(1);
-      for (const l of lineEls) expect(l.textContent).toMatch(/^Checked.*Model/);
+      for (const l of lineEls) expect(l.textContent).toMatch(/^Correct.*Model/);
       const none = byText(sentence.querySelector('[data-wrong]'), 'span', 'No analysis');
       expect(none.className).toContain('text-destructive');
     } finally {
@@ -996,7 +996,7 @@ describe("a training's page", () => {
     expect(copyCalls.map((d) => d.offset)).toEqual([0, 200]);
     const lines = writeText.mock.calls[0][0].split('\n');
     expect(lines[0]).toBe(
-      'document\tsentence\tform\tchecked morphemes\tchecked glosses\tmodel morphemes\tmodel glosses\twrong',
+      'document\tsentence\tform\tcorrect morphemes\tcorrect glosses\tmodel morphemes\tmodel glosses\twrong',
     );
     expect(lines[1]).toBe('Pear story\t1\tw1\tm1\tg1\t\t\twrong');
     expect(lines[210]).toBe('Pear story\t210\tw419\tm419\tg419\t\t\twrong');
@@ -1454,7 +1454,7 @@ describe("a translation training's page", () => {
     expect(first.querySelector('[data-testid="sentence-chrf"]').textContent).toBe('chrF 63.3');
     expect(all(first, '[data-part]').map((p) => texts(p, 'dt'))).toEqual([
       ['Sentence'],
-      ['Checked'],
+      ['Correct'],
       ['Model'],
     ]);
     // Each word over its gloss.
@@ -1466,7 +1466,7 @@ describe("a translation training's page", () => {
     const second = v.container.querySelector('[data-sentence="2"]');
     expect(all(second, '[data-part]').map((p) => texts(p, 'dt, dd'))).toEqual([
       ['Sentence', 'ev 1'],
-      ['Checked', 'it comes home 1'],
+      ['Correct', 'it comes home 1'],
       ['Model', 'No translation'],
     ]);
     expect(v.container.querySelector('[data-testid="report-sentences"] .text-destructive')).toBe(
@@ -1519,7 +1519,7 @@ describe("a translation training's page", () => {
     await settle(v);
     const lines = writeText.mock.calls[0][0].split('\n');
     expect(lines[0]).toBe(
-      'document\tsentence\tsource\tglosses\tchecked translation\tmodel translation\tchrF',
+      'document\tsentence\tsource\tglosses\tcorrect translation\tmodel translation\tchrF',
     );
     expect(lines[1]).toBe('Pear story\t1\tev 0\thouse 0\tit comes home 0\the comes home 0\t63.3');
     expect(lines[2]).toBe('Pear story\t2\tev 1\t\tit comes home 1\t\t0.0');

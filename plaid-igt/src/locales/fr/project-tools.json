@@ -367,7 +367,7 @@
   "The latest training failed. This model is still in use.": "Le dernier entraînement a échoué. Ce modèle reste en service.",
   "By hand": "À la main",
   "Changes at the next training": "Change au prochain entraînement",
-  "Checked": "Vérifié",
+  "Correct": "Correct",
   "Checked sentences": "Phrases vérifiées",
   "Checked sentences ({name})": "Phrases vérifiées ({name})",
   "Copied {n, plural, one {# word} other {# words}}.": "{n, plural, one {# mot copié.} other {# mots copiés.}}",

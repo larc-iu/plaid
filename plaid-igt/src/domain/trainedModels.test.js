@@ -236,7 +236,7 @@ describe('translation', () => {
       chrf: null,
     });
     expect(translationTsv(rows, (id) => `Doc ${id}`).split('\n')).toEqual([
-      'document\tsentence\tsource\tglosses\tchecked translation\tmodel translation\tchrF',
+      'document\tsentence\tsource\tglosses\tcorrect translation\tmodel translation\tchrF',
       'Doc d\t2\tev geliyor\thouse come\tit comes home\the comes home\t63.3',
       'Doc d\t\t\t\t\t\t',
       '',
@@ -472,7 +472,7 @@ describe('a report', () => {
     const tsv = reportTsv(reportSentences(page), (id) => (id === 'd0' ? 'Frog story' : ''));
     expect(tsv).toBe(
       [
-        'document\tsentence\tform\tchecked morphemes\tchecked glosses\tmodel morphemes\tmodel glosses\twrong',
+        'document\tsentence\tform\tcorrect morphemes\tcorrect glosses\tmodel morphemes\tmodel glosses\twrong',
         'Frog story\t1\tev\tev\thouse\tev\thouse\t',
         'Frog story\t1\tgel iyor\tgel-iyor\tcome-PROG\t\t\twrong',
         '',
