@@ -124,10 +124,10 @@ const toastsOver = async (page, ms) => {
   return [...seen];
 };
 
-// Translate, then link, by default. The analysis step is off: no analysis
+// Translate, then copy, by default. The analysis step is off: no analysis
 // service of this spec's is online, and another spec's on the shared fixture
 // project (popover-scroll's probe) would otherwise add a step (FLK3-5).
-const open = async (page, steps = { translate: true, copy: false, analyze: false, link: true }) => {
+const open = async (page, steps = { translate: true, copy: true, analyze: false, link: false }) => {
   if (page.url() !== 'about:blank') await page.goto('about:blank');
   await seedAuth(page);
   await page.addInitScript(
@@ -160,7 +160,10 @@ test('the banner shows the run, its dialog closes on Run and its opener turns', 
   await expect(banner(page)).toHaveAttribute('data-tone', 'info');
   await expect(banner(page)).toContainText('Auto-analyze');
   await expect(banner(page)).toContainText('Editing paused.');
-  await expect(banner(page).locator('ol li')).toHaveText(['Translate', 'Link to lexicon entries']);
+  await expect(banner(page).locator('ol li')).toHaveText([
+    'Translate',
+    'Copy unambiguous analyses',
+  ]);
   await expect(banner(page).getByRole('status')).toHaveText(
     'Step 1 of 2. Translating sentence 1 of 1',
   );
@@ -194,7 +197,7 @@ test('leaving the document stops Auto-analyze after the step in flight, and comi
   answer();
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
   await expect(
-    page.locator('[data-sonner-toast]', { hasText: 'Link to lexicon entries did not run.' }),
+    page.locator('[data-sonner-toast]', { hasText: 'Copy unambiguous analyses did not run.' }),
   ).toBeVisible();
   // Said once: the page that was left says nothing of the step (REV-RUN-1).
   await page.waitForTimeout(1000);
@@ -218,7 +221,7 @@ test('a step that answers while the document is away is said once, on coming bac
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
   await expect(
-    toasts(page).filter({ hasText: 'Link to lexicon entries did not run.' }),
+    toasts(page).filter({ hasText: 'Copy unambiguous analyses did not run.' }),
   ).toBeVisible({
     timeout: 15000,
   });
@@ -241,7 +244,7 @@ test('a step that fails while the document is away is said once, as a failure, o
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
   await expect(toasts(page)).toHaveText(
-    [/Translate failed: The model is not loaded\. Link to lexicon entries did not run\./],
+    [/Translate failed: The model is not loaded\. Copy unambiguous analyses did not run\./],
     { timeout: 15000 },
   );
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
@@ -249,10 +252,51 @@ test('a step that fails while the document is away is said once, as a failure, o
 
 // REV-RUN-3: leaving during a built-in step said "Stopped partway" on the
 // page the person went to, and nothing on the document. The copy step's read
-// of the project's analyses is held here, so the step is in flight.
+// of the project's analyses is held here, so the step is in flight. A linking
+// service of this test's own is the step after it, online for this test only:
+// with none, linking is no step.
 test('a built-in step left in flight says nothing away, and coming back names the steps that did not run', async ({
   page,
 }) => {
+  const linker = {
+    serviceId: `e2e-run-banner-link-${Date.now().toString(36)}`,
+    serviceName: 'Banner linker',
+    description: 'Links nothing.',
+  };
+  const linking = client.messages.serve(
+    projectId,
+    linker,
+    (_data, helper) => helper.complete({ linked: 0 }),
+    { tasks: [TASKS.LINK_VOCAB] },
+  );
+  await expect
+    .poll(
+      async () =>
+        (await client.messages.discoverServices(projectId)).some(
+          (s) => s.serviceId === linker.serviceId && s.online,
+        ),
+      { timeout: 15000 },
+    )
+    .toBe(true);
+  try {
+    await builtinLeftInFlight(page);
+  } finally {
+    linking.stop();
+    await client.messages.discardService(projectId, linker.serviceId).catch(() => {});
+    await expect
+      .poll(
+        () =>
+          client.messages.releaseService(projectId, linker.serviceId).then(
+            () => 'released',
+            (e) => (e.status === 409 ? 'connected' : 'none held'),
+          ),
+        { timeout: 15000 },
+      )
+      .not.toBe('connected');
+  }
+});
+
+async function builtinLeftInFlight(page) {
   await open(page, { translate: false, copy: true, analyze: false, link: true });
   let release;
   const released = new Promise((r) => (release = r));
@@ -280,7 +324,7 @@ test('a built-in step left in flight says nothing away, and coming back names th
     },
   );
   await expect(banner(page)).toHaveCount(0);
-});
+}
 
 test('reloading mid-run asks first, and the reloaded page rejoins the run', async ({ page }) => {
   await open(page);

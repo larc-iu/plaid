@@ -94,7 +94,9 @@ test('C3 first save creates the sentence partition; C4-01 the built-in tokenizer
   await expect(page.locator('[title=",: not part of any word"]')).toHaveCount(1);
 });
 
-test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', async ({ page }) => {
+test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and Accept suggestions links', async ({
+  page,
+}) => {
   await openTab(page, 'analyze');
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   const openDialog = async () => {
@@ -104,27 +106,22 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', a
     await expect(dialog).toContainText('Auto-analyze');
     return dialog;
   };
-  let dialog = await openDialog();
-  // Four step lines (translate, copy unambiguous analyses, segment and
-  // gloss, link to lexicon entries), each with its method. The project has a lexicon
-  // and no translation or analysis service online, so those steps are
-  // disabled. With only the built-in linker available the method is stated
-  // rather than offered as a one-item dropdown.
-  await expect(dialog.getByRole('checkbox')).toHaveCount(4);
-  await expect(dialog.getByRole('group', { name: /to lexicon entries$/ })).toContainText(
-    'Built-in',
-  );
+  const dialog = await openDialog();
+  // Three step lines (translate, copy unambiguous analyses, segment and
+  // gloss): with no linking service online, linking is no step. No
+  // translation or analysis service is online, so those steps are disabled.
+  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  await expect(dialog.getByRole('group', { name: /to lexicon entries$/ })).toHaveCount(0);
   // The footer dismiss; the corner X carries the same accessible name.
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await openDialog();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await page.locator('button.igt-vocab__hint').count()).toBe(0);
-  dialog = await openDialog();
-  await dialog.getByRole('button', { name: /^Run \d+ steps?$/ }).click();
-  const toasts = [];
-  page.on('console', () => {});
+  expect(await page.locator('button.igt-vocab__hint--machine').count()).toBe(0);
+  // Each of the three forms has its one entry: suggested in gray, and
+  // nothing written for them yet.
+  await expect(page.locator('button.igt-vocab__hint--guess')).toHaveCount(3, { timeout: 15_000 });
   const seenToasts = new Set();
   const poll = setInterval(async () => {
     try {
@@ -134,13 +131,15 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', a
       /* page gone */
     }
   }, 100);
+  await page.getByRole('button', { name: 'Accept suggestions' }).click();
   await expect(page.locator('button.igt-vocab__hint--machine')).toHaveCount(3, { timeout: 15_000 });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('button.igt-vocab__hint--guess')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Accept suggestions' })).toBeDisabled();
   await page.waitForTimeout(300);
   clearInterval(poll);
-  toasts.push(...seenToasts);
+  const toasts = [...seenToasts];
   expect(
-    toasts.some((t) => /Auto-analyze/.test(t) && /linked 3/i.test(t)),
+    toasts.some((t) => /Suggestions accepted/.test(t) && /Linked 3 /.test(t)),
     JSON.stringify(toasts),
   ).toBe(true);
 });

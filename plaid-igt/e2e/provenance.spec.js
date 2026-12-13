@@ -15,7 +15,10 @@ import { getFixture, roleOf } from './fixtureProject.js';
 // e2e/live/provenance-structural.mjs. Uses a throwaway document + throwaway
 // vocab entries in the "E2E IGT Fixture" project; both are deleted afterwards.
 
-const BODY = 'alpha beta gamma delta epsilon';
+// The last word's form is this run's own, so the one entry made for it is
+// the only entry with that form: a link suggestion.
+const ODD = `zeta${Date.now().toString(36)}`;
+const BODY = `alpha beta gamma delta epsilon ${ODD}`;
 
 let client;
 let projectId;
@@ -39,6 +42,7 @@ test.beforeAll(async () => {
     const it = await client.vocabItems.create(vocab.id, `${f}-${stamp}`);
     items[f] = { id: it.id, form: `${f}-${stamp}` };
   }
+  items.odd = { id: (await client.vocabItems.create(vocab.id, ODD)).id, form: ODD };
 
   const created = await client.documents.create(projectId, `prov-spec ${stamp}`);
   documentId = created.id;
@@ -65,6 +69,7 @@ test.beforeAll(async () => {
   ids = { w: words.map((_, i) => w(i).id), m: words.map((_, i) => m(i).id) };
   // alpha: machine gloss. beta, gamma: machine links. delta: machine POS on the
   // word + machine link on its morpheme (Ctrl+Enter target). epsilon: plain.
+  // The last word: unlinked, with one entry of its form.
   ids.alphaGloss = (
     await client.spans.create(
       gloss.id,
@@ -253,4 +258,37 @@ test('A2-08: Ctrl+Enter confirms the whole word in one batch and moves to the ne
   await page.keyboard.press('Control+Enter');
   await page.waitForTimeout(500);
   expect(seen).toEqual([]);
+});
+
+test('a gray link suggestion: listed first in the popover, and Enter writes it as an accepted guess', async ({
+  page,
+}) => {
+  await openAnalyze(page);
+  const chip = page.locator(`button[data-vocab-opener="${ids.m[5]}"]`);
+  await expect(chip).toHaveClass(/igt-vocab__hint--guess/);
+  await expect(chip).toHaveText(ODD);
+  await expect(chip).toHaveAttribute('title', /^Suggested link: .*the only entry with this form/);
+  // Nothing is stored for it.
+  const readLinks = async () =>
+    (await client.documents.get(documentId, true)).textLayers[0].tokenLayers
+      .flatMap((l) => l.vocabs || [])
+      .flatMap((v) => v.vocabLinks || []);
+  expect((await readLinks()).some((l) => l.tokens[0] === ids.m[5])).toBe(false);
+
+  await chip.click();
+  await expect(page.locator('.igt-vocab-pop__item').first()).toContainText(ODD);
+  await page.keyboard.press('Escape');
+  await expect(chip).toBeFocused();
+
+  const seen = writes(page);
+  await page.keyboard.press('Enter');
+  await expect(chip).not.toHaveClass(/igt-vocab__hint--guess/);
+  await expect
+    .poll(async () => (await readLinks()).find((l) => l.tokens[0] === ids.m[5])?.metadata)
+    .toMatchObject({
+      prov: 'inferred',
+      provSource: 'rule:precedent-or-unique',
+      provConfirmed: true,
+    });
+  expect(seen).toHaveLength(1);
 });

@@ -161,12 +161,15 @@ test.describe('the confirmation wash paints, on every gesture', () => {
     page,
   }) => {
     await openAnalyze(page);
-    const chip = page.locator('.igt-vocab__hint--machine').first();
+    // The third morpheme's chip by its token: the other two show the same
+    // entry as a gray suggestion, the only entry of their form.
+    const opener = `[data-vocab-opener="${ids.m[2]}"]`;
+    const chip = page.locator(opener);
     // A machine chip really is on offer, or the gesture below is a no-op.
-    await expect(chip).toBeVisible();
+    await expect(chip).toHaveClass(/igt-vocab__hint--machine/);
     await chip.focus();
     await chip.press('Enter');
-    const { during, after } = await washOf(page, '.igt-vocab__hint', '.igt-vocab');
+    const { during, after } = await washOf(page, opener, '.igt-vocab');
     expect(alphaOf(during)).toBeGreaterThan(0);
     expect(during).toContain('15, 118, 110');
     expect(alphaOf(after)).toBe(0);
