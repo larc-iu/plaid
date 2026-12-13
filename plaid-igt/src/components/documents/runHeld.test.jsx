@@ -14,6 +14,13 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
 
 const HELD = 'Auto-analyze is running. One run at a time on a document.';
 const spot = { service: { serviceId: 's' }, params: { errors: {} } };
+// What the Speech-to-text dialog reads besides its spot.
+const media = {
+  transcribeSpot: spot,
+  handleTranscribe: vi.fn(),
+  authenticatedMediaUrl: 'blob:recording',
+  vad: { proposals: [], status: 'idle', error: null, cancel: vi.fn(), clear: vi.fn() },
+};
 
 const open = async (opener, ui) => {
   const view = await renderComponent(
@@ -37,10 +44,7 @@ describe('a run dialog while another run holds the document', () => {
   });
 
   it('Transcribe says the same', async () => {
-    const view = await open(
-      'Transcribe',
-      <TranscribeDialog mediaOps={{ transcribeSpot: spot, handleTranscribe: vi.fn() }} />,
-    );
+    const view = await open('Speech-to-text', <TranscribeDialog mediaOps={media} />);
     expect(document.body.textContent).toContain(HELD);
     expect(runButton('Transcribe').disabled).toBe(true);
     await view.unmount();
@@ -51,12 +55,10 @@ describe('a run dialog while another run holds the document', () => {
   it('Transcribe says speech detection is running, and Run is disabled', async () => {
     const view = await renderComponent(
       <DocumentProvider value={{ writeLock: null }}>
-        <TranscribeDialog
-          mediaOps={{ transcribeSpot: spot, handleTranscribe: vi.fn(), isProcessing: true }}
-        />
+        <TranscribeDialog mediaOps={{ ...media, isProcessing: true }} />
       </DocumentProvider>,
     );
-    await view.step(() => byText(document.body, 'button', 'Transcribe').click());
+    await view.step(() => byText(document.body, 'button', 'Speech-to-text').click());
     expect(document.body.textContent).toContain(
       'Speech detection is running. One run at a time on a document.',
     );
@@ -71,16 +73,14 @@ describe('a run dialog while another run holds the document', () => {
 
 describe("a run dialog's opener while its own run holds the document", () => {
   it.each([
-    ['Tokenize', <TokenizeDialog key="t" ops={{ spot, handleTokenize: vi.fn() }} />],
-    [
-      'Transcribe',
-      <TranscribeDialog key="tr" mediaOps={{ transcribeSpot: spot, handleTranscribe: vi.fn() }} />,
-    ],
-  ])('%s turns and is disabled', async (label, ui) => {
+    ['Tokenize', 'Tokenize', <TokenizeDialog key="t" ops={{ spot, handleTokenize: vi.fn() }} />],
+    // The run is Transcribe. Its opener is named for all the dialog does.
+    ['Transcribe', 'Speech-to-text', <TranscribeDialog key="tr" mediaOps={media} />],
+  ])('%s turns and is disabled', async (label, name, ui) => {
     const view = await renderComponent(
       <DocumentProvider value={{ writeLock: { label } }}>{ui}</DocumentProvider>,
     );
-    const opener = byText(document.body, 'button', label);
+    const opener = byText(document.body, 'button', name);
     expect(opener.disabled).toBe(true);
     expect(opener.querySelector('svg.animate-spin')).not.toBe(null);
     await view.unmount();
