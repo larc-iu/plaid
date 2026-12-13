@@ -8,7 +8,12 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 // rather than one round trip later (the owner, 2026-12-12: "look for
 // opportunities to proactively fetch media"). Playback does not move on
 // entry. Here every request takes 400 ms more, as on a far line, and the
-// stretch is one the player has not read. A throwaway project.
+// stretch is one the player has not read. The whole file, read behind the
+// player and played from once it is here (PLAY_FROM_FILE_LIMIT), lands first
+// on a local line, and in a worker that the page's throttling does not slow:
+// then the player holds all of it and asks the network for nothing at all.
+// The read ahead is for the time before it lands, and for a longer
+// recording. A throwaway project.
 
 const LATENCY_MS = 400;
 
@@ -97,10 +102,15 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
       const held = [];
       for (let i = 0; i < el.buffered.length; i++)
         held.push([el.buffered.start(i), el.buffered.end(i)]);
-      return { at: el.currentTime, paused: el.paused, held };
+      return {
+        at: el.currentTime,
+        paused: el.paused,
+        held,
+        fromFile: el.currentSrc.startsWith('blob:'),
+      };
     });
   const before = await player();
-  expect(before.held.some(([s, e]) => s <= 50 && e >= 51)).toBe(false);
+  if (!before.fromFile) expect(before.held.some(([s, e]) => s <= 50 && e >= 51)).toBe(false);
   await proposal.click();
   await page.waitForTimeout(2500);
   expect(await player()).toMatchObject({ at: before.at, paused: true });
@@ -122,7 +132,7 @@ test('a play pressed a moment after entering a row starts from bytes read ahead,
   // routed, since routing turns the browser's cache off.
   const asked = [];
   const onRequest = (r) => {
-    if (r.resourceType() !== 'media') return;
+    if (r.resourceType() !== 'media' || !r.url().startsWith('http')) return;
     const from = /^bytes=(\d+)-/.exec(r.headers().range ?? '')?.[1];
     if (from != null) asked.push(Number(from));
   };
