@@ -26,6 +26,7 @@ const MANIFEST = {
       word: [{ name: 'Gloss', trainModel: true }],
       morpheme: [],
     },
+    trainSpeechModel: true,
   },
   documents: [
     {
@@ -79,6 +80,7 @@ describe('readProjectArchive', () => {
       undefined,
       undefined,
     ]);
+    expect(archive.manifest.schema).not.toHaveProperty('trainSpeechModel');
     expect(archive.documents[0].trainModelSide).toBe('held-out');
   });
 

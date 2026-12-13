@@ -89,6 +89,7 @@ export async function readProjectArchive({
   for (const fields of Object.values(archive.manifest.schema?.fields || {})) {
     for (const field of fields || []) delete field.trainModel;
   }
+  if (archive.manifest.schema) delete archive.manifest.schema.trainSpeechModel;
   for (const doc of archive.documents) {
     // An archive document's id is the id of the document it was read from.
     if (doc.mediaFile) {

@@ -78,6 +78,7 @@ the upload's media type is validated from its filename.
 | `schema.serviceDefaults` | the project's stored service defaults, `null` when unset |
 | `schema.compose` | the project's own backslash compose codes, `{codes: [{code, char, description?}]}`, `null` when unset. These layer over the built-in codes, so only the project's own are carried |
 | `schema.exportPresets` | the project's saved export presets (stored under config key `export`), `null` when unset |
+| `schema.trainSpeechModel` | `true` when the time-alignment layer is switched on for speech-to-text model training (its layer id in `config.igt.trainedModels.fields`), absent when it is not. An import switches on the time-alignment layer it makes, by its new id. Copy project drops it |
 | `schema.sentenceLinks` | `{labels: [string]}`: the labels a link between two sentences may take, in the project's order (`config.igt.labels` on the sentence-links relation layer), `null` for a project without the sentence-link layers. See Sentence links |
 | `layers` | substrate layer ids (`baselineText`, `sentence`, `word`, `morpheme`, `timeAlignment`, `spanLayers: [{id, name, scope}]`) — **informative only**, for debugging and correlation |
 | `layers.names` | what this app's layers are called, by the same keys, `null` for a layer the project lacks. A re-importer renames the layers setup made to these, since a project another app set up first names them its own way |

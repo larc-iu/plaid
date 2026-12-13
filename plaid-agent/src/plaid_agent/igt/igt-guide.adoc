@@ -1764,7 +1764,7 @@ On a server that trains them, an IGT project gets **trained models**, trained on
 There is one analysis model per gloss field.
 A server that also trains translation trains one translation model for the project's translation field, and one that trains speech-to-text one transcription model for the project's segments.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
-The Plaid IGT archive carries which fields are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
+The Plaid IGT archive carries which models are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
 
 For analysis, a sentence counts as checked when a person made or confirmed the morphemes and glosses of every word in it.
 The model is CWoMP (Alper et al. 2026), which learns a lexicon of morphemes from the project's analyses and gives its confidence for every morpheme.

@@ -344,6 +344,9 @@ export function planNativeProject(
       if (field.trainModel === true) trainedFields[layer.id] = true;
     }
   }
+  // The speech-to-text switch, on the time-alignment layer, by that role.
+  if (schema.trainSpeechModel === true && targets.alignmentLayerId)
+    trainedFields[targets.alignmentLayerId] = true;
   if (igt && Object.keys(trainedFields).length) {
     project.config = project.config || {};
     setCell(project.config, IGT_NAMESPACE, TRAINED_MODELS_KEY, { fields: trainedFields });

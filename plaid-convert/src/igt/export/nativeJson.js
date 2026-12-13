@@ -239,6 +239,12 @@ export function buildProjectFile({
       serviceDefaults: igtConfig('serviceDefaults'),
       compose: igtConfig('compose'),
       exportPresets: igtConfig('export'),
+      // Whether the trainer may train speech-to-text: a switch on the
+      // time-alignment layer, which is no field, so it is carried here by
+      // that role. Written only when switched on.
+      ...(alignmentLayer && switches?.[alignmentLayer.id] === true
+        ? { trainSpeechModel: true }
+        : {}),
       // The labels links between sentences may take, null for a project
       // without the links layer.
       sentenceLinks: linkLayers.links ? { labels: linkLabelsOf(linkLayers.links) } : null,

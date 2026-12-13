@@ -30,6 +30,7 @@ const layers = () => [
         spanLayers: [field('sl-gl', 'Gloss', 'Word'), field('sl-pos', 'POS', 'Word')],
       },
       { id: 'morph', name: 'Morphemes', config: role('morpheme'), spanLayers: [] },
+      { id: 'align', name: 'Segments', config: role('time-alignment'), spanLayers: [] },
     ],
   },
 ];
@@ -152,5 +153,34 @@ describe('trained-models settings in the native archive', () => {
     expect(again.documents.map((d) => d.trainModelSide)).toEqual(
       first.documents.map((d) => d.trainModelSide),
     );
+  });
+
+  it('carries the speech-to-text switch by the time-alignment role, to the new layer id', () => {
+    const on = {
+      ...SETTINGS,
+      trainedModels: { fields: { ...SETTINGS.trainedModels.fields, align: true } },
+    };
+    const file = exported(source(on));
+    expect(file.schema.trainSpeechModel).toBe(true);
+    expect(JSON.stringify(file)).not.toContain('"align":');
+    const planned = plan(file);
+    const alignment = planned.project.textLayers[0].tokenLayers.find(
+      (tl) => tl.config?.plaid?.role === 'time-alignment',
+    );
+    expect(alignment.id).not.toBe('align');
+    expect(planned.project.config.igt.trainedModels.fields[alignment.id]).toBe(true);
+    expect(Object.keys(planned.project.config.igt.trainedModels.fields)).toHaveLength(3);
+    const again = buildProjectFile({
+      project: { ...planned.project, id: 'p2' },
+      documents: planned.documents.map((d) => docRow(d.id)),
+      vocabularies: [],
+      exportedAt: 'x',
+    });
+    expect(again.schema.trainSpeechModel).toBe(true);
+  });
+
+  it('writes no speech-to-text switch while it is off', () => {
+    const file = exported(source(SETTINGS));
+    expect(file.schema).not.toHaveProperty('trainSpeechModel');
   });
 });
