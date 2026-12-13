@@ -6,8 +6,8 @@ import { createScratchProject, makeClient } from './fixtureProject.js';
 // (version 2) in the project's config, which this spec writes itself, and the
 // project's control service, which a stand-in registered here answers (no
 // trainer runs). A member reads the Models page and the held-out mark, a
-// maintainer flips the switch, asks for a training, goes back to the previous
-// model, opens a training's report and sets a document's side, and an
+// maintainer flips the switch, asks for a training, puts a kept model in use,
+// opens a training's scores, recipe and report and sets a document's side, and an
 // analysis service that asks to be preferred is the one Auto-analyze starts
 // on. A throwaway project, deleted afterwards.
 
@@ -61,8 +61,9 @@ const entry = (runId, extra) => ({
   heldOutWords: 96,
   heldOutCorrectWords: 78,
   inUse: false,
-  previous: false,
+  canUse: false,
   report: true,
+  recipe: true,
   ...extra,
 });
 
@@ -113,7 +114,8 @@ const statusFor = (unitId) => ({
           heldOutSentences: 18,
           heldOutWords: 90,
           heldOutCorrectWords: 69,
-          previous: true,
+          canUse: true,
+          recipe: false,
         }),
         entry('20261129T031000Z-cccc3333', {
           startedAt: '2026-11-29T03:00:00Z',
@@ -124,6 +126,7 @@ const statusFor = (unitId) => ({
           heldOutCorrectWords: undefined,
           wordAccuracy: undefined,
           report: false,
+          recipe: false,
         }),
       ],
     },
@@ -208,8 +211,19 @@ const answer = (data) => {
     };
   }
   if (action === 'train') return { started: true, startedAt: '2026-12-13T04:00:00Z' };
-  if (action === 'rollback') return { unitId: data.unitId, runId: '20261206T031000Z-bbbb2222' };
-  throw new Error(`Unknown action '${action}'. One of: documents, report, train, rollback.`);
+  if (action === 'use') return { unitId: data.unitId, runId: data.runId };
+  if (action === 'recipe')
+    return {
+      unitId: glossId,
+      runId: data.runId,
+      rows: [
+        { group: 'run', key: 'status', value: 'trained' },
+        { group: 'settings', key: 'history_length', value: 10 },
+        { group: 'split', key: 'heldOutShare', value: 0.1 },
+        { group: 'code', key: 'plaidModels', value: null },
+      ],
+    };
+  throw new Error(`Unknown action '${action}'. One of: documents, report, recipe, train, use.`);
 };
 
 const serveControl = () => {
@@ -316,10 +330,20 @@ test('a member opens a training and reads its report', async ({ page, context })
   await gloss(page).locator('tbody tr').first().getByRole('link').first().click();
   await expect(page).toHaveURL(/training=20261213T031209Z-aaaa1111/);
   await expect(page.getByRole('heading', { name: 'Training of Dec 13, 2026' })).toBeVisible();
-  await expect(page.getByTestId('training-facts')).toContainText(
-    'On the same sentences, the model then in use analyzes 70 of 96 words correctly (73%).',
+  const scores = page.getByTestId('scores');
+  await expect(scores.locator('[data-metric="heldOutCorrectWords"]')).toContainText(
+    /Whole words right\s*78 of 96 \(81%\)\s*70 of 96 \(73%\)/,
   );
-  await expect(page.locator('[data-metric="glossMer"]')).toContainText('Gloss morpheme error rate');
+  await expect(scores.locator('[data-metric="glossMer"]')).toContainText(
+    'Gloss morpheme error rate',
+  );
+  // The recipe waits behind its disclosure.
+  await expect(page.getByTestId('recipe')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Recipe' }).click();
+  const recipe = page.getByTestId('recipe');
+  await expect(recipe).toContainText('Held out share');
+  await expect(recipe).toContainText('Not known');
+  expect(asked.at(-1)).toMatchObject({ action: 'recipe', runId: '20261213T031209Z-aaaa1111' });
   await expect(page.getByTestId('mix-ups')).toContainText('gel-di');
   const sentences = page.locator('[data-sentence]');
   await expect(sentences).toHaveCount(20);
@@ -344,7 +368,7 @@ test('a member opens a training and reads its report', async ({ page, context })
   await expect(gloss(page)).toBeVisible();
 });
 
-test('a maintainer asks for a training and goes back to the previous model', async ({ page }) => {
+test('a maintainer asks for a training and puts a kept model in use', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}?tab=models`);
   const block = gloss(page);
@@ -354,12 +378,19 @@ test('a maintainer asks for a training and goes back to the previous model', asy
   await expect(page.getByText('Training started')).toBeVisible();
   expect(asked.at(-1)).toMatchObject({ action: 'train' });
 
-  await block.getByRole('button', { name: 'Go back to previous model' }).click();
+  // Only the kept model's row offers it, not the model in use.
+  const rows = block.locator('tbody tr');
+  await expect(rows.nth(0).getByRole('button', { name: 'Use this model' })).toHaveCount(0);
+  await rows.nth(1).getByRole('button', { name: 'Use this model' }).click();
   const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText('The model trained Dec 6, 2026 goes back into use.');
-  await dialog.getByRole('button', { name: 'Go back' }).click();
-  await expect(page.getByText('Previous model in use')).toBeVisible();
-  expect(asked.at(-1)).toMatchObject({ action: 'rollback', unitId: glossId });
+  await expect(dialog).toContainText('The model trained on Dec 6, 2026');
+  await dialog.getByRole('button', { name: 'Use this model' }).click();
+  await expect(page.getByText('Model in use', { exact: true })).toBeVisible();
+  expect(asked.at(-1)).toMatchObject({
+    action: 'use',
+    unitId: glossId,
+    runId: '20261206T031000Z-bbbb2222',
+  });
 });
 
 test('a maintainer sets a document to held out and back to automatic', async ({ page }) => {
