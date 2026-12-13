@@ -1,8 +1,8 @@
 """One training pass over the projects, then exit. An operator's nightly
 timer runs it (``python -m plaid_models train``).
 
-Per IGT project and per unit (a gloss field, or the translation field, each
-trained by the plug-in given for its task): read the eligible sentences
+Per IGT project and per unit (a gloss field, the translation field, or the
+time-alignment layer, each trained by the plug-in given for its task): read the eligible sentences
 (from the documents that changed since the last pass, the rest from the
 cache), split them, and decide (planner.py). A unit whose field is not
 switched on is ``off``. A unit that trains gets a run in the records, a
@@ -10,8 +10,8 @@ model folder of its own, its score and the incumbent's on the same held-out
 set, and the better of the two in use. The project's status is published
 after each state change.
 
-The records name a unit by its field's span layer id in their ``field_id``
-columns, whatever its task.
+The records name a unit by its layer's id in their ``field_id`` columns,
+whatever its task.
 """
 
 import contextlib
@@ -34,16 +34,20 @@ from .plugins import FieldContext, Plugins
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import training_recipe
 from .records import now_iso
-from .reports import build_report, build_translation_report, write_report
+from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
 from .status import compared_on, publish, published_abouts, shown_units, units_status
-from .tasks import GLOSS, TASKS, TRANSLATION, Unit, language_problem, predicts_nothing, project_units, task_of
+from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_problem, predicts_nothing, project_units,
+                    task_of)
+
+#: Every task, in the order a project's units are listed.
+ALL_TASKS = (GLOSS, TRANSLATION, SPEECH)
 
 #: The key of a cached document's checked sentences per unit, read by the
 #: fixed rules that decide the split (``checked_sentence_ids``).
 CHECKED = '__checked__'
 #: Bumped when ``checked_sentence_ids`` reads documents differently.
-CHECKED_VERSION = 1
+CHECKED_VERSION = 2
 
 # Field states
 #: How often a pass waiting for another (``lock_wait_hours``) looks.
@@ -85,6 +89,8 @@ def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
     if len(plugins) > 1:
         shape['more_plugins'] = [[p.name, p.examples_version] for p in plugins[1:]]
     shape['checked'] = CHECKED_VERSION
+    # A speech-to-text example's longest length decides which segments are examples.
+    shape['speech_longest'] = settings.current().speech_longest_segment_seconds
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -103,14 +109,22 @@ def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: 
 def checked_sentence_ids(doc: dict, ctx, task: str) -> List[str]:
     """The ids of a document's checked sentences for a unit, by one fixed rule
     per task whatever plug-in trains it: for a gloss field, every word made
-    or verified by a person (the lookup plug-in's reading), and for the
-    translation field, a translation a person wrote or verified. These, and
-    nothing about the plug-ins a process was started with or the switches,
-    decide the project's split."""
+    or verified by a person (the lookup plug-in's reading), for the
+    translation field, a translation a person wrote or verified, and for the
+    time-alignment layer, a segment a person made or verified in a document
+    with a recording (``plugins.speech``). These, and nothing about the
+    plug-ins a process was started with or the switches, decide the
+    project's split."""
     from .plugins.lookup import LookupPlugin
+    from .plugins.speech import speech_examples
     from .plugins.translation import translation_examples
     try:
-        examples = translation_examples(doc, ctx) if task == TRANSLATION else LookupPlugin().examples(doc, ctx)
+        if task == TRANSLATION:
+            examples = translation_examples(doc, ctx)
+        elif task == SPEECH:
+            examples = speech_examples(doc, ctx)
+        else:
+            examples = LookupPlugin().examples(doc, ctx)
     except ValueError:  # the document lacks the field or a layer
         return []
     return [e['id'] for e in examples]
@@ -162,22 +176,23 @@ class ExampleCache:
 
 class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
-                 translation_plugin: Optional[str] = None,
+                 translation_plugin: Optional[str] = None, speech_plugin: Optional[str] = None,
                  dry_run: bool = False, retry_failed: bool = False, force: bool = False,
                  log: Callable[[str], None] = print):
-        """``plugin_name`` trains the gloss units and ``translation_plugin``
-        the translation unit. Either may be None, and a task with none is not
-        trained (its units stay as the records have them)."""
+        """``plugin_name`` trains the gloss units, ``translation_plugin`` the
+        translation unit and ``speech_plugin`` the speech-to-text unit. Any
+        may be None, and a task with none is not trained (its units stay as
+        the records have them)."""
         self.client = client
         self.home = home
         self.records = home.records
         self.plugins = plugins
         #: The plug-in of each task this pass trains.
         self.task_plugins: Dict[str, object] = {}
-        for task, name in ((GLOSS, plugin_name), (TRANSLATION, translation_plugin)):
+        for task, name in ((GLOSS, plugin_name), (TRANSLATION, translation_plugin), (SPEECH, speech_plugin)):
             if name is None:
                 continue
-            plugin = plugins.get(name)
+            plugin = self._plugin(name)
             if task_of(plugin) != task:
                 raise SystemExit(f'The plug-in "{name}" trains {task_of(plugin)}, not {task}.')
             self.task_plugins[task] = plugin
@@ -193,6 +208,14 @@ class Trainer:
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
+
+    def _plugin(self, name: str):
+        """A plug-in of this process, given the client when it asks for it."""
+        plugin = self.plugins.get(name)
+        bind = getattr(plugin, 'bind_client', None)
+        if bind:
+            bind(self.client)
+        return plugin
 
     # --- the pass ---------------------------------------------------------------
 
@@ -411,7 +434,7 @@ class Trainer:
         on = enabled_fields(project.get('config'))
         if not self.dry_run:
             # Every unit the status shows, those of a task this pass does not train too.
-            for u in shown_units(shape, self.records, project_id, TRANSLATION in self.task_plugins):
+            for u in self._shown_units(shape, project_id):
                 if u.id not in on:
                     self.records.set_state(project_id, u.id, OFF)
         live = [u for u in units if u.id in on]
@@ -425,7 +448,7 @@ class Trainer:
         # eligible unit's checked sentences, whatever plug-ins this process
         # has and whatever fields are switched on.
         every = {u.id: (self._context(project, shape, u, entry_types), u.task)
-                 for u in project_units(shape, (GLOSS, TRANSLATION))}
+                 for u in project_units(shape, ALL_TASKS)}
         by_field, versions, checked = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
@@ -459,21 +482,23 @@ class Trainer:
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
         """Close the units of a project read whole whose field is gone or
-        lost its role (a gloss field, or the one translation field), and
-        delete their model folders."""
+        lost its role (a gloss field, the one translation field, or the
+        time-alignment layer), and delete their model folders."""
         # Every translation-role field counts, however many: two of them stop
         # training and serving, never delete what was trained.
         live = {f.id for f in shape.gloss_fields} | set(shape.translation_field_ids)
+        if shape.speech is not None:
+            live.add(shape.speech.id)
         folder = self.home.project_models_dir(project_id)
         on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
         for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
             if self.dry_run:
-                self.log(f'Field {fid} is no longer a gloss or translation field of project {project_id}: '
-                         'would be closed.')
+                self.log(f'Layer {fid} is no longer a gloss, translation or time-alignment layer of project '
+                         f'{project_id}: would be closed.')
                 continue
-            self.log(f'Field {fid} is no longer a gloss or translation field of project {project_id}: '
-                     'its models are deleted.')
+            self.log(f'Layer {fid} is no longer a gloss, translation or time-alignment layer of project '
+                     f'{project_id}: its models are deleted.')
             shutil.rmtree(self.home.field_models_dir(project_id, fid), ignore_errors=True)
             shutil.rmtree(self.home.reports_dir(project_id, fid), ignore_errors=True)
             self.records.close(project_id, fid)
@@ -654,7 +679,7 @@ class Trainer:
             else:
                 inc_scores, comparable = self._score_incumbent(active_run, sp)
             choice = planner.choose(scores, inc_scores, comparable, metric=task.metric,
-                                    language_changed=language_changed)
+                                    language_changed=language_changed, higher_is_better=task.higher_is_better)
             # Recorded before the switch: a pass killed between the two
             # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,
@@ -694,7 +719,7 @@ class Trainer:
         if not path or active_run.get('artifact_deleted') or not Path(path).is_dir():
             return None, True
         try:
-            scores = dict(self.plugins.get(active_run['plugin']).score(Path(path), list(sp.held_out), self.log))
+            scores = dict(self._plugin(active_run['plugin']).score(Path(path), list(sp.held_out), self.log))
             free_memory()
             scores.pop('sentences', None)
             return scores, True
@@ -724,10 +749,14 @@ class Trainer:
             shutil.rmtree(runs[run_id]['artifact_path'], ignore_errors=True)
             self.records.update_run(run_id, artifact_deleted=1)
 
+    def _shown_units(self, shape: IgtShape, project_id: str) -> List[Unit]:
+        return shown_units(shape, self.records, project_id, TRANSLATION in self.task_plugins,
+                           SPEECH in self.task_plugins)
+
     def _publish(self, project: dict, shape: IgtShape) -> None:
         if self.dry_run:
             return
-        units = shown_units(shape, self.records, project['id'], TRANSLATION in self.task_plugins)
+        units = self._shown_units(shape, project['id'])
         # Each unit says what its plug-in says of its model. A unit of a task
         # this pass does not train keeps what the last pass that did wrote.
         abouts = published_abouts(project)
@@ -743,6 +772,8 @@ class Trainer:
 def _report(task: str, run_id: str, rows, document_of) -> dict:
     if task == TRANSLATION:
         return build_translation_report(run_id, rows, document_of)
+    if task == SPEECH:
+        return build_speech_report(run_id, rows, document_of)
     return build_report(run_id, rows, document_of)
 
 

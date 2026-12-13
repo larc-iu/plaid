@@ -2,7 +2,8 @@
 model in use should have, what to open, close or reopen to get there, and
 which of the server's own ids a project still lists that nobody serves.
 
-A channel is one ``(project, unit)``, a gloss field or the translation field,, with its own service id
+A channel is one ``(project, unit)``, a gloss field, the translation field or
+the time-alignment layer, with its own service id
 (``status.service_id_for``) and its own ``extras``. Its extras ride the
 channel's query string, so a change to them (a newer model, a renamed
 field) is a reopen. A channel serving a request is left alone until the
@@ -20,7 +21,7 @@ from plaid_client.workflows.igt import ANALYZE_REQUEST_FIELDS
 
 from .project import Field
 from .status import SERVICE_PREFIX, service_id_for
-from .tasks import TRANSLATION, task_of
+from .tasks import SPEECH, TRANSLATION, task_of
 
 #: The extras flag saying "offer me first when the project set no default
 #: for this task". Python's snake_case goes on the wire as
@@ -98,11 +99,36 @@ def translation_summary_for(display_name: str, field_name: str, run: dict) -> st
     return out
 
 
+def speech_summary_for(display_name: str, run: dict) -> str:
+    """A speech-to-text channel's summary, in Markdown: what it is, when it
+    was trained, and its character error rate on the project's held-out
+    segments, with the count."""
+    trained = (run.get('finished_at') or '')[:10]
+    out = (f'**{display_name}**, trained on this project\'s transcribed segments on {trained}, writes the text '
+           'of each segment speech detection proposes.')
+    scores = run.get('scores') or {}
+    cer, n = scores.get('cer'), scores.get('segment_count')
+    if cer is not None and n:
+        out += f'\n\nCharacter error rate on {n} held-out segments: {cer * 100:.1f}% (lower is better).'
+    out += ('\n\nIt hears only inside segments, so it asks for speech detection first. A machine segment nobody '
+            'checked is replaced, and a segment a person made or confirmed is left alone unless Overwrite is '
+            'on. Everything it writes is stamped machine-made and shows as unverified until a person confirms it.')
+    return out
+
+
 def channel_spec(run: dict, f: Field, plugin) -> ChannelSpec:
     """The channel a unit's model in use should have: a gloss field's
-    analyzes, the translation field's translates."""
+    analyzes, the translation field's translates, the time-alignment
+    layer's transcribes inside the regions a request names."""
     name = f'{plugin.display_name} ({f.name}, trained here)'
-    if task_of(plugin) == TRANSLATION:
+    regions = False
+    if task_of(plugin) == SPEECH:
+        name = f'{plugin.display_name} (trained here)'
+        description = 'Transcribes proposed segments, learned from this project'
+        summary = speech_summary_for(plugin.display_name, run)
+        extra = {PREFER_FLAG: True}
+        regions = True
+    elif task_of(plugin) == TRANSLATION:
         description = f'Drafts free translations into {f.name}, learned from this project'
         summary = translation_summary_for(plugin.display_name, f.name, run)
         extra = {PREFER_FLAG: True}
@@ -110,7 +136,8 @@ def channel_spec(run: dict, f: Field, plugin) -> ChannelSpec:
         description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
         summary = summary_for(plugin.display_name, f.name, run)
         extra = {'request_fields': ANALYZE_REQUEST_FIELDS, PREFER_FLAG: True}
-    extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra)
+    extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra,
+                          regions=regions, detect_speech_first=regions)
     extras['version'] = plugin.version
     if query_bytes(name, description, extras) > MAX_QUERY_BYTES:
         extras['summary'] = summary.split('\n\n')[0]

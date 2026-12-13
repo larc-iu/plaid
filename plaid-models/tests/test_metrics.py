@@ -127,3 +127,27 @@ def test_translation_scores_count_what_was_predicted():
     out = translation_scores([('the house', 'the house'), ('', 'water')])
     assert out['sentence_count'] == 2 and out['predicted_sentences'] == 1
     assert out['chrf'] == corpus_chrf(['the house', ''], [['the house'], ['water']])
+
+
+# --- speech-to-text ----------------------------------------------------------------------
+
+from plaid_models.metrics import segment_cer, speech_scores  # noqa: E402
+
+
+def test_cer_and_wer_by_hand():
+    # 'kedi' -> 'kedy': 1 substitution of 4 characters. 'su iç' -> 'su': 3 deletions of 5.
+    s = speech_scores([('kedy', 'kedi'), ('su', 'su iç')])
+    assert (s['character_errors'], s['reference_characters']) == (4, 9)
+    assert s['cer'] == pytest.approx(4 / 9)
+    # Words: 'kedy' for 'kedi' (1 of 1), 'iç' missing (1 of 2).
+    assert (s['word_errors'], s['reference_words'], s['wer']) == (2, 3, pytest.approx(2 / 3))
+    assert (s['segment_count'], s['predicted_segments']) == (2, 2)
+    assert segment_cer('kedy', 'kedi') == 0.25 and segment_cer('x', '') is None
+
+
+def test_cer_counts_insertions_past_one_and_an_empty_prediction_as_all_deleted():
+    s = speech_scores([('abcabc', 'abc')])
+    assert s['cer'] == 1.0
+    s = speech_scores([('', 'abc'), ('abcd', 'abcd')])
+    assert s['cer'] == pytest.approx(3 / 7) and s['predicted_segments'] == 1
+    assert speech_scores([])['cer'] is None

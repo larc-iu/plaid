@@ -37,6 +37,16 @@ nllb = [
     "transformers>=4.38",
     "peft>=0.10",
 ]
+# What the mms plug-in imports. transformers from 4.38, whose Wav2Vec2ForCTC
+# has MMS's adapter calls (init_adapter_layers, freeze_base_model,
+# _get_adapters). safetensors and numpy come with transformers. Recordings are
+# decoded by an ffmpeg program, not a Python library (settings.ffmpeg).
+mms = [
+    "torch>=2.0.0",
+    "transformers>=4.38",
+    "safetensors",
+    "numpy",
+]
 
 [project.scripts]
 plaid-models = "plaid_models.cli:main"

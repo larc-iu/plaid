@@ -51,9 +51,14 @@ class Decision:
 
 
 def minimum_sentences(task: str = 'gloss') -> int:
-    """The checked sentences a unit of ``task`` needs before it trains."""
+    """The checked sentences (segments, for speech-to-text) a unit of
+    ``task`` needs before it trains."""
     s = settings.current()
-    return s.translation_minimum_sentences if task == 'translation' else s.minimum_sentences
+    if task == 'translation':
+        return s.translation_minimum_sentences
+    if task == 'speech-to-text':
+        return s.speech_minimum_segments
+    return s.minimum_sentences
 
 
 def next_training_at(basis_eligible: int, task: str = 'gloss') -> int:
@@ -117,10 +122,12 @@ INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 
 
 def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: bool = True,
-           metric: str = METRIC, language_changed: bool = False) -> Decision:
+           metric: str = METRIC, language_changed: bool = False, higher_is_better: bool = True) -> Decision:
     """Whether the candidate replaces the incumbent, both scored on the same
-    current held-out set. Higher ``metric`` (the unit's task's main score) wins, and a tie keeps the
-    incumbent. An incumbent that trained on part of today's held-out set (the
+    current held-out set. The better ``metric`` (the unit's task's main
+    score) wins: the higher one, or the lower one when ``higher_is_better``
+    is false (an error rate). A tie keeps the incumbent, and so does a
+    candidate with no score against an error rate. An incumbent that trained on part of today's held-out set (the
     split changed unit since), or that could not be scored, is no
     comparison, and the candidate goes in. So is one trained for another
     language than the candidate (``language_changed``)."""
@@ -132,7 +139,12 @@ def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: boo
         return Decision(PROMOTE, INCUMBENT_SAW_HELD_OUT)
     if incumbent.get(metric) is None:
         return Decision(PROMOTE, INCUMBENT_UNSCORED)
-    if (candidate.get(metric) or 0) > incumbent[metric]:
+    mine = candidate.get(metric)
+    if higher_is_better:
+        better = (mine or 0) > incumbent[metric]
+    else:
+        better = mine is not None and mine < incumbent[metric]
+    if better:
         return Decision(PROMOTE, BETTER)
     return Decision(KEEP, NOT_BETTER)
 

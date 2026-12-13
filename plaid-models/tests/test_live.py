@@ -335,3 +335,134 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             admin.users.delete(reader_email)
         except Exception:  # noqa: BLE001 - a private core goes away anyway
             pass
+
+
+# --- speech-to-text, with the length plug-in -------------------------------------------
+
+def _silent_wav(seconds=12.0, rate=8000):
+    import struct
+    data = b'\0\0' * int(seconds * rate)
+    return (b'RIFF' + struct.pack('<I', 36 + len(data)) + b'WAVEfmt '
+            + struct.pack('<IHHIIHH', 16, 1, 1, rate, rate * 2, 2, 16) + b'data' + struct.pack('<I', len(data)) + data)
+
+
+def seed_speech(client, docs):
+    """F.project(alignment=True)'s layers and ``docs`` (F.speech_document
+    specs, each with a recording) in a new project, speech-to-text on."""
+    pid = client.projects.create(f'plaid-models live speech {uuid7()[:8]}', id=uuid7())['id']
+    raw = F.project(alignment=True)
+    ids = {}
+
+    def mint(key):
+        ids[key] = uuid7()
+        return ids[key]
+
+    with client.batched() as b:
+        b.projects.set_config(pid, 'igt', 'initialized', True)
+        for v in raw['vocabs']:
+            b.vocab_layers.create(pid, v['name'], id=mint(v['id']))
+            b.vocab_layers.set_config(ids[v['id']], 'igt', 'fields', v['config']['igt']['fields'])
+        tl = raw['text_layers'][0]
+        b.text_layers.create(pid, tl['name'], id=mint(tl['id']))
+        b.text_layers.set_config(ids[tl['id']], 'plaid', 'role', 'baseline')
+        parents = {F.WORD: F.SENT, F.MORPH: F.WORD}
+        modes = {F.SENT: 'partitioning', F.WORD: 'non-overlapping', F.MORPH: 'any', F.ALIGN: 'non-overlapping'}
+        for tk in tl['token_layers']:
+            kw = {'overlap_mode': modes[tk['id']]}
+            if tk['id'] in parents:
+                kw['parent_token_layer_id'] = ids[parents[tk['id']]]
+            b.token_layers.create(ids[tl['id']], tk['name'], id=mint(tk['id']), **kw)
+            for ns, cfg in tk['config'].items():
+                for k, val in cfg.items():
+                    b.token_layers.set_config(ids[tk['id']], ns, k, val)
+            for sl in tk['span_layers']:
+                b.span_layers.create(ids[tk['id']], sl['name'], id=mint(sl['id']))
+                for k, val in sl['config']['igt'].items():
+                    b.span_layers.set_config(ids[sl['id']], 'igt', k, val)
+        b.projects.set_config(pid, 'igt', 'trainedModels', {'fields': {ids[F.ALIGN]: True}})
+        for d in docs:
+            did = mint(d['id'])
+            if d['id'] == 'd0':
+                while hash_fraction(did) >= DEFAULTS.held_out_share:
+                    did = mint(d['id'])
+            b.documents.create(pid, d['name'], id=did)
+            layer = d['text_layers'][0]
+            text_id = mint(f'{d["id"]}:text')
+            body = layer['text']['body']
+            b.texts.create(ids[F.TEXT_LAYER], did, body, id=text_id)
+            by = {tk['id']: tk for tk in layer['token_layers']}
+            sents = by[F.SENT]['tokens']
+            if sents:
+                ends = [s['begin'] for s in sents[1:]] + [len(body)]
+                b.tokens.bulk_create([{'id': mint(s['id']), 'token_layer_id': ids[F.SENT], 'text': text_id,
+                                       'begin': (0 if i == 0 else s['begin']), 'end': e}
+                                      for i, (s, e) in enumerate(zip(sents, ends))])
+            for a in by[F.ALIGN]['tokens']:
+                b.tokens.create(ids[F.ALIGN], text_id, a['begin'], a['end'], id=mint(a['id']),
+                                metadata=a['metadata'])
+    for d in docs:
+        client.documents.upload_media(ids[d['id']], ('rec.wav', _silent_wav(), 'audio/wav'))
+    return pid, ids
+
+
+def test_speech_to_text_trains_serves_and_writes_segments(core, tmp_path):
+    from plaid_models import cli
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import Host
+
+    url, admin = core
+    texts = ['ev', 'geliyor', 'kedi uyuyor', 'su', 'baktı ona', 'çok güzel']
+
+    def segs(i):
+        return [(texts[(i + k) % 6], k * 2.5, k * 2.5 + 0.5 + len(texts[(i + k) % 6]) / 6, 'human')
+                for k in range(4)]
+    docs = [F.speech_document(f'd{i}', segs(i)) for i in range(12)]
+    target = F.speech_document('q1', [('benim', 0.0, 1.5, 'human')])
+    pid, ids = seed_speech(admin, docs + [target])
+    token_file = tmp_path / 'token'
+    token_file.write_text(admin.token)
+    home_dir = tmp_path / 'home'
+    home_dir.mkdir()
+    (home_dir / 'settings.toml').write_text('speech_minimum_segments = 10\n', encoding='utf-8')
+    align = ids[F.ALIGN]
+    try:
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'none', '--speech-plugin', 'length', '--project', pid])
+        home = Home(home_dir)
+        [run] = home.records.runs(pid, align)
+        assert run['status'] == 'trained' and run['decision'] == 'promoted'
+        # Every segment of the twelve documents, and the target's one.
+        assert run['eligible'] == 49 and run['split']['unit'] == 'document'
+        unit = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']['units'][align]
+        assert (unit['task'], unit['layerId'], unit['mainScore'], unit['mainScoreBetter']) == \
+            ('speech-to-text', align, 'cer', 'lower')
+
+        host = Host(PlaidClient(url, admin.token), home, Plugins(), sync_client=PlaidClient(url, admin.token),
+                    log=print, speaking=True)
+        try:
+            assert host.sync()
+            sid = f'trained-{align}'
+            extras = {s['service_id']: s for s in admin.messages.discover_services(pid)}[sid]['extras']
+            assert extras['tasks'] == ['transcribe'] and extras['regions'] is True
+            assert extras['detect_speech_first'] is True
+            asker = PlaidClient(url, admin.token)
+            result = asker.messages.request_service(pid, sid, {
+                'document_id': ids['q1'], 'text_layer_id': ids[F.TEXT_LAYER], 'alignment_token_layer_id': align,
+                'sentence_token_layer_id': ids[F.SENT], 'overwrite': False,
+                'regions': [{'time_begin': 0.0, 'time_end': 1.5}, {'time_begin': 3.0, 'time_end': 5.0}]},
+                timeout=60)
+            assert (result['segments_transcribed'], result['segments_added'], result['segments_kept']) == (2, 1, 1)
+            doc = admin.documents.get(ids['q1'], include_body=True)
+            [layer] = doc['text_layers']
+            [tokens] = [tk['tokens'] for tk in layer['token_layers'] if tk['id'] == align]
+            mine = [t for t in tokens if 'prov' not in (t.get('metadata') or {})]
+            made = [t for t in tokens if (t.get('metadata') or {}).get('prov') == 'inferred']
+            assert [layer['text']['body'][t['begin']:t['end']] for t in mine] == ['benim']
+            assert len(made) == 1 and made[0]['metadata']['provSource'] == f'service:{sid}'
+            assert (made[0]['metadata']['timeBegin'], made[0]['metadata']['timeEnd']) == (3.0, 5.0)
+            assert layer['text']['body'][made[0]['begin']:made[0]['end']] in texts
+        finally:
+            host.stop()
+    finally:
+        admin.projects.delete(pid)

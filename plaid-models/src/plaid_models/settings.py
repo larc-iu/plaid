@@ -2,7 +2,7 @@
 default here, overridable in one optional file, ``<home>/settings.toml``.
 
 The file may set any of the keys below, each at most once, and the
-``[cwomp]`` and ``[nllb]`` tables hold those plug-ins'. A key it leaves out keeps its default, and
+``[cwomp]``, ``[nllb]`` and ``[mms]`` tables hold those plug-ins'. A key it leaves out keeps its default, and
 a missing file keeps them all. An unknown key or table, a value of the wrong
 type, or one out of its range stops the command with a message naming the
 key: nothing is guessed and nothing falls back silently.
@@ -72,6 +72,26 @@ class NllbSettings:
 
 
 @dataclass(frozen=True)
+class MmsSettings:
+    #: The share of a training's train side set aside to pick the best epoch
+    #: by character error rate, rounded up (CWoMP's rule and salt).
+    calibration_share: float = 0.1
+    #: The most epochs a training runs. Early stopping usually ends it sooner.
+    epochs: int = 30
+    #: Epochs without a lower calibration character error rate before the
+    #: training stops.
+    patience: int = 3
+    #: The learning rate of the adapter layers and the output layer (the
+    #: rate of Hugging Face's MMS adapter recipe).
+    learning_rate: float = 1e-3
+    #: The training's first epochs over which the learning rate rises from
+    #: zero to its value, in a straight line. 0 starts at the full rate.
+    warmup_epochs: float = 1.0
+    #: Segments per training step, and per batch when transcribing.
+    batch_size: int = 4
+
+
+@dataclass(frozen=True)
 class Settings:
     #: Models kept per field besides the one in use, the most recently in
     #: use, so that a maintainer may put one in use again.
@@ -87,6 +107,14 @@ class Settings:
     #: No translation training below this many checked sentences: on fewer,
     #: a translation model makes text up.
     translation_minimum_sentences: int = 200
+    #: No speech-to-text training below this many checked segments.
+    speech_minimum_segments: int = 100
+    #: A segment longer than this many seconds is no speech-to-text
+    #: example. One shorter than 0.3 seconds never is.
+    speech_longest_segment_seconds: float = 30.0
+    #: The ffmpeg program that decodes recordings for speech-to-text: a
+    #: name looked up on PATH, or an absolute path.
+    ffmpeg: str = 'ffmpeg'
     #: The share of documents (or sentences) held out by the hash of their id.
     held_out_share: float = 0.1
     #: A project with fewer documents holding checked sentences is split by sentence.
@@ -97,9 +125,10 @@ class Settings:
     lock_wait_hours: float = 12.0
     cwomp: CwompSettings = field(default_factory=CwompSettings)
     nllb: NllbSettings = field(default_factory=NllbSettings)
+    mms: MmsSettings = field(default_factory=MmsSettings)
 
 #: The tables of the file, each a plug-in's settings.
-TABLES = ('cwomp', 'nllb')
+TABLES = ('cwomp', 'nllb', 'mms')
 
 
 #: Each key's range: (lowest, whether the lowest is allowed, highest, whether
@@ -111,6 +140,8 @@ RANGES = {
     'growth_sentences': (1, True, None, False),
     'minimum_sentences': (2, True, None, False),
     'translation_minimum_sentences': (2, True, None, False),
+    'speech_minimum_segments': (2, True, None, False),
+    'speech_longest_segment_seconds': (0.3, False, None, False),
     'held_out_share': (0, False, 1, False),
     'minimum_documents': (2, True, None, False),
     'report_mix_ups': (0, True, None, False),
@@ -133,6 +164,12 @@ RANGES = {
     'nllb.max_source_tokens': (8, True, None, False),
     'nllb.max_target_tokens': (8, True, None, False),
     'nllb.num_beams': (1, True, None, False),
+    'mms.calibration_share': (0, False, 1, False),
+    'mms.epochs': (1, True, None, False),
+    'mms.patience': (1, True, None, False),
+    'mms.learning_rate': (0, False, None, False),
+    'mms.warmup_epochs': (0, True, None, False),
+    'mms.batch_size': (1, True, None, False),
 }
 
 DEFAULTS = Settings()
@@ -163,6 +200,10 @@ def _range_text(lo, lo_in, hi, hi_in) -> str:
 
 
 def _value(path: Path, key: str, value, default):
+    if isinstance(default, str):
+        if not (isinstance(value, str) and value.strip()):
+            raise SystemExit(f'{path}: {key} must be a non-empty string, not {value!r}.')
+        return value
     if isinstance(default, tuple):
         if not (isinstance(value, list) and value and all(isinstance(v, str) and v for v in value)):
             raise SystemExit(f'{path}: {key} must be a list of names, not {value!r}.')

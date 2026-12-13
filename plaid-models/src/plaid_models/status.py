@@ -38,6 +38,13 @@ field's confirmed ``language`` when it has one, its model block the
 history entries and their ``incumbent`` a ``scores`` list of ``{key, value}``
 (``chrf`` first, then ``bleu``) in place of the gloss keys.
 
+A speech-to-text unit (task ``speech-to-text``, unit id and ``layerId`` the
+time-alignment token layer's id) has ``mainScore: "cer"`` and a ``scores``
+list (``cer`` first, then ``wer``) like a translation unit's. Its counts of
+"sentences" count segments. Every unit with a ``mainScore`` also has
+``mainScoreBetter``, ``"higher"`` or ``"lower"``: the direction in which
+keep-the-better compares it.
+
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
 of the last change". A unit that is off keeps its ``model`` block, the
@@ -51,7 +58,7 @@ from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 from . import settings
 from .planner import KEEP, minimum_sentences, next_training_at
 from .project import STATUS_KEY
-from .tasks import GLOSS, TRANSLATION, project_units
+from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
 
 STATUS_VERSION = 2
 SERVICE_PREFIX = 'trained-'
@@ -110,25 +117,30 @@ def extra_scores(scores: Optional[dict]) -> dict:
     return {out: scores[key] for key, out in EXTRA_SCORES if key in scores}
 
 
-#: A translation unit's scores, main first: the record's key and the code the
-#: status's ``scores`` list names it by. Definitions in ``plaid_models.metrics``.
+#: The scores of a unit of a task with a ``scores`` list, main first: the
+#: record's key and the code the list names it by. Definitions in
+#: ``plaid_models.metrics``.
 TRANSLATION_SCORES = (('chrf', 'chrf'), ('bleu', 'bleu'))
+SPEECH_SCORES = (('cer', 'cer'), ('wer', 'wer'))
+TASK_SCORES = {TRANSLATION: TRANSLATION_SCORES, SPEECH: SPEECH_SCORES}
 #: Each task's main score code, as a unit names it in ``mainScore``.
-MAIN_SCORE = {TRANSLATION: 'chrf'}
+MAIN_SCORE = {TRANSLATION: 'chrf', SPEECH: 'cer'}
+#: What a unit's ``about`` may hold.
+ABOUT_KEYS = ('name', 'description', 'licence', 'citation', 'url')
 
 
-def score_list(scores: Optional[dict]) -> list:
-    """A translation run's scores as the status and the report give them:
-    ``[{"key": code, "value": number or null}]``, main first, only the keys
-    the run has."""
+def score_list(scores: Optional[dict], task: str = TRANSLATION) -> list:
+    """A run's scores as the status and the report give them, for a task with
+    a ``scores`` list: ``[{"key": code, "value": number or null}]``, main
+    first, only the keys the run has."""
     scores = scores or {}
-    return [{'key': out, 'value': scores[key]} for key, out in TRANSLATION_SCORES if key in scores]
+    return [{'key': out, 'value': scores[key]} for key, out in TASK_SCORES[task] if key in scores]
 
 
 def _scores(scores: Optional[dict], task: str = GLOSS) -> dict:
     scores = scores or {}
-    if task == TRANSLATION:
-        return {'scores': score_list(scores)}
+    if task in TASK_SCORES:
+        return {'scores': score_list(scores, task)}
     return {'wordAccuracy': scores.get('word_accuracy'), 'heldOutWords': scores.get('words'),
             'heldOutCorrectWords': scores.get('correct'), **extra_scores(scores)}
 
@@ -202,6 +214,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
                  'state': st.get('state') or 'not-enough-data'}
         if task in MAIN_SCORE:
             entry['mainScore'] = MAIN_SCORE[task]
+            entry['mainScoreBetter'] = 'higher' if TASKS[task].higher_is_better else 'lower'
         if (languages or {}).get(uid):
             entry['language'] = languages[uid]
         if st.get('reason'):
@@ -217,7 +230,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         entry['history'] = list((histories or {}).get(uid) or [])
         said = (abouts or {}).get(uid) or about
         if said:
-            entry['about'] = {k: said[k] for k in ('name', 'description', 'citation', 'url') if said.get(k)}
+            entry['about'] = {k: said[k] for k in ABOUT_KEYS if said.get(k)}
         out_units[uid] = entry
     status = {'version': STATUS_VERSION, 'serviceId': CONTROL_SERVICE_ID}
     if split:
@@ -269,13 +282,15 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
                         split=split, about=about, tasks=tasks, languages=languages, abouts=abouts)
 
 
-def shown_units(shape, records, project_id: str, translating: bool = False) -> list:
-    """The units a project's status shows: every gloss field, and the
-    translation field when this process trains translation or the records
-    already know its unit (a pass that trained it once)."""
-    units = project_units(shape, (GLOSS, TRANSLATION))
+def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False) -> list:
+    """The units a project's status shows: every gloss field, the
+    translation field when this process trains translation, and the
+    time-alignment layer when it trains speech-to-text, or either when the
+    records already know its unit (a pass that trained it once)."""
+    units = project_units(shape, (GLOSS, TRANSLATION, SPEECH))
     known = set(records.field_ids(project_id))
-    return [u for u in units if u.task == GLOSS or translating or u.id in known]
+    trains = {GLOSS: True, TRANSLATION: translating, SPEECH: speaking}
+    return [u for u in units if trains[u.task] or u.id in known]
 
 
 def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]] = None) -> dict:

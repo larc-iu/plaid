@@ -18,6 +18,13 @@ it has none) as the model read them, the checked translation, the model's
 (empty when it gave none) and the sentence's own chrF. Its report holds
 ``task: "translation"`` and those rows with their document ids.
 
+A speech-to-text plug-in's ``sentences`` are one entry per held-out
+segment, in order, ``{"id", "start", "end", "reference", "prediction",
+"cer"}``: the segment's times in seconds, its checked text and the model's
+(empty when it gave none), both normalised, and the segment's own character
+error rate. Its report holds ``task: "speech-to-text"`` and those rows with
+their document ids.
+
 A report is kept for each run a field's history shows (``history_length``
 in ``settings``) and for the kept models, and deleted with the run's entry
 when it falls off.
@@ -98,6 +105,18 @@ def build_translation_report(run_id: str, rows: List[dict], document_of: Dict[st
     return {'version': REPORT_VERSION, 'task': TRANSLATION, 'runId': run_id, 'sentences': sentences}
 
 
+SPEECH = 'speech-to-text'
+
+
+def build_speech_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> dict:
+    """The stored report of a speech-to-text run from the plug-in's ``sentences``."""
+    segments = [{'documentId': document_of.get(row.get('id')), 'segmentId': row.get('id'),
+                 'start': row.get('start'), 'end': row.get('end'), 'reference': one_line(row.get('reference')),
+                 'prediction': one_line(row.get('prediction')), 'cer': row.get('cer')}
+                for row in rows or []]
+    return {'version': REPORT_VERSION, 'task': SPEECH, 'runId': run_id, 'sentences': segments}
+
+
 def _analysis(a) -> Optional[dict]:
     if not isinstance(a, dict):
         return None
@@ -123,14 +142,19 @@ def report_page(report: dict, offset: int = 0, limit: int = PAGE_DEFAULT, wrong_
     mix-ups on every page, then up to ``limit`` sentences from ``offset``
     (only those with a wrong word unless ``wrong_only`` is false)."""
     all_sentences = report.get('sentences') or []
-    translation = report.get('task') == TRANSLATION
-    # A translation is never simply right or wrong, so wrong_only does not apply to it.
-    chosen = [s for s in all_sentences if s.get('wrongWords')] if wrong_only and not translation else all_sentences
+    task = report.get('task')
+    # A translation or a transcription is scored by a rate, never simply
+    # right or wrong, so wrong_only does not apply to it.
+    chosen = [s for s in all_sentences if s.get('wrongWords')] if wrong_only and not task else all_sentences
     offset = max(0, int(offset))
     limit = min(PAGE_MAX, max(1, int(limit)))
     page = chosen[offset:offset + limit]
     end = offset + len(page)
-    if translation:
+    if task == SPEECH:
+        return {'runId': report.get('runId'), 'task': SPEECH, 'heldOutSegments': len(all_sentences),
+                'total': len(chosen), 'offset': offset, 'nextOffset': end if end < len(chosen) else None,
+                'segments': page}
+    if task == TRANSLATION:
         return {'runId': report.get('runId'), 'task': TRANSLATION, 'heldOutSentences': len(all_sentences),
                 'total': len(chosen), 'offset': offset, 'nextOffset': end if end < len(chosen) else None,
                 'sentences': page}

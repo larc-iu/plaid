@@ -304,3 +304,42 @@ def translation_scores(pairs: Iterable[tuple]) -> dict:
     refs = [[r] for _, r in pairs]
     return {'chrf': corpus_chrf(hyps, refs), 'bleu': corpus_bleu(hyps, refs),
             'sentence_count': len(pairs), 'predicted_sentences': sum(1 for p in hyps if p.strip())}
+
+
+# --- speech-to-text ---------------------------------------------------------------
+#
+# Character error rate and word error rate, at corpus level: the edit
+# distance (insertions, deletions and substitutions, each costing 1) between
+# each predicted text and its checked text, summed over the segments, divided
+# by the checked texts' total length. In characters for CER (code points,
+# spaces included), and in words split on whitespace for WER. This is the
+# usual definition, the one jiwer's ``cer`` and ``wer`` compute over a list
+# of sentences. Both are 0 for a perfect model and lower is better. Both can
+# exceed 1 when the model writes more than is there. The texts are expected
+# normalised already (``plugins.speech.normalise``): nothing here changes case
+# or removes punctuation.
+
+def segment_cer(hypothesis: str, reference: str) -> Optional[float]:
+    """One segment's character error rate, or None for an empty reference."""
+    if not reference:
+        return None
+    return edit_distance(hypothesis, reference) / len(reference)
+
+
+def speech_scores(pairs: Iterable[tuple]) -> dict:
+    """The held-out scores of ``(prediction, reference)`` pairs: ``cer`` and
+    ``wer`` (None with no reference text), the counts they are over, and how
+    many segments the model gave any text."""
+    pairs = list(pairs)
+    char_errors = chars = word_errors = words = predicted = 0
+    for hyp, ref in pairs:
+        hyp, ref = hyp or '', ref or ''
+        predicted += bool(hyp)
+        char_errors += edit_distance(hyp, ref)
+        chars += len(ref)
+        word_errors += edit_distance(hyp.split(), ref.split())
+        words += len(ref.split())
+    return {'cer': char_errors / chars if chars else None, 'wer': word_errors / words if words else None,
+            'segment_count': len(pairs), 'predicted_segments': predicted,
+            'reference_characters': chars, 'character_errors': char_errors,
+            'reference_words': words, 'word_errors': word_errors}

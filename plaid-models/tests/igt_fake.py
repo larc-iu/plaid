@@ -8,6 +8,9 @@ analyzed, and ``prov`` is ``'human'`` or ``'machine'``.
 
 A document's ``translations`` are one per sentence, each None or ``(text,
 prov)`` with ``prov`` one of ``'human'``, ``'machine'`` or ``'verified'``.
+
+A project made with ``alignment=True`` has a time-alignment token layer
+(``ALIGN``), and ``speech_document`` builds a document of segments on it.
 """
 
 import copy
@@ -21,9 +24,13 @@ VOCAB = 'v1'
 MACHINE_META = {'prov': 'inferred', 'provSource': 'service:someone'}
 VERIFIED_META = {**MACHINE_META, 'provConfirmed': True}
 TRANS2 = 'sl-trans-2'
+ALIGN = 'tk-align'
+CONTRIBUTED_META = {'prov': 'contributed', 'provSource': 'user:someone'}
+MEDIA_URL = '/api/v1/documents/x/media?v=1'
 
 
-def project(config=None, second_gloss=False, gloss_name='Gloss', language=None, second_translation=False):
+def project(config=None, second_gloss=False, gloss_name='Gloss', language=None, second_translation=False,
+            alignment=False):
     morph_spans = [{'id': GLOSS, 'name': gloss_name,
                     'config': {'igt': {'scope': 'Morpheme', 'lexiconField': 'gloss'}}},
                    # A morpheme field with no Lexicon field: not a gloss field.
@@ -54,7 +61,8 @@ def project(config=None, second_gloss=False, gloss_name='Gloss', language=None, 
                  'span_layers': []},
                 {'id': MORPH, 'name': 'Morphemes', 'config': {'plaid': {'role': 'morpheme'}},
                  'span_layers': morph_spans},
-            ]}],
+            ] + ([{'id': ALIGN, 'name': 'Alignment', 'config': {'plaid': {'role': 'time-alignment'}},
+                   'span_layers': []}] if alignment else [])}],
     }
 
 
@@ -110,6 +118,40 @@ def document(doc_id, sentences, version=1, name=None, translations=None):
                                  {'id': NOTE, 'name': 'Morph note', 'config': {'igt': {'scope': 'Morpheme'}},
                                   'spans': []}],
                  'vocabs': []},
+            ]}],
+    }
+
+
+def speech_document(doc_id, segments, version=1, media=True, name=None):
+    """A document whose transcript is ``segments``, each ``(text, start,
+    end, prov)`` with ``prov`` one of ``'human'``, ``'machine'``,
+    ``'verified'`` or ``'contributed'``: one segment and one sentence per
+    text, on a text body of the texts joined by spaces."""
+    body, align, sents = '', [], []
+    metas = {'machine': MACHINE_META, 'verified': VERIFIED_META, 'contributed': CONTRIBUTED_META}
+    for i, (text, start, end, prov) in enumerate(segments):
+        if body:
+            body += ' '
+        b = len(body)
+        body += text
+        align.append({'id': f'{doc_id}-a{i}', 'text': 't', 'begin': b, 'end': len(body),
+                      'metadata': {'timeBegin': start, 'timeEnd': end, **metas.get(prov, {})}})
+        sents.append({'id': f'{doc_id}-s{i}', 'text': 't', 'begin': b, 'end': len(body)})
+    return {
+        'id': doc_id, 'name': name or doc_id, 'version': version, 'project': PID,
+        'media_url': MEDIA_URL.replace('/x/', f'/{doc_id}/') if media else None,
+        'text_layers': [{
+            'id': TEXT_LAYER, 'text': {'id': 't', 'body': body},
+            'token_layers': [
+                {'id': SENT, 'name': 'Sentences', 'tokens': sents,
+                 'span_layers': [{'id': TRANS, 'name': 'Translation',
+                                  'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}},
+                                  'spans': []}], 'vocabs': []},
+                {'id': WORD, 'name': 'Words', 'tokens': [], 'span_layers': [], 'vocabs': []},
+                {'id': MORPH, 'name': 'Morphemes', 'tokens': [],
+                 'span_layers': [{'id': GLOSS, 'name': 'Gloss', 'config': {'igt': {'scope': 'Morpheme'}},
+                                  'spans': []}], 'vocabs': []},
+                {'id': ALIGN, 'name': 'Alignment', 'tokens': align, 'span_layers': [], 'vocabs': []},
             ]}],
     }
 

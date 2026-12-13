@@ -1,6 +1,7 @@
 """The server (``python -m plaid_models serve``): offers each model in use as
 an ordinary Plaid service on its project, one channel per (project, unit),
-a unit being a gloss field or the translation field, and keeps the channels in step with the records.
+a unit being a gloss field, the translation field or the time-alignment
+layer, and keeps the channels in step with the records.
 
 Every ``sync_interval`` seconds it reads the records and the projects,
 works out the channels there should be (channels.py) and opens, closes or
@@ -47,7 +48,8 @@ from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
                      shown_units, units_status)
-from .tasks import GLOSS, TRANSLATION, language_problem, project_units, task_of
+from .plugins.speech import require_regions
+from .tasks import GLOSS, SPEECH, TRANSLATION, language_problem, project_units, task_of
 from .records import now_iso
 
 
@@ -109,8 +111,14 @@ class ChannelService(BaseService):
         # loads nothing and evicts no other model from the cache.
         project = self.client.projects.get(spec.project_id)
         shape = igt_shape(project)
-        translation = task_of(self.plugin) == TRANSLATION
-        if translation:
+        task = task_of(self.plugin)
+        if task == SPEECH:
+            f = shape.speech if shape and shape.speech and shape.speech.id == spec.field_id else None
+            if f is None:
+                raise Refusal('The layer this model was trained for is no longer the time-alignment layer '
+                              'of this project.')
+            require_regions(request_data)
+        elif task == TRANSLATION:
             f = shape.translation if shape and shape.translation and shape.translation.id == spec.field_id \
                 else None
             if f is None:
@@ -238,7 +246,7 @@ class Host:
     def __init__(self, client, home: Home, plugins: Plugins, *, capacity: int = 2,
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
-                 translating: bool = False):
+                 translating: bool = False, speaking: bool = False):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -267,6 +275,8 @@ class Host:
         self._train_lock = threading.Lock()
         #: Whether Train now's pass trains translation (``--translation-plugin``).
         self.translating = translating
+        #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
+        self.speaking = speaking
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -435,8 +445,8 @@ class Host:
         except (TypeError, ValueError):
             raise Refusal('offset and limit must be whole numbers.') from None
         page = report_page(report, offset, limit, wrong_only)
-        if page.get('task') == TRANSLATION:
-            return {'unitId': run['field_id'], **page, 'scores': score_list(run.get('scores'))}
+        if page.get('task') in (TRANSLATION, SPEECH):
+            return {'unitId': run['field_id'], **page, 'scores': score_list(run.get('scores'), page['task'])}
         return {'unitId': run['field_id'], **page, **extra_scores(run.get('scores'))}
 
     def recipe(self, project_id: str, run_id) -> dict:
@@ -476,13 +486,14 @@ class Host:
             raise Refusal(NOT_A_MAINTAINER)
         project = self.sync_client.projects.get(project_id) or {}
         shape = igt_shape(project)
-        eligible = project_units(shape, (GLOSS, TRANSLATION)) if shape is not None else []
+        eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH)) if shape is not None else []
         if not eligible:
             raise Refusal('This project has nothing to train.')
         on = enabled_fields(project.get('config'))
         if not any(u.id in on for u in eligible):
             raise Refusal('Training is off for this project.')
-        units = [u for u in shown_units(shape, self.records, project_id, self.translating) if u.id in on]
+        units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking)
+                 if u.id in on]
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
         states = self.records.states(project_id)
@@ -519,7 +530,7 @@ class Host:
         shape = igt_shape(project)
         if shape is not None:
             self.reload_settings()
-            units = shown_units(shape, self.records, project_id, self.translating)
+            units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
             publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project)),
                     checked_at=now_iso())
         return {'unitId': unit_id, 'runId': now}

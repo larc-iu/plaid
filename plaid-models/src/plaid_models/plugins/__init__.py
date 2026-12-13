@@ -20,8 +20,12 @@ host looks up with ``getattr`` and skips when absent:
 - ``can_train(examples) -> bool``: False when the train side, though large
   enough, gives the model nothing to train on. The field then ends
   ``not-enough-data`` with reason ``nothing-to-score``.
-- ``task``: the task it trains, ``gloss`` (the default) or ``translation``
-  (``plaid_models.tasks``). The trainer runs one plug-in per task.
+- ``task``: the task it trains, ``gloss`` (the default), ``translation`` or
+  ``speech-to-text`` (``plaid_models.tasks``). The trainer runs one plug-in
+  per task.
+- ``bind_client(client)``: takes the trainer's client before any ``score``,
+  for a plug-in that reads more of the server than its examples (MMS
+  downloads the held-out segments' recordings).
 - ``language_problem(tag) -> Optional[str]`` (translation): None when it can
   train for a field whose confirmed language is ``tag`` (a BCP 47 tag, or
   None for a field with none), else the reason code: ``no-language`` or
@@ -35,6 +39,13 @@ A translation plug-in differs from a gloss one in three places. Its
 language tag after the examples. Its ``handle`` finds
 ``request_data['translation_field']`` set to the field's name, and writes
 by the translate service's contract (``plugins.translation``).
+
+A speech-to-text plug-in's examples are segments (``plugins.speech``), its
+``score`` gives ``metrics.speech_scores`` (``cer``, ``wer``,
+``segment_count``, ``predicted_segments``, lower error rates better) and
+report rows ``{"id", "start", "end", "reference", "prediction", "cer"}``,
+and its ``handle`` writes by the transcription services' contract
+(``plugins.speech.transcribe_request``).
 """
 
 import argparse
@@ -146,10 +157,12 @@ class ModelPlugin(Protocol):
 
 def registry() -> Dict[str, type]:
     from .cwomp import CwompPlugin
+    from .length import LengthPlugin
     from .lookup import LookupPlugin
     from .memory import MemoryPlugin
+    from .mms import MmsPlugin
     from .nllb import NllbPlugin
-    return {c.name: c for c in (CwompPlugin, LookupPlugin, MemoryPlugin, NllbPlugin)}
+    return {c.name: c for c in (CwompPlugin, LookupPlugin, MemoryPlugin, NllbPlugin, LengthPlugin, MmsPlugin)}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

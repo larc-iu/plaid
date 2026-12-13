@@ -1,16 +1,20 @@
 """The tasks a model is trained for, and the units of a project.
 
 A task is what a model does: ``gloss`` (a morphological analysis of every
-word, over a gloss field) or ``translation`` (a free translation of every
-sentence, over the project's one translation field). A plug-in declares the
-one task it trains (``task``, ``gloss`` when it says nothing). A unit is one
-field a model is trained for, named by the field's span layer id, so a unit
-id is never shared between tasks.
+word, over a gloss field), ``translation`` (a free translation of every
+sentence, over the project's one translation field) or ``speech-to-text``
+(the text of every time-aligned segment of a recording, over the project's
+time-alignment token layer). A plug-in declares the one task it trains
+(``task``, ``gloss`` when it says nothing). A unit is one layer a model is
+trained for, named by its id (a gloss or translation field's span layer id,
+or the time-alignment token layer's id), so a unit id is never shared
+between tasks.
 
-Each task has a main score, the one keep-the-better compares (higher is
-better), and two counts: how many held-out items were scored, and how many
-the model proposed anything for. A model that proposes nothing for every
-held-out item fails (``predicts-nothing``).
+Each task has a main score, the one keep-the-better compares, with its
+direction (``higher_is_better``: word accuracy and chrF are better higher,
+character error rate lower), and two counts: how many held-out items were
+scored, and how many the model proposed anything for. A model that proposes
+nothing for every held-out item fails (``predicts-nothing``).
 """
 
 from dataclasses import dataclass
@@ -20,22 +24,26 @@ from .project import Field, IgtShape
 
 GLOSS = 'gloss'
 TRANSLATION = 'translation'
+SPEECH = 'speech-to-text'
 
 
 @dataclass(frozen=True)
 class Task:
     code: str
-    #: The record key of the main score. Higher is better.
+    #: The record key of the main score.
     metric: str
     #: The record key of the count of held-out items scored.
     count: str
     #: The record key of the count of items the model proposed anything for.
     predicted: str
+    #: Whether a higher main score is the better one.
+    higher_is_better: bool = True
 
 
 TASKS = {
     GLOSS: Task(GLOSS, 'word_accuracy', 'words', 'predicted_words'),
     TRANSLATION: Task(TRANSLATION, 'chrf', 'sentence_count', 'predicted_sentences'),
+    SPEECH: Task(SPEECH, 'cer', 'segment_count', 'predicted_segments', higher_is_better=False),
 }
 
 
@@ -71,12 +79,15 @@ class Unit:
 
 def project_units(shape: IgtShape, tasks) -> List[Unit]:
     """The units of a project for ``tasks``: each gloss field for ``gloss``,
-    and the one translation field for ``translation``, in that order."""
+    the one translation field for ``translation``, and the time-alignment
+    token layer for ``speech-to-text``, in that order."""
     out = []
     if GLOSS in tasks:
         out += [Unit(f, GLOSS) for f in shape.gloss_fields]
     if TRANSLATION in tasks and shape.translation is not None:
         out.append(Unit(shape.translation, TRANSLATION))
+    if SPEECH in tasks and shape.speech is not None:
+        out.append(Unit(shape.speech, SPEECH))
     return out
 
 

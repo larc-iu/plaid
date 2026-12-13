@@ -2,6 +2,10 @@
 which of its fields have trained models switched on, its IGT layers, and its gloss
 fields, found by role and named by id.
 
+The layer a speech-to-text model writes is the baseline text layer's token
+layer with the ``time-alignment`` role: its tokens are the recording's
+segments, each a stretch of the text with ``timeBegin`` and ``timeEnd``.
+
 A gloss field is a Morpheme-scope span layer whose stored Lexicon field
 (``config.igt.lexiconField``) holds the ``gloss`` role in the project's
 vocabularies, as plaid-convert's ``fieldRolesOf`` reads it. A field's name
@@ -107,6 +111,9 @@ class IgtShape:
     #: unit over one of them is never deleted while it holds the role, even
     #: when another field shares it and nothing trains.
     translation_field_ids: Tuple[str, ...] = ()
+    #: The time-alignment token layer of the baseline text layer, the layer
+    #: a speech-to-text model writes segments to, or None.
+    speech: Optional[Field] = None
 
     @property
     def layers(self):
@@ -116,9 +123,12 @@ class IgtShape:
         return next((f for f in self.gloss_fields if f.id == field_id), None)
 
     def unit_field(self, unit_id) -> Optional[Field]:
-        """The field a unit works on: a gloss field, or the translation field."""
+        """The layer a unit works on: a gloss field, the translation field, or
+        the time-alignment token layer."""
         if self.translation is not None and self.translation.id == unit_id:
             return self.translation
+        if self.speech is not None and self.speech.id == unit_id:
+            return self.speech
         return self.field(unit_id)
 
 
@@ -144,6 +154,8 @@ def igt_shape(project) -> Optional[IgtShape]:
     translations = [Field(sl['id'], sl['name'], read_language(sl.get('config'))) for sl in sent.get('span_layers') or []
                     if read_scope(sl.get('config')) == 'Sentence'
                     and read_igt(sl.get('config'), 'sentenceRole') == TRANSLATION_ROLE]
+    align = find_by_role(layers, ROLES.TIME_ALIGNMENT)
     # Only when one field holds the role, as the app fills a field parameter.
     return IgtShape(word['id'], morph['id'], sent['id'], gloss,
-                    translations[0] if len(translations) == 1 else None, tuple(t.id for t in translations))
+                    translations[0] if len(translations) == 1 else None, tuple(t.id for t in translations),
+                    Field(align['id'], align['name']) if align else None)
