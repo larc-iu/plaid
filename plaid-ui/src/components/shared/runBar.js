@@ -3,8 +3,8 @@ import { buttonVariants } from '../ui/button.jsx';
 
 // The classes of the row over every annotation surface (igt's Analyze grid,
 // ud's tree and grid, umr's canvas): the button that runs a machine over the
-// document first, the surface's help toggle last, and the help's panel under
-// the row. RunBar draws it in React. plaid-igt's lit-html island takes the
+// document first (igt's Analyze puts it last, beside the help toggle), the
+// surface's help toggle last, and the help's panel under the row. RunBar draws it in React. plaid-igt's lit-html island takes the
 // same strings, so the three rows cannot drift apart.
 
 export const RUN_BAR = 'flex min-h-9 flex-wrap items-center gap-3';

@@ -390,37 +390,14 @@ export const chrome = {
     >`;
   },
 
-  // The RunBar every annotation tab shares (plaid-ui's runBar.js): the run at
-  // the start, the help toggle at the end, the legend under the row.
+  // The RunBar every annotation tab shares (plaid-ui's runBar.js), with the
+  // legend under the row. Here the run sits at the end beside the help toggle
+  // (owner, 2026-12-13), the sentence count and page size at the start.
   _toolbar(sentences, ctx, pageCount = 1) {
     const nSent = sentences.length;
     const running = this._autoAnalyzeRunning;
     return html`
       <div class="igt-toolbar ${RUN_BAR}">
-        ${
-          /* Gated on canAutoAnalyze rather than readOnly: an Auto-analyze run
-              takes the document read-only, and this button turns while it
-              runs, so it must outlive the lock it caused. */
-          this.canAutoAnalyze
-            ? html`<button
-                type="button"
-                class="igt-toolbar__btn ${RUN_BUTTON}"
-                aria-busy=${running ? 'true' : nothing}
-                ?disabled=${running}
-                title=${
-                  /* A phrase, like every other button here. The steps it can
-                     run are the dialog's own checkboxes. */
-                  t('Analyze the document automatically')
-                }
-                @click=${(e) => {
-                  e.stopPropagation();
-                  this._openAutoAnalyze();
-                }}
-              >
-                ${running ? ICON(SPINNER, 'animate-spin') : ICON(SPARKLES)} ${t('Auto-analyze')}
-              </button>`
-            : nothing
-        }
         ${pageCount > 1
           ? this._pager(nSent, pageCount, 'top')
           : html`<span class="igt-toolbar__count ${RUN_COUNT}"
@@ -428,17 +405,43 @@ export const chrome = {
             >`}
         ${this._pageSizeSelect(nSent, 'top')}
         <span class="igt-status-mount ms-auto"></span>
-        <button
-          type="button"
-          class="igt-help-btn ${HELP_TOGGLE}"
-          aria-expanded=${this._helpOpen ? 'true' : 'false'}
-          @click=${(e) => {
-            e.stopPropagation();
-            this._toggleHelp();
-          }}
-        >
-          <span aria-hidden="true" class=${HELP_MARK}>?</span>${t('Keys and marks')}
-        </button>
+        <div class="igt-toolbar__end ms-auto flex items-center gap-3">
+          ${
+            /* Gated on canAutoAnalyze rather than readOnly: an Auto-analyze run
+                takes the document read-only, and this button turns while it
+                runs, so it must outlive the lock it caused. */
+            this.canAutoAnalyze
+              ? html`<button
+                  type="button"
+                  class="igt-toolbar__btn ${RUN_BUTTON}"
+                  aria-busy=${running ? 'true' : nothing}
+                  ?disabled=${running}
+                  title=${
+                    /* A phrase, like every other button here. The steps it can
+                       run are the dialog's own checkboxes. */
+                    t('Analyze the document automatically')
+                  }
+                  @click=${(e) => {
+                    e.stopPropagation();
+                    this._openAutoAnalyze();
+                  }}
+                >
+                  ${running ? ICON(SPINNER, 'animate-spin') : ICON(SPARKLES)} ${t('Auto-analyze')}
+                </button>`
+              : nothing
+          }
+          <button
+            type="button"
+            class="igt-help-btn ${HELP_TOGGLE}"
+            aria-expanded=${this._helpOpen ? 'true' : 'false'}
+            @click=${(e) => {
+              e.stopPropagation();
+              this._toggleHelp();
+            }}
+          >
+            <span aria-hidden="true" class=${HELP_MARK}>?</span>${t('Keys and marks')}
+          </button>
+        </div>
       </div>
     `;
   },
