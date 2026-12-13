@@ -285,6 +285,13 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             assert len(page['sentences']) == min(2, first['split']['held_out'])
             assert page['sentences'][0]['words'][0]['expected']['morphemes']
 
+            # --- the server reads roles as core holds them ---
+            keeper = f'keeper-{uuid7()[:8]}@example.com'
+            admin.users.create(keeper, 'keeper-password-1', False)
+            admin.projects.add_maintainer(pid, keeper)
+            assert host.is_maintainer(pid, keeper) and not host.is_maintainer(pid, reader_email)
+            admin.users.delete(keeper)
+
             # --- but may not train ---
             with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
                 reader.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)

@@ -2779,7 +2779,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 ----
 
 A pass looks only at projects whose maintainer turned training on, on the project's **Models** tab.
-In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth, or when its held-out set changed.
+In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 Run it from a timer at night, when the GPU is free.
 `--dry-run` says what a pass would train, and trains and writes nothing.
@@ -2795,6 +2795,43 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
 `python -m plaid_models rollback --project ID --field ID` puts a field's previous model back in use.
+The project's Models tab shows the change after the next pass, or at once when a maintainer goes back from the tab.
+
+`serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on.
+Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
+A maintainer may also press **Train now** or **Go back to the previous model** there.
+Without `serve`, the tab still shows the status and the history, but no report, and neither button works.
+The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
+
+=== Training on request
+
+**Train now** runs the same command a nightly pass runs, for that one project, with `--now` added:
+
+[source,console]
+----
+$ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0 --project ID --now
+----
+
+`--now` trains each field that has enough checked sentences, without waiting for the fifth more, and even on data a run failed on.
+`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin` and plug-in options, so give `serve` the `--cwomp-device` the nightly pass uses.
+Its output goes to `serve`'s log.
+While any pass holds the home folder, a Train now or a Go back is refused with "A training is already running".
+A Train now that `serve` starts runs to its end even when `serve` stops.
+
+=== The split and its overrides
+
+Each project's documents are split once for all its fields: a tenth of them are held out by the hash of their id, and the models are scored on them.
+A project with fewer than ten documents holding checked sentences is split by sentence instead.
+A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
+By sentence, such a choice moves the whole document to its side.
+A changed held-out set trains again at the next pass.
+
+=== Held-out reports
+
+Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
+A field keeps the reports of its last ten trainings, the same ones its history on the Models tab shows, and deletes older ones.
+A report is read only through `serve`, and only by members of its project.
 
 === The GPU
 
@@ -2805,7 +2842,7 @@ A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then 
 
 === One home folder per server
 
-The home folder (`--home`, by default `~/.local/share/plaid-models`) holds the records, the models and a cache of training examples.
+The home folder (`--home`, by default `~/.local/share/plaid-models`) holds the records, the models, the held-out reports and a cache of training examples.
 It remembers the server its first pass trained for and refuses any other, since a pass deletes the models of projects its server no longer lists.
 Give every Plaid server a home folder of its own, and point that server's `train` and `serve` at the same one.
 
