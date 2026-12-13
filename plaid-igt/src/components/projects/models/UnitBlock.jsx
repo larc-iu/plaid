@@ -211,6 +211,17 @@ export const UnitBlock = ({
           <p className="text-muted-foreground" data-testid="training-off">
             {speech ? t('Training is off.') : t('Training is off for this field.')}
           </p>
+          {/* Whether it has a model, and that the model is not offered while
+              training is off. */}
+          <p className="text-muted-foreground" data-testid="off-model">
+            {model || unit.history.length
+              ? speech
+                ? t('Its model is not offered in the Media tab while training is off.')
+                : t('Its model is not offered in Auto-analyze while training is off.')
+              : speech
+                ? t('No model has been trained yet.')
+                : t('No model has been trained for this field.')}
+          </p>
           {noLanguage &&
             (canManage ? (
               <Link

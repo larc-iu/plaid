@@ -516,5 +516,9 @@
   "{score} at training": "{score} à l’entraînement",
   "Score at training": "Score à l’entraînement",
   "Both models were scored on the same test segments.": "Les deux modèles ont été évalués sur les mêmes segments de test.",
-  "Both models were scored on the same test sentences.": "Les deux modèles ont été évalués sur les mêmes phrases de test."
+  "Both models were scored on the same test sentences.": "Les deux modèles ont été évalués sur les mêmes phrases de test.",
+  "Its model is not offered in the Media tab while training is off.": "Son modèle n’est pas proposé dans l’onglet Média tant que l’entraînement est désactivé.",
+  "Its model is not offered in Auto-analyze while training is off.": "Son modèle n’est pas proposé dans l’Analyse automatique tant que l’entraînement est désactivé.",
+  "No model has been trained yet.": "Aucun modèle n’a encore été entraîné.",
+  "No model has been trained for this field.": "Aucun modèle n’a été entraîné pour ce champ."
 }

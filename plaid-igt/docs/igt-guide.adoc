@@ -1888,7 +1888,7 @@ Each field's block on its task's tab has a switch.
 A maintainer turns the field on or off there, and other members see a block that is off say so.
 The change takes effect at the next training.
 While a field is off, its trained model is not offered, and is kept for when it is turned on again.
-Its block then shows only its past trainings.
+Its block says so and shows only its past trainings, and a field never trained says that no model has been trained for it.
 
 A translation field needs its language before it can be turned on.
 A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).

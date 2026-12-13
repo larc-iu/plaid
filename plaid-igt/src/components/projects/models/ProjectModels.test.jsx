@@ -490,7 +490,10 @@ describe('a unit block', () => {
     const b = block(v.container);
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[role="switch"]').getAttribute('aria-checked')).toBe('false');
-    expect(lines(b)).toEqual(['Training is off for this field.']);
+    expect(lines(b)).toEqual([
+      'Training is off for this field.',
+      'Its model is not offered in Auto-analyze while training is off.',
+    ]);
     expect(button(b, 'Train now')).toBe(null);
     expect(button(b, 'Use this model').disabled).toBe(true);
     expect(b.querySelector('table')).not.toBe(null);
@@ -581,7 +584,10 @@ describe("a field's switch", () => {
     expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss', 'New gloss']);
     const b = block(v.container, 'g3');
     expect(switchOf(v.container, 'g3').getAttribute('aria-checked')).toBe('false');
-    expect(lines(b)).toEqual(['Training is off for this field.']);
+    expect(lines(b)).toEqual([
+      'Training is off for this field.',
+      'No model has been trained for this field.',
+    ]);
   });
 
   it('shows a flip at once and writes the whole key, the fields that are off left out', async () => {
