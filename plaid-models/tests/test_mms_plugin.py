@@ -235,6 +235,45 @@ def test_each_recording_is_downloaded_once_decoded_by_segment_and_deleted(tmp_pa
     assert list((tmp_path / 'media').iterdir()) == []
 
 
+def test_a_recording_that_cannot_be_downloaded_or_decoded_leaves_its_document_out(tmp_path):
+    client = MediaClient()
+    real = client.documents.get_media
+
+    def get_media(document_id, to_path=None, **kw):
+        if document_id == 'gone':
+            raise RuntimeError('404 Not Found')
+        return real(document_id, to_path=to_path)
+    client.documents.get_media = get_media
+
+    def decode(path, start, end):
+        if 'corrupt' in Path(path).read_bytes().decode():
+            raise sp.DecodeError('ffmpeg could not decode the recording (Invalid data).')
+        return [0.0] * 10
+    said = []
+    examples = [{'id': 'a', 'document_id': 'gone', 'start': 0.0, 'end': 1.0},
+                {'id': 'b', 'document_id': 'corrupt', 'start': 0.0, 'end': 1.0},
+                {'id': 'c', 'document_id': 'corrupt', 'start': 1.0, 'end': 2.0},
+                {'id': 'd', 'document_id': 'fine', 'start': 0.0, 'end': 1.0}]
+    out = mms.load_audio(examples, tmp_path / 'media', client, decode, said.append)
+    assert list(out) == ['d']
+    assert any('gone' in m and '404' in m for m in said)
+    assert any('corrupt' in m and 'Invalid data' in m and '2 segments' in m for m in said)
+    assert list((tmp_path / 'media').iterdir()) == []
+
+
+def test_scoring_leaves_out_segments_whose_recording_could_not_be_read(tmp_path, monkeypatch):
+    p = MmsPlugin(home=tmp_path)
+    p.client = object()
+    monkeypatch.setattr(p, 'load', lambda artifact: 'model')
+    monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log: {'a': [0.0] * 10})
+    monkeypatch.setattr(p, 'predict', lambda model, clips: ['x' for _ in clips])
+    examples = [{'id': 'a', 'document_id': 'd1', 'start': 0.0, 'end': 1.0, 'text': 'x'},
+                {'id': 'b', 'document_id': 'd2', 'start': 0.0, 'end': 1.0, 'text': 'y'}]
+    scores = p.score(tmp_path, examples, lambda m: None)
+    assert scores['segment_count'] == 1 and scores['cer'] == 0.0
+    assert [r['id'] for r in scores['sentences']] == ['a']
+
+
 def test_scoring_needs_the_trainers_client(tmp_path):
     with pytest.raises(RuntimeError, match='no client'):
         MmsPlugin(home=tmp_path).score(tmp_path, [], lambda m: None)

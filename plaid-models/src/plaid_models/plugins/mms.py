@@ -187,22 +187,32 @@ def read_model_files(artifact: Path) -> tuple:
 
 def load_audio(examples: List[dict], folder: Path, client, decode_fn: Callable, log) -> Dict[str, object]:
     """Each example's samples by id: every document's recording downloaded
-    once from core into ``folder``, its segments decoded, then deleted."""
+    once from core into ``folder``, its segments decoded, then deleted. A
+    document whose recording cannot be downloaded or decoded is left out,
+    with the reason logged: its examples have no entry."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     by_doc: Dict[str, List[dict]] = {}
     for e in examples:
         by_doc.setdefault(e['document_id'], []).append(e)
     out = {}
+    skipped = 0
     for doc_id, exs in by_doc.items():
         path = folder / f'{safe_id(doc_id)}.media'
-        client.documents.get_media(doc_id, to_path=str(path))
+        heard = {}
         try:
+            client.documents.get_media(doc_id, to_path=str(path))
             for e in exs:
-                out[e['id']] = decode_fn(str(path), e['start'], e['end'])
+                heard[e['id']] = decode_fn(str(path), e['start'], e['end'])
+        except Exception as e:  # noqa: BLE001 - one recording never fails the training
+            skipped += 1
+            log(f'The recording of document {doc_id} could not be read, so its {len(exs)} segments are left out: '
+                f'{e}')
+            continue
         finally:
             path.unlink(missing_ok=True)
-    log(f'Decoded {len(out)} segments from {len(by_doc)} recordings.')
+        out.update(heard)
+    log(f'Decoded {len(out)} segments from {len(by_doc) - skipped} recordings.')
     return out
 
 
@@ -502,8 +512,8 @@ class MmsPlugin:
         audio = load_audio(examples, Path(workdir) / 'media', ctx.client, self._decode, log)
         usable = [e for e in examples if len(audio.get(e['id']) or ()) >= shortest_samples()]
         if len(usable) < len(examples):
-            log(f'{len(examples) - len(usable)} segments have under {sp.SHORTEST_SEGMENT_S} s of audio in their '
-                'recording, and are left out.')
+            log(f'{len(examples) - len(usable)} segments have no audio or under {sp.SHORTEST_SEGMENT_S} s of it, '
+                'and are left out.')
         if len(usable) < 2:
             raise RuntimeError('Fewer than two segments have audio in their recordings: nothing to train and '
                                'calibrate on.')
@@ -626,7 +636,10 @@ class MmsPlugin:
         model = self.load(artifact)
         with tempfile.TemporaryDirectory(prefix='mms-score-', dir=self._work_folder()) as folder:
             audio = load_audio(examples, Path(folder), self.client, self._decode, log)
-        clips = [sp.Clip(e['start'], e['end'], audio.get(e['id'])) for e in examples]
+        # A segment whose recording could not be read is not scored: it says
+        # nothing of the model. One past its recording's end is, as heard empty.
+        examples = [e for e in examples if e['id'] in audio]
+        clips = [sp.Clip(e['start'], e['end'], audio[e['id']]) for e in examples]
         return sp.score(examples, self.predict(model, clips))
 
     def handle(self, model, request_data, response_helper, ctx) -> None:
