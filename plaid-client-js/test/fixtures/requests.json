@@ -504,6 +504,22 @@
                "body": {"layers": ["L1", "L2"], "value": {"regex": "[^\\p{P}]", "flags": "i"}}}]
   },
   {
+    "name": "tokenLayers.profiles sends the values and what a profile holds, kebab-cased",
+    "js": ["tokenLayers.profiles", "L1", ["Perros", "perros"],
+           {"spanLayers": ["S1"], "childLayers": ["M1"], "metadataKeys": ["provConfirmed"], "vocabLinks": true, "excludeDocuments": ["D1"]}],
+    "py": ["token_layers.profiles", "L1", ["Perros", "perros"]],
+    "py_kw": {"span_layers": ["S1"], "child_layers": ["M1"], "metadata_keys": ["provConfirmed"], "vocab_links": true, "exclude_documents": ["D1"]},
+    "sends": [{"method": "POST", "path": "/api/v1/token-layers/L1/profiles",
+               "body": {"values": ["Perros", "perros"], "span-layers": ["S1"], "child-layers": ["M1"],
+                        "metadata-keys": ["provConfirmed"], "vocab-links": true, "exclude-documents": ["D1"]}}]
+  },
+  {
+    "name": "tokenLayers.profiles with values alone sends nothing else",
+    "js": ["tokenLayers.profiles", "L1", ["a"]],
+    "py": ["token_layers.profiles", "L1", ["a"]],
+    "sends": [{"method": "POST", "path": "/api/v1/token-layers/L1/profiles", "body": {"values": ["a"]}}]
+  },
+  {
     "name": "an entry's changes follow every page, narrowed to one document",
     "js": ["audit.changes", "e1", {"documentId": "d1"}],
     "py": ["audit.changes", "e1"],

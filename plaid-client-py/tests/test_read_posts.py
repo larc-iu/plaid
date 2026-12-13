@@ -47,6 +47,7 @@ def test_errors_js_services_js_and_services_py_keep_one_list():
     '/api/v1/login',
     '/api/v1/invites/lookup',
     '/api/v1/token-layers/L1/constraints/check',
+    '/api/v1/token-layers/L1/profiles',
     '/api/v1/span-layers/L1/constraints/check',
     '/api/v1/relation-layers/L1/constraints/refused-values?x=1',
 ])

@@ -26,7 +26,8 @@ UNAUDITED = {'admin', 'announcements', 'audit', 'auth', 'comments', 'events', 'j
 # Reads that travel as a POST take no audit message.
 READ_POSTS = {
     'token_layers.check_constraints', 'span_layers.check_constraints',
-    'relation_layers.check_constraints', 'token_layers.count_matching', 'users.avatar_token',
+    'relation_layers.check_constraints', 'token_layers.count_matching', 'token_layers.profiles',
+    'users.avatar_token',
 }
 
 

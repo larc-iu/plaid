@@ -1955,6 +1955,49 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
                              body={'layers': layer_ids, 'value': value}, out_of_band=True,
                              timeout=query_timeout(self._client), no_busy_retry=True)
 
+    def profiles(self, token_layer_id: str, values: list, *, span_layers: list | None = None,
+                 child_layers: list | None = None, metadata_keys: list | None = None,
+                 vocab_links: bool | None = None, exclude_documents: list | None = None) -> Any:
+        """Count how this layer's tokens spelled one of ``values`` are
+        annotated: one row per distinct surface and profile. A token's profile
+        is its spans on ``span_layers`` (of this layer or of a child layer), its
+        vocabulary links over that token alone when ``vocab_links`` is true (of
+        the vocabularies the project uses), and the tokens of ``child_layers``
+        (token layers of the same text layer) lying inside it, in token order,
+        each with its own spans and links. Every entity carries only the
+        ``metadata_keys`` named. Canonically equivalent spellings match, and a
+        row carries the surface as stored. Each text is read once, so it does
+        not slice every token as a query would. Rows are ordered by value, then
+        profile, at most 100,000 of them (``truncated`` is then true).
+
+        Args:
+            token_layer_id: The token layer ID.
+            values: The surfaces to read.
+            span_layers: Span layers whose spans are part of a profile.
+            child_layers: Token layers whose tokens inside a token are part of
+                its profile.
+            metadata_keys: The metadata keys a profile keeps, on every entity.
+            vocab_links: Whether single-token vocabulary links are part of a
+                profile.
+            exclude_documents: Documents left out.
+
+        Returns:
+            ``{'profiles': [{'value', 'count', 'profile'}], 'truncated': bool}``,
+            each profile ``{'metadata', 'spans': [{'layer', 'value',
+            'metadata'}], 'links': [{'item', 'vocab', 'metadata'}],
+            'children': [{'layer', 'metadata', 'spans', 'links'}]}``.
+        """
+        # A read that travels as a POST, timed as a query is (see query).
+        body = _body_of(values=values,
+                        span_layers=_UNSET if span_layers is None else span_layers,
+                        child_layers=_UNSET if child_layers is None else child_layers,
+                        metadata_keys=_UNSET if metadata_keys is None else metadata_keys,
+                        vocab_links=_UNSET if vocab_links is None else vocab_links,
+                        exclude_documents=_UNSET if exclude_documents is None else exclude_documents)
+        return self._request('POST', f'/api/v1/token-layers/{segment(token_layer_id)}/profiles',
+                             body=body, out_of_band=True,
+                             timeout=query_timeout(self._client), no_busy_retry=True)
+
 
 class DocumentsResource(_MetadataMethods, _Resource):
     _kind = 'documents'

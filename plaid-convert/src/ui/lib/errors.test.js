@@ -329,6 +329,7 @@ describe('a write whose answer was lost', () => {
     expect(isUnknownOutcome(at('http://x/api/v1/invites/lookup'))).toBe(false);
     expect(signInError(at('http://x/api/v1/login'))).toMatch(/Failed to reach the server/);
     expect(isUnknownOutcome(at('http://x/api/v1/query/token-counts'))).toBe(false);
+    expect(isUnknownOutcome(at('http://x/api/v1/token-layers/L1/profiles'))).toBe(false);
     for (const kind of ['token-layers', 'span-layers', 'relation-layers']) {
       expect(isUnknownOutcome(at(`http://x/api/v1/${kind}/L1/constraints/check`))).toBe(false);
     }

@@ -32,6 +32,7 @@ test("a read sent as a POST whose answer was lost saved nothing", () => {
     "/api/v1/login",
     "/api/v1/invites/lookup",
     "/api/v1/token-layers/L1/constraints/check",
+    "/api/v1/token-layers/L1/profiles",
     "/api/v1/span-layers/L1/constraints/check",
     "/api/v1/relation-layers/L1/constraints/refused-values?x=1",
   ]) {

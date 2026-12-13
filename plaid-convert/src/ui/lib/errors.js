@@ -73,12 +73,12 @@ export const isUnreachable = (error) => {
 // and when the server stored the write and then dropped the connection, and
 // nothing in the answer tells the two apart.
 //
-// A few reads go as a POST (a query, a token count, a layer rule check, the
+// A few reads go as a POST (a query, a token count, token profiles, a layer rule check, the
 // values a rule would refuse, signing in, looking an invite up), and saved
 // nothing either way. plaid-client-js's and plaid-client-py's services keep the
 // same list (readPosts.test.js and test_read_posts.py hold the three equal).
 const READ_POSTS =
-  /\/api\/v1\/(?:query|query\/token-counts|login|invites\/lookup|(?:token|span|relation)-layers\/[^/?#]+\/constraints\/(?:check|refused-values))(?:[?#]|$)/;
+  /\/api\/v1\/(?:query|query\/token-counts|login|invites\/lookup|(?:token|span|relation)-layers\/[^/?#]+\/constraints\/(?:check|refused-values)|token-layers\/[^/?#]+\/profiles)(?:[?#]|$)/;
 
 export const isUnknownOutcome = (error) => {
   const method = String((error && error.method) || '').toUpperCase();

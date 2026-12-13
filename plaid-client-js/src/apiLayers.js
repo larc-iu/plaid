@@ -5,6 +5,7 @@
 
 import { bodyOf, configMethods, constraintMethods, layerMethods, valueSetMethods } from "./families.js";
 import { queryTimeout } from "./http.js";
+import { apiPath } from "./path.js";
 
 /**
  * @typedef {import("./types.js").TextEditOp} TextEditOp
@@ -163,6 +164,48 @@ export function tokenLayersApi(client) {
     countMatching: (layerIds, value) =>
       client._request("POST", "/api/v1/query/token-counts", {
         body: { layers: layerIds, value },
+        outOfBand: true,
+        timeout: queryTimeout(client),
+        noBusyRetry: true,
+      }),
+    /**
+     * Count how this layer's tokens spelled one of `values` are annotated:
+     * one row per distinct surface and profile. A token's profile is its
+     * spans on `spanLayers` (of this layer or of a child layer), its
+     * vocabulary links over that token alone when `vocabLinks` is true (of
+     * the vocabularies the project uses), and the tokens of `childLayers`
+     * (token layers of the same text layer) lying inside it, in token order,
+     * each with its own spans and links. Every entity carries only the
+     * `metadataKeys` named. Canonically equivalent spellings match, and a row
+     * carries the surface as stored. Each text is read once, so it does not
+     * slice every token as a query would. Rows are ordered by value, then
+     * profile, at most 100,000 of them (`truncated` is then true).
+     * @param {string} tokenLayerId - The token layer ID
+     * @param {string[]} values - The surfaces to read
+     * @param {object} [opts]
+     * @param {string[]} [opts.spanLayers] - Span layers whose spans are part of a profile
+     * @param {string[]} [opts.childLayers] - Token layers whose tokens inside a token are part of its profile
+     * @param {string[]} [opts.metadataKeys] - The metadata keys a profile keeps, on every entity
+     * @param {boolean} [opts.vocabLinks] - Whether single-token vocabulary links are part of a profile
+     * @param {string[]} [opts.excludeDocuments] - Documents left out
+     * @returns {Promise<{profiles: Array<{value: string, count: number, profile: object}>, truncated: boolean}>}
+     *   Each profile is `{metadata, spans: [{layer, value, metadata}], links:
+     *   [{item, vocab, metadata}], children: [{layer, metadata, spans, links}]}`.
+     */
+    profiles: (
+      tokenLayerId,
+      values,
+      { spanLayers, childLayers, metadataKeys, vocabLinks, excludeDocuments } = {},
+    ) =>
+      client._request("POST", apiPath`/api/v1/token-layers/${tokenLayerId}/profiles`, {
+        body: bodyOf({
+          values,
+          "span-layers": spanLayers,
+          "child-layers": childLayers,
+          "metadata-keys": metadataKeys,
+          "vocab-links": vocabLinks,
+          "exclude-documents": excludeDocuments,
+        }),
         outOfBand: true,
         timeout: queryTimeout(client),
         noBusyRetry: true,
