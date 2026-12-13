@@ -51,6 +51,13 @@ const makeOps = (over = {}) => {
     selection: null,
     mediaBlob: null,
     setCurrentTime: vi.fn((t) => clock.set(t)),
+    // As the real one: a ready element takes the place, and the clock with it.
+    moveTo: vi.fn(function moveTo(t) {
+      if (!this.mediaReady || !this.mediaElement) return false;
+      this.mediaElement.currentTime = t;
+      this.setCurrentTime(t);
+      return true;
+    }),
     setPlayingSelection: vi.fn(),
     setSelection: vi.fn(),
     selectBlock: vi.fn(),

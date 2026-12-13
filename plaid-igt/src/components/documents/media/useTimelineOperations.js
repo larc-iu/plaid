@@ -331,9 +331,7 @@ export const useTimelineOperations = (mediaOps, { readOnly = false } = {}) => {
   // it go, so the new-segment row goes back to making one up to playback.
   const handleTimelineClick = useCallback(
     (time) => {
-      if (!mediaElement || !mediaOps.mediaReady) return;
-      mediaElement.currentTime = time;
-      mediaOps.setCurrentTime(time); // Update state immediately
+      if (!mediaElement || !mediaOps.moveTo(time)) return;
       mediaOps.setPlayingSelection(null);
       const sel = mediaOps.selection;
       if (sel?.free && (time < sel.start || time > sel.end)) mediaOps.setSelection(null);

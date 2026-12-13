@@ -612,6 +612,62 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
+  it('goes on from a place asked for while the file was on its way to the element', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 42 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    const file = h.api.authenticatedMediaUrl;
+    // A seek before the element takes the file: the element loses it with its old source.
+    el.currentTime = 7;
+    el.dispatchEvent(new Event('seeking'));
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(file));
+    expect(el.currentTime).toBe(7);
+    await h.unmount();
+  });
+
+  it('keeps a click made while the element takes the file, and takes none before its first load', async () => {
+    const h = await mountMedia();
+    // No file read yet: nothing moves.
+    expect(h.api.moveTo(7)).toBe(false);
+    const el = element({ currentTime: 42 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    expect(h.api.mediaReady).toBe(false);
+    let moved;
+    await h.step(() => {
+      moved = h.api.moveTo(7);
+    });
+    expect(moved).toBe(true);
+    // The element is left alone until it has loaded.
+    expect(el.currentTime).toBe(42);
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.currentTime).toBe(7);
+    await h.unmount();
+  });
+
+  it('keeps a place the element already holds for the file when it has loaded', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 42 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    el.currentTime = 9;
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.currentTime).toBe(9);
+    await h.unmount();
+  });
+
   it('hands a playing element the file at its next pause, not in the middle of the play', async () => {
     const h = await mountMedia();
     const el = element({ paused: false });

@@ -649,15 +649,26 @@ export const useMediaOperations = () => {
     // is on its way (the replace pauses the element) is not this file's
     // moment, and its position is not the new recording's.
     const key = relinkRef.current.key;
+    // A seek made while the file is on its way to the element (a click on the
+    // timeline as it arrives) is where the file goes on from, not the place
+    // the element was at the swap.
+    const follow = () => {
+      const resume = relinkRef.current.resume;
+      if (resume && relinkRef.current.key === key) resume.time = el.currentTime;
+    };
     const swap = () => {
       if (relinkRef.current.key !== key) return;
-      if (el) relinkRef.current.resume = { time: el.currentTime, playing: false };
+      if (el) {
+        relinkRef.current.resume = { time: el.currentTime, playing: false };
+        el.addEventListener('seeking', follow);
+      }
       setFile({ blob, url });
     };
     if (!el || el.paused) swap();
     else el.addEventListener('pause', swap, { once: true });
     return () => {
       el?.removeEventListener('pause', swap);
+      el?.removeEventListener('seeking', follow);
       setFile((f) => (f?.url === url ? null : f));
       URL.revokeObjectURL(url);
     };
@@ -823,7 +834,9 @@ export const useMediaOperations = () => {
       const el = mediaElementRef.current;
       if (resume && el) {
         relinkRef.current.resume = null;
-        el.currentTime = resume.time;
+        // A place asked for since the new link was set (the element holds it
+        // until it has loaded) stands.
+        if (!(el.currentTime > 0)) el.currentTime = resume.time;
         if (resume.playing) el.play().catch(() => {});
         return;
       }
@@ -2180,6 +2193,23 @@ export const useMediaOperations = () => {
     [doc, proposals, handleMergeSegment],
   );
 
+  // Playback moves to `time`. An element that has not read its file takes no
+  // place (the load would put it back to 0), except one taking a new link for
+  // the recording it already played: the place is kept for it and set once it
+  // has loaded, so a click made in that moment is not lost. False when nothing
+  // moved.
+  const moveTo = useCallback(
+    (time) => {
+      const el = playableElement();
+      if (el) el.currentTime = time;
+      else if (relinkRef.current.resume) relinkRef.current.resume.time = time;
+      else return false;
+      setCurrentTime(time);
+      return true;
+    },
+    [playableElement, setCurrentTime],
+  );
+
   // The segment or proposal selected, as a transcript row, or null: the row
   // with its id. A stretch dragged out on the timeline is no row.
   const selectedRow = useCallback(() => {
@@ -2203,13 +2233,10 @@ export const useMediaOperations = () => {
         playRange(range);
         return;
       }
-      const el = playableElement();
-      if (!el || !Number.isFinite(time)) return;
-      el.currentTime = time;
-      setCurrentTime(time);
+      if (!Number.isFinite(time) || !moveTo(time)) return;
       setPlayingSelection(null);
     },
-    [rowsNow, autoPlayOnFocus, playRange, playableElement, setCurrentTime],
+    [rowsNow, autoPlayOnFocus, playRange, moveTo],
   );
 
   // Mute and Solo need the element's sound in Web Audio (channelMixer.js):
@@ -2453,6 +2480,7 @@ export const useMediaOperations = () => {
     // Media state
     mediaElement,
     mediaReady,
+    moveTo,
     setCurrentTime,
     clock,
     duration,
