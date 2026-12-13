@@ -361,14 +361,18 @@ A contributor's segment is in amber italic.
 A segment you made, changed or confirmed is plain, and unlike a value in the grid, a confirmed segment keeps no underline.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 
-A service that can transcribe proposals shows **Detect speech first**, on when the service asks for it, as one that may write text into silence does, and off when the document already has proposals.
+A service that can transcribe proposals shows **Detect speech first**.
+It starts on only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
+On a document with any segment or proposal it starts off, so a second run works as the first one did.
 With it on, **Transcribe** detects speech with the method chosen under **Speech detection**, then transcribes the proposals it made, in one run with both steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
 With it off, the service is sent the proposals already on the document, or the whole recording if there are none.
 A service that finds the speech itself shows no such box.
 
-Detection proposes nothing over a segment, so with **Detect speech first** on, a second run only fills the stretches between segments, and the segments already there stay as they are, even with **Overwrite human-edited annotations**.
-With it off and no proposals, running it again replaces the machine segments nobody has checked.
+Detection proposes nothing over a segment, so if you turn **Detect speech first** on for a second run, only the stretches between segments are transcribed, and the segments already there stay as they are, even with **Overwrite human-edited annotations**.
+If segments already cover every stretch detection finds, the run ends with nothing to transcribe.
+
+With **Detect speech first** off and no proposals, running it again replaces the machine segments nobody has checked.
 A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
 A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
 A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
