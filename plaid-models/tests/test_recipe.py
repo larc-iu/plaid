@@ -134,6 +134,7 @@ def test_cwomps_recipe_is_what_train_passes():
 def test_the_stage_batch_sizes_come_from_the_settings():
     from dataclasses import replace
     from plaid_models import settings
+    from plaid_models.plugins import cwomp_model as cw
     before = settings.current()
     try:
         settings.use(replace(before, cwomp=replace(before.cwomp, retrieval_batch_size=48, pointer_batch_size=16)))
