@@ -238,7 +238,7 @@ test('speech detection lists the channels and labels each proposal with its spea
     .getByText(/proposed segment|No speech found|No proposals left/)
     .textContent();
   console.log('detection summary:', summary);
-  await dialog.getByRole('button', { name: 'Close Transcribe' }).click();
+  await dialog.getByRole('button', { name: 'Close Speech-to-text' }).click();
   await shot(page, '05-proposals');
 
   // Every proposal carries the speaker of the channel it was heard on.
@@ -297,7 +297,7 @@ test('a plain stereo recording plays as it is, with nothing extra on the Media t
     const detect = page.getByRole('dialog', { name: 'Speech-to-text' });
     await expect(detect).toBeVisible();
     await expect(detect.locator('[data-channel-checklist]')).toHaveCount(0);
-    await detect.getByRole('button', { name: 'Close Transcribe' }).click();
+    await detect.getByRole('button', { name: 'Close Speech-to-text' }).click();
     expect((await ctx.client.documents.get(documentId)).metadata?.channelSpeakers).toBeUndefined();
   } finally {
     await cleanupDoc(ctx.client, documentId);
