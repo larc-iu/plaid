@@ -129,9 +129,17 @@ test.afterAll(async () => {
 async function transcribe(page, { overwrite = false } = {}) {
   await page.getByRole('button', { name: 'Transcribe' }).click();
   const dialog = page.getByRole('dialog');
-  // The Whisper service asks for speech detection first. These runs hear the
-  // whole recording, so the box is turned off.
-  await dialog.getByRole('checkbox', { name: 'Detect speech first' }).uncheck();
+  // Whisper asks for speech detection first, so the box starts on only on a
+  // document with no segment and no proposal yet. A rerun starts with it off,
+  // and is tested as it comes. This spec's first run hears the whole
+  // recording too, so there it is turned off.
+  const detectFirst = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  if ((await stored()).segments.length === 0) {
+    await expect(detectFirst).toBeChecked();
+    await detectFirst.uncheck();
+  } else {
+    await expect(detectFirst).not.toBeChecked();
+  }
   await expect(dialog).toContainText(
     'A new segment replaces a machine segment under it that nobody has checked.',
   );

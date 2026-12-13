@@ -30,6 +30,15 @@ let client;
 let projectId;
 let documentId;
 const registrations = [];
+let print;
+// Proposals kept on the document, as the page keeps them.
+const keepProposals = async (regions) => {
+  const before = (await client.documents.get(documentId)).metadata || {};
+  await client.documents.setMetadata(documentId, {
+    ...before,
+    speechDetection: { media: print, method: 'builtin:silero', regions, dismissed: [] },
+  });
+};
 const heard = [];
 const asked = [];
 
@@ -50,16 +59,8 @@ test.beforeAll(async () => {
     headers: { Authorization: `Bearer ${readToken().token}` },
   });
   expect(media.ok).toBe(true);
-  const before = (await client.documents.get(documentId)).metadata || {};
-  await client.documents.setMetadata(documentId, {
-    ...before,
-    speechDetection: {
-      media: await mediaFingerprint(await media.blob()),
-      method: 'builtin:silero',
-      regions: [0.5, 1.5, 3.0, 3.5],
-      dismissed: [],
-    },
-  });
+  print = await mediaFingerprint(await media.blob());
+  await keepProposals([0.5, 1.5, 3.0, 3.5]);
   registrations.push(
     client.messages.serve(
       projectId,
@@ -178,4 +179,43 @@ test('Transcribe with the box on detects speech first, then fills what detection
   // Nothing was written, so detection's proposals are on the transcript.
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
   await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+});
+
+// Turned on over a segment, detection proposes nothing over it, so the
+// service is sent only the stretch between segments.
+test('with the box turned on over a segment, Transcribe sends only the stretches between segments', async ({
+  page,
+}) => {
+  await keepProposals([1, 2.5, 4, 6]);
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  const first = page.getByLabel('Proposed segment at 0:01.000, text');
+  await expect(first).toBeVisible({ timeout: 20000 });
+  await first.fill('hola');
+  await first.press('Enter');
+  await expect(page.getByLabel('Segment 1 text')).toHaveValue('hola', { timeout: 10000 });
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(1);
+
+  const before = { heard: heard.length, asked: asked.length };
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  const box = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  await expect(box).not.toBeChecked();
+  await box.check();
+  await expect(dialog).toContainText(
+    'Speech detection runs again and replaces the proposed segment.',
+  );
+  await expect(dialog).toContainText(
+    'Only the stretches between segments are transcribed, and the segments are left as they are.',
+  );
+  await dialog.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: DETECTOR.serviceName }).click();
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 15000 });
+
+  await expect.poll(() => heard.length, { timeout: 15000 }).toBe(before.heard + 1);
+  expect(asked.length).toBe(before.asked + 1);
+  // The detector proposed 1-2.5 s and 4-6 s, and the segment holds 1-2.5 s.
+  expect(heard.at(-1).regions).toEqual([{ timeBegin: 4, timeEnd: 6 }]);
+  await expect(page.getByLabel('Segment 1 text')).toHaveValue('hola');
 });

@@ -1212,6 +1212,29 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // Detection first on a document whose segments cover all it found: the run
+  // ends, and says there is nothing to transcribe, not "No proposals left".
+  it('says there is nothing left to transcribe when segments cover what detection first found', async () => {
+    const client = serving(WITH_REGIONS, [{ timeBegin: 1, timeEnd: 3 }]);
+    const doc = withMedia('/api/v1/documents/doc-1/media?v=a', {
+      alignmentTokens: [{ id: 's1', begin: 0, end: 3, metadata: { timeBegin: 0.5, timeEnd: 3.5 } }],
+    });
+    const h = await mountMedia({ client, doc });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleTranscribe({ detectFirst: true });
+      await settle();
+    });
+    expect(transcriptions(client)).toEqual([]);
+    expect(notifyWarning).toHaveBeenCalledWith(
+      'Nothing left to transcribe. Every stretch speech detection found has a segment.',
+      'Transcribe',
+    );
+    expect(notifyWarning).not.toHaveBeenCalledWith('No proposals left', expect.anything());
+    expect(h.locks.state.held).toBeNull();
+    await h.unmount();
+  });
+
   it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
     const client = serving(WITH_REGIONS, [
       { timeBegin: 1, timeEnd: 3, channel: 0 },

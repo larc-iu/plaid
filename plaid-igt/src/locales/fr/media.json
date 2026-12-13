@@ -321,5 +321,7 @@
   "Detect speech first": "Détecter d’abord la parole",
   "Proposed segments only": "Segments proposés seulement",
   "Speech detection proposes segments, with no text.": "La détection de la parole propose des segments, sans texte.",
-  "{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}": "{n, plural, one {La détection de la parole est relancée et remplace le segment proposé. Le texte est écrit dans ce qu’elle propose.} other {La détection de la parole est relancée et remplace les # segments proposés. Le texte est écrit dans ce qu’elle propose.}}"
+  "{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}": "{n, plural, one {La détection de la parole est relancée et remplace le segment proposé. Le texte est écrit dans ce qu’elle propose.} other {La détection de la parole est relancée et remplace les # segments proposés. Le texte est écrit dans ce qu’elle propose.}}",
+  "Only the stretches between segments are transcribed, and the segments are left as they are.": "Seuls les passages entre les segments sont transcrits, et les segments restent tels quels.",
+  "Nothing left to transcribe. Every stretch speech detection found has a segment.": "Plus rien à transcrire. Chaque passage trouvé par la détection de la parole a un segment."
 }

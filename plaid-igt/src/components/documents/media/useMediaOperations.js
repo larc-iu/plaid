@@ -845,7 +845,14 @@ export const useMediaOperations = () => {
     const landing = landingRef.current;
     landingRef.current = null;
     const { found, text } = detectionSummary(vad, detectSpot.options);
-    if (!found) notifyWarning(text, t('Speech detection'));
+    // As Transcribe's first step over a document whose segments already
+    // cover all it found, what is said is that there is nothing to transcribe.
+    if (!found && landing && vad.foundCount > 0) {
+      notifyWarning(
+        t('Nothing left to transcribe. Every stretch speech detection found has a segment.'),
+        t('Transcribe'),
+      );
+    } else if (!found) notifyWarning(text, t('Speech detection'));
     else if (!landing) notifySuccess(text, t('Speech detection complete'));
     landing?.(vad.proposals);
   }, [vad, detectSpot.options]);

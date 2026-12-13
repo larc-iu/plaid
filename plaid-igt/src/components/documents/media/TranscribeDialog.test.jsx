@@ -156,6 +156,28 @@ describe('the method', () => {
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
   });
 
+  // A second run is the rerun it always was: on a document with segments the
+  // box starts off even for a service that asks.
+  it('with segments on the document the box starts off, and the run is the rerun', async () => {
+    const ops = await open(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
+    expect(box().checked).toBe(false);
+    expect(dialog().textContent).toContain(
+      'A new segment replaces a machine segment under it that nobody has checked.',
+    );
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+  });
+
+  it('turned on over segments, says only the gaps are transcribed', async () => {
+    const ops = await open(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
+    await view.step(() => box().click());
+    expect(dialog().textContent).toContain(
+      'Text is written into the segments speech detection proposes. Only the stretches between segments are transcribed, and the segments are left as they are.',
+    );
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
+  });
+
   it('proposed segments only runs speech detection, with its own method', async () => {
     const ops = await open(mediaOps());
     expect(box()).toBe(null);

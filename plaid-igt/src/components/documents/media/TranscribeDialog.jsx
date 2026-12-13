@@ -48,6 +48,7 @@ export function TranscribeDialog({ mediaOps }) {
     channelSpeakers,
     channelCount,
     vad,
+    alignmentTokens,
   } = mediaOps;
   const channels = useChosenChannels(channelSpeakers, channelCount);
   const label = t('Transcribe');
@@ -55,12 +56,16 @@ export function TranscribeDialog({ mediaOps }) {
   const segmentsOnly = transcribeSpot.isBuiltin;
   const service = transcribeSpot.service;
   const offersDetectFirst = takesRegions(service);
-  // What the service asks for, each time the dialog opens and each time
-  // another service is chosen. Not with proposals on the document: detection
-  // would replace them, and with them the hand edits made to them, so the box
-  // then starts off and the service is sent them.
+  // One fixed rule for where the box starts, each time the dialog opens and
+  // each time another service is chosen: on only when the service asks for
+  // it and the document has no segment and no proposal yet. Detection
+  // replaces proposals, hand edits and all, and proposes nothing over a
+  // segment, so on a document already worked on a run with it on would throw
+  // the proposals away and fill only the gaps. Off, a second run is the
+  // rerun it always was.
   const onDocument = vad.proposals.length;
-  const asks = prefersDetectionFirst(service) && onDocument === 0;
+  const segmentCount = alignmentTokens?.length ?? 0;
+  const asks = prefersDetectionFirst(service) && onDocument === 0 && segmentCount === 0;
   const [detectFirst, setDetectFirst] = useState(asks);
   useEffect(() => {
     if (open) setDetectFirst(asks);
@@ -98,12 +103,21 @@ export function TranscribeDialog({ mediaOps }) {
         'Proposals show on the timeline and in the transcript, dashed. Type into one to make it a segment.',
       )
     : detects
-      ? onDocument
-        ? t(
-            '{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}',
-            { n: onDocument },
-          )
-        : t('Text is written into the segments speech detection proposes.')
+      ? [
+          onDocument
+            ? t(
+                '{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}',
+                { n: onDocument },
+              )
+            : t('Text is written into the segments speech detection proposes.'),
+          segmentCount
+            ? t(
+                'Only the stretches between segments are transcribed, and the segments are left as they are.',
+              )
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' ')
       : filled
         ? t(
             'Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.',
