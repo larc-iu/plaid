@@ -394,6 +394,5 @@
   "The list was made elsewhere meanwhile. Now showing it.": "La liste a été créée ailleurs entre-temps. Elle est maintenant affichée.",
   "A link was made with this label meanwhile. Try again.": "Un lien a été fait avec ce libellé entre-temps. Réessayez.",
   "{name} ({tag})": "{name} ({tag})",
-  "Translation language of {field}": "Langue de traduction de {field}",
-  "Translation language": "Langue de traduction"
+  "Choose a language": "Choisir une langue"
 }

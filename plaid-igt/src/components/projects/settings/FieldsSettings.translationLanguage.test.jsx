@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 
-// A translation field's language, for the models trained on it: picked
-// beside the field's role from a closed list, offered only for a field whose
-// role is translation, with no default and nothing proposed from a name.
+// A translation field's language, for the models trained on it: picked in
+// the Language column from a closed list, in place of the free-text box, on a
+// field whose role is translation. A pick writes the confirmed language and
+// `lang` in one save. Never prefilled from `lang`, and removed with the role.
 
 vi.mock('@/utils/feedback', () => ({
   notifySuccess: vi.fn(),
@@ -52,10 +53,14 @@ const project = () => ({
           id: 'sent',
           config: role('sentence'),
           spanLayers: [
-            layer('free', 'Libre', { sentenceRole: 'translation' }),
+            layer('free', 'Libre', { sentenceRole: 'translation', lang: 'en' }),
             layer('trans', 'Translation'),
             layer('lit', 'Literal', { sentenceRole: 'literalTranslation', language: 'fr' }),
-            layer('en', 'English', { sentenceRole: 'translation', language: 'pt-BR' }),
+            layer('en', 'English', {
+              sentenceRole: 'translation',
+              language: 'pt-BR',
+              lang: 'pt',
+            }),
           ],
         },
         { id: 'word', config: role('word'), spanLayers: [] },
@@ -91,63 +96,105 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-// The selects in a field's Role cell: its role, then its language.
-const roleCell = (name) =>
-  all(document.body, 'tbody tr')
-    .find((tr) => tr.querySelector('td:nth-child(2)').textContent.trim() === name)
-    .querySelector('td:nth-child(5)');
-const languageOf = (name) => roleCell(name).querySelectorAll('select')[1] ?? null;
+const rowOf = (name) =>
+  all(document.body, 'tbody tr').find(
+    (tr) => tr.querySelector('td:nth-child(2)').textContent.trim() === name,
+  );
+// A field's Language cell: the picker (a select) or the free-text box.
+const languageCell = (name) => rowOf(name).querySelector('td:nth-child(3)');
+const languageOf = (name) => languageCell(name).querySelector('select');
+const roleOf = (name) => rowOf(name).querySelector('td:nth-child(5) select');
+const change = async (step, select, value) =>
+  step(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  });
+const mount = async (client = fakeClient()) => {
+  const view = await renderComponent(
+    <FieldsSettings project={project()} projectId="p1" client={client} />,
+  );
+  await view.step(async () => {});
+  return view;
+};
 
 afterEach(() => vi.clearAllMocks());
 
-describe('Settings > Fields > translation language', () => {
-  it('is offered only for a field whose role is translation, with no default', async () => {
-    const view = await renderComponent(
-      <FieldsSettings project={project()} projectId="p1" client={fakeClient()} />,
-    );
-    await view.step(async () => {});
-    // A field named Translation with no role gets no picker, nor does a
-    // literal translation, whatever it stores.
+describe("Settings > Fields > a translation field's language", () => {
+  it('is a closed picker in the Language column, only for a field whose role is translation', async () => {
+    const view = await mount();
+    // A field named Translation with no role, and a literal translation,
+    // keep the free-text box.
     expect(languageOf('Translation')).toBe(null);
-    expect(languageOf('Literal')).toBe(null);
+    expect(languageCell('Translation').querySelector('input')).not.toBe(null);
+    expect(languageCell('Literal').querySelector('input').value).toBe('');
+    expect(languageCell('Libre').querySelector('input')).toBe(null);
+    // Empty, though `lang` holds "en": that is not a confirmation.
     const picker = languageOf('Libre');
     expect(picker.value).toBe('');
     const options = [...picker.options].slice(1).map((o) => [o.value, o.textContent]);
     expect(options).toContainEqual(['en', 'English (en)']);
     expect(options).toContainEqual(['zh-Hant', 'Traditional Chinese (zh-Hant)']);
     expect(options.length).toBe(114);
-    // Sorted by name.
     const names = options.map(([, text]) => text.replace(/ \([^)]*\)$/, ''));
     expect(names).toEqual([...names].sort(new Intl.Collator('en').compare));
     await view.unmount();
   });
 
-  it('shows a stored tag the list lacks as it is', async () => {
-    const view = await renderComponent(
-      <FieldsSettings project={project()} projectId="p1" client={fakeClient()} />,
-    );
-    await view.step(async () => {});
+  it('shows a confirmed tag the list lacks as it is, with None to clear it', async () => {
+    const view = await mount();
     const picker = languageOf('English');
     expect(picker.value).toBe('pt-BR');
     expect(picker.options[picker.selectedIndex].textContent).toBe('Brazilian Portuguese (pt-BR)');
+    expect(picker.options[0].textContent).toBe('None');
     await view.unmount();
   });
 
-  it('writes the language picked on its own', async () => {
+  it('writes the pick as the confirmed language and as lang, in one save', async () => {
     const client = fakeClient();
-    const view = await renderComponent(
-      <FieldsSettings project={project()} projectId="p1" client={client} />,
-    );
-    await view.step(async () => {});
-    const picker = languageOf('Libre');
-    await view.step(async () => {
-      picker.value = 'fr';
-      picker.dispatchEvent(new Event('change', { bubbles: true }));
-      await settle();
-    });
+    const view = await mount(client);
+    await change(view.step, languageOf('Libre'), 'fr');
     expect(client.writes).toEqual([
+      ['spanLayers.setConfig', 'free', 'igt', 'lang', 'fr', undefined, { expected: 'en' }],
       ['spanLayers.setConfig', 'free', 'igt', 'language', 'fr', undefined, {}],
     ]);
+    await view.unmount();
+  });
+
+  it('clears the confirmed language and leaves lang', async () => {
+    const client = fakeClient();
+    const view = await mount(client);
+    await change(view.step, languageOf('English'), '__none__');
+    expect(client.writes).toEqual([
+      ['spanLayers.deleteConfig', 'en', 'igt', 'language', undefined, { expected: 'pt-BR' }],
+    ]);
+    await view.unmount();
+  });
+
+  it('removes the confirmed language with the role, and the box shows lang again', async () => {
+    const client = fakeClient();
+    const view = await mount(client);
+    await change(view.step, roleOf('English'), 'note');
+    expect(client.writes).toEqual([
+      [
+        'spanLayers.setConfig',
+        'en',
+        'igt',
+        'sentenceRole',
+        'note',
+        undefined,
+        { expected: 'translation' },
+      ],
+      ['spanLayers.deleteConfig', 'en', 'igt', 'language', undefined, { expected: 'pt-BR' }],
+    ]);
+    expect(languageCell('English').querySelector('input').value).toBe('pt');
+    await view.unmount();
+  });
+
+  it('offers an empty picker once a field becomes the translation', async () => {
+    const view = await mount();
+    await change(view.step, roleOf('Translation'), 'translation');
+    expect(languageOf('Translation').value).toBe('');
     await view.unmount();
   });
 });

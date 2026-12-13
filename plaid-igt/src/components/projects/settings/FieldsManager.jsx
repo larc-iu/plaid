@@ -458,16 +458,30 @@ export const FieldsManager = ({
   };
 
   // What a sentence field holds (or nothing).
+  // A field that stops being the translation loses its confirmed translation
+  // language in the same save. Its `lang` stays.
   const handleSetSentenceRole = async (key, choice) => {
     const sentenceRole = choice === NO_ROLE ? null : choice;
-    const updated = fields.map((f) => (fieldKey(f) === key ? { ...f, sentenceRole } : f));
+    const updated = fields.map((f) =>
+      fieldKey(f) === key
+        ? {
+            ...f,
+            sentenceRole,
+            ...(sentenceRole === SENTENCE_ROLES.TRANSLATION ? {} : { language: null }),
+          }
+        : f,
+    );
     await saveChanges(updated, ignoredTokens);
   };
 
-  // The language a translation field is confirmed in, for trained models.
-  // Picked from a closed list, never typed.
+  // The language a translation field is confirmed in, picked from a closed
+  // list, never typed. A pick writes it as the confirmed language trained
+  // models read and as `lang`, the tag the exports label the field by, in
+  // one save. Clearing it (null) removes the confirmation and leaves `lang`.
   const handleSetTranslationLanguage = async (key, tag) => {
-    const updated = fields.map((f) => (fieldKey(f) === key ? { ...f, language: tag } : f));
+    const updated = fields.map((f) =>
+      fieldKey(f) === key ? { ...f, language: tag, ...(tag ? { lang: tag } : {}) } : f,
+    );
     await saveChanges(updated, ignoredTokens);
   };
 
@@ -753,22 +767,36 @@ export const FieldsManager = ({
                     )}
                   </td>
                   <td className="border-t px-3 py-2 align-middle">
-                    <Input
-                      value={langDrafts[record.key] ?? record.lang ?? ''}
-                      aria-label={t('Language of {field}', {
-                        field: fieldLabel(record.scope, record.name),
-                      })}
-                      list="field-language-tags"
-                      placeholder="en" // i18n-ignore: a language tag
-                      className="h-8 w-24"
-                      onChange={(e) =>
-                        setLangDrafts((d) => ({ ...d, [record.key]: e.target.value }))
-                      }
-                      onBlur={() => handleSetLang(record.key)}
-                      onKeyDown={(e) => {
-                        if (isEnter(e)) e.currentTarget.blur();
-                      }}
-                    />
+                    {/* The translation field's language is picked from the
+                        list and starts empty until picked, whatever `lang`
+                        holds: a tag typed for the exports, or a default, is
+                        not a person's confirmation of the language, so the
+                        picker never fills itself in from it. */}
+                    {record.scope === 'Sentence' &&
+                    record.sentenceRole === SENTENCE_ROLES.TRANSLATION ? (
+                      <TranslationLanguagePicker
+                        value={record.language ?? null}
+                        field={fieldLabel(record.scope, record.name)}
+                        onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
+                      />
+                    ) : (
+                      <Input
+                        value={langDrafts[record.key] ?? record.lang ?? ''}
+                        aria-label={t('Language of {field}', {
+                          field: fieldLabel(record.scope, record.name),
+                        })}
+                        list="field-language-tags"
+                        placeholder="en" // i18n-ignore: a language tag
+                        className="h-8 w-24"
+                        onChange={(e) =>
+                          setLangDrafts((d) => ({ ...d, [record.key]: e.target.value }))
+                        }
+                        onBlur={() => handleSetLang(record.key)}
+                        onKeyDown={(e) => {
+                          if (isEnter(e)) e.currentTarget.blur();
+                        }}
+                      />
+                    )}
                   </td>
                   <td className="border-t px-3 py-2 align-middle">
                     {record.scope !== 'Sentence' && (
@@ -826,14 +854,6 @@ export const FieldsManager = ({
                         </SelectContent>
                       </Select>
                     )}
-                    {record.scope === 'Sentence' &&
-                      record.sentenceRole === SENTENCE_ROLES.TRANSLATION && (
-                        <TranslationLanguagePicker
-                          value={record.language ?? null}
-                          field={fieldLabel(record.scope, record.name)}
-                          onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
-                        />
-                      )}
                   </td>
                   {tagsetNames.length > 0 && (
                     <td className="border-t px-3 py-2 align-middle">

@@ -340,8 +340,9 @@ test.beforeAll(async () => {
   glossId = glossFieldId(made);
   translationId = translationFieldId(made);
   // The fixture's Translation field holds the translation, and no language
-  // is confirmed for it yet.
+  // is confirmed for it yet. Its export tag says fr, which confirms nothing.
   await client.spanLayers.setConfig(translationId, 'igt', 'sentenceRole', 'translation');
+  await client.spanLayers.setConfig(translationId, 'igt', 'lang', 'fr');
   // Training starts off: a maintainer of this project turned it on for the
   // gloss field.
   await client.projects.setConfig(projectId, 'igt', 'trainedModels', {
@@ -553,17 +554,20 @@ test("a maintainer confirms the translation field's language, then switches each
     .getByRole('link', { name: "Set this field's language to train a model" })
     .click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/annotation`));
-  await page.getByRole('combobox', { name: /^Translation language of / }).click();
+  // In the Language column, empty although the export tag says fr.
+  const picker = page.getByRole('combobox', { name: /^Language of Sentence Translation$/ });
+  await expect(picker).toHaveText('Choose a language');
+  await picker.click();
   await page.getByRole('option', { name: 'English (en)' }).click();
-  const language = async () =>
+  const igt = async () =>
     (await client.projects.get(projectId)).textLayers
       .flatMap((tl) => tl.tokenLayers || [])
       .flatMap((tl) => tl.spanLayers || [])
-      .find((sl) => sl.id === translationId).config?.igt?.language;
-  await expect.poll(language).toBe('en');
-  await expect(page.getByRole('combobox', { name: /^Translation language of / })).toHaveText(
-    'English (en)',
-  );
+      .find((sl) => sl.id === translationId).config?.igt;
+  await expect.poll(async () => [(await igt()).language, (await igt()).lang]).toEqual(['en', 'en']);
+  await expect(
+    page.getByRole('combobox', { name: /^Language of Sentence Translation$/ }),
+  ).toHaveText('English (en)');
 
   await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
   await expect(trSwitch).toBeEnabled();

@@ -88,11 +88,12 @@ const settle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-// The Lexicon field select on a field's row.
+// The Role select on a field's row. A translation field's Language cell
+// holds a select too, so the cell is named.
 const selectOf = (name) =>
   all(document.body, 'tbody tr')
     .find((tr) => tr.querySelector('td:nth-child(2)').textContent.trim() === name)
-    .querySelector('select');
+    .querySelector('td:nth-child(5) select');
 const optionText = (select) => select.options[select.selectedIndex].textContent;
 const choose = async (step, name, text) => {
   const select = selectOf(name);
