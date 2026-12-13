@@ -693,3 +693,24 @@ def test_held_out_scores_count_a_misaligned_sentence_wrong_and_score_clitics_rea
     assert word['expected'] == word['predicted'] == {'morphemes': 'ev=de', 'glosses': 'house=LOC'}
     assert out['segmentation_correct_words'] == 1 and out['gloss_correct_among_segmented_words'] == 1
     assert out['gloss_mer'] == 0.0 and out['segmentation_f1'] == 1.0
+
+
+def test_report_rows_are_decoded_and_joined_as_written():
+    class Model:
+        def query(self, w, t, l):
+            return w
+
+        def encode_queries(self, qs):
+            return qs
+
+        def analyze(self, emb):
+            return [(cwomp.encode_form('ev', None), 'house', 0.9), (cwomp.encode_form('de', 'enclitic'), 'LOC', 0.9)]
+
+    word = cwomp.encode_piece('ev-de x')
+    seg = '-'.join([cwomp.encode_form('ev', None), cwomp.encode_form('de', 'enclitic')])
+    recs = [{'id': 's1', 't': word, 'm': seg, 'g': 'house-' + cwomp.encode_piece('in place'), 'l': ''}]
+    [row] = cwomp.held_out_scores(Model(), recs)['sentences']
+    [w] = row['words']
+    assert w['form'] == 'ev-de x'
+    assert w['expected'] == {'morphemes': 'ev=de', 'glosses': 'house=in place'}
+    assert w['predicted'] == {'morphemes': 'ev=de', 'glosses': 'house=LOC'} and w['correct'] is False
