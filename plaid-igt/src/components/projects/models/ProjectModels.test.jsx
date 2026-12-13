@@ -475,15 +475,28 @@ describe('a unit block', () => {
     expect(button(block(x.container), 'Use this model')).toBe(null);
   });
 
-  it('holds the buttons with one line when the server is not running', async () => {
-    const v = await mount(project(status({ g1: unit() })), { client: fakeClient({ live: false }) });
+  it('says once per section that the server is not running, and each held button points there', async () => {
+    const v = await mount(project(status({ g1: unit(), g2: unit({ layerId: 'g2' }) })), {
+      client: fakeClient({ live: false }),
+    });
     await settle(v);
-    const b = block(v.container);
-    expect(button(b, 'Train now').disabled).toBe(true);
-    expect(button(b, 'Use this model').disabled).toBe(true);
-    expect(b.querySelector('[data-testid="server-down"]').textContent).toBe(
-      'The model server is not running.',
+    const lines = all(v.container, '[data-testid="server-down"]');
+    expect(lines.map((l) => l.textContent)).toEqual(['The model server is not running.']);
+    for (const id of ['g1', 'g2']) {
+      const train = button(block(v.container, id), 'Train now');
+      expect(train.disabled).toBe(true);
+      expect(train.getAttribute('aria-describedby')).toBe(lines[0].id);
+      expect(train.title).toBe('The model server is not running.');
+    }
+    expect(button(block(v.container), 'Use this model').disabled).toBe(true);
+  });
+
+  it('tells a member that project maintainers manage training', async () => {
+    const v = await mount(project(status({ g1: unit() })), { canManage: false });
+    expect(v.container.querySelector('[data-testid="maintainers-note"]').textContent).toBe(
+      'Project maintainers manage training.',
     );
+    expect(v.container.querySelector('[data-testid="switch-note"]')).toBe(null);
   });
 
   it('shows a field that is off with its switch, one line and its past trainings only', async () => {

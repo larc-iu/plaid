@@ -20,7 +20,7 @@ import {
 } from '@/domain/trainedModels';
 import { TASK_INTROS, TASK_LABELS, notRunningLine } from './labels.js';
 import { useModelServer } from './useModelServer.js';
-import { UnitBlock } from './UnitBlock.jsx';
+import { SERVER_DOWN_ID, UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
 import { useFieldSwitches } from './useFieldSwitches.js';
@@ -227,6 +227,12 @@ export const ProjectModels = ({
                   {t(TASK_INTROS[view])}
                 </p>
               )}
+              {/* Once for the section: every action it holds points here. */}
+              {server.live === false && (
+                <p className="text-sm" id={SERVER_DOWN_ID} data-testid="server-down">
+                  {notRunningLine()}
+                </p>
+              )}
               {taskModels(tasks.find((g) => g.task === view)?.units || []).map((m) => (
                 <ModelAbout key={m.name} model={m} />
               ))}
@@ -248,6 +254,11 @@ export const ProjectModels = ({
                   checkedAt={status?.checkedAt}
                 />
               ))}
+              {!canManage && (
+                <p className="text-sm text-muted-foreground" data-testid="maintainers-note">
+                  {t('Project maintainers manage training.')}
+                </p>
+              )}
               {canManage && (
                 <p className="text-sm text-muted-foreground" data-testid="switch-note">
                   {view === 'speech-to-text'

@@ -1898,7 +1898,8 @@ Until then, and while a training for the new language fails, the model trained f
 
 Trainings normally run at night.
 **Train now** starts one at once for every field that is on and has enough checked sentences, and the tab follows it.
-**Train now** and **Use this model** need the server's model service, and the tab says so when it is not running.
+**Train now** and **Use this model** need the server's model service, and when it is not running each task's tab says so once.
+Members who do not maintain the project read that maintainers manage training.
 
 == Services of your own
 

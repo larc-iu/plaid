@@ -18,6 +18,9 @@ import {
 } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
+/** The id of the section's one line that the model server is not running. */
+export const SERVER_DOWN_ID = 'models-server-down';
+
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 
@@ -317,14 +320,18 @@ export const UnitBlock = ({
           </div>
           {canManage && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
+              {/* Out of reach, the section says so once, and the button
+                  points at that line. */}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={onTrain}
+                aria-describedby={server.live === false ? SERVER_DOWN_ID : undefined}
+                title={server.live === false ? notRunningLine() : undefined}
+              >
                 {t('Train now')}
               </Button>
-              {server.live === false && (
-                <span className="text-muted-foreground" data-testid="server-down">
-                  {notRunningLine()}
-                </span>
-              )}
             </div>
           )}
         </>

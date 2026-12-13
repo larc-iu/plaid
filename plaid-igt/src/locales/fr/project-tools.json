@@ -521,5 +521,6 @@
   "No model has been trained for this field.": "Aucun modèle n’a été entraîné pour ce champ.",
   "{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.": "{n, plural, one {Encore # segment vérifié} other {Encore # segments vérifiés}} avant le premier entraînement.",
   "{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.": "{n, plural, one {Encore # phrase vérifiée} other {Encore # phrases vérifiées}} avant le premier entraînement.",
-  "Differs from the correct analysis": "Diffère de l’analyse correcte"
+  "Differs from the correct analysis": "Diffère de l’analyse correcte",
+  "Project maintainers manage training.": "Les mainteneurs du projet gèrent l’entraînement."
 }
