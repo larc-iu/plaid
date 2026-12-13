@@ -385,7 +385,7 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await page.getByRole('tab', { name: 'Morphological analysis' }).click();
 
   const block = gloss(page);
-  await expect(block.locator('[data-unit-state]')).toHaveText('Ready');
+  await expect(block.locator('[data-unit-state]')).toHaveCount(0);
   await expect(block.getByTestId('model-in-use')).toHaveText(
     'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
   );

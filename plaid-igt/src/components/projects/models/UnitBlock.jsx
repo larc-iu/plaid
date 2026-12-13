@@ -7,7 +7,7 @@ import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
-import { REASON_LINES, STATE_LABELS, UNIT_LABELS, notRunningLine, scoresList } from './labels.js';
+import { REASON_LINES, STATE_BADGES, UNIT_LABELS, notRunningLine, scoresList } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
 // The reasons that say the latest training failed while a model is in use.
@@ -130,7 +130,7 @@ export const UnitBlock = ({
       data-unit-id={unit.unitId}
       data-field={unit.layerId}
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <div className="min-w-0">
           {UNIT_LABELS[unit.task] && (
             <div className="text-xs text-muted-foreground">{t(UNIT_LABELS[unit.task])}</div>
@@ -140,11 +140,9 @@ export const UnitBlock = ({
           </h3>
         </div>
         <div className="flex items-center gap-3">
-          {/* The status's word for a field switched off waits for the next
-              pass once switched on, so only the switch speaks for it. */}
-          {enabled && state && state !== 'off' && (
+          {enabled && STATE_BADGES[state] && (
             <Badge variant="outline" className="font-normal" data-unit-state={state}>
-              {t(STATE_LABELS[state])}
+              {t(STATE_BADGES[state])}
             </Badge>
           )}
           {canManage && (

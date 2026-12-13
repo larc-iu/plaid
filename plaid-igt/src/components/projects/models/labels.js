@@ -25,13 +25,14 @@ export const UNIT_LABELS = {
   gloss: msg('Gloss field'),
 };
 
-/** A unit's state, in a word or two. */
-export const STATE_LABELS = {
-  'not-enough-data': msg('Not enough data'),
+/**
+ * The states a card shows as a badge, in a word or two: only those its lines
+ * do not already say. A model ready says so in its Current model line, a field
+ * off in its switch and its line, and too few sentences in its count.
+ */
+export const STATE_BADGES = {
   training: msg('Training now'),
-  ready: msg('Ready'),
   failed: msg('Last training failed'),
-  off: msg('Off'),
 };
 
 /** What became of a training. */

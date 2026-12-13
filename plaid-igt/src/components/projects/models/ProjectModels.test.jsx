@@ -289,12 +289,13 @@ describe('the task tabs', () => {
 });
 
 describe('a unit block', () => {
-  it('says the state, the model in use, its score and the next training', async () => {
+  it('says the model in use, its score and the next training', async () => {
     const v = await mount(project(status({ g1: unit() })));
     await settle(v);
     const b = block(v.container);
     expect(b.querySelector('h3').textContent).toBe('Gloss');
-    expect(b.querySelector('[data-unit-state]').textContent).toBe('Ready');
+    // A model ready says so in its Current model line, with no badge.
+    expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
       'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
     );
@@ -322,6 +323,7 @@ describe('a unit block', () => {
       ),
     );
     expect(lines(block(w.container))).toEqual(['7 of 10 checked sentences.']);
+    expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
   it('says nothing of a reason it has no words for, and survives an unknown state', async () => {
