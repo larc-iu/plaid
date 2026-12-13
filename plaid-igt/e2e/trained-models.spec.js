@@ -5,11 +5,13 @@ import { createScratchProject, makeClient } from './fixtureProject.js';
 // Trained models, as a program outside the app reports them: a status object
 // (version 2) in the project's config, which this spec writes itself, and the
 // project's control service, which a stand-in registered here answers (no
-// trainer runs). A member reads the Models page and the held-out mark, a
-// maintainer flips the switch, asks for a training, puts a kept model in use,
-// opens a training's scores, recipe and report and sets a document's side, and an
-// analysis service that asks to be preferred is the one Auto-analyze starts
-// on. A throwaway project, deleted afterwards.
+// trainer runs). The status has a gloss unit and a translation unit. A member
+// reads the Models page and the held-out mark, a maintainer confirms the
+// translation field's language in the field settings, flips each field's
+// switch, asks for a training, puts a kept model in use, opens a training's
+// scores, recipe and report and sets a document's side, and an analysis
+// service that asks to be preferred is the one Auto-analyze starts on. A
+// throwaway project, deleted afterwards.
 
 const READER = { email: 'alpha-reader@x.com', password: 'alpha-pass-1' };
 const STAMP = Date.now().toString(36);
@@ -35,6 +37,7 @@ let frogId;
 let pearId;
 let newId;
 let glossId;
+let translationId;
 let control;
 // What the stand-in control service was asked, in order.
 const asked = [];
@@ -45,6 +48,18 @@ const glossFieldId = (project) =>
     .flatMap((tl) => tl.tokenLayers || [])
     .flatMap((tl) => tl.spanLayers || [])
     .find((sl) => sl.name === 'Gloss' && sl.config?.igt?.scope === 'Morpheme').id;
+
+const translationFieldId = (project) =>
+  project.textLayers
+    .flatMap((tl) => tl.tokenLayers || [])
+    .flatMap((tl) => tl.spanLayers || [])
+    .find((sl) => sl.name === 'Translation' && sl.config?.igt?.scope === 'Sentence').id;
+
+const TR_RUN = '20261213T041000Z-dddd4444';
+const TR_SCORES = [
+  { key: 'chrf', value: 41.37 },
+  { key: 'bleu', value: 17.02 },
+];
 
 const entry = (runId, extra) => ({
   runId,
@@ -67,12 +82,54 @@ const entry = (runId, extra) => ({
   ...extra,
 });
 
+const translationUnit = (unitId) => ({
+  task: 'translation',
+  layerId: unitId,
+  state: 'ready',
+  mainScore: 'chrf',
+  language: 'en',
+  eligibleSentences: 64,
+  minimumSentences: 10,
+  nextTrainingSentences: 77,
+  about: { name: 'NLLB', description: 'Translates between 200 languages.' },
+  model: {
+    runId: TR_RUN,
+    serviceId: `trained-${unitId}`,
+    plugin: 'nllb',
+    trainedAt: '2026-12-13T04:10:00Z',
+    trainSentences: 58,
+    heldOutSentences: 6,
+    split: 'document',
+    scores: TR_SCORES,
+  },
+  history: [
+    {
+      runId: TR_RUN,
+      plugin: 'nllb',
+      startedAt: '2026-12-13T04:00:00Z',
+      finishedAt: '2026-12-13T04:10:00Z',
+      trigger: 'language-changed',
+      outcome: 'promoted',
+      eligibleSentences: 64,
+      split: 'document',
+      trainSentences: 58,
+      heldOutSentences: 6,
+      scores: TR_SCORES,
+      inUse: true,
+      canUse: false,
+      report: true,
+      recipe: false,
+    },
+  ],
+});
+
 const statusFor = (unitId) => ({
   version: 2,
   checkedAt: '2026-12-13T03:30:00Z',
   serviceId: CONTROL.serviceId,
   split: { unit: 'document', heldOutDocuments: [pearId] },
   units: {
+    [translationId]: translationUnit(translationId),
     [unitId]: {
       task: 'gloss',
       layerId: unitId,
@@ -183,6 +240,29 @@ const answer = (data) => {
         },
       ],
     };
+  if (action === 'report' && data.runId === TR_RUN) {
+    const all = Array.from({ length: 6 }, (_, i) => ({
+      documentId: pearId,
+      sentenceId: `t${i}`,
+      position: i + 1,
+      source: 'ev geliyor',
+      glosses: 'house come-PROG',
+      reference: 'it comes home',
+      prediction: i % 2 ? '' : 'he comes home',
+      chrf: i % 2 ? 0 : 63.2,
+    }));
+    return {
+      unitId: translationId,
+      runId: TR_RUN,
+      task: 'translation',
+      heldOutSentences: all.length,
+      scores: TR_SCORES,
+      total: all.length,
+      offset: 0,
+      nextOffset: null,
+      sentences: all,
+    };
+  }
   if (action === 'report') {
     const all = SENTENCES();
     const wrongOnly = data.wrongOnly !== false;
@@ -256,9 +336,17 @@ test.beforeAll(async () => {
   }));
   pearId = (await client.documents.create(projectId, 'Pear story')).id;
   newId = (await client.documents.create(projectId, 'New story')).id;
-  glossId = glossFieldId(await client.projects.get(projectId));
-  // Training starts off: a maintainer of this project turned it on.
-  await client.projects.setConfig(projectId, 'igt', 'trainedModels', { enabled: true });
+  const made = await client.projects.get(projectId);
+  glossId = glossFieldId(made);
+  translationId = translationFieldId(made);
+  // The fixture's Translation field holds the translation, and no language
+  // is confirmed for it yet.
+  await client.spanLayers.setConfig(translationId, 'igt', 'sentenceRole', 'translation');
+  // Training starts off: a maintainer of this project turned it on for the
+  // gloss field.
+  await client.projects.setConfig(projectId, 'igt', 'trainedModels', {
+    fields: { [glossId]: true },
+  });
   await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', statusFor(glossId));
   const exists = await client.users.get(READER.email).then(
     () => true,
@@ -310,8 +398,9 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'General' }).click();
-  await expect(page.getByTestId('training-state')).toHaveText(
-    'Models are trained on this project.',
+  await expect(page.getByTestId('field-state')).toHaveText(['Off', 'On']);
+  await expect(page.locator(`[data-field="${translationId}"]`)).toContainText(
+    "This field's language is not set.",
   );
   // Nothing of the plumbing.
   await expect(page.locator('body')).not.toContainText(/cwomp|e2e-trained|e2e:zzz|20261213T/i);
@@ -370,6 +459,40 @@ test('a member opens a training and reads its report', async ({ page, context })
   await expect(gloss(page)).toBeVisible();
 });
 
+test('a member reads the translation section and a translation training', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await asReader(page);
+  await page.goto(`/#/projects/${projectId}?tab=models`);
+  const tabs = page.getByRole('tablist', { name: 'Models' }).getByRole('tab');
+  await expect(tabs).toHaveText(['General', 'Documents', 'Translation', 'Morphological analysis']);
+  await page.getByRole('tab', { name: 'Translation' }).click();
+  await expect(page.getByTestId('model-about')).toContainText('NLLB');
+  const block = page.locator(`[data-unit-id="${translationId}"]`);
+  await expect(block.getByTestId('model-in-use')).toHaveText(
+    'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 held-out sentences.',
+  );
+  const row = block.locator('tbody tr').first();
+  await expect(row).toContainText('41.4');
+  await expect(row).toContainText('New language');
+  await row.getByRole('link').first().click();
+  await expect(page).toHaveURL(new RegExp(`training=${TR_RUN}`));
+  await expect(page.getByTestId('scores')).toContainText(/chrF\s*41\.4/);
+  await expect(page.getByRole('button', { name: /^All/ })).toHaveCount(0);
+  const sentences = page.locator('[data-sentence]');
+  await expect(sentences).toHaveCount(6);
+  await expect(sentences.first()).toContainText('he comes home');
+  await expect(sentences.nth(1)).toContainText('No translation');
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByText('Copied 6 sentences.')).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.split('\n')[1]).toBe(
+    'Pear story\t1\tev geliyor\thouse come-PROG\tit comes home\the comes home\t63.2',
+  );
+});
+
 test('a maintainer asks for a training and puts a kept model in use', async ({ page }) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
@@ -414,31 +537,60 @@ test('a maintainer sets a document to held out and back to automatic', async ({ 
   expect(newId).toBeTruthy();
 });
 
-test('a maintainer turns training off and on again', async ({ page }) => {
+test("a maintainer confirms the translation field's language, then switches each field", async ({
+  page,
+}) => {
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
-  const sw = page.getByRole('switch');
-  await expect(page.getByText('Train models on this project')).toBeVisible();
-  await expect(sw).toBeChecked();
+  const fieldRow = (id) => page.locator(`[data-field="${id}"]`);
+  const trSwitch = fieldRow(translationId).getByRole('switch');
+  const glossSwitch = fieldRow(glossId).getByRole('switch');
+  await expect(glossSwitch).toBeChecked();
+  await expect(trSwitch).toBeDisabled();
 
+  // The line is a link to where the language is set.
+  await fieldRow(translationId)
+    .getByRole('link', { name: "Set this field's language to train a model" })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/annotation`));
+  await page.getByRole('combobox', { name: /^Translation language of / }).click();
+  await page.getByRole('option', { name: 'English (en)' }).click();
+  const language = async () =>
+    (await client.projects.get(projectId)).textLayers
+      .flatMap((tl) => tl.tokenLayers || [])
+      .flatMap((tl) => tl.spanLayers || [])
+      .find((sl) => sl.id === translationId).config?.igt?.language;
+  await expect.poll(language).toBe('en');
+  await expect(page.getByRole('combobox', { name: /^Translation language of / })).toHaveText(
+    'English (en)',
+  );
+
+  await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
+  await expect(trSwitch).toBeEnabled();
   const stored = async () => (await client.projects.get(projectId)).config?.igt?.trainedModels;
-  await sw.click();
-  await expect(sw).not.toBeChecked();
-  await expect.poll(stored).toEqual({ enabled: false });
+  await trSwitch.click();
+  await expect(trSwitch).toBeChecked();
+  await expect.poll(stored).toEqual({ fields: { [glossId]: true, [translationId]: true } });
+
+  await glossSwitch.click();
+  await expect(glossSwitch).not.toBeChecked();
+  await expect.poll(stored).toEqual({ fields: { [translationId]: true } });
   await page.getByRole('tab', { name: 'Morphological analysis' }).click();
-  await expect(gloss(page).getByTestId('training-off')).toHaveText('Model training is off.');
+  await expect(gloss(page).getByTestId('training-off')).toHaveText(
+    'Training is off for this field.',
+  );
   await page.getByRole('tab', { name: 'General' }).click();
 
-  // A reader now reads it as off.
+  // A reader now reads each field's state.
   const readerPage = await page.context().newPage();
   await asReader(readerPage);
   await readerPage.goto(`/#/projects/${projectId}?tab=models&models=general`);
-  await expect(readerPage.getByTestId('training-state')).toHaveText('Model training is off.');
+  await expect(readerPage.getByTestId('field-state')).toHaveText(['On', 'Off']);
   await readerPage.close();
 
-  await sw.click();
-  await expect(sw).toBeChecked();
-  await expect.poll(stored).toEqual({ enabled: true });
+  await glossSwitch.click();
+  await expect(glossSwitch).toBeChecked();
+  await expect.poll(stored).toEqual({ fields: { [glossId]: true, [translationId]: true } });
 });
 
 test('Auto-analyze starts on the service that asks to be preferred', async ({ page }) => {
