@@ -397,11 +397,6 @@ const TABLE = {
     verifier: CONFIRMED,
     person: { contributor: REFUSED, verifier: REFUSED },
   },
-  bulkLinkMwes: {
-    run: (d) => d.bulkLinkMwes([{ tokenIds: ['w-2', 'w-3'], vocabItemId: 'i-3' }], SOURCE),
-    contributor: MACH,
-    verifier: MACH,
-  },
   createAndLinkVocabItem: {
     run: (d) => d.createAndLinkVocabItem('m-2', 'v1', 'kat'),
     contributor: C,

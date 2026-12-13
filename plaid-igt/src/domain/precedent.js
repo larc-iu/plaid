@@ -38,7 +38,7 @@
 // machine-made in the project counts as it is in the open document's.
 
 import { PROV, PROV_STATES, ROLES, isMachine } from '@larc-iu/plaid-client';
-import { nfc } from '@ui/domain/collation';
+import { collationKey, nfc } from '@ui/domain/collation';
 
 import { trimIgnoredEdges } from './igtConfig.js';
 import { isMweType } from './mwe.js';
@@ -127,6 +127,9 @@ export function wholeParts({ links = [], values = [] }) {
 // Links pool under ANY too, so a cut link count names them all.
 const cutSlot = (kind, slot) =>
   slot === SLOT_LINK ? `${ANY}\u0000${SLOT_LINK}` : `${kind}\u0000${slot}`;
+
+/** Whether any of `cuts` (wholeParts' `cut` lists) names the link counts. */
+export const cutsLinks = (...cuts) => cuts.some((c) => (c || []).includes(cutSlot(ANY, SLOT_LINK)));
 
 /** `tally` without the slots any of `cuts` (wholeParts' `cut` lists) names. */
 export function dropCut(tally, ...cuts) {
@@ -501,13 +504,18 @@ export function changedForms(before, after) {
 /**
  * Every form a derived sentence's words and morphemes are counted under (in
  * NFC), which are the only forms its cells look up in the tally: a word's
- * form trimmed by the ignore rule, a morpheme's verbatim.
+ * form trimmed by the ignore rule, a morpheme's verbatim, and each of them
+ * lowercased, which a link suggestion looks up second (autoLink.js).
  */
 export function formsOfSentence(sentence, ignoredCfg = null) {
   const out = new Set();
+  const add = (form) => {
+    out.add(nfc(form));
+    out.add(collationKey(form));
+  };
   for (const t of sentence?.tokens || []) {
-    out.add(nfc(precedentForm(t.content, KINDS.WORD, ignoredCfg)));
-    for (const m of t.morphemes || []) out.add(nfc(morphFormOf(m)));
+    add(precedentForm(t.content, KINDS.WORD, ignoredCfg));
+    for (const m of t.morphemes || []) add(morphFormOf(m));
   }
   return out;
 }

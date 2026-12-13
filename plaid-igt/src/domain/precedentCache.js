@@ -78,6 +78,7 @@
 
 import {
   createTally,
+  cutsLinks,
   dropCut,
   foldDocument,
   foldProject,
@@ -618,8 +619,24 @@ export function precedentBase(doc, ignoredCfg = null) {
   // A slot cut in the project's rows or in any document's goes by the open
   // document alone: nothing taken out, nothing put back.
   dropCut(tally, ...cuts);
-  entry.memo = { generation: entry.generation, docId: doc.id, cfgKey, tally };
+  entry.memo = {
+    generation: entry.generation,
+    docId: doc.id,
+    cfgKey,
+    tally,
+    linksCut: cutsLinks(...cuts),
+  };
   return tally;
+}
+
+/**
+ * Whether the project's link counts are here whole for `doc`: precedentBase
+ * has an answer, and no read it is made of was cut at the server's cap for
+ * links. The grid suggests links only then, never from part of the counts.
+ */
+export function linkCountsWhole(doc, ignoredCfg = null) {
+  if (!precedentBase(doc, ignoredCfg)) return false;
+  return !entryFor(doc, false).memo.linksCut;
 }
 
 /**

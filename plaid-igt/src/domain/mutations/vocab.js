@@ -8,7 +8,6 @@
 
 import {
   stampInferred,
-  isMachine,
   mergeMetadata,
   metadataOps,
   createdId,
@@ -23,11 +22,6 @@ import { t, msg } from '@ui/lib/i18n.js';
 import { writeLabel } from '../writeLabel.js';
 import { entryMorphTypesOf, entryName } from '../vocabLookup.js';
 import { EQUALS_TYPE_KEY } from './equalsRule.js';
-
-// Not the shared CHUNK (domain/bulk.js): this writes through an ATOMIC BATCH
-// rather than a bulk endpoint, and a link replacement emits 2 ops apiece
-// (delete + create), so it is plaid-core's 1000-op cap that bounds it.
-const REPLACE_CHUNK = 400;
 
 // An entry made here stores its form without affix or clitic markers, and
 // markers that name a type set it (entryForm).
@@ -130,103 +124,119 @@ export const vocabMutations = {
     );
   },
 
-  // Apply auto-link proposals (the built-in rule or any proposal provider).
-  // `proposals` is [{ tokenId, vocabItemId }]. Provenance write contract: a
-  // token with no link gets one; a token whose only link is machine-unverified
-  // is RE-linked when the proposal differs; human and human-confirmed links are
-  // left untouched (and a same-item proposal is a no-op). Every new link is
-  // stamped { prov: 'inferred', provSource } (NO provConfirmed — a human
-  // confirms by touching it). Creates go through the uncapped bulk endpoint
-  // (so an arbitrarily large first run is one tx); the rarer replacements run
-  // as chunked atomic delete+create batches. Ends with one _reload(). Returns
-  // the number of links written (false on failure). `detail` is the producer's
-  // own provDetail (a built-in rule's model and version), `kind` and `ref` the
-  // write's operation.
+  // Write link suggestions (autoLink.js) as unconfirmed machine links, the
+  // toolbar's "Accept suggestions": `proposals` is [{ tokenId, vocabItemId }],
+  // each token to its own entry. Every link, and every morpheme made for one
+  // (an unanalyzed word's), is stamped { prov: 'inferred', provSource } with
+  // the producer's own `detail` (the rule's model and version), for a person
+  // to confirm. Only a token with no link takes one: one already linked keeps
+  // its link, and a proposal whose entry or word is gone drops out. Shown at
+  // once, then sent as one batch: the morphemes, one bulk create of the links
+  // (no per-batch cap on it, so a whole document is one transaction), and the
+  // stored types the links take off. Returns the number of links written
+  // (false on failure). `kind` and `ref` are the write's operation.
   async bulkLinkVocab(proposals, provSource, { detail, kind, ref } = {}) {
-    let creates = []; // { tokenId, item }
-    let replaces = []; // { tokenId, item, priorLinkId }
-    for (const p of proposals || []) {
-      const { vocab, item } = findVocabForItem(this._vocabularies, p.vocabItemId);
-      if (!item) continue;
-      const { link } = findPriorLink(this._vocabularies, p.tokenId);
-      if (!link) {
-        creates.push({ tokenId: p.tokenId, item, vocabId: vocab.id });
-        continue;
-      }
-      // Replace only machine-unverified links, and only when the item changes.
-      if (!isMachine(link.metadata)) continue;
-      if (link.vocabItem?.id === item.id) continue;
-      replaces.push({ tokenId: p.tokenId, item, vocabId: vocab.id, priorLinkId: link.id });
-    }
-    if (!creates.length && !replaces.length) return 0;
     const metadata = stampInferred(provSource, { detail });
+    const wanted = (proposals || []).filter(
+      (p) => findVocabForItem(this._vocabularies, p.vocabItemId).item,
+    );
+    if (!wanted.length) return 0;
+    const label = msg('Failed to link to the lexicon');
+    if (!this._canWrite(label)) return false;
+    const { ids, creates } = this._planMorphemes(
+      wanted.map((p) => p.tokenId),
+      undefined,
+      { stamp: metadata },
+    );
+    const plan = this._planLinks(
+      wanted.map((p, i) => ({ tokenId: ids[i], vocabItemId: p.vocabItemId, metadata })),
+      creates,
+    );
+    if (!plan.links.length) return 0;
+    this._applyRawPatch((next, info, vocabs) => this._showLinks(info, vocabs, plan));
+    const ok = await this._queueWrite(
+      label,
+      async () => {
+        const got = new Map();
+        let morphemes;
+        let readLinks;
+        const results = await this._client.batched(async (b) => {
+          morphemes = this._queueMorphemes(b, plan.creates);
+          readLinks = this._queueLinks(b, plan, morphemes.tokenRef);
+        });
+        morphemes.read(results, got);
+        readLinks(results, got);
+        this._settle(got);
+      },
+      undefined,
+      { kind, ref },
+    );
+    return ok ? plan.links.length : false;
+  },
 
-    const send = async () => {
-      // Proposals can name an unanalyzed word's morpheme, which auto-link reads
-      // by the form the word gives it. Those morphemes are made in the same
-      // batch as the links to them, so a refused link leaves no bare morpheme
-      // behind. A proposal whose word is gone drops out rather than linking to
-      // nothing. A morpheme made for a machine link is machine-made too.
-      const { ids: tokenIds, creates: morphemeCreates } = this._planMorphemes(
-        [...creates.map((c) => c.tokenId), ...replaces.map((r) => r.tokenId)],
-        undefined,
-        { stamp: metadata },
-      );
-      creates.forEach((c, i) => {
-        c.tokenId = tokenIds[i];
+  // Links of several tokens, each to its own entry, in three parts so a write
+  // that makes other changes in the same batch can use them (a word's accept,
+  // confirmWordAnalysis): the plan, the patch and the send. `links` is
+  // [{ tokenId, vocabItemId, metadata }], each token as _planMorphemes named
+  // it (null for one that is gone), and `creates` what that planned. A token
+  // already linked, named twice, or whose entry is gone takes none, and only
+  // the morphemes a link goes on are kept.
+  _planLinks(links, creates = []) {
+    const seen = new Set();
+    const planned = [];
+    const untype = [];
+    for (const { tokenId, vocabItemId, metadata } of links) {
+      if (!tokenId || seen.has(tokenId)) continue;
+      if (findPriorLink(this._vocabularies, tokenId).link) continue;
+      const { vocab, item } = findVocabForItem(this._vocabularies, vocabItemId);
+      if (!item) continue;
+      seen.add(tokenId);
+      planned.push({
+        id: pendingId(),
+        token: tokenId,
+        vocabId: vocab.id,
+        item: { id: item.id, layer: vocab.id, form: item.form },
+        metadata: metadata || this.createStamp || undefined,
       });
-      replaces.forEach((r, i) => {
-        r.tokenId = tokenIds[creates.length + i];
+      untype.push(...this._typedMorphemes([tokenId], entryTypeOf(vocab, item)));
+    }
+    return { links: planned, untype, creates: creates.filter((c) => seen.has(c.id)) };
+  },
+
+  _showLinks(info, vocabs, plan) {
+    this._showMorphemes(info, plan.creates);
+    this._showUntyped(info, plan.untype);
+    for (const l of plan.links) {
+      const tv = vocabs[l.vocabId];
+      if (!tv) continue;
+      if (!Array.isArray(tv.vocabLinks)) tv.vocabLinks = [];
+      tv.vocabLinks.push({
+        id: l.id,
+        tokens: [l.token],
+        vocabItem: l.item,
+        ...(l.metadata ? { metadata: l.metadata } : {}),
       });
-      const live = (x) => Boolean(x.tokenId);
-      creates = creates.filter(live);
-      replaces = replaces.filter(live);
-      if (creates.length) {
-        // The dedicated endpoint has no per-batch op cap, so even a document
-        // with thousands of unlinked tokens links in a single tx.
-        await this._client.batched(async (b) => {
-          const morphemes = this._queueMorphemes(b, morphemeCreates);
-          b.vocabLinks.bulkCreate(
-            creates.map((c) => ({
-              vocabItem: c.item.id,
-              tokens: [morphemes.tokenRef(c.tokenId)],
-              metadata,
-            })),
-          );
-          this._queueUntyped(
-            b,
-            creates.flatMap((c) =>
-              this._typedMorphemes([c.tokenId], entryTypeOf(this._vocabularies[c.vocabId], c.item)),
-            ),
-          );
-        });
-      }
-      // Replacements: the stale links go in one bulk delete and the new ones in
-      // one bulk create, both in the same batch so a token is never left with
-      // two links or none. Two ops a chunk rather than two per replacement.
-      for (let i = 0; i < replaces.length; i += REPLACE_CHUNK) {
-        const chunk = replaces.slice(i, i + REPLACE_CHUNK);
-        await this._client.batched(async (b) => {
-          b.vocabLinks.bulkDelete(chunk.map((r) => r.priorLinkId));
-          b.vocabLinks.bulkCreate(
-            chunk.map((r) => ({
-              vocabItem: r.item.id,
-              tokens: [settledId(r.tokenId)],
-              metadata,
-            })),
-          );
-          this._queueUntyped(
-            b,
-            chunk.flatMap((r) =>
-              this._typedMorphemes([r.tokenId], entryTypeOf(this._vocabularies[r.vocabId], r.item)),
-            ),
-          );
-        });
-      }
-      await this._reloadInSend();
+    }
+  },
+
+  // One bulk create for the links, then the stored types they take off.
+  // Answers `read(results, ids)`, which records the links' new ids.
+  _queueLinks(b, plan, tokenRef) {
+    if (!plan.links.length) return () => {};
+    b.vocabLinks.bulkCreate(
+      plan.links.map((l) => ({
+        id: l.id,
+        vocabItem: settledId(l.item.id),
+        tokens: [tokenRef(l.token)],
+        ...(l.metadata ? { metadata: l.metadata } : {}),
+      })),
+    );
+    const at = b.ref().$ref;
+    this._queueUntyped(b, plan.untype);
+    return (results, ids) => {
+      const newIds = createdIds(results[at]);
+      plan.links.forEach((l, i) => ids.set(l.id, newIds[i]));
     };
-    const ok = await this._queueWrite(msg('Failed to auto-link'), send, undefined, { kind, ref });
-    return ok ? creates.length + replaces.length : false;
   },
 
   // Confirm-on-touch for a proposed link: merge the writer's confirm stamp
@@ -270,8 +280,9 @@ export const vocabMutations = {
   // link exists for this token, delete it and create the new link atomically.
   // `metadata` (optional) carries provenance for machine-produced links (see
   // the shared provenance helpers); human links from the popover pass none
-  // and carry the writer's create stamp.
-  async linkVocab(tokenId, vocabItemId, metadata = null) {
+  // and carry the writer's create stamp. `kind` is the write's operation (a
+  // link suggestion accepted is a guess adoption).
+  async linkVocab(tokenId, vocabItemId, metadata = null, { kind } = {}) {
     const { vocab: targetVocab, item: vocabItem } = findVocabForItem(
       this._vocabularies,
       vocabItemId,
@@ -305,18 +316,23 @@ export const vocabMutations = {
     // the document (that morpheme) is judged by entity after a refusal, as a
     // gloss is (DocumentModel.resendsByEntity).
     return this.resendsByEntity(() =>
-      this._queueWrite(label, async () => {
-        const ids = new Map();
-        let morphemes;
-        let readLink;
-        const results = await this._client.batched(async (b) => {
-          morphemes = this._queueMorphemes(b, creates);
-          readLink = this._queueRelink(b, relink, morphemes.tokenRef);
-        });
-        morphemes.read(results, ids);
-        readLink(results, ids);
-        this._settle(ids);
-      }),
+      this._queueWrite(
+        label,
+        async () => {
+          const ids = new Map();
+          let morphemes;
+          let readLink;
+          const results = await this._client.batched(async (b) => {
+            morphemes = this._queueMorphemes(b, creates);
+            readLink = this._queueRelink(b, relink, morphemes.tokenRef);
+          });
+          morphemes.read(results, ids);
+          readLink(results, ids);
+          this._settle(ids);
+        },
+        undefined,
+        kind ? { kind } : undefined,
+      ),
     );
   },
 
@@ -983,46 +999,6 @@ export const vocabMutations = {
       undefined,
       { kind: 'review' },
     );
-  },
-
-  // Apply multi-word expression proposals from the built-in rule (or any
-  // provider): `proposals` is [{ tokenIds, vocabItemId }]. Only new links are
-  // written, each stamped { prov: 'inferred', provSource } for a person to
-  // confirm; a run that already carries an MWE over exactly those words is
-  // skipped. One bulk create, then one reload. Returns the number of links
-  // written (false on failure). `detail`, `kind` and `ref` as bulkLinkVocab's.
-  async bulkLinkMwes(proposals, provSource, { detail, kind, ref } = {}) {
-    const existing = new Set();
-    Object.values(this._vocabularies || {}).forEach((v) =>
-      (v.vocabLinks || []).forEach((l) => {
-        if (Array.isArray(l.tokens) && l.tokens.length >= 2) existing.add(l.tokens.join('\u0000'));
-      }),
-    );
-    const words = new Set((this.layerInfo.primaryTokenLayer?.tokens || []).map((w) => w.id));
-    const creates = [];
-    for (const p of proposals || []) {
-      const { item } = findVocabForItem(this._vocabularies, p.vocabItemId);
-      if (!item) continue;
-      const ids = [...new Set(p.tokenIds || [])];
-      if (ids.length < 2 || !ids.every((id) => words.has(id))) continue;
-      const key = ids.join('\u0000');
-      if (existing.has(key)) continue;
-      existing.add(key);
-      creates.push({ vocabItem: item.id, tokens: ids });
-    }
-    if (!creates.length) return 0;
-    const metadata = stampInferred(provSource, { detail });
-    const send = async () => {
-      await this._client.vocabLinks.bulkCreate(creates.map((c) => ({ ...c, metadata })));
-      await this._reloadInSend();
-    };
-    const ok = await this._queueWrite(
-      msg('Failed to auto-link multi-word expressions'),
-      send,
-      undefined,
-      { kind, ref },
-    );
-    return ok ? creates.length : false;
   },
 
   async createAndLinkVocabItem(tokenId, vocabId, form, metadata = {}, { alsoLink = [] } = {}) {

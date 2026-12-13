@@ -951,6 +951,9 @@ export const analysisCopyMutations = {
 
   // `morphemes` false confirms and adopts nothing on a morpheme, for an
   // editor that hides them: the accept vouches only for what was shown.
+  // `links` are link suggestions the word shows (autoLink.js), written in the
+  // same batch: [{ targetId, vocabItemId, metadata }], the word or one of its
+  // morphemes, each written only where there is still no link.
   async confirmWordAnalysis(wordTokenId, adoptions = [], options = {}) {
     const token = this.tokenLookup.get(wordTokenId);
     if (!token) {
@@ -964,16 +967,32 @@ export const analysisCopyMutations = {
     const linkIds = [...new Set([...own, ...this._reviewableMweLinkIdsOf(token)])];
 
     const writes = this._wordAdoptionWrites(token, adoptions, options);
+    const suggested = this._wordLinkTargets(token, options);
 
-    if (!spanIds.length && !tokenIds.length && !linkIds.length && !writes.length) return true;
+    if (
+      !spanIds.length &&
+      !tokenIds.length &&
+      !linkIds.length &&
+      !writes.length &&
+      !suggested.length
+    )
+      return true;
     const label = msg('Failed to accept word analysis');
     if (!this._canWrite(label)) return false;
 
     // An adoption can target the morpheme derive synthesized for a word
     // nobody has segmented, which is the ordinary case for a guessed gloss:
-    // that morpheme is made too. Each adopted guess is a new span, or goes
-    // onto the stored empty one, and all of it shows at once.
-    const { ids: targets, creates } = this._planMorphemes(writes.map((w) => w.targetId));
+    // that morpheme is made too, once, for a gloss and a link alike. Each
+    // adopted guess is a new span, or goes onto the stored empty one, and all
+    // of it shows at once.
+    const { ids: planned, creates } = this._planMorphemes([
+      ...writes.map((w) => w.targetId),
+      ...suggested.map((l) => l.targetId),
+    ]);
+    const targets = planned.slice(0, writes.length);
+    const linkPlan = this._planLinks(
+      suggested.map((l, i) => ({ ...l, tokenId: planned[writes.length + i] })),
+    );
     const live = writes
       .map((w, i) => ({ ...w, targetId: targets[i], id: w.spanId ?? pendingId() }))
       .filter((w) => w.targetId);
@@ -987,6 +1006,7 @@ export const analysisCopyMutations = {
     const linkSet = new Set(linkIds);
     this._applyRawPatch((next, infoNext, vocabs) => {
       this._showMorphemes(infoNext, creates);
+      this._showLinks(infoNext, vocabs, linkPlan);
       for (const layer of [infoNext.primaryTokenLayer, infoNext.morphemeTokenLayer]) {
         (layer?.tokens || []).forEach((tok) => {
           if (tokenSet.has(tok.id)) tok.metadata = mergeMetadata(tok.metadata, confirm);
@@ -1034,8 +1054,10 @@ export const analysisCopyMutations = {
         // them, which name them by the batch's reference to their ids.
         const ids = new Map();
         let morphemes;
+        let readLinks;
         const results = await this._client.batched(async (b) => {
           morphemes = this._queueMorphemes(b, creates);
+          readLinks = this._queueLinks(b, linkPlan, morphemes.tokenRef);
           tokenIds.forEach((id) => b.tokens.patchMetadata(settledId(id), confirmOps));
           linkIds.forEach((id) => b.vocabLinks.patchMetadata(settledId(id), confirmOps));
           spanIds.forEach((id) => b.spans.patchMetadata(settledId(id), confirmOps));
@@ -1055,14 +1077,22 @@ export const analysisCopyMutations = {
           );
         });
         morphemes.read(results, ids);
+        readLinks(results, ids);
         // The span creates are the batch's last ops, in the order queued.
         const offset = results.length - fresh.length;
         fresh.forEach((w, i) => ids.set(w.id, createdId(results[offset + i])));
         this._settle(ids);
       },
       undefined,
-      { kind: live.length ? 'guess-adoption' : 'review' },
+      { kind: live.length || linkPlan.links.length ? 'guess-adoption' : 'review' },
     );
+  },
+
+  // The link suggestions a word's accept writes: those on the word itself or
+  // on one of its morphemes (only on the word with morphemes hidden).
+  _wordLinkTargets(token, { links = [], morphemes = true } = {}) {
+    const own = new Set([token.id, ...(morphemes ? (token.morphemes || []).map((m) => m.id) : [])]);
+    return links.filter((l) => own.has(l.targetId));
   },
 
   // Confirm ONE cell of a word as it is (plain Enter on it), the one-cell

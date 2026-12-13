@@ -271,20 +271,50 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     ]);
   });
 
-  it('makes one morpheme for a word named twice, not two', async () => {
+  it('makes one morpheme and one link for a word named twice, not two', async () => {
     const client = makeFakeClient();
     const doc = linkDoc(client);
-    await doc.bulkLinkVocab(
+    expect(
+      await doc.bulkLinkVocab(
+        [
+          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
+          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
+        ],
+        'rule:test',
+      ),
+    ).toBe(1);
+    expect(callsOf(client, 'tokens.bulkCreate')).toHaveLength(0);
+    expect(callsOf(client, 'tokens.create')).toHaveLength(1);
+    expect(callsOf(client, 'vocabLinks.bulkCreate')[0].args[0]).toHaveLength(1);
+  });
+
+  it('shows the links before the server answers, and leaves a linked token as it is', async () => {
+    const client = makeFakeClient();
+    let release;
+    const batched = client.batched.bind(client);
+    client.batched = async (fn) => {
+      await new Promise((r) => (release = r));
+      return batched(fn);
+    };
+    const doc = linkDoc(client);
+    const pending = doc.bulkLinkVocab(
       [
         { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
-        { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
+        { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
       ],
       'rule:test',
     );
-    expect(callsOf(client, 'tokens.bulkCreate')).toHaveLength(0);
-    expect(callsOf(client, 'tokens.create')).toHaveLength(1);
-    const links = callsOf(client, 'vocabLinks.bulkCreate')[0].args[0];
-    expect(links[0].tokens[0]).toEqual(links[1].tokens[0]);
+    await Promise.resolve();
+    const words = doc.sentences[0].tokens;
+    expect(words.slice(0, 2).map((w) => w.morphemes[0].vocabItem?.id)).toEqual(['i-1', 'i-1']);
+    expect(words[0].morphemes[0].vocabItem.prov).toBe('machine');
+    while (!release) await new Promise((r) => setTimeout(r, 0));
+    release();
+    expect(await pending).toBe(2);
+    // A second write over the same tokens: linked already, nothing to do.
+    expect(
+      await doc.bulkLinkVocab([{ tokenId: words[0].morphemes[0].id, vocabItemId: 'i-1' }], 'r'),
+    ).toBe(0);
   });
 
   it('drops a proposal whose word is gone rather than writing against it', async () => {
