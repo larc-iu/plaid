@@ -140,7 +140,7 @@ class CwompPlugin:
                        help='The one GPU to use: cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu. Required '
                             'when more than one GPU is visible')
         g.add_argument('--cwomp-epochs', type=int, default=None,
-                       help='Epochs for both stages (default: settings.toml\'s [cwomp] epochs, or small_corpus_epochs '
+                       help='Epochs for both stages (default: settings.toml\'s [cwomp] epochs and retrieval_epochs, or small_corpus_epochs '
                             'under small_corpus_sentences)')
 
     @classmethod
@@ -227,7 +227,7 @@ class CwompPlugin:
         ``train`` passes, none retyped."""
         trn, dev = cw.split_records(list(examples))
         epochs = cw.training_epochs(len(trn), self.epochs)
-        overrides = cw.stage_overrides(epochs)
+        overrides = cw.stage_overrides(epochs, cw.retrieval_epochs(len(trn), self.epochs))
         gpu = self.inner_device != 'cpu' and (self.inner_device is not None or machine_gpu_count() > 0)
         rows = [('model', 'cwompCommit', cw.CWOMP_COMMIT),
                 ('model', 'trainSentences', len(trn)),

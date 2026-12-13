@@ -2890,7 +2890,8 @@ lock_wait_hours = 12       # how long a pass waits for another, at least 0
 [cwomp]
 calibration_share = 0.1          # share of the train side set aside to pick and calibrate the model, above 0 and below 1
 minimum_calibration_steps = 50   # fewer calibration decisions write no probabilities, at least 1
-epochs = 100                     # epochs of each of CWoMP's two trainings, at least 1
+epochs = 100                     # epochs of CWoMP's second training, the decoder's, at least 1
+retrieval_epochs = 30            # epochs of its first training, the encoder's, which is most of the time, at least 1
 small_corpus_epochs = 1000       # the epochs for a train side under small_corpus_sentences, at least 1
 small_corpus_sentences = 100     # at least 0
 ----
@@ -2905,7 +2906,7 @@ Lowering one deletes the extra models or reports at the field's next training.
 A kept model always has its entry in the history, even beyond `history_length`.
 * `report_mix_ups` applies to the reports of later trainings.
 * The `[cwomp]` keys apply to later trainings.
-`--cwomp-epochs` on the command line overrides both epoch keys.
+`--cwomp-epochs` on the command line overrides every epoch key.
 The models in use keep their scores and train again only for the usual reasons.
 
 === One home folder per server

@@ -695,17 +695,25 @@ def training_epochs(train_sentences: int, epochs: Optional[int] = None) -> int:
     return epochs or (cs.small_corpus_epochs if train_sentences < cs.small_corpus_sentences else cs.epochs)
 
 
+def retrieval_epochs(train_sentences: int, epochs: Optional[int] = None) -> int:
+    """The epochs of the encoder's training: as ``training_epochs``, but a
+    corpus that is not small takes the settings' ``retrieval_epochs``."""
+    cs = settings.current().cwomp
+    return epochs or (cs.small_corpus_epochs if train_sentences < cs.small_corpus_sentences
+                      else cs.retrieval_epochs)
+
+
 #: The Hydra configs of CWoMP's three stages, in the vendored copy.
 STAGES = ('make_lexicons', 'train_retrieval', 'train_pointer')
 
 
-def stage_overrides(epochs: int) -> Dict[str, List[str]]:
+def stage_overrides(epochs: int, encoder_epochs: Optional[int] = None) -> Dict[str, List[str]]:
     """The Hydra overrides each stage's script is run with, ``key=value``,
     the paper's settings (appendix A.1: encoder batch 128, decoder batch
     32). The pointer stage also gets the trained encoder's path."""
     return {
         'make_lexicons': [f'language={LANGUAGE}'],
-        'train_retrieval': [f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={epochs}',
+        'train_retrieval': [f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={encoder_epochs or epochs}',
                             'learning_rate=2e-5', 'warmup_steps=100'],
         'train_pointer': [f'language={LANGUAGE}', 'batch_size=32', f'num_epochs={epochs}', 'learning_rate=1e-4'],
     }
@@ -750,8 +758,9 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     write_split(data / f'{LANGUAGE_CODE}-train', trn)
     write_split(data / f'{LANGUAGE_CODE}-dev', validation_records(trn, dev))
 
+    encoder_epochs = retrieval_epochs(len(trn), epochs)
     epochs = training_epochs(len(trn), epochs)
-    steps = stage_overrides(epochs)
+    steps = stage_overrides(epochs, encoder_epochs)
     python = sys.executable
     run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log)
     run_step(python, 'train_retrieval.py', steps['train_retrieval'], work, log)

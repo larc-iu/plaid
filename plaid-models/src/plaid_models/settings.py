@@ -32,6 +32,11 @@ class CwompSettings:
     #: and of a corpus under ``small_corpus_sentences``. ``--cwomp-epochs``
     #: overrides both.
     epochs: int = 100
+    #: Epochs of the first training, the encoder's, on a corpus that is not
+    #: small. It is most of a training's time, and on a field of 400
+    #: sentences its validation recall stopped rising after about 25 of the
+    #: paper's 100 epochs (measured 2026-12-13), so the default is lower.
+    retrieval_epochs: int = 30
     small_corpus_epochs: int = 1000
     small_corpus_sentences: int = 100
 
@@ -72,6 +77,7 @@ RANGES = {
     'cwomp.calibration_share': (0, False, 1, False),
     'cwomp.minimum_calibration_steps': (1, True, None, False),
     'cwomp.epochs': (1, True, None, False),
+    'cwomp.retrieval_epochs': (1, True, None, False),
     'cwomp.small_corpus_epochs': (1, True, None, False),
     'cwomp.small_corpus_sentences': (0, True, None, False),
 }

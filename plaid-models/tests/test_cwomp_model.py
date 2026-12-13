@@ -782,3 +782,14 @@ def test_report_rows_are_decoded_and_joined_as_written():
     assert w['form'] == 'ev-de x'
     assert w['expected'] == {'morphemes': 'ev=de', 'glosses': 'house=in place'}
     assert w['predicted'] == {'morphemes': 'ev=de', 'glosses': 'house=LOC'} and w['correct'] is False
+
+
+def test_the_encoder_stage_takes_fewer_epochs_unless_the_corpus_is_small_or_the_operator_says():
+    cw = cwomp
+    # Not small: the decoder's 100 and the encoder's 30. Small: both 1000.
+    assert cw.training_epochs(400) == 100 and cw.retrieval_epochs(400) == 30
+    assert cw.training_epochs(50) == 1000 and cw.retrieval_epochs(50) == 1000
+    # --cwomp-epochs sets both.
+    assert cw.training_epochs(400, 7) == 7 and cw.retrieval_epochs(400, 7) == 7
+    steps = cw.stage_overrides(100, 30)
+    assert 'num_epochs=30' in steps['train_retrieval'] and 'num_epochs=100' in steps['train_pointer']
