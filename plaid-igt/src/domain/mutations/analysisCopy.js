@@ -185,6 +185,110 @@ export const analysisCopyMutations = {
     return ok ? todo.length : false;
   },
 
+  // A person accepts the analysis the grid suggests for one word (Enter in
+  // one of its gray cells, or the word's Ctrl/Cmd+Enter): written whole, with
+  // the stamp an adopted guess gets (`stamp`, the writer's adoptStamp), in
+  // one batch. What the word holds that this writer reviews (a tokenizer's
+  // mark on the word token) is confirmed in the same batch, as the word's
+  // accept confirms it. A word analyzed since the suggestion was drawn is
+  // left alone. Returns true when written or nothing was left to write,
+  // false on failure.
+  async adoptWordAnalysis(wordTokenId, analysis, stamp, options = {}) {
+    const todo = this._planAnalysisApply([{ wordTokenId, analysis }]);
+    if (todo === false) return false;
+    if (!todo.length) return true;
+    const label = msg('Failed to accept word analysis');
+    if (!this._canWrite(label)) return false;
+    const confirm = this.writer.confirmFragment();
+    const { tokenIds } = this._reviewableIdsOf([todo[0].token], options);
+    const reviewed = tokenIds.filter((id) => id === wordTokenId);
+    const plan = this._planAnalysesApply(todo, stamp);
+    this._showAnalysesApply(plan);
+    if (reviewed.length) {
+      this._applyRawPatch((next, info) => {
+        (info.primaryTokenLayer?.tokens || []).forEach((tok) => {
+          if (tok.id === wordTokenId) tok.metadata = mergeMetadata(tok.metadata, confirm);
+        });
+      });
+    }
+    return this._queueWrite(
+      label,
+      async () => {
+        const ids = new Map();
+        await this._sendAnalysesChunk(plan.words, ids, (b) =>
+          reviewed.forEach((id) => b.tokens.patchMetadata(settledId(id), metadataOps(confirm))),
+        );
+        this._settle(ids);
+      },
+      undefined,
+      { kind: 'guess-adoption' },
+    );
+  },
+
+  // The toolbar's "Accept suggestions": every analysis suggestion and every
+  // link suggestion in the document, written as unconfirmed machine work in
+  // one operation, the analyses as Auto-analyze's copy step wrote them, then
+  // the links. `analyses` are [{ wordTokenId, analysis }], `links` [{
+  // tokenId, vocabItemId }], each with its rule's source and provDetail. The
+  // operation is a service run naming the copy rule when it writes any
+  // analysis, else the link rule. Returns { analyses, links }, the counts
+  // written, or false on failure.
+  async acceptSuggestions({ analyses = [], links = [], analysisRule, linkRule }) {
+    const todo = this._planAnalysisApply(analyses);
+    if (todo === false) return false;
+    const linkStamp = stampInferred(linkRule.source, { detail: linkRule.detail });
+    // A link whose entry is gone or whose token is linked by now takes none
+    // (_planLinks).
+    const wantedLinks = links;
+    if (!todo.length && !wantedLinks.length) return { analyses: 0, links: 0 };
+    const label = msg('Failed to accept suggestions');
+    if (!this._canWrite(label)) return false;
+    const plan = this._planAnalysesApply(
+      todo,
+      stampInferred(analysisRule.source, { detail: analysisRule.detail }),
+    );
+    const { ids: planned, creates } = this._planMorphemes(
+      wantedLinks.map((l) => l.tokenId),
+      undefined,
+      { stamp: linkStamp },
+    );
+    const linkPlan = this._planLinks(
+      wantedLinks.map((l, i) => ({
+        tokenId: planned[i],
+        vocabItemId: l.vocabItemId,
+        metadata: linkStamp,
+      })),
+      creates,
+    );
+    this._showAnalysesApply(plan);
+    if (linkPlan.links.length) {
+      this._applyRawPatch((next, info, vocabs) => this._showLinks(info, vocabs, linkPlan));
+    }
+    const ok = await this._queueWrite(
+      label,
+      async () => {
+        await this._sendAnalysesApply(plan);
+        if (!linkPlan.links.length) return;
+        const got = new Map();
+        let morphemes;
+        let readLinks;
+        const results = await this._client.batched(async (b) => {
+          morphemes = this._queueMorphemes(b, linkPlan.creates);
+          readLinks = this._queueLinks(b, linkPlan, morphemes.tokenRef);
+        });
+        morphemes.read(results, got);
+        readLinks(results, got);
+        this._settle(got);
+      },
+      undefined,
+      {
+        kind: 'service-run',
+        ref: plan.words.length ? analysisRule.ref : linkRule.ref,
+      },
+    );
+    return ok ? { analyses: plan.words.length, links: linkPlan.links.length } : false;
+  },
+
   // "Analyze every ‹again› in this text like this", from the popover: one
   // word's analysis onto other words nobody has analyzed. A person pointed at
   // the analysis and asked for it, so it lands as their work (the writer's

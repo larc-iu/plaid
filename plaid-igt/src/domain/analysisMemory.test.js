@@ -216,7 +216,7 @@ describe('tally + majority + resolution', () => {
       ],
     });
 
-  it('strict majority wins; ties are contested and resolve to null', () => {
+  it('the analysis seen most often wins with no tie; ties are contested and resolve to null', () => {
     const tally = tallyAnalyses(
       new Map(),
       sentences(seg('dog', 'PL'), seg('dog', 'PL'), seg('hound', 'PL')),
@@ -226,9 +226,17 @@ describe('tally + majority + resolution', () => {
 
     const tied = tallyAnalyses(new Map(), sentences(seg('dog', 'PL'), seg('hound', 'PL')));
     expect(resolveAnalysisForForm('perros', buildAnalysisTable(tied))).toBe(null);
+    // A plurality, not a majority: 2 against 1 and 1 wins.
+    const three = tallyAnalyses(
+      new Map(),
+      sentences(seg('dog', 'PL'), seg('dog', 'PL'), seg('hound', 'PL'), seg('cur', 'PL')),
+    );
+    expect(
+      resolveAnalysisForForm('perros', buildAnalysisTable(three)).morphemes[0].fields.Gloss,
+    ).toBe('dog');
   });
 
-  it('a single occurrence is a strict majority', () => {
+  it('a single occurrence wins', () => {
     const table = buildAnalysisTable(tallyAnalyses(new Map(), sentences(seg('dog', 'PL'))));
     expect(resolveAnalysisForForm('perros', table)).not.toBe(null);
   });
@@ -258,31 +266,8 @@ describe('filterAnalysis', () => {
     ],
   };
 
-  it('passes everything through by default', () => {
-    expect(filterAnalysis(full)).toEqual(full);
-  });
-
-  it('strips links and fields independently', () => {
-    const noLinks = filterAnalysis(full, { links: false });
-    expect(noLinks.word.vocabItemId).toBe(null);
-    expect(noLinks.morphemes[0].vocabItemId).toBe(null);
-    expect(noLinks.morphemes[0].fields.Gloss).toBe('dog');
-
-    const noFields = filterAnalysis(full, { fields: false });
-    expect(noFields.morphemes[0].fields).toEqual({});
-    expect(noFields.morphemes[0].vocabItemId).toBe('i-perro');
-  });
-
-  it('without segmentation, multi-morpheme analyses keep only word-level parts', () => {
-    const f = filterAnalysis(full, { segmentation: false });
-    expect(f.morphemes).toEqual([]);
-    expect(f.word.vocabItemId).toBe('i-w');
-
-    const nothingLeft = filterAnalysis(
-      { word: { vocabItemId: null, fields: {} }, morphemes: full.morphemes },
-      { segmentation: false },
-    );
-    expect(nothingLeft).toBe(null);
+  it('passes the whole analysis through where morphemes show', () => {
+    expect(filterAnalysis(full)).toBe(full);
   });
 
   it('without morphemes (hidden in Analyze), keeps the word-level parts only', () => {
@@ -290,7 +275,7 @@ describe('filterAnalysis', () => {
     expect(f).toEqual({ word: full.word, morphemes: [] });
     // A single morpheme is no carrier either: nothing may land on it. Its
     // link is the one the word's chip shows (wordLink.js), so it travels as
-    // the word's link, and the row is offered on it alone (REV2-LINKS MUST-1).
+    // the word's link (REV2-LINKS MUST-1).
     const single = {
       word: { vocabItemId: null, fields: {} },
       morphemes: [{ form: 'perro', morphType: 'root', vocabItemId: 'i-perro', fields: {} }],
@@ -299,63 +284,19 @@ describe('filterAnalysis', () => {
       word: { vocabItemId: 'i-perro', fields: {} },
       morphemes: [],
     });
-    // Without links, nothing is left to copy.
-    expect(filterAnalysis(single, { morphemes: false, links: false })).toBe(null);
-    // Shown, the link stays on the morpheme.
-    expect(filterAnalysis(single).word.vocabItemId).toBe(null);
     // The word's own link wins, as on the chip.
     const both = { ...single, word: { vocabItemId: 'i-word', fields: {} } };
     expect(filterAnalysis(both, { morphemes: false }).word.vocabItemId).toBe('i-word');
-    // Two morphemes keep their links hidden: none is lifted.
+    // Two morphemes keep their links hidden: none is lifted, and with
+    // nothing on the word nothing is left.
     const two = {
-      word: { vocabItemId: null, fields: { Gloss: 'dogs' } },
+      word: { vocabItemId: null, fields: {} },
       morphemes: [
         { form: 'perro', morphType: null, vocabItemId: 'i-perro', fields: {} },
         { form: 's', morphType: null, vocabItemId: null, fields: {} },
       ],
     };
-    expect(filterAnalysis(two, { morphemes: false }).word.vocabItemId).toBe(null);
-  });
-
-  it('without links, a morpheme holds the type it went by, which the copy writes', () => {
-    // A linked clitic stores no type (R2), so an unlinked copy takes its
-    // entry's type as its own, or the grid would join it with "-".
-    const m = morph({ id: 'm2', form: 'ri', vocabItem: link('i-ri') });
-    const a = extractAnalysis(
-      word({
-        content: 'kari',
-        morphemes: [morph({ id: 'm1', form: 'ka' }), { ...m, morphType: 'enclitic' }],
-      }),
-    );
-    const off = filterAnalysis(a, { links: false }).morphemes[1];
-    expect(off).toMatchObject({ morphType: 'enclitic', goesBy: 'enclitic', vocabItemId: null });
-    const on = filterAnalysis(a).morphemes[1];
-    expect(on).toMatchObject({ morphType: null, goesBy: 'enclitic', vocabItemId: 'i-ri' });
-    // An unlinked morpheme keeps the type it holds.
-    const own = {
-      word: { vocabItemId: null, fields: {} },
-      morphemes: [
-        { form: 'ri', morphType: 'suffix', goesBy: 'suffix', vocabItemId: null, fields: {} },
-      ],
-    };
-    expect(filterAnalysis(own, { links: false }).morphemes[0].morphType).toBe('suffix');
-  });
-
-  it('without segmentation, a single morpheme survives as a carrier without form/type', () => {
-    const single = {
-      word: { vocabItemId: null, fields: {} },
-      morphemes: [
-        { form: 'perro', morphType: 'stem', vocabItemId: 'i-perro', fields: { Gloss: 'dog' } },
-      ],
-    };
-    const f = filterAnalysis(single, { segmentation: false });
-    expect(f.morphemes[0]).toEqual({
-      form: null,
-      morphType: null,
-      goesBy: null,
-      vocabItemId: 'i-perro',
-      fields: { Gloss: 'dog' },
-    });
+    expect(filterAnalysis(two, { morphemes: false })).toBe(null);
   });
 });
 

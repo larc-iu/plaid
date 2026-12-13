@@ -1,24 +1,25 @@
-// Whole-word analysis memory: copy the project's previous full analysis of a
-// word form — morpheme segmentation (forms + morphTypes), vocab links, and
-// annotation values — onto unanalyzed occurrences of the same form. This is
-// the FLEx-style "guess from previous analyses" effort reducer; in running
-// text most tokens are repeats, so it converges toward "analyze each word
-// type once."
+// Whole-word analysis memory: the project's previous full analysis of a word
+// form (morpheme segmentation with forms and types, lexicon links and
+// annotation values), suggested on unanalyzed occurrences of the same form.
+// This is the FLEx-style "guess from previous analyses": in running text most
+// tokens are repeats, so it converges toward "analyze each word type once".
+// The Analyze grid draws the suggestion in gray and writes it only when a
+// person accepts it (analysisSuggest.js, mutations/analysisCopy.js).
 //
-// Policy (extends autoLink.js's, user decisions 2026-06-12):
-//   apply immediately, every created/changed piece stamped { prov: 'inferred',
-//   provSource } so it renders as unverified until a human confirms;
-//   STRICT MAJORITY over identical whole-word analyses project-wide
-//   (ties/contested = skip); exact form first, casefolded fallback;
-//   only truly UNANALYZED words are ever touched (single bare default
-//   morpheme, no links, no values) — existing work is never clobbered;
-//   pure-machine sources don't count as precedent (an unverified copy must
-//   not bootstrap more copies; FLEx-imported approved analyses are stamped
-//   verified by the importer and do count, and so does a contributor's
-//   unreviewed analysis: a person's decision, not a machine's).
+// The rule (the design's restatement, 2026-12-13):
+//   the analysis seen most often over identical whole-word analyses in the
+//   project wins when no other analysis was seen as often (a plurality: 3
+//   against 2 and 2 wins, a tie suggests nothing); exact form first,
+//   lowercased form only when the exact form has no entry at all;
+//   only truly UNANALYZED words get one (single bare default morpheme, no
+//   links, no values), so existing work is never touched;
+//   pure-machine sources do not count (an unverified copy must not bootstrap
+//   more copies; FLEx-imported approved analyses are stamped verified by the
+//   importer and do count, and so does a contributor's unreviewed analysis: a
+//   person's decision, not a machine's).
 //
-// Pure functions only — the query/fetch/apply orchestration lives in
-// autoPass.js and mutations/analysisCopy.js.
+// Pure functions only. Reading the other documents is analysisSuggest.js's,
+// writing an accepted analysis mutations/analysisCopy.js's.
 
 import { provState, PROV_STATES } from '@larc-iu/plaid-client';
 import { isTokenIgnored } from './igtConfig.js';
@@ -205,9 +206,10 @@ export function mergeTallies(...tallies) {
   return out;
 }
 
-// form -> { analysis, contested }. The winning signature's count must be a
-// STRICT majority over every other signature's (matching autoLink's precedent
-// rule): a tie marks the form contested, which always skips.
+// form -> { analysis, sig, contested }. The signature seen most often wins
+// when no other was seen as often (pickMajority with no tie break, a
+// plurality): a tie marks the form contested, which suggests nothing. `sig`
+// tells whether a form's winner changed between two tables.
 export function buildAnalysisTable(tally) {
   const table = new Map();
   for (const [form, bySig] of tally) {
@@ -217,8 +219,8 @@ export function buildAnalysisTable(tally) {
     table.set(
       form,
       sig
-        ? { analysis: bySig.get(sig).analysis, contested: false }
-        : { analysis: null, contested: true },
+        ? { analysis: bySig.get(sig).analysis, sig, contested: false }
+        : { analysis: null, sig: null, contested: true },
     );
   }
   return table;
@@ -234,78 +236,41 @@ export function resolveAnalysisForForm(form, table) {
   return null;
 }
 
-// Restrict an analysis to the configured copy contents. `copy` flags:
-//   segmentation — morpheme breakdown, forms, morphTypes
-//   links        — vocab links (word + morpheme)
-//   fields       — annotation values (word + morpheme)
-//   morphemes    — anything on a morpheme at all. Off where morphemes are
-//                  hidden (morphemesEnabled), so a copy writes nothing that
-//                  cannot be seen. The link a word's chip then shows from
-//                  its only morpheme is copied as the word's link.
-// Returns the filtered analysis, or null when nothing copyable remains.
-// With segmentation off, a multi-morpheme analysis can't carry its
-// morpheme-level material onto a single default morpheme — only the
-// word-level parts survive.
-export function filterAnalysis(analysis, copy = {}) {
-  const {
-    segmentation = true,
-    links = true,
-    fields = true,
-    morphemes: withMorphemes = true,
-  } = copy;
-  const strip = (entry) => ({
-    ...entry,
-    vocabItemId: links ? entry.vocabItemId : null,
-    fields: fields ? entry.fields : {},
-  });
-  // Without its link a morpheme holds the type it went by, its entry's
-  // else its own, so the unlinked copy writes that type as its own.
-  const stripMorpheme = (entry) => {
-    if (links) return strip(entry);
-    const type = entry.goesBy ?? entry.morphType ?? null;
-    return { ...strip(entry), morphType: type, goesBy: type };
-  };
-  // Hidden, the link the word's chip shows from its only morpheme travels as
-  // the word's link (liftShownLink), since the morphemes stay behind.
-  const word = strip({ ...(withMorphemes ? analysis : liftShownLink(analysis)).word });
-  let morphemes;
-  if (!withMorphemes) {
-    morphemes = [];
-  } else if (segmentation) {
-    morphemes = analysis.morphemes.map(stripMorpheme);
-  } else if (analysis.morphemes.length === 1) {
-    // Keep the single morpheme as a carrier for its link/values, but drop the
-    // form/morphType changes — those are segmentation-tier edits.
-    const m = stripMorpheme(analysis.morphemes[0]);
-    morphemes = [{ ...m, form: null, morphType: null, goesBy: null, equals: undefined }];
-  } else {
-    morphemes = [];
-  }
-  const contentful =
-    word.vocabItemId ||
-    Object.keys(word.fields).length > 0 ||
-    morphemes.length > 1 ||
-    morphemes.some(
-      (m) =>
-        m.vocabItemId || Object.keys(m.fields).length > 0 || m.morphType != null || m.form != null,
-    );
-  return contentful ? { word, morphemes } : null;
+// An analysis as an editor that hides morphemes shows it (morphemesEnabled):
+// nothing on a morpheme, and the link the word's chip shows from its only
+// morpheme travels as the word's link (liftShownLink). Otherwise the
+// analysis itself. Null when nothing is left to suggest.
+export function filterAnalysis(analysis, { morphemes = true } = {}) {
+  if (morphemes) return analysis;
+  const word = { ...liftShownLink(analysis).word };
+  const contentful = word.vocabItemId || Object.keys(word.fields).length > 0;
+  return contentful ? { word, morphemes: [] } : null;
 }
 
-// Every unanalyzed word in the derived sentences whose form resolves to an
-// uncontested majority analysis, filtered to the configured copy contents.
-export function computeAnalysisCopyProposals({ sentences, ignoredCfg = null, table, copy = {} }) {
+// Every unanalyzed word in the derived sentences whose form has a winning
+// analysis, as { wordTokenId, form, analysis }: what "Accept suggestions"
+// writes and what the model step leaves alone.
+export function computeAnalysisCopyProposals({
+  sentences,
+  ignoredCfg = null,
+  table,
+  morphemes = true,
+}) {
   const proposals = [];
   for (const s of sentences || []) {
     for (const t of s.tokens || []) {
-      if (!isUnanalyzedWord(t, ignoredCfg)) continue;
-      const analysis = resolveAnalysisForForm(t.content ?? '', table);
-      if (!analysis) continue;
-      const filtered = filterAnalysis(analysis, copy);
-      if (filtered) proposals.push({ wordTokenId: t.id, form: t.content, analysis: filtered });
+      const analysis = suggestedAnalysis(t, table, { ignoredCfg, morphemes });
+      if (analysis) proposals.push({ wordTokenId: t.id, form: t.content, analysis });
     }
   }
   return proposals;
+}
+
+// The analysis suggested for one derived word, or null.
+export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes = true } = {}) {
+  if (!table || !isUnanalyzedWord(token, ignoredCfg)) return null;
+  const analysis = resolveAnalysisForForm(token.content ?? '', table);
+  return analysis ? filterAnalysis(analysis, { morphemes }) : null;
 }
 
 // ---- project-wide source discovery -----------------------------------------
