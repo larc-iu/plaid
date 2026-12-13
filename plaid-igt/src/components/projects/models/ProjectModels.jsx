@@ -6,7 +6,7 @@ import { Switch } from '@ui/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
-import { fullDate } from '@ui/lib/formatTime.js';
+import { dateTime } from '@ui/lib/formatTime.js';
 import { notifyError, notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { humanizeError } from '@ui/lib/errors.js';
 import { t } from '@ui/lib/i18n.js';
@@ -120,20 +120,20 @@ export const ProjectModels = ({
     }
   };
 
-  const rollback = async (unit, previous) => {
-    const date = fullDate(previous.finishedAt ?? previous.startedAt);
+  const use = async (unit, entry) => {
+    const date = dateTime(entry.finishedAt ?? entry.startedAt);
     const ok = await confirm({
-      title: t('Go back to the previous model?'),
+      title: t('Use this model?'),
       description: date
-        ? t('The model trained {date} goes back into use.', { date })
-        : t('The previous model goes back into use.'),
-      confirmLabel: t('Go back'),
+        ? t('The model trained on {date} goes into use.', { date })
+        : t('This model goes into use.'),
+      confirmLabel: t('Use this model'),
     });
     if (!ok) return;
     setBusy(true);
     try {
-      await server.request({ action: 'rollback', unitId: unit.unitId });
-      notifySuccess(t('Previous model in use'));
+      await server.request({ action: 'use', unitId: unit.unitId, runId: entry.runId });
+      notifySuccess(t('Model in use'));
       await onProjectUpdate?.();
     } catch (err) {
       refused(err);
@@ -222,7 +222,7 @@ export const ProjectModels = ({
                   server={server}
                   busy={busy}
                   onTrain={train}
-                  onRollback={rollback}
+                  onUse={use}
                   trainingHref={trainingHref}
                 />
               ))}

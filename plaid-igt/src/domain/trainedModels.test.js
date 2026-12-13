@@ -7,15 +7,16 @@ import {
   hasTrainedModels,
   heldOutDocumentIds,
   historyRows,
+  humanizeCode,
   modelScore,
   modelTasks,
   nextTraining,
   overridesValue,
-  previousEntry,
   readChannelDocuments,
   readSplit,
   readSplitOverrides,
   readTrainedModelsStatus,
+  recipeGroups,
   reportMixUps,
   reportSentences,
   reportTsv,
@@ -153,7 +154,7 @@ describe('tasks and units', () => {
     expect(nextTraining(unit(null, 12))).toBe(null);
   });
 
-  it('reads history entries, drops what is not one, and finds the previous model', () => {
+  it('reads history entries, drops what is not one, and reads canUse and recipe', () => {
     const rows = historyRows({
       history: [
         {
@@ -165,8 +166,14 @@ describe('tasks and units', () => {
           incumbent: { heldOutWords: 10, heldOutCorrectWords: 8 },
           report: true,
         },
-        { runId: 'r2', outcome: 'promoted', inUse: true, previous: false, report: 'yes' },
-        { runId: 'r1', outcome: 'promoted', previous: true, trigger: 'held-out-changed' },
+        { runId: 'r2', outcome: 'promoted', inUse: true, canUse: false, report: 'yes' },
+        {
+          runId: 'r1',
+          outcome: 'promoted',
+          canUse: true,
+          recipe: true,
+          trigger: 'held-out-changed',
+        },
         { outcome: 'promoted' },
         'x',
         null,
@@ -181,8 +188,11 @@ describe('tasks and units', () => {
       report: true,
     });
     expect(rows[1]).toMatchObject({ inUse: true, report: false, incumbent: null });
-    expect(previousEntry({ history: rows }).runId).toBe('r1');
-    expect(previousEntry({ history: rows.slice(0, 2) })).toBe(null);
+    expect(rows.map((e) => [e.canUse, e.recipe])).toEqual([
+      [false, false],
+      [false, false],
+      [true, true],
+    ]);
     expect(historyRows({ history: 'x' })).toEqual([]);
 
     const tasks = [{ task: 'gloss', units: [{ unitId: 'g', history: rows }] }];
@@ -316,15 +326,17 @@ describe('a report', () => {
     );
   });
 
-  it('lists the further scores present, in order, with counts out of their whole', () => {
+  it('lists the scores present, in order, with counts out of their whole', () => {
     const entry = {
       heldOutWords: 56,
+      heldOutCorrectWords: 11,
       segmentationCorrectWords: 20,
       glossCorrectAmongSegmentedWords: 12,
       glossMer: 1.3,
       segmentationF1: 0.48,
     };
     expect(scoreMetrics(entry, { heldOutWords: 56, segmentationCorrectWords: 18 })).toEqual([
+      { key: 'heldOutCorrectWords', kind: 'count', value: 11, of: 56, incumbent: null },
       {
         key: 'segmentationCorrectWords',
         kind: 'count',
@@ -341,12 +353,67 @@ describe('a report', () => {
     expect(
       scoreMetrics({
         heldOutWords: 5,
+        heldOutCorrectWords: 6,
         segmentationCorrectWords: 9,
         glossMer: null,
         segmentationF1: 1.5,
       }),
     ).toEqual([]);
     expect(scoreMetrics('x')).toEqual([]);
+  });
+});
+
+describe('a recipe', () => {
+  it('groups the rows in the order given, dropping what is not a row', () => {
+    expect(
+      recipeGroups({
+        rows: [
+          { group: 'run', key: 'status', value: 'trained' },
+          { group: 'code', key: 'plaidModels', value: null },
+          { group: 'run', key: 'trigger', value: { x: 1 } },
+          { group: 'settings', key: 'history_length', value: 10 },
+          { group: 'code', key: 'plaidModelsChanged', value: true },
+          { key: 'orphan', value: 1 },
+          null,
+        ],
+      }),
+    ).toEqual([
+      {
+        group: 'run',
+        rows: [
+          { key: 'status', value: 'trained' },
+          { key: 'trigger', value: null },
+        ],
+      },
+      {
+        group: 'code',
+        rows: [
+          { key: 'plaidModels', value: null },
+          { key: 'plaidModelsChanged', value: true },
+        ],
+      },
+      { group: 'settings', rows: [{ key: 'history_length', value: 10 }] },
+    ]);
+    expect(recipeGroups({})).toEqual([]);
+  });
+
+  it('makes codes readable by one rule, and leaves ids alone', () => {
+    expect(
+      [
+        'run',
+        'heldOutShare',
+        'stage.train_retrieval',
+        'cwomp.calibration_share',
+        'plaidModels',
+      ].map(humanizeCode),
+    ).toEqual([
+      'Run',
+      'Held out share',
+      'Stage train retrieval',
+      'Cwomp calibration share',
+      'Plaid models',
+    ]);
+    expect(['d2', '0f3a-77', 'a-b'].map(humanizeCode)).toEqual(['d2', '0f3a-77', 'a-b']);
   });
 });
 

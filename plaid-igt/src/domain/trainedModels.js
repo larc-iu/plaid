@@ -113,7 +113,8 @@ const historyEntry = (e) => ({
   score: modelScore(e),
   incumbent: isObject(e.incumbent) ? { score: modelScore(e.incumbent), raw: e.incumbent } : null,
   inUse: e.inUse === true,
-  previous: e.previous === true,
+  canUse: e.canUse === true,
+  recipe: e.recipe === true && !!str(e.runId),
   report: e.report === true && !!str(e.runId),
   raw: e,
 });
@@ -179,9 +180,6 @@ export const nextTraining = (unit) => {
   if (next === null || next === undefined) return null;
   return { kind: 'more', n: Math.max(0, next - n) };
 };
-
-/** The history entry Go back would put in use, or null. */
-export const previousEntry = (unit) => unit?.history?.find((e) => e.previous) ?? null;
 
 /**
  * A history entry by run id across every unit shown: `{unit, entry}`, or
@@ -377,12 +375,13 @@ export const serviceLive = (services, serviceId) =>
 // Further scores, beside the whole-word count.
 
 /**
- * The further scores the page knows, in the order shown, by key: a `rate` (0
+ * The scores the page knows, in the order shown, the whole-word count first, by key: a `rate` (0
  * or more, may pass 1), a `share` (0 to 1), or a `count` out of the entry's
  * own `of` key. Shown only where the key holds such a value: a run scored
  * before the trainer gave them lacks them all, and shows none.
  */
 export const METRICS = [
+  { key: 'heldOutCorrectWords', kind: 'count', of: 'heldOutWords' },
   { key: 'segmentationCorrectWords', kind: 'count', of: 'heldOutWords' },
   { key: 'glossCorrectAmongSegmentedWords', kind: 'count', of: 'segmentationCorrectWords' },
   { key: 'glossMer', kind: 'rate' },
@@ -421,3 +420,47 @@ export const scoreMetrics = (entry, incumbent) =>
       of: own.of,
       incumbent: metricOf(m, incumbent),
     }));
+
+// ---------------------------------------------------------------------------
+// A training's recipe (the channel's `recipe` answer).
+
+const recipeValue = (v) =>
+  typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
+    ? v
+    : null;
+
+/**
+ * A recipe's rows grouped by `group`, groups in the order they first appear
+ * and rows in the order given: `[{group, rows: [{key, value}]}]`. A value is
+ * a string, a number, a boolean, or null when not known. Nothing here knows
+ * any group or key.
+ */
+export const recipeGroups = (answer) => {
+  const groups = new Map();
+  for (const r of list(answer?.rows)) {
+    if (!isObject(r) || typeof r.group !== 'string' || typeof r.key !== 'string') continue;
+    if (!groups.has(r.group)) groups.set(r.group, []);
+    groups.get(r.group).push({ key: r.key, value: recipeValue(r.value) });
+  }
+  return [...groups].map(([group, rows]) => ({ group, rows }));
+};
+
+/**
+ * A code made readable by one generic rule: words split at dots, underscores,
+ * hyphens and a lower-to-upper case change, lower case, the first letter
+ * capitalised. `stage.train_retrieval` reads "Stage train retrieval",
+ * `heldOutShare` "Held out share". A code with a digit or a hyphen, or that
+ * does not start with a letter, is an id rather than a name (a document id
+ * under the split's overrides) and is left as it is.
+ */
+export const humanizeCode = (code) => {
+  const s = String(code ?? '');
+  if (!/^[A-Za-z][A-Za-z_.]*$/.test(s)) return s;
+  const words = s
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[._]+/)
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};

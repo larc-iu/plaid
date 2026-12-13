@@ -1,4 +1,4 @@
-import { t, msg } from '@ui/lib/i18n.js';
+import { t, tc, msg } from '@ui/lib/i18n.js';
 
 // The words the Models page puts on its codes, in one place so the unit block,
 // the trainings table and a training's page say the same thing.
@@ -19,7 +19,6 @@ export const STATE_LABELS = {
 
 /** What became of a training. */
 const RESULT_LABELS = {
-  inUse: msg('In use'),
   promoted: msg('Replaced'),
   'kept-incumbent': msg('Not kept'),
   failed: msg('Failed'),
@@ -36,8 +35,9 @@ export const TRIGGER_LABELS = {
 
 /** A history entry's result, or '' for an outcome the app does not know. */
 export const resultLabel = (entry) => {
-  const key = entry.inUse ? 'inUse' : entry.outcome;
-  return RESULT_LABELS[key] ? t(RESULT_LABELS[key]) : '';
+  // "In use" of a model, which French says as the unit block's line does.
+  if (entry.inUse) return tc('model', 'In use');
+  return RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';
 };
 
 /** A history entry's reason, or ''. */
@@ -49,6 +49,10 @@ export const notRunningLine = () => t('The model server is not running.');
 
 /** The further scores' names and one-line definitions, by key. */
 export const METRIC_LABELS = {
+  heldOutCorrectWords: {
+    name: msg('Whole words right'),
+    definition: msg('Words whose morphemes and glosses both match the checked ones.'),
+  },
   segmentationCorrectWords: {
     name: msg('Words segmented right'),
     definition: msg('Words whose morphemes match the checked ones exactly.'),

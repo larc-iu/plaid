@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table.jsx';
 import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
@@ -9,12 +10,15 @@ const when = (e) => e.finishedAt ?? e.startedAt;
 /**
  * A unit's last trainings, newest first: when, on how many sentences, how
  * many held out, the score, what became of it and why it ran. A training with
- * a report opens its page from every cell of its row (`href(runId)`).
+ * a report or a recipe opens its page from every cell of its row
+ * (`href(runId)`), and its date is drawn as a link. `onUse(entry)`, for a
+ * maintainer, offers "Use this model" on each row whose model is kept and not
+ * in use. `disabled` holds those buttons (the unit block says why).
  */
-export const TrainingsTable = ({ unit, scope, href }) => {
+export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
   // Each cell is the link, since an anchor cannot wrap a table row.
   const linked = (render) => (e) =>
-    e.report ? (
+    e.report || e.recipe ? (
       <Link to={href(e.runId)} className="block px-3 py-2 no-underline hover:underline">
         {render(e)}
       </Link>
@@ -28,7 +32,14 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       sort: when,
       className: 'p-0 whitespace-nowrap',
       // With the time: two trainings on one day would read alike.
-      render: linked((e) => <span title={fullTimestamp(when(e))}>{dateTime(when(e))}</span>),
+      render: linked((e) => (
+        <span
+          title={fullTimestamp(when(e))}
+          className={e.report || e.recipe ? 'underline underline-offset-2' : undefined}
+        >
+          {dateTime(when(e))}
+        </span>
+      )),
     },
     {
       key: 'sentences',
@@ -71,6 +82,19 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       render: linked(triggerLabel),
     },
   ];
+  // The action column, only where some row offers it.
+  if (onUse && unit.history.some((e) => e.canUse))
+    columns.push({
+      key: 'use',
+      label: '',
+      className: 'py-1 text-right',
+      render: (e) =>
+        e.canUse ? (
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => onUse(e)}>
+            {t('Use this model')}
+          </Button>
+        ) : null,
+    });
   return (
     <DataTable
       id="model-trainings"

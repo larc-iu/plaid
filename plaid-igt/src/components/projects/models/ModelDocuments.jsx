@@ -205,7 +205,7 @@ export const ModelDocuments = ({
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         {t(
-          'Models learn from training documents and are scored on held-out documents. The same documents are held out for every task.',
+          'Models train on training documents and are scored on held-out ones. Every task holds out the same documents.',
         )}
       </p>
       {live === false && (

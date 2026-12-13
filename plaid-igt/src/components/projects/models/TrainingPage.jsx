@@ -5,14 +5,16 @@ import { Button } from '@ui/components/ui/button';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
-import { notifyError, notifySuccess } from '@ui/lib/notify.js';
+import { notifyError, notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { detectDirection } from '@ui/domain/textDirection.js';
 import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
-import { modelScore, reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
+import { reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
 import { notRunningLine, resultLabel, triggerLabel } from './labels.js';
-import { ScoresList } from './ScoresList.jsx';
+import { ScoresTable } from './ScoresTable.jsx';
+import { RecipeSection } from './RecipeSection.jsx';
+import { packLines } from './packLines.js';
 
 export const PAGE_SIZE = 50;
 // The largest page the service gives, for the copy, which reads them all.
@@ -54,7 +56,14 @@ export const TrainingPage = ({
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && <TrainingFacts entry={entry} />}
-      {server.live === false ? (
+      <RecipeSection
+        key={runId}
+        runId={runId}
+        recorded={entry ? entry.recipe : null}
+        server={server}
+        names={names}
+      />
+      {entry && !entry.report ? null : server.live === false ? (
         <p className="mt-6 text-sm text-muted-foreground" data-testid="server-down">
           {notRunningLine()}
         </p>
@@ -76,7 +85,6 @@ const TrainingFacts = ({ entry }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
   const why = triggerLabel(entry);
-  const inc = entry.incumbent?.score;
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-facts">
       <p className="text-muted-foreground">
@@ -90,33 +98,20 @@ const TrainingFacts = ({ entry }) => {
           )}
         </p>
       )}
-      {entry.score && (
-        <p>
-          {t(
-            'It analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-            entry.score,
-          )}
-        </p>
-      )}
-      {inc && (
-        <p>
-          {t(
-            'On the same sentences, the model then in use analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-            inc,
-          )}
-        </p>
-      )}
-      <ScoresList entry={entry.raw} incumbent={entry.incumbent?.raw} />
+      <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} />
     </div>
   );
 };
 
-// What the model proposed, or a gray "No analysis" where it proposed nothing.
-const Analysis = ({ a, part }) =>
+// What the model proposed, or "No analysis" in italic where it proposed
+// nothing: gray, or red on a wrong word like the rest of its model lines.
+const Analysis = ({ a, part, wrong = false }) =>
   a ? (
     <span dir="auto">{a[part]}</span>
   ) : part === 'morphemes' ? (
-    <span className="italic text-muted-foreground">{t('No analysis')}</span>
+    <span className={cn('italic', wrong ? 'text-destructive' : 'text-muted-foreground')}>
+      {t('No analysis')}
+    </span>
   ) : null;
 
 const Report = ({ runId, request, projectId, names, entry }) => {
@@ -128,6 +123,7 @@ const Report = ({ runId, request, projectId, names, entry }) => {
   const [loading, setLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const asked = useRef(0);
+  const [listRef, width] = useWidth();
 
   const load = useCallback(
     async (offset, keep) => {
@@ -173,8 +169,8 @@ const Report = ({ runId, request, projectId, names, entry }) => {
   // Every page of the list shown, then the clipboard.
   const copy = async () => {
     setCopying(true);
+    const all = [];
     try {
-      const all = [];
       let offset = 0;
       while (offset !== null) {
         const page = await request({
@@ -188,11 +184,18 @@ const Report = ({ runId, request, projectId, names, entry }) => {
         offset =
           Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
       }
+    } catch (err) {
+      // A refusal is the service's own sentence, never red.
+      notifyInfo(err?.notLive ? notRunningLine() : err?.message || t('Failed to read the report.'));
+      setCopying(false);
+      return;
+    }
+    try {
       await navigator.clipboard.writeText(reportTsv(all, docName));
       const words = all.reduce((n, s) => n + s.words.length, 0);
       notifySuccess(t('Copied {n, plural, one {# word} other {# words}}.', { n: words }));
     } catch (err) {
-      notifyError(err?.notLive ? notRunningLine() : err, t('Failed to copy'));
+      notifyError(err, t('Failed to copy'));
     } finally {
       setCopying(false);
     }
@@ -281,7 +284,7 @@ const Report = ({ runId, request, projectId, names, entry }) => {
             {wrongOnly ? t('No sentence has a wrong word.') : t('No held-out sentences.')}
           </p>
         ) : (
-          <ol className="flex flex-col gap-3" data-testid="report-sentences">
+          <ol ref={listRef} className="flex flex-col gap-3" data-testid="report-sentences">
             {sentences.map((s, i) => (
               <ReportSentence
                 key={`${s.sentenceId ?? ''}:${i}`}
@@ -289,6 +292,7 @@ const Report = ({ runId, request, projectId, names, entry }) => {
                 sentence={s}
                 projectId={projectId}
                 docName={docName(s.documentId)}
+                width={width}
               />
             ))}
           </ol>
@@ -309,30 +313,28 @@ const Report = ({ runId, request, projectId, names, entry }) => {
   );
 };
 
-// Without the training's history entry, its score from the report itself.
-const ReportScore = ({ head }) => {
-  const score = modelScore(head);
-  return (
-    <div className="flex flex-col gap-1 text-sm">
-      {score && (
-        <p>
-          {t(
-            'It analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-            score,
-          )}
-        </p>
-      )}
-      <ScoresList entry={head} />
-    </div>
-  );
-};
+// Without the training's history entry, its scores from the report itself.
+const ReportScore = ({ head }) => <ScoresTable entry={head} />;
 
 const ROW = 'block h-5 whitespace-nowrap leading-5';
 
+// The width of the list, read again as it changes, for packing a sentence's
+// words into lines. Null where the browser cannot say (one line then).
+const useWidth = () => {
+  const [width, setWidth] = useState(null);
+  const ref = useCallback((el) => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(el);
+  }, []);
+  return [ref, width];
+};
+
 // One held-out sentence: its place in the list, its document (a link to the
 // sentence there), and its words in columns, the checked analysis over the
-// model's. A wrong word's model lines are red, the one mark on the grid.
-const ReportSentence = ({ n, sentence, projectId, docName }) => {
+// model's, in lines that each start with the labels. A wrong word's model
+// lines are red, the one mark on the grid.
+const ReportSentence = ({ n, sentence, projectId, docName, width }) => {
   const dir = detectDirection(sentence.words.map((w) => w.form).join(' '));
   return (
     <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
@@ -348,32 +350,40 @@ const ReportSentence = ({ n, sentence, projectId, docName }) => {
           </Link>
         )}
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-2" dir={dir}>
-        <div className="text-xs text-muted-foreground" aria-hidden>
-          <span className={ROW} />
-          <span className={ROW}>{t('Checked')}</span>
-          <span className={ROW} />
-          <span className={ROW}>{t('Model')}</span>
-          <span className={ROW} />
-        </div>
-        {sentence.words.map((w, i) => (
-          <div key={i} className="font-text" data-wrong={w.correct ? undefined : ''}>
-            <span className={cn(ROW, 'font-semibold')} dir="auto">
-              {w.form}
-              {!w.correct && <span className="sr-only"> {t('wrong')}</span>}
-            </span>
-            <span className={ROW}>
-              <Analysis a={w.expected} part="morphemes" />
-            </span>
-            <span className={cn(ROW, 'text-muted-foreground')}>
-              <Analysis a={w.expected} part="glosses" />
-            </span>
-            <span className={cn(ROW, w.correct ? 'text-muted-foreground' : 'text-destructive')}>
-              <Analysis a={w.predicted} part="morphemes" />
-            </span>
-            <span className={cn(ROW, w.correct ? 'text-muted-foreground' : 'text-destructive')}>
-              <Analysis a={w.predicted} part="glosses" />
-            </span>
+      <div className="flex flex-col gap-2" dir={dir}>
+        {packLines(sentence.words, width).map((line, l) => (
+          <div key={l} className="flex flex-wrap gap-x-4 gap-y-2" data-line>
+            <div className="text-xs text-muted-foreground" aria-hidden>
+              <span className={ROW} />
+              <span className={ROW}>{t('Checked')}</span>
+              <span className={ROW} />
+              <span className={ROW}>{t('Model')}</span>
+              <span className={ROW} />
+            </div>
+            {line.map((w, i) => {
+              const wrong = !w.correct;
+              const model = wrong ? 'text-destructive' : 'text-muted-foreground';
+              return (
+                <div key={i} className="font-text" data-wrong={wrong ? '' : undefined}>
+                  <span className={cn(ROW, 'font-semibold')} dir="auto">
+                    {w.form}
+                    {wrong && <span className="sr-only"> {t('wrong')}</span>}
+                  </span>
+                  <span className={ROW}>
+                    <Analysis a={w.expected} part="morphemes" />
+                  </span>
+                  <span className={cn(ROW, 'text-muted-foreground')}>
+                    <Analysis a={w.expected} part="glosses" />
+                  </span>
+                  <span className={cn(ROW, model)}>
+                    <Analysis a={w.predicted} part="morphemes" wrong={wrong} />
+                  </span>
+                  <span className={cn(ROW, model)}>
+                    <Analysis a={w.predicted} part="glosses" wrong={wrong} />
+                  </span>
+                </div>
+              );
+            })}
           </div>
         ))}
       </div>

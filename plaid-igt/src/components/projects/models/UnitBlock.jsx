@@ -3,7 +3,7 @@ import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
-import { modelScore, nextTraining, previousEntry } from '@/domain/trainedModels';
+import { modelScore, nextTraining } from '@/domain/trainedModels';
 import { STATE_LABELS, notRunningLine } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
@@ -12,13 +12,13 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 
 /**
  * One unit (one gloss field) on its task's tab: its state, the model in use
- * and its score, what the next training waits for, a maintainer's Train now
- * and Go back, and the unit's trainings.
+ * and its score, what the next training waits for, a maintainer's Train now,
+ * and the unit's trainings, where a maintainer puts a kept model in use.
  *
  * `enabled` is the project's switch: with training off both buttons wait
  * with one line saying so, since the service is closed then anyway.
- * `server` is `{live}` (null while unknown). `onTrain` and `onRollback(unit)`
- * do the asking. `busy` holds both buttons while a request is out.
+ * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
+ * entry)` do the asking. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
  */
 export const UnitBlock = ({
@@ -29,14 +29,13 @@ export const UnitBlock = ({
   server,
   busy,
   onTrain,
-  onRollback,
+  onUse,
   trainingHref,
 }) => {
   const { name, state, reason, model } = unit;
   const score = modelScore(model);
   const date = fullDate(model?.trainedAt);
   const next = nextTraining(unit);
-  const previous = model ? previousEntry(unit) : null;
   // A failed training leaves the model before it in use. The state word says
   // it already when the unit's state is failed.
   const failedLine = !model
@@ -131,16 +130,6 @@ export const UnitBlock = ({
           <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
             {t('Train now')}
           </Button>
-          {previous && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => onRollback(unit, previous)}
-            >
-              {t('Go back to previous model')}
-            </Button>
-          )}
           {!enabled ? (
             <span className="text-muted-foreground" data-testid="training-off">
               {t('Model training is off.')}
@@ -157,7 +146,13 @@ export const UnitBlock = ({
       {unit.history.length > 0 && (
         <div className="mt-4">
           <h4 className="mb-2 text-sm font-semibold">{t('Trainings')}</h4>
-          <TrainingsTable unit={unit} scope={scope} href={trainingHref} />
+          <TrainingsTable
+            unit={unit}
+            scope={scope}
+            href={trainingHref}
+            onUse={canManage ? (entry) => onUse(unit, entry) : null}
+            disabled={disabled}
+          />
         </div>
       )}
     </section>
