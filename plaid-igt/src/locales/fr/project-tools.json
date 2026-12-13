@@ -360,7 +360,6 @@
   "Last training failed": "Échec du dernier entraînement",
   "Models are scored on this document and do not learn from it.": "Les modèles sont évalués sur ce document et n’en apprennent rien.",
   "The latest training did not beat this model.": "Le dernier entraînement n’a pas fait mieux que ce modèle.",
-  "{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.": "{n, number} sur {min, plural, one {# phrase vérifiée} other {# phrases vérifiées}}.",
   "This model is still in use.": "Ce modèle reste en service.",
   "The latest training failed. This model is still in use.": "Le dernier entraînement a échoué. Ce modèle reste en service.",
   "Changes at the next training": "Change au prochain entraînement",
@@ -450,7 +449,6 @@
   "Segments": "Segments",
   "Current model: trained {date} on {n, plural, one {# segment} other {# segments}}.": "Modèle actuel : entraîné le {date} sur {n, plural, one {# segment} other {# segments}}.",
   "Current model: trained on {n, plural, one {# segment} other {# segments}}.": "Modèle actuel : entraîné sur {n, plural, one {# segment} other {# segments}}.",
-  "{n, number} of {min, plural, one {# checked segment} other {# checked segments}}.": "{n, number} sur {min, plural, one {# segment vérifié} other {# segments vérifiés}}.",
   "{n, plural, one {# more checked segment} other {# more checked segments}} until the next training.": "{n, plural, one {Encore # segment vérifié} other {Encore # segments vérifiés}} avant le prochain entraînement.",
   "Enough checked segments for the next training.": "Assez de segments vérifiés pour le prochain entraînement.",
   "Training is off.": "L’entraînement est désactivé.",
@@ -520,5 +518,7 @@
   "Its model is not offered in the Media tab while training is off.": "Son modèle n’est pas proposé dans l’onglet Média tant que l’entraînement est désactivé.",
   "Its model is not offered in Auto-analyze while training is off.": "Son modèle n’est pas proposé dans l’Analyse automatique tant que l’entraînement est désactivé.",
   "No model has been trained yet.": "Aucun modèle n’a encore été entraîné.",
-  "No model has been trained for this field.": "Aucun modèle n’a été entraîné pour ce champ."
+  "No model has been trained for this field.": "Aucun modèle n’a été entraîné pour ce champ.",
+  "{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.": "{n, plural, one {Encore # segment vérifié} other {Encore # segments vérifiés}} avant le premier entraînement.",
+  "{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.": "{n, plural, one {Encore # phrase vérifiée} other {Encore # phrases vérifiées}} avant le premier entraînement."
 }

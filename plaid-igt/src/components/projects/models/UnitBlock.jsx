@@ -127,31 +127,34 @@ export const UnitBlock = ({
           },
         )
       : null;
+  // How many more checked ones it waits for: to reach the minimum, or the
+  // next growth.
+  const more = next ? (next.kind === 'minimum' ? next.min - next.n : next.n) : 0;
   // Nothing to wait for while it trains or while training is off.
   const nextLine =
     !next || state === 'training' || state === 'off'
       ? null
       : speech
-        ? next.kind === 'minimum'
-          ? t('{n, number} of {min, plural, one {# checked segment} other {# checked segments}}.', {
-              n: next.n,
-              min: next.min,
-            })
-          : next.n > 0
+        ? next.kind === 'minimum' && !model
+          ? t(
+              '{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.',
+              { n: more },
+            )
+          : more > 0
             ? t(
                 '{n, plural, one {# more checked segment} other {# more checked segments}} until the next training.',
-                { n: next.n },
+                { n: more },
               )
             : t('Enough checked segments for the next training.')
-        : next.kind === 'minimum'
+        : next.kind === 'minimum' && !model
           ? t(
-              '{n, number} of {min, plural, one {# checked sentence} other {# checked sentences}}.',
-              { n: next.n, min: next.min },
+              '{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.',
+              { n: more },
             )
-          : next.n > 0
+          : more > 0
             ? t(
                 '{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.',
-                { n: next.n },
+                { n: more },
               )
             : t('Enough checked sentences for the next training.');
   const disabled = !enabled || server.live !== true || busy;

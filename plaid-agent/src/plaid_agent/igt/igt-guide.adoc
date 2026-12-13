@@ -1812,7 +1812,7 @@ The project's **Models** tab, under **More**, is open to every member.
 It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Morphological analysis**.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
-The block says when the model in use was trained and on how many sentences, and how many more checked sentences the next training waits for.
+The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.
 A mark beside the switch says when the field is training now or its last training failed.
 
 The score in the block is the task's own.

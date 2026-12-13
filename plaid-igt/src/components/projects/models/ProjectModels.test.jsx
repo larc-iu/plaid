@@ -331,7 +331,9 @@ describe('a unit block', () => {
         }),
       ),
     );
-    expect(lines(block(w.container))).toEqual(['7 of 10 checked sentences.']);
+    expect(lines(block(w.container))).toEqual([
+      '3 more checked sentences before the first training.',
+    ]);
     expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
@@ -1790,7 +1792,7 @@ describe('the speech-to-text section', () => {
     await settle(v);
     expect(
       block(v.container, 'al').querySelector('[data-testid="next-training"]').textContent,
-    ).toBe('40 of 100 checked segments.');
+    ).toBe('60 more checked segments before the first training.');
     const w = await mount(project(status({ al: spUnit() }), ON), { path: at });
     await settle(w);
     expect(block(w.container, 'al').querySelector('[data-testid="training-off"]').textContent).toBe(
