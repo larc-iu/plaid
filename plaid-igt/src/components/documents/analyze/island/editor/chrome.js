@@ -458,7 +458,10 @@ export const chrome = {
   // run holds the document.
   _acceptSuggestionsButton() {
     if (!this.canAutoAnalyze) return nothing;
-    const none = this.readOnly || this._autoAnalyzeRunning || !this._hasLinkSuggestions();
+    const none =
+      this.readOnly ||
+      this._autoAnalyzeRunning ||
+      !(this._hasAnalysisSuggestions() || this._hasLinkSuggestions());
     return html`<button
       type="button"
       class="igt-toolbar__btn igt-toolbar__accept ${RUN_BUTTON}"
@@ -587,6 +590,7 @@ export const chrome = {
         })}
         ${legendRow(t('Suggestions'), {
           line: html`<span class="igt-legend__guess">${t('from this project')}</span> ·
+            <span class="igt-legend__guess">${t('previous analysis')}</span> ·
             <span class="igt-legend__guess igt-legend__guess--entry"
               >${t('from the linked entry')}</span
             >${hasVocabs

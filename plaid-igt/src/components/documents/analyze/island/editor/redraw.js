@@ -13,6 +13,8 @@ import { language } from '@ui/lib/i18n.js';
 //   - or a form of one of its words or morphemes had its counts in this
 //     document change (precedent.js changedForms): its cells' guesses and
 //     the values Alt+Down lists for them read those counts,
+//   - or the analysis suggested for one of its words' forms changed
+//     (analysisSuggestions.js, the exact form or the lowercased one),
 //   - or the open popover was in it a moment ago.
 // Everything else a sentence's drawing reads from outside itself is in
 // `_redrawWorld`, and any change there draws every sentence. So does a data
@@ -88,6 +90,9 @@ export const redraw = {
       // none (suggestions.js). The counts and the entries they read are
       // above and below.
       this._suggestsLinks(),
+      // Whether the analysis suggestions' sources are read; the table the
+      // open document's counts make is compared in _sentencesToRedraw.
+      this._analysisStatus(),
       this.guessSourceFactory,
       this.readOnly,
       this.canComment,
@@ -132,7 +137,8 @@ export const redraw = {
     // The sentences on the page this render, kept for the next: one that was
     // not on the page is drawn afresh whatever it was last drawn with.
     const page = new Set(pageSentences.map((s) => s.id));
-    this._drawnState = { world, own, page };
+    const { table: analysis, forms: analysisForms } = this._analysisChanges(last?.analysis ?? null);
+    this._drawnState = { world, own, page, analysis };
     if (!last || !sameList(world, last.world)) return null;
     if (why.scope) return why.scope;
     if (!why.data) return null;
@@ -145,14 +151,17 @@ export const redraw = {
       const was = this._drawnWith?.get(s.id);
       if (!was || !last.page.has(s.id) || was.index !== pageStart + i || !sameData(was.sentence, s))
         ids.push(s.id);
-      else if (forms.size) {
-        for (const f of formsOfSentence(s, this._ignoredCfg)) {
-          if (forms.has(f)) {
-            ids.push(s.id);
-            break;
-          }
-        }
-      }
+      else if (forms.size && [...formsOfSentence(s, this._ignoredCfg)].some((f) => forms.has(f)))
+        ids.push(s.id);
+      else if (
+        analysisForms.size &&
+        (s.tokens || []).some(
+          (t) =>
+            analysisForms.has(t.content ?? '') ||
+            analysisForms.has((t.content ?? '').toLowerCase()),
+        )
+      )
+        ids.push(s.id);
     });
     return ids;
   },

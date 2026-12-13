@@ -53,6 +53,7 @@ import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
 import { redraw } from './editor/redraw.js';
 import { suggestions } from './editor/suggestions.js';
+import { analysisSuggestions } from './editor/analysisSuggestions.js';
 import { readPageSize } from './editor/pageSize.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
@@ -853,6 +854,7 @@ export class IgtEditor {
     tagset = null,
     badge = null,
     gloss = null,
+    analysis = null,
   }) {
     // What is stored, and what the cell shows at rest: a value put back after
     // it was not saved while `stored` is still the one it was typed over
@@ -873,6 +875,10 @@ export class IgtEditor {
     // _maybeConfirmGuess) and stats/jump still see the cell as empty.
     const g = !sentence && !filled && !this.readOnly && guess ? guess : null;
     if (g && guessTarget) this._guessShown(g, guessTarget, fieldName);
+    // Part of a word's analysis suggestion (analysisSuggestions.js), drawn as
+    // a guess is but read by no guess path: Enter accepts the whole analysis,
+    // and typing writes what is typed.
+    const a = !sentence && !filled && !this.readOnly && !g && analysis?.value ? analysis : null;
     // Provenance shows only on a filled cell. A proposed translation is violet
     // italic until a person edits or Ctrl+Enter-confirms it, as on any cell.
     const p = filled ? prov : null;
@@ -959,14 +965,16 @@ export class IgtEditor {
         : filled
           ? v
           : (ariaLabel ?? null);
-    const title = violationTitle ?? baseTitle ?? nothing;
+    const title = violationTitle ?? (a ? a.title : baseTitle) ?? nothing;
     // A suggestion out of the lexicon wears the faint teal of a linked
     // morpheme chip, which already means "lexically identified" here. The wash
     // says where the suggestion came from; how far to trust it is the link
     // chip's job, in the same column.
     const guessCls = g
       ? `igt-field--guess${g.source === VOCAB_ENTRY_SOURCE ? ' igt-field--guess-entry' : ''}`
-      : '';
+      : a
+        ? 'igt-field--guess'
+        : '';
     // A word's or a morpheme's gloss field (`gloss`, with the reading its value
     // is read by) draws its tags in small caps at rest, as the LaTeX export
     // sets them (capsAreSmallCaps). Focused, it shows what was typed.
@@ -993,13 +1001,14 @@ export class IgtEditor {
       aria-describedby=${describedBy}
       title=${title}
       .igtAlts=${alternatives || null}
-      .igtTitle=${violationTitle ? undefined : (baseTitle ?? null)}
+      .igtTitle=${violationTitle ? undefined : ((a ? a.title : baseTitle) ?? null)}
+      .igtAnalysis=${a ? a.ref : null}
       .igtPartAlts=${partAlternatives}
       .igtTagset=${tagset}
       .igtWhat=${what}
       .igtEntityIds=${entityIds}
-      placeholder=${g ? g.value : nothing}
-      size=${this._fieldSize(g ? g.value : shown)}
+      placeholder=${g ? g.value : a ? a.value : nothing}
+      size=${this._fieldSize(g ? g.value : a ? a.value : shown)}
       spellcheck="false"
       dir="auto"
       ?disabled=${this.readOnly}
@@ -1058,6 +1067,7 @@ Object.assign(
   redraw,
   sentenceLinks,
   suggestions,
+  analysisSuggestions,
 );
 
 // ---------------------------------------------------------------------------

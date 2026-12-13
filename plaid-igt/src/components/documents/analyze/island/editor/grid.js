@@ -128,6 +128,11 @@ export const grid = {
     // With morphemes hidden, the link the word's only morpheme carries shows
     // here (_wordLink), for the chip and for the guess from its entry.
     const wordLink = this._wordLink(token).vocabItem;
+    // The word's analysis suggestion, which its cells draw gray in place of
+    // any guess (analysisSuggestions.js).
+    const an = this._analysisShown(token);
+    const anCell = (value) =>
+      an && value != null ? { value, ref: an.ref, title: an.title } : null;
     return html`
       <div class="igt-token-col" data-word-col=${token.id}>
         <div
@@ -147,6 +152,7 @@ export const grid = {
             id: token.id,
             vocabItem: wordLink,
             suggestion: this._linkSuggestionsOf(token).get(token.id),
+            analysis: anCell(an?.wordChip),
             formText: token.content,
             kind: 'word',
             // Anchored to the FORM, not to the cell: a column is as wide as the
@@ -214,18 +220,21 @@ export const grid = {
                 fieldName: name,
                 tagset: this._tagsetFor('word', name),
                 guessTarget: token.id,
-                guess: allowedGuess(
-                  ctx.guess?.guessFor(
-                    'word',
-                    this._precedentForm(token.content, KINDS.WORD),
-                    name,
-                    {
-                      vocabItem: wordLink,
-                      lexiconField: this._lexiconFieldOf('word', name),
-                    },
-                  ) ?? null,
-                  this._tagsetFor('word', name),
-                ),
+                analysis: anCell(an?.wordField(name)),
+                guess: an
+                  ? null
+                  : allowedGuess(
+                      ctx.guess?.guessFor(
+                        'word',
+                        this._precedentForm(token.content, KINDS.WORD),
+                        name,
+                        {
+                          vocabItem: wordLink,
+                          lexiconField: this._lexiconFieldOf('word', name),
+                        },
+                      ) ?? null,
+                      this._tagsetFor('word', name),
+                    ),
                 alternatives: () =>
                   this._alternatives({
                     precedent: this._precedentTally(),
@@ -333,7 +342,15 @@ export const grid = {
 
   _morphCol(morph, word, siblings, ctx, index) {
     const formKey = `mf:${morph.id}`;
-    const value = morphFormOf(morph);
+    // An unanalyzed word's analysis suggestion (analysisSuggestions.js). Split
+    // or spelled otherwise, the form cell starts empty with the chain as its
+    // placeholder ("dog-s"), as a guess is drawn, unless the cell holds a
+    // value put back after a failed write.
+    const an = this._analysisShown(word);
+    const anCell = (v) => (an && v != null ? { value: v, ref: an.ref, title: an.title } : null);
+    const stored = morphFormOf(morph);
+    const anForm = an?.joined && this._cells.display(formKey, stored) === stored ? an.form : null;
+    const value = anForm ? '' : stored;
     // What the form cell shows at rest (the cell engine, as in _field).
     const shown = this._cells.display(formKey, value);
     const filled = shown !== '';
@@ -369,9 +386,12 @@ export const grid = {
             html`<input
               class="igt-field igt-morph-field ${filled
                 ? 'igt-field--filled'
-                : 'igt-field--empty'} ${provClass('igt-field', prov)} ${confidence?.doubtful
-                ? 'igt-field--doubtful'
-                : ''} ${conflict ? 'igt-field--conflict' : ''} ${unsent ? 'igt-field--unsent' : ''}"
+                : 'igt-field--empty'} ${anForm ? 'igt-field--guess' : ''} ${provClass(
+                'igt-field',
+                prov,
+              )} ${confidence?.doubtful ? 'igt-field--doubtful' : ''} ${conflict
+                ? 'igt-field--conflict'
+                : ''} ${unsent ? 'igt-field--unsent' : ''}"
               data-cell-key=${formKey}
               data-tier=${cellTier('mf', null)}
               data-word=${word.id}
@@ -379,17 +399,21 @@ export const grid = {
               data-confirm-word=${word.id}
               aria-label=${value ? t('Morpheme form {form}', { form: value }) : t('Morpheme form')}
               aria-describedby=${this._conflictDescribedBy(formKey)}
-              title=${prov
-                ? this._cellTitle(value, prov, provOrigin(morph.metadata), confidence?.note)
-                : filled
-                  ? value
-                  : nothing}
-              size=${this._fieldSize(shown)}
+              title=${an
+                ? an.title
+                : prov
+                  ? this._cellTitle(value, prov, provOrigin(morph.metadata), confidence?.note)
+                  : filled
+                    ? value
+                    : nothing}
+              placeholder=${anForm ?? nothing}
+              size=${this._fieldSize(anForm ?? shown)}
               spellcheck="false"
               dir="auto"
               ?disabled=${this.readOnly}
               .igtWhat=${formShown}
               .igtEntityIds=${[morph.id]}
+              .igtAnalysis=${an ? an.ref : null}
               ${uncontrolledValue(shown, value)}
               @focus=${this._onMorphFormFocus}
               @mousedown=${this._onCellMouseDown}
@@ -403,7 +427,8 @@ export const grid = {
               id: morph.id,
               vocabItem: morph.vocabItem,
               suggestion: this._linkSuggestionsOf(word).get(morph.id),
-              formText: value,
+              analysis: anCell(an?.morphChip),
+              formText: stored,
               kind: 'morpheme',
               badge: [
                 this._commentBadge(
@@ -476,13 +501,16 @@ export const grid = {
                 fieldName: name,
                 tagset,
                 guessTarget: morph.id,
-                guess: allowedGuess(
-                  ctx.guess?.guessFor('morpheme', value, name, {
-                    vocabItem: morph.vocabItem,
-                    lexiconField: this._lexiconFieldOf('morpheme', name),
-                  }) ?? null,
-                  tagset,
-                ),
+                analysis: anCell(an?.morphField(name)),
+                guess: an
+                  ? null
+                  : allowedGuess(
+                      ctx.guess?.guessFor('morpheme', value, name, {
+                        vocabItem: morph.vocabItem,
+                        lexiconField: this._lexiconFieldOf('morpheme', name),
+                      }) ?? null,
+                      tagset,
+                    ),
                 // A field with a Lexicon field lists the pair picker's rows,
                 // sense and value together. With a tagset that splits values,
                 // typing lists the parts as any such cell does.
@@ -654,7 +682,16 @@ export const grid = {
       // One button whether or not a link is suggested (suggestions.js), so
       // the element, and its focus, stay when the counts land and a
       // suggestion shows on it. Suggested, it is shown at rest.
-      const sg = opts.suggestion ? this._suggestionShown(id, opts.suggestion, formText) : null;
+      const sg = opts.analysis
+        ? {
+            face: opts.analysis.value,
+            title: opts.analysis.title,
+            label: opts.analysis.title,
+            suggest: null,
+          }
+        : opts.suggestion
+          ? this._suggestionShown(id, opts.suggestion, formText)
+          : null;
       opener = html`<button
         type="button"
         class="igt-vocab__opener ${sg
@@ -666,6 +703,7 @@ export const grid = {
         title=${sg ? sg.title : CHIP().linkTitle}
         aria-label=${sg ? sg.label : t('Link {form} to a lexicon entry', { form: formText ?? '' })}
         .igtSuggest=${sg ? sg.suggest : null}
+        .igtAnalysis=${opts.analysis ? opts.analysis.ref : null}
         @click=${openerClick}
       >
         ${sg ? sg.face : CHIP().link}

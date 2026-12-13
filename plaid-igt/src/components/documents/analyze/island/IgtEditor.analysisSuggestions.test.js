@@ -1,0 +1,272 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  buildRawDoc,
+  makeFakeClient,
+  resetIds,
+  makeIgtDoc,
+  settle,
+  mountIsland,
+} from '@/domain/test-helpers.js';
+import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
+
+// Analysis suggestions in the grid (editor/analysisSuggestions.js): the whole
+// analysis a word's form was given elsewhere, gray in the word's own cells,
+// accepted whole by Enter or Ctrl+Enter, replaced by typing, and written by
+// the toolbar's "Accept suggestions" with the link suggestions.
+
+const notifySuccess = vi.fn();
+vi.mock('@/utils/feedback', () => ({
+  notifyWarning: vi.fn(),
+  humanizeError: (e) => String(e),
+  notifyInfo: vi.fn(),
+  notifyError: vi.fn(),
+  notifySuccess: (...a) => notifySuccess(...a),
+}));
+
+const ITEMS = [
+  { id: 'i-dog', form: 'dog', metadata: {} },
+  { id: 'i-kai', form: 'kai', metadata: {} },
+];
+
+let host;
+let editor;
+let logins = 0;
+
+// A word of the given extent analyzed dog-s: dog linked and glossed DOG, -s
+// glossed PL. Its morphemes have the word's extent and keep their forms.
+const analyzed = (raw, wordId, begin, end) => {
+  const layer = raw.textLayers[0].tokenLayers.find((l) => l.id === 'morphL');
+  layer.tokens = layer.tokens.filter((m) => !(m.begin === begin && m.end === end));
+  const ids = [`${wordId}-a`, `${wordId}-b`];
+  layer.tokens.push(
+    { id: ids[0], text: 'text-1', begin, end, precedence: 1, metadata: { form: 'dog' } },
+    {
+      id: ids[1],
+      text: 'text-1',
+      begin,
+      end,
+      precedence: 2,
+      metadata: { form: 's', morphType: 'suffix' },
+    },
+  );
+  layer.spanLayers[0].spans.push(
+    { id: `${wordId}-g1`, tokens: [ids[0]], value: 'DOG', metadata: {} },
+    { id: `${wordId}-g2`, tokens: [ids[1]], value: 'PL', metadata: {} },
+  );
+  return { id: `${wordId}-l`, tokens: [ids[0]], vocabItem: ITEMS[0] };
+};
+
+// "dogs kai dogs": w-1 analyzed dog-s, w-3 not, kai the only entry of its
+// form. `remote`: another document's raw the index lists for "dogs" instead
+// of w-1's analysis. `failRead`: reading that document fails. `hold`: the
+// read waits until the returned release is called.
+function mount({ local = true, remote = null, failRead = false, hold = false } = {}) {
+  const raw = buildRawDoc({
+    body: 'dogs kai dogs',
+    words: [
+      { id: 'w-1', begin: 0, end: 4 },
+      { id: 'w-2', begin: 5, end: 8 },
+      { id: 'w-3', begin: 9, end: 13 },
+    ],
+  });
+  const vocabLinks = local ? [analyzed(raw, 'w-1', 0, 4)] : [];
+  const vocabularies = { v1: { id: 'v1', name: 'Lex', items: ITEMS, vocabLinks } };
+  const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });
+  client.baseUrl = 'http://core';
+  client.token = `analysis-${++logins}`;
+  let release = () => {};
+  const gate = hold ? new Promise((r) => (release = r)) : null;
+  client.query = async (q) => {
+    const isIndex = JSON.stringify(q.return?.group) === '["?d","?t.value"]';
+    if (!isIndex) return { results: [] };
+    if (gate) await gate;
+    return { results: remote ? [['d-src', 'dogs', 1]] : [] };
+  };
+  const doc = makeIgtDoc({
+    raw,
+    project: { id: 'proj-a', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+    projectId: 'proj-a',
+    vocabularies,
+    client,
+  });
+  client.documents.get = async (id) => {
+    if (id === 'd-src') {
+      if (failRead) throw new Error('gone');
+      return remote;
+    }
+    return doc.raw;
+  };
+  ({ host, editor } = mountIsland(doc, { canAutoAnalyze: true }));
+  return { doc, client, release };
+}
+
+// Another document "dogs", analyzed dog-s.
+const remoteDoc = () => {
+  const raw = buildRawDoc({ body: 'dogs', words: [{ id: 'r-1', begin: 0, end: 4 }] });
+  raw.id = 'd-src';
+  analyzed(raw, 'r-1', 0, 4);
+  return raw;
+};
+
+const cell = (key) => host.querySelector(`[data-cell-key="${key}"]`);
+const chip = (id) => host.querySelector(`[data-vocab-opener="${id}"]`);
+const acceptButton = () => host.querySelector('.igt-toolbar__accept');
+const key = (el, k, init = {}) => {
+  const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(e);
+  return e;
+};
+const w3 = (doc) => doc.sentences[0].tokens[2];
+const glosses = (word) => word.morphemes.map((m) => m.annotations?.Gloss?.value ?? null);
+
+beforeEach(() => {
+  resetIds();
+  notifySuccess.mockReset();
+});
+afterEach(() => {
+  editor?.destroy();
+  host?.remove();
+  editor = null;
+  host = null;
+});
+
+describe('an analysis suggestion', () => {
+  it('draws the analysis joined in the word’s one column, gray, with no guess or link chip', async () => {
+    mount();
+    await settle(6);
+    const form = cell('mf:m-3');
+    expect(form.value).toBe('');
+    expect(form.placeholder).toBe('dog-s');
+    expect(form.classList.contains('igt-field--guess')).toBe(true);
+    expect(form.title).toMatch(/^Suggested analysis: dog-s, given most often in this project\./);
+    const gloss = cell('ma:m-3:Gloss');
+    expect(gloss.value).toBe('');
+    expect(gloss.placeholder).toBe('DOG-PL');
+    // Read by no guess path: Enter accepts the analysis, not this cell.
+    expect(gloss.dataset.guessValue).toBeUndefined();
+    const c = chip('m-3');
+    expect(c.classList.contains('igt-vocab__hint--guess')).toBe(true);
+    expect(c.textContent.trim()).toBe('dog-');
+    // The analyzed word and kai show what they showed before.
+    expect(cell('mf:w-1-a').value).toBe('dog');
+    expect(chip('m-2').textContent.trim()).toBe('kai');
+  });
+
+  it('Enter in a gray cell writes the whole analysis as an adopted guess, and moves on', async () => {
+    const { doc, client } = mount({ local: false, remote: remoteDoc() });
+    await settle(6);
+    const gloss = cell('ma:m-1:Gloss');
+    gloss.focus();
+    const e = key(gloss, 'Enter');
+    expect(e.defaultPrevented).toBe(true);
+    await settle(10);
+    const word = doc.sentences[0].tokens[0];
+    expect(word.morphemes.map((m) => m.metadata.form)).toEqual(['dog', 's']);
+    expect(glosses(word)).toEqual(['DOG', 'PL']);
+    expect(word.morphemes[0].annotations.Gloss.metadata).toMatchObject({
+      prov: 'inferred',
+      provSource: ANALYSIS_COPY_SOURCE,
+      provConfirmed: true,
+    });
+    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(ops).toContainEqual(['Accept word analysis', { kind: 'guess-adoption' }]);
+    expect(cell('mf:m-1').value).toBe('dog');
+    // On to the same row of the next word, after the beat.
+    editor._flushBeat();
+    await settle(4);
+    expect(document.activeElement?.dataset.cellKey).toBe('ma:m-2:Gloss');
+  });
+
+  it('Ctrl+Enter on the word, and Enter on its chip, do the same', async () => {
+    let { doc } = mount();
+    await settle(6);
+    const form = cell('mf:m-3');
+    form.focus();
+    key(form, 'Enter', { ctrlKey: true });
+    await settle(10);
+    expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
+    editor.destroy();
+    host.remove();
+    ({ doc } = mount());
+    await settle(6);
+    chip('m-3').focus();
+    key(chip('m-3'), 'Enter');
+    await settle(10);
+    expect(glosses(w3(doc))).toEqual(['DOG', 'PL']);
+  });
+
+  it('typing in a gray cell writes only what is typed, and the suggestion is gone', async () => {
+    const { doc } = mount();
+    await settle(6);
+    const gloss = cell('ma:m-3:Gloss');
+    gloss.focus();
+    gloss.value = 'hound';
+    gloss.dispatchEvent(new Event('input', { bubbles: true }));
+    gloss.blur();
+    await settle(10);
+    expect(glosses(w3(doc))).toEqual(['hound']);
+    expect(w3(doc).morphemes[0].vocabItem).toBeFalsy();
+    expect(host.querySelector('[data-word-col="w-3"] .igt-field--guess')).toBe(null);
+  });
+
+  it('comes from another document of the project', async () => {
+    mount({ local: false, remote: remoteDoc() });
+    await settle(6);
+    expect(cell('mf:m-1').placeholder).toBe('dog-s');
+    expect(cell('mf:m-3').placeholder).toBe('dog-s');
+  });
+
+  it('shows nothing until the other documents are read, nor when one cannot be', async () => {
+    const { release } = mount({ local: false, remote: remoteDoc(), hold: true });
+    await settle(6);
+    expect(cell('mf:m-3').placeholder).toBe('');
+    // No link chip on kai either while the read is out.
+    expect(chip('m-2').classList.contains('igt-vocab__hint--guess')).toBe(false);
+    release();
+    await settle(6);
+    expect(cell('mf:m-3').placeholder).toBe('dog-s');
+    expect(chip('m-2').textContent.trim()).toBe('kai');
+    editor.destroy();
+    host.remove();
+    mount({ local: false, remote: remoteDoc(), failRead: true });
+    await settle(6);
+    expect(cell('mf:m-3').placeholder).toBe('');
+    expect(chip('m-2').textContent.trim()).toBe('kai');
+  });
+});
+
+describe('Accept suggestions with both kinds', () => {
+  it('writes the analyses and the links, unconfirmed, in one operation, and counts both', async () => {
+    const { doc, client } = mount();
+    await settle(6);
+    expect(acceptButton().disabled).toBe(false);
+    acceptButton().click();
+    await vi.waitFor(() => expect(glosses(w3(doc))).toEqual(['DOG', 'PL']));
+    await settle(6);
+    expect(w3(doc).morphemes[0].annotations.Gloss.metadata).toMatchObject({
+      prov: 'inferred',
+      provSource: ANALYSIS_COPY_SOURCE,
+    });
+    expect(w3(doc).morphemes[0].annotations.Gloss.metadata.provConfirmed).toBeUndefined();
+    expect(doc.sentences[0].tokens[1].morphemes[0].vocabItem?.id).toBe('i-kai');
+    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(ops).toEqual([
+      ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
+    ]);
+    expect(notifySuccess).toHaveBeenCalledWith(
+      'Analyzed 1 word and linked 1 word or morpheme, unconfirmed.',
+      'Suggestions accepted',
+    );
+    expect(acceptButton().disabled).toBe(true);
+  });
+
+  it('is enabled by an analysis suggestion alone', async () => {
+    mount({ local: false, remote: remoteDoc() });
+    await settle(6);
+    // kai's link is suggested too; take it first.
+    chip('m-2').focus();
+    key(chip('m-2'), 'Enter');
+    await settle(10);
+    expect(acceptButton().disabled).toBe(false);
+  });
+});

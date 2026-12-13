@@ -12,7 +12,8 @@ import {
 import { linkCountsState } from '@/domain/precedentCache';
 import { SLOT_LINK } from '@/domain/precedent';
 import { builtinDetail, builtinRun } from '@/domain/builtinVersion';
-import { BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
+import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
+import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
 import { numHtml } from './shared.js';
 
 const NONE = new Map();
@@ -49,6 +50,9 @@ export const suggestions = {
   _suggestsLinks() {
     if (this.readOnly || !this.doc || this.doc.asOf) return false;
     if (!Object.keys(this.doc.vocabularies || {}).length) return false;
+    // None while the analysis suggestions' sources are read, so a chip never
+    // shows on a word that is about to show a whole analysis instead.
+    if (this._analysisStatus() === 'loading') return false;
     const state = linkCountsState(this.doc, this._ignoredCfg);
     return state === 'loading' ? false : state;
   },
@@ -103,6 +107,9 @@ export const suggestions = {
   _linkSuggestionsOf(word) {
     const ctx = this._linkSuggestCtx();
     if (!ctx || !word) return NONE;
+    // A word showing an analysis suggestion shows no link suggestion of its
+    // own (analysisSuggestions.js): the analysis carries its links.
+    if (this._analysisSuggestionOf(word)) return NONE;
     let out = ctx.byWord.get(word);
     if (!out) {
       out = linkSuggestionsForWord(word, ctx);
@@ -117,9 +124,19 @@ export const suggestions = {
     const ctx = this._linkSuggestCtx();
     if (!ctx) return [];
     const sentences = this.doc.sentences;
-    if (ctx.all && ctx.allOf === sentences) return ctx.all;
+    const analyses = this._analysisTable();
+    if (ctx.all && ctx.allOf === sentences && ctx.allAnalyses === analyses) return ctx.all;
     ctx.allOf = sentences;
-    ctx.all = linkSuggestions(sentences, ctx);
+    ctx.allAnalyses = analyses;
+    // Less the words that show an analysis suggestion, which carries their
+    // links (analysisSuggestions.js).
+    ctx.all = linkSuggestions(
+      (sentences || []).map((s) => ({
+        ...s,
+        tokens: (s.tokens || []).filter((w) => !this._analysisSuggestionOf(w)),
+      })),
+      ctx,
+    );
     return ctx.all;
   },
 
@@ -129,8 +146,10 @@ export const suggestions = {
     const ctx = this._linkSuggestCtx();
     if (!ctx) return false;
     const sentences = this.doc.sentences;
-    if (ctx.anyOf === sentences) return ctx.any;
+    const analyses = this._analysisTable();
+    if (ctx.anyOf === sentences && ctx.anyAnalyses === analyses) return ctx.any;
     ctx.anyOf = sentences;
+    ctx.anyAnalyses = analyses;
     ctx.any = (sentences || []).some((s) =>
       (s.tokens || []).some((w) => this._linkSuggestionsOf(w).size > 0),
     );
@@ -250,31 +269,58 @@ export const suggestions = {
       }));
   },
 
-  // The toolbar's "Accept suggestions": every link suggestion in the
-  // document, written as unconfirmed machine links naming the rule and its
-  // version, in one operation, which is what Auto-analyze's link step wrote.
+  // "Accept suggestions": every analysis suggestion, then every link
+  // suggestion left, written as unconfirmed machine work in one operation
+  // (IgtDocument.acceptSuggestions).
   async _acceptAllSuggestions() {
-    if (!this._documentLinkSuggestions().length) return;
-    // The rule's version hashes its sources, read the first time it is asked
-    // for. The list is worked out after that wait, from the document as it
-    // is then: a morpheme resegmented meanwhile is never written to.
-    const detail = await builtinDetail(BUILTIN_LINK_PRECEDENT);
-    const proposals = this._documentLinkSuggestions();
-    if (!proposals.length) return;
-    const n = await this.doc.bulkLinkVocab(proposals, AUTO_LINK_SOURCE, {
-      detail,
-      ...builtinRun(BUILTIN_LINK_PRECEDENT),
+    if (!this._documentAnalysisSuggestions().length && !this._documentLinkSuggestions().length)
+      return;
+    // The rules' versions hash their sources, read the first time they are
+    // asked for. The lists are worked out after that wait, from the document
+    // as it is then: a word or morpheme resegmented meanwhile is never
+    // written to.
+    const rule = async (name, source) => ({
+      source,
+      detail: await builtinDetail(name),
+      ref: builtinRun(name).ref,
     });
-    if (!n) return;
-    notifySuccess(
-      this._morphemesShown()
+    const analysisRule = await rule(BUILTIN_ANALYSIS_COPY, ANALYSIS_COPY_SOURCE);
+    const linkRule = await rule(BUILTIN_LINK_PRECEDENT, AUTO_LINK_SOURCE);
+    const analyses = this._documentAnalysisSuggestions();
+    const links = this._documentLinkSuggestions();
+    if (!analyses.length && !links.length) return;
+    const res = await this.doc.acceptSuggestions({
+      analyses,
+      links,
+      analysisRule,
+      linkRule,
+    });
+    if (!res || (!res.analyses && !res.links)) return;
+    const morphemes = this._morphemesShown();
+    const n = res.analyses;
+    const m = res.links;
+    let said;
+    if (n && m) {
+      said = morphemes
+        ? t(
+            'Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.',
+            { n, m },
+          )
+        : t(
+            'Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word} other {# words}}, unconfirmed.',
+            { n, m },
+          );
+    } else if (n) {
+      said = t('Analyzed {n, plural, one {# word} other {# words}}, unconfirmed.', { n });
+    } else {
+      said = morphemes
         ? t(
             'Linked {n, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.',
-            { n },
+            { n: m },
           )
-        : t('Linked {n, plural, one {# word} other {# words}}, unconfirmed.', { n }),
-      t('Suggestions accepted'),
-    );
+        : t('Linked {n, plural, one {# word} other {# words}}, unconfirmed.', { n: m });
+    }
+    notifySuccess(said, t('Suggestions accepted'));
   },
 };
 

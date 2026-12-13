@@ -65,6 +65,7 @@ export const morphForm = {
       // The review sweep's chords belong to the container listener.
       if (this._isSweepChord(e)) return;
       if (this._maybeArrowOutOfCell(e)) return;
+      if (this._analysisKeydown(e)) return;
       // A proposed form nobody changed is accepted by plain Enter, which then
       // moves on (review.js _maybeConfirmCell).
       if (this._maybeConfirmCell(e)) return;

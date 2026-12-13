@@ -263,6 +263,7 @@ export const cells = {
     // alone so the hop wins over cell navigation.
     if (this._isSweepChord(e)) return;
     if (this._maybeArrowOutOfCell(e)) return;
+    if (this._analysisKeydown(e)) return;
     // Plain Enter is the ONE key that adopts a guess (user decision
     // 2026-08-26, reaffirmed 2026-09-13). Shift+Enter is a step backwards, and
     // nobody backing out of a cell means to commit what it shows; in FLEx the

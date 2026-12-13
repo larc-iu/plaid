@@ -32,7 +32,9 @@ let realFetch;
 let serial = 0;
 
 // "the cat the": w-2 is linked to the entry (a POS guess of N from the
-// entry), and w-3 has precedent from w-1 (a POS guess of DET).
+// entry), and w-3 has precedent from w-1 (a POS guess of DET). w-1's value is
+// a machine's, which a guess counts and an analysis suggestion does not, so
+// w-3 shows the guess and no whole analysis (analysisSuggestions.js).
 function mount({ telemetry = true, readOnly = false, tagset = null, w3 = null } = {}) {
   const raw = buildRawDoc({
     body: 'the cat the',
@@ -45,7 +47,7 @@ function mount({ telemetry = true, readOnly = false, tagset = null, w3 = null } 
   raw.textLayers[0].tokenLayers
     .flatMap((tl) => tl.spanLayers || [])
     .find((sl) => sl.id === 'wsl-0').spans = [
-    { id: 's-1', tokens: ['w-1'], value: 'DET' },
+    { id: 's-1', tokens: ['w-1'], value: 'DET', metadata: { prov: 'inferred', provSource: 'm' } },
     // A value stored for w-3's POS, when a test gives one.
     ...(w3 == null ? [] : [{ id: 's-3', tokens: ['w-3'], value: w3 }]),
   ];

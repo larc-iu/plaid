@@ -336,17 +336,29 @@ describe('the pulse on a single accept', () => {
 // written, and the guess stayed grey in the cell. Unanalyzed words are where
 // gloss guesses mostly appear, so this was most of the gesture.
 describe('Ctrl+Enter on a word nobody has segmented', () => {
-  // 'the cat the': w-1 carries a real morpheme glossed DEF, so w-3 — the same
-  // form, unanalyzed — shows DEF as a guess on its virtual morpheme.
+  // 'they cat the': w-1 is segmented the-y with "the" glossed DEF, so w-3,
+  // unanalyzed, shows DEF as a guess on its virtual morpheme. A word of its
+  // own form analyzed elsewhere would show that whole analysis instead
+  // (analysisSuggestions.js).
   function mountVirtual() {
     const raw = buildRawDoc({
-      body: 'the cat the',
+      body: 'they cat the',
       words: [
-        { id: 'w-1', begin: 0, end: 3 },
-        { id: 'w-2', begin: 4, end: 7 },
-        { id: 'w-3', begin: 8, end: 11 },
+        { id: 'w-1', begin: 0, end: 4 },
+        { id: 'w-2', begin: 5, end: 8 },
+        { id: 'w-3', begin: 9, end: 12 },
       ],
-      morphemes: [{ id: 'm-1', begin: 0, end: 3, precedence: 1, metadata: {} }],
+      morphemes: [
+        { id: 'm-1', text: 'text-1', begin: 0, end: 4, precedence: 1, metadata: { form: 'the' } },
+        {
+          id: 'm-1b',
+          text: 'text-1',
+          begin: 0,
+          end: 4,
+          precedence: 2,
+          metadata: { form: 'y', morphType: 'suffix' },
+        },
+      ],
     });
     raw.textLayers[0].tokenLayers
       .flatMap((tl) => tl.spanLayers || [])

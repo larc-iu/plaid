@@ -101,6 +101,9 @@ export const review = {
     const wordId = e.target.dataset.confirmWord;
     if (!wordId || this.readOnly) return false;
     e.preventDefault();
+    // A word with an analysis suggestion holds nothing else to accept: the
+    // analysis is written whole (analysisSuggestions.js).
+    if (this._acceptSuggestedAnalysis(wordId, e.target)) return true;
     const adoptions = this._wordGuessAdoptions(wordId);
     const links = this._wordLinkAdoptions(wordId);
     if (!adoptions.length && !links.length && !this._wordHasUnverified(wordId)) {
@@ -606,7 +609,9 @@ export const review = {
     }
     if (this.readOnly) return;
     if (this._respellKey(e)) return;
-    // Enter on a gray link suggestion accepts it (suggestions.js).
+    // Enter on a gray link suggestion accepts it (suggestions.js), on a chip
+    // showing part of an analysis suggestion the analysis.
+    if (this._analysisKeydown(e)) return;
     if (this._suggestionKeydown(e)) return;
     // Gathering words for a multi-word expression from a chip or a bracket
     // label. A cell runs the same keys through its own handler first.

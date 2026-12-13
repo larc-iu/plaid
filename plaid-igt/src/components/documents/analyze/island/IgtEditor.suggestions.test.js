@@ -119,14 +119,16 @@ describe('a gray link suggestion', () => {
     expect(chip('m-2').title).toContain('linked 3 times in this project');
   });
 
-  it('follows a link made a moment ago in another word', async () => {
+  it('gives way to the analysis of a word linked a moment ago', async () => {
     const { doc } = mount();
     await settle(4);
     expect(gray()).toEqual(['m-1']);
     await doc.linkVocab('m-2', 'i-kei2');
     await settle(4);
+    // kei is analyzed now, so the other kei shows that whole analysis, its
+    // link with it, and no link suggestion of its own.
     expect(gray()).toEqual(['m-1', 'm-3']);
-    expect(chip('m-3').title).toContain('linked 1 time in this project');
+    expect(chip('m-3').title).toMatch(/^Suggested analysis: kei, given most often/);
   });
 
   it('shows nothing for a tie, and counts no machine link a person never confirmed', async () => {
@@ -292,7 +294,7 @@ describe('Accept suggestions', () => {
     expect(linkOf(doc, 'm-1').metadata.provConfirmed).toBeUndefined();
     const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
     expect(ops).toContainEqual([
-      'Link to the lexicon',
+      'Accept suggestions',
       expect.objectContaining({ kind: 'service-run', ref: 'builtin:precedent' }),
     ]);
     expect(notifySuccess).toHaveBeenCalledWith(
