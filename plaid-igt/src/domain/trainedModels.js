@@ -27,11 +27,15 @@
 //
 // Pure.
 
-import { IGT_NAMESPACE, readTranslationLanguage } from './igtConfig.js';
+import {
+  IGT_NAMESPACE,
+  readTranslationLanguage,
+  TRAINED_MODELS_KEY,
+  TRAINED_MODELS_SPLIT_KEY,
+  TRAINED_MODELS_SIDES as SIDES,
+} from './igtConfig.js';
 import { existingFields } from './fieldInventory.js';
 
-export const TRAINED_MODELS_KEY = 'trainedModels';
-export const TRAINED_MODELS_SPLIT_KEY = 'trainedModelsSplit';
 const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
@@ -44,7 +48,6 @@ const TRIGGERS = [
   'language-changed',
   'asked',
 ];
-const SIDES = ['train', 'held-out'];
 
 /**
  * The tasks the page knows, in the order of their tabs, which is the order

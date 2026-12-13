@@ -4,13 +4,8 @@ import { Switch } from '@ui/components/ui/switch';
 import { notifyError } from '@ui/lib/notify.js';
 import { humanizeError } from '@ui/lib/errors.js';
 import { t } from '@ui/lib/i18n.js';
-import { IGT_NAMESPACE } from '@/domain/igtConfig';
-import {
-  TRAINED_MODELS_KEY,
-  fieldLanguage,
-  fieldSwitchesValue,
-  fieldsSwitchedOn,
-} from '@/domain/trainedModels';
+import { IGT_NAMESPACE, TRAINED_MODELS_KEY } from '@/domain/igtConfig';
+import { fieldLanguage, fieldSwitchesValue, fieldsSwitchedOn } from '@/domain/trainedModels';
 import { TASK_LABELS } from './labels.js';
 
 /**

@@ -6,9 +6,8 @@ import { compareNames, textIncludes } from '@ui/domain/collation.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { humanizeError } from '@ui/lib/errors.js';
 import { t, tc } from '@ui/lib/i18n.js';
-import { IGT_NAMESPACE } from '@/domain/igtConfig';
+import { IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY } from '@/domain/igtConfig';
 import {
-  TRAINED_MODELS_SPLIT_KEY,
   documentRows,
   overridesValue,
   readChannelDocuments,
