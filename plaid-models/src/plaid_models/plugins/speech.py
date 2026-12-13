@@ -321,8 +321,11 @@ def transcribe_request(client, ctx, request_data: dict, response_helper, *,
                             sentence_layer_id, response_helper, prov_source=source, lock_percent=72,
                             word_token_layer_id=(word_layer or {}).get('id'), overwrite=overwrite)
 
+            # A trained model hears a proposal of any length: it writes what
+            # the sound gives it and nothing for near-silence, where a general
+            # model makes text up, so the shared one-second floor is not its.
             done = transcribe_regions(recording, kept, hear, write, temp_dir, response_helper,
-                                      speaker=speaker, detail_key=PROV_DETAIL_KEY)
+                                      speaker=speaker, detail_key=PROV_DETAIL_KEY, shortest=0.0)
             empty = done.empty + unusable
             result = {'document_id': document_id, 'status': 'success', 'tokens_created': done.written.added,
                       'segments_transcribed': done.heard, **written_counts(done.written, overlapping),

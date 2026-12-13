@@ -224,6 +224,11 @@ def load_audio(examples: List[dict], folder: Path, client, decode_fn: Callable, 
     return out
 
 
+#: The fewest samples the model can hear at all: one frame of its
+#: convolutional front end (25 ms at 16 kHz). Anything shorter is heard empty.
+FEWEST_SAMPLES = 400
+
+
 #: The fewest samples a training segment's audio may have (the shortest example's length).
 def shortest_samples() -> int:
     return int(sp.SHORTEST_SEGMENT_S * sp.SAMPLE_RATE)
@@ -493,11 +498,12 @@ class MmsPlugin:
     @staticmethod
     def _transcribe(model, extractor, arrays, vocab: List[str], device: str, batch_size: int) -> List[str]:
         """Greedy CTC transcriptions of ``arrays`` (16 kHz float samples). An
-        empty array is transcribed as ''."""
+        array too short for the model's first layers (``FEWEST_SAMPLES``) is
+        transcribed as ''."""
         import numpy as np
         import torch
         out = [''] * len(arrays)
-        todo = [i for i, a in enumerate(arrays) if a is not None and len(a)]
+        todo = [i for i, a in enumerate(arrays) if a is not None and len(a) >= FEWEST_SAMPLES]
         model.eval()
         with torch.no_grad():
             for start in range(0, len(todo), batch_size):

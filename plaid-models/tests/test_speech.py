@@ -446,6 +446,15 @@ def test_a_request_writes_each_region_as_a_machine_segment(tmp_path):
     assert client.operations == ['Length match transcription']
 
 
+def test_a_region_shorter_than_a_second_is_heard(tmp_path):
+    """The shared one-second floor is for general models that make text up on
+    near-silence. A trained model hears a proposal however short."""
+    client, helper, _ = run_request(tmp_path, {'regions': regions((0.0, 0.4), (3.0, 3.7))})
+    assert helper.errors == []
+    [result] = helper.results
+    assert (result['segments_transcribed'], result['segments_added'], result['segments_short']) == (2, 2, 0)
+
+
 def test_a_region_longer_than_the_longest_training_segment_is_not_heard(tmp_path):
     client, helper, _ = run_request(tmp_path, {'regions': regions((0.0, 2.0), (3.0, 33.5))})
     assert helper.errors == []
@@ -498,8 +507,8 @@ def test_a_region_heard_as_nothing_stays_a_proposal(tmp_path):
                           helper, transcribe=lambda clips: ['...' for _ in clips], decodes_audio=False,
                           version='1', model='stub', label='Stub')
     [result] = helper.results
-    # '...' has no letter: heard as nothing. The half-second region is never heard.
-    assert (result['segments_transcribed'], result['segments_empty'], result['segments_short']) == (0, 1, 1)
+    # '...' has no letter: heard as nothing, the half-second region too.
+    assert (result['segments_transcribed'], result['segments_empty'], result['segments_short']) == (0, 2, 0)
     assert result['reason'] == 'no-speech' and client.payloads('texts.update') == []
 
 

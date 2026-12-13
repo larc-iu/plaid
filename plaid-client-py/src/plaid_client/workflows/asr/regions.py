@@ -232,13 +232,15 @@ def transcribe_regions(recording, regions: List[Region],
                        *, speaker: Optional[str] = None, percent_from: int = 40,
                        percent_to: int = 70, detail_key: str = 'provDetail',
                        language: Optional[str] = None,
-                       detect: Optional[Callable[[object], Optional[str]]] = None) -> RegionsHeard:
+                       detect: Optional[Callable[[object], Optional[str]]] = None,
+                       shortest: float = SHORTEST_REGION_S) -> RegionsHeard:
     """Hear each region of ``recording`` with ``hear`` (a clip's path and the
     run's language in, the model's alignments out), then ``write`` what was
     heard (the segments, in time order), and answer a :class:`RegionsHeard`.
     ``write`` is not called when nothing was heard.
 
-    A region shorter than ``SHORTEST_REGION_S`` is not heard. With no
+    A region shorter than ``shortest`` seconds (``SHORTEST_REGION_S`` unless
+    the caller's model is safe on less) is not heard. With no
     ``language``, ``detect(recording)`` (the model's ``detect_language``)
     gives the run's one language, asked once and only when a region is long
     enough to be heard.
@@ -256,7 +258,7 @@ def transcribe_regions(recording, regions: List[Region],
 
     try:
         if language is None and detect is not None and any(
-                length(r) >= SHORTEST_REGION_S for r in regions):
+                length(r) >= shortest for r in regions):
             message = 'Detecting the language…'
             response_helper.progress(percent_from, message)
             with progress_heartbeat(response_helper, percent_from, message):
@@ -269,7 +271,7 @@ def transcribe_regions(recording, regions: List[Region],
             if stretch <= 0:
                 empty += 1          # wholly past the end: nothing to hear
                 continue
-            if stretch < SHORTEST_REGION_S:
+            if stretch < shortest:
                 short += 1
                 continue
             if not recording.clip(region.start, region.end, clip_path):
