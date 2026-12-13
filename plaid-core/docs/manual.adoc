@@ -1649,6 +1649,7 @@ For a document's history, see the <<Audit Log>>.
 == Further Reading
 
 See link:query.html[the query language reference] for comprehensive information about how queries work.
+To count how whole tokens are annotated across a project, a word with its morphemes and each one's spans and links, use token profiles (`token_layers.profiles`, `tokenLayers.profiles` in JavaScript), described in the same reference.
 
 = Accounts and Access
 
