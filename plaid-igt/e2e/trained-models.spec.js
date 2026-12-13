@@ -5,7 +5,8 @@ import { createScratchProject, makeClient } from './fixtureProject.js';
 // Trained models, as a program outside the app reports them: a status object
 // (version 2) in the project's config, which this spec writes itself, and the
 // project's control service, which a stand-in registered here answers (no
-// trainer runs). The status has a gloss unit and a translation unit. A member
+// trainer runs). The status has a gloss, a translation and a speech-to-text
+// unit. A member
 // reads the Models page and the held-out mark, a maintainer confirms the
 // translation field's language in the field settings, flips each field's
 // switch, asks for a training, puts a kept model in use, opens a training's
@@ -38,6 +39,7 @@ let pearId;
 let newId;
 let glossId;
 let translationId;
+let alignmentId;
 let control;
 // What the stand-in control service was asked, in order.
 const asked = [];
@@ -55,7 +57,59 @@ const translationFieldId = (project) =>
     .flatMap((tl) => tl.spanLayers || [])
     .find((sl) => sl.name === 'Translation' && sl.config?.igt?.scope === 'Sentence').id;
 
+const alignmentLayerId = (project) =>
+  project.textLayers
+    .find((tl) => tl.config?.plaid?.role === 'baseline')
+    .tokenLayers.find((tl) => tl.config?.plaid?.role === 'time-alignment').id;
+
 const TR_RUN = '20261213T041000Z-dddd4444';
+const SP_RUN = '20261213T051000Z-eeee5555';
+const SP_SCORES = [
+  { key: 'cer', value: 0.183 },
+  { key: 'wer', value: 0.472 },
+];
+
+// The speech-to-text unit, on the time-alignment layer: lower is better.
+const speechUnit = (unitId) => ({
+  task: 'speech-to-text',
+  layerId: unitId,
+  state: 'ready',
+  mainScore: 'cer',
+  mainScoreBetter: 'lower',
+  eligibleSentences: 412,
+  minimumSentences: 100,
+  nextTrainingSentences: 495,
+  about: { name: 'MMS', description: 'Transcribes speech.', licence: 'CC-BY-NC 4.0' },
+  model: {
+    runId: SP_RUN,
+    serviceId: `trained-${unitId}`,
+    plugin: 'mms',
+    trainedAt: '2026-12-13T05:10:00Z',
+    trainSentences: 371,
+    heldOutSentences: 41,
+    split: 'document',
+    scores: SP_SCORES,
+  },
+  history: [
+    {
+      runId: SP_RUN,
+      plugin: 'mms',
+      startedAt: '2026-12-13T05:00:00Z',
+      finishedAt: '2026-12-13T05:10:00Z',
+      trigger: 'no-model',
+      outcome: 'promoted',
+      eligibleSentences: 412,
+      split: 'document',
+      trainSentences: 371,
+      heldOutSentences: 41,
+      scores: SP_SCORES,
+      inUse: true,
+      canUse: false,
+      report: true,
+      recipe: false,
+    },
+  ],
+});
 const TR_SCORES = [
   { key: 'chrf', value: 41.37 },
   { key: 'bleu', value: 17.02 },
@@ -131,6 +185,7 @@ const statusFor = (unitId) => ({
   split: { unit: 'document', heldOutDocuments: [pearId] },
   units: {
     [translationId]: translationUnit(translationId),
+    [alignmentId]: speechUnit(alignmentId),
     [unitId]: {
       task: 'gloss',
       layerId: unitId,
@@ -241,6 +296,37 @@ const answer = (data) => {
         },
       ],
     };
+  if (action === 'report' && data.runId === SP_RUN)
+    return {
+      unitId: alignmentId,
+      runId: SP_RUN,
+      task: 'speech-to-text',
+      heldOutSegments: 2,
+      scores: SP_SCORES,
+      total: 2,
+      offset: 0,
+      nextOffset: null,
+      segments: [
+        {
+          documentId: frogId,
+          segmentId: 'seg1',
+          start: 1.2,
+          end: 3.5,
+          reference: 'uno dos tres',
+          prediction: 'uno do tres',
+          cer: 0.083,
+        },
+        {
+          documentId: frogId,
+          segmentId: 'seg2',
+          start: 4,
+          end: 5,
+          reference: 'dos',
+          prediction: '',
+          cer: 1,
+        },
+      ],
+    };
   if (action === 'report' && data.runId === TR_RUN) {
     const all = Array.from({ length: 6 }, (_, i) => ({
       documentId: pearId,
@@ -340,6 +426,7 @@ test.beforeAll(async () => {
   const made = await client.projects.get(projectId);
   glossId = glossFieldId(made);
   translationId = translationFieldId(made);
+  alignmentId = alignmentLayerId(made);
   // The fixture's Translation field holds the translation, and no language
   // is confirmed for it yet. Its export tag says fr, which confirms nothing.
   await client.spanLayers.setConfig(translationId, 'igt', 'sentenceRole', 'translation');
@@ -471,7 +558,12 @@ test('a member reads the translation section and a translation training', async 
   await asReader(page);
   await page.goto(`/#/projects/${projectId}?tab=models`);
   const tabs = page.getByRole('tablist', { name: 'Models' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Documents', 'Translation', 'Morphological analysis']);
+  await expect(tabs).toHaveText([
+    'Documents',
+    'Speech-to-text',
+    'Translation',
+    'Morphological analysis',
+  ]);
   await page.getByRole('tab', { name: 'Translation' }).click();
   await expect(page.getByTestId('model-about')).toContainText('NLLB');
   const block = page.locator(`[data-unit-id="${translationId}"]`);
@@ -632,6 +724,56 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
   await step.setChecked(true);
   const section = dialog.locator('section').filter({ hasText: 'Propose segmentation and glosses' });
   await expect(section.getByRole('combobox')).toHaveText('Trained here');
+});
+
+test('a member reads the speech-to-text section and a training, then a maintainer switches it on', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await asReader(page);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=speech-to-text`);
+  await expect(page.getByTestId('model-licence')).toHaveText('Licence: CC-BY-NC 4.0');
+  const block = page.locator(`[data-unit-id="${alignmentId}"]`);
+  await expect(block.locator('h3')).toHaveText('Transcription');
+  await expect(block.getByTestId('training-off')).toHaveText('Training is off.');
+  const row = block.locator('tbody tr').first();
+  await expect(row).toContainText('18.3%');
+  await expect(block.locator('thead')).toContainText('Segments');
+  await row.getByRole('link').first().click();
+  await expect(page).toHaveURL(new RegExp(`training=${SP_RUN}`));
+  await expect(page.getByTestId('training-facts')).toContainText(
+    'Trained on 371 segments, scored on 41 held-out segments.',
+  );
+  await expect(page.getByTestId('scores')).toContainText(/CER\s*18\.3%/);
+  const segments = page.locator('[data-segment]');
+  await expect(segments).toHaveCount(2);
+  await expect(segments.first().getByRole('link')).toHaveText('Frog story, 0:01.2\u20130:03.5');
+  await expect(segments.first().locator('mark')).toHaveText(['s']);
+  await expect(segments.nth(1)).toContainText('No transcription');
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByText('Copied 2 segments.')).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.split('\n')[1]).toBe('Frog story\t1.20\t3.50\tuno dos tres\tuno do tres\t8.3');
+  await segments.first().getByRole('link').click();
+  await expect(page).toHaveURL(new RegExp(`/documents/${frogId}\\?tab=media`));
+
+  // A maintainer switches it on, under the layer's id.
+  const admin = await context.newPage();
+  await seedAuth(admin);
+  await admin.goto(`/#/projects/${projectId}?tab=models&models=speech-to-text`);
+  const toggle = admin.locator(`[data-unit-id="${alignmentId}"]`).getByRole('switch');
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect
+    .poll(async () => (await client.projects.get(projectId)).config?.igt?.trainedModels?.fields)
+    .toMatchObject({ [alignmentId]: true });
+  await expect(
+    admin.locator(`[data-unit-id="${alignmentId}"]`).getByTestId('model-in-use'),
+  ).toContainText(
+    'character error rate (CER) 18.3% and word error rate (WER) 47.2%. Lower is better.',
+  );
+  await admin.close();
 });
 
 // Last, since it stops the control service.
