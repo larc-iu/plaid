@@ -99,28 +99,30 @@ class ChannelService(BaseService):
         path = Path(run['artifact_path']) if run and run.get('artifact_path') else None
         if not path or run.get('artifact_deleted') or not path.is_dir():
             raise Refusal('This model was replaced since the list of services was read. Run it again.')
+        # The field is checked before the model loads, so a refused request
+        # loads nothing and evicts no other model from the cache.
+        project = self.client.projects.get(spec.project_id)
+        shape = igt_shape(project)
+        translation = task_of(self.plugin) == TRANSLATION
+        if translation:
+            f = shape.translation if shape and shape.translation and shape.translation.id == spec.field_id \
+                else None
+            if f is None:
+                raise Refusal('The field this model was trained for is no longer the translation field '
+                              'of this project.')
+            if not serves_language(self.plugin, f.language, run):
+                raise Refusal('This model was trained for another language than the field\'s.')
+            request_data['translation_field'] = f.name
+            request_data['translation_language'] = f.language
+        else:
+            f = shape.field(spec.field_id) if shape else None
+            if f is None:
+                raise Refusal('The field this model was trained for is no longer a gloss field of this project.')
+            request_data['gloss_field'] = f.name
         with contextlib.ExitStack() as stack:
             # Loaded before the document is held, so nobody waits on it meanwhile.
             with progress_heartbeat(response_helper, 2, 'Loading the model…'):
                 model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.plugin.load(path)))
-            project = self.client.projects.get(spec.project_id)
-            shape = igt_shape(project)
-            translation = task_of(self.plugin) == TRANSLATION
-            if translation:
-                f = shape.translation if shape and shape.translation and shape.translation.id == spec.field_id \
-                    else None
-                if f is None:
-                    raise Refusal('The field this model was trained for is no longer the translation field '
-                                  'of this project.')
-                if not serves_language(self.plugin, f.language, run):
-                    raise Refusal('This model was trained for another language than the field\'s.')
-                request_data['translation_field'] = f.name
-                request_data['translation_language'] = f.language
-            else:
-                f = shape.field(spec.field_id) if shape else None
-                if f is None:
-                    raise Refusal('The field this model was trained for is no longer a gloss field of this project.')
-                request_data['gloss_field'] = f.name
             self.plugin.handle(model, request_data, response_helper,
                                RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name, shape))
 

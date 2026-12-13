@@ -579,8 +579,13 @@ def test_a_request_is_refused_once_the_language_changed(tmp_path):
     host, spec, plugin = served(tmp_path)
     client = servicetest.FakeClient([request_doc()], project=F.project(language='fr'))
     host.client = client
+    loaded = []
+    real_load = plugin.load
+    plugin.load = lambda path: loaded.append(path) or real_load(path)
     helper = servicetest.run(ChannelService(host, spec, plugin), dict(REQUEST))
     assert helper.results == [] and client.payloads('spans.bulk_create') == []
+    # Refused before the model loads.
+    assert loaded == []
 
 
 # --- review round: the model's language, and the split from the data alone ----------
