@@ -6,7 +6,8 @@ import { t } from '@ui/lib/i18n.js';
 // with no speech in it (`reason: 'no-speech'`, R23) says that. A run inside
 // the proposed segments also counts those it heard nothing in
 // (`segmentsEmpty`) and those shorter than a second it did not hear
-// (`segmentsShort`). Both stay proposals. A service that reports no counts
+// (`segmentsShort`), and a trained model those longer than it can transcribe
+// (`segmentsLong`). All stay proposals. A service that reports no counts
 // gets the fixed copy (null).
 //
 // A run replaces the machine segments nobody has checked that it hears
@@ -29,6 +30,7 @@ const joinSentences = (sentences) => sentences.filter(Boolean).join(' ');
 export function transcribeNotice(result) {
   const empty = count(result, 'segmentsEmpty');
   const short = count(result, 'segmentsShort');
+  const long = count(result, 'segmentsLong');
   const emptySentence = empty
     ? t(
         'No speech found in {empty, plural, one {# proposed segment} other {# proposed segments}}.',
@@ -41,15 +43,22 @@ export function transcribeNotice(result) {
         { short },
       )
     : null;
+  const longSentence = long
+    ? t(
+        'Skipped {long, plural, one {# proposed segment} other {# proposed segments}} longer than the model can transcribe.',
+        { long },
+      )
+    : null;
   if (result?.reason === 'no-speech') {
     return {
       level: 'warning',
       title: t('Nothing to transcribe'),
-      message: short
-        ? joinSentences([emptySentence, shortSentence])
-        : empty
-          ? t('No speech found in the proposed segments.')
-          : t('No speech found in the recording.'),
+      message:
+        short || long
+          ? joinSentences([emptySentence, shortSentence, longSentence])
+          : empty
+            ? t('No speech found in the proposed segments.')
+            : t('No speech found in the recording.'),
     };
   }
   const added = result?.segmentsAdded;
@@ -100,6 +109,7 @@ export function transcribeNotice(result) {
         ...leftAlone,
         emptySentence,
         shortSentence,
+        longSentence,
       ]),
     };
   }
@@ -122,6 +132,7 @@ export function transcribeNotice(result) {
         : null,
       emptySentence,
       shortSentence,
+      longSentence,
     ]),
   };
 }

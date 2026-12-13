@@ -109,6 +109,23 @@ describe('transcribeNotice', () => {
     );
   });
 
+  it('counts the proposed segments longer than a trained model can transcribe', () => {
+    expect(
+      transcribeNotice({ segmentsAdded: 4, segmentsSkipped: 0, segmentsShort: 1, segmentsLong: 2 })
+        .message,
+    ).toBe(
+      'Added 4 segments. Skipped 1 proposed segment shorter than a second. Skipped 2 proposed segments longer than the model can transcribe.',
+    );
+    expect(
+      transcribeNotice({ segmentsAdded: 0, segmentsLong: 1, reason: 'no-speech' }).message,
+    ).toBe('Skipped 1 proposed segment longer than the model can transcribe.');
+    expect(
+      transcribeNotice({ segmentsAdded: 0, segmentsSkipped: 0, segmentsLong: 3 }).message,
+    ).toBe(
+      'No speech was added to the transcript. Skipped 3 proposed segments longer than the model can transcribe.',
+    );
+  });
+
   it('says what a second run replaced and what it left alone', () => {
     expect(
       transcribeNotice({
