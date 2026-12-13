@@ -267,6 +267,13 @@ export default {
       wart: true,
       why: 'A tier records no role. The import gives each sentence field the role its name proposes, and a field whose name proposes none gets none.',
     },
+    'layers.fieldTranslationLanguage': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'EAF 2.8 could name a tier’s language through LANG_REF, and the export declares none (layers.fieldLang). The import confirms no language on any field.',
+    },
     'layers.fieldTagset': {
       carried: false,
       kind: 'ruled',

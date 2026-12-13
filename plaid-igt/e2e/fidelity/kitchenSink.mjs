@@ -246,6 +246,14 @@ async function configureMain(client, projectId, contributorId) {
     'tagset',
     'Glosses',
   );
+  // The language a person confirmed for the translation field, for a model
+  // trainer outside the app (Settings > Fields).
+  await client.spanLayers.setConfig(
+    span('sentence', 'Translation').id,
+    IGT_NAMESPACE,
+    'language',
+    'en',
+  );
 
   await client.projects.setConfig(projectId, IGT_NAMESPACE, 'export', {
     presets: [newPreset('plaid-igt-json', discoverExportLayers(project), 'Archive')],

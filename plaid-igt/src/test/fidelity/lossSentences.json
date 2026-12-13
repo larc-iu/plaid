@@ -194,6 +194,11 @@
     null,
     null
   ],
+  "layers.fieldTranslationLanguage": [
+    "This format has no place for the confirmed language of 3 translation fields.",
+    null,
+    null
+  ],
   "layers.fieldEmpty": [
     "This format has no place for 3 empty fields.",
     "This format keeps only 2 of 3 empty fields.",

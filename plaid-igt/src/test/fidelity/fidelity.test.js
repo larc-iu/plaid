@@ -558,6 +558,7 @@ const CONFIG_KEYS = {
   'spanLayers igt.tagset': covers('layers.fieldTagset'),
   'spanLayers igt.lexiconField': covers('layers.fieldLexiconField'),
   'spanLayers igt.sentenceRole': covers('layers.fieldSentenceRole'),
+  'spanLayers igt.language': covers('layers.fieldTranslationLanguage'),
   'spanLayers igt.sentenceLinks': notData('structure, how the app finds its sentence-link layers'),
   'relationLayers igt.sentenceLinks': notData(
     'structure, how the app finds its sentence-link layers',
@@ -596,6 +597,7 @@ const IDENTIFIERS = {
   SHOW_MORPHEMES_KEY: 'showInAnalyze',
   LEXICON_FIELD_KEY: 'lexiconField',
   SENTENCE_ROLE_KEY: 'sentenceRole',
+  TRANSLATION_LANGUAGE_KEY: 'language',
   SENTENCE_LINKS_KEY: 'sentenceLinks',
   LINK_LABELS_KEY: 'labels',
   TRAINED_MODELS_KEY: 'trainedModels',
@@ -711,8 +713,9 @@ describe('what core stores and the app writes', () => {
       lang: 'en',
       lexiconField: 'gloss',
       sentenceRole: 'translation',
+      language: 'en',
     });
-    expect(cells.length).toBe(4);
+    expect(cells.length).toBe(5);
     expect(cells.map(([key]) => key).filter((k) => !CONFIG_KEYS[`spanLayers igt.${k}`])).toEqual(
       [],
     );

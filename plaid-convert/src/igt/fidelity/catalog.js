@@ -397,6 +397,11 @@ export const FEATURES = [
     detect: (s) => count(spanLayers(s), (l) => !!l.config?.igt?.sentenceRole),
   },
   {
+    key: 'layers.fieldTranslationLanguage',
+    what: 'a translation field with a language a person confirmed, for trained models',
+    detect: (s) => count(spanLayers(s), (l) => !!l.config?.igt?.language),
+  },
+  {
     key: 'layers.fieldTagset',
     what: 'an annotation field governed by a tagset',
     detect: (s) => count(spanLayers(s), (l) => !!l.config?.igt?.tagset),

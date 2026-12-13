@@ -215,6 +215,13 @@ export default {
       wart: true,
       why: 'Only the binding to a CLDF term says what a sentence field holds. The import gives the field bound to Translated_Text the translation role and the one bound to Comment the note role, and every other sentence field the role its name proposes, or none.',
     },
+    'layers.fieldTranslationLanguage': {
+      carried: false,
+      kind: 'ruled',
+      ruling: PARITY_RULING,
+      wart: true,
+      why: 'Meta_Language_ID names the project’s meta language, not a language confirmed on the translation field, and no column records one. The import confirms no language on any field.',
+    },
     'layers.fieldTagset': {
       carried: false,
       kind: 'inherent',

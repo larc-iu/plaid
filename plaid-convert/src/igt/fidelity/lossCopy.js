@@ -531,6 +531,13 @@ export const FEATURE_COPY = {
       'This format has no place for what {n, plural, one {# sentence field holds} other {# sentence fields hold}} (translation, literal translation, note).',
     ),
   },
+  'layers.fieldTranslationLanguage': {
+    group: 'fields',
+    unit: 'field',
+    lost: msg(
+      'This format has no place for the confirmed language of {n, plural, one {# translation field} other {# translation fields}}.',
+    ),
+  },
   'layers.fieldEmpty': {
     group: 'fields',
     unit: 'field',

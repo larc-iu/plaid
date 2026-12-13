@@ -200,6 +200,9 @@ export const STRIPS = {
   'layers.fieldSentenceRole': (s) => {
     for (const l of s.layers) if (l.key.startsWith('span:')) delete l.config?.igt?.sentenceRole;
   },
+  'layers.fieldTranslationLanguage': (s) => {
+    for (const l of s.layers) if (l.key.startsWith('span:')) delete l.config?.igt?.language;
+  },
   'layers.fieldTagset': (s) => {
     for (const l of s.layers) if (l.key.startsWith('span:')) delete l.config?.igt?.tagset;
   },
