@@ -42,6 +42,9 @@ import {
   readTranslationLanguage,
   readInitialized,
   orthographyKey,
+  TRAINED_MODELS_KEY,
+  TRAINED_MODELS_SPLIT_KEY,
+  TRAINED_MODELS_SIDES,
 } from '../domain/igtConfig.js';
 import { ROLES } from '../../client/roles.js';
 import { message } from '../../messages.js';
@@ -162,6 +165,14 @@ export function buildProjectFile({
       readTranslationLanguage(sl.config),
     ]),
   );
+  // And whether a model trainer outside the app may train for the field, a
+  // switch kept by layer id in project config and carried here by field.
+  const switches = project?.config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.fields;
+  const trainedFields = new Set(
+    allSpanLayers
+      .filter((sl) => switches?.[sl.id] === true)
+      .map((sl) => `${readScope(sl.config)}:${sl.name}`),
+  );
   const fieldRow = (scope) => (name) => {
     const tagset = tagsetOf.get(`${scope}:${name}`);
     const lang = langOf.get(`${scope}:${name}`);
@@ -180,8 +191,18 @@ export function buildProjectFile({
         : {}),
       // Written only when one is confirmed: a record without it has none.
       ...(language ? { language } : {}),
+      // Written only when switched on.
+      ...(trainedFields.has(`${scope}:${name}`) ? { trainModel: true } : {}),
     };
   };
+  // A maintainer's choice of the side of the trainer's split a document is
+  // on, written on the document's manifest row, and only for a document in
+  // the archive. The trainer's status and its models stay on the server.
+  const sides = project?.config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_SPLIT_KEY];
+  const documentRow = (row) =>
+    TRAINED_MODELS_SIDES.includes(sides?.[row.id])
+      ? { ...row, trainModelSide: sides[row.id] }
+      : row;
   // Project config this app owns, stored verbatim: defaults are the app's
   // business, not the archive's, so unset stays null.
   const igtConfig = (key) => project?.config?.[IGT_NAMESPACE]?.[key] ?? null;
@@ -251,7 +272,7 @@ export function buildProjectFile({
       IGT_NAMESPACE,
     ]),
     otherLayers: describeOtherLayers(textLayer),
-    documents,
+    documents: documents?.map(documentRow),
     vocabularies,
     // What the project has decided, in its own words. Every other thing a
     // project says about itself is in `schema` above; this is the one that is

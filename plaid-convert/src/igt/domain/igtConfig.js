@@ -105,6 +105,15 @@ export const readTranslationLanguage = (config) => {
 };
 
 /**
+ * Project config a model trainer outside the app reads (plaid-igt's
+ * domain/trainedModels.js): the switches, `{fields: {<span layer id>: true}}`,
+ * and a maintainer's split overrides, `{<document id>: side}`.
+ */
+export const TRAINED_MODELS_KEY = 'trainedModels';
+export const TRAINED_MODELS_SPLIT_KEY = 'trainedModelsSplit';
+export const TRAINED_MODELS_SIDES = ['train', 'held-out'];
+
+/**
  * A field's record as the `[key, value]` cells of its span layer's `igt`
  * config, in the order they are written: its scope, its language when
  * `field.lang` says one, its Lexicon field when `field.lexiconField` names

@@ -48,6 +48,9 @@ import {
   findMorphemeTokenLayer,
   readScope,
   orthographyKey,
+  TRAINED_MODELS_KEY,
+  TRAINED_MODELS_SPLIT_KEY,
+  TRAINED_MODELS_SIDES,
 } from '../../domain/igtConfig.js';
 import { resolveIgtTargets, setupDataFor } from '../projectSetup.js';
 import { planNewProject } from '../projectPlan.js';
@@ -320,20 +323,30 @@ export function planNativeProject(
   // Each field points back at its tagset, and holds no rule while the
   // documents go in: a field out of force in the archived project may hold
   // two annotations on one unit. `rulesAfter` puts back what the data allows.
+  // The fields a model trainer may train for are switched on by their new
+  // layer ids. The trainer's status and its models stay on the server the
+  // archive came from.
   const fieldByScopeName = new Map();
   for (const tl of ownLayers) {
     for (const sl of tl.spanLayers || [])
       fieldByScopeName.set(`${readScope(sl.config)}:${sl.name}`, sl);
   }
+  const trainedFields = {};
   for (const [scopeKey, scope] of [
     ['sentence', 'Sentence'],
     ['word', 'Word'],
     ['morpheme', 'Morpheme'],
   ]) {
     for (const field of schema.fields?.[scopeKey] || []) {
-      const layer = field.tagset && fieldByScopeName.get(`${scope}:${field.name}`);
-      if (layer) setCell(layer.config, IGT_NAMESPACE, 'tagset', field.tagset);
+      const layer = fieldByScopeName.get(`${scope}:${field.name}`);
+      if (!layer) continue;
+      if (field.tagset) setCell(layer.config, IGT_NAMESPACE, 'tagset', field.tagset);
+      if (field.trainModel === true) trainedFields[layer.id] = true;
     }
+  }
+  if (igt && Object.keys(trainedFields).length) {
+    project.config = project.config || {};
+    setCell(project.config, IGT_NAMESPACE, TRAINED_MODELS_KEY, { fields: trainedFields });
   }
   for (const sl of fieldByScopeName.values()) {
     if (readScope(sl.config) && sl.constraints?.[IGT_NAMESPACE]?.length) {
@@ -444,6 +457,18 @@ export function planNativeProject(
     }
   }
   for (const p of planned) p.settle(docIdMap);
+
+  // A maintainer's split overrides, by the new document ids.
+  const sides = {};
+  for (const doc of archive.documents) {
+    if (TRAINED_MODELS_SIDES.includes(doc.trainModelSide)) {
+      sides[docIdMap.get(doc.data.id)] = doc.trainModelSide;
+    }
+  }
+  if (igt && Object.keys(sides).length) {
+    project.config = project.config || {};
+    setCell(project.config, IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY, sides);
+  }
 
   // Other apps' project settings, with every archive id of a layer, a
   // document or an entry in them, inside longer strings too, the new one.
