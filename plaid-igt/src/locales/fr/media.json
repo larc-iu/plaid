@@ -319,5 +319,6 @@
   "Text is written into the segments speech detection proposes.": "Le texte est écrit dans les segments que propose la détection de la parole.",
   "Detect speech first": "Détecter d’abord la parole",
   "Proposed segments only": "Segments proposés seulement",
-  "Speech detection proposes segments, with no text.": "La détection de la parole propose des segments, sans texte."
+  "Speech detection proposes segments, with no text.": "La détection de la parole propose des segments, sans texte.",
+  "{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}": "{n, plural, one {La détection de la parole est relancée et remplace le segment proposé. Le texte est écrit dans ce qu’elle propose.} other {La détection de la parole est relancée et remplace les # segments proposés. Le texte est écrit dans ce qu’elle propose.}}"
 }

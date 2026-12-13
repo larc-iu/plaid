@@ -6,9 +6,10 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
 // Speech detection as Transcribe's first step. A transcription service this
 // spec serves declares `regions` and `detectSpeechFirst`, so the Transcribe
-// dialog offers "Detect speech first", on. The document keeps two proposals.
-// With the box off they are what the service is sent, and no detection runs.
-// With it on, a detection service served here proposes two other stretches,
+// dialog offers "Detect speech first". The document keeps two proposals, so
+// the box starts off, and they are what the service is sent, with no
+// detection. Turned on, a detection service served here proposes two other
+// stretches in their place,
 // and one Run detects, then sends the service those. The transcriber writes
 // nothing and says it heard no speech, so the proposals stay. A throwaway
 // project, deleted afterwards.
@@ -118,7 +119,7 @@ test.afterAll(async () => {
   if (projectId) await client.projects.delete(projectId).catch(() => {});
 });
 
-test('with the box off, Transcribe sends the proposals on screen and runs no detection', async ({
+test('with proposals on the document the box starts off, and Transcribe sends them and runs no detection', async ({
   page,
 }) => {
   await seedAuth(page);
@@ -127,7 +128,7 @@ test('with the box off, Transcribe sends the proposals on screen and runs no det
   const before = { heard: heard.length, asked: asked.length };
   await page.getByRole('button', { name: 'Transcribe' }).click();
   const dialog = page.getByRole('dialog', { name: 'Transcribe' });
-  await dialog.getByRole('checkbox', { name: 'Detect speech first' }).uncheck();
+  await expect(dialog.getByRole('checkbox', { name: 'Detect speech first' })).not.toBeChecked();
   await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect.poll(() => heard.length, { timeout: 15000 }).toBe(before.heard + 1);
@@ -141,7 +142,7 @@ test('with the box off, Transcribe sends the proposals on screen and runs no det
   });
 });
 
-test('Transcribe detects speech first when the service asks, then fills what detection proposed', async ({
+test('Transcribe with the box on detects speech first, then fills what detection proposed', async ({
   page,
 }) => {
   await seedAuth(page);
@@ -154,9 +155,10 @@ test('Transcribe detects speech first when the service asks, then fills what det
   const dialog = page.getByRole('dialog', { name: 'Transcribe' });
   await expect(dialog).toContainText(TRANSCRIBER.serviceName);
   const first = dialog.getByRole('checkbox', { name: 'Detect speech first' });
-  await expect(first).toBeChecked();
+  await expect(first).not.toBeChecked();
+  await first.check();
   await expect(dialog).toContainText(
-    'Text is written into the segments speech detection proposes.',
+    'Speech detection runs again and replaces the 2 proposed segments.',
   );
   // Detection's own method, under the box: the scripted detector.
   await dialog.getByRole('combobox').nth(1).click();

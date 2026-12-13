@@ -130,14 +130,30 @@ describe('the method', () => {
     expect(dialog()).toBe(null);
   });
 
-  it('with the box off, the proposals on screen are filled', async () => {
+  // Detection would replace the proposals on the document, hand edits and
+  // all, so with some there the box starts off even for a service that asks.
+  it('with proposals on the document the box starts off, and the proposals are filled', async () => {
     const ops = await open(
       mediaOps({ service: ASKS, vad: { proposals: [{ id: 'p', timeBegin: 1, timeEnd: 2 }] } }),
     );
-    await view.step(() => box().click());
+    expect(box().checked).toBe(false);
     expect(dialog().textContent).toContain('Text is written into the 1 proposed segment.');
     await view.step(async () => button('Transcribe').click());
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+  });
+
+  it('turned on over proposals on the document, says detection replaces them', async () => {
+    const proposals = [
+      { id: 'p', timeBegin: 1, timeEnd: 2 },
+      { id: 'q', timeBegin: 3, timeEnd: 4 },
+    ];
+    const ops = await open(mediaOps({ service: ASKS, vad: { proposals } }));
+    await view.step(() => box().click());
+    expect(dialog().textContent).toContain(
+      'Speech detection runs again and replaces the 2 proposed segments.',
+    );
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
   });
 
   it('proposed segments only runs speech detection, with its own method', async () => {
