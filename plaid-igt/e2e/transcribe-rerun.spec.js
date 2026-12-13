@@ -126,9 +126,6 @@ test.afterAll(async () => {
   if (projectId) await admin.projects.delete(projectId).catch(() => {});
 });
 
-const row = (page, n) =>
-  page.locator('[data-segment-id]').filter({ has: page.getByLabel(`Segment ${n} text`) });
-
 async function transcribe(page, { overwrite = false } = {}) {
   await page.getByRole('button', { name: 'Transcribe' }).click();
   const dialog = page.getByRole('dialog');
@@ -167,7 +164,7 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await expect
     .poll(async () => (await stored()).segments[1], { timeout: 10_000 })
     .toEqual(['tres!', null]);
-  await expect(row(page, 2)).not.toContainText('machine');
+  await expect(page.getByLabel('Segment 2 text')).not.toHaveClass(/plaid-prov--machine/);
 
   const beforeSecond = await stored();
   const entriesBefore = (await audit()).length;
@@ -181,8 +178,8 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('one two', { timeout: 15_000 });
   await expect(page.getByLabel('Segment 2 text')).toHaveValue('tres!');
   await expect(page.getByLabel('Segment 3 text')).toHaveValue('four five');
-  await expect(row(page, 1)).toContainText('machine');
-  await expect(row(page, 2)).not.toContainText('machine');
+  await expect(page.getByLabel('Segment 1 text')).toHaveClass(/plaid-prov--machine/);
+  await expect(page.getByLabel('Segment 2 text')).not.toHaveClass(/plaid-prov--machine/);
   const afterSecond = await stored();
   expect(afterSecond).toEqual({
     body: 'one two tres! four five',

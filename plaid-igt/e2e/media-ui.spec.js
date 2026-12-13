@@ -56,11 +56,11 @@ test('file picker uploads media and reveals the timeline', async ({ page }) => {
   await expect(page.getByText('Upload media file')).toHaveCount(0);
 
   // The "?" legend floats over the tab from the end of the player row.
-  const help = page.getByRole('button', { name: 'Keyboard help' });
+  const help = page.getByRole('button', { name: 'Keys and marks' });
   await help.click();
-  await expect(page.getByRole('region', { name: 'Keyboard help' })).toContainText('Transcript');
+  await expect(page.getByRole('region', { name: 'Keys and marks' })).toContainText('Transcript');
   await help.click();
-  await expect(page.getByRole('region', { name: 'Keyboard help' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Keys and marks' })).toHaveCount(0);
 
   // The media PUT round-tripped (mediaUrl now set on the document).
   const putMedia = diag.apiCalls.find((c) => c.method === 'PUT' && /\/media(\?|$)/.test(c.url));

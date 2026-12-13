@@ -22,6 +22,7 @@ import { stableKey } from '@ui/domain/pendingIds.js';
 import { keys } from '@/lib/keymap.js';
 import { playsRange } from './selectionRow.js';
 import { ariaKeys } from './ariaKeys.js';
+import { segmentMark } from './segmentMark.js';
 import { t } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 
@@ -40,6 +41,12 @@ const segmentColors = (speaker, speakers, resizing) => {
     stroke: `hsl(${hue}, 60%, 40%)`,
   };
 };
+
+// A proposal's colours: grey, as the Analyze grid draws a guess, since it is
+// a suggestion and nothing is stored as a segment until someone types into it.
+// Dashed, as the transcript's proposal row is.
+const PROPOSAL_STROKE = 'hsl(var(--muted-foreground) / 0.7)';
+const PROPOSAL_FILL = 'hsl(var(--muted-foreground) / 0.06)';
 
 // Exactly the recording's length at this zoom, where the track itself may be
 // stretched to fill the box: what is placed as a share of the recording is
@@ -146,7 +153,7 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
       data-selection-ribbon={kind}
       className={cn(
         'absolute left-0 top-0 z-20 flex items-center gap-px rounded-md rounded-bl-none border bg-popover p-px text-popover-foreground shadow-sm',
-        kind === 'proposal' ? 'border-dashed border-primary/70' : 'border-ring',
+        kind === 'proposal' ? 'border-dashed border-muted-foreground/70' : 'border-ring',
       )}
       // Hidden until placed, so it never shows a frame at the left end.
       style={{ height: `${RIBBON_HEIGHT}px`, visibility: 'hidden' }}
@@ -161,7 +168,7 @@ const SelectionRibbon = React.forwardRef(function SelectionRibbon(
         data-selection-stem=""
         className={cn(
           'pointer-events-none absolute -left-px top-full w-px',
-          kind === 'proposal' ? 'bg-primary/70' : 'bg-ring',
+          kind === 'proposal' ? 'bg-muted-foreground/70' : 'bg-ring',
         )}
         style={{ height: `${stemLength}px` }}
       />
@@ -343,6 +350,8 @@ const SegmentBlock = React.memo(function SegmentBlock({
   touchLeft = false,
   touchRight = false,
   onResizeStart,
+  threshold,
+  contributor,
 }) {
   const tokenStart = metadata?.timeBegin || 0;
   const tokenEnd = metadata?.timeEnd || metadata?.timeBegin || 1;
@@ -355,6 +364,9 @@ const SegmentBlock = React.memo(function SegmentBlock({
   const speaker = metadata?.speaker || '';
   const colors = segmentColors(speaker, speakers, isBeingResized);
   const labelled = displayWidth >= LABEL_MIN_PX;
+  // Its words wear the transcript row's mark, the Analyze grid's
+  // (segmentMark.js). The box keeps its speaker's colour.
+  const mark = segmentMark(metadata, text, { threshold, contributor });
 
   return (
     <div
@@ -438,7 +450,11 @@ const SegmentBlock = React.memo(function SegmentBlock({
               '0 0 2px hsl(var(--card)), 0 0 2px hsl(var(--card)), 0 0 1px hsl(var(--card))',
           }}
         >
-          <span className="min-w-0 truncate">{text}</span>
+          {/* A marked one is given room under its line for the underline,
+              which the cut-off would clip, and the box stays centred. */}
+          <span className={cn('min-w-0 truncate', mark && ['-mb-1 pb-1', mark.className])}>
+            {text}
+          </span>
         </div>
       )}
 
@@ -707,8 +723,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
             width: `max(1px, ${((to - from) / duration) * 100}%)`,
             top: 0,
             bottom: 0,
-            backgroundColor: 'hsl(var(--primary) / 0.06)',
-            border: '1px dashed hsl(var(--primary) / 0.7)',
+            backgroundColor: PROPOSAL_FILL,
+            border: `1px dashed ${PROPOSAL_STROKE}`,
             cursor: 'pointer',
             pointerEvents: 'auto',
             zIndex: 2,
@@ -723,7 +739,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
             <>
               <Grip
                 side="left"
-                color="hsl(var(--primary) / 0.7)"
+                color={PROPOSAL_STROKE}
                 shown={!!bounds}
                 touching={edges.ends.has(edgeKey(from))}
                 blockPx={(to - from) * pixelsPerSecond}
@@ -731,7 +747,7 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
               />
               <Grip
                 side="right"
-                color="hsl(var(--primary) / 0.7)"
+                color={PROPOSAL_STROKE}
                 shown={!!bounds}
                 touching={edges.starts.has(edgeKey(to))}
                 blockPx={(to - from) * pixelsPerSecond}
@@ -1033,6 +1049,8 @@ export const Timeline = React.memo(function Timeline({ mediaOps, readOnly = fals
                     touchLeft={edges.ends.has(edgeKey(token.metadata?.timeBegin ?? 0))}
                     touchRight={edges.starts.has(edgeKey(token.metadata?.timeEnd ?? 0))}
                     onResizeStart={handleResizeStart}
+                    threshold={doc.confidenceThreshold}
+                    contributor={doc.isContributor}
                   />
                 ))}
               </div>

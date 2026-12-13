@@ -11,7 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Pause, Play, Trash2, X } from 'lucide-react';
-import { cpLength, cpSlice, cpSlicer, provState, PROV_STATES } from '@larc-iu/plaid-client';
+import { cpLength, cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@ui/components/ui/popover';
 import {
@@ -52,6 +52,7 @@ import { playsRange, proposalSelection, segmentSelection } from './selectionRow.
 import { snapToWords } from './selectWords.js';
 import { alignableRange } from '../../../domain/mutations/alignment.js';
 import { useSavedOnLeave } from './useSavedOnLeave.js';
+import { segmentMark } from './segmentMark.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { baselineLossSentence } from '../baseline/useBaselineOperations.js';
@@ -447,6 +448,8 @@ const SegmentRow = memo(function SegmentRow({
   registerReshape,
   cells,
   cellKey,
+  threshold,
+  contributor,
 }) {
   // The row has its segment's id and metadata, never the segment itself, whose
   // offsets a text edit before it would make stale.
@@ -711,16 +714,11 @@ const SegmentRow = memo(function SegmentRow({
 
   const noteId = `transcript-conflict-${index}`;
 
-  // A segment somebody else proposed: a transcriber service's (machine) or a
-  // contributor's. A verifier's rewrite of its text makes it theirs, and a
-  // trim or a speaker change confirms it. Either way the tag goes.
-  const state = provState(metadata);
-  const proposed =
-    state === PROV_STATES.MACHINE
-      ? 'machine'
-      : state === PROV_STATES.CONTRIBUTED
-        ? 'contributed'
-        : null;
+  // A segment somebody else made and nobody has checked: a transcriber
+  // service's (machine) or a contributor's. Its words wear the Analyze grid's
+  // mark (segmentMark.js). A verifier's rewrite of its text makes it theirs,
+  // and a trim or a speaker change confirms it. Either way the mark goes.
+  const mark = segmentMark(metadata, text, { threshold, contributor });
 
   return (
     <div
@@ -776,18 +774,6 @@ const SegmentRow = memo(function SegmentRow({
             />
           </>
         )}
-        {proposed && (
-          <span
-            className={cn(
-              'mt-0.5 text-[10px] uppercase tracking-wide',
-              proposed === 'machine'
-                ? 'text-[color:var(--plaid-machine)]'
-                : 'text-[color:var(--plaid-contributed)]',
-            )}
-          >
-            {proposed === 'machine' ? t('machine') : t('contributed')}
-          </span>
-        )}
       </div>
 
       {readOnly ? (
@@ -815,7 +801,11 @@ const SegmentRow = memo(function SegmentRow({
       )}
 
       {readOnly ? (
-        <p dir="auto" className={cn(ROW_TEXT, 'whitespace-pre-wrap py-1.5 font-text text-sm')}>
+        <p
+          dir="auto"
+          className={cn(ROW_TEXT, 'whitespace-pre-wrap py-1.5 font-text text-sm', mark?.className)}
+          title={mark?.title}
+        >
           {text}
         </p>
       ) : (
@@ -828,8 +818,10 @@ const SegmentRow = memo(function SegmentRow({
             compose
             aria-label={t('Segment {n} text', { n: index + 1 })}
             aria-describedby={conflict ? noteId : undefined}
+            title={mark?.title}
             className={cn(
               'min-h-8 resize-none py-1.5 font-text text-sm [field-sizing:content]',
+              mark?.className,
               conflict && 'border-warning focus-visible:ring-warning',
             )}
             onChange={(e) => {
@@ -1149,9 +1141,11 @@ const ProposalRow = memo(function ProposalRow({
         placeholder={t('Proposed segment')}
         compose
         aria-label={t('Proposed segment at {time}, text', { time: formatTime(proposal.timeBegin) })}
+        // Grey italic, as the Analyze grid draws a guess: nothing is stored
+        // until someone types into it.
         className={cn(
           ROW_TEXT,
-          'min-h-8 resize-none py-1.5 font-text text-sm [field-sizing:content]',
+          'min-h-8 resize-none py-1.5 font-text text-sm [field-sizing:content] placeholder:italic',
         )}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
@@ -2403,6 +2397,8 @@ export const TranscriptList = memo(function TranscriptList({
             registerText={registerText}
             cells={cells}
             cellKey={segmentKey(row.token)}
+            threshold={doc.confidenceThreshold}
+            contributor={doc.isContributor}
           />
         ) : (
           <ProposalRow
@@ -2459,6 +2455,8 @@ export const TranscriptList = memo(function TranscriptList({
       handlePlayToggleProposal,
       handleReshapeProposal,
       doc.id,
+      doc.confidenceThreshold,
+      doc.isContributor,
     ],
   );
 

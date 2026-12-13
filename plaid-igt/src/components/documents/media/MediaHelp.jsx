@@ -2,12 +2,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popov
 import { Kbd } from '@ui/components/shared/Kbd.jsx';
 import { KeyChord } from '@ui/components/shared/KeyChord.jsx';
 import { LegendRow as Row } from '@ui/components/shared/LegendRow.jsx';
+import { MarksRow } from '@ui/components/shared/MarksRow.jsx';
+import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { HELP_BUTTON } from '@ui/components/shared/legend.js';
 import { keys } from '@/lib/keymap.js';
 import { t, tx } from '@ui/lib/i18n.js';
 
 // The Media tab's "?" legend, the counterpart of the Analyze grid's: a quick
-// reference of the tab's keys and gestures, one short clause each. What they
+// reference of the tab's keys, gestures and marks, one short clause each. What they
 // lead to, and the rules behind them, are in the guide. Its rows and caps are
 // plaid-ui's, as every legend's are.
 
@@ -19,8 +21,8 @@ export function MediaHelpPopover() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={t('Keyboard help')}
-          title={t('Keyboard help')}
+          aria-label={t('Keys and marks')}
+          title={t('Keys and marks')}
           className={HELP_BUTTON}
         >
           ?
@@ -51,12 +53,13 @@ const BACKSPACE = <Kbd>⌫</Kbd>;
 const TIMES = <Kbd>×</Kbd>;
 
 function MediaHelp() {
+  const { doc } = useDocumentCtx();
   const chord = (id) => <KeyChord caps={keys.caps(id)} />;
   return (
     <div
       className="rounded-md bg-muted/40 px-3 py-2 text-sm"
       role="region"
-      aria-label={t('Keyboard help')}
+      aria-label={t('Keys and marks')}
     >
       <Row
         title={t('Playback')}
@@ -129,6 +132,11 @@ function MediaHelp() {
           tx('{ctrl}/{cmd}+wheel to zoom, wheel to pan', { ctrl: CTRL, cmd: CMD }),
         ]}
       />
+      {/* A machine's or a contributor's segment that nobody has checked, marked
+          as the Analyze grid marks a value (segmentMark.js). */}
+      <MarksRow project={doc.project} lowConfidence>
+        {t("plain: a person's or checked")}
+      </MarksRow>
       <Row
         title={t('Detection')}
         clauses={[

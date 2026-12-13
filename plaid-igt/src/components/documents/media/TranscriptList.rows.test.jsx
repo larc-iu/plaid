@@ -258,7 +258,7 @@ describe('a transcript row and the segment it holds', () => {
       'ab ce',
     );
     expect(renders).toContain('ce');
-    expect(r.container.textContent).toContain('machine');
+    expect(rowTextareas(r.container)[1].classList.contains('plaid-prov--machine')).toBe(true);
     // The playing row's mark, from the clock.
     renders.length = 0;
     await r.step(() => ops.clock.set(1.2));

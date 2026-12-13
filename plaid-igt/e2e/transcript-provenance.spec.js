@@ -6,8 +6,8 @@ import { wavBytes } from './bugbash/harness.mjs';
 // A transcriber service's segments on the Media tab, reviewed by a verifier
 // (the owner's ruling of 2026-12-07). A segment's text is its value: a
 // rewrite of it makes the segment the person's, with no provenance left. A
-// new speaker changes no value and confirms the segment. Either way the row's
-// "machine" tag goes. A throwaway project, deleted afterwards.
+// new speaker changes no value and confirms the segment. Either way the
+// machine mark on the row's words goes. A throwaway project, deleted afterwards.
 
 const BODY = 'uno dos tres';
 
@@ -60,16 +60,12 @@ async function openMedia(page) {
   await expect(page.getByLabel('Segment 3 text')).toBeVisible({ timeout: 15000 });
 }
 
-// The row of segment `n`, which holds its "machine" tag.
-const row = (page, n) =>
-  page.locator('[data-segment-id]').filter({ has: page.getByLabel(`Segment ${n} text`) });
-
 test("rewriting a machine segment's text makes it the person's, a new speaker confirms one", async ({
   page,
 }) => {
   await openMedia(page);
-  await expect(row(page, 3)).toContainText('machine');
-  await expect(row(page, 2)).toContainText('machine');
+  await expect(page.getByLabel('Segment 3 text')).toHaveClass(/plaid-prov--machine/);
+  await expect(page.getByLabel('Segment 2 text')).toHaveClass(/plaid-prov--machine/);
 
   // Row 3: "tres" becomes "tres!".
   const text = page.getByLabel('Segment 3 text');
@@ -81,7 +77,7 @@ test("rewriting a machine segment's text makes it the person's, a new speaker co
     .poll(async () => (await segment(2)).metadata, { timeout: 10000 })
     .toEqual({ timeBegin: 2, timeEnd: 3 });
   expect(provKeys((await segment(2)).metadata)).toEqual([]);
-  await expect(row(page, 3)).not.toContainText('machine');
+  await expect(page.getByLabel('Segment 3 text')).not.toHaveClass(/plaid-prov--machine/);
 
   // Row 2: a speaker and no new text.
   const speaker = page.getByLabel('Segment 2 speaker');
@@ -96,12 +92,12 @@ test("rewriting a machine segment's text makes it the person's, a new speaker co
     provSource: 'service:test-asr',
     speaker: 'Ana',
   });
-  await expect(row(page, 2)).not.toContainText('machine');
+  await expect(page.getByLabel('Segment 2 text')).not.toHaveClass(/plaid-prov--machine/);
 
-  // Persisted: a reload shows neither tag.
+  // Persisted: a reload shows neither mark.
   await page.goto('about:blank');
   await openMedia(page);
-  await expect(row(page, 3)).not.toContainText('machine');
-  await expect(row(page, 2)).not.toContainText('machine');
-  await expect(row(page, 1)).toContainText('machine');
+  await expect(page.getByLabel('Segment 3 text')).not.toHaveClass(/plaid-prov--machine/);
+  await expect(page.getByLabel('Segment 2 text')).not.toHaveClass(/plaid-prov--machine/);
+  await expect(page.getByLabel('Segment 1 text')).toHaveClass(/plaid-prov--machine/);
 });
