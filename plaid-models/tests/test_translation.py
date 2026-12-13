@@ -559,3 +559,26 @@ def test_a_second_translation_field_deletes_nothing(tmp_path):
     # One translation field again: it is served and trains as before.
     client.project['text_layers'] = F.project(BOTH_ON, language='en')['text_layers']
     assert served_fields(home, client) == {F.GLOSS, F.TRANS}
+
+
+def test_a_request_stamps_the_language_and_writes_into_an_empty_span(tmp_path):
+    host, spec, plugin = served(tmp_path)
+    words = [('kedi', None, 'human'), ('su', None, 'human')]
+    doc = F.document('q1', [words, words], translations=[('', 'human'), None])
+    client = servicetest.FakeClient([doc], project=F.project(language='en'))
+    host.client = client
+    helper = servicetest.run(ChannelService(host, spec, plugin), dict(REQUEST))
+    [result] = helper.results
+    assert result['sentences_written'] == 2 and result['sentences_replaced'] == 0
+    [creates] = client.payloads('spans.bulk_create')
+    assert [c['tokens'] for c in creates] == [['q1-s1']]
+    assert [i for i, _ in client.updates('spans')] == ['q1-s0-t']
+    assert creates[0]['metadata']['provDetail']['language'] == 'en'
+
+
+def test_a_request_is_refused_once_the_language_changed(tmp_path):
+    host, spec, plugin = served(tmp_path)
+    client = servicetest.FakeClient([request_doc()], project=F.project(language='fr'))
+    host.client = client
+    helper = servicetest.run(ChannelService(host, spec, plugin), dict(REQUEST))
+    assert helper.results == [] and client.payloads('spans.bulk_create') == []

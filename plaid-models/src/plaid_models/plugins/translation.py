@@ -165,7 +165,8 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
                       gloss_field_id: Optional[str]) -> None:
     """Translate one document's sentences with ``predict`` and write them by
     the contract above. ``request_data['translation_field']`` is the field's
-    name, set by the host. ``gloss_field_id`` is the gloss field the model
+    name and ``request_data['translation_language']`` its language, both set
+    by the host. ``gloss_field_id`` is the gloss field the model
     was trained to read, or None."""
     document_id = request_data.get('document_id')
     layers = (request_data.get('word_token_layer_id'), request_data.get('morpheme_token_layer_id'),
@@ -202,7 +203,8 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
             if st == 'protected' and not overwrite:
                 skipped['protected'] += 1
                 continue
-            targets.append((s, span if st != 'empty' else None))
+            # An empty span is written into, never doubled by a second one.
+            targets.append((s, span, st))
         if not targets:
             run.result = translation_result(document_id, len(sentences), skipped, gloss_missing=gloss_missing)
             return
@@ -212,16 +214,17 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
                            f'Translating sentences ({start + 1}/{len(targets)})…')
             chunk = targets[start:start + PREDICT_CHUNK]
             texts += list(predict([([w['text'] for w in s['words']], gloss_line(s, gloss_layer_id))
-                                   for s, _ in chunk]))
+                                   for s, _, _ in chunk]))
         plans, failed = [], []
-        for (s, span), text in zip(targets, texts):
+        for (s, span, st), text in zip(targets, texts):
             text = (text or '').strip()
             if text:
-                plans.append((s, span, text))
+                plans.append((s, span, st, text))
             else:
                 failed.append({'sentence_id': s['id'], 'reason': 'the model gave no translation'})
         source = service_source(ctx.service_id)
-        detail = requester.detail(machine_detail(version, model=model))
+        language = request_data.get('translation_language')
+        detail = requester.detail(machine_detail(version, model=model, **({'language': language} if language else {})))
         response_helper.progress(88, 'Writing translations…')
         replaced = 0
         with response_helper.critical():
@@ -229,7 +232,7 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
                                   kind='service-run', ref=source):
                 for start in range(0, len(plans), WRITE_CHUNK):
                     updates, creates = [], []
-                    for s, span, text in plans[start:start + WRITE_CHUNK]:
+                    for s, span, st, text in plans[start:start + WRITE_CHUNK]:
                         stamp = stamp_inferred(source, detail={**detail, 'value': text})
                         if span:
                             stored = span.get('metadata') or {}
@@ -244,6 +247,6 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
                             b.spans.bulk_update(updates)
                         if creates:
                             b.spans.bulk_create(creates)
-                    replaced += len(updates)
+                    replaced += sum(1 for _, _, st, _ in plans[start:start + WRITE_CHUNK] if st != 'empty')
         run.result = translation_result(document_id, len(sentences), skipped, written=len(plans),
                                         replaced=replaced, failed=failed, gloss_missing=gloss_missing)

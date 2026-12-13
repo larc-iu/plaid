@@ -112,7 +112,10 @@ class ChannelService(BaseService):
                 if f is None:
                     raise Refusal('The field this model was trained for is no longer the translation field '
                                   'of this project.')
+                if not serves_language(self.plugin, f.language, run):
+                    raise Refusal('This model was trained for another language than the field\'s.')
                 request_data['translation_field'] = f.name
+                request_data['translation_language'] = f.language
             else:
                 f = shape.field(spec.field_id) if shape else None
                 if f is None:
