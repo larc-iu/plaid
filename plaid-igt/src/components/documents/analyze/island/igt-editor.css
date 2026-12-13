@@ -262,6 +262,13 @@
   border-radius: 2px;
   padding: 0 3px;
 }
+/* A link suggestion's chip: the guess's gray italic, the chip's size and
+   dotted underline. */
+.igt-legend__guess--link {
+  font-size: 11px;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
 
 /* ---- sentence block ----
    The unit that MIRRORS. `dir` is set on this element per document (see
@@ -976,6 +983,15 @@
 .igt-vocab__hint--contributed:focus-visible {
   background: var(--igt-amber-fill);
   border-radius: 3px;
+}
+/* A link suggestion (suggestions.js): nothing stored, so a guess's plain gray
+   italic, never violet, which says a machine wrote it. Unlike the "+ link"
+   opener it replaces, it shows at rest. Its focus is the opener's blue, as a
+   gloss guess's cell takes the cell's focus. */
+.igt-vocab__hint--guess {
+  color: var(--igt-gray-400);
+  text-decoration-color: var(--igt-gray-300);
+  font-style: italic;
 }
 /* A confirmed auto-made link renders exactly like a hand-made one. It used to
    carry a soft-violet dotted underline; see the note in IgtEditor._vocabFace

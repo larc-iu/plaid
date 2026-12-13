@@ -12,6 +12,8 @@ import {
   reviewStates,
 } from './shared.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { AUTO_LINK_SOURCE } from '@/domain/autoLink';
+import { SLOT_LINK } from '@/domain/precedent';
 
 // Reviewing proposals: the beat and pulse that say a confirmation landed,
 // Ctrl+Enter and Ctrl+Backspace on a word, the jump between unverified
@@ -100,7 +102,8 @@ export const review = {
     if (!wordId || this.readOnly) return false;
     e.preventDefault();
     const adoptions = this._wordGuessAdoptions(wordId);
-    if (!adoptions.length && !this._wordHasUnverified(wordId)) {
+    const links = this._wordLinkAdoptions(wordId);
+    if (!adoptions.length && !links.length && !this._wordHasUnverified(wordId)) {
       notifyInfo(
         t('Everything here was made by a person already. Enter to accept a guess in one cell.'),
         t('Nothing to accept on this word'),
@@ -124,9 +127,17 @@ export const review = {
     // for what the column shows.
     const shown = { morphemes: this._morphemesShown() };
     const taken = this.doc.wordAdoptionsWritten(wordId, adoptions, shown);
+    const linked = links.map((l) => ({
+      targetId: l.targetId,
+      field: SLOT_LINK,
+      value: l.vocabItemId,
+      source: AUTO_LINK_SOURCE,
+    }));
     this._recordWhenSaved(
-      this.doc.confirmWordAnalysis(wordId, adoptions, shown),
-      taken.map((a) => this._suggestionEvent('suggestion.adopted', a)).filter(Boolean),
+      this.doc.confirmWordAnalysis(wordId, adoptions, { ...shown, links }),
+      [...taken, ...linked]
+        .map((a) => this._suggestionEvent('suggestion.adopted', a))
+        .filter(Boolean),
     );
     this._pulseWord(wordId);
     const from = e.target;
@@ -145,7 +156,7 @@ export const review = {
         this._pendingFocus = { cellKey: key };
         const same = key ? cellByKey(this.container, key) : null;
         if (same) same.focus();
-      } else if (adoptions.length) {
+      } else if (adoptions.length || links.length) {
         // Adopting reloads the document (new spans), which re-renders the grid
         // out from under the hop target: re-affirm it the way discard does.
         const key = document.activeElement?.dataset?.cellKey;
@@ -595,6 +606,8 @@ export const review = {
     }
     if (this.readOnly) return;
     if (this._respellKey(e)) return;
+    // Enter on a gray link suggestion accepts it (suggestions.js).
+    if (this._suggestionKeydown(e)) return;
     // Gathering words for a multi-word expression from a chip or a bracket
     // label. A cell runs the same keys through its own handler first.
     if (!e.igtMweSeen && this._mweKeydown(e)) return;

@@ -52,6 +52,7 @@ import { pairPicker } from './editor/pairPicker.js';
 import { conflicts } from './editor/conflicts.js';
 import { respell } from './editor/respell.js';
 import { redraw } from './editor/redraw.js';
+import { suggestions } from './editor/suggestions.js';
 import { readPageSize } from './editor/pageSize.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
@@ -1056,6 +1057,7 @@ Object.assign(
   respell,
   redraw,
   sentenceLinks,
+  suggestions,
 );
 
 // ---------------------------------------------------------------------------

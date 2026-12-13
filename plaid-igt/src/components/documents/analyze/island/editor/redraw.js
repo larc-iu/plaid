@@ -84,6 +84,10 @@ export const redraw = {
       doc.confidenceThreshold,
       doc.isContributor,
       this._precedentBase(),
+      // Whether link suggestions are drawn: the link counts landed whole
+      // (suggestions.js). The counts and the entries they read are above
+      // and below.
+      this._suggestsLinks(),
       this.guessSourceFactory,
       this.readOnly,
       this.canComment,

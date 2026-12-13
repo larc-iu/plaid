@@ -277,6 +277,8 @@ export const vocabPopover = {
     // sense and a value, from every vocabulary. A word's and an expression's
     // list entries.
     const pairs = kind === 'morpheme' ? this._chipPairs(tokenId, search) : null;
+    // The entry the gray chip suggests, listed first (suggestions.js).
+    const suggested = currentItem ? null : this._suggestedEntryOf(tokenId);
     // The vocabularies a new entry may go into: those whose project the user
     // writes in (canEditEntries), this one or the home of one it borrows. The
     // others are read only here, though their entries are linked to like any.
@@ -291,14 +293,15 @@ export const vocabPopover = {
     const activeVocab =
       tabVocabs.find((v) => v.id === this._popoverVocabId) ||
       tabVocabs.find((v) => v.id === currentItem?.vocabId) ||
+      tabVocabs.find((v) => v.id === suggested?.vocabId) ||
       tabVocabs[0] ||
       null;
     this._popoverVocabId = activeVocab?.id ?? null;
     const isMwe = kind === 'mwe';
     const precForm = isMwe ? formText : this._precedentForm(formText, kind);
     const { limited, truncated, best } = pairs
-      ? { limited: pairs.rows, truncated: pairs.more, best: this._pairDefaultRow(pairs.rows) }
-      : this._entryList(activeVocab, formText, kind, search, currentItem);
+      ? this._suggestedPairsFirst(pairs, suggested?.id, search)
+      : this._entryList(activeVocab, formText, kind, search, currentItem, suggested?.id);
     // The form a new entry would get: the word/morpheme's surface with edge
     // punctuation trimmed by the project's own ignored-tokens rule
     // (`derechos.` → `derechos`; user decision 2026-08-26).
@@ -969,7 +972,7 @@ export const vocabPopover = {
   // A word's or an expression's list: the vocabulary's entries ranked
   // against the form or the typed search (vocabRank.js), grouped by headword,
   // capped, and the row the keyboard starts on.
-  _entryList(activeVocab, formText, kind, search, currentItem) {
+  _entryList(activeVocab, formText, kind, search, currentItem, suggestedId = null) {
     const numIdx = activeVocab ? this._itemNumbersFor(activeVocab.id) : null;
     // Ranked by vocabRank.js: what this form was linked to before comes
     // first, then form-match tiers; a typed search ranks against the typed
@@ -1009,8 +1012,10 @@ export const vocabPopover = {
       for (const it of phrases) items.push(it);
       for (const it of others) items.push(it);
     }
-    if (currentItem) {
-      const i = items.findIndex((it) => it.id === currentItem.id);
+    // The current link first, else with nothing typed the suggested entry.
+    const lead = currentItem?.id ?? (search.trim() ? null : suggestedId);
+    if (lead) {
+      const i = items.findIndex((it) => it.id === lead);
       if (i > 0) {
         const [x] = items.splice(i, 1);
         items.unshift(x);
@@ -1053,7 +1058,7 @@ export const vocabPopover = {
     // unrelated phrase entry drawn at the top never takes the keyboard from an
     // entry spelled like the gathered words (H2-14-3). With a search typed the
     // list as drawn decides, so the keyboard starts on its top row (REV-G4-3).
-    const current = currentItem && items.find((it) => it.id === currentItem.id);
+    const current = lead && items.find((it) => it.id === lead);
     const base = search.trim() ? items : ranked;
     const order = current ? [current, ...base.filter((it) => it !== current)] : base;
     const first = order.find((it) => !covered(it)) ?? order[0];
@@ -1064,9 +1069,7 @@ export const vocabPopover = {
     // to the enclitic "na" (H5-1). -1 then, and the popover starts on
     // "+ Create".
     const chosen =
-      !!search.trim() ||
-      (currentItem && first?.id === currentItem.id) ||
-      (first && first._tier <= TIERS.PREFIX);
+      !!search.trim() || (lead && first?.id === lead) || (first && first._tier <= TIERS.PREFIX);
     const best = chosen ? entryRows.findIndex((r) => !r._context && r.id === first?.id) : -1;
     return { limited: entryRows, truncated, best };
   },

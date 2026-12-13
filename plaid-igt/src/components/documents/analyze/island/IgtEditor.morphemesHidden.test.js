@@ -135,7 +135,7 @@ describe('morphemes off in Analyze', () => {
     c.focus();
     key(c, 'Enter', { ctrlKey: true });
     await settle(6);
-    expect(confirm).toHaveBeenCalledWith('w-1', [], { morphemes: false });
+    expect(confirm).toHaveBeenCalledWith('w-1', [], { morphemes: false, links: [] });
     expect(wordPos(doc).metadata.provConfirmed).toBe(true);
     // The hidden segmentation is as the service left it.
     expect(firstWord(doc).morphemes.map((m) => m.metadata)).toEqual([

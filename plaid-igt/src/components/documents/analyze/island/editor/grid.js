@@ -146,6 +146,7 @@ export const grid = {
           ${this._vocabFace(this._respellFace(token) ?? token.content, {
             id: token.id,
             vocabItem: wordLink,
+            suggestion: this._linkSuggestionsOf(token).get(token.id),
             formText: token.content,
             kind: 'word',
             // Anchored to the FORM, not to the cell: a column is as wide as the
@@ -401,6 +402,7 @@ export const grid = {
             {
               id: morph.id,
               vocabItem: morph.vocabItem,
+              suggestion: this._linkSuggestionsOf(word).get(morph.id),
               formText: value,
               kind: 'morpheme',
               badge: [
@@ -588,7 +590,8 @@ export const grid = {
   // nothing is linked (hidden at rest, revealed on column hover / keyboard
   // focus — see .igt-vocab__link in the CSS). Both are real <button>s so
   // they're keyboard-focusable and operable (Enter/Space). `face` may be a
-  // string or an input template. opts: { id, vocabItem, formText, kind }
+  // string or an input template. opts: { id, vocabItem, suggestion, formText,
+  // kind }
   // Whether this word has an analysis somebody stood behind, which is what
   // "Analyze every word spelled like this one" copies. Read off the word
   // alone: whether any other word is waiting for it is the popover's question
@@ -648,16 +651,24 @@ export const grid = {
         ${vocabItem.form}${numHtml(sub, 'igt-vocab')}
       </button>`;
     } else if (canLink) {
+      // One button whether or not a link is suggested (suggestions.js), so
+      // the element, and its focus, stay when the counts land and a
+      // suggestion shows on it. Suggested, it is shown at rest.
+      const sg = opts.suggestion ? this._suggestionShown(id, opts.suggestion, formText) : null;
       opener = html`<button
         type="button"
-        class="igt-vocab__opener igt-vocab__link"
+        class="igt-vocab__opener ${sg
+          ? 'igt-vocab__hint igt-vocab__hint--guess'
+          : 'igt-vocab__link'}"
+        dir=${sg ? 'auto' : nothing}
         data-vocab-opener=${id}
         data-pop-opener=${`vocab:${id}`}
-        title=${CHIP().linkTitle}
-        aria-label=${t('Link {form} to a lexicon entry', { form: formText ?? '' })}
+        title=${sg ? sg.title : CHIP().linkTitle}
+        aria-label=${sg ? sg.label : t('Link {form} to a lexicon entry', { form: formText ?? '' })}
+        .igtSuggest=${sg ? sg.suggest : null}
         @click=${openerClick}
       >
-        ${CHIP().link}
+        ${sg ? sg.face : CHIP().link}
       </button>`;
     } else if (!hasVocabs && !this.readOnly && kind === 'word' && this._canSpread(id)) {
       // A project with no lexicon has no chip at all, which left "Analyze

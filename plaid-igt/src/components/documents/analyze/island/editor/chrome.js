@@ -73,6 +73,8 @@ const SPARKLES = svg`<path
     d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
   /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" />`;
 const SPINNER = svg`<path d="M21 12a9 9 0 1 1-6.219-8.56" />`;
+// lucide's CheckCheck, for Accept suggestions.
+const CHECKS = svg`<path d="M18 6 7 17l-5-5" /><path d="m22 10-7.5 7.5L13 16" />`;
 // lucide's chevrons, as RunBarPager draws its steps in ud and umr.
 const FIRST = svg`<path d="m17 18-6-6 6-6" /><path d="M7 6v12" />`;
 const PREV = svg`<path d="m15 18-6-6 6-6" />`;
@@ -409,6 +411,7 @@ export const chrome = {
         ${this._pageSizeSelect(nSent, 'top')}
         <span class="igt-status-mount ms-auto"></span>
         <div class="igt-toolbar__end flex items-center gap-3">
+          ${this._acceptSuggestionsButton()}
           ${
             /* Gated on canAutoAnalyze rather than readOnly: an Auto-analyze run
                 takes the document read-only, and this button turns while it
@@ -447,6 +450,27 @@ export const chrome = {
         </div>
       </div>
     `;
+  },
+
+  // "Accept suggestions": every gray suggestion in the document written as
+  // unconfirmed proposals (suggestions.js). For the people who may run
+  // Auto-analyze, beside it, and disabled with nothing to accept or while a
+  // run holds the document.
+  _acceptSuggestionsButton() {
+    if (!this.canAutoAnalyze) return nothing;
+    const none = this.readOnly || this._autoAnalyzeRunning || !this._hasLinkSuggestions();
+    return html`<button
+      type="button"
+      class="igt-toolbar__btn igt-toolbar__accept ${RUN_BUTTON}"
+      ?disabled=${none}
+      title=${t('Write every suggestion in the document, unconfirmed')}
+      @click=${(e) => {
+        e.stopPropagation();
+        this._acceptAllSuggestions();
+      }}
+    >
+      ${ICON(CHECKS)} ${t('Accept suggestions')}
+    </button>`;
   },
 
   // The tooltip of a marked cell (see provStateText): its value and state,
@@ -565,7 +589,12 @@ export const chrome = {
           line: html`<span class="igt-legend__guess">${t('from this project')}</span> ·
             <span class="igt-legend__guess igt-legend__guess--entry"
               >${t('from the linked entry')}</span
-            >`,
+            >${hasVocabs
+              ? html` ·
+                  <span class="igt-legend__guess igt-legend__guess--link"
+                    >${t('suggested link')}</span
+                  >`
+              : nothing}`,
         })}
         ${legendRow(t('Review'), {
           clauses: [

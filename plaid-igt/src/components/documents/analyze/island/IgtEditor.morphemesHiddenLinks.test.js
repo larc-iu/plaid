@@ -129,7 +129,10 @@ describe('morphemes off: a word shows its only morpheme’s link', () => {
     await editor._toggleVocab('w-1', item('i-kai'), true);
     await settle(6);
     expect(links(doc)).toEqual([]);
-    expect(chip('w-1').textContent.trim()).toBe('link');
+    // Unlinked, the form shows its suggestion: the data cannot tell a link
+    // removed on purpose from one never made.
+    expect(chip('w-1').textContent.trim()).toBe('kai');
+    expect(chip('w-1').classList.contains('igt-vocab__hint--guess')).toBe(true);
   });
 
   it('relink replaces the morpheme’s link and adds none to the word', async () => {
