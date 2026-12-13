@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table.jsx';
 import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t, tc } from '@ui/lib/i18n.js';
@@ -8,20 +7,22 @@ import { resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
 
 const when = (e) => e.finishedAt ?? e.startedAt;
 
+// A failed training's score cell: it was never scored.
+const noScore = () => <span className="text-muted-foreground">{t('No score')}</span>;
+
 /**
  * A unit's last trainings, newest first: when, on how many sentences (a
- * speech-to-text unit's segments), how many held out, the score, what became
- * of it and what started it. A gloss unit's score is its share of words right,
- * any other unit's its main score (`unit.mainScore`), under that score's name. A training with
- * a report or a recipe opens its page from every cell of its row
- * (`href(runId)`), and its date is drawn as a link. `onUse(entry)`, for a
- * maintainer, offers "Use this model" on each row whose model is kept and not
- * in use. `disabled` holds those buttons (the unit block says why).
+ * speech-to-text unit's segments), how many tested on, the score at training,
+ * what became of it and what started it. A gloss unit's score is its share of
+ * words right, any other unit's its main score (`unit.mainScore`), under that
+ * score's name. A training opens its page from every cell of its row
+ * (`href(runId)`), and its date is drawn as a link. Putting a kept model in
+ * use is on that page. A failed training's score says it has none.
  */
-export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
+export const TrainingsTable = ({ unit, scope, href }) => {
   // Each cell is the link, since an anchor cannot wrap a table row.
   const linked = (render) => (e) =>
-    e.report || e.recipe ? (
+    e.runId ? (
       <Link to={href(e.runId)} className="block px-3 py-2 no-underline hover:underline">
         {render(e)}
       </Link>
@@ -36,10 +37,7 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
       className: 'p-0 whitespace-nowrap',
       // With the time: two trainings on one day would read alike.
       render: linked((e) => (
-        <span
-          title={fullTimestamp(when(e))}
-          className={e.report || e.recipe ? 'underline underline-offset-2' : undefined}
-        >
+        <span title={fullTimestamp(when(e))} className="underline underline-offset-2">
           {dateTime(when(e))}
         </span>
       )),
@@ -70,6 +68,7 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
           align: 'right',
           className: 'p-0 tabular-nums',
           render: linked((e) => {
+            if (e.outcome === 'failed') return noScore();
             const main = scoreOf(e.raw, unit.mainScore);
             return main ? scoreValue(main.value, main.key) : '';
           }),
@@ -81,7 +80,11 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
           align: 'right',
           className: 'p-0 tabular-nums',
           render: linked((e) =>
-            e.score ? t('{share, number, percent}', { share: e.score.share }) : '',
+            e.outcome === 'failed'
+              ? noScore()
+              : e.score
+                ? t('{share, number, percent}', { share: e.score.share })
+                : '',
           ),
         },
     {
@@ -99,19 +102,6 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
       render: linked((e) => triggerLabel(e, unit.task)),
     },
   ];
-  // The action column, only where some row offers it.
-  if (onUse && unit.history.some((e) => e.canUse))
-    columns.push({
-      key: 'use',
-      label: '',
-      className: 'py-1 text-right',
-      render: (e) =>
-        e.canUse ? (
-          <Button size="sm" variant="outline" disabled={disabled} onClick={() => onUse(e)}>
-            {t('Use this model')}
-          </Button>
-        ) : null,
-    });
   return (
     <DataTable
       id="model-trainings"

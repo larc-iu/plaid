@@ -1833,7 +1833,8 @@ Under the block, **Trainings** lists the field's last trainings, ten by default,
 A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept) or **Failed**.
 The training whose model the project uses now is marked **Current model**.
 **Test set changed** marks a training scored on different test sentences from the ones before it, so its score does not compare directly with earlier rows.
-A maintainer puts a kept model back in use with **Use this model** on its row, after a confirmation.
+A maintainer puts a kept model back in use with **Make this the current model** on its training's page, after a confirmation.
+A failed training's score reads **No score**.
 
 === Training reports
 
@@ -1898,7 +1899,7 @@ Until then, and while a training for the new language fails, the model trained f
 
 Trainings normally run at night.
 **Train now** starts one at once for every field that is on and has enough checked sentences, and the tab follows it.
-**Train now** and **Use this model** need the server's model service, and when it is not running each task's tab says so once.
+**Train now** and **Make this the current model** need the server's model service, and when it is not running each task's tab says so once.
 Members who do not maintain the project read that maintainers manage training.
 
 == Services of your own

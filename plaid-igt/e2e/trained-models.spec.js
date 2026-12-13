@@ -598,14 +598,15 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   await expect(page.getByText('Training started')).toBeVisible();
   expect(asked.at(-1)).toMatchObject({ action: 'train' });
 
-  // Only the kept model's row offers it, not the model in use.
+  // The table has no action column: a kept model goes into use from its page.
   const rows = block.locator('tbody tr');
-  await expect(rows.nth(0).getByRole('button', { name: 'Use this model' })).toHaveCount(0);
-  await rows.nth(1).getByRole('button', { name: 'Use this model' }).click();
+  await expect(block.getByRole('button', { name: 'Make this the current model' })).toHaveCount(0);
+  await rows.nth(1).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Make this the current model' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('The model trained on Dec 6, 2026');
-  await dialog.getByRole('button', { name: 'Use this model' }).click();
-  await expect(page.getByText('Model in use', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Make current' }).click();
+  await expect(page.getByText('Current model changed', { exact: true })).toBeVisible();
   expect(asked.at(-1)).toMatchObject({
     action: 'use',
     unitId: glossId,

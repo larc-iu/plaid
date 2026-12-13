@@ -408,11 +408,6 @@
   "Segmentation F1": "F1 de segmentation",
   "How well the morphemes match the checked ones, from 0 to 1. Higher is better.": "Accord des morphèmes avec ceux vérifiés, de 0 à 1. Plus haut, c’est mieux.",
   "{value, number}": "{value, number}",
-  "Use this model?": "Utiliser ce modèle ?",
-  "The model trained on {date} goes into use.": "Le modèle entraîné le {date} est mis en service.",
-  "This model goes into use.": "Ce modèle est mis en service.",
-  "Use this model": "Utiliser ce modèle",
-  "Model in use": "Modèle en service",
   "Not known": "Inconnu",
   "{right, number} of {words, number} ({share, number, percent})": "{right, number} sur {words, number} ({share, number, percent})",
   "Metric": "Mesure",
@@ -522,5 +517,12 @@
   "{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.": "{n, plural, one {Encore # segment vérifié} other {Encore # segments vérifiés}} avant le premier entraînement.",
   "{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.": "{n, plural, one {Encore # phrase vérifiée} other {Encore # phrases vérifiées}} avant le premier entraînement.",
   "Differs from the correct analysis": "Diffère de l’analyse correcte",
-  "Project maintainers manage training.": "Les mainteneurs du projet gèrent l’entraînement."
+  "Project maintainers manage training.": "Les mainteneurs du projet gèrent l’entraînement.",
+  "Make this the current model?": "Faire de ce modèle le modèle actuel ?",
+  "The model trained on {date} becomes the current model, offered in place of the one in use.": "Le modèle entraîné le {date} devient le modèle actuel, proposé à la place de celui en usage.",
+  "This model becomes the current model, offered in place of the one in use.": "Ce modèle devient le modèle actuel, proposé à la place de celui en usage.",
+  "Make current": "Rendre actuel",
+  "Current model changed": "Modèle actuel changé",
+  "Make this the current model": "Faire de ce modèle le modèle actuel",
+  "No score": "Aucun score"
 }

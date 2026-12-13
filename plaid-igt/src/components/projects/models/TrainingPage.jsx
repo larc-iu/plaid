@@ -57,6 +57,10 @@ export const TrainingPage = ({
   documents,
   backHref,
   backLabel,
+  canManage = false,
+  enabled = false,
+  busy = false,
+  onUse,
 }) => {
   const entry = found?.entry ?? null;
   const date = dateTime(
@@ -79,6 +83,9 @@ export const TrainingPage = ({
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && <TrainingFacts entry={entry} task={found.unit.task} />}
+      {canManage && entry?.canUse && (
+        <MakeCurrent server={server} enabled={enabled} busy={busy} onUse={onUse} />
+      )}
       <TrainingDetails
         runId={runId}
         recorded={entry ? entry.recipe : null}
@@ -101,6 +108,35 @@ export const TrainingPage = ({
           task={found?.unit.task ?? null}
         />
       ) : null}
+    </div>
+  );
+};
+
+// A maintainer's way to put this training's kept model in use. Held while the
+// server is out of reach or the field is off, saying which.
+const MakeCurrent = ({ server, enabled, busy, onUse }) => {
+  const why =
+    server.live === false
+      ? notRunningLine()
+      : !enabled
+        ? t('Training is off for this field.')
+        : null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!!why || server.live !== true || busy}
+        onClick={onUse}
+        aria-describedby={why ? 'make-current-why' : undefined}
+      >
+        {t('Make this the current model')}
+      </Button>
+      {why && (
+        <span className="text-sm text-muted-foreground" id="make-current-why">
+          {why}
+        </span>
+      )}
     </div>
   );
 };

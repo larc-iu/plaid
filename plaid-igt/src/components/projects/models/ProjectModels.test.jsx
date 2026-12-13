@@ -413,66 +413,73 @@ describe('a unit block', () => {
     expect(notifyInfo).toHaveBeenCalledWith('A training is already running.');
   });
 
-  it('puts a kept model in use from its row after a confirmation', async () => {
+  it("puts a kept model in use from its training's page after a confirmation", async () => {
     const client = fakeClient({ answer: (d) => ({ unitId: d.unitId, runId: d.runId }) });
     const update = vi.fn(async () => null);
-    const v = await mount(project(status({ g1: unit() })), { client, update });
-    await settle(v);
-    const rows = all(block(v.container), 'tbody tr');
-    // Only the kept model not in use offers it.
-    expect(rows.map((r) => !!button(r, 'Use this model'))).toEqual([false, true, false]);
-    await v.step(async () => button(rows[1], 'Use this model').click());
-    const dialog = document.body.querySelector('[role="alertdialog"]');
-    expect(dialog.textContent).toContain('Use this model?');
-    expect(dialog.textContent).toContain(
-      `The model trained on ${dateTime('2026-12-06T03:10:00Z')} goes into use.`,
-    );
-    await v.step(async () => button(dialog, 'Use this model').click());
-    await settle(v);
-    expect(client.messages.requestService.mock.calls[0][2]).toEqual({
-      action: 'use',
-      unitId: 'g1',
-      runId: 'r2',
+    const v = await mount(project(status({ g1: unit() })), {
+      client,
+      update,
+      path: '/projects/p1?tab=models&training=r2',
     });
-    expect(notifySuccess).toHaveBeenCalledWith('Model in use');
+    await settle(v);
+    await v.step(async () => button(v.container, 'Make this the current model').click());
+    const dialog = document.body.querySelector('[role="alertdialog"]');
+    expect(dialog.textContent).toContain('Make this the current model?');
+    expect(dialog.textContent).toContain(
+      `The model trained on ${dateTime('2026-12-06T03:10:00Z')} becomes the current model, offered in place of the one in use.`,
+    );
+    await v.step(async () => button(dialog, 'Make current').click());
+    await settle(v);
+    expect(client.messages.requestService.mock.calls.find((c) => c[2].action === 'use')[2]).toEqual(
+      { action: 'use', unitId: 'g1', runId: 'r2' },
+    );
+    expect(notifySuccess).toHaveBeenCalledWith('Current model changed');
     expect(update).toHaveBeenCalled();
   });
 
-  it("shows a refusal of Use this model as the service's sentence", async () => {
+  it("shows a refusal of Make this the current model as the service's sentence", async () => {
     const client = fakeClient({
-      answer: () => {
-        throw new Error('A training is running. Try again when it ends.');
+      answer: (d) => {
+        if (d.action === 'use') throw new Error('A training is running. Try again when it ends.');
+        return {};
       },
     });
-    const v = await mount(project(status({ g1: unit() })), { client });
+    const v = await mount(project(status({ g1: unit() })), {
+      client,
+      path: '/projects/p1?tab=models&training=r2',
+    });
     await settle(v);
-    await v.step(async () => button(block(v.container), 'Use this model').click());
+    await v.step(async () => button(v.container, 'Make this the current model').click());
     const dialog = document.body.querySelector('[role="alertdialog"]');
-    await v.step(async () => button(dialog, 'Use this model').click());
+    await v.step(async () => button(dialog, 'Make current').click());
     await settle(v);
     expect(notifyInfo).toHaveBeenCalledWith('A training is running. Try again when it ends.');
     expect(notifyError).not.toHaveBeenCalled();
   });
 
-  it('offers Use this model on every kept model the history gives, and to maintainers only', async () => {
-    const kept = Array.from({ length: 12 }, (_, i) => ({
-      ...HISTORY[1],
-      runId: `k${i}`,
-      finishedAt: `2026-10-${String(i + 1).padStart(2, '0')}T03:10:00Z`,
-    }));
-    const p = project(status({ g1: unit({ history: [HISTORY[0], ...kept] }) }));
-    const v = await mount(p);
+  it('offers Make this the current model only on a kept model, to maintainers, and says why it is held', async () => {
+    const at2 = '/projects/p1?tab=models&training=r2';
+    const p = project(status({ g1: unit() }));
+    const v = await mount(p, { path: at2 });
     await settle(v);
-    expect(
-      all(block(v.container), 'button').filter((b) => b.textContent === 'Use this model'),
-    ).toHaveLength(12);
-    const w = await mount(p, { canManage: false });
+    expect(button(v.container, 'Make this the current model').disabled).toBe(false);
+    // The trainings table has no action column.
+    const w = await mount(p);
     await settle(w);
     expect(button(w.container, 'Use this model')).toBe(null);
-    const x = await mount(
-      project(status({ g1: unit({ history: HISTORY.map((e) => ({ ...e, canUse: false })) }) })),
+    expect(button(w.container, 'Make this the current model')).toBe(null);
+    const x = await mount(p, { path: at2, canManage: false });
+    await settle(x);
+    expect(button(x.container, 'Make this the current model')).toBe(null);
+    const y = await mount(p, { path: '/projects/p1?tab=models&training=r3' });
+    await settle(y);
+    expect(button(y.container, 'Make this the current model')).toBe(null);
+    const off = await mount(project(status({ g1: unit() }), {}), { path: at2 });
+    await settle(off);
+    expect(button(off.container, 'Make this the current model').disabled).toBe(true);
+    expect(off.container.querySelector('#make-current-why').textContent).toBe(
+      'Training is off for this field.',
     );
-    expect(button(block(x.container), 'Use this model')).toBe(null);
   });
 
   it('says once per section that the server is not running, and each held button points there', async () => {
@@ -488,7 +495,6 @@ describe('a unit block', () => {
       expect(train.getAttribute('aria-describedby')).toBe(lines[0].id);
       expect(train.title).toBe('The model server is not running.');
     }
-    expect(button(block(v.container), 'Use this model').disabled).toBe(true);
   });
 
   it('tells a member that project maintainers manage training', async () => {
@@ -510,7 +516,6 @@ describe('a unit block', () => {
       'Its model is not offered in Auto-analyze while training is off.',
     ]);
     expect(button(b, 'Train now')).toBe(null);
-    expect(button(b, 'Use this model').disabled).toBe(true);
     expect(b.querySelector('table')).not.toBe(null);
     const w = await mount(project(status({ g1: unit({ state: 'off', history: [] }) }), {}));
     expect(block(w.container).querySelector('table')).toBe(null);
@@ -756,7 +761,7 @@ describe("a field's switch", () => {
 });
 
 describe('the trainings table', () => {
-  it('lists the trainings newest first, a row with a report linking to its page', async () => {
+  it('lists the trainings newest first, each row linking to its page', async () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     const rows = all(block(v.container), 'tbody tr');
     expect(rows.map((r) => texts(r, 'td'))).toEqual([
@@ -769,7 +774,7 @@ describe('the trainings table', () => {
         'More checked sentences',
       ],
       [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Test set changed'],
-      [dateTime('2026-11-29T03:00:00Z'), '', '', '', 'Failed', ''],
+      [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
       '/projects/p1?tab=models&models=gloss&training=r2',
@@ -777,7 +782,10 @@ describe('the trainings table', () => {
     expect(all(rows[1], 'a')).toHaveLength(6);
     // The date of a row that opens is drawn as a link, like a document name.
     expect(rows[1].querySelector('a span').className).toContain('underline');
-    expect(rows[2].querySelector('a')).toBe(null);
+    // A failed training opens its page too, which says why it failed.
+    expect(rows[2].querySelector('a').getAttribute('href')).toBe(
+      '/projects/p1?tab=models&models=gloss&training=r1',
+    );
   });
 });
 

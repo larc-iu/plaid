@@ -39,8 +39,7 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  * model is not served. A translation field with no language cannot be
  * switched on, and links to `settingsHref`, where the language is set.
  * `fieldLanguage` is the field's confirmed language now, or null.
- * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
- * entry)` do the asking. `busy` holds every button while a request is out.
+ * `server` is `{live}` (null while unknown). `onTrain` does the asking. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page. `checkedAt` is when the status
  * was last published.
  */
@@ -55,7 +54,6 @@ export const UnitBlock = ({
   server,
   busy,
   onTrain,
-  onUse,
   trainingHref,
   checkedAt,
 }) => {
@@ -339,13 +337,7 @@ export const UnitBlock = ({
       {unit.history.length > 0 && (
         <div className="mt-4">
           <h4 className="mb-2 text-sm font-semibold">{t('Trainings')}</h4>
-          <TrainingsTable
-            unit={unit}
-            scope={scope}
-            href={trainingHref}
-            onUse={canManage ? (entry) => onUse(unit, entry) : null}
-            disabled={disabled}
-          />
+          <TrainingsTable unit={unit} scope={scope} href={trainingHref} />
         </div>
       )}
     </section>

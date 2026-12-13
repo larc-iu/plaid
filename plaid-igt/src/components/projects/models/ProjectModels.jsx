@@ -128,17 +128,20 @@ export const ProjectModels = ({
   const use = async (unit, entry) => {
     const date = dateTime(entry.finishedAt ?? entry.startedAt);
     const ok = await confirm({
-      title: t('Use this model?'),
+      title: t('Make this the current model?'),
       description: date
-        ? t('The model trained on {date} goes into use.', { date })
-        : t('This model goes into use.'),
-      confirmLabel: t('Use this model'),
+        ? t(
+            'The model trained on {date} becomes the current model, offered in place of the one in use.',
+            { date },
+          )
+        : t('This model becomes the current model, offered in place of the one in use.'),
+      confirmLabel: t('Make current'),
     });
     if (!ok) return;
     setBusy(true);
     try {
       await server.request({ action: 'use', unitId: unit.unitId, runId: entry.runId });
-      notifySuccess(t('Model in use'));
+      notifySuccess(t('Current model changed'));
       await onProjectUpdate?.();
     } catch (err) {
       refused(err);
@@ -170,6 +173,10 @@ export const ProjectModels = ({
             else p.set('models', backTask);
           })}
           backLabel={TASK_LABELS[backTask] ? t(TASK_LABELS[backTask]) : t('Documents')}
+          canManage={canManage}
+          enabled={found ? switches.isOn(found.unit.layerId) : false}
+          busy={busy}
+          onUse={found?.entry ? () => use(found.unit, found.entry) : undefined}
         />
       </div>
     );
@@ -249,7 +256,6 @@ export const ProjectModels = ({
                   server={server}
                   busy={busy}
                   onTrain={train}
-                  onUse={use}
                   trainingHref={trainingHref}
                   checkedAt={status?.checkedAt}
                 />
