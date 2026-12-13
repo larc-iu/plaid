@@ -8,7 +8,6 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -124,41 +123,27 @@ def test_preflight_refuses_another_tokenizer(tmp_path):
 
 
 def test_check_installed_names_the_missing_libraries(monkeypatch):
-    monkeypatch.setattr(nllb, 'missing_libraries', lambda method: ['transformers'])
-    with pytest.raises(SystemExit, match=r'lacks \(transformers\)'):
-        NllbPlugin().check_installed()
-
-
-def test_lora_needs_peft_and_full_does_not(monkeypatch):
     real = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, 'find_spec', lambda m: None if m == 'peft' else real('json'))
-    assert nllb.missing_libraries('lora') == ['peft'] and nllb.missing_libraries('full') == []
-    with pytest.raises(SystemExit, match=r'NLLB \(lora\) needs torch, transformers and peft.*\(peft\)'):
+    assert nllb.missing_libraries() == ['peft']
+    with pytest.raises(SystemExit, match=r'NLLB needs torch, transformers and peft, .*lacks \(peft\)'):
         NllbPlugin().check_installed()
-    settings.use(replace(settings.DEFAULTS, nllb=replace(settings.DEFAULTS.nllb, method='full')))
-    try:
-        NllbPlugin().check_installed()
-    finally:
-        settings.use(settings.DEFAULTS)
 
 
-# --- LoRA and the methods --------------------------------------------------------------
+# --- LoRA ------------------------------------------------------------------------------
 
-def with_nllb(**kw):
-    settings.use(replace(settings.DEFAULTS, nllb=replace(settings.DEFAULTS.nllb, **kw)))
-
-
-def test_lora_is_the_default_and_its_settings_read(tmp_path):
+def test_lora_settings_read_and_method_is_unknown(tmp_path):
     d = settings.DEFAULTS.nllb
-    assert (d.method, d.lora_rank, d.lora_alpha, d.lora_dropout) == ('lora', 16, 32, 0.05)
+    assert (d.lora_rank, d.lora_alpha, d.lora_dropout) == (16, 32, 0.05)
     assert d.lora_target_modules == ('q_proj', 'v_proj', 'k_proj', 'out_proj')
-    assert (d.learning_rate, d.lora_learning_rate, d.warmup_epochs) == (1e-4, 5e-4, 1.0)
+    assert (d.learning_rate, d.warmup_epochs) == (5e-4, 1.0)
     path = tmp_path / 'settings.toml'
-    path.write_text('[nllb]\nmethod = "full"\nlora_rank = 8\nlora_target_modules = ["q_proj", "v_proj"]\n'
-                    'warmup_epochs = 0\n', encoding='utf-8')
+    path.write_text('[nllb]\nlora_rank = 8\nlora_target_modules = ["q_proj", "v_proj"]\nwarmup_epochs = 0\n',
+                    encoding='utf-8')
     s = settings.load(path).nllb
-    assert (s.method, s.lora_rank, s.lora_target_modules, s.warmup_epochs) == ('full', 8, ('q_proj', 'v_proj'), 0)
-    for text, message in (('method = "half"', "nllb.method must be one of 'lora', 'full'"),
+    assert (s.lora_rank, s.lora_target_modules, s.warmup_epochs) == (8, ('q_proj', 'v_proj'), 0)
+    for text, message in (('method = "lora"', 'unknown setting nllb.method'),
+                          ('lora_learning_rate = 1e-3', 'unknown setting nllb.lora_learning_rate'),
                           ('lora_target_modules = []', 'nllb.lora_target_modules must be a list of names'),
                           ('lora_target_modules = "q_proj"', 'must be a list of names'),
                           ('lora_dropout = 1', 'nllb.lora_dropout must be at least 0 and below 1'),
@@ -168,43 +153,31 @@ def test_lora_is_the_default_and_its_settings_read(tmp_path):
             settings.load(path)
 
 
-def test_the_recipe_records_the_method_and_lora_settings(tmp_path):
+def test_the_recipe_records_the_lora_settings(tmp_path):
     got = {(g, k): v for g, k, v in NllbPlugin(home=tmp_path, device='cuda:1').recipe(examples(20), 'en')}
-    assert got[('training', 'method')] == 'lora' and got[('training', 'learningRate')] == 5e-4
+    assert got[('training', 'learningRate')] == 5e-4 and ('training', 'method') not in got
     assert (got[('lora', 'rank')], got[('lora', 'alpha')], got[('lora', 'dropout')]) == (16, 32, 0.05)
     assert got[('lora', 'targetModules')] == 'q_proj,v_proj,k_proj,out_proj'
     assert got[('environment', 'device')] == 'cuda:1' and ('libraries', 'peft') in got
-    with_nllb(method='full')
-    try:
-        got = {(g, k): v for g, k, v in NllbPlugin(home=tmp_path).recipe(examples(20), 'en')}
-    finally:
-        settings.use(settings.DEFAULTS)
-    assert got[('training', 'method')] == 'full' and got[('training', 'learningRate')] == 1e-4
-    assert not any(g == 'lora' for g, _k in got) and ('libraries', 'peft') not in got
 
 
-def test_the_manifest_records_the_method_base_and_adapter(tmp_path):
-    m = nllb.manifest_of(method='lora', language='en', target='eng_Latn', base='abc', gloss_field_id=None,
+def test_the_manifest_records_the_base_and_the_adapter(tmp_path):
+    m = nllb.manifest_of(language='en', target='eng_Latn', base='abc', gloss_field_id=None,
                          best_epoch=2, calibration_chrf=40.0, epochs=[], device='cpu')
-    assert (m['method'], m['base_model'], m['base_digest']) == ('lora', nllb.BASE_MODEL, 'abc')
+    assert (m['base_model'], m['base_digest']) == (nllb.BASE_MODEL, 'abc') and 'method' not in m
     assert m['lora'] == {'rank': 16, 'alpha': 32, 'dropout': 0.05,
                          'target_modules': ['q_proj', 'v_proj', 'k_proj', 'out_proj']}
-    full = nllb.manifest_of(method='full', language='en', target='eng_Latn', base='abc', gloss_field_id=None,
-                            best_epoch=2, calibration_chrf=40.0, epochs=[], device='cpu')
-    assert 'lora' not in full
 
 
-def test_a_lora_model_refuses_another_base_model(tmp_path):
+def test_a_model_refuses_another_base_model(tmp_path):
     p = NllbPlugin(home=tmp_path)
-    m = {'method': 'lora', 'base_model': nllb.BASE_MODEL, 'base_digest': None}
+    m = {'base_model': nllb.BASE_MODEL, 'base_digest': None}
     assert 'not there' in nllb.base_mismatch(m, p.base_folder)
     base_model(p.base_folder)
     here = nllb.base_digest(p.base_folder)
     assert nllb.base_mismatch({**m, 'base_digest': here}, p.base_folder) is None
     assert 'another copy' in nllb.base_mismatch({**m, 'base_digest': '0' * 16}, p.base_folder)
     assert nllb.base_mismatch({**m, 'base_model': 'x/y'}, p.base_folder).startswith('This model was trained on x/y')
-    # A full model holds every weight and needs no base model.
-    assert nllb.base_mismatch({'method': 'full', 'base_digest': '0' * 16}, p.base_folder) is None
     # load refuses before any library is imported.
     art = tmp_path / 'model'
     art.mkdir()

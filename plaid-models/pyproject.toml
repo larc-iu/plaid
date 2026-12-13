@@ -30,7 +30,7 @@ cwomp = [
 ]
 # What the nllb plug-in imports. transformers from 4.38, which saves
 # safetensors by default and reads NLLB's fast tokenizer with src_lang and
-# tgt_lang. peft for the default method, LoRA. sacrebleu is not needed:
+# tgt_lang. peft for the LoRA adapter it trains. sacrebleu is not needed:
 # plaid_models.metrics computes chrF and BLEU itself.
 nllb = [
     "torch>=2.0.0",

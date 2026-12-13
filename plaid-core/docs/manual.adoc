@@ -2876,17 +2876,15 @@ A model is offered to the IGT app only while the field's language is the one it 
 The object language is not one NLLB knows, so every project's source side goes by the same NLLB code, and fine-tuning teaches the model what it stands for.
 Each sentence is read as its words, with its glosses from the project's first gloss field when it has any.
 
-By default NLLB is fine-tuned with LoRA: a small adapter is trained beside the base model, which stays as it was.
-`method = "full"` in the `[nllb]` settings trains every weight of the model instead.
-A LoRA model loads on the base model in the home folder and refuses to load on any other copy, so a new download of the base model means training every translation field again.
+NLLB is fine-tuned with LoRA: the plug-in trains a small adapter and leaves the base model as it is.
+A model loads on the base model in the home folder and refuses to load on any other copy, so a new download of the base model means training every translation field again.
 A tenth of each training's sentences (by default) is set aside to choose the best epoch by chrF, and training stops after three epochs without a better one.
 
 A model is scored on its held-out sentences by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
 BLEU counts words between spaces, so it means little for a language written without them, such as Chinese, Japanese, Thai, Lao, Khmer or Burmese, and chrF is the score to read there.
 
 The base model takes about 2.5 GB in the home folder, once for every project.
-A LoRA model takes a few tens of MB.
-A fully fine-tuned model takes about 2.5 GB, and a field keeps up to three at once (the model in use, the one before it, and a candidate while it trains), so allow about 7.5 GB for each project trained this way.
+Each trained model takes a few tens of MB.
 `--translation-plugin memory` is a small model for testing, which runs on a CPU in a moment and needs no download.
 
 === The split and its overrides
@@ -2952,9 +2950,7 @@ small_corpus_sentences = 100     # at least 0
 calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1
 epochs = 30                # the most epochs a training runs, at least 1
 patience = 3               # epochs without a better calibration chrF before training stops, at least 1
-method = "lora"            # "lora" trains an adapter beside the base model, "full" trains every weight
-learning_rate = 1e-4       # the learning rate of full fine-tuning, above 0
-lora_learning_rate = 5e-4  # the learning rate of LoRA, above 0
+learning_rate = 5e-4       # the learning rate of the LoRA adapter, above 0
 lora_rank = 16             # the adapter's rank, at least 1
 lora_alpha = 32            # the adapter's scaling, at least 1
 lora_dropout = 0.05        # dropout on the adapter's input, at least 0 and below 1
