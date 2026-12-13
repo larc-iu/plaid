@@ -105,14 +105,13 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', a
     return dialog;
   };
   let dialog = await openDialog();
-  // Four step toggles (translations, copy previous analyses, propose
-  // segmentation and glosses, link to the lexicon); the linking method shows
-  // for the last one. The project has a lexicon and no translation or
-  // analysis service online, so those steps are disabled. With only the
-  // built-in linker available the method is stated rather than offered as a
-  // one-item dropdown.
+  // Four step lines (previous analyses, morphemes and glosses, lexicon
+  // links, translations), each with its method. The project has a lexicon
+  // and no translation or analysis service online, so those steps are
+  // disabled. With only the built-in linker available the method is stated
+  // rather than offered as a one-item dropdown.
   await expect(dialog.getByRole('checkbox')).toHaveCount(4);
-  await expect(dialog).toContainText('Built-in (precedent and unique matches)');
+  await expect(dialog.getByRole('group', { name: 'Lexicon links' })).toContainText('Built-in');
   // The footer dismiss; the corner X carries the same accessible name.
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -121,7 +120,7 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', a
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await page.locator('button.igt-vocab__hint').count()).toBe(0);
   dialog = await openDialog();
-  await dialog.getByRole('button', { name: 'Run' }).click();
+  await dialog.getByRole('button', { name: /^Run \d+ steps?$/ }).click();
   const toasts = [];
   page.on('console', () => {});
   const seenToasts = new Set();

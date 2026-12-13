@@ -1,9 +1,11 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { createScratchProject, makeClient } from './fixtureProject.js';
 
-// "Overwrite human-edited annotations" covers one run. The Auto-analyze
-// dialog stays mounted on the Analyze tab and only opens and closes, and a
-// tick there was still on at the next opening (REV-RERUN M3). A probe
+// A service's `overwrite` covers one run. The Auto-analyze dialog stays
+// mounted on the Analyze tab and only opens and closes, and a tick there was
+// still on at the next opening (REV-RERUN M3). The dialog labels it by what
+// the step replaces, under Options, and says it on the step's line while
+// Options is closed. A probe
 // analysis service declaring `overwrite` is registered for the spec, in a
 // throwaway project.
 
@@ -62,9 +64,10 @@ async function openAutoAnalyze(page) {
   await page.getByRole('button', { name: /Auto-analyze/ }).click();
   const dialog = page.getByRole('dialog', { name: /Auto-analyze/ });
   await expect(dialog).toBeVisible();
-  const step = dialog.getByRole('checkbox', { name: /Propose segmentation and glosses/ });
+  const step = dialog.getByRole('checkbox', { name: 'Morphemes and glosses' });
   await expect(step).toBeEnabled({ timeout: 15000 });
   await step.setChecked(true);
+  await dialog.getByRole('button', { name: 'Options', exact: true }).click();
   return dialog;
 }
 
@@ -75,10 +78,15 @@ test('Overwrite in Auto-analyze is off again each time the dialog opens', async 
 
   let dialog = await openAutoAnalyze(page);
   const overwrite = () =>
-    dialog.getByRole('switch', { name: 'Overwrite human-edited annotations' });
+    dialog.getByRole('switch', { name: 'Replace analyses a person made, verified or copied' });
   await expect(overwrite()).not.toBeChecked();
   await overwrite().click();
   await expect(overwrite()).toBeChecked();
+  // Options closed, the step's line says it.
+  const fact = 'Replaces analyses a person made, verified or copied.';
+  await expect(dialog).not.toContainText(fact);
+  await dialog.getByRole('button', { name: 'Options', exact: true }).click();
+  await expect(dialog.getByRole('group', { name: 'Morphemes and glosses' })).toContainText(fact);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 

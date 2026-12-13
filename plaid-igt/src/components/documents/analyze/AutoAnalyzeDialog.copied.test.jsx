@@ -20,6 +20,7 @@ vi.mock('@ui/hooks/useServiceRequest.js', () => ({
   }),
 }));
 vi.mock('@ui/hooks/useServiceSpot.js', () => ({
+  useDisarmOnShow: () => {},
   useServiceSpot: () => ({
     service: { serviceId: 'svc', serviceName: 'Svc' },
     params: { errors: {}, coerced: () => ({ overwrite: true }) },
@@ -36,7 +37,8 @@ vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({
   ),
 }));
 vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
-  ServiceMethodRow: () => null,
+  ServiceMethodChoice: () => null,
+  ServiceMethodOptions: () => null,
 }));
 const runBuiltinAnalysis = vi.fn();
 vi.mock('@/domain/autoPass', () => ({ runBuiltinAnalysis: (...a) => runBuiltinAnalysis(...a) }));

@@ -944,19 +944,42 @@ While that popover is open, Shift+click a word to add it to the expression or ta
 Most of the words in a running text are repeats, and much of the rest can be guessed at.
 **Auto-analyze**, a button on the Analyze tab's toolbar, makes that first pass over a whole document so that your time goes into checking rather than typing.
 It runs up to four steps in order, each of which you can switch on or off.
-Everything it produces shows in violet until you accept or discard it (see <<_provenance>>), and nothing a person has written is ever changed.
+Everything it produces shows in violet until you accept or discard it (see <<_provenance>>), and nothing a person has written is changed unless a replace option is on (see <<_auto_analyze_options>>).
 
 == The four steps
 
-1. **Propose translations.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
-2. **Copy previous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
-3. **Propose segmentation and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
-4. **Link to the lexicon.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs last so that it can link the stems step 3 produced. Needs the project to have a vocabulary.
+The dialog lists the steps in the order they run:
 
-A service step is unavailable when no service for it is online.
+1. **Previous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
+2. **Morphemes and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
+3. **Lexicon links.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs after step 2 so that it can link the stems step 2 produced. Needs the project to have a vocabulary.
+4. **Translations.** A translation service drafts a free translation for every sentence. It runs last because it reads the glosses the steps before it wrote. Needs a connected translation service.
+
+An analysis service reads the free translation too, the one in the document when the run starts.
+A translation drafted in one run reaches the analysis in the next.
+
+Each step is one line: its switch, its name and its method.
+A method chosen from several is a list, and a step with one method states it.
+The information button at the end of a line says what the step does and what its method is.
+The dialog's title gives the number of sentences in the document, and **Run** the number of steps the run takes.
+A service step is unavailable when no service for it is online, and its line says so.
 An analysis service writes its glosses into the morpheme field whose lexicon field is the entry's gloss.
 A translation service writes into the sentence field whose role is the translation, or the field chosen in the dialog.
 With no such field the dialog asks for one.
+
+[[_auto_analyze_options]]
+== Options
+
+**Options**, under the steps, is closed when the dialog opens.
+It holds the options of each step's method, and the replace options:
+
+* **Replace analyses a person made, verified or copied**, for **Morphemes and glosses**.
+* **Replace translations a person wrote or verified**, for **Translations**.
+* **Replace links a person made or verified**, for a linking service that offers it.
+
+A replace option covers one run.
+It is off again the next time the dialog opens, unless the project's default for the service turns it on (see <<_settings_services>>).
+While **Options** is closed, the line of a step with a replace option on says so, and so does the line of a step whose options differ from the defaults.
 
 == A run
 
@@ -975,7 +998,7 @@ Then review the result with the review keys (see <<_reviewing_marked_values>>).
 
 == Copying previous analyses
 
-Step 2 reuses your own work, in the manner of FieldWorks' guesses from previous analyses.
+The **Previous analyses** step reuses your own work, in the manner of FieldWorks' guesses from previous analyses.
 A word receives a copy only when it is **unanalyzed**: still a single morpheme identical to the word, with no annotation values and no lexicon link.
 A word you have segmented, glossed, or linked, even partly, is never touched.
 
@@ -988,7 +1011,7 @@ What a copy carries is set per project under **Settings → Services** (see <<_s
 
 == Linking to the lexicon
 
-The built-in linking rule of step 4 works word by word and morpheme by morpheme:
+The built-in linking rule of the **Lexicon links** step works word by word and morpheme by morpheme:
 
 * A form that has been linked before follows **precedent**: the entry that form has most often been linked to in the project, counting only the links a person made or confirmed.
 * A form never linked before is linked to the lexicon entry with the same form, if there is one.
@@ -1726,15 +1749,15 @@ There are six integration points:
 | Proposes where the utterances are in a recording. The built-in runs in your browser (see <<_speech_detection>>).
 
 | **Translation**
-| **Auto-analyze**, step 1
+| **Auto-analyze**, **Translations**
 | Proposes a free translation for each sentence. The bundled example uses a language model. A server can also train a model on the project itself (see <<_trained_models>>).
 
 | **Analysis**
-| **Auto-analyze**, step 3
+| **Auto-analyze**, **Morphemes and glosses**
 | Proposes a morpheme segmentation and glosses for every word. There is no built-in. Two examples are bundled: PolyGloss, and a language model given the project's own analyses as examples. A server can also train models on the project itself (see <<_trained_models>>).
 
 | **Auto-link vocabulary**
-| **Auto-analyze**, step 4
+| **Auto-analyze**, **Lexicon links**
 | Proposes vocabulary links for unlinked words and morphemes. The built-in rule follows your project's own precedent.
 |===
 
@@ -2256,7 +2279,7 @@ A default can carry default options too, and people can still switch per use.
 Each task also has **default fields**, the fields a service writes into or reads, such as the gloss field an analysis service fills and the translation it reads.
 Setup sets them from the fields it makes.
 
-The **Copy previous analyses** card says whether Auto-analyze ticks its copy step by default.
+The **Copy previous analyses** card says whether Auto-analyze ticks its **Previous analyses** step by default.
 It also says what a copy takes from a word's previous analyses: its segmentation, its links, its field values, or any combination.
 
 = Sharing and Permissions
@@ -2777,7 +2800,7 @@ An entry in a vocabulary linked to a UMR project also has a **UMR** band, below 
 
 === Copying previous analyses
 
-Besides the open document, step 2 reads up to 25 other documents of the project, those with the most words it is looking for.
+Besides the open document, the **Previous analyses** step reads up to 25 other documents of the project, those with the most words it is looking for.
 A document of more than 10,000 words is read only when there are not 25 shorter ones.
 
 === Linking to the lexicon
@@ -2788,7 +2811,7 @@ The built-in rule replaces only links nobody has confirmed:
 * links copied with an earlier analysis,
 * links to an entry that no longer has the word's or morpheme's form.
 
-On a word step 2 copied, the rule keeps the links the copy brought and links only what has none.
+On a word the **Previous analyses** step copied, the rule keeps the links the copy brought and links only what has none.
 
 In a project with more links than the server counts at once, the rule links a word or morpheme only when the lexicon has exactly one entry of its form, and Auto-analyze says how many it did not link.
 The entries in the **Alt+↓** list are then ordered by the open document's links alone.

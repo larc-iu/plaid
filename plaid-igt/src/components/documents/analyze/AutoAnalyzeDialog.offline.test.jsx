@@ -21,6 +21,7 @@ vi.mock('@ui/hooks/useServiceRequest.js', () => ({
   }),
 }));
 vi.mock('@ui/hooks/useServiceSpot.js', () => ({
+  useDisarmOnShow: () => {},
   useServiceSpot: () => ({
     service: null,
     params: { errors: {}, coerced: () => ({}) },
@@ -37,7 +38,8 @@ vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({
   ),
 }));
 vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
-  ServiceMethodRow: () => null,
+  ServiceMethodChoice: () => null,
+  ServiceMethodOptions: () => null,
 }));
 vi.mock('@/domain/autoPass', () => ({
   runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0, linked: 0 })),
@@ -85,9 +87,12 @@ describe('an Auto-analyze step that cannot run', () => {
   it('shows unchecked though it was chosen last time', async () => {
     const view = await mount();
     const box = (label) => view.container.querySelector(`input[aria-label="${label}"]`);
-    expect(box('Propose translations').checked).toBe(false);
-    expect(box('Propose translations').disabled).toBe(true);
-    expect(box('Copy previous analyses').checked).toBe(true);
+    expect(box('Translations').checked).toBe(false);
+    expect(box('Translations').disabled).toBe(true);
+    expect(view.container.textContent).toContain('No translation service is online.');
+    expect(box('Lexicon links').checked).toBe(false);
+    expect(view.container.textContent).toContain('This project has no lexicon.');
+    expect(box('Previous analyses').checked).toBe(true);
     await view.unmount();
   });
 });

@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
-import { TASKS } from '@larc-iu/plaid-client';
+import { ChevronDown, ChevronRight, Info, Sparkles } from 'lucide-react';
+import { TASKS, getServiceSummary } from '@larc-iu/plaid-client';
 import { notifySuccess, notifyError, notifyInfo, notifyWarning } from '@/utils/feedback';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
-import { useServiceSpot } from '@ui/hooks/useServiceSpot.js';
+import { useDisarmOnShow, useServiceSpot } from '@ui/hooks/useServiceSpot.js';
 import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
-import { ServiceMethodRow } from '@ui/components/services/ServiceMethodRow.jsx';
+import {
+  ServiceMethodChoice,
+  ServiceMethodOptions,
+} from '@ui/components/services/ServiceMethodRow.jsx';
+import { Button } from '@ui/components/ui/button.jsx';
+import { Label } from '@ui/components/ui/label.jsx';
+import { Switch } from '@ui/components/ui/switch.jsx';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover.jsx';
+import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
 import { runBuiltinAnalysis } from '@/domain/autoPass';
 import { BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
 import { morphemesEnabled, resolveAutoAnalysis } from '@/domain/igtConfig';
@@ -22,22 +30,27 @@ const STEPS_STORAGE_KEY = 'plaid_igt_auto_analyze_steps';
 const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 
 // Auto-analyze: one dialog, four ordered steps, each toggleable, one Run.
-//   1. translate — a service advertising the `translate` task fills the
-//      sentence-scope translation field, first because the analyzers take
-//      the free translation as input;
-//   2. copy previous analyses (built-in analysis memory) — words that already
+// The dialog lists them in the order they run:
+//   1. copy previous analyses (built-in analysis memory) — words that already
 //      have an uncontested project-wide analysis get it copied, so the model
 //      only sees what precedent can't answer;
-//   3. propose segmentation + glosses — a service advertising the `analyze`
+//   2. propose segmentation + glosses — a service advertising the `analyze`
 //      task (e.g. PolyGloss), over the whole document;
-//   4. link to the lexicon — the built-in precedent-or-unique rule or a
-//      `link-vocab` service, last so it can resolve the model's stems.
+//   3. link to the lexicon — the built-in precedent-or-unique rule or a
+//      `link-vocab` service, after the model so it can resolve its stems;
+//   4. translate — a service advertising the `translate` task fills the
+//      sentence-scope translation field, last because a translation service
+//      reads the glosses (copied and proposed) for context. An analysis
+//      service reads the free translation too, so the two depend on each
+//      other: the analyzer gets the translation already in the document, and
+//      a machine translation from this run feeds the next run's analysis.
 // Every step writes provenance-stamped material that renders violet until a
 // person confirms it.
 //
 // This is the one composite in the app: four runs under one Run button. It
 // wears the same shell as the single-spot dialogs (ServiceRunDialog), and each
-// step's method is the same ServiceMethodRow the others use. The dialog closes
+// step's method is drawn by the parts of the ServiceMethodRow the others use:
+// the method on the step's line, its options in a collapsed Options. The dialog closes
 // when the run starts, and the banner over the document shows it with its
 // steps, because a four-step run that reports one percentage cannot say which
 // minute of the wait you are in.
@@ -92,7 +105,15 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   });
   // The built-in method's label is shown as given, so it is said here, once.
   const linkBuiltins = useMemo(
-    () => [{ name: BUILTIN_LINK_PRECEDENT, label: t('Built-in (precedent and unique matches)') }],
+    () => [
+      {
+        name: BUILTIN_LINK_PRECEDENT,
+        label: t('Built-in'),
+        description: t(
+          'Built-in: links each form to the entry people linked it to most often, or else to the one entry of that form.',
+        ),
+      },
+    ],
     [],
   );
   const linkSpot = useServiceSpot({
@@ -116,8 +137,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // project's built-in-analysis settings, the model step defaults on whenever
   // a service is online, linking defaults on when the project has a lexicon.
   const [steps, setSteps] = useState({ translate: true, copy: true, analyze: true, link: true });
+  // Options starts closed each time the dialog opens.
+  const [optionsOpen, setOptionsOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
+    setOptionsOpen(false);
     const saved = readSteps();
     setSteps({
       translate: saved.translate ?? true,
@@ -147,12 +171,12 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // ticks through, so what is promised and what is reported cannot drift.
   const plan = useMemo(() => {
     const out = [];
-    if (translateOn) out.push({ key: 'translate', label: t('Propose translations') });
     if (steps.copy) out.push({ key: 'copy', label: t('Copy previous analyses') });
     if (analyzeOn) out.push({ key: 'analyze', label: t('Propose segmentation and glosses') });
     if (linkOn) out.push({ key: 'link', label: t('Link to the lexicon') });
+    if (translateOn) out.push({ key: 'translate', label: t('Propose translations') });
     return out;
-  }, [translateOn, steps.copy, analyzeOn, linkOn]);
+  }, [steps.copy, analyzeOn, linkOn, translateOn]);
 
   const blockingErrors = useMemo(() => {
     const out = [];
@@ -287,38 +311,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       if (!left) clearRunRecord(doc.id);
     };
     try {
-      // 1. translate (service)
-      if (translateOn) {
-        at('translate');
-        const service = translateSpot.service;
-        const result = await ask(
-          project.id,
-          doc.id,
-          service.serviceId,
-          { ...translateSpot.params.coerced(), ...identifiers },
-          {
-            successTitle: t('Translation complete'),
-            successMessage: t('{name} finished.', { name: service.serviceName }),
-            errorTitle: t('Failed to translate'),
-            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-            stoppedTitle: runLabel,
-            onRequestId: recordStep('translate', TASKS.TRANSLATE),
-            quiet,
-            onProgress,
-            timeout: ANALYZE_TIMEOUT_MS,
-          },
-        );
-        // Left meanwhile: the record stays for the page that comes back, which
-        // reads the document and names the steps that did not run.
-        if (left) return;
-        // What ran before the stop is in the document, and the request
-        // hook's toast says so: it is read again while the lock is held.
-        if (stopped(result)) return await reload();
-        await reload();
-        note(translateParts(result));
-      }
-      if (halted()) return halt();
-      // 2. copy previous analyses (built-in). The words it writes are the
+      // 1. copy previous analyses (built-in). The words it writes are the
       // model step's to leave alone, Overwrite or not: the model only sees what
       // precedent cannot answer.
       let copiedWordIds = [];
@@ -358,7 +351,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         }
       }
       if (halted()) return halt();
-      // 3. propose segmentation + glosses (service)
+      // 2. propose segmentation + glosses (service)
       if (analyzeOn) {
         at('analyze');
         const service = analyzeSpot.service;
@@ -392,7 +385,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(analyzeParts(result));
       }
       if (halted()) return halt();
-      // 4. link to the lexicon
+      // 3. link to the lexicon
       if (linkOn) {
         if (linkSpot.isBuiltin) {
           builtinStep('link');
@@ -404,7 +397,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           } = await runBuiltinAnalysis(doc, {
             link: true,
             copy: false,
-            // The words step 2 analyzed keep the links that came with them,
+            // The words step 1 analyzed keep the links that came with them,
             // and what it left unlinked is linked now (H5-5).
             leave: copiedWordIds,
             onProgress,
@@ -466,6 +459,38 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           wrote = true;
         }
       }
+      if (halted()) return halt();
+      // 4. translate (service), last: it reads the glosses the steps before
+      // it wrote.
+      if (translateOn) {
+        at('translate');
+        const service = translateSpot.service;
+        const result = await ask(
+          project.id,
+          doc.id,
+          service.serviceId,
+          { ...translateSpot.params.coerced(), ...identifiers },
+          {
+            successTitle: t('Translation complete'),
+            successMessage: t('{name} finished.', { name: service.serviceName }),
+            errorTitle: t('Failed to translate'),
+            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
+            stoppedTitle: runLabel,
+            onRequestId: recordStep('translate', TASKS.TRANSLATE),
+            quiet,
+            onProgress,
+            timeout: ANALYZE_TIMEOUT_MS,
+          },
+        );
+        // Left meanwhile: the record stays for the page that comes back, which
+        // reads the document and names the steps that did not run.
+        if (left) return;
+        // What ran before the stop is in the document, and the request
+        // hook's toast says so: it is read again while the lock is held.
+        if (stopped(result)) return await reload();
+        await reload();
+        note(translateParts(result));
+      }
       if (left) return;
       const { level, title, message } = partsNotice({ parts, wrote });
       (level === 'success' ? notifySuccess : notifyWarning)(message, title);
@@ -501,113 +526,279 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const serviceHint = (spot, absent) =>
     spot.service ? null : isDiscovering ? t('Discovering services…') : absent;
 
+  // The steps that run and whose method declares options, in run order. Their
+  // options sit in Options, collapsed, and a replace switch that is on is said
+  // on its step's line while Options is closed.
+  const optionSteps = [
+    analyzeOn && {
+      key: 'analyze',
+      label: t('Morphemes and glosses'),
+      spot: analyzeSpot,
+      replace: t('Replace analyses a person made, verified or copied'),
+      replaces: t('Replaces analyses a person made, verified or copied.'),
+    },
+    linkOn &&
+      linkSpot.service && {
+        key: 'link',
+        label: t('Lexicon links'),
+        spot: linkSpot,
+        replace: t('Replace links a person made or verified'),
+        replaces: t('Replaces links a person made or verified.'),
+      },
+    translateOn && {
+      key: 'translate',
+      label: t('Translations'),
+      spot: translateSpot,
+      replace: t('Replace translations a person wrote or verified'),
+      replaces: t('Replaces translations a person wrote or verified.'),
+    },
+  ].filter((o) => o && o.spot.params?.schema?.length > 0);
+  const optionsOf = Object.fromEntries(optionSteps.map((o) => [o.key, o]));
+  // What a step's line says about its options while Options is closed.
+  const optionsFact = (key) => {
+    const o = optionsOf[key];
+    if (!o || optionsOpen) return null;
+    if (hasReplace(o.spot) && o.spot.params.values?.overwrite === true) return o.replaces;
+    if (o.spot.params.isDirty) return t('Options changed from the defaults.');
+    return null;
+  };
+
+  const nSentences = doc?.sentences?.length ?? 0;
   return (
     <ServiceRunDialog
       open={open}
       onOpenChange={onOpenChange}
       title={t('Auto-analyze')}
+      scope={t('{n, plural, one {# sentence} other {# sentences}}', { n: nSentences })}
       icon={Sparkles}
-      runLabel={t('Run')}
+      className="max-w-xl"
+      runLabel={
+        plan.length
+          ? t('Run {n, plural, one {# step} other {# steps}}', { n: plan.length })
+          : t('Run')
+      }
       onRun={run}
       notice={runHeldNotice(writeLock)}
       runDisabled={nothingToRun || blockingErrors.length > 0 || !!writeLock}
     >
-      <Step
-        n={1}
-        stepKey="translate"
-        label={t('Propose translations')}
-        on={translateOn}
-        disabled={!translateSpot.service}
-        onToggle={toggleStep}
-        hint={
-          serviceHint(translateSpot, t('No translation service is online.')) ??
-          t(
-            'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
-          )
-        }
-      >
-        {steps.translate && translateSpot.service && <ServiceMethodRow spot={translateSpot} />}
-      </Step>
-
-      <Step
-        n={2}
-        stepKey="copy"
-        label={t('Copy previous analyses')}
-        on={steps.copy}
-        onToggle={toggleStep}
-        hint={
-          morphemes
-            ? t(
-                'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
-              )
-            : t(
-                'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
-              )
-        }
-      />
-
-      {morphemes && (
-        <Step
-          n={3}
-          stepKey="analyze"
-          label={t('Propose segmentation and glosses')}
-          on={analyzeOn}
-          disabled={!analyzeSpot.service}
+      <div className="flex flex-col gap-1">
+        <StepLine
+          stepKey="copy"
+          label={t('Previous analyses')}
+          on={steps.copy}
           onToggle={toggleStep}
-          hint={
-            serviceHint(analyzeSpot, t('No analysis service is online.')) ??
-            t(
-              'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
-            )
+          method={<p className="text-sm">{t('Copied from this project')}</p>}
+          help={
+            morphemes
+              ? t(
+                  'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
+                )
+              : t(
+                  'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
+                )
           }
-        >
-          {steps.analyze && analyzeSpot.service && <ServiceMethodRow spot={analyzeSpot} />}
-        </Step>
-      )}
+          helpLabel={t('About previous analyses')}
+        />
 
-      <Step
-        n={morphemes ? 4 : 3}
-        stepKey="link"
-        label={t('Link to the lexicon')}
-        on={linkOn}
-        disabled={!hasVocabs}
-        onToggle={toggleStep}
-        hint={
-          !hasVocabs
-            ? t('This project has no lexicon.')
-            : morphemes
+        {morphemes && (
+          <StepLine
+            stepKey="analyze"
+            label={t('Morphemes and glosses')}
+            on={analyzeOn}
+            disabled={!analyzeSpot.service}
+            onToggle={toggleStep}
+            spot={analyzeSpot}
+            unavailable={serviceHint(analyzeSpot, t('No analysis service is online.'))}
+            help={t(
+              'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+            )}
+            helpLabel={t('About morphemes and glosses')}
+            fact={optionsFact('analyze')}
+          />
+        )}
+
+        <StepLine
+          stepKey="link"
+          label={t('Lexicon links')}
+          on={linkOn}
+          disabled={!hasVocabs}
+          onToggle={toggleStep}
+          spot={linkSpot}
+          unavailable={hasVocabs ? null : t('This project has no lexicon.')}
+          help={
+            morphemes
               ? t(
                   'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
                 )
               : t('Links words to lexicon entries. Replaces only its own unconfirmed links.')
-        }
-      >
-        {steps.link && hasVocabs && <ServiceMethodRow spot={linkSpot} />}
-      </Step>
+          }
+          helpLabel={t('About lexicon links')}
+          fact={optionsFact('link')}
+        />
+
+        <StepLine
+          stepKey="translate"
+          label={t('Translations')}
+          on={translateOn}
+          disabled={!translateSpot.service}
+          onToggle={toggleStep}
+          spot={translateSpot}
+          unavailable={serviceHint(translateSpot, t('No translation service is online.'))}
+          help={t(
+            'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
+          )}
+          helpLabel={t('About translations')}
+          fact={optionsFact('translate')}
+        />
+      </div>
+
+      {optionSteps.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <button
+            type="button"
+            className="flex items-center gap-1 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
+            aria-expanded={optionsOpen}
+            onClick={() => setOptionsOpen((v) => !v)}
+          >
+            {optionsOpen ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+            )}
+            {t('Options')}
+          </button>
+          {optionsOpen &&
+            optionSteps.map((o) => (
+              <StepOptions
+                key={o.key}
+                stepKey={o.key}
+                label={o.label}
+                spot={o.spot}
+                replace={o.replace}
+              />
+            ))}
+        </section>
+      )}
     </ServiceRunDialog>
   );
 };
 
-// One numbered, toggleable step: the checkbox and its hint, with the step's
-// method indented underneath when it has one.
-const Step = ({ n, stepKey, label, on, disabled, onToggle, hint, children }) => (
-  <section className="flex flex-col gap-2">
-    <label className="flex items-start gap-2">
-      <input
-        type="checkbox"
-        className="mt-0.5 h-4 w-4 accent-primary"
-        checked={on}
-        disabled={disabled}
-        onChange={(e) => onToggle(stepKey, e.target.checked)}
-        aria-label={label}
-      />
-      <span className="flex flex-col">
-        <span className="text-sm font-medium">
-          {n}. {label}
-        </span>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-      </span>
-    </label>
-    {children && <div className="ml-6">{children}</div>}
-  </section>
-);
+// Whether a method declares the shared one-run opt-in `overwrite` as a switch,
+// which the dialog draws itself, labelled by what its step replaces.
+const hasReplace = (spot) =>
+  !!spot?.params?.schema?.some((p) => p.key === 'overwrite' && p.type === 'boolean');
+
+// One step on one line: its checkbox and name, its method (a picker, or the
+// one method stated), and a help popover with what the step does and what its
+// method is. A step that cannot run says why in its method's place.
+const StepLine = ({
+  stepKey,
+  label,
+  on,
+  disabled = false,
+  onToggle,
+  spot = null,
+  method = null,
+  unavailable = null,
+  help,
+  helpLabel,
+  fact = null,
+}) => {
+  // The one-run opt-ins go back to their defaults each time the dialog opens.
+  useDisarmOnShow(spot);
+  const id = `auto-analyze-step-${stepKey}`;
+  let shown = method;
+  if (unavailable) shown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
+  else if (spot)
+    shown = <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />;
+  return (
+    <div role="group" aria-label={label} className="flex flex-col">
+      <div className="grid min-h-9 grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)_auto] items-center gap-3">
+        <label htmlFor={id} className="flex items-center gap-2 text-sm font-medium">
+          <input
+            id={id}
+            type="checkbox"
+            className="h-4 w-4 accent-primary"
+            checked={on}
+            disabled={disabled}
+            onChange={(e) => onToggle(stepKey, e.target.checked)}
+            aria-label={label}
+          />
+          <span className={disabled ? 'text-muted-foreground' : undefined}>{label}</span>
+        </label>
+        <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{shown}</div>
+        <StepHelp label={helpLabel} text={help} spot={unavailable ? null : spot} />
+      </div>
+      {fact && <p className="ms-6 text-xs font-medium text-foreground">{fact}</p>}
+    </div>
+  );
+};
+
+// What a step does, and what its chosen method is: a built-in's line, or a
+// service's own summary (its author's Markdown, through the shared renderer).
+const StepHelp = ({ label, text, spot }) => {
+  const service = spot?.service ?? null;
+  const builtin = spot?.builtin ?? null;
+  const summary = service ? getServiceSummary(service) : null;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-6 w-6 text-muted-foreground"
+          aria-label={label}
+        >
+          <Info className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      {/* Never taller than the room the window leaves it, or its end is off
+          screen where no scrolling reaches it. */}
+      <PopoverContent
+        align="end"
+        collisionPadding={8}
+        className="flex max-h-[min(20rem,var(--radix-popover-content-available-height))] w-96 flex-col gap-2 overflow-y-auto"
+      >
+        <p className="text-sm">{text}</p>
+        {builtin?.description && (
+          <p className="text-sm text-muted-foreground">{builtin.description}</p>
+        )}
+        {service && summary && (
+          <div>
+            {service.serviceName && (
+              <p className="mb-1 text-sm font-semibold">{service.serviceName}</p>
+            )}
+            <SafeMarkdown className="text-sm text-muted-foreground" breaks={false}>
+              {summary}
+            </SafeMarkdown>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+};
+
+// One step's options: its replace switch, labelled by what it replaces, then
+// whatever else its method declares.
+const StepOptions = ({ stepKey, label, spot, replace }) => {
+  const switchId = `auto-analyze-${stepKey}-overwrite`;
+  return (
+    <div className="flex flex-col gap-2 border-s ps-3">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      {hasReplace(spot) && (
+        <div className="flex items-center gap-2">
+          <Switch
+            id={switchId}
+            checked={spot.params.values?.overwrite === true}
+            onCheckedChange={(v) => spot.params.setParam('overwrite', v)}
+          />
+          <Label htmlFor={switchId} className="text-sm font-normal">
+            {replace}
+          </Label>
+        </div>
+      )}
+      <ServiceMethodOptions spot={spot} omit={['overwrite']} idPrefix={`auto-analyze-${stepKey}`} />
+    </div>
+  );
+};

@@ -24,6 +24,7 @@ vi.mock('@ui/hooks/useServiceRequest.js', () => ({
 // Which spot is a service is set per test, by task.
 let spots = {};
 vi.mock('@ui/hooks/useServiceSpot.js', () => ({
+  useDisarmOnShow: () => {},
   useServiceSpot: ({ task }) =>
     spots[task] ?? { service: null, isBuiltin: false, params: { errors: {}, coerced: () => ({}) } },
 }));
@@ -38,7 +39,8 @@ vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({
   ),
 }));
 vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
-  ServiceMethodRow: () => null,
+  ServiceMethodChoice: () => null,
+  ServiceMethodOptions: () => null,
 }));
 const runBuiltinAnalysis = vi.fn();
 vi.mock('@/domain/autoPass', () => ({ runBuiltinAnalysis: (...a) => runBuiltinAnalysis(...a) }));
@@ -93,7 +95,18 @@ const mount = async ({ hidden }) => {
 };
 
 const stepTitles = (view) =>
-  [...view.container.querySelectorAll('label .font-medium')].map((e) => e.textContent);
+  [...view.container.querySelectorAll('label[for^="auto-analyze-step-"] span')].map(
+    (e) => e.textContent,
+  );
+
+// What a step's help popover says, opened by its button.
+const helpOf = async (view, name) => {
+  const button = view.container.querySelector(`button[aria-label="${name}"]`);
+  await view.step(() => button.click());
+  const text = document.querySelector('[data-radix-popper-content-wrapper]')?.textContent ?? '';
+  await view.step(() => button.click());
+  return text;
+};
 
 const run = async (view) => {
   await view.step(() => view.container.querySelector('[data-run]').click());
@@ -123,14 +136,11 @@ describe('Auto-analyze with morphemes off', () => {
       .mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] })
       .mockResolvedValueOnce({ ok: true, linked: 4, unranked: 2 });
     const { view, lockSteps } = await mount({ hidden: true });
-    expect(stepTitles(view)).toEqual([
-      '1. Propose translations',
-      '2. Copy previous analyses',
-      '3. Link to the lexicon',
-    ]);
-    expect(view.container.textContent).toContain('Links words to lexicon entries.');
-    expect(view.container.textContent).toContain('get it copied: links and field values.');
-    expect(view.container.textContent).not.toContain('segmentation');
+    expect(stepTitles(view)).toEqual(['Previous analyses', 'Lexicon links', 'Translations']);
+    expect(await helpOf(view, 'About lexicon links')).toContain('Links words to lexicon entries.');
+    const copyHelp = await helpOf(view, 'About previous analyses');
+    expect(copyHelp).toContain('get it copied: links and field values.');
+    expect(copyHelp).not.toContain('segmentation');
     await run(view);
     expect(lockSteps).toEqual(['Copy previous analyses', 'Link to the lexicon']);
     expect(runBuiltinAnalysis).toHaveBeenCalledTimes(2);
@@ -154,14 +164,15 @@ describe('Auto-analyze with morphemes off', () => {
     runBuiltinAnalysis.mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] });
     const { view, lockSteps } = await mount({ hidden: true });
     await run(view);
+    // Translation runs last, after the steps that write glosses.
     expect(lockSteps).toEqual([
-      'Propose translations',
       'Copy previous analyses',
       'Link to the lexicon',
+      'Propose translations',
     ]);
-    expect(requestService.mock.calls.map((c) => c[2])).toEqual(['translator', 'linker']);
-    expect(requestService.mock.calls[0][3]).toMatchObject({ morphemeTokenLayerId: 'ml' });
-    const args = requestService.mock.calls[1][3];
+    expect(requestService.mock.calls.map((c) => c[2])).toEqual(['linker', 'translator']);
+    expect(requestService.mock.calls[1][3]).toMatchObject({ morphemeTokenLayerId: 'ml' });
+    const args = requestService.mock.calls[0][3];
     expect(args).toMatchObject({ wordTokenLayerId: 'wl', sentenceTokenLayerId: 'sl' });
     expect(args).not.toHaveProperty('morphemeTokenLayerId');
     await view.unmount();
@@ -176,12 +187,12 @@ describe('Auto-analyze with morphemes on', () => {
       .mockResolvedValueOnce({ ok: true, linked: 4 });
     const { view } = await mount({ hidden: false });
     expect(stepTitles(view)).toEqual([
-      '1. Propose translations',
-      '2. Copy previous analyses',
-      '3. Propose segmentation and glosses',
-      '4. Link to the lexicon',
+      'Previous analyses',
+      'Morphemes and glosses',
+      'Lexicon links',
+      'Translations',
     ]);
-    expect(view.container.textContent).toContain(
+    expect(await helpOf(view, 'About previous analyses')).toContain(
       'get it copied: segmentation, links, and field values.',
     );
     await run(view);
