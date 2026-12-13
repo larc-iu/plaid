@@ -144,7 +144,6 @@
   "Field “{name}” added": "Champ « {name} » ajouté",
   "Field “{name}” removed": "Champ « {name} » retiré",
   "Finalizing setup…": "Finalisation de la configuration…",
-  "Follow precedent and unique matches": "Suivre les précédents et les correspondances uniques",
   "Format": "Format",
   "Found <strong>{tags}</strong> {tags, plural, one {tag} other {tags}} and <strong>{lexical}</strong> {lexical, plural, one {value} other {values}} not written in capitals (<mono>{examples}</mono>{more, select, yes {, …} other {}}) not in the list.": "Absentes de la liste : <strong>{tags}</strong> {tags, plural, one {étiquette} other {étiquettes}} et <strong>{lexical}</strong> {lexical, plural, one {valeur} other {valeurs}} qui ne sont pas en majuscules (<mono>{examples}</mono>{more, select, yes {, …} other {}}).",
   "From another project.": "D’un autre projet.",

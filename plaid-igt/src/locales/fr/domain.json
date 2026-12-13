@@ -48,8 +48,6 @@
   "Failed to accept {field}": "Échec de l’acceptation : {field}",
   "Failed to align baseline text": "Échec de l’alignement du texte de base",
   "Failed to analyze words": "Échec de l’analyse des mots",
-  "Failed to auto-link": "Échec de la liaison automatique",
-  "Failed to auto-link multi-word expressions": "Échec de la liaison automatique des expressions polylexicales",
   "Failed to change multi-word expression": "Échec de la modification de l’expression polylexicale",
   "Failed to change multi-word expression to \"{entry}\"": "Échec du remplacement de l’expression polylexicale par « {entry} »",
   "Failed to clear alignments": "Échec de l’effacement des alignements",
@@ -112,8 +110,6 @@
   "Lexeme Form": "Forme du lexème",
   "Link the highlighted entry to every unlinked occurrence": "Lier l’entrée en surbrillance à chaque occurrence non liée",
   "Linked entries may show old values until the page is reloaded.": "Les entrées liées peuvent afficher d’anciennes valeurs jusqu’au rechargement de la page.",
-  "Linking multi-word expressions…": "Liaison des expressions polylexicales…",
-  "Linking {n, plural, one {# word} other {# words}}…": "Liaison de {n, plural, one {# mot} other {# mots}}…",
   "List the other values seen for this form": "Lister les autres valeurs vues pour cette forme",
   "Literal translation": "Traduction littérale",
   "Looking for previous analyses…": "Recherche d’analyses précédentes…",
@@ -159,7 +155,6 @@
   "Previous word with something to review": "Mot précédent avec quelque chose à relire",
   "Project settings are not undone.": "Les paramètres du projet ne sont pas annulés.",
   "Read {done} of {n, plural, one {# document} other {# documents}}…": "{done} lus sur {n, plural, one {# document} other {# documents}}…",
-  "Reading the lexicon…": "Lecture du lexique…",
   "Reading {n, plural, one {# document} other {# documents}}…": "Lecture de {n, plural, one {# document} other {# documents}}…",
   "Reads the texts and the lexicon. Cannot comment.": "Lit les textes et le lexique. Ne peut pas commenter.",
   "Recordings are not undone.": "Les enregistrements ne sont pas annulés.",
@@ -298,5 +293,6 @@
   "Delete the segment, or discard the proposal": "Supprimer le segment, ou abandonner la proposition",
   "Split the selected segment or proposal at playback": "Couper le segment ou la proposition sélectionnés à la lecture",
   "Merge the selected segment or proposal with the next": "Fusionner le segment ou la proposition sélectionnés avec le suivant",
-  "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent"
+  "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent",
+  "Failed to link to the lexicon": "Échec de la liaison au lexique"
 }

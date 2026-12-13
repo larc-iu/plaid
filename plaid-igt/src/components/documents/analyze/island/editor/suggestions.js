@@ -2,6 +2,7 @@ import { html } from 'lit-html';
 import { notifySuccess } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { keys } from '@/lib/keymap.js';
 import {
   AUTO_LINK_SOURCE,
   buildItemIndex,
@@ -151,10 +152,10 @@ export const suggestions = {
     });
     return {
       face: html`${item?.form ?? ''}${numHtml(item ? this._itemNumber(item) : null, 'igt-vocab')}`,
-      title: t('Suggested: “{entry}”, {basis}. Enter to accept', {
-        entry,
-        basis: this._suggestionBasis(sg),
-      }),
+      title: t(
+        'Suggested link: {entry}, {basis}. Enter to accept it, {key} to accept the whole word',
+        { entry, basis: this._suggestionBasis(sg), key: keys.words('analyze.accept') },
+      ),
       label: t('Link {form} to {entry}: suggested', { form: formText ?? '', entry }),
       suggest: { targetId: id, vocabItemId: sg.vocabItemId },
     };

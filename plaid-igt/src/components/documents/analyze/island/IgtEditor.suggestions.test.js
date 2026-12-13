@@ -1,0 +1,247 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  buildRawDoc,
+  makeFakeClient,
+  resetIds,
+  makeIgtDoc,
+  settle,
+  mountIsland,
+} from '@/domain/test-helpers.js';
+import { AUTO_LINK_SOURCE } from '@/domain/autoLink.js';
+
+// Link suggestions in the grid (editor/suggestions.js): a gray chip where
+// "+ link" sits, Enter on it, Ctrl+Enter on its word, the popover listing it
+// first, and the toolbar's "Accept suggestions".
+
+const notifySuccess = vi.fn();
+vi.mock('@/utils/feedback', () => ({
+  notifyWarning: vi.fn(),
+  humanizeError: (e) => String(e),
+  notifyInfo: vi.fn(),
+  notifyError: vi.fn(),
+  notifySuccess: (...a) => notifySuccess(...a),
+}));
+
+// "kai kei kei": kai has one entry, kei two.
+const ITEMS = [
+  { id: 'i-kai', form: 'kai', metadata: { gloss: 'go' } },
+  { id: 'i-kei1', form: 'kei', metadata: { gloss: 'walk' } },
+  { id: 'i-kei2', form: 'kei', metadata: { gloss: 'run' } },
+];
+
+let host;
+let editor;
+let logins = 0;
+
+// `linkRows`: the project's link counts, as the precedent query returns them
+// ([entry, word, morpheme form, role, morphType, prov, confirmed, n]).
+// `cut`: the server cut the link counts at its cap. `fail`: the read failed.
+function mount({ linkRows = [], cut = false, fail = false, readOnly = false, links = [] } = {}) {
+  const raw = buildRawDoc({
+    body: 'kai kei kei',
+    words: [
+      { id: 'w-1', begin: 0, end: 3 },
+      { id: 'w-2', begin: 4, end: 7 },
+      { id: 'w-3', begin: 8, end: 11 },
+    ],
+  });
+  const vocabularies = { v1: { id: 'v1', name: 'Lex', items: ITEMS, vocabLinks: links } };
+  const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });
+  client.baseUrl = 'http://core';
+  client.token = `suggest-${++logins}`; // counts of its own
+  client.query = async (q) => {
+    if (fail) throw new Error('offline');
+    const isLink = q.return?.group?.includes('?w.value');
+    if (!isLink) return { results: [] };
+    // This document's own rows: none (the counts are the other documents').
+    const own = JSON.stringify(q.where).includes('"doc"');
+    return { results: own ? [] : linkRows, truncated: cut };
+  };
+  const doc = makeIgtDoc({
+    raw,
+    project: { id: 'proj-s', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+    projectId: 'proj-s',
+    vocabularies,
+    client,
+  });
+  client.documents.get = async () => doc.raw;
+  ({ host, editor } = mountIsland(doc, { canAutoAnalyze: true, readOnly }));
+  return { doc, client };
+}
+
+const chip = (id) => host.querySelector(`[data-vocab-opener="${id}"]`);
+const gray = () =>
+  [...host.querySelectorAll('button.igt-vocab__hint--guess')].map((el) => el.dataset.vocabOpener);
+const acceptButton = () => host.querySelector('.igt-toolbar__accept');
+const key = (el, k, init = {}) => {
+  const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
+  el.dispatchEvent(e);
+  return e;
+};
+const links = (doc) =>
+  (doc.vocabularies.v1.vocabLinks || []).map((l) => [l.tokens.join('+'), l.vocabItem.id]);
+const linkOf = (doc, tokenId) =>
+  (doc.vocabularies.v1.vocabLinks || []).find((l) => l.tokens.includes(tokenId));
+
+beforeEach(() => {
+  resetIds();
+  notifySuccess.mockReset();
+});
+afterEach(() => {
+  editor?.destroy();
+  host?.remove();
+  editor = null;
+  host = null;
+});
+
+describe('a gray link suggestion', () => {
+  it('shows the only entry with the form, and nothing for a form with two entries', async () => {
+    mount();
+    await settle(4);
+    expect(gray()).toEqual(['m-1']);
+    expect(chip('m-1').textContent.trim()).toBe('kai');
+    expect(chip('m-1').title).toMatch(
+      /^Suggested link: kai, the only entry with this form\. Enter to accept it, .+ to accept the whole word$/,
+    );
+    expect(chip('m-1').getAttribute('aria-label')).toBe('Link kai to kai: suggested');
+    expect(chip('m-2').textContent.trim()).toBe('link');
+  });
+
+  it('shows the entry people linked the form to most, and says how often', async () => {
+    mount({
+      linkRows: [
+        ['i-kei2', null, 'kei', 'morpheme', null, null, null, 3],
+        ['i-kei1', null, 'kei', 'morpheme', null, null, null, 1],
+      ],
+    });
+    await settle(4);
+    expect(gray()).toEqual(['m-1', 'm-2', 'm-3']);
+    expect(chip('m-2').title).toContain('linked 3 times in this project');
+  });
+
+  it('follows a link made a moment ago in another word', async () => {
+    const { doc } = mount();
+    await settle(4);
+    expect(gray()).toEqual(['m-1']);
+    await doc.linkVocab('m-2', 'i-kei2');
+    await settle(4);
+    expect(gray()).toEqual(['m-1', 'm-3']);
+    expect(chip('m-3').title).toContain('linked 1 time in this project');
+  });
+
+  it('shows nothing for a tie, and counts no machine link a person never confirmed', async () => {
+    mount({
+      linkRows: [
+        ['i-kei2', null, 'kei', 'morpheme', null, null, null, 2],
+        ['i-kei1', null, 'kei', 'morpheme', null, null, null, 2],
+        ['i-kei1', null, 'kei', 'morpheme', null, 'inferred', null, 9],
+      ],
+    });
+    await settle(4);
+    expect(gray()).toEqual(['m-1']);
+  });
+
+  it('shows none while the counts are cut at the server’s cap, or failed', async () => {
+    mount({ cut: true });
+    await settle(4);
+    expect(gray()).toEqual([]);
+    editor.destroy();
+    host.remove();
+    mount({ fail: true });
+    await settle(4);
+    expect(gray()).toEqual([]);
+  });
+
+  it('shows none in a read-only view', async () => {
+    mount({ readOnly: true });
+    await settle(4);
+    expect(gray()).toEqual([]);
+    expect(acceptButton().disabled).toBe(true);
+  });
+
+  it('Enter writes the link stamped as an adopted guess, and focus moves on', async () => {
+    const { doc, client } = mount({
+      linkRows: [['i-kei2', null, 'kei', 'morpheme', null, null, null, 1]],
+    });
+    await settle(4);
+    chip('m-1').focus();
+    const e = key(chip('m-1'), 'Enter');
+    expect(e.defaultPrevented).toBe(true);
+    await settle(6);
+    expect(links(doc)).toEqual([['m-1', 'i-kai']]);
+    // As an adopted gloss guess: the rule's, confirmed.
+    expect(linkOf(doc, 'm-1').metadata).toMatchObject({
+      prov: 'inferred',
+      provSource: AUTO_LINK_SOURCE,
+      provConfirmed: true,
+    });
+    expect(document.activeElement?.dataset.vocabOpener).toBe('m-2');
+    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args[1]);
+    expect(ops).toContainEqual(expect.objectContaining({ kind: 'guess-adoption' }));
+    // The link stands, so no chip offers it again.
+    expect(gray()).toEqual(['m-2', 'm-3']);
+  });
+
+  it('Ctrl+Enter on the word writes its gray link with the word', async () => {
+    const { doc } = mount();
+    await settle(4);
+    const cell = host.querySelector('[data-word-col="w-1"] [data-cell-key]');
+    cell.focus();
+    key(cell, 'Enter', { ctrlKey: true });
+    await settle(6);
+    expect(links(doc)).toEqual([['m-1', 'i-kai']]);
+    expect(linkOf(doc, 'm-1').metadata.provSource).toBe(AUTO_LINK_SOURCE);
+  });
+
+  it('lists the suggested entry first in the popover, picked', async () => {
+    mount({
+      linkRows: [['i-kei2', null, 'kei', 'morpheme', null, null, null, 1]],
+    });
+    await settle(4);
+    chip('m-2').click();
+    const rows = [...host.querySelectorAll('.igt-vocab-pop__item')];
+    expect(rows[0].textContent).toContain('run');
+  });
+});
+
+describe('Accept suggestions', () => {
+  it('writes every suggestion as an unconfirmed machine link naming the rule', async () => {
+    const { doc, client } = mount();
+    await settle(4);
+    expect(acceptButton().disabled).toBe(false);
+    expect(acceptButton().textContent.trim()).toBe('Accept suggestions');
+    acceptButton().click();
+    // The rule's version is a hash of its source, worked out once.
+    await vi.waitFor(() => expect(links(doc)).toEqual([['m-1', 'i-kai']]));
+    await settle(4);
+    expect(linkOf(doc, 'm-1').metadata).toMatchObject({
+      prov: 'inferred',
+      provSource: AUTO_LINK_SOURCE,
+    });
+    expect(linkOf(doc, 'm-1').metadata.provConfirmed).toBeUndefined();
+    const ops = client.calls.filter((c) => c.kind === 'beginOperation').map((c) => c.args);
+    expect(ops).toContainEqual([
+      'Link to the lexicon',
+      expect.objectContaining({ kind: 'service-run', ref: 'builtin:precedent' }),
+    ]);
+    expect(notifySuccess).toHaveBeenCalledWith(
+      'Linked 1 word or morpheme, unconfirmed.',
+      'Suggestions accepted',
+    );
+    // Nothing left to accept.
+    expect(acceptButton().disabled).toBe(true);
+  });
+
+  it('is not there for a person who cannot run Auto-analyze', async () => {
+    mount();
+    editor.setCanAutoAnalyze(false);
+    await settle(4);
+    expect(acceptButton()).toBe(null);
+  });
+
+  it('is disabled with nothing to accept', async () => {
+    mount({ cut: true });
+    await settle(4);
+    expect(acceptButton().disabled).toBe(true);
+  });
+});
