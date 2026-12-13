@@ -246,7 +246,8 @@ A WAV that browsers cannot play, such as the ADPCM files ELAN and some recorders
 Any other file the browser cannot play is refused, as in `story.wav cannot be played in a browser (GSM 6.10 WAV).`
 Convert such a file to MP3 or PCM WAV with an audio editor first.
 
-The player is one row at the top of the tab, with **Detect speech**, **Transcribe**, the keyboard help and the trash for the recording at its end.
+The player is one row at the top of the tab, with **Transcribe**, **Keys and marks** and the trash for the recording at its end.
+**Keys and marks** lists the tab's keys and what each mark on a segment means.
 With the seek bar focused, **Home** and **End** go to the start and the end of the recording.
 A video shows beside the transcript on a wide screen and above the player on a narrow one.
 The tab fits the window, and the transcript scrolls inside its own box.
@@ -352,8 +353,18 @@ A transcription service also makes each segment's text a sentence of its own.
 === Machine transcription
 
 **Transcribe**, in the player's row, has a transcription service write segments and their text into the document (see <<_services>>).
-Its segments are marked as machine-made until you confirm or change them.
+Its dialog lists each transcription service under **Method**, and last **Proposed segments only**, which runs speech detection alone (see <<_speech_detection>>).
+
+A segment's text is marked as in the Analyze grid (see <<_provenance>>).
+A machine-made segment's text is in violet italic, with the heavier underline when its confidence is below the project's threshold, and hovering shows the percentage.
+A contributor's segment is in amber italic.
+A segment you made, changed or confirmed is plain, and unlike a value in the grid, a confirmed segment keeps no underline.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
+
+A service that can transcribe proposals shows **Detect speech first**, on when the service asks for it, as one that may write text into silence does.
+With it on, **Transcribe** detects speech with the method chosen under **Speech detection**, then transcribes the proposals it made, in one run with both steps on the banner.
+With it off, the service is sent the proposals already on the document, or the whole recording if there are none.
+A service that finds the speech itself shows no such box.
 
 Running it again replaces the machine segments nobody has checked.
 A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
@@ -441,12 +452,12 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 
 == Speech detection
 
-**Detect speech**, in the player's row, detects speech in the recording and proposes where the utterances are.
-It runs in the browser and needs no service.
+**Proposed segments only**, the last method in the **Transcribe** dialog, detects speech in the recording and proposes where the utterances are.
+The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead under **Speech detection**.
 
-A proposal is a stretch of time with no text, dashed on the timeline and in the transcript.
+A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
 Type into one and it becomes an ordinary segment with those times.
-The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the detection dialog discards them all, as does **Proposed segments** under **Delete segments**.
+The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Proposed segments only** chosen, discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
