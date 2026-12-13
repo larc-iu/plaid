@@ -13,6 +13,9 @@ const NONCE = Date.now().toString(36);
 const LOS = `los${NONCE}`;
 const MESA = `mesa${NONCE}`;
 const SOL = `sol${NONCE}`;
+// The tie's own form: the rows before it gloss `los` in other documents,
+// which count toward its suggested analysis once they are read.
+const TIE = `tie${NONCE}`;
 const BODY = `${LOS} ${LOS} ${LOS} ${LOS} ${MESA}`;
 
 let client;
@@ -242,17 +245,19 @@ test('A1-06/09: Escape leaves a guessed cell empty; Shift+Enter moves back and a
 });
 
 test('A1-07: a tie yields no guess; breaking the tie brings it back', async ({ page }) => {
-  const d = await mkdoc(`${LOS} ${LOS} ${LOS} ${LOS}`);
+  const d = await mkdoc(`${TIE} ${TIE} ${TIE} ${TIE}`);
   await client.spans.create(ids.gloss, [d.m[0]], 'DET.PL');
   await client.spans.create(ids.gloss, [d.m[1]], 'the.PL');
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${d.id}?tab=analyze`);
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
+  // The project's other documents are read by now, so no gray below is early.
+  await page.waitForLoadState('networkidle');
   const c2 = page.locator(`.igt-field[data-cell-key="ma:${d.m[2]}:Gloss"]`);
   const c3 = page.locator(`.igt-field[data-cell-key="ma:${d.m[3]}:Gloss"]`);
   await expect(c2).not.toHaveClass(/igt-field--guess/);
   await expect(c3).not.toHaveClass(/igt-field--guess/);
-  // Break the tie by glossing the third `los` by hand: the fourth now shows
+  // Break the tie by glossing the third word by hand: the fourth now shows
   // DET.PL in gray, as the suggested analysis a person's plurality gives.
   await c2.click();
   await page.keyboard.type('DET.PL');
