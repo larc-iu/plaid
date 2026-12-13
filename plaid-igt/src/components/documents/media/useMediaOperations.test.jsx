@@ -631,6 +631,52 @@ describe('useMediaOperations: playing from the whole file', () => {
     expect(el.currentTime).toBe(7);
     await h.unmount();
   });
+  // The old recording's file is never offered for the new one, not even for
+  // the render before its URL is let go.
+  it("never hands the element the old recording's file after a replace", async () => {
+    const h = await mountMedia();
+    const el = element();
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    const file = h.api.authenticatedMediaUrl;
+    expect(file).toMatch(/^blob:/);
+    const seen = h.seq.length;
+    await h.setInputs({ doc: withMedia('/api/v1/documents/doc-1/media?v=b') });
+    expect(h.seq.slice(seen).map((s) => s.url)).not.toContain(file);
+    await h.unmount();
+  });
+
+  // Replaced while it plays, with the file waiting for the pause: the pause
+  // the replace makes is not taken as the old file's moment to swap in, and
+  // the new recording does not start where the old one was.
+  it('a replace while it plays does not carry the old position to the new recording', async () => {
+    const h = await mountMedia();
+    const el = element({ paused: false, currentTime: 7 });
+    el.pause = vi.fn(() => {
+      el.paused = true;
+      el.dispatchEvent(new Event('pause'));
+    });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    expect(h.api.authenticatedMediaUrl).toBe('link:a');
+    await h.setInputs({ doc: withMedia('/api/v1/documents/doc-1/media?v=b') });
+    await h.step(async () => {
+      links.at(-1).resolve(link('b'));
+      await settle();
+    });
+    const url = h.api.authenticatedMediaUrl;
+    expect(url).toBe('link:b');
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(url));
+    expect(el.currentTime).toBe(0);
+    await h.unmount();
+  });
   // A recording longer than the limit: useMediaOperations.envelope.test.jsx.
 });
 

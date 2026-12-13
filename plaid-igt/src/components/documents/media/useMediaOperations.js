@@ -635,24 +635,34 @@ export const useMediaOperations = () => {
   // anywhere plays at once. The element is handed it at its next pause, never
   // in the middle of a play, and goes on from where it was (handleMediaLoaded).
   // The URL is let go with the file: another recording, or the tab left.
-  const [fileUrl, setFileUrl] = useState(null);
+  // Kept with the file it is a URL of, and used only while that file is the
+  // one on screen: the render after another recording comes in, before the
+  // effect below lets the URL go, would otherwise still hand the element the
+  // old one.
+  const [file, setFile] = useState(null); // { blob, url }
   useEffect(() => {
     const blob = media.blob;
     if (!blob || blob.size > PLAY_FROM_FILE_LIMIT) return undefined;
     const url = URL.createObjectURL(blob);
     const el = mediaElementRef.current;
+    // The recording this file is. A pause that comes once another recording
+    // is on its way (the replace pauses the element) is not this file's
+    // moment, and its position is not the new recording's.
+    const key = relinkRef.current.key;
     const swap = () => {
+      if (relinkRef.current.key !== key) return;
       if (el) relinkRef.current.resume = { time: el.currentTime, playing: false };
-      setFileUrl(url);
+      setFile({ blob, url });
     };
     if (!el || el.paused) swap();
     else el.addEventListener('pause', swap, { once: true });
     return () => {
       el?.removeEventListener('pause', swap);
-      setFileUrl((u) => (u === url ? null : u));
+      setFile((f) => (f?.url === url ? null : f));
       URL.revokeObjectURL(url);
     };
   }, [media.blob]);
+  const fileUrl = file && file.blob === media.blob ? file.url : null;
   const srcUrl = fileUrl ?? media.url;
   const authenticatedMediaUrl = srcUrl;
   const mediaBlob = media.blob;
