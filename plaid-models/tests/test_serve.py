@@ -160,14 +160,16 @@ def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_
     host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
     assert host.sync()
     sid = f'trained-{F.GLOSS}'
-    assert [e[:3] for e in sync.log] == [('serve', F.PID, sid), ('discard', F.PID, 'trained-old-field')]
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, sid), ('serve', F.PID, 'trained-models'),
+                                         ('discard', F.PID, 'trained-old-field')]
     sync.log.clear()
     assert host.sync() and sync.log == []  # nothing changed, nothing done
     sync.project['config']['igt']['trainedModels'] = {'enabled': False}
-    sync.services = [{'service_id': sid, 'online': False}]
+    sync.services = [{'service_id': sid, 'online': False}, {'service_id': 'trained-models', 'online': False}]
     host.sync()
-    assert sync.log == [('stop', F.PID, sid), ('discard', F.PID, sid)]
-    assert host.channels == {}
+    assert sync.log == [('stop', F.PID, sid), ('stop', F.PID, 'trained-models'),
+                        ('discard', F.PID, 'trained-models'), ('discard', F.PID, sid)]
+    assert host.channels == {} and host.controls == {}
 
 
 def test_a_busy_channel_is_closed_only_once_its_request_ends(tmp_path):

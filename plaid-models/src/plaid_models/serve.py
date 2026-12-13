@@ -12,24 +12,39 @@ project, so they do not linger in its list as offline services.
 Requests run one at a time across the process and the rest wait in turn,
 each saying so while it waits (cache.py). Each request pins the model its
 channel was opened with.
+
+Every IGT project with trained models on also gets one control channel,
+``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
+asks for a project's documents, a training's held-out report, a training
+now, or the previous model back (:class:`ControlService`). It declares no
+task, so no spot in the app offers it, and it declares delegation, so a
+member who only reads the project may ask it (core then requires reader,
+not writer). It answers from the records of its own project only.
 """
 
 import contextlib
+import fcntl
+import subprocess
 import threading
 import time
 import traceback
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 from plaid_client.service import BaseService, progress_heartbeat
 from plaid_client.services import Refusal, ServiceCancelled, ServiceRegistrationError
 
+from plaid_client import build_extras
+
 from .cache import ModelCache, RequestQueue
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
-from .home import Home
+from .home import Home, is_safe_id
+from .planner import MIN_SENTENCES
 from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
-from .status import shown_run
+from .reports import PAGE_DEFAULT, read_report, report_page
+from .status import CONTROL_SERVICE_ID, project_status, publish, shown_run
+from .records import now_iso
 
 
 def waiting_message(ahead: int) -> str:
@@ -94,9 +109,77 @@ class ChannelService(BaseService):
                                RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name))
 
 
+# --- the control channel ------------------------------------------------------------
+
+ALREADY_RUNNING = 'A training is already running.'
+NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
+NO_REPORT = 'This training has no report.'
+
+
+def pass_running(home: Home) -> bool:
+    """Whether a training pass holds the home's lock now."""
+    path = home.path / 'train.lock'
+    with open(path, 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    return False
+
+
+def control_extras() -> dict:
+    """No task, so no spot in the app offers the channel, and delegation, so
+    a reader may ask it."""
+    extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
+                          'held-out report of a training, Train now, and Go back to the previous model.',
+                          delegation=True)
+    return extras
+
+
+class ControlService(BaseService):
+    """One project's control channel. Answers at once, on its own thread,
+    beside the model channels' queue: nothing it does waits on a model."""
+
+    CONCURRENT = True
+
+    def __init__(self, host: 'Host', project_id: str):
+        super().__init__(CONTROL_SERVICE_ID, 'Trained models', 'The Models page of this project')
+        self.host = host
+        self.project_id = project_id
+        self.extras = control_extras()
+        self.client = host.sync_client
+        # The extras say delegation, so core lets readers ask and sends a
+        # token for the requester. Nothing here acts as the requester, so a
+        # request without one is not refused.
+        self.delegation = False
+
+    def process_request(self, request_data, response_helper) -> None:
+        helper_project = getattr(response_helper, 'project_id', None)
+        if helper_project and helper_project != self.project_id:
+            raise Refusal('This request is not for this project.')
+        action = request_data.get('action')
+        requester = request_data.get('requester_id') or getattr(response_helper, 'requester_id', None)
+        host, pid = self.host, self.project_id
+        if action == 'documents':
+            result = host.documents(pid)
+        elif action == 'report':
+            result = host.report(pid, request_data.get('run_id'), request_data.get('offset') or 0,
+                                 request_data.get('limit') or PAGE_DEFAULT,
+                                 request_data.get('wrong_only') is not False)
+        elif action == 'train':
+            result = host.train_now(pid, requester)
+        elif action == 'rollback':
+            result = host.rollback(pid, request_data.get('unit_id'), requester)
+        else:
+            raise Refusal(f'Unknown action {action!r}. One of: documents, report, train, rollback.')
+        response_helper.complete(result)
+
+
 class Host:
     def __init__(self, client, home: Home, plugins: Plugins, *, capacity: int = 2,
-                 sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print):
+                 sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
+                 train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -115,6 +198,14 @@ class Host:
         self._refused: Dict[Key, ChannelSpec] = {}
         self._to_forget: Dict[str, set] = {}
         self._swept = False
+        #: project id -> (registration, service) of its control channel
+        self.controls: Dict[str, tuple] = {}
+        #: The argv of a training pass over one project, Train now's, or
+        #: None when this server cannot start one.
+        self.train_command = train_command
+        self.popen = popen
+        self._trainings: Dict[str, object] = {}
+        self._train_lock = threading.Lock()
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -181,7 +272,10 @@ class Host:
                 self._close(action.key)
             if action.kind in ('open', 'reopen'):
                 self._open(action.spec)
-        self._forget_stale(projects, desired)
+        wanted = {p['id'] for p in projects if is_igt(p.get('config')) and models_enabled(p.get('config'))}
+        self._sync_controls(wanted)
+        self._reap_trainings()
+        self._forget_stale(projects, desired, wanted)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
         self.cache.discard(lambda run_id: run_id in serving_runs)
         self.cache.free_pending()
@@ -218,14 +312,145 @@ class Host:
         self._to_forget.setdefault(spec.project_id, set()).add(spec.service_id)
         self.log(f'Stopped serving {spec.service_id} on project {spec.project_id}.')
 
+    def _sync_controls(self, wanted: set) -> None:
+        for pid, (reg, _svc) in list(self.controls.items()):
+            if pid not in wanted or not reg.is_running():
+                self.controls.pop(pid)
+                try:
+                    reg.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                if pid not in wanted:
+                    self._to_forget.setdefault(pid, set()).add(CONTROL_SERVICE_ID)
+        for pid in sorted(wanted - set(self.controls)):
+            if self._refused.get((pid, '')) is not None:
+                continue
+            service = ControlService(self, pid)
+            try:
+                reg = self.sync_client.messages.serve(
+                    pid, {'service_id': CONTROL_SERVICE_ID, 'service_name': service.service_name,
+                          'description': service.description},
+                    service.handle_service_request, service.extras, on_status=self._on_status)
+            except ServiceRegistrationError as e:
+                self._refused[(pid, '')] = True
+                self.log(f'Cannot serve {CONTROL_SERVICE_ID} on project {pid}: {e}')
+                continue
+            except Exception as e:  # noqa: BLE001 - tried again next pass
+                self.log(f'Cannot open {CONTROL_SERVICE_ID} on project {pid} yet: {e}')
+                continue
+            self.controls[pid] = (reg, service)
+
+    # --- what the control channel answers ---------------------------------------------
+
+    def documents(self, project_id: str) -> dict:
+        """The project's split as of its last pass, with each document's facts."""
+        sp = self.records.project_split(project_id)
+        if sp is None:
+            return {'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}
+        docs = []
+        for d, facts in sorted(sp['documents'].items()):
+            docs.append({'documentId': d, 'side': facts.get('side'), 'override': facts.get('override'),
+                         'eligibleSentences': [{'unitId': u, 'count': n}
+                                               for u, n in sorted((facts.get('eligibleSentences') or {}).items())],
+                         'heldOutSentences': [{'unitId': u, 'count': n}
+                                              for u, n in sorted((facts.get('heldOutSentences') or {}).items())]})
+        return {'unit': sp['unit'], 'heldOutDocuments': sp['held_out_documents'], 'updatedAt': sp['updated_at'],
+                'documents': docs}
+
+    def report(self, project_id: str, run_id, offset, limit, wrong_only: bool) -> dict:
+        """One page of the held-out report of one of this project's runs."""
+        run = self.records.run(run_id) if is_safe_id(run_id) else None
+        if not run or run['project_id'] != project_id or run.get('closed_at'):
+            raise Refusal(NO_REPORT)
+        report = read_report(self.home.report_path(project_id, run['field_id'], run['id']))
+        if report is None:
+            raise Refusal(NO_REPORT)
+        try:
+            offset, limit = int(offset), int(limit)
+        except (TypeError, ValueError):
+            raise Refusal('offset and limit must be whole numbers.') from None
+        return {'unitId': run['field_id'], **report_page(report, offset, limit, wrong_only)}
+
+    def is_maintainer(self, project_id: str, user_id: Optional[str]) -> bool:
+        """Whether ``user_id`` maintains the project or is an admin, as the
+        server says now. Core puts ``requester_id`` in every request."""
+        if not user_id:
+            return False
+        project = self.sync_client.projects.get(project_id) or {}
+        if user_id in (project.get('maintainers') or []):
+            return True
+        try:
+            return bool((self.sync_client.users.get(user_id) or {}).get('is_admin'))
+        except Exception:  # noqa: BLE001 - not known: not an admin
+            return False
+
+    def _training_running(self, project_id: str) -> bool:
+        proc = self._trainings.get(project_id)
+        return bool(proc is not None and proc.poll() is None) or pass_running(self.home)
+
+    def _reap_trainings(self) -> None:
+        with self._train_lock:
+            for pid, proc in list(self._trainings.items()):
+                if proc.poll() is not None:
+                    self._trainings.pop(pid)
+
+    def train_now(self, project_id: str, requester: Optional[str]) -> dict:
+        """Start a training pass over this one project, as Train now. Its
+        output goes to this server's log."""
+        if not self.is_maintainer(project_id, requester):
+            raise Refusal(NOT_A_MAINTAINER)
+        project = self.sync_client.projects.get(project_id) or {}
+        if not models_enabled(project.get('config')):
+            raise Refusal('Training is off for this project.')
+        shape = igt_shape(project)
+        if shape is None or not shape.gloss_fields:
+            raise Refusal('This project has nothing to train.')
+        states = self.records.states(project_id)
+        known = [states[f.id].get('eligible') for f in shape.gloss_fields
+                 if f.id in states and states[f.id].get('eligible') is not None]
+        if len(known) == len(shape.gloss_fields) and all(n < MIN_SENTENCES for n in known):
+            raise Refusal(f'Not enough checked sentences yet: a training needs {MIN_SENTENCES}.')
+        if self.train_command is None:
+            raise Refusal('This server cannot start a training.')
+        with self._train_lock:
+            if any(p.poll() is None for p in self._trainings.values()) or pass_running(self.home):
+                raise Refusal(ALREADY_RUNNING)
+            argv = self.train_command(project_id)
+            self.log(f'Train now on project {project_id}, asked by {requester}: {" ".join(argv)}')
+            self._trainings[project_id] = self.popen(argv)
+        return {'started': True, 'startedAt': now_iso()}
+
+    def rollback(self, project_id: str, unit_id, requester: Optional[str]) -> dict:
+        """Put a unit's previous model back in use, and publish the status."""
+        if not self.is_maintainer(project_id, requester):
+            raise Refusal(NOT_A_MAINTAINER)
+        if not isinstance(unit_id, str) or self.records.active(project_id, unit_id) is None:
+            raise Refusal('This project has no model in use there.')
+        with self._train_lock:
+            if any(p.poll() is None for p in self._trainings.values()) or pass_running(self.home):
+                raise Refusal(ALREADY_RUNNING)
+            now = self.records.rollback(project_id, unit_id)
+        if now is None:
+            raise Refusal('There is no previous model to go back to.')
+        self.log(f'Project {project_id}, field {unit_id}: model {now} is in use again, asked by {requester}.')
+        project = self.sync_client.projects.get(project_id)
+        shape = igt_shape(project)
+        if shape is not None:
+            publish(self.sync_client, project, project_status(self.home, project_id,
+                                                              [f.id for f in shape.gloss_fields]),
+                    checked_at=now_iso())
+        return {'unitId': unit_id, 'runId': now}
+
     def _on_status(self, event, project_id, detail=None) -> None:
         if event in ('disconnected', 'stopped', 'waiting'):
             self.log(f'Channel on project {project_id}: {event} ({detail}).')
 
-    def _forget_stale(self, projects, desired: Dict[Key, ChannelSpec]) -> None:
+    def _forget_stale(self, projects, desired: Dict[Key, ChannelSpec], controls: set = frozenset()) -> None:
         """Forget this server's ids a project still lists but nobody serves:
         on every IGT project on the first pass, then where a channel closed."""
-        serving = {s.service_id for s in desired.values()}
+        serving_on: Dict[str, set] = {pid: {CONTROL_SERVICE_ID} for pid in controls}
+        for s in desired.values():
+            serving_on.setdefault(s.project_id, set()).add(s.service_id)
         listed = {p['id'] for p in projects}
         # A project deleted since its channel closed has nothing to forget,
         # and asking it would fail every pass from now on.
@@ -238,7 +463,7 @@ class Host:
         for pid in targets:
             try:
                 found = self.sync_client.messages.discover_services(pid)
-                for sid in stale_service_ids(found, serving):
+                for sid in stale_service_ids(found, serving_on.get(pid, set())):
                     self.sync_client.messages.discard_service(pid, sid)
                     self.log(f'Forgot {sid} on project {pid}.')
                 self._to_forget.pop(pid, None)
@@ -249,8 +474,15 @@ class Host:
     # --- the loop -------------------------------------------------------------------
 
     def stop(self) -> None:
+        """Close every channel. A training Train now started goes on."""
         for key in list(self.channels):
             self._close(key)
+        for pid, (reg, _svc) in list(self.controls.items()):
+            self.controls.pop(pid)
+            try:
+                reg.stop()
+            except Exception:  # noqa: BLE001
+                pass
 
     def preflight(self) -> None:
         """Each plug-in a model in use needs checks its setup (CWoMP: one

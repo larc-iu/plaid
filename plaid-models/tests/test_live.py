@@ -233,3 +233,88 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
             host.stop()
     finally:
         admin.projects.delete(pid)
+
+
+def test_the_control_channel_answers_documents_reports_train_now_and_go_back(core, tmp_path):
+    import sys
+
+    from plaid_models import cli
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import NOT_A_MAINTAINER, Host
+
+    url, admin = core
+    words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+            for i in range(12)]
+    pid, ids = seed(admin, docs)
+    token_file = tmp_path / 'token'
+    token_file.write_text(admin.token)
+    home_dir = tmp_path / 'home'
+    reader_email = f'reader-{uuid7()[:8]}@example.com'
+    admin.users.create(reader_email, 'reader-password-1', False)
+    admin.projects.add_reader(pid, reader_email)
+    reader = PlaidClient.login(url, reader_email, 'reader-password-1')
+
+    def train_command(project_id):
+        return [sys.executable, '-m', 'plaid_models', 'train', '--url', url, '--token-file', str(token_file),
+                '--home', str(home_dir), '--plugin', 'lookup', '--project', project_id, '--now']
+
+    try:
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'lookup', '--project', pid])
+        home = Home(home_dir)
+        gloss = ids[F.GLOSS]
+        [first] = home.records.runs(pid, gloss)
+        host = Host(PlaidClient(url, admin.token), home, Plugins(), sync_client=PlaidClient(url, admin.token),
+                    log=print, train_command=train_command)
+        try:
+            assert host.sync()
+            found = {s['service_id']: s for s in admin.messages.discover_services(pid)}
+            control = found['trained-models']
+            assert control['online'] and control['extras']['tasks'] == []
+            assert control['extras']['delegation'] is True
+
+            # --- a reader reads the documents and a report ---
+            out = reader.messages.request_service(pid, 'trained-models', {'action': 'documents'}, timeout=30)
+            assert out['unit'] == 'document' and len(out['documents']) == 12
+            assert {d['documentId'] for d in out['documents']} == {ids[f'd{i}'] for i in range(12)}
+            page = reader.messages.request_service(pid, 'trained-models', {
+                'action': 'report', 'run_id': first['id'], 'wrong_only': False, 'limit': 2}, timeout=30)
+            assert page['runId'] == first['id'] and page['heldOutSentences'] == first['split']['held_out']
+            assert len(page['sentences']) == min(2, first['split']['held_out'])
+            assert page['sentences'][0]['words'][0]['expected']['morphemes']
+
+            # --- but may not train ---
+            with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
+                reader.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+
+            # --- a maintainer moves a trained document to the held-out side and trains now ---
+            moved = next(ids[f'd{i}'] for i in range(12) if ids[f'd{i}'] not in first['split']['held_out_ids'])
+            admin.projects.set_config(pid, 'igt', 'trainedModelsSplit', {moved: 'held-out'})
+            started = admin.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+            assert started['started'] is True
+            assert host._trainings[pid].wait(timeout=180) == 0
+            runs = home.records.runs(pid, gloss)
+            assert len(runs) == 2 and runs[1]['decision'] == 'promoted'
+            assert moved in runs[1]['split']['held_out_ids']
+            assert moved not in runs[1]['trained_on']['documents']
+            status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
+            assert moved in status['split']['heldOutDocuments']
+            unit = status['units'][gloss]
+            assert unit['task'] == 'gloss' and [h['trigger'] for h in unit['history']] == ['held-out-changed', 'no-model']
+
+            # --- and goes back ---
+            back = admin.messages.request_service(pid, 'trained-models', {'action': 'rollback', 'unit_id': gloss},
+                                                  timeout=30)
+            assert back == {'unitId': gloss, 'runId': first['id']}
+            status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
+            assert status['units'][gloss]['model']['runId'] == first['id']
+        finally:
+            host.stop()
+    finally:
+        admin.projects.delete(pid)
+        try:
+            admin.users.delete(reader_email)
+        except Exception:  # noqa: BLE001 - a private core goes away anyway
+            pass

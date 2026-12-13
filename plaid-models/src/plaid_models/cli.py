@@ -7,9 +7,16 @@ offered back to it as services.
       when its eligible sentences grew by a fifth, or when its held-out set
       changed, and keeps the better of the new model and the one in use.
 
-  python -m plaid_models serve --url URL --token-file FILE
+  python -m plaid_models train ... --project ID --now
+      Train now: trains each field of that project that has enough data,
+      without waiting for growth. The server runs this when a maintainer
+      presses Train now on the Models page.
+
+  python -m plaid_models serve --url URL --token-file FILE [--plugin NAME]
       Offers every model in use as a service on its project, and follows
-      the records as models are trained, replaced or switched off.
+      the records as models are trained, replaced or switched off. Answers
+      each project's Models page, and starts Train now with the plug-in
+      ``--plugin`` names and its options.
 
   python -m plaid_models rollback --project ID --field ID
       Puts a field's previous model back in use.
@@ -59,12 +66,15 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument('--dry-run', action='store_true', help='Say what would be trained, train and write nothing')
     t.add_argument('--retry-failed', action='store_true',
                    help='Train a field again even on the data its last run failed on')
+    t.add_argument('--now', action='store_true',
+                   help='Train now: without the growth wait, and on data a run failed on (needs --project)')
     add_plugin_arguments(t)
 
     s = sub.add_parser('serve', help='Offer the models in use as services')
     _common(s)
     s.add_argument('--max-loaded', type=int, default=2, help='Models kept loaded at once (default: 2)')
     s.add_argument('--sync-interval', type=float, default=30.0, help='Seconds between syncs (default: 30)')
+    s.add_argument('--plugin', default='cwomp', help='The model Train now trains (default: cwomp)')
     add_plugin_arguments(s)
 
     r = sub.add_parser('rollback', help='Put a field\'s previous model back in use')
@@ -87,6 +97,31 @@ def check_installed(plugins: Plugins, names) -> None:
             check()
 
 
+#: The train options a server passes on to Train now's pass: the ones both
+#: commands take, plug-in options included. A train-only switch is not.
+_NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'command'}
+
+
+def train_argv(args: argparse.Namespace, project_id: str) -> list:
+    """The command line of Train now's pass over one project, from the
+    server's own options: the same server, token, home, plug-in and plug-in
+    options."""
+    train = parser()._subparsers._group_actions[0].choices['train']
+    argv = [sys.executable, '-m', 'plaid_models', 'train']
+    for action in train._actions:
+        if action.dest in _NOT_PASSED_ON or not action.option_strings or not hasattr(args, action.dest):
+            continue
+        value = getattr(args, action.dest)
+        if value is None or (value == action.default and action.dest not in ('home', 'plugin')):
+            continue
+        if isinstance(action, argparse._StoreTrueAction):
+            if value:
+                argv.append(action.option_strings[0])
+            continue
+        argv += [action.option_strings[0], str(value)]
+    return argv + ['--project', project_id, '--now']
+
+
 def plugins_in_use(home: Home) -> set:
     return {r['plugin'] for r in (home.records.run(a.run_id) for a in home.records.all_active()) if r}
 
@@ -99,16 +134,19 @@ def main(argv=None) -> None:
     args = parser().parse_args(argv)
     home = Home(args.home)
     if args.command == 'train':
+        if args.now and not args.project:
+            raise SystemExit('--now trains one project: name it with --project.')
         if not args.dry_run:
             check_installed(Plugins(args), [args.plugin])
         from .trainer import Trainer
         Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin,
-                dry_run=args.dry_run, retry_failed=args.retry_failed).run(args.project)
+                dry_run=args.dry_run, retry_failed=args.retry_failed, force=args.now).run(args.project)
     elif args.command == 'serve':
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
-             sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file)).run_forever()
+             sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
+             train_command=lambda pid: train_argv(args, pid)).run_forever()
     elif args.command == 'rollback':
         now = home.records.rollback(args.project, args.field)
         if now is None:

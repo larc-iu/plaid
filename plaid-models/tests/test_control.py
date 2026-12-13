@@ -1,0 +1,226 @@
+"""The control channel of a project: its documents, a training's held-out
+report in pages, Train now and Go back, who may ask for which, and that
+nothing of another project is ever answered."""
+
+import copy
+import fcntl
+
+from plaid_client import testing as servicetest
+
+import igt_fake as F
+from plaid_models.home import Home
+from plaid_models.plugins import Plugins
+from plaid_models.serve import ALREADY_RUNNING, NO_REPORT, NOT_A_MAINTAINER, ControlService, Host, control_extras
+from plaid_models.trainer import Trainer
+
+MAINTAINER, WRITER, ADMIN = 'keeper@x.com', 'writer@x.com', 'root@x.com'
+WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+
+
+def docs(n, prefix='d'):
+    return [F.document(f'{prefix}{i}', [F.human_sentence(*[WORDS[(i + k + j) % 5] for j in range(3)])
+                                        for k in range(2)]) for i in range(n)]
+
+
+def project(pid, **kw):
+    p = F.project(**kw)
+    p['id'] = pid
+    p['maintainers'], p['writers'] = [MAINTAINER], [WRITER]
+    return p
+
+
+class Sync:
+    """projects.get/set_config and users.get over several projects."""
+
+    def __init__(self, *projects):
+        self.projects_by_id = {p['id']: p for p in projects}
+        self.writes = []
+        outer = self
+
+        class Projects:
+            def get(self, pid):
+                return copy.deepcopy(outer.projects_by_id[pid])
+
+            def set_config(self, pid, ns, key, value, audit_message=None):
+                outer.writes.append((pid, key))
+                outer.projects_by_id[pid]['config'].setdefault(ns, {})[key] = copy.deepcopy(value)
+
+        class Users:
+            def get(self, uid):
+                return {'id': uid, 'is_admin': uid == ADMIN}
+
+        self.projects, self.users = Projects(), Users()
+
+
+class Proc:
+    def __init__(self):
+        self.done = False
+
+    def poll(self):
+        return 0 if self.done else None
+
+
+def setup(tmp_path, n_a=12, n_b=12):
+    """Projects A and B trained in one home, a host whose sync client sees both."""
+    home = Home(tmp_path / 'home')
+    a, b = project('pa'), project('pb')
+    for proj, ds in ((a, docs(n_a)), (b, docs(n_b, prefix='e'))):
+        client = F.FakeClient(proj, ds)
+        client.others = {'pa': None, 'pb': None}  # listed, so neither is pruned as gone
+        Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run()
+    started = []
+
+    def popen(argv):
+        started.append(argv)
+        return Proc()
+
+    host = Host(None, home, Plugins(), sync_client=Sync(a, b), log=lambda m: None,
+                train_command=lambda pid: ['train', '--project', pid], popen=popen)
+    return home, host, started
+
+
+def ask(host, pid, request, requester=MAINTAINER):
+    helper = servicetest.Helper(project_id=pid)
+    helper.requester_id = requester
+    return servicetest.run(ControlService(host, pid), {**request, 'requester_id': requester}, helper)
+
+
+def test_the_channel_declares_no_task_and_delegation():
+    extras = control_extras()
+    assert extras['tasks'] == [] and extras['delegation'] is True
+
+
+def test_documents_answers_this_projects_split_only(tmp_path):
+    _home, host, _ = setup(tmp_path)
+    h = ask(host, 'pa', {'action': 'documents'}, requester=WRITER)
+    assert h.errors == []
+    [out] = h.results
+    assert out['unit'] == 'document'
+    assert {d['documentId'] for d in out['documents']} == {f'd{i}' for i in range(12)}
+    d0 = next(d for d in out['documents'] if d['documentId'] == 'd0')
+    assert d0['eligibleSentences'] == [{'unitId': F.GLOSS, 'count': 2}]
+    assert set(out['heldOutDocuments']) <= {f'd{i}' for i in range(12)}
+
+
+def test_documents_of_a_project_never_trained_is_empty(tmp_path):
+    _home, host, _ = setup(tmp_path)
+    host.sync_client.projects_by_id['pc'] = project('pc')
+    assert ask(host, 'pc', {'action': 'documents'}).results == [
+        {'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}]
+
+
+def test_a_report_comes_in_pages(tmp_path):
+    home, host, _ = setup(tmp_path)
+    [run] = home.records.runs('pa', F.GLOSS)
+    h = ask(host, 'pa', {'action': 'report', 'run_id': run['id'], 'wrong_only': False, 'limit': 1}, WRITER)
+    [page] = h.results
+    assert page['unitId'] == F.GLOSS and page['runId'] == run['id']
+    assert page['heldOutSentences'] == run['split']['held_out'] and len(page['sentences']) == 1
+    assert page['nextOffset'] == (1 if run['split']['held_out'] > 1 else None)
+    assert page['sentences'][0]['documentId'] in run['split']['held_out_ids']
+    # Every word right: nothing wrong to show by default.
+    [wrong] = ask(host, 'pa', {'action': 'report', 'run_id': run['id']}).results
+    assert wrong['total'] == 0 and wrong['sentences'] == [] and wrong['nextOffset'] is None
+
+
+def test_a_report_of_another_projects_run_is_never_answered(tmp_path):
+    home, host, _ = setup(tmp_path)
+    [run_b] = home.records.runs('pb', F.GLOSS)
+    assert home.report_path('pb', F.GLOSS, run_b['id']).is_file()
+    for run_id in (run_b['id'], '../pb', None, 'nope'):
+        h = ask(host, 'pa', {'action': 'report', 'run_id': run_id})
+        assert h.errors == [NO_REPORT] and h.results == []
+
+
+def test_a_request_through_another_projects_channel_is_refused(tmp_path):
+    _home, host, _ = setup(tmp_path)
+    helper = servicetest.Helper(project_id='pb')
+    h = servicetest.run(ControlService(host, 'pa'), {'action': 'documents'}, helper)
+    assert h.errors == ['This request is not for this project.']
+
+
+def test_train_now_is_a_maintainers_and_one_at_a_time(tmp_path):
+    home, host, started = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'train'}, WRITER).errors == [NOT_A_MAINTAINER]
+    assert started == []
+    [out] = ask(host, 'pa', {'action': 'train'}).results
+    assert out['started'] is True and started == [['train', '--project', 'pa']]
+    assert ask(host, 'pb', {'action': 'train'}, ADMIN).errors == [ALREADY_RUNNING]
+    host._trainings['pa'].done = True
+    host.sync_client.projects_by_id['pb']['maintainers'] = []
+    assert ask(host, 'pb', {'action': 'train'}, ADMIN).results[0]['started'] is True
+    host._trainings['pb'].done = True
+    # A nightly pass holding the lock.
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert ask(host, 'pa', {'action': 'train'}).errors == [ALREADY_RUNNING]
+    assert len(started) == 2
+
+
+def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
+    _home, host, started = setup(tmp_path, n_b=2)
+    assert ask(host, 'pb', {'action': 'train'}).errors == [
+        'Not enough checked sentences yet: a training needs 10.']
+    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'enabled': False}
+    assert ask(host, 'pa', {'action': 'train'}).errors == ['Training is off for this project.']
+    # A project with training on and no pass yet may ask.
+    host.sync_client.projects_by_id['pc'] = project('pc')
+    assert ask(host, 'pc', {'action': 'train'}).results[0]['started'] is True
+    host.train_command = None
+    host._trainings.clear()
+    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'enabled': True}
+    assert ask(host, 'pa', {'action': 'train'}).errors == ['This server cannot start a training.']
+    assert started == [['train', '--project', 'pc']]
+
+
+def test_go_back_swaps_the_models_and_publishes(tmp_path):
+    home, host, _ = setup(tmp_path)
+    first = home.records.active('pa', F.GLOSS).run_id
+    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [
+        'There is no previous model to go back to.']
+    run = home.records.run(first)
+    home.records.promote('pa', F.GLOSS, home.records.add_run(**{k: v for k, v in run.items() if k != 'id'}))
+    second = home.records.active('pa', F.GLOSS).run_id
+    assert second != first
+    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}, WRITER).errors == [NOT_A_MAINTAINER]
+    [out] = ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).results
+    assert out == {'unitId': F.GLOSS, 'runId': first}
+    assert home.records.active('pa', F.GLOSS).run_id == first
+    status = host.sync_client.projects_by_id['pa']['config']['igt']['trainedModelsStatus']
+    unit = status['units'][F.GLOSS]
+    assert unit['model']['runId'] == first
+    assert [h['runId'] for h in unit['history'] if h['inUse']] == [first]
+    assert [h['runId'] for h in unit['history'] if h['previous']] == [second]
+    # Another project's field is not there to go back on.
+    assert ask(host, 'pb', {'action': 'rollback', 'unit_id': 'sl-other'}).errors == [
+        'This project has no model in use there.']
+
+
+def test_go_back_waits_for_no_training(tmp_path):
+    home, host, _ = setup(tmp_path)
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [ALREADY_RUNNING]
+
+
+def test_an_unknown_action_is_refused(tmp_path):
+    _home, host, _ = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'delete'}).errors[0].startswith("Unknown action 'delete'")
+
+
+def test_train_now_runs_the_servers_own_options_over_one_project():
+    from plaid_models import cli
+    args = cli.parser().parse_args(['serve', '--url', 'http://x', '--token-file', '/t', '--home', '/h',
+                                    '--plugin', 'lookup', '--cwomp-epochs', '3', '--max-loaded', '1'])
+    argv = cli.train_argv(args, 'pa')
+    assert argv[1:4] == ['-m', 'plaid_models', 'train']
+    assert argv[4:] == ['--home', '/h', '--url', 'http://x', '--token-file', '/t', '--plugin', 'lookup',
+                        '--cwomp-epochs', '3', '--project', 'pa', '--now']
+    assert cli.parser().parse_args(argv[3:]).now is True
+
+
+def test_now_needs_a_project(tmp_path):
+    import pytest
+    from plaid_models import cli
+    with pytest.raises(SystemExit, match='--project'):
+        cli.main(['train', '--url', 'http://x', '--token-file', '/t', '--home', str(tmp_path), '--now'])
