@@ -61,6 +61,8 @@ def test_a_request_writes_machine_values_and_leaves_a_persons_alone(tmp_path):
     # The person's `ke-di` is not touched.
     assert not any(kind == 'tokens.delete' for kind, _ in client.calls)
     assert host.cache.loaded() == [svc.spec.run_id]
+    # The cache knows the model's kind by its plug-in, for a later run's room.
+    assert set(host.cache._kind_cost) == {'lookup'}
 
 
 def test_the_field_is_filled_from_the_channel_by_id(tmp_path):

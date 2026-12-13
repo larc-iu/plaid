@@ -136,7 +136,7 @@ class ChannelService(BaseService):
         with contextlib.ExitStack() as stack:
             # Loaded before the document is held, so nobody waits on it meanwhile.
             with progress_heartbeat(response_helper, 2, 'Loading the model…'):
-                model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.load(path)))
+                model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.load(path), kind=self.plugin.name))
             self.plugin.handle(model, request_data, response_helper,
                                RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name, shape))
 

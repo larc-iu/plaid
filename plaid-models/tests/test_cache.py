@@ -201,8 +201,8 @@ def cache(gpu, clock=None, **kw):
     return c, logged
 
 
-def use(c, key, load):
-    with c.using(key, load):
+def use(c, key, load, kind=None):
+    with c.using(key, load, kind=kind):
         pass
 
 
@@ -272,17 +272,22 @@ def test_zero_and_none_mean_never_and_the_count_holds_without_a_cap():
 def test_under_a_cap_models_are_juggled_least_recently_used_first():
     gpu = Gpu()
     c, logged = cache(gpu, capacity=1, memory_mb=1000)
-    use(c, 'a', lambda: Model(gpu, 400))
-    use(c, 'b', lambda: Model(gpu, 400))
-    use(c, 'a', lambda: pytest.fail('a is loaded'))
-    # c costs 400: b, the least recently used, goes once c is measured.
-    use(c, 'c', lambda: Model(gpu, 400))
-    assert c.loaded() == ['a', 'c'] and c.drops == [('b', 'room')]
-    assert 'Dropped model b (room).' in logged
-    # b's cost is known now: room is made before it loads.
     seen = []
-    use(c, 'b', lambda: seen.append(gpu.allocated // MB) or Model(gpu, 400))
-    assert seen == [400] and c.loaded() == ['c', 'b'] and c.drops[-1] == ('a', 'room')
+
+    def load(mb=400):
+        seen.append(gpu.allocated // MB)
+        return Model(gpu, mb)
+    use(c, 'a', load, kind='m')
+    # b is new, of a kind measured at 400: it fits beside a.
+    use(c, 'b', load, kind='m')
+    use(c, 'a', lambda: pytest.fail('a is loaded'), kind='m')
+    # c borrows its kind's 400: b, the least recently used, goes before c loads.
+    use(c, 'c', load, kind='m')
+    assert seen == [0, 400, 400] and c.loaded() == ['a', 'c'] and c.drops == [('b', 'room')]
+    assert 'Dropped model b (room).' in logged
+    # b's own cost is known: room is made before it loads.
+    use(c, 'b', load, kind='m')
+    assert seen[-1] == 400 and c.loaded() == ['c', 'b'] and c.drops[-1] == ('a', 'room')
     assert c.summary() == 'Models loaded: 2, 800 MB held, cap 1000 MB.'
 
 
@@ -291,7 +296,7 @@ def test_a_shared_base_counts_once_under_a_cap():
     c, _ = cache(gpu, memory_mb=3200)
     base = Base(gpu, 3000)
     for k in 'abcd':
-        use(c, k, lambda k=k: Adapter(base, k))
+        use(c, k, lambda k=k: Adapter(base, k), kind='nllb')
     # The base and four adapters: 3080 MB.
     assert c.loaded() == list('abcd') and c.summary().startswith('Models loaded: 4, 3080 MB held')
     use(c, 'other', lambda: Model(gpu, 500))
@@ -327,7 +332,7 @@ def test_a_sync_drops_and_frees_nothing_while_a_load_is_measured():
     freed = []
     c = ModelCache(on_free=lambda: freed.append(1), probe=gpu.probe, clock=clock, idle_seconds=60,
                    memory_mb=10000)
-    use(c, 'old', lambda: Model(gpu, 1000))
+    use(c, 'old', lambda: Model(gpu, 1000), kind='m')
     clock.now = 120
 
     def load():
@@ -336,7 +341,7 @@ def test_a_sync_drops_and_frees_nothing_while_a_load_is_measured():
         c.discard(lambda k: False)
         c.free_pending()
         return Model(gpu, 500)
-    use(c, 'new', load)
+    use(c, 'new', load, kind='m')
     assert c.loaded() == ['old', 'new'] and c._cost['new'] == 500 * MB and freed == []
     c.drop_idle()
     c.free_pending()
@@ -385,3 +390,48 @@ def test_a_model_dropped_for_idling_is_freed_at_the_same_sync(tmp_path):
     now[0] = 61
     host.sync()
     assert host.cache.loaded() == [] and freed == [1]
+
+
+def test_under_a_cap_a_model_of_a_kind_never_measured_loads_with_no_idle_model_beside_it():
+    gpu = Gpu()
+    c, _ = cache(gpu, memory_mb=8000)
+    use(c, 'a', lambda: Model(gpu, 1000), kind='cwomp')
+    use(c, 'b', lambda: Model(gpu, 1000), kind='cwomp')
+    seen = []
+    use(c, 'n', lambda: seen.append(gpu.allocated // MB) or Model(gpu, 3000), kind='nllb')
+    # Nothing is known of nllb: every idle model went before it loaded.
+    assert seen == [0] and c.loaded() == ['n'] and c.drops == [('a', 'room'), ('b', 'room')]
+    # A model in use stays, even then.
+    with c.using('a', lambda: Model(gpu, 1000), kind='cwomp'):
+        use(c, 'm', lambda: Model(gpu, 500), kind='memory')
+        assert c.loaded() == ['a', 'm']
+
+
+def test_a_new_run_borrows_its_plugins_cost_and_its_bases():
+    gpu = Gpu()
+    c, _ = cache(gpu, memory_mb=4000)
+    base = Base(gpu, 3000)
+    use(c, 'r1', lambda: Adapter(base, 'r1'), kind='nllb')
+    # A new nllb run with its base loaded borrows the adapter's cost (booked 0): nothing goes.
+    use(c, 'r2', lambda: Adapter(base, 'r2'), kind='nllb')
+    assert c.drops == [] and c.loaded() == ['r1', 'r2']
+    c.discard(lambda k: False)
+    assert not base.names
+    use(c, 'g1', lambda: Model(gpu, 1500), kind='cwomp')
+    # With its base gone, a new nllb run borrows the base's 3000 too: g1 makes room before it loads.
+    seen = []
+    use(c, 'r3', lambda: seen.append(gpu.allocated // MB) or Adapter(base, 'r3'), kind='nllb')
+    assert seen == [0] and c.loaded() == ['r3'] and c.drops[-1] == ('g1', 'room')
+    # A new cwomp run borrows 1500: r3 and its base go before it loads.
+    use(c, 'g2', lambda: seen.append(gpu.allocated // MB) or Model(gpu, 1500), kind='cwomp')
+    assert seen[-1] == 0 and c.loaded() == ['g2'] and not base.names
+
+
+def test_without_a_cap_the_kind_changes_nothing():
+    for kind in (None, 'new'):
+        gpu = Gpu()
+        c, _ = cache(gpu, capacity=2)
+        for k in 'ab':
+            use(c, k, lambda: Model(gpu, 50000), kind='old')
+        use(c, 'c', lambda: Model(gpu, 50000), kind=kind)
+        assert c.loaded() == ['b', 'c'] and c.drops == [('a', 'room')]

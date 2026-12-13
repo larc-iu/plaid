@@ -72,8 +72,10 @@ class ModelCache:
       The load that opened a shared base counts toward the base, which then
       costs once however many adapters share it, and a later adapter costs
       its own growth. Before a load, the least recently used idle models go
-      until the model's last measured cost fits, and after it, until
-      everything fits. A model alone over the cap still loads, alone.
+      until the model's last measured cost fits (a model never loaded
+      here borrows the last cost of its ``kind``, its plug-in, and of that
+      kind's base, and one of a kind never measured loads with no idle model
+      left beside it), and after it, until everything fits. A model alone over the cap still loads, alone.
       Working memory while a model runs is not counted.
 
     ``idle_seconds`` (0 or None: never) drops, at :meth:`drop_idle`, every
@@ -103,6 +105,10 @@ class ModelCache:
         self._cost: Dict[Hashable, int] = {}
         self._base_cost: Dict[int, int] = {}
         self._base_of: Dict[Hashable, int] = {}
+        #: The last measured cost of a model of each kind (its plug-in), and
+        #: the base its last model shared, for a model never loaded here.
+        self._kind_cost: Dict[Hashable, int] = {}
+        self._kind_base: Dict[Hashable, int] = {}
         #: Keys dropped, in order, for the operator's log and for tests.
         self.dropped = []
         #: (key, reason) of each drop: room, idle or unserved.
@@ -113,17 +119,20 @@ class ModelCache:
             return list(self._models)
 
     @contextmanager
-    def using(self, key: Hashable, load: Callable[[], Any]):
+    def using(self, key: Hashable, load: Callable[[], Any], kind: Optional[Hashable] = None):
         """The model under ``key``, loaded with ``load()`` when it is not,
         and pinned until the block ends. Room is made before a load, so the
-        budget holds when idle models can go."""
+        budget holds when idle models can go. ``kind`` (the plug-in's name)
+        gives a model never measured here the cost of the last model of its
+        kind, and under a cap a model of a kind never measured loads only
+        once every idle model is dropped."""
         with self._lock:
             model = self._models.get(key)
             if model is not None:
                 self._models.move_to_end(key)
                 gone = []
             else:
-                gone = self._evict(incoming=key)
+                gone = self._evict(incoming=key, kind=kind)
             self._pins[key] = self._pins.get(key, 0) + 1
             self._used[key] = self._clock()
         _close(gone)
@@ -143,7 +152,7 @@ class ModelCache:
                     with self._lock:
                         self._loading -= 1
                 with self._lock:
-                    self._measured(key, model, grew, bases_before)
+                    self._measured(key, model, grew, bases_before, kind)
                     self._models[key] = model
                     self._models.move_to_end(key)
                     self._used[key] = self._clock()
@@ -173,7 +182,7 @@ class ModelCache:
     def _bases(self) -> set:
         return {id(m.shares) for m in self._models.values() if getattr(m, 'shares', None) is not None}
 
-    def _measured(self, key, model, grew: int, bases_before: set) -> None:
+    def _measured(self, key, model, grew: int, bases_before: set, kind=None) -> None:
         base = getattr(model, 'shares', None)
         if base is not None and id(base) not in bases_before:
             # This load opened the base: its growth is the base's.
@@ -184,6 +193,10 @@ class ModelCache:
             if base is not None:
                 self._base_of[key] = id(base)
             self._cost[key] = grew
+        if kind is not None:
+            self._kind_cost[kind] = self._cost[key]
+            if base is not None:
+                self._kind_base[kind] = id(base)
 
     def _cost_of(self, key) -> int:
         return self._cost.get(key, 0)
@@ -197,23 +210,36 @@ class ModelCache:
         models = list(self._models.values())
         return sum(getattr(m, 'cache_weight', 1) for m in models) + len(self._bases())
 
-    def _over(self, incoming) -> bool:
+    def _need(self, key, kind) -> Optional[int]:
+        """Bytes a load of ``key`` is expected to add: its own last cost, or
+        its kind's, and its base's when the base is not loaded. None when
+        neither was ever measured."""
+        if key in self._cost:
+            need, base = self._cost[key], self._base_of.get(key)
+        elif kind is not None and kind in self._kind_cost:
+            need, base = self._kind_cost[kind], self._kind_base.get(kind)
+        else:
+            return None
+        if base is not None and base not in self._bases():
+            need += self._base_cost.get(base, 0)
+        return need
+
+    def _over(self, incoming, kind=None) -> bool:
         if self.memory_mb is None:
             return self._size() > max(0, self.capacity - (1 if incoming is not None else 0))
         need = 0
         if incoming is not None:
-            need = self._cost_of(incoming)
-            base = self._base_of.get(incoming)
-            if base is not None and base not in self._bases():
-                need += self._base_cost.get(base, 0)
+            need = self._need(incoming, kind)
+            if need is None:
+                return True  # never measured: it loads with no idle model beside it
         return self._held() + need > self.memory_mb * MB
 
-    def _evict(self, incoming=None) -> list:
+    def _evict(self, incoming=None, kind=None) -> list:
         """Drop idle models, least recently used first, until there is room
         (for ``incoming``, when it is about to load). -> the models dropped,
         to close once the lock is released."""
         gone = []
-        while self._over(incoming):
+        while self._over(incoming, kind):
             if self.memory_mb is not None and incoming is None and len(self._models) <= 1:
                 break  # a model alone over the cap stays, alone
             idle = next((k for k in self._models if k not in self._pins), None)
