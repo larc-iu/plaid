@@ -591,11 +591,12 @@ const clock = (seconds) => {
 // model left out, red; on the model's line, what it added, green. A replaced
 // character is both. Each has its own underline and words for a screen
 // reader, so colour is never the only cue, and a background, so a space
-// shows.
+// shows. Red text on its tint takes the strong red, as every diff in the app
+// does: the plain one falls near 4.5:1 there.
 const CHANGES = {
   'left-out': {
     className:
-      'rounded-[2px] bg-destructive/15 text-destructive underline decoration-dotted underline-offset-2',
+      'rounded-[2px] bg-destructive/15 text-destructive-strong underline decoration-dotted underline-offset-2',
     label: () => t('left out'),
   },
   added: {
