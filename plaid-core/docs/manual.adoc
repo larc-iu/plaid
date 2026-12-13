@@ -2754,7 +2754,8 @@ The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permiss
 
 == Trained models
 
-The IGT app can offer each project models trained on its own checked analyses (see the IGT guide's chapter on trained models).
+The IGT app can offer each project models trained on its own checked analyses and translations (see the IGT guide's chapter on trained models).
+A model is trained for one field: a gloss field, for word analysis, or the project's translation field, for translation.
 Two commands of the `plaid-models` package do the work, on a machine with a GPU: `train`, one pass over the projects, run nightly, and `serve`, which offers the models in use as services.
 Both reach Plaid through its API with an administrator's named API token, kept in a file.
 
@@ -2779,11 +2780,12 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
     --home ~/plaid-models --cwomp-device cuda:0
 ----
 
-A pass looks only at projects whose maintainer turned training on, on the project's **Models** tab.
-In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
+A pass trains only the fields a maintainer switched on, each on its own, on the project's **Models** tab.
+It trains such a field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 A release that changes how a model trains trains every field once more at its next pass.
+Without `--translation-plugin` (see <<Translation models>>), a pass trains gloss fields only.
 Run it from a timer at night, when the GPU is free.
 A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours by default, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.
@@ -2798,6 +2800,7 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
+A field switched off keeps its models and history in the home folder, and its model is no longer offered.
 Besides the model in use, each field keeps the model most recently in use before it (see `other_models_kept` in <<Trained model settings>>).
 A model trained but never put in use is deleted.
 A maintainer may put a kept model in use with **Use this model** on the Models tab, or an operator with:
@@ -2812,7 +2815,7 @@ $ python -m plaid_models use --url https://plaid.example.org --token-file ~/plai
 The model switched away from stays kept, so a switch is undone the same way.
 Either way the Models tab shows the change at once.
 
-`serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on.
+`serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on for any field.
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
 A maintainer may also press **Train now** there, or **Use this model** on a kept model.
 Without `serve`, the tab still shows the status and the history, but no report, and neither action works.
@@ -2829,7 +2832,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 ----
 
 `--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
-`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin` and plug-in options, so give `serve` the `--cwomp-device` the nightly pass uses.
+`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 Its output goes to `serve`'s log.
 While any pass holds the home folder, a Train now or a Use this model is refused with "A training is already running".
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
@@ -2838,6 +2841,43 @@ NOTE: A systemd unit stops every process it started, by default, so stopping or 
 To let the training run to its end, set `KillMode=process` in the unit.
 A training that is stopped shows as running on the Models tab until the next pass, which records it as failed.
 Passes then leave that field alone until its documents or its held-out set change, and Train now still trains it.
+
+=== Translation models
+
+A project's translation field may have a model of its own, trained on the sentences whose translation a person wrote or confirmed.
+The plug-in for it is NLLB, Meta's NLLB-200 translation model in its distilled 600M version, fine-tuned on each project.
+A pass trains translation only when it is given `--translation-plugin nllb`, and `serve` needs the same option for Train now.
+NLLB needs PyTorch and Transformers, which the `cwomp` extra already installs, and no other library.
+It trains on the GPU it sees, or on the one `--nllb-device` names (`cuda:1`, say, or `cpu`).
+
+[source,console]
+----
+$ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0 --translation-plugin nllb
+----
+
+The base model is not part of Plaid, and plaid-models never downloads it.
+Download it once into the home folder, at `base-models/nllb-200-distilled-600M`, with the `huggingface-cli` that Transformers brings:
+
+[source,console]
+----
+$ huggingface-cli download facebook/nllb-200-distilled-600M \
+    --local-dir ~/plaid-models/base-models/nllb-200-distilled-600M
+----
+
+IMPORTANT: NLLB's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
+By downloading them, the operator accepts that licence for the server.
+
+A translation field trains only once a person has confirmed its language on the Models tab, since NLLB must be told the language it translates into.
+A language NLLB does not have shows as not supported, and the field does not train.
+A changed language trains the field again at the next pass.
+The object language is not one NLLB knows, so every project's source side goes by the same NLLB code, and fine-tuning teaches the model what it stands for.
+Each sentence is read as its words, with its glosses from the project's first gloss field when it has any.
+
+A tenth of each training's sentences (by default) is set aside to choose the best epoch by chrF, and training stops after three epochs without a better one.
+A model is scored on the held-out documents by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
+Each model takes about 2.5 GB in the home folder.
+`--translation-plugin memory` is a small model for testing, which runs on a CPU in a moment and needs no download.
 
 === The split and its overrides
 
@@ -2895,6 +2935,16 @@ epochs = 100                     # epochs of CWoMP's second training, the decode
 retrieval_epochs = 30            # epochs of its first training, the encoder's, which is most of the time, at least 1
 small_corpus_epochs = 1000       # the epochs for a train side under small_corpus_sentences, at least 1
 small_corpus_sentences = 100     # at least 0
+
+[nllb]
+calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1
+epochs = 30                # the most epochs a training runs, at least 1
+patience = 3               # epochs without a better calibration chrF before training stops, at least 1
+learning_rate = 1e-4       # above 0
+batch_size = 8             # sentences per training step and per translation batch, at least 1
+max_source_tokens = 256    # tokens kept of a sentence's words and glosses, at least 8
+max_target_tokens = 128    # tokens kept of a translation, at least 8
+num_beams = 4              # beams when translating, at least 1
 ----
 
 What a change does at the next pass:
@@ -2906,8 +2956,9 @@ Every field of those projects then trains again, and its new scores are not comp
 Lowering one deletes the extra models or reports at the field's next training.
 A kept model always has its entry in the history, even beyond `history_length`.
 * `report_mix_ups` applies to the reports of later trainings.
-* The `[cwomp]` keys apply to later trainings.
-`--cwomp-epochs` on the command line overrides every epoch key.
+* The `[cwomp]` and `[nllb]` keys apply to later trainings.
+`--cwomp-epochs` on the command line overrides every CWoMP epoch key.
+`num_beams` also applies to translations `serve` makes.
 The models in use keep their scores and train again only for the usual reasons.
 
 === One home folder per server
