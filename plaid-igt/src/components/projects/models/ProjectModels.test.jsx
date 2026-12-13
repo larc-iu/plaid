@@ -1452,11 +1452,16 @@ describe("a translation training's page", () => {
       '/projects/p1/documents/d2?tab=analyze&focusSentence=ts0',
     );
     expect(first.querySelector('[data-testid="sentence-chrf"]').textContent).toBe('chrF 63.3');
-    expect(all(first, '[data-part]').map((p) => texts(p, 'dt, dd'))).toEqual([
-      ['Sentence', 'ev 0'],
-      ['Glosses', 'house 0'],
-      ['Checked', 'it comes home 0'],
-      ['Model', 'he comes home 0'],
+    expect(all(first, '[data-part]').map((p) => texts(p, 'dt'))).toEqual([
+      ['Sentence'],
+      ['Checked'],
+      ['Model'],
+    ]);
+    // Each word over its gloss.
+    const columns = all(first, '[data-testid="glossed-words"] > div');
+    expect(columns.map((c) => texts(c, 'span'))).toEqual([
+      ['ev', 'house'],
+      ['0', '0'],
     ]);
     const second = v.container.querySelector('[data-sentence="2"]');
     expect(all(second, '[data-part]').map((p) => texts(p, 'dt, dd'))).toEqual([
@@ -1470,6 +1475,38 @@ describe("a translation training's page", () => {
     await v.step(async () => button(v.container, 'Show more').click());
     await settle(v);
     expect(all(v.container, '[data-sentence]')).toHaveLength(70);
+  });
+
+  it('aligns the glosses under the words only where they pair up, a ? gloss empty', async () => {
+    const sentences = [
+      { source: 'kedi geliyor', glosses: 'cat come-PROG' },
+      { source: 'kedi ? geliyor', glosses: 'cat ? come-PROG' },
+      { source: 'kedi geliyor', glosses: 'cat come PROG' },
+      { source: 'kedi geliyor', glosses: null },
+    ].map((x, i) => ({ ...TR_SENTENCES(1)[0], sentenceId: `s${i}`, ...x }));
+    const client = fakeClient({ answer: trReportAnswer(sentences) });
+    const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
+    await settle(v);
+    const cols = (n) =>
+      all(
+        v.container.querySelector(`[data-sentence="${n}"]`),
+        '[data-testid="glossed-words"] > div',
+      ).map((c) => texts(c, 'span'));
+    expect(cols(1)).toEqual([
+      ['kedi', 'cat'],
+      ['geliyor', 'come-PROG'],
+    ]);
+    expect(cols(2)).toEqual([
+      ['kedi', 'cat'],
+      ['?', ''],
+      ['geliyor', 'come-PROG'],
+    ]);
+    for (const n of [3, 4]) {
+      const s = v.container.querySelector(`[data-sentence="${n}"]`);
+      expect(cols(n)).toEqual([]);
+      expect(texts(s.querySelector('[data-part="source"]'), 'dd')).toEqual(['kedi geliyor']);
+      expect(s.textContent).not.toContain('cat');
+    }
   });
 
   it('copies every sentence as tab-separated text', async () => {

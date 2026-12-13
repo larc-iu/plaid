@@ -486,6 +486,21 @@ export const isTranslationReport = (page) => page?.task === 'translation';
 const sentenceScore = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /**
+ * A translation report's sentence and its glosses as word columns,
+ * `[{word, gloss}]`, or null where they do not pair up. The trainer writes
+ * both with one space-separated token per word and `?` for a word with no
+ * gloss, which shows as an empty gloss. Where the counts differ (a word or a
+ * gloss holding a space) or there are no glosses, nothing is repaired: null.
+ */
+export const alignedGlosses = (source, glosses) => {
+  if (!source || !glosses) return null;
+  const words = source.split(' ');
+  const gs = glosses.split(' ');
+  if (words.length !== gs.length) return null;
+  return words.map((word, i) => ({ word, gloss: gs[i] === '?' ? '' : gs[i] }));
+};
+
+/**
  * A translation report page's sentences, read: `{documentId, sentenceId,
  * position, source, glosses, reference, prediction, chrf}`. `glosses` is null
  * for a sentence with no gloss line, `prediction` '' where the model gave

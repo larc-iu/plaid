@@ -11,6 +11,7 @@ import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
 import {
+  alignedGlosses,
   isTranslationReport,
   reportMixUps,
   reportSentences,
@@ -367,12 +368,13 @@ const ReportScore = ({ head }) => <ScoresTable entry={head} />;
 
 // One held-out sentence of a translation report: its place in the list, its
 // document and number there (a link to the sentence), then the sentence as
-// the model read it, its glosses, the checked translation, the model's and
-// the sentence's chrF. No colour: a translation is not simply right or wrong.
+// the model read it, each word over its gloss where the two pair up, the
+// checked translation, the model's and the sentence's chrF. No colour: a
+// translation is not simply right or wrong.
 const TranslationSentence = ({ n, sentence, projectId, docName }) => {
+  const columns = alignedGlosses(sentence.source, sentence.glosses);
   const rows = [
-    [t('Sentence'), sentence.source, 'source'],
-    ...(sentence.glosses ? [[t('Glosses'), sentence.glosses, 'glosses']] : []),
+    [t('Sentence'), columns ? <GlossedWords columns={columns} /> : sentence.source, 'source'],
     [t('Checked'), sentence.reference, 'reference'],
   ];
   return (
@@ -403,10 +405,7 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
         {rows.map(([label, value, part]) => (
           <div key={part} className="contents" data-part={part}>
             <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
-            <dd
-              className={cn('font-text', part === 'glosses' && 'text-muted-foreground')}
-              dir="auto"
-            >
+            <dd className="font-text" dir="auto">
               {value}
             </dd>
           </div>
@@ -425,6 +424,27 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
 };
 
 const ROW = 'block h-5 whitespace-nowrap leading-5';
+
+// A sentence's words, each over its gloss, in the gloss report's columns,
+// wrapping in the sentence's own direction.
+const GlossedWords = ({ columns }) => (
+  <div
+    className="flex flex-wrap gap-x-4 gap-y-1"
+    dir={detectDirection(columns.map((c) => c.word).join(' '))}
+    data-testid="glossed-words"
+  >
+    {columns.map((c, i) => (
+      <div key={i}>
+        <span className={ROW} dir="auto">
+          {c.word}
+        </span>
+        <span className={cn(ROW, 'text-muted-foreground')} dir="auto">
+          {c.gloss}
+        </span>
+      </div>
+    ))}
+  </div>
+);
 
 // The width of the list, read again as it changes, for packing a sentence's
 // words into lines. Null where the browser cannot say (one line then).

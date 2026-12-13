@@ -440,7 +440,6 @@
   "This field's language is not set.": "La langue de ce champ n’est pas définie.",
   "Train a model for {field}": "Entraîner un modèle pour {field}",
   "Copied {n, plural, one {# sentence} other {# sentences}}.": "{n, plural, one {# phrase copiée} other {# phrases copiées}}.",
-  "Glosses": "Gloses",
   "{document}, sentence {n, number}": "{document}, phrase {n, number}",
   "No translation": "Aucune traduction",
   "{scores} on {held, plural, one {# held-out sentence} other {# held-out sentences}}.": "{scores} sur {held, plural, one {# phrase mise de côté} other {# phrases mises de côté}}.",

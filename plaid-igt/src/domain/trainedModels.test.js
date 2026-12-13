@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  alignedGlosses,
   anyTraining,
   controlServiceId,
   documentRows,
@@ -127,6 +128,20 @@ describe('the status, version 2 only', () => {
       null,
     ])
       expect(modelScore(bad)).toBe(null);
+  });
+});
+
+describe('alignedGlosses', () => {
+  it('pairs each word with its gloss, a ? gloss empty', () => {
+    expect(alignedGlosses('kedi geliyor', 'cat ?')).toEqual([
+      { word: 'kedi', gloss: 'cat' },
+      { word: 'geliyor', gloss: '' },
+    ]);
+  });
+  it('is null where the counts differ or there are no glosses', () => {
+    expect(alignedGlosses('kedi geliyor', 'cat come PROG')).toBe(null);
+    expect(alignedGlosses('kedi geliyor', null)).toBe(null);
+    expect(alignedGlosses('kedi geliyor', '')).toBe(null);
   });
 });
 
