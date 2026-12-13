@@ -70,7 +70,7 @@ def setup(tmp_path, n_a=12, n_b=12):
         Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run()
     started = []
 
-    def popen(argv):
+    def popen(argv, **kwargs):
         started.append(argv)
         return Proc()
 

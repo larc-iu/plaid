@@ -159,7 +159,9 @@ class ControlService(BaseService):
         if helper_project and helper_project != self.project_id:
             raise Refusal('This request is not for this project.')
         action = request_data.get('action')
-        requester = request_data.get('requester_id') or getattr(response_helper, 'requester_id', None)
+        # Who asked, as core says it: the helper's, from the request's
+        # envelope, before anything the request's own data may hold.
+        requester = getattr(response_helper, 'requester_id', None) or request_data.get('requester_id')
         host, pid = self.host, self.project_id
         if action == 'documents':
             result = host.documents(pid)
@@ -385,10 +387,6 @@ class Host:
         except Exception:  # noqa: BLE001 - not known: not an admin
             return False
 
-    def _training_running(self, project_id: str) -> bool:
-        proc = self._trainings.get(project_id)
-        return bool(proc is not None and proc.poll() is None) or pass_running(self.home)
-
     def _reap_trainings(self) -> None:
         with self._train_lock:
             for pid, proc in list(self._trainings.items()):
@@ -418,7 +416,9 @@ class Host:
                 raise Refusal(ALREADY_RUNNING)
             argv = self.train_command(project_id)
             self.log(f'Train now on project {project_id}, asked by {requester}: {" ".join(argv)}')
-            self._trainings[project_id] = self.popen(argv)
+            # A session of its own, so a Ctrl-C to the terminal or tmux pane
+            # serve runs in stops serve only: the training goes on (stop()).
+            self._trainings[project_id] = self.popen(argv, start_new_session=True)
         return {'started': True, 'startedAt': now_iso()}
 
     def rollback(self, project_id: str, unit_id, requester: Optional[str]) -> dict:

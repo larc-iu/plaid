@@ -295,6 +295,12 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             # --- but may not train ---
             with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
                 reader.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+            # --- not even by naming an admin as the requester in the data ---
+            admin_id = os.environ.get('PLAID_TEST_USER', _private_core_module().ADMIN_EMAIL)
+            assert host.is_maintainer(pid, admin_id)
+            with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
+                reader.messages.request_service(pid, 'trained-models', {'action': 'train', 'requester_id': admin_id},
+                                                timeout=30)
 
             # --- a maintainer moves a trained document to the held-out side and trains now ---
             moved = next(ids[f'd{i}'] for i in range(12) if ids[f'd{i}'] not in first['split']['held_out_ids'])
