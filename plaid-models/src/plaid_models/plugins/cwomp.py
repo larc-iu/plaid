@@ -115,13 +115,14 @@ class CwompPlugin:
     # 2: the calibration set apart from the held-out one (round 2026-12-13).
     training_version = '2'
     display_name = 'CWoMP'
+    # The archival publication, never the preprint, where there is one.
     about = {'name': 'CWoMP',
              'description': 'Learns a lexicon of morphemes from the project\'s analyses, and for each word '
                             'retrieves its morphemes and their glosses from that lexicon, with a confidence '
                             'for each. It fine-tunes the LaBSE sentence encoder.',
              'citation': 'Morris Alper, Enora Rice, Bhargav Shandilya, Alexis Palmer and Lori Levin. 2026. '
                          'CWoMP: Morpheme Representation Learning for Interlinear Glossing. EMNLP 2026.',
-             'url': 'https://arxiv.org/abs/2603.18184'}
+             'url': 'https://aclanthology.org/2026.emnlp-main.675/'}
     tasks = [TASKS.ANALYZE]
     version = VERSION
 
