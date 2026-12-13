@@ -34,6 +34,13 @@ def test_growth_under_a_fifth_skips_and_at_a_fifth_trains():
     assert P.plan(120, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
 
 
+
+def test_growth_by_two_hundred_sentences_trains_before_a_fifth():
+    a = active(eligible=3000)
+    assert P.plan(3199, sp(), 'cwomp', a) == P.Decision(P.SKIP, P.UNCHANGED)
+    assert P.plan(3200, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
+
+
 def test_a_changed_held_out_set_trains():
     a = active(eligible=100)
     assert P.plan(100, sp(held=('d1', 'd9')), 'cwomp', a).reason == P.HELD_OUT_CHANGED

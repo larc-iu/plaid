@@ -53,10 +53,12 @@ class Decision:
 def next_training_at(basis_eligible: int) -> int:
     """The eligible sentences at which a field with a model retrains for
     growth: the smallest count at least ``growth_share`` above the count the
-    model in use was last compared on, and never below the minimum
-    (``settings``). Exact arithmetic: 20 grown by 0.2 is 24."""
+    model in use was last compared on, or ``growth_sentences`` more than it,
+    whichever comes first, and never below the minimum (``settings``).
+    Exact arithmetic: 20 grown by 0.2 is 24."""
     s = settings.current()
-    return max(s.minimum_sentences, -(-basis_eligible * (1 + settings.exact(s.growth_share)) // 1))
+    by_share = -(-basis_eligible * (1 + settings.exact(s.growth_share)) // 1)
+    return max(s.minimum_sentences, min(by_share, basis_eligible + s.growth_sentences))
 
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],

@@ -80,6 +80,8 @@ class Settings:
     history_length: int = 10
     #: How much the checked sentences must grow before a field trains again.
     growth_share: float = 0.2
+    #: Or this many more checked sentences, whichever comes first.
+    growth_sentences: int = 200
     #: No training below this many checked sentences.
     minimum_sentences: int = 10
     #: The share of documents (or sentences) held out by the hash of their id.
@@ -103,6 +105,7 @@ RANGES = {
     'other_models_kept': (0, True, None, False),
     'history_length': (1, True, None, False),
     'growth_share': (0, False, None, False),
+    'growth_sentences': (1, True, None, False),
     'minimum_sentences': (2, True, None, False),
     'held_out_share': (0, False, 1, False),
     'minimum_documents': (2, True, None, False),

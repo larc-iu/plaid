@@ -21,6 +21,7 @@ FULL = '''
 other_models_kept = 3
 history_length = 20
 growth_share = 0.5
+growth_sentences = 100
 minimum_sentences = 30
 held_out_share = 0.2
 minimum_documents = 15
@@ -54,7 +55,8 @@ def test_no_file_and_an_empty_file_are_the_defaults(tmp_path):
 
 def test_the_full_example_sets_every_key(tmp_path):
     s = load(write(tmp_path, FULL))
-    assert s == Settings(other_models_kept=3, history_length=20, growth_share=0.5, minimum_sentences=30,
+    assert s == Settings(other_models_kept=3, history_length=20, growth_share=0.5, growth_sentences=100,
+                         minimum_sentences=30,
                          held_out_share=0.2, minimum_documents=15, report_mix_ups=40, lock_wait_hours=6,
                          cwomp=CwompSettings(calibration_share=0.15, minimum_calibration_steps=100, epochs=50,
                                              small_corpus_epochs=500, small_corpus_sentences=200))
@@ -110,6 +112,24 @@ def test_growth_and_the_minimum_set_the_next_training_exactly():
     use(growth_share=0.1, minimum_sentences=30)
     assert planner.next_training_at(10) == 30 and planner.next_training_at(100) == 110
     assert planner.next_training_at(101) == 112
+
+
+def test_growth_by_share_or_by_count_whichever_comes_first():
+    # The share wins on a small field, the fixed count on a large one.
+    assert DEFAULTS.growth_sentences == 200
+    assert planner.next_training_at(500) == 600 and planner.next_training_at(999) == 1199
+    assert planner.next_training_at(1000) == 1200
+    assert planner.next_training_at(2000) == 2200 and planner.next_training_at(5000) == 5200
+    use(growth_sentences=5)
+    assert planner.next_training_at(20) == 24 and planner.next_training_at(100) == 105
+    assert planner.next_training_at(2) == DEFAULTS.minimum_sentences
+
+
+def test_growth_sentences_must_be_at_least_one(tmp_path):
+    with pytest.raises(SystemExit, match='growth_sentences must be at least 1, not 0'):
+        load(write(tmp_path, 'growth_sentences = 0\n'))
+    with pytest.raises(SystemExit, match='growth_sentences must be a whole number'):
+        load(write(tmp_path, 'growth_sentences = 2.5\n'))
 
 
 def test_the_held_out_share_and_the_minimum_documents_change_the_split():

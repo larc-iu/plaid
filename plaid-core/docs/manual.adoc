@@ -2932,6 +2932,7 @@ This file sets every key to its default:
 other_models_kept = 1      # models kept per field besides the one in use, the most recently in use, at least 0
 history_length = 10        # trainings each field's history shows, with their reports, at least 1
 growth_share = 0.2         # growth of the checked sentences that trains again, above 0
+growth_sentences = 200     # or this many more checked sentences, whichever comes first, at least 1
 minimum_sentences = 10     # no training below this many checked sentences, at least 2
 held_out_share = 0.1       # share of documents, or sentences, held out, above 0 and below 1
 minimum_documents = 10     # fewer documents with checked sentences split by sentence, at least 2
@@ -2966,7 +2967,8 @@ What a change does at the next pass:
 
 * `held_out_share` and `minimum_documents` change the held-out set of most projects.
 Every field of those projects then trains again, and its new scores are not comparable with the history's older ones, which were taken on another held-out set.
-* `growth_share` and `minimum_sentences` change when a field next trains, and the Models tab shows the new counts.
+* `growth_share`, `growth_sentences` and `minimum_sentences` change when a field next trains, and the Models tab shows the new counts.
+A field trains again at whichever of `growth_share` and `growth_sentences` it reaches first.
 * `other_models_kept` and `history_length` change how many models and reports each field keeps.
 Lowering one deletes the extra models or reports at the field's next training.
 A kept model always has its entry in the history, even beyond `history_length`.
