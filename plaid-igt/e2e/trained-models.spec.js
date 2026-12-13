@@ -6,8 +6,7 @@ import { createScratchProject, makeClient } from './fixtureProject.js';
 // (version 2) in the project's config, which this spec writes itself, and the
 // project's control service, which a stand-in registered here answers (no
 // trainer runs). The status has a gloss, a translation and a speech-to-text
-// unit. A member
-// reads the Models page and the held-out mark, a maintainer confirms the
+// unit. A member reads the Models page and the held-out mark, a maintainer confirms the
 // translation field's language in the field settings, flips each field's
 // switch, asks for a training, puts a kept model in use, opens a training's
 // scores, recipe and report and sets a document's side, and an analysis
