@@ -2782,6 +2782,7 @@ A pass looks only at projects whose maintainer turned training on, on the projec
 In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 Run it from a timer at night, when the GPU is free.
+A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.
 
 === Serving
@@ -2817,7 +2818,12 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 `serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin` and plug-in options, so give `serve` the `--cwomp-device` the nightly pass uses.
 Its output goes to `serve`'s log.
 While any pass holds the home folder, a Train now or a Go back is refused with "A training is already running".
-A Train now that `serve` starts runs to its end even when `serve` stops.
+A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
+
+NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
+To let the training run to its end, set `KillMode=process` in the unit.
+A training that is stopped shows as running on the Models tab until the next pass, which records it as failed.
+Passes then leave that field alone until its documents or its held-out set change, and Train now still trains it.
 
 === The split and its overrides
 
@@ -2830,7 +2836,7 @@ A changed held-out set trains again at the next pass.
 === Held-out reports
 
 Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
-A field keeps the reports of its last ten trainings, the same ones its history on the Models tab shows, and deletes older ones.
+A field keeps the reports of its last ten trainings, the same ones its history on the Models tab shows, and those of the model in use and the previous model, and deletes the others.
 A report is read only through `serve`, and only by members of its project.
 
 === The GPU
