@@ -29,6 +29,8 @@ const ITEMS = [
   { id: 'i-kei2', form: 'kei', metadata: { gloss: 'run' } },
 ];
 
+const MACHINE = { prov: 'inferred', provSource: 'service:test' };
+
 let host;
 let editor;
 let logins = 0;
@@ -209,8 +211,10 @@ describe('a gray link suggestion', () => {
   });
 
   it('Ctrl+Enter on an unanalyzed word makes one morpheme for its guessed gloss and its link', async () => {
-    // "kai kai": the second analyzed by a person (gloss "go", linked to kai),
-    // the first unanalyzed, so its morpheme is the one derive synthesizes.
+    // "kai kai": the second analyzed by a machine (gloss "go", linked to kai),
+    // the first unanalyzed, so its morpheme is the one derive synthesizes. A
+    // machine's analysis gives a gloss guess and no analysis suggestion,
+    // which a person's would (analysisSuggestions.js).
     const raw = buildRawDoc({
       body: 'kai kai',
       words: [
@@ -220,14 +224,21 @@ describe('a gray link suggestion', () => {
       morphemes: [{ id: 'm-2', text: 'text-1', begin: 4, end: 7, precedence: 1, metadata: {} }],
     });
     raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
-      { id: 'sp-1', tokens: ['m-2'], value: 'go', metadata: {} },
+      { id: 'sp-1', tokens: ['m-2'], value: 'go', metadata: MACHINE },
     ];
     const vocabularies = {
       v1: {
         id: 'v1',
         name: 'Lex',
         items: ITEMS,
-        vocabLinks: [{ id: 'l-2', tokens: ['m-2'], vocabItem: { id: 'i-kai', form: 'kai' } }],
+        vocabLinks: [
+          {
+            id: 'l-2',
+            tokens: ['m-2'],
+            vocabItem: { id: 'i-kai', form: 'kai' },
+            metadata: MACHINE,
+          },
+        ],
       },
     };
     const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });

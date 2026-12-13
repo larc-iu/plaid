@@ -83,15 +83,32 @@ const opsForWord = (p) => {
 // what bounds it is the write-lock hold and not plaid-core's op cap.
 
 // The vocabulary an entry is in, and the shape a document read gives a link's
-// entry (id, layer, form), or null when no loaded vocabulary has it.
-const findVocabHome = (vocabularies, vocabItemId) => {
-  if (!vocabItemId) return null;
+// entry (id, layer, form), by item id (null when no loaded vocabulary has
+// it), built once, and each vocabulary's entry types (entryMorphTypesOf)
+// built when first asked.
+// A whole document's plan looks up through these, never by a scan per word
+// (Accept suggestions plans every word before anything shows).
+const vocabHomes = (vocabularies) => {
+  const homes = new Map();
   for (const vocab of Object.values(vocabularies || {})) {
-    const item = (vocab.items || []).find((i) => i.id === vocabItemId);
-    if (item)
-      return { vocabId: vocab.id, snapshot: { id: item.id, layer: vocab.id, form: item.form } };
+    for (const item of vocab.items || []) {
+      if (!homes.has(item.id)) {
+        homes.set(item.id, {
+          vocabId: vocab.id,
+          snapshot: { id: item.id, layer: vocab.id, form: item.form },
+        });
+      }
+    }
   }
-  return null;
+  const types = new Map();
+  return {
+    home: (id) => (id ? (homes.get(id) ?? null) : null),
+    typeOf: (vocabId, id) => {
+      if (!types.has(vocabId))
+        types.set(vocabId, entryMorphTypesOf(vocabularies[vocabId]?.items || []));
+      return types.get(vocabId).get(id);
+    },
+  };
 };
 
 // What stripping a word's analysis deletes and resets, by kind. Deleting a
@@ -431,6 +448,7 @@ export const analysisCopyMutations = {
       machine ? { ...stamp, [PROV.detailKey]: { ...stamp[PROV.detailKey], ...detail } } : stamp;
     const stampValue = (value) => withDetail({ value });
     const stampForm = (form) => (form == null ? stamp : withDetail({ form }));
+    const vocab = vocabHomes(this._vocabularies);
 
     // Every word here is unanalyzed by definition, so its first morpheme is
     // usually the one derive synthesized rather than a stored token: it is
@@ -446,7 +464,7 @@ export const analysisCopyMutations = {
       return (
         (s0.form != null && s0.form !== token.content) ||
         s0.morphType != null ||
-        !!findVocabHome(this._vocabularies, s0.vocabItemId) ||
+        !!vocab.home(s0.vocabItemId) ||
         Object.keys(s0.fields || {}).some((name) => morphLayersByName.has(name))
       );
     };
@@ -475,7 +493,7 @@ export const analysisCopyMutations = {
       word.links = [];
       word.spans = [];
       const linkTo = (tokenId, vocabItemId, into) => {
-        const found = findVocabHome(this._vocabularies, vocabItemId);
+        const found = vocab.home(vocabItemId);
         if (found) into.links.push({ id: pendingId(), tokenId, ...found, metadata: stamp });
       };
       // R2: a morpheme the copy links to an entry that goes by a type stores
@@ -484,11 +502,9 @@ export const analysisCopyMutations = {
       // a link does (mutations/vocab.js), and no other.
       const asWritten = (slot) => {
         if (!slot.vocabItemId || slot.morphType == null) return slot;
-        const home = findVocabHome(this._vocabularies, slot.vocabItemId);
+        const home = vocab.home(slot.vocabItemId);
         if (!home) return slot;
-        const entryType = entryMorphTypesOf(this._vocabularies[home.vocabId]?.items || []).get(
-          slot.vocabItemId,
-        );
+        const entryType = vocab.typeOf(home.vocabId, slot.vocabItemId);
         const fromEquals = slot.equals?.[EQUALS_TYPE_KEY] === slot.morphType;
         return entryType || !fromEquals ? { ...slot, morphType: null } : slot;
       };
@@ -564,9 +580,16 @@ export const analysisCopyMutations = {
     this._applyRawPatch((next, info, vocabs) => {
       this._showMorphemes(info, words.map((w) => w.create).filter(Boolean));
       const layer = info.morphemeTokenLayer;
+      const byId = new Map((layer.tokens || []).map((x) => [x.id, x]));
+      const spanLayers = new Map(
+        [...(info.spanLayers?.word || []), ...(info.spanLayers?.morpheme || [])].map((x) => [
+          x.id,
+          x,
+        ]),
+      );
       words.forEach((w) => {
         if (w.patch || w.renumber) {
-          const m = (layer.tokens || []).find((x) => x.id === w.m0Id);
+          const m = byId.get(w.m0Id);
           if (m && w.patch) m.metadata = mergeMetadata(m.metadata, w.patch);
           if (m && w.renumber) m.precedence = 1;
         }
@@ -593,10 +616,7 @@ export const analysisCopyMutations = {
             });
           });
           owner.spans.forEach((s) => {
-            const sl = [
-              ...(info.spanLayers?.word || []),
-              ...(info.spanLayers?.morpheme || []),
-            ].find((x) => x.id === s.layerId);
+            const sl = spanLayers.get(s.layerId);
             if (!sl) return;
             if (!Array.isArray(sl.spans)) sl.spans = [];
             sl.spans.push({
