@@ -30,7 +30,9 @@ Write contract, per request, exactly the transcription services' (see
 region's own times (``plaid_client.workflows.asr.regions``), and the writes
 go through ``AlignmentProcessor``, which replaces only machine-made segments
 nobody checked unless ``overwrite``. A model here hears only inside regions,
-so a request without them is refused (``NEEDS_REGIONS``).
+so a request without them is refused (``NEEDS_REGIONS``). A region longer
+than ``speech_longest_segment_seconds``, the longest training segment, is
+not heard and stays a proposal, counted in the result's ``segments_long``.
 """
 
 import math
@@ -275,6 +277,15 @@ def transcribe_request(client, ctx, request_data: dict, response_helper, *,
             if not doc.get('media_url'):
                 raise Refusal('The document has no media file.')
             kept, overlapping = apart(regions, speaker)
+            # A region longer than any training segment is not heard: the
+            # model never learnt one, and its memory grows with the square
+            # of the length. It stays a proposal, counted in segments_long.
+            longest = settings.current().speech_longest_segment_seconds
+            too_long = sum(1 for r in kept if r.end - r.start > longest)
+            kept = [r for r in kept if r.end - r.start <= longest]
+            if too_long and not kept:
+                raise Refusal(f'Every proposed segment is longer than {longest:g} seconds, the longest this model '
+                              'hears. Split them and run it again.')
             if decodes_audio and kept:
                 response_helper.progress(10, 'Downloading media file…')
 
@@ -315,7 +326,8 @@ def transcribe_request(client, ctx, request_data: dict, response_helper, *,
             empty = done.empty + unusable
             result = {'document_id': document_id, 'status': 'success', 'tokens_created': done.written.added,
                       'segments_transcribed': done.heard, **written_counts(done.written, overlapping),
-                      'segments_empty': empty, 'segments_short': done.short, 'language': None}
+                      'segments_empty': empty, 'segments_short': done.short, 'segments_long': too_long,
+                      'language': None}
             if not done.heard:
                 response_helper.raise_if_cancelled()
                 result['reason'] = 'no-speech'

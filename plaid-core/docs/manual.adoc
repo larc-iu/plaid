@@ -2932,6 +2932,7 @@ Texts are compared after Unicode NFC normalisation and with runs of spaces made 
 
 The model is offered to the IGT app as a transcription service.
 It transcribes only inside segments that speech detection proposed, so the app runs speech detection first, and a request without proposed segments is refused.
+A proposed segment longer than `speech_longest_segment_seconds`, the longest a training uses, is not heard and stays a proposal.
 Like any transcription service, it replaces only the machine-made segments nobody checked, unless the person asks it to overwrite.
 The base model takes about 4 GB on disk, once for every project, and `serve` loads it once and transcribes for one request at a time.
 `--speech-plugin length` is a small model for testing, which gives each segment the text of the training segment nearest it in length, and needs no download, no `ffmpeg` and no GPU.

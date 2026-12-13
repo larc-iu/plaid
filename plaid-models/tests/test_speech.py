@@ -446,6 +446,23 @@ def test_a_request_writes_each_region_as_a_machine_segment(tmp_path):
     assert client.operations == ['Length match transcription']
 
 
+def test_a_region_longer_than_the_longest_training_segment_is_not_heard(tmp_path):
+    client, helper, _ = run_request(tmp_path, {'regions': regions((0.0, 2.0), (3.0, 33.5))})
+    assert helper.errors == []
+    [result] = helper.results
+    assert (result['segments_transcribed'], result['segments_added'], result['segments_long']) == (1, 1, 1)
+    assert result['segments_short'] == 0 and result['segments_empty'] == 0
+    [ops] = [ops for ops in client.payloads('tokens.bulk_create') if ops[0]['token_layer_id'] == F.ALIGN]
+    assert [(op['metadata']['timeBegin'], op['metadata']['timeEnd']) for op in ops] == [(0.0, 2.0)]
+
+
+def test_a_request_whose_every_region_is_too_long_is_refused(tmp_path):
+    client, helper, _ = run_request(tmp_path, {'regions': regions((0.0, 31.0), (40.0, 75.0))})
+    assert helper.results == [] and len(helper.errors) == 1
+    assert 'longer than 30 seconds' in helper.errors[0]
+    assert client.payloads('tokens.bulk_create') == []
+
+
 def test_a_request_without_regions_is_refused_before_anything_is_read(tmp_path):
     client, helper, _spec = run_request(tmp_path, {})
     assert [str(e) for e in helper.errors] and 'inside segments only' in str(helper.errors[0])
