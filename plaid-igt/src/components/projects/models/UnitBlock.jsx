@@ -250,17 +250,20 @@ export const UnitBlock = ({
       ) : (
         <>
           <div className="mt-1 flex flex-col gap-1">
-            {/* Training when last heard of, with the server out of reach: what
-                is known, never a badge that says it is training now. */}
+            {/* Training as the status last said, with the server out of
+                reach: the status's own time, never a badge that says it is
+                training now. The trainer, not the server, writes the status,
+                so nothing more is known (the section says the server is not
+                running). */}
             {state === 'training' && server.live === false && (
               <p data-testid="training-unknown">
                 {dateTime(checkedAt)
                   ? t(
-                      'A training was under way at {time}, when the model server last reported. The server cannot be reached, so its progress is unknown.',
+                      'As of {time}, the status says a training is under way.',
                       { time: dateTime(checkedAt) },
                     )
                   : t(
-                      'A training was under way when the model server last reported. The server cannot be reached, so its progress is unknown.',
+                      'The status says a training is under way.',
                     )}
               </p>
             )}

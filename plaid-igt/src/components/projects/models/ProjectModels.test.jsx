@@ -376,7 +376,7 @@ describe('a unit block', () => {
     const b = block(v.container);
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="training-unknown"]').textContent).toBe(
-      `A training was under way at ${dateTime('2026-12-13T03:30:00Z')}, when the model server last reported. The server cannot be reached, so its progress is unknown.`,
+      `As of ${dateTime('2026-12-13T03:30:00Z')}, the status says a training is under way.`,
     );
   });
 
