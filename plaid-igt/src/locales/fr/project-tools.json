@@ -483,5 +483,14 @@
   "Method changed": "Méthode modifiée",
   "Language changed": "Langue modifiée",
   "By hand": "À la demande",
-  "Started by [training]": "Déclenché par"
+  "Started by [training]": "Déclenché par",
+  "Its model transcribed nothing, so it was not used.": "Son modèle n’a rien transcrit, il n’a donc pas été utilisé.",
+  "Its model translated nothing, so it was not used.": "Son modèle n’a rien traduit, il n’a donc pas été utilisé.",
+  "Its model proposed no analysis, so it was not used.": "Son modèle n’a proposé aucune analyse, il n’a donc pas été utilisé.",
+  "It was stopped before it finished.": "Il a été arrêté avant la fin.",
+  "It stopped on an error.": "Il s’est arrêté sur une erreur.",
+  "No cause was recorded.": "Aucune cause n’a été enregistrée.",
+  "This training failed and produced no scores.": "Cet entraînement a échoué et n’a produit aucun score.",
+  "It had {n, plural, one {# segment} other {# segments}} to train on and {held, plural, one {# test segment} other {# test segments}}.": "Il disposait de {n, plural, one {# segment} other {# segments}} d’entraînement et de {held, plural, one {# segment de test} other {# segments de test}}.",
+  "It had {n, plural, one {# sentence} other {# sentences}} to train on and {held, plural, one {# test sentence} other {# test sentences}}.": "Il disposait de {n, plural, one {# phrase} other {# phrases}} d’entraînement et de {held, plural, one {# phrase de test} other {# phrases de test}}."
 }

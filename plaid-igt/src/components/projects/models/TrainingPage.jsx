@@ -107,23 +107,65 @@ const TrainingFacts = ({ entry, task }) => {
       <p className="text-muted-foreground">
         <span title={fullTimestamp(when)}>{[result, why].filter(Boolean).join(' · ')}</span>
       </p>
-      {entry.trainSentences !== null && entry.heldOutSentences !== null && (
-        <p>
-          {task === SPEECH_TASK
-            ? t(
-                'Trained on {n, plural, one {# segment} other {# segments}}, scored on {held, plural, one {# test segment} other {# test segments}}.',
-                { n: entry.trainSentences, held: entry.heldOutSentences },
-              )
-            : t(
-                'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# test sentence} other {# test sentences}}.',
-                { n: entry.trainSentences, held: entry.heldOutSentences },
-              )}
-        </p>
+      {entry.outcome === 'failed' ? (
+        <FailedFacts entry={entry} task={task} />
+      ) : (
+        entry.trainSentences !== null &&
+        entry.heldOutSentences !== null && (
+          <p>
+            {task === SPEECH_TASK
+              ? t(
+                  'Trained on {n, plural, one {# segment} other {# segments}}, scored on {held, plural, one {# test segment} other {# test segments}}.',
+                  { n: entry.trainSentences, held: entry.heldOutSentences },
+                )
+              : t(
+                  'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# test sentence} other {# test sentences}}.',
+                  { n: entry.trainSentences, held: entry.heldOutSentences },
+                )}
+          </p>
+        )
       )}
-      <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} />
+      {entry.outcome !== 'failed' && (
+        <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} />
+      )}
     </div>
   );
 };
+
+// Why a failed training failed, by task where the words differ.
+const failureLine = (failure, task) => {
+  if (failure === 'predicts-nothing')
+    return task === SPEECH_TASK
+      ? t('Its model transcribed nothing, so it was not used.')
+      : task === 'translation'
+        ? t('Its model translated nothing, so it was not used.')
+        : t('Its model proposed no analysis, so it was not used.');
+  if (failure === 'interrupted') return t('It was stopped before it finished.');
+  if (failure === 'error') return t('It stopped on an error.');
+  return t('No cause was recorded.');
+};
+
+// A failed training: it was never scored, so it says so and why, then the
+// data it had.
+const FailedFacts = ({ entry, task }) => (
+  <>
+    <p data-testid="training-failed">{t('This training failed and produced no scores.')}</p>
+    <p data-testid="training-failure">{failureLine(entry.failure, task)}</p>
+    {entry.trainSentences !== null && entry.heldOutSentences !== null && (
+      <p className="text-muted-foreground">
+        {task === SPEECH_TASK
+          ? t(
+              'It had {n, plural, one {# segment} other {# segments}} to train on and {held, plural, one {# test segment} other {# test segments}}.',
+              { n: entry.trainSentences, held: entry.heldOutSentences },
+            )
+          : t(
+              'It had {n, plural, one {# sentence} other {# sentences}} to train on and {held, plural, one {# test sentence} other {# test sentences}}.',
+              { n: entry.trainSentences, held: entry.heldOutSentences },
+            )}
+      </p>
+    )}
+  </>
+);
 
 // What the model proposed, or "No analysis" in italic where it proposed
 // nothing: gray, or red on a wrong word like the rest of its model lines.

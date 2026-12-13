@@ -42,6 +42,7 @@ const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
 const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
+const FAILURES = ['predicts-nothing', 'interrupted', 'error'];
 const TRIGGERS = [
   'no-model',
   'grew',
@@ -171,6 +172,8 @@ const historyEntry = (e) => ({
   heldOutSentences: count(e.heldOutSentences),
   score: modelScore(e),
   incumbent: isObject(e.incumbent) ? { score: modelScore(e.incumbent), raw: e.incumbent } : null,
+  // Why a failed training failed, as recorded, or null.
+  failure: FAILURES.includes(e.failure) ? e.failure : null,
   inUse: e.inUse === true,
   canUse: e.canUse === true,
   recipe: e.recipe === true && !!str(e.runId),

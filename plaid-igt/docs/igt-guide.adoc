@@ -1841,6 +1841,9 @@ Each score the app knows has a one-line definition, and the scores of the model 
 **Recipe**, closed until you open it, lists everything the training was made with: its settings, the code and its versions, and the split.
 A training from before recipes were recorded says so.
 
+A failed training's page says it failed and produced no scores.
+Under that is its cause where the trainer recorded one, such as a model that proposed nothing, and the data it had to train and test on.
+
 **Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
 Below it are the test sentences with a wrong word, fifty at a time, or all of them with **All**.
 Each sentence shows the correct analysis, marked **Correct**, over the model's, with the model's wrong words in red, and its document name opens the sentence there.
