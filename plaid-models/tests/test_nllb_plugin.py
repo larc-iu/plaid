@@ -211,3 +211,140 @@ def test_importing_the_plugin_loads_no_model_library():
     out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == '[]'
+
+
+# --- serving: one base model, an adapter per model ---------------------------------------
+
+class FakeBackend:
+    """Records every library call AdapterHost makes."""
+
+    def __init__(self):
+        self.calls = []
+        self.bases = 0
+
+    def open_base(self):
+        self.bases += 1
+        self.calls.append(('open_base',))
+        return f'base{self.bases}', 'tokenizer'
+
+    def first_adapter(self, base, path, name):
+        self.calls.append(('from_pretrained', base, str(path), name))
+        return {'base': base, 'adapters': {name}}
+
+    def load_adapter(self, model, path, name):
+        self.calls.append(('load_adapter', str(path), name))
+        model['adapters'].add(name)
+
+    def set_adapter(self, model, name):
+        self.calls.append(('set_adapter', name))
+
+    def delete_adapter(self, model, name):
+        self.calls.append(('delete_adapter', name))
+        model['adapters'].discard(name)
+
+
+def test_adapters_share_one_base_and_the_last_one_drops_it():
+    b = FakeBackend()
+    host = nllb.AdapterHost(b)
+    host.attach('a', Path('/m/a'))
+    host.attach('b', Path('/m/b'))
+    host.attach('a', Path('/m/a'))  # already there: nothing
+    assert b.calls == [('open_base',), ('from_pretrained', 'base1', '/m/a', 'a'), ('load_adapter', '/m/b', 'b')]
+    assert host.model['adapters'] == {'a', 'b'} and host.active == 'a'
+    b.calls.clear()
+    assert host.run('b', lambda m, tok: (m['base'], tok)) == ('base1', 'tokenizer')
+    host.run('b', lambda m, tok: None)  # already active: no call
+    assert b.calls == [('set_adapter', 'b')]
+    b.calls.clear()
+    # Detaching the active adapter makes another active before deleting it.
+    host.detach('b')
+    assert b.calls == [('set_adapter', 'a'), ('delete_adapter', 'b')] and host.active == 'a'
+    b.calls.clear()
+    host.detach('a')
+    assert b.calls == [] and host.model is None and host.tokenizer is None
+    with pytest.raises(RuntimeError, match='unloaded'):
+        host.run('a', lambda m, tok: None)
+    host.attach('c', Path('/m/c'))
+    assert b.bases == 2 and host.active == 'c'
+
+
+def test_translation_holds_the_lock_across_projects():
+    import threading
+    host = nllb.AdapterHost(FakeBackend())
+    host.attach('a', Path('/m/a'))
+    host.attach('b', Path('/m/b'))
+    inside, order = threading.Event(), []
+    release = threading.Event()
+
+    def slow(m, tok):
+        inside.set()
+        release.wait(5)
+        order.append('a')
+
+    t = threading.Thread(target=lambda: host.run('a', slow))
+    t.start()
+    inside.wait(5)
+    u = threading.Thread(target=lambda: host.run('b', lambda m, tok: order.append('b')))
+    u.start()
+    u.join(0.2)
+    assert order == [] and u.is_alive()  # b waits for a's translation
+    release.set()
+    t.join(5)
+    u.join(5)
+    assert order == ['a', 'b']
+
+
+def test_the_cache_counts_the_base_once_and_evicting_detaches():
+    from plaid_models.cache import ModelCache
+    host = nllb.AdapterHost(FakeBackend())
+
+    def adapter(name):
+        host.attach(name, Path(f'/m/{name}'))
+        return nllb.NllbAdapter(host, name, {'target': 'eng_Latn'}, 'cpu')
+
+    class Other:
+        pass
+
+    c = ModelCache(capacity=2, on_free=lambda: None)
+    for name in ('a', 'b', 'c'):
+        with c.using(name, lambda name=name: adapter(name)):
+            pass
+    # Three adapters and their base count as one model.
+    assert c.loaded() == ['a', 'b', 'c'] and host.names == {'a', 'b', 'c'}
+    with c.using('cwomp', Other):
+        pass
+    assert c.loaded() == ['a', 'b', 'c', 'cwomp']
+    with c.using('cwomp2', Other):
+        pass
+    # Room for the second other model: every adapter goes, and the base with them.
+    assert c.dropped == ['a', 'b', 'c'] and host.names == set() and host.model is None
+    c2 = ModelCache(capacity=2, on_free=lambda: None)
+    with c2.using('a', lambda: adapter('a')):
+        pass
+    c2.discard(lambda k: False)
+    assert host.names == set()
+
+
+def test_serving_refuses_another_base_model_before_attaching(tmp_path, monkeypatch):
+    p = NllbPlugin(home=tmp_path)
+    base_model(p.base_folder)
+    art = tmp_path / 'model'
+    art.mkdir()
+    m = {'base_model': nllb.BASE_MODEL, 'target': 'eng_Latn'}
+    (art / nllb.MANIFEST).write_text(json.dumps({**m, 'base_digest': '0' * 16}), encoding='utf-8')
+    with pytest.raises(RuntimeError, match='Train it again'):
+        p.load_for_serving(art, 'r1')
+    assert p._adapters is None  # nothing opened
+    b = FakeBackend()
+    monkeypatch.setattr(nllb, 'PeftBackend', lambda plugin: b)
+    (art / nllb.MANIFEST).write_text(json.dumps({**m, 'base_digest': nllb.base_digest(p.base_folder)}),
+                                     encoding='utf-8')
+    one = p.load_for_serving(art, '20261213T031209Z-1a2b')
+    two = p.load_for_serving(art, '20261214T000000Z-ffff')
+    assert one.shares is two.shares and one.name == 'run_20261213T031209Z_1a2b'
+    assert [c[0] for c in b.calls] == ['open_base', 'from_pretrained', 'load_adapter']
+    seen = []
+    monkeypatch.setattr(NllbPlugin, '_translate',
+                        staticmethod(lambda m, tok, sources, target, device: seen.append(m['base']) or ['x']))
+    assert p.predict(two, [(['ev'], None)]) == ['x'] and seen == ['base1']
+    assert b.calls[-1] == ('set_adapter', two.name)

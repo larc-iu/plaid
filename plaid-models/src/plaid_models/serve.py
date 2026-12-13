@@ -93,6 +93,12 @@ class ChannelService(BaseService):
         thread.start()
         return thread
 
+    def load(self, path: Path):
+        """The model as served: a plug-in that shares one base model between
+        projects (NLLB's adapters) loads it its own way, any other as for scoring."""
+        for_serving = getattr(self.plugin, 'load_for_serving', None)
+        return for_serving(path, self.spec.run_id) if for_serving else self.plugin.load(path)
+
     def process_request(self, request_data, response_helper) -> None:
         spec, host = self.spec, self.host
         run = host.records.run(spec.run_id)
@@ -122,7 +128,7 @@ class ChannelService(BaseService):
         with contextlib.ExitStack() as stack:
             # Loaded before the document is held, so nobody waits on it meanwhile.
             with progress_heartbeat(response_helper, 2, 'Loading the model…'):
-                model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.plugin.load(path)))
+                model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.load(path)))
             self.plugin.handle(model, request_data, response_helper,
                                RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name, shape))
 

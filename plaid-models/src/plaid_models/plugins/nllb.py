@@ -40,8 +40,10 @@ import hashlib
 import importlib.util
 import json
 import random
+import re
+import threading
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from plaid_client import TASKS
 
@@ -222,6 +224,115 @@ class NllbModel:
         self.device = device
 
 
+class AdapterHost:
+    """A serving process's one base model and the adapters attached to it.
+
+    The base is opened at the first attach and dropped when the last adapter
+    leaves, so a process serving no NLLB model holds none. One lock covers
+    attaching, detaching, and choosing an adapter then translating with it,
+    so translation runs one request at a time across projects.
+
+    ``backend`` makes the library calls (``PeftBackend``), so that this
+    bookkeeping is tested with a fake one: ``open_base() -> (model,
+    tokenizer)``, ``first_adapter(base, path, name) -> model``,
+    ``load_adapter(model, path, name)``, ``set_adapter(model, name)`` and
+    ``delete_adapter(model, name)``."""
+
+    def __init__(self, backend):
+        self.backend = backend
+        self.lock = threading.Lock()
+        self.model = None
+        self.tokenizer = None
+        self.names: set = set()
+        self.active: Optional[str] = None
+
+    def attach(self, name: str, path: Path) -> None:
+        with self.lock:
+            if name in self.names:
+                return
+            if self.model is None:
+                base, tokenizer = self.backend.open_base()
+                self.model = self.backend.first_adapter(base, path, name)
+                self.tokenizer = tokenizer
+                self.active = name
+            else:
+                self.backend.load_adapter(self.model, path, name)
+            self.names.add(name)
+
+    def detach(self, name: str) -> None:
+        with self.lock:
+            if name not in self.names:
+                return
+            self.names.discard(name)
+            if not self.names:
+                # The last one: the base goes with it, given back at the
+                # cache's next free_pending.
+                self.model = self.tokenizer = self.active = None
+                return
+            if self.active == name:
+                self.active = sorted(self.names)[0]
+                self.backend.set_adapter(self.model, self.active)
+            self.backend.delete_adapter(self.model, name)
+
+    def run(self, name: str, fn: Callable):
+        """``fn(model, tokenizer)`` with adapter ``name`` active, under the lock."""
+        with self.lock:
+            if name not in self.names:
+                raise RuntimeError('This model was unloaded since the request started.')
+            if self.active != name:
+                self.backend.set_adapter(self.model, name)
+                self.active = name
+            return fn(self.model, self.tokenizer)
+
+
+class PeftBackend:
+    """``AdapterHost``'s library calls, with peft and transformers."""
+
+    def __init__(self, plugin: 'NllbPlugin'):
+        self.plugin = plugin
+
+    def open_base(self):
+        # The target language is chosen per translation (forced_bos_token_id),
+        # so one tokenizer serves every adapter.
+        model, tokenizer = self.plugin._open(self.plugin.base_folder, SOURCE_LANGUAGE)
+        model.to(self.plugin._device_name())
+        return model, tokenizer
+
+    def first_adapter(self, base, path, name):
+        from peft import PeftModel
+        return PeftModel.from_pretrained(base, str(path), adapter_name=name)
+
+    def load_adapter(self, model, path, name):
+        model.load_adapter(str(path), adapter_name=name)
+
+    def set_adapter(self, model, name):
+        model.set_adapter(name)
+
+    def delete_adapter(self, model, name):
+        model.delete_adapter(name)
+
+
+def adapter_name(key: str) -> str:
+    """An adapter's name from a run id: letters, digits and underscores only."""
+    return 'run_' + re.sub(r'\W', '_', str(key))
+
+
+class NllbAdapter:
+    """A model as ``serve`` holds it: an adapter on the process's base model.
+    It counts as nothing in the model cache, and its base once
+    (``ModelCache``). Dropping it detaches the adapter."""
+    cache_weight = 0
+
+    def __init__(self, host: AdapterHost, name: str, manifest: dict, device: str):
+        self.shares = host
+        self.name = name
+        self.manifest = manifest
+        self.device = device
+
+    def close(self) -> None:
+        self.shares.detach(self.name)
+
+
 class NllbPlugin:
     name = 'nllb'
     task = TRANSLATION
@@ -242,6 +353,8 @@ class NllbPlugin:
     def __init__(self, home=None, device: Optional[str] = None):
         self.home = Path(home).expanduser() if home else DEFAULT_HOME
         self.device = device
+        #: The base model and adapters ``serve`` translates with, made at its first load.
+        self._adapters: Optional[AdapterHost] = None
 
     @classmethod
     def add_arguments(cls, parser) -> None:
@@ -432,12 +545,19 @@ class NllbPlugin:
             torch.cuda.empty_cache()
         return staged
 
-    def load(self, artifact: Path) -> NllbModel:
-        artifact = Path(artifact)
-        manifest = json.loads((artifact / MANIFEST).read_text(encoding='utf-8'))
+    def _manifest(self, artifact: Path) -> dict:
+        """The model's manifest, after the refusal of another base model."""
+        manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
         problem = base_mismatch(manifest, self.base_folder)
         if problem:
             raise RuntimeError(problem)
+        return manifest
+
+    def load(self, artifact: Path) -> NllbModel:
+        """A model of its own, the adapter merged into a copy of the base: for
+        the trainer's scoring."""
+        artifact = Path(artifact)
+        manifest = self._manifest(artifact)
         from peft import PeftModel
         base, tokenizer = self._open(self.base_folder, manifest['target'])
         # Merged into the base weights: as fast to translate with as the base model.
@@ -446,9 +566,22 @@ class NllbPlugin:
         model.to(device)
         return NllbModel(model, tokenizer, manifest, device)
 
-    def predict(self, model: NllbModel, inputs) -> List[str]:
+    def load_for_serving(self, artifact: Path, key: str) -> NllbAdapter:
+        """The model as ``serve`` holds it: its adapter attached to the
+        process's one base model, under the name of its run."""
+        manifest = self._manifest(artifact)
+        if self._adapters is None:
+            self._adapters = AdapterHost(PeftBackend(self))
+        name = adapter_name(key)
+        self._adapters.attach(name, Path(artifact))
+        return NllbAdapter(self._adapters, name, manifest, self._device_name())
+
+    def predict(self, model, inputs) -> List[str]:
         sources = [tr.source_text(words, glosses) for words, glosses in inputs]
-        return self._translate(model.model, model.tokenizer, sources, model.manifest['target'], model.device)
+        target = model.manifest['target']
+        if isinstance(model, NllbAdapter):
+            return model.shares.run(model.name, lambda m, tok: self._translate(m, tok, sources, target, model.device))
+        return self._translate(model.model, model.tokenizer, sources, target, model.device)
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)

@@ -29,11 +29,26 @@ def free_memory() -> None:
         torch.cuda.empty_cache()
 
 
+def _close(models: list) -> None:
+    """Close the dropped models, then forget them, so that no reference here
+    keeps their memory from being given back."""
+    for m in models:
+        close = getattr(m, 'close', None)
+        if close:
+            close()
+    models.clear()
+
+
 class ModelCache:
-    """Dropping a model loses the cache's reference only. Its memory is
-    given back by :meth:`free_pending`, which runs before the next load and
-    on each sync of the server, once the request that used it has ended and
-    nothing else refers to it."""
+    """Dropping a model loses the cache's reference only, and calls its
+    ``close()`` when it has one (an adapter then leaves its base model). Its
+    memory is given back by :meth:`free_pending`, which runs before the next
+    load and on each sync of the server, once the request that used it has
+    ended and nothing else refers to it.
+
+    ``capacity`` counts models. A model with ``cache_weight`` counts that
+    much instead of 1, and a model with ``shares`` (an adapter's base model)
+    adds 1 for each base it shares, however many adapters share it."""
 
     def __init__(self, capacity: int = 2, on_free: Callable[[], None] = free_memory):
         self.capacity = max(1, int(capacity))
@@ -58,9 +73,11 @@ class ModelCache:
             model = self._models.get(key)
             if model is not None:
                 self._models.move_to_end(key)
+                gone = []
             else:
-                self._evict(room_for=1)
+                gone = self._evict(room_for=1)
             self._pins[key] = self._pins.get(key, 0) + 1
+        _close(gone)
         try:
             if model is None:
                 self.free_pending()
@@ -70,7 +87,8 @@ class ModelCache:
                 with self._lock:
                     self._models[key] = model
                     self._models.move_to_end(key)
-                    self._evict()
+                    gone = self._evict()
+                _close(gone)
             yield model
         finally:
             model = None
@@ -78,16 +96,26 @@ class ModelCache:
                 self._pins[key] -= 1
                 if not self._pins[key]:
                     del self._pins[key]
-                self._evict()
+                gone = self._evict()
+            _close(gone)
 
-    def _evict(self, room_for: int = 0) -> None:
-        while len(self._models) > max(0, self.capacity - room_for):
+    def _size(self) -> float:
+        models = list(self._models.values())
+        bases = {id(m.shares) for m in models if getattr(m, 'shares', None) is not None}
+        return sum(getattr(m, 'cache_weight', 1) for m in models) + len(bases)
+
+    def _evict(self, room_for: int = 0) -> list:
+        """Drop idle models until there is room. -> the models dropped, to
+        close once the lock is released."""
+        gone = []
+        while self._size() > max(0, self.capacity - room_for):
             idle = next((k for k in self._models if k not in self._pins), None)
             if idle is None:
-                return
-            del self._models[idle]
+                break
+            gone.append(self._models.pop(idle))
             self.dropped.append(idle)
             self._pending = True
+        return gone
 
     def free_pending(self) -> None:
         """Give back the memory of the models dropped since the last call."""
@@ -98,11 +126,13 @@ class ModelCache:
 
     def discard(self, keep: Callable[[Hashable], bool]) -> None:
         """Drop every idle model ``keep`` says no to (a model no channel serves now)."""
+        gone = []
         with self._lock:
             for k in [k for k in self._models if k not in self._pins and not keep(k)]:
-                del self._models[k]
+                gone.append(self._models.pop(k))
                 self.dropped.append(k)
                 self._pending = True
+        _close(gone)
 
 
 class RequestQueue:

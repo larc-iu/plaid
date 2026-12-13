@@ -2885,6 +2885,7 @@ BLEU counts words between spaces, so it means little for a language written with
 
 The base model takes about 2.5 GB in the home folder, once for every project.
 Each trained model takes a few tens of MB.
+In memory too, `serve` loads the base model once and attaches each project's adapter to it, and it translates for one request at a time.
 `--translation-plugin memory` is a small model for testing, which runs on a CPU in a moment and needs no download.
 
 === The split and its overrides
