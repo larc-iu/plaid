@@ -3,13 +3,21 @@ import { test, expect, seedAuth, signInAdmin, CORE } from './fixtures.js';
 import { createScratchProject, makeClient } from './fixtureProject.js';
 
 // Trained models, as a program outside the app reports them: a status object
-// in the project's config, which this spec writes itself (no trainer runs).
-// A member sees the Models tab and the held-out mark, a maintainer flips the
-// switch, and an analysis service that asks to be preferred is the one
-// Auto-analyze starts on. A throwaway project, deleted afterwards.
+// (version 2) in the project's config, which this spec writes itself, and the
+// project's control service, which a stand-in registered here answers (no
+// trainer runs). A member reads the Models page and the held-out mark, a
+// maintainer flips the switch, asks for a training, goes back to the previous
+// model, opens a training's report and sets a document's side, and an
+// analysis service that asks to be preferred is the one Auto-analyze starts
+// on. A throwaway project, deleted afterwards.
 
 const READER = { email: 'alpha-reader@x.com', password: 'alpha-pass-1' };
 const STAMP = Date.now().toString(36);
+const CONTROL = {
+  serviceId: `e2e-trained-models-${STAMP}`,
+  serviceName: 'Trained models',
+  description: 'The Models page',
+};
 const PLAIN = {
   serviceId: `e2e:aaa-plain-${STAMP}`,
   serviceName: 'Plain analyzer',
@@ -23,7 +31,13 @@ const PREFERRED = {
 
 let client;
 let projectId;
-let heldOutId;
+let frogId;
+let pearId;
+let newId;
+let glossId;
+let control;
+// What the stand-in control service was asked, in order.
+const asked = [];
 const registrations = [];
 
 const glossFieldId = (project) =>
@@ -32,46 +46,214 @@ const glossFieldId = (project) =>
     .flatMap((tl) => tl.spanLayers || [])
     .find((sl) => sl.name === 'Gloss' && sl.config?.igt?.scope === 'Morpheme').id;
 
+const entry = (runId, extra) => ({
+  runId,
+  plugin: 'cwomp',
+  startedAt: '2026-12-13T03:00:00Z',
+  finishedAt: '2026-12-13T03:12:09Z',
+  trigger: 'grew',
+  outcome: 'promoted',
+  eligibleSentences: 403,
+  split: 'document',
+  trainSentences: 403,
+  heldOutSentences: 21,
+  wordAccuracy: 0.8125,
+  heldOutWords: 96,
+  heldOutCorrectWords: 78,
+  inUse: false,
+  previous: false,
+  report: true,
+  ...extra,
+});
+
+const statusFor = (unitId) => ({
+  version: 2,
+  checkedAt: '2026-12-13T03:30:00Z',
+  serviceId: CONTROL.serviceId,
+  split: { unit: 'document', heldOutDocuments: [pearId] },
+  units: {
+    [unitId]: {
+      task: 'gloss',
+      layerId: unitId,
+      state: 'ready',
+      eligibleSentences: 319,
+      minimumSentences: 10,
+      nextTrainingSentences: 403,
+      model: {
+        runId: '20261213T031209Z-aaaa1111',
+        serviceId: PREFERRED.serviceId,
+        plugin: 'cwomp',
+        trainedAt: '2026-12-13T03:12:09Z',
+        trainSentences: 403,
+        heldOutSentences: 21,
+        wordAccuracy: 0.8125,
+        heldOutWords: 96,
+        heldOutCorrectWords: 78,
+        split: 'document',
+      },
+      history: [
+        entry('20261213T031209Z-aaaa1111', {
+          inUse: true,
+          segmentationCorrectWords: 85,
+          glossCorrectAmongSegmentedWords: 78,
+          glossMer: 0.2,
+          segmentationF1: 0.91,
+          incumbent: {
+            runId: '20261206T031000Z-bbbb2222',
+            wordAccuracy: 0.729,
+            heldOutWords: 96,
+            heldOutCorrectWords: 70,
+          },
+        }),
+        entry('20261206T031000Z-bbbb2222', {
+          startedAt: '2026-12-06T03:00:00Z',
+          finishedAt: '2026-12-06T03:10:00Z',
+          trigger: 'held-out-changed',
+          trainSentences: 338,
+          heldOutSentences: 18,
+          heldOutWords: 90,
+          heldOutCorrectWords: 69,
+          previous: true,
+        }),
+        entry('20261129T031000Z-cccc3333', {
+          startedAt: '2026-11-29T03:00:00Z',
+          finishedAt: null,
+          trigger: null,
+          outcome: 'failed',
+          heldOutWords: undefined,
+          heldOutCorrectWords: undefined,
+          wordAccuracy: undefined,
+          report: false,
+        }),
+      ],
+    },
+  },
+});
+
+// The report of the model in use: 60 held-out sentences, every third wrong.
+const SENTENCES = () =>
+  Array.from({ length: 60 }, (_, i) => ({
+    documentId: pearId,
+    sentenceId: `s${i}`,
+    wrongWords: i % 3 === 0 ? 1 : 0,
+    words: [
+      {
+        form: 'ev',
+        expected: { morphemes: 'ev', glosses: 'house' },
+        predicted: { morphemes: 'ev', glosses: 'house' },
+        correct: true,
+      },
+      {
+        form: 'geliyor',
+        expected: { morphemes: 'gel-iyor', glosses: 'come-PROG' },
+        predicted:
+          i % 3 === 0
+            ? { morphemes: 'gel-di', glosses: 'come-PST' }
+            : { morphemes: 'gel-iyor', glosses: 'come-PROG' },
+        correct: i % 3 !== 0,
+      },
+    ],
+  }));
+
+const answer = (data) => {
+  asked.push(data);
+  const action = data?.action;
+  if (action === 'documents')
+    return {
+      unit: 'document',
+      heldOutDocuments: [pearId],
+      updatedAt: '2026-12-13T03:30:00Z',
+      documents: [
+        {
+          documentId: frogId,
+          side: 'train',
+          override: null,
+          eligibleSentences: [{ unitId: glossId, count: 40 }],
+          heldOutSentences: [{ unitId: glossId, count: 0 }],
+        },
+        {
+          documentId: pearId,
+          side: 'held-out',
+          override: null,
+          eligibleSentences: [{ unitId: glossId, count: 60 }],
+          heldOutSentences: [{ unitId: glossId, count: 60 }],
+        },
+      ],
+    };
+  if (action === 'report') {
+    const all = SENTENCES();
+    const wrongOnly = data.wrongOnly !== false;
+    const chosen = wrongOnly ? all.filter((s) => s.wrongWords) : all;
+    const offset = data.offset ?? 0;
+    const page = chosen.slice(offset, offset + (data.limit ?? 50));
+    const end = offset + page.length;
+    return {
+      unitId: glossId,
+      runId: data.runId,
+      heldOutSentences: all.length,
+      wrongSentences: all.filter((s) => s.wrongWords).length,
+      heldOutWords: 120,
+      heldOutCorrectWords: 100,
+      mixUps: [
+        {
+          expected: { morphemes: 'gel-iyor', glosses: 'come-PROG' },
+          predicted: { morphemes: 'gel-di', glosses: 'come-PST' },
+          count: 20,
+        },
+      ],
+      total: chosen.length,
+      offset,
+      nextOffset: end < chosen.length ? end : null,
+      sentences: page,
+    };
+  }
+  if (action === 'train') return { started: true, startedAt: '2026-12-13T04:00:00Z' };
+  if (action === 'rollback') return { unitId: data.unitId, runId: '20261206T031000Z-bbbb2222' };
+  throw new Error(`Unknown action '${action}'. One of: documents, report, train, rollback.`);
+};
+
+const serveControl = () => {
+  control = client.messages.serve(
+    projectId,
+    CONTROL,
+    (data, helper) => {
+      try {
+        helper.complete(answer(data));
+      } catch (err) {
+        helper.error(err.message);
+      }
+    },
+    { schemaVersion: 1, tasks: [], delegation: true },
+  );
+  registrations.push(control);
+};
+
+const online = async (serviceId) =>
+  (await client.messages.discoverServices(projectId)).some(
+    (s) => s.serviceId === serviceId && s.online !== false,
+  );
+
 test.beforeAll(async () => {
   client = makeClient();
-  ({ projectId, documentId: heldOutId } = await createScratchProject({
+  ({ projectId, documentId: frogId } = await createScratchProject({
     name: `trained models ${STAMP}`,
     docName: 'Frog story',
     body: 'uno dos tres',
   }));
-  await client.documents.create(projectId, 'Pear story');
-  const project = await client.projects.get(projectId);
+  pearId = (await client.documents.create(projectId, 'Pear story')).id;
+  newId = (await client.documents.create(projectId, 'New story')).id;
+  glossId = glossFieldId(await client.projects.get(projectId));
   // Training starts off: a maintainer of this project turned it on.
   await client.projects.setConfig(projectId, 'igt', 'trainedModels', { enabled: true });
-  await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', {
-    version: 1,
-    checkedAt: '2026-12-12T03:30:00Z',
-    fields: {
-      [glossFieldId(project)]: {
-        state: 'ready',
-        eligibleSentences: 132,
-        minimumSentences: 10,
-        model: {
-          serviceId: PREFERRED.serviceId,
-          plugin: 'cwomp',
-          trainedAt: '2026-12-12T03:12:09Z',
-          trainSentences: 118,
-          heldOutSentences: 14,
-          wordAccuracy: 0.8125,
-          heldOutWords: 96,
-          heldOutCorrectWords: 78,
-          split: 'document',
-          heldOutDocuments: [heldOutId],
-        },
-      },
-    },
-  });
+  await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', statusFor(glossId));
   const exists = await client.users.get(READER.email).then(
     () => true,
     () => false,
   );
   if (!exists) await (await signInAdmin(CORE)).users.create(READER.email, READER.password, false);
   await client.projects.addReader(projectId, READER.email);
+  serveControl();
+  await expect.poll(() => online(CONTROL.serviceId), { timeout: 15000 }).toBe(true);
 });
 
 test.afterAll(async () => {
@@ -84,47 +266,119 @@ const asReader = async (page) => {
   await seedAuth(page, { token, userId: READER.email, displayName: READER.email, isAdmin: false });
 };
 
-const gloss = (page) => page.locator('li[data-field-id]').filter({ hasText: 'Gloss' });
+const gloss = (page) => page.locator('[data-unit-id]').filter({ hasText: 'Gloss' });
 
-test('a member reads the Models tab, with no switch', async ({ page }) => {
+test('a member reads the Models page, with no switch and no buttons', async ({ page }) => {
   await asReader(page);
   await page.goto(`/#/projects/${projectId}`);
   await page.getByTestId('tab-row-more').click();
   await page.getByRole('menuitem', { name: 'Models' }).click();
   await expect(page).toHaveURL(/\?tab=models/);
+  await expect(page.getByRole('tab', { name: 'Morphological analysis' })).toBeVisible();
+  await expect(
+    page.getByRole('tablist', { name: 'Models' }).getByRole('tab', { name: 'Documents' }),
+  ).toBeVisible();
 
   const block = gloss(page);
   await expect(block.locator('[data-state]')).toHaveText('Ready');
-  await expect(block).toContainText('on 118 sentences.');
-  await expect(block).toContainText(
-    'On 14 held-out sentences it analyzes 78 of 96 words correctly (81%).',
+  await expect(block.getByTestId('model-in-use')).toHaveText(
+    'In use: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
   );
-  const link = block.getByRole('link', { name: 'Frog story' });
-  await expect(link).toHaveAttribute('href', `#/projects/${projectId}/documents/${heldOutId}`);
-  await expect(block.getByRole('link', { name: 'Pear story' })).toHaveCount(0);
+  await expect(block.getByTestId('next-training')).toHaveText(
+    '84 more checked sentences until the next training.',
+  );
+  const rows = block.locator('tbody tr');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toContainText('New held-out sentences');
+  await expect(rows.nth(2)).toContainText('Failed');
 
   await expect(page.getByRole('switch')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
   await expect(page.getByTestId('training-state')).toHaveText(
     'Models are trained on this project.',
   );
   // Nothing of the plumbing.
-  await expect(page.locator('body')).not.toContainText(/cwomp|e2e:zzz/i);
-
-  await link.click();
-  await expect(page).toHaveURL(new RegExp(`/documents/${heldOutId}`));
+  await expect(page.locator('body')).not.toContainText(/cwomp|e2e-trained|e2e:zzz|20261213T/i);
 });
 
 test('a member sees the held-out mark in the Documents list', async ({ page }) => {
   await asReader(page);
   await page.goto(`/#/projects/${projectId}`);
   const row = (name) => page.getByRole('row').filter({ hasText: name });
-  await expect(row('Frog story').locator('[data-held-out]')).toHaveText(/^Held out/);
-  await expect(row('Pear story')).toBeVisible();
-  await expect(row('Pear story').locator('[data-held-out]')).toHaveCount(0);
-  await row('Frog story').locator('[data-held-out]').hover();
-  await expect(page.getByRole('tooltip')).toHaveText(
-    'Models are scored on this document and do not learn from it.',
+  await expect(row('Pear story').locator('[data-held-out]')).toHaveText(/^Held out/);
+  await expect(row('Frog story').locator('[data-held-out]')).toHaveCount(0);
+});
+
+test('a member opens a training and reads its report', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await asReader(page);
+  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await gloss(page).locator('tbody tr').first().getByRole('link').first().click();
+  await expect(page).toHaveURL(/training=20261213T031209Z-aaaa1111/);
+  await expect(page.getByRole('heading', { name: 'Training of Dec 13, 2026' })).toBeVisible();
+  await expect(page.getByTestId('training-facts')).toContainText(
+    'On the same sentences, the model then in use analyzes 70 of 96 words correctly (73%).',
   );
+  await expect(page.locator('[data-metric="glossMer"]')).toContainText('Gloss morpheme error rate');
+  await expect(page.getByTestId('mix-ups')).toContainText('gel-di');
+  const sentences = page.locator('[data-sentence]');
+  await expect(sentences).toHaveCount(20);
+  await expect(sentences.first().getByRole('link', { name: 'Pear story' })).toHaveAttribute(
+    'href',
+    `#/projects/${projectId}/documents/${pearId}?tab=analyze&focusSentence=s0`,
+  );
+  await page.getByRole('button', { name: /^All/ }).click();
+  await expect(sentences).toHaveCount(50);
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(sentences).toHaveCount(60);
+
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByText('Copied 120 words.')).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const lines = copied.trimEnd().split('\n');
+  expect(lines).toHaveLength(121);
+  expect(lines[2]).toBe('Pear story\t1\tgeliyor\tgel-iyor\tcome-PROG\tgel-di\tcome-PST\twrong');
+
+  await page.getByRole('link', { name: 'Morphological analysis' }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=models$`));
+  await expect(gloss(page)).toBeVisible();
+});
+
+test('a maintainer asks for a training and goes back to the previous model', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}?tab=models`);
+  const block = gloss(page);
+  const train = block.getByRole('button', { name: 'Train now' });
+  await expect(train).toBeEnabled();
+  await train.click();
+  await expect(page.getByText('Training started')).toBeVisible();
+  expect(asked.at(-1)).toMatchObject({ action: 'train' });
+
+  await block.getByRole('button', { name: 'Go back to previous model' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('The model trained Dec 6, 2026 goes back into use.');
+  await dialog.getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByText('Previous model in use')).toBeVisible();
+  expect(asked.at(-1)).toMatchObject({ action: 'rollback', unitId: glossId });
+});
+
+test('a maintainer sets a document to held out and back to automatic', async ({ page }) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=documents`);
+  const row = (name) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Frog story')).toContainText('Training');
+  await expect(row('Frog story').locator('td').last()).toHaveText('40');
+  await expect(row('New story')).toContainText('Decided at the next training');
+
+  const stored = async () =>
+    (await client.projects.get(projectId)).config?.igt?.trainedModelsSplit ?? null;
+  await row('Frog story').getByRole('button', { name: 'Held out' }).click();
+  await expect.poll(stored).toEqual({ [frogId]: 'held-out' });
+  await expect(row('Frog story')).toContainText('Changes at the next training');
+  await row('Frog story').getByRole('button', { name: 'Automatic' }).click();
+  await expect.poll(stored).toEqual({});
+  await expect(row('Frog story')).not.toContainText('Changes at the next training');
+  expect(newId).toBeTruthy();
 });
 
 test('a maintainer turns training off and on again', async ({ page }) => {
@@ -132,13 +386,13 @@ test('a maintainer turns training off and on again', async ({ page }) => {
   await page.goto(`/#/projects/${projectId}?tab=models`);
   const sw = page.getByRole('switch');
   await expect(page.getByText('Train models on this project')).toBeVisible();
-  await expect(page.getByText('Takes effect at the next training.')).toBeVisible();
   await expect(sw).toBeChecked();
 
   const stored = async () => (await client.projects.get(projectId)).config?.igt?.trainedModels;
   await sw.click();
   await expect(sw).not.toBeChecked();
   await expect.poll(stored).toEqual({ enabled: false });
+  await expect(gloss(page).getByTestId('training-off')).toHaveText('Model training is off.');
 
   // A reader now reads it as off.
   const readerPage = await page.context().newPage();
@@ -174,7 +428,7 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
     .toBe(2);
 
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}/documents/${heldOutId}?tab=analyze`);
+  await page.goto(`/#/projects/${projectId}/documents/${frogId}?tab=analyze`);
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /Auto-analyze/ }).click();
   const dialog = page.getByRole('dialog', { name: /Auto-analyze/ });
@@ -183,4 +437,27 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
   await step.setChecked(true);
   const section = dialog.locator('section').filter({ hasText: 'Propose segmentation and glosses' });
   await expect(section.getByRole('combobox')).toHaveText('Trained here');
+});
+
+// Last, since it stops the control service.
+test('without the control service the page says so and still shows the status', async ({
+  page,
+}) => {
+  control.stop();
+  await expect.poll(() => online(CONTROL.serviceId), { timeout: 15000 }).toBe(false);
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}?tab=models`);
+  const block = gloss(page);
+  await expect(block.getByTestId('server-down')).toHaveText('The model server is not running.');
+  await expect(block.getByRole('button', { name: 'Train now' })).toBeDisabled();
+  await expect(block.getByTestId('model-in-use')).toBeVisible();
+
+  await page
+    .getByRole('tablist', { name: 'Models' })
+    .getByRole('tab', { name: 'Documents' })
+    .click();
+  const row = (name) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Pear story')).toContainText('Held out');
+  await expect(row('Frog story')).toContainText('Decided at the next training');
+  await expect(page.getByRole('columnheader', { name: 'Checked sentences' })).toHaveCount(0);
 });
