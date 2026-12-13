@@ -1839,7 +1839,7 @@ The change takes effect at the next training.
 While a field is off, its trained model is not offered, and is kept for when it is turned on again.
 
 A translation field needs its language before it can be turned on.
-A maintainer sets it under **Settings → Annotation**, beside the field's role, from the list of languages the model can translate into (see <<_annotation>>).
+A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).
 Until then the field's row on **General** links there.
 Changing the language trains the field's model again at the next training, and **Trainings** gives the reason **New language**.
 
@@ -2164,7 +2164,7 @@ Each field records a little about itself, which exports, guesses and services re
 
 | **Language**
 | Every field
-| The language its values are in, as a writing system tag such as `pmy` or `nl`. FLEx and ELAN exports label the field with it.
+| The language its values are in, as a writing system tag such as `pmy` or `nl`. FLEx and ELAN exports label the field with it. On the sentence field whose role is the translation it is picked from a list instead (see below).
 
 | **Lexicon field**
 | Word and morpheme fields
@@ -2173,11 +2173,12 @@ Each field records a little about itself, which exports, guesses and services re
 | **Role**
 | Sentence fields
 | The translation, the literal translation, a note, or none. Exports read it to know which field is the free translation, and services write their translations into that field.
-
-| **Translation language**
-| The sentence field whose role is the translation
-| The language the translations are in, picked from a list. A trained translation model translates into it and is not trained without it (see <<_trained_models>>). Nothing fills it in for you.
 |===
+
+On the sentence field whose role is the translation, **Language** is a list of the languages a trained translation model can translate into (see <<_trained_models>>).
+It starts empty until a language is picked, even when the field already has a tag, and no model is trained for the field until then.
+The language picked is also the tag the exports read.
+A field that loses the translation role loses the language picked for it, and keeps its tag.
 
 A field with no lexicon field takes nothing from the lexicon.
 An import fills all three in, and a new field is given what its name suggests:
