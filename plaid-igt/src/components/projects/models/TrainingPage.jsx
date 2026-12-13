@@ -681,7 +681,8 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
   const columns = alignedGlosses(sentence.source, sentence.glosses);
   const rows = [
     ...(columns ? [] : [[t('Sentence'), sentence.source, 'source']]),
-    [t('Correct'), sentence.reference, 'reference'],
+    // In French a bare "correct" reads oddly over a translation.
+    [tc('translation', 'Correct'), sentence.reference, 'reference'],
   ];
   return (
     <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
