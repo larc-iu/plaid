@@ -386,7 +386,8 @@ class Trainer:
         units = self._pass_units(shape)
         on = enabled_fields(project.get('config'))
         if not self.dry_run:
-            for u in units:
+            # Every unit the status shows, those of a task this pass does not train too.
+            for u in shown_units(shape, self.records, project_id, TRANSLATION in self.task_plugins):
                 if u.id not in on:
                     self.records.set_state(project_id, u.id, OFF)
         live = [u for u in units if u.id in on]

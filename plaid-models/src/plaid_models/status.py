@@ -28,7 +28,14 @@ A later task whose unit is not a gloss field is one more entry in
 
 When a later candidate lost to the model in use, the model block's
 held-out counts and score are that comparison's: the score shown is always
-over the held-out set shown. A project with no gloss field has no status key.
+over the held-out set shown. A project with no unit (no gloss field, and no
+translation unit) has no status key.
+
+A translation unit (task ``translation``, unit id and ``layerId`` the
+translation field's span layer id) also has ``mainScore: "chrf"``, the
+field's confirmed ``language`` when it has one, and in its model block,
+history entries and their ``incumbent`` a ``scores`` list of ``{key, value}``
+(``chrf`` first, then ``bleu``) in place of the gloss keys.
 
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as

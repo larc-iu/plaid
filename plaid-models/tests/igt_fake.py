@@ -5,6 +5,9 @@ whole pass without a core.
 A sentence is a list of words, each ``(surface, analysis, prov)``:
 ``analysis`` is a list of ``(form, gloss)`` or None for a word nobody
 analyzed, and ``prov`` is ``'human'`` or ``'machine'``.
+
+A document's ``translations`` are one per sentence, each None or ``(text,
+prov)`` with ``prov`` one of ``'human'``, ``'machine'`` or ``'verified'``.
 """
 
 import copy
@@ -16,9 +19,11 @@ GLOSS, GLOSS2, TRANS, NOTE = 'sl-gloss', 'sl-gloss-fr', 'sl-trans', 'sl-note'
 VOCAB = 'v1'
 
 MACHINE_META = {'prov': 'inferred', 'provSource': 'service:someone'}
+VERIFIED_META = {**MACHINE_META, 'provConfirmed': True}
+TRANS2 = 'sl-trans-2'
 
 
-def project(config=None, second_gloss=False, gloss_name='Gloss'):
+def project(config=None, second_gloss=False, gloss_name='Gloss', language=None, second_translation=False):
     morph_spans = [{'id': GLOSS, 'name': gloss_name,
                     'config': {'igt': {'scope': 'Morpheme', 'lexiconField': 'gloss'}}},
                    # A morpheme field with no Lexicon field: not a gloss field.
@@ -38,7 +43,11 @@ def project(config=None, second_gloss=False, gloss_name='Gloss'):
             'token_layers': [
                 {'id': SENT, 'name': 'Sentences', 'config': {'plaid': {'role': 'sentence'}},
                  'span_layers': [{'id': TRANS, 'name': 'Translation',
-                                  'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}}}]},
+                                  'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation',
+                                                     **({'language': language} if language else {})}}}]
+                 + ([{'id': TRANS2, 'name': 'Translation 2',
+                      'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}}}]
+                    if second_translation else [])},
                 {'id': WORD, 'name': 'Words',
                  'config': {'plaid': {'role': 'word',
                                       'ignoredTokens': {'type': 'unicodePunctuation', 'whitelist': []}}},
@@ -52,7 +61,7 @@ def project(config=None, second_gloss=False, gloss_name='Gloss'):
 _ids = itertools.count(1)
 
 
-def document(doc_id, sentences, version=1, name=None):
+def document(doc_id, sentences, version=1, name=None, translations=None):
     """A document of ``sentences`` (see the module docstring), each word's
     analysis on the Gloss field."""
     body, sent_toks, word_toks, morph_toks, gloss_spans = '', [], [], [], []
@@ -75,6 +84,14 @@ def document(doc_id, sentences, version=1, name=None):
         body += ' .'
         sent_toks.append({'id': f'{doc_id}-s{si}', 'text': 't', 'begin': start, 'end': len(body)})
         body += ' '
+    trans_spans = []
+    for si, t in enumerate(translations or []):
+        if t is None:
+            continue
+        text, prov = t
+        meta = {'machine': dict(MACHINE_META), 'verified': dict(VERIFIED_META)}.get(prov, {})
+        trans_spans.append({'id': f'{doc_id}-s{si}-t', 'tokens': [f'{doc_id}-s{si}'], 'value': text,
+                            'metadata': meta})
     return {
         'id': doc_id, 'name': name or doc_id, 'version': version, 'project': PID,
         'text_layers': [{
@@ -83,7 +100,7 @@ def document(doc_id, sentences, version=1, name=None):
                 {'id': SENT, 'name': 'Sentences', 'tokens': sent_toks,
                  'span_layers': [{'id': TRANS, 'name': 'Translation',
                                   'config': {'igt': {'scope': 'Sentence', 'sentenceRole': 'translation'}},
-                                  'spans': []}], 'vocabs': []},
+                                  'spans': trans_spans}], 'vocabs': []},
                 {'id': WORD, 'name': 'Words',
                  'config': {'plaid': {'ignoredTokens': {'type': 'unicodePunctuation', 'whitelist': []}}},
                  'tokens': word_toks, 'span_layers': [], 'vocabs': []},

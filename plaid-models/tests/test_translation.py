@@ -1,0 +1,416 @@
+"""The translation task: its units, its examples, the shared split, the
+planner's triggers and the language rule, keep-the-better on chrF, a model
+that predicts nothing, the status and the report, the per-field switch, and
+a served model's write contract. All with the memory plug-in or a stub,
+on a CPU, without torch."""
+
+from pathlib import Path
+
+from plaid_client import testing as servicetest
+
+import igt_fake as F
+from plaid_models import planner
+from plaid_models.channels import channel_spec
+from plaid_models.home import Home
+from plaid_models.plugins import FieldContext, Plugins
+from plaid_models.plugins.memory import MemoryPlugin
+from plaid_models.plugins.nllb import NllbPlugin
+from plaid_models.project import Field, igt_shape
+from plaid_models.serve import ChannelService, Host
+from plaid_models.split import hash_fraction
+from plaid_models.tasks import GLOSS, TRANSLATION, project_units
+from plaid_models.trainer import Trainer
+
+WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+BOTH_ON = {'igt': {'trainedModels': {'fields': {F.GLOSS: True, F.TRANS: True}}}}
+
+
+def english(spec):
+    return ' '.join(w.split('=')[1].replace('+', '-') for w in spec)
+
+
+def tdocs(n, prefix='d', prov='human', version=1):
+    """``n`` documents of two glossed sentences, each with a translation."""
+    out = []
+    for i in range(n):
+        specs = [[WORDS[(i + k + j) % len(WORDS)] for j in range(3)] for k in range(2)]
+        out.append(F.document(f'{prefix}{i}', [F.human_sentence(*w) for w in specs], version=version,
+                              translations=[(english(w), prov) for w in specs]))
+    return out
+
+
+class Spy(MemoryPlugin):
+    """The memory plug-in, scoring as a test says, or predicting nothing."""
+    name = 'tspy'
+
+    def __init__(self, chrf=(), nothing=False, problem=None):
+        self.chrf = list(chrf)
+        self.nothing = nothing
+        self.problem = problem
+        self.trained = []
+
+    def language_problem(self, tag):
+        if self.problem:
+            return self.problem(tag)
+        return super().language_problem(tag)
+
+    def train(self, examples, workdir, ctx, log):
+        self.trained.append([e['id'] for e in examples])
+        return super().train(examples, workdir, ctx, log)
+
+    def predict(self, model, inputs):
+        if self.nothing:
+            return ['' for _ in inputs]
+        return super().predict(model, inputs)
+
+    def score(self, artifact, examples, log):
+        out = super().score(artifact, examples, log)
+        if self.chrf:
+            out['chrf'] = self.chrf.pop(0)
+        return out
+
+
+def trainer(client, home, translation='memory', gloss='lookup', spy=None, **kw):
+    made = {'tspy': spy} if spy else {}
+    return Trainer(client, home, Plugins(made=made), gloss, translation_plugin=translation,
+                   log=lambda m: None, **kw)
+
+
+def status_of(client):
+    return client.project['config']['igt']['trainedModelsStatus']
+
+
+def without_translation_field(project):
+    project['text_layers'][0]['token_layers'][0]['span_layers'] = []
+    return project
+
+
+# --- units ------------------------------------------------------------------------
+
+def test_a_project_has_a_translation_unit_only_with_exactly_one_translation_field():
+    assert project_units(igt_shape(without_translation_field(F.project())), (GLOSS, TRANSLATION)) == \
+        project_units(igt_shape(F.project()), (GLOSS,))
+    [one] = [u for u in project_units(igt_shape(F.project(language='fr')), (GLOSS, TRANSLATION))
+             if u.task == TRANSLATION]
+    assert (one.id, one.name, one.language) == (F.TRANS, 'Translation', 'fr')
+    several = igt_shape(F.project(second_translation=True))
+    assert several.translation is None
+    assert [u.task for u in project_units(several, (GLOSS, TRANSLATION))] == [GLOSS]
+
+
+def test_no_translation_field_publishes_no_translation_unit(tmp_path):
+    client = F.FakeClient(without_translation_field(F.project(BOTH_ON)), tdocs(12))
+    trainer(client, Home(tmp_path)).run()
+    assert set(status_of(client)['units']) == {F.GLOSS}
+
+
+def test_without_a_translation_plugin_nothing_of_translation_is_read_or_shown(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home, translation=None).run()
+    assert set(status_of(client)['units']) == {F.GLOSS}
+    assert home.records.runs(F.PID, F.TRANS) == []
+
+
+# --- examples ---------------------------------------------------------------------
+
+def examples_of(doc, project=None):
+    project = project or F.project(language='en')
+    shape = igt_shape(project)
+    ctx = FieldContext(None, project, shape, F.TRANS, 'Translation', 'Translation', {}, language='en')
+    return MemoryPlugin().examples(doc, ctx)
+
+
+def test_only_a_persons_or_a_verified_translation_is_an_example():
+    doc = F.document('x', [F.human_sentence('ev=house')] * 4,
+                     translations=[('house', 'human'), ('a house', 'machine'), ('the house', 'verified'), None])
+    got = examples_of(doc)
+    assert [(e['id'], e['translation']) for e in got] == [('x-s0', 'house'), ('x-s2', 'the house')]
+    assert [e['position'] for e in got] == [1, 3]
+
+
+def test_an_example_has_its_gloss_line_when_it_has_glosses_and_none_without():
+    glossed = F.human_sentence('ev=house', 'gel+iyor=come+PROG')
+    bare = [('ev', None, 'human'), ('geliyor', None, 'human')]
+    doc = F.document('x', [glossed, bare], translations=[('it comes home', 'human'), ('home it comes', 'human')])
+    a, b = examples_of(doc)
+    assert a['words'] == ['ev', 'geliyor'] and a['glosses'] == 'house come-PROG'
+    assert b['words'] == ['ev', 'geliyor'] and b['glosses'] is None
+
+
+def test_training_pairs_hold_each_sentence_bare_and_with_its_glosses():
+    from plaid_models.plugins import translation as tr
+    pairs = tr.training_pairs([{'words': ['ev'], 'glosses': 'house', 'translation': 'home'},
+                               {'words': ['su'], 'glosses': None, 'translation': 'water'}])
+    assert pairs == [('ev', 'home'), ('ev ||| house', 'home'), ('su', 'water')]
+
+
+# --- the pass ---------------------------------------------------------------------
+
+def test_a_first_pass_trains_both_tasks_on_one_split(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
+    [g] = home.records.runs(F.PID, F.GLOSS)
+    [r] = home.records.runs(F.PID, F.TRANS)
+    assert r['status'] == 'trained' and r['decision'] == 'promoted' and r['plugin'] == 'memory'
+    # One split: the same unit and the same held-out documents for both tasks.
+    assert r['split']['unit'] == g['split']['unit'] == 'document'
+    assert r['split']['held_out_ids'] == g['split']['held_out_ids']
+    assert r['scores']['chrf'] > 0 and r['scores']['sentence_count'] == r['split']['held_out']
+    assert r['snapshot']['language'] == 'en'
+    st = status_of(client)
+    u = st['units'][F.TRANS]
+    assert (u['task'], u['layerId'], u['state'], u['mainScore'], u['language']) == \
+        ('translation', F.TRANS, 'ready', 'chrf', 'en')
+    assert u['model']['serviceId'] == f'trained-{F.TRANS}' and u['model']['plugin'] == 'memory'
+    assert [s['key'] for s in u['model']['scores']] == ['chrf', 'bleu']
+    assert u['model']['scores'][0]['value'] == r['scores']['chrf']
+    assert 'wordAccuracy' not in u['model']
+    [h] = u['history']
+    assert h['scores'] == u['model']['scores'] and h['report'] and h['recipe'] and h['inUse']
+    assert u['about']['name'] == 'Translation memory'
+    assert st['units'][F.GLOSS]['about']['name'] == 'Lookup' and 'mainScore' not in st['units'][F.GLOSS]
+    # The documents request counts each unit.
+    docs = Host(None, home, Plugins(), log=lambda m: None).documents(F.PID)['documents']
+    assert {c['unitId'] for c in docs[0]['eligibleSentences']} == {F.GLOSS, F.TRANS}
+
+
+def test_only_checked_translations_train(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'),
+                          tdocs(12) + tdocs(4, prefix='m', prov='machine'))
+    spy = Spy()
+    trainer(client, Home(tmp_path), translation='tspy', spy=spy).run()
+    assert spy.trained and not any(i.startswith('m') for i in spy.trained[0])
+
+
+def test_unchanged_skips_and_a_changed_language_retrains(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    client.project['text_layers'][0]['token_layers'][0]['span_layers'][0]['config']['igt']['language'] = 'fr'
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    last = home.records.last_run(F.PID, F.TRANS)
+    assert last['snapshot']['language'] == 'fr' and last['snapshot']['trigger'] == 'language-changed'
+    assert status_of(client)['units'][F.TRANS]['language'] == 'fr'
+    recipe = dict(((g, k), v) for g, k, v in home.records.recipe(last['id']))
+    assert recipe[('unit', 'task')] == 'translation' and recipe[('unit', 'language')] == 'fr'
+    # The gloss unit was not touched by the language.
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+
+
+def test_a_field_with_no_language_does_not_train(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON), tdocs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.NOT_ENOUGH_DATA, 'no-language')
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason']) == ('not-enough-data', 'no-language') and 'language' not in u
+    assert [r['status'] for r in home.records.runs(F.PID, F.TRANS)] == ['not-enough-data']
+    # The gloss unit trained as ever.
+    assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
+
+
+def test_a_language_the_plugin_lacks_does_not_train(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='tlh'), tdocs(12))
+    spy = Spy(problem=lambda tag: NllbPlugin().language_problem(tag))
+    t = trainer(client, Home(tmp_path), translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS].reason == 'language-not-supported' and not spy.trained
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason'], u['language']) == ('not-enough-data', 'language-not-supported', 'tlh')
+
+
+def test_too_few_sentences_after_the_language(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(3))
+    trainer(client, Home(tmp_path)).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason']) == ('not-enough-data', 'too-few-sentences')
+
+
+def test_keep_the_better_compares_chrf(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(20))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, translation='tspy', spy=spy).run()
+    first = home.records.active(F.PID, F.TRANS).run_id
+    # Twenty more train-side documents: past a fifth more sentences, the held-out set as it was.
+    client.docs.update({d['id']: d for d in tdocs(40) if hash_fraction(d['id']) >= 0.1})
+    spy.chrf = [30.0, 60.0]  # the candidate, then the incumbent
+    t = trainer(client, home, translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS].reason == planner.GREW
+    last = home.records.last_run(F.PID, F.TRANS)
+    assert last['decision'] == 'kept-incumbent' and home.records.active(F.PID, F.TRANS).run_id == first
+    u = status_of(client)['units'][F.TRANS]
+    assert u['reason'] == 'kept-incumbent'
+    assert u['history'][0]['incumbent'] == {'runId': first, 'scores': [
+        {'key': 'chrf', 'value': 60.0}, {'key': 'bleu', 'value': last['incumbent_scores']['bleu']}]}
+
+
+def test_a_model_that_translates_nothing_fails(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home, translation='tspy', spy=Spy(nothing=True)).run()
+    [r] = home.records.runs(F.PID, F.TRANS)
+    assert r['status'] == 'failed' and r['reason'] == 'predicts-nothing'
+    assert home.records.active(F.PID, F.TRANS) is None
+    u = status_of(client)['units'][F.TRANS]
+    assert (u['state'], u['reason']) == ('failed', 'predicts-nothing')
+    assert u['history'][0]['failure'] == 'predicts-nothing'
+
+
+def test_the_report_is_per_held_out_sentence_and_pages(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run = home.records.active(F.PID, F.TRANS).run_id
+    host = Host(None, home, Plugins(), log=lambda m: None)
+    whole = host.report(F.PID, run, 0, 200, True)
+    n = home.records.run(run)['split']['held_out']
+    assert whole['task'] == 'translation' and whole['unitId'] == F.TRANS
+    # wrongOnly does not apply to a translation: every sentence comes.
+    assert whole['total'] == whole['heldOutSentences'] == n == len(whole['sentences'])
+    assert whole['scores'][0]['key'] == 'chrf'
+    row = whole['sentences'][0]
+    assert set(row) == {'documentId', 'sentenceId', 'position', 'source', 'glosses', 'reference', 'prediction',
+                        'chrf'}
+    assert row['documentId'] in home.records.run(run)['split']['held_out_ids'] and row['position'] in (1, 2)
+    assert row['glosses'] and '\t' not in row['reference']
+    first = host.report(F.PID, run, 0, 1, False)
+    assert len(first['sentences']) == 1 and first['nextOffset'] == 1
+    last = host.report(F.PID, run, n - 1, 1, False)
+    assert last['nextOffset'] is None
+
+
+# --- the per-field switch ---------------------------------------------------------
+
+def test_one_gloss_field_on_and_another_off(tmp_path):
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {F.GLOSS: True}}}}, second_gloss=True),
+                          tdocs(12))
+    home = Home(tmp_path)
+    t = trainer(client, home, translation=None)
+    t.run()
+    units = status_of(client)['units']
+    assert units[F.GLOSS]['state'] == 'ready' and units[F.GLOSS2]['state'] == 'off'
+    assert set(t.decisions[F.PID]) == {F.GLOSS}
+    assert home.records.runs(F.PID, F.GLOSS2) == []
+
+
+def test_translation_on_while_gloss_is_off(tmp_path):
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {F.TRANS: True}}}}, language='en'),
+                          tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    units = status_of(client)['units']
+    assert units[F.GLOSS]['state'] == 'off' and units[F.TRANS]['state'] == 'ready'
+    assert home.records.runs(F.PID, F.GLOSS) == []
+    # Served: the translation model alone, with the translate task.
+    host = Host(None, home, Plugins(), sync_client=client, log=lambda m: None)
+    [spec] = host.desired().values()
+    assert spec.field_id == F.TRANS and spec.extras['tasks'] == ['translate']
+
+
+def test_a_field_switched_off_keeps_its_model_and_stops_being_served(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    host = Host(None, home, Plugins(), sync_client=client, log=lambda m: None)
+    assert {s.field_id for s in host.desired().values()} == {F.GLOSS, F.TRANS}
+    client.project['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
+    trainer(client, home).run()
+    assert {s.field_id for s in host.desired().values()} == {F.GLOSS}
+    u = status_of(client)['units'][F.TRANS]
+    assert u['state'] == 'off' and u['model']['runId'] == home.records.active(F.PID, F.TRANS).run_id
+    # A pass that trains no translation still shows the field off.
+    client.project['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True, F.TRANS: True}}
+    trainer(client, home).run()
+    client.project['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
+    trainer(client, home, translation=None).run()
+    assert status_of(client)['units'][F.TRANS]['state'] == 'off'
+
+
+def test_the_old_switch_reads_as_all_off(tmp_path):
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'enabled': True}}}, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    units = status_of(client)['units']
+    assert {u['state'] for u in units.values()} == {'off'} and set(units) == {F.GLOSS, F.TRANS}
+    assert client.fetched == [] and home.records.runs(F.PID) == []
+
+
+# --- serving ----------------------------------------------------------------------
+
+REQUEST = {'document_id': 'q1', 'project_id': F.PID, 'word_token_layer_id': F.WORD,
+           'morpheme_token_layer_id': F.MORPH, 'sentence_token_layer_id': F.SENT, 'overwrite': False}
+
+
+def served(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    host = Host(None, home, Plugins(), log=lambda m: None)
+    run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
+    plugin = host.plugins.get('memory')
+    spec = channel_spec(run, Field(F.TRANS, 'Translation', 'en'), plugin)
+    return host, spec, plugin
+
+
+def request_doc():
+    words = [('kedi', None, 'human'), ('su', None, 'human')]
+    return F.document('q1', [words, words, words, words, [('zzz', None, 'human')]],
+                      translations=[None, ('old draft', 'machine'), ('mine', 'human'), ('checked', 'verified'),
+                                    None])
+
+
+def run_request(tmp_path, overwrite):
+    host, spec, plugin = served(tmp_path)
+    client = servicetest.FakeClient([request_doc()], project=F.project(language='en'))
+    host.client = client
+    svc = ChannelService(host, spec, plugin)
+    helper = servicetest.run(svc, {**REQUEST, 'overwrite': overwrite})
+    return client, helper, spec
+
+
+def test_the_channel_is_a_translate_service():
+    plugin = MemoryPlugin()
+    spec = channel_spec({'id': 'r1', 'project_id': F.PID, 'finished_at': '2026-12-13T00:00:00Z',
+                         'scores': {'chrf': 41.25, 'sentence_count': 8}}, Field(F.TRANS, 'Translation'), plugin)
+    assert spec.service_id == f'trained-{F.TRANS}' and spec.extras['tasks'] == ['translate']
+    assert spec.extras['prefer_when_no_default'] is True and 'request_fields' not in spec.extras
+    assert 'chrF on 8 held-out sentences: 41.2' in spec.extras['summary']
+    assert [p['key'] for p in spec.extras['parameters']] == ['overwrite']
+    assert spec.service_name == 'Translation memory (Translation, trained here)'
+
+
+def test_a_request_writes_the_empty_replaces_a_machine_draft_and_skips_a_persons(tmp_path):
+    client, helper, spec = run_request(tmp_path, overwrite=False)
+    assert helper.errors == []
+    [result] = helper.results
+    assert result['sentences_written'] == 2 and result['sentences_replaced'] == 1
+    assert result['skipped'] == {'protected': 2, 'empty': 0}
+    assert [f['sentence_id'] for f in result['sentences_failed']] == ['q1-s4']
+    [creates] = client.payloads('spans.bulk_create')
+    assert [c['tokens'] for c in creates] == [['q1-s0']]
+    stamp = creates[0]['metadata']
+    assert stamp['prov'] == 'inferred' and stamp['provSource'] == f'service:{spec.service_id}'
+    assert stamp['provDetail']['value'] == creates[0]['value'] and 'provProb' not in stamp
+    assert [i for i, _ in client.updates('spans')] == ['q1-s1-t']
+
+
+def test_overwrite_replaces_a_persons_and_a_verified_translation(tmp_path):
+    client, helper, _spec = run_request(tmp_path, overwrite=True)
+    [result] = helper.results
+    assert result['sentences_replaced'] == 3 and result['skipped']['protected'] == 0
+    assert sorted(i for i, _ in client.updates('spans')) == ['q1-s1-t', 'q1-s2-t', 'q1-s3-t']
+    # The verified one loses its confirmation with its old stamp.
+    patches = dict(client.patches('spans'))
+    assert any(op.get('path') == '/provConfirmed' or 'provConfirmed' in str(op) for op in patches['q1-s3-t'])
