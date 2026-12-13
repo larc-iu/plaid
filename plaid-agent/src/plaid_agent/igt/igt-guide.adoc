@@ -1842,6 +1842,7 @@ A translation field needs its language before it can be turned on.
 A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).
 Until then the field's row on **General** links there.
 Changing the language trains the field's model again at the next training, and **Trainings** gives the reason **New language**.
+Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 
 Trainings normally run at night.
 **Train now** starts one at once for every field that is on and has enough checked sentences, and the tab follows it.
