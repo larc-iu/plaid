@@ -607,6 +607,20 @@ describe('buildProjectFile', () => {
     expect(out.schema.fields.word.every((f) => !('sentenceRole' in f))).toBe(true);
   });
 
+  it("carries a translation field's confirmed language, on the field, left out for none", () => {
+    const project = buildProject();
+    const translation = project.textLayers
+      .flatMap((tl) => tl.tokenLayers || [])
+      .flatMap((tl) => tl.spanLayers || [])
+      .find((sl) => sl.name === 'Translation');
+    translation.config.igt.language = 'en';
+    const out = buildProjectFile({ project, documents: [], vocabularies: [], exportedAt: 'x' });
+    expect(out.schema.fields.sentence).toEqual([
+      { name: 'Translation', lexiconField: null, sentenceRole: null, language: 'en' },
+    ]);
+    expect(out.schema.fields.word.every((f) => !('language' in f))).toBe(true);
+  });
+
   it('passes through null autoAnalysis without baking defaults', () => {
     const project = buildProject();
     delete project.config.igt.autoAnalysis;

@@ -85,6 +85,8 @@ const manifestFields = (manifest) => {
       lexiconField: f.lexiconField,
       // A sentence field's role, the same way.
       ...(scope === 'Sentence' ? { sentenceRole: f.sentenceRole } : {}),
+      // And its confirmed translation language, when the record has one.
+      ...(scope === 'Sentence' && f.language ? { language: f.language } : {}),
     })),
   );
 };

@@ -617,6 +617,33 @@ describe('planNativeProject', () => {
     const rows = p.documents[0].textLayers[0].tokenLayers.filter((l) => otherIds.has(l.id));
     expect(rows.some((l) => l.tokens?.length)).toBe(true);
   });
+
+  it('makes a translation field with the language a person confirmed for it', () => {
+    const archive = buildArchive();
+    const project = makeNativeProject();
+    const sentenceFields = (proj) =>
+      proj.textLayers[0].tokenLayers
+        .find((tl) => tl.config?.plaid?.role === 'sentence')
+        .spanLayers.filter((sl) => sl.config?.igt?.scope === 'Sentence');
+    const translation = sentenceFields(project).find((sl) => sl.name === 'Translation');
+    translation.config.igt.language = 'en';
+    archive.manifest = buildProjectFile({
+      project,
+      documents: archive.manifest.documents,
+      vocabularies: archive.manifest.vocabularies,
+      exportedAt: '2026-12-13T00:00:00.000Z',
+    });
+    const p = plan(archive);
+    expect(checkPlan(p)).toEqual([]);
+    const made = sentenceFields(p.project).find((sl) => sl.name === 'Translation');
+    expect(made.config.igt.language).toBe('en');
+    // A field with none confirmed is made with none.
+    expect(
+      plan(buildArchive())
+        .project.textLayers[0].tokenLayers.flatMap((tl) => tl.spanLayers || [])
+        .some((sl) => 'language' in (sl.config?.igt || {})),
+    ).toBe(false);
+  });
 });
 
 // ---- what the old engine's tests pinned, asked of the plan -----------------

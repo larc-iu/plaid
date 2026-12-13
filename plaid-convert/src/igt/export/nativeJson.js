@@ -39,6 +39,7 @@ import {
   readFieldLang,
   readLexiconField,
   readSentenceRole,
+  readTranslationLanguage,
   readInitialized,
   orthographyKey,
 } from '../domain/igtConfig.js';
@@ -153,10 +154,19 @@ export function buildProjectFile({
   const sentenceRoleOf = new Map(
     allSpanLayers.map((sl) => [`${readScope(sl.config)}:${sl.name}`, readSentenceRole(sl.config)]),
   );
+  // And the language a person confirmed for a translation field, which a
+  // model trainer outside the app translates into.
+  const translationLanguageOf = new Map(
+    allSpanLayers.map((sl) => [
+      `${readScope(sl.config)}:${sl.name}`,
+      readTranslationLanguage(sl.config),
+    ]),
+  );
   const fieldRow = (scope) => (name) => {
     const tagset = tagsetOf.get(`${scope}:${name}`);
     const lang = langOf.get(`${scope}:${name}`);
     const lexiconField = lexiconFieldOf.get(`${scope}:${name}`);
+    const language = scope === 'Sentence' ? translationLanguageOf.get(`${scope}:${name}`) : null;
     return {
       name,
       ...(tagset ? { tagset } : {}),
@@ -168,6 +178,8 @@ export function buildProjectFile({
       ...(scope === 'Sentence'
         ? { sentenceRole: sentenceRoleOf.get(`${scope}:${name}`) ?? null }
         : {}),
+      // Written only when one is confirmed: a record without it has none.
+      ...(language ? { language } : {}),
     };
   };
   // Project config this app owns, stored verbatim: defaults are the app's

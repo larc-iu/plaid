@@ -25,8 +25,8 @@ import { withSentenceRoles } from '../domain/sentenceRole.js';
  * `executeProjectSetup` reads.
  *
  * - `orthographies` are names; Baseline is added here and is always first.
- * - `fields` are `{name, scope, lang, lexiconField?, sentenceRole?}`. `lang` is the language
- *   the field's VALUES are in, recorded on the span layer. A format that calls
+ * - `fields` are `{name, scope, lang, lexiconField?, sentenceRole?, language?}`.
+ *   `lang` is the language the field's VALUES are in, recorded on the span layer. A format that calls
  *   it a writing system (FLEx) translates at its own call: `lang` is the word
  *   everything outside that importer uses. `lexiconField` is the entry field
  *   the field pairs with (domain/lexiconField.js), null for none. A field that
@@ -34,7 +34,8 @@ import { withSentenceRoles } from '../domain/sentenceRole.js';
  *   lexiconFieldChoices gives them), by default a new vocabulary's fields.
  *   A sentence field's `sentenceRole` is its role (domain/sentenceRole.js),
  *   null for none. One that leaves it out gets the one its name proposes when
- *   setup makes it.
+ *   setup makes it. A sentence field's `language` is the translation language
+ *   a person confirmed for it (igtConfig.js), left out for none.
  * - `ignoredTokens` is the wizard-shaped rule (see igtConfig). Left out, a
  *   project gets the default rule; passed `null`, setup writes none, which is
  *   what an archive that names no rule wants — the project keeps whatever it
@@ -69,6 +70,7 @@ export function setupDataFor({
         lang: f.lang ?? null,
         lexiconField: f.lexiconField,
         ...(f.scope === 'Sentence' ? { sentenceRole: f.sentenceRole } : {}),
+        ...(f.scope === 'Sentence' && f.language ? { language: f.language } : {}),
         isCustom: true,
       })),
       ignoredTokens: ignoredTokens ?? undefined,
