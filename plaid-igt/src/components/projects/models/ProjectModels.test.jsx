@@ -12,6 +12,7 @@ vi.mock('@ui/lib/notify.js', async (original) => ({
 
 const { ProjectModels } = await import('./ProjectModels.jsx');
 const { notifyError, notifyInfo, notifySuccess } = await import('@ui/lib/notify.js');
+const { dateTime } = await import('@ui/lib/formatTime.js');
 
 // The Models tab, version 2: a tab per task and Documents, a block per unit
 // with Train now and Go back, its trainings, a training's page with the
@@ -388,9 +389,9 @@ describe('the trainings table', () => {
     const v = await mount(project(status({ g1: unit() })));
     const rows = all(block(v.container), 'tbody tr');
     expect(rows.map((r) => texts(r, 'td'))).toEqual([
-      ['Dec 13, 2026', '403', '21', '81%', 'In use', 'More checked sentences'],
-      ['Dec 6, 2026', '338', '18', '77%', 'Replaced', 'New held-out sentences'],
-      ['Nov 29, 2026', '', '', '', 'Failed', ''],
+      [dateTime('2026-12-13T03:12:09Z'), '403', '21', '81%', 'In use', 'More checked sentences'],
+      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Replaced', 'New held-out sentences'],
+      [dateTime('2026-11-29T03:00:00Z'), '', '', '', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
       '/projects/p1?tab=models&training=r2',
@@ -450,7 +451,9 @@ describe("a training's page", () => {
     const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(4)) });
     const v = await mount(project(status({ g1: unit() })), { path: at, client });
     await settle(v);
-    expect(v.container.querySelector('h3').textContent).toBe('Training of Dec 13, 2026');
+    expect(v.container.querySelector('h3').textContent).toBe(
+      `Training of ${dateTime('2026-12-13T03:12:09Z')}`,
+    );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'In use · More checked sentences',
       'Trained on 403 sentences, scored on 21 held-out sentences.',
@@ -540,6 +543,47 @@ describe("a training's page", () => {
     expect(lines[210]).toBe('Pear story\t210\tw419\tm419\tg419\t\t\twrong');
     expect(lines).toHaveLength(1 + 210 + 1);
     expect(notifySuccess).toHaveBeenCalledWith('Copied 210 words.');
+  });
+
+  it('keeps the toggle on screen while the other list loads', async () => {
+    let hold = null;
+    const answer = reportAnswer(REPORT_SENTENCES(6));
+    const client = fakeClient({
+      answer: (data) =>
+        data.wrongOnly === false
+          ? new Promise((r) => (hold = () => r(answer(data))))
+          : answer(data),
+    });
+    const v = await mount(project(status({ g1: unit() })), { path: at, client });
+    await settle(v);
+    const all_ = byText(v.container, 'button', 'All');
+    await v.step(async () => all_.click());
+    await settle(v);
+    // The answer is out: the toggle and the list shown so far stay.
+    expect(byText(v.container, 'button', 'All')).toBe(all_);
+    expect(all(v.container, '[data-sentence]')).toHaveLength(3);
+    await v.step(async () => hold());
+    await settle(v);
+    expect(all(v.container, '[data-sentence]')).toHaveLength(6);
+  });
+
+  it("opens the model in use from its line, with the report's score when the trainings no longer list it", async () => {
+    const old = { ...MODEL, runId: 'r0', trainedAt: '2026-10-01T03:00:00Z' };
+    const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(4)) });
+    const p = project(status({ g1: unit({ model: old }) }));
+    const v = await mount(p, { client });
+    await settle(v);
+    expect(
+      block(v.container).querySelector('[data-testid="model-in-use"] a').getAttribute('href'),
+    ).toBe('/projects/p1?tab=models&training=r0');
+
+    const w = await mount(p, { path: '/projects/p1?tab=models&training=r0', client });
+    await settle(w);
+    expect(w.container.querySelector('h3').textContent).toBe(
+      `Training of ${dateTime('2026-10-01T03:00:00Z')}`,
+    );
+    expect(lines(w.container)).toContain('It analyzes 78 of 96 words correctly (81%).');
+    expect(w.container.querySelector('a[href="/projects/p1?tab=models"]')).not.toBe(null);
   });
 
   it('says the server is not running instead of a report', async () => {
@@ -675,5 +719,36 @@ describe('the Documents tab', () => {
       d1: 'held-out',
     });
     expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('builds the next write on the last one even when the read after it fails', async () => {
+    const client = fakeClient({ answer: channel });
+    // The project is never read back.
+    const update = vi.fn(async () => null);
+    const v = await mount(project(status({ g1: unit() })), { path: at, client, update });
+    await settle(v);
+    const control = (name) => rowOf(v, name).querySelector('[role="group"]');
+    await v.step(async () => byText(control('Frog'), 'button', 'Held out').click());
+    await settle(v);
+    await v.step(async () => byText(control('New'), 'button', 'Training').click());
+    await settle(v);
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
+      d1: 'held-out',
+      d3: 'train',
+    });
+  });
+
+  it('puts the control back and says so when a write fails', async () => {
+    const client = fakeClient({ answer: channel });
+    client.projects.setConfig.mockRejectedValue(new Error('nope'));
+    const v = await mount(project(status({ g1: unit() })), { path: at, client, update: vi.fn() });
+    await settle(v);
+    const control = () => rowOf(v, 'Frog').querySelector('[role="group"]');
+    await v.step(async () => byText(control(), 'button', 'Held out').click());
+    await settle(v);
+    expect(notifyError).toHaveBeenCalled();
+    expect(
+      all(control(), 'button').find((b) => b.getAttribute('aria-pressed') === 'true').textContent,
+    ).toBe('Automatic');
   });
 });

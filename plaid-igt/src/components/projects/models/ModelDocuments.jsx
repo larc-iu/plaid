@@ -104,15 +104,18 @@ export const ModelDocuments = ({
       if (pendingRef.current.get(id)?.mark !== mark) return;
       const sent = new Map(pendingRef.current);
       try {
-        await client.projects.setConfig(
-          projectId,
-          IGT_NAMESPACE,
-          TRAINED_MODELS_SPLIT_KEY,
-          overridesValue(
-            readSplitOverrides(configRef.current),
-            [...sent].map(([doc, e]) => [doc, e.side]),
-          ),
+        const value = overridesValue(
+          readSplitOverrides(configRef.current),
+          [...sent].map(([doc, e]) => [doc, e.side]),
         );
+        await client.projects.setConfig(projectId, IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY, value);
+        // What was just stored, should the read after it fail: the next write
+        // must not build on the config from before this one.
+        const base = configRef.current ?? {};
+        configRef.current = {
+          ...base,
+          [IGT_NAMESPACE]: { ...base[IGT_NAMESPACE], [TRAINED_MODELS_SPLIT_KEY]: value },
+        };
         const fresh = await onProjectUpdate?.();
         if (fresh?.config) configRef.current = fresh.config;
       } catch (err) {
