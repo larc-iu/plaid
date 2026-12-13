@@ -42,7 +42,7 @@ export const TranslationLanguagePicker = ({ value, field, onChange, triggerRef }
         aria-label={t('Training language of {field}', { field })}
         data-testid="translation-language"
       >
-        <SelectValue placeholder={t('Choose a training language')} />
+        <SelectValue placeholder={t('Choose a language')} />
       </SelectTrigger>
       <SelectContent>
         {value && <SelectItem value={NO_LANGUAGE}>{t('None')}</SelectItem>}

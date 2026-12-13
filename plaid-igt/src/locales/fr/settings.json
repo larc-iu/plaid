@@ -395,9 +395,9 @@
   "A link was made with this label meanwhile. Try again.": "Un lien a été fait avec ce libellé entre-temps. Réessayez.",
   "{name} ({tag})": "{name} ({tag})",
   "Training language of {field}": "Langue d’entraînement de {field}",
-  "Choose a training language": "Choisir une langue d’entraînement",
   "Training language": "Langue d’entraînement",
   "Training language. Export tag: {tag}": "Langue d’entraînement. Étiquette d’export : {tag}",
   "Export tag of {field}": "Étiquette d’export de {field}",
-  "Export tag": "Étiquette d’export"
+  "Export tag": "Étiquette d’export",
+  "Choose a language": "Choisir une langue"
 }

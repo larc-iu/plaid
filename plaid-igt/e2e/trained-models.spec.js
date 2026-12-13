@@ -677,7 +677,7 @@ test("a maintainer confirms the translation field's language, then switches each
   const picker = page.getByRole('combobox', {
     name: /^Training language of Sentence Translation$/,
   });
-  await expect(picker).toHaveText('Choose a training language');
+  await expect(picker).toHaveText('Choose a language');
   // The link lands on the picker, and the stored export tag shows apart.
   await expect(picker).toBeFocused();
   await expect(page.getByText('Training language. Export tag: fr')).toBeVisible();

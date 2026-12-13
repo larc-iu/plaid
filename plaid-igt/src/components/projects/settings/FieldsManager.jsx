@@ -735,21 +735,19 @@ export const FieldsManager = ({
           <table className="w-full text-sm">
             <thead>
               <tr>
-                <th className="w-[15%] px-3 py-2 text-left font-medium">{t('Scope')}</th>
+                <th className="w-[12%] px-3 py-2 text-left font-medium">{t('Scope')}</th>
                 <th className="px-3 py-2 text-left font-medium">{t('Field name')}</th>
-                {/* A fixed width, so a long language name never moves the
-                    other columns. */}
-                <th className="w-52 px-3 py-2 text-left font-medium">
+                <th className="px-3 py-2 text-left font-medium">
                   <span title={t('Writing-system tag for FLEx export, such as en or tur.')}>
                     {t('Language')}
                   </span>
                 </th>
-                <th className="w-[18%] px-3 py-2 text-left font-medium">
+                <th className="w-[15%] px-3 py-2 text-left font-medium">
                   <span title={t("The entry field that holds this field's value.")}>
                     {t('Lexicon field')}
                   </span>
                 </th>
-                <th className="w-[16%] px-3 py-2 text-left font-medium">
+                <th className="w-[14%] px-3 py-2 text-left font-medium">
                   <span title={t('What a sentence field holds, for exports and services.')}>
                     {t('Role')}
                   </span>
@@ -795,7 +793,9 @@ export const FieldsManager = ({
                         shows under the picker. */}
                     {record.scope === 'Sentence' &&
                     record.sentenceRole === SENTENCE_ROLES.TRANSLATION ? (
-                      <div className="flex flex-col gap-0.5">
+                      // A fixed width, so the name picked never moves the
+                      // other columns.
+                      <div className="flex w-40 flex-col gap-0.5">
                         <TranslationLanguagePicker
                           value={record.language ?? null}
                           field={fieldLabel(record.scope, record.name)}
@@ -819,7 +819,7 @@ export const FieldsManager = ({
                         })}
                         list="field-language-tags"
                         placeholder={t('Export tag')}
-                        className="h-8 w-24"
+                        className="h-8 w-28"
                         onChange={(e) =>
                           setLangDrafts((d) => ({ ...d, [record.key]: e.target.value }))
                         }
