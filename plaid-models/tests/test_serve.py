@@ -250,3 +250,15 @@ def test_a_sync_drops_idle_models_and_says_what_is_held_when_it_changes(tmp_path
     now[0] = 61
     host.sync()
     assert logged == [f'Dropped model {spec.run_id} (idle).', 'Models loaded: 0, 0 MB held, at most 2 at once.']
+
+
+def test_the_idle_and_cap_flags_refuse_a_value_below_zero(capsys):
+    import pytest
+    from plaid_models import cli
+    base = ['serve', '--url', 'http://x', '--token-file', '/t', '--home', '/h']
+    for flag in ('--idle-minutes', '--gpu-memory-mb'):
+        for bad in ('-5', 'nan', 'many'):
+            with pytest.raises(SystemExit):
+                cli.parser().parse_args(base + [flag, bad])
+        assert getattr(cli.parser().parse_args(base + [flag, '0']), flag[2:].replace('-', '_')) == 0
+    assert 'below 0' in capsys.readouterr().err

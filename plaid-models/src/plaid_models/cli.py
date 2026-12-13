@@ -68,6 +68,17 @@ def _common(p: argparse.ArgumentParser, connect: bool = True) -> None:
         p.add_argument('--token-file', required=True, help='A file holding an admin\'s API token')
 
 
+def at_least_zero(text: str) -> float:
+    """A flag's number, refused when it is not one or is below 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'{text!r} is not a number') from None
+    if not value >= 0:
+        raise argparse.ArgumentTypeError(f'{text} is below 0')
+    return value
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog='plaid-models', description='Models trained on a Plaid IGT project')
     sub = top.add_subparsers(dest='command', required=True)
@@ -94,10 +105,10 @@ def parser() -> argparse.ArgumentParser:
     _common(s)
     s.add_argument('--max-loaded', type=int, default=2,
                    help='Models kept loaded at once, when no GPU memory cap is set (default: 2)')
-    s.add_argument('--idle-minutes', type=float, default=None,
+    s.add_argument('--idle-minutes', type=at_least_zero, default=None,
                    help='Drop a model nobody used for this many minutes, 0 never (default: idle_minutes '
                         'in settings.toml, 15)')
-    s.add_argument('--gpu-memory-mb', type=float, default=None,
+    s.add_argument('--gpu-memory-mb', type=at_least_zero, default=None,
                    help='Keep the loaded models under this many MB of GPU memory, measured as each loads, '
                         'in place of --max-loaded. Not counting the memory a model works in, so set it '
                         'below the card\'s limit (default: gpu_memory_mb in settings.toml, none)')
