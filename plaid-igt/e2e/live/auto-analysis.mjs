@@ -1,7 +1,8 @@
-// Live e2e for TEST_PLAN A5 (built-in auto-link) and A6 (analysis copy) auto
-// rows. Precedent is project-wide, so this builds its OWN throwaway project
+// Live e2e for TEST_PLAN A6 (analysis copy) auto rows. (A5, the built-in
+// auto-link, left Auto-analyze for the grid's link suggestions, 2026-12-13.)
+// Precedent is project-wide, so this builds its OWN throwaway project
 // (wizard setup helper + one lexicon), seeds precedent documents, and drives
-// runBuiltinAnalysis exactly as the Auto-link dialog does. Every assertion
+// runBuiltinAnalysis exactly as the Auto-analyze dialog does. Every assertion
 // reads a fresh IgtDocument from the server. Project + lexicon are deleted at
 // the end.
 //   cd plaid-igt && node --import ./e2e/live/aliases.mjs e2e/live/auto-analysis.mjs
@@ -113,143 +114,12 @@ try {
   const addMorph = (doc, word, prec, metadata) =>
     client.tokens.create(L.MORPHEME, doc.textId, word.begin, word.end, prec, metadata);
 
-  // ================= A5: auto-link =================
-  section('A5 auto-link');
-  const T1 = await mkdoc('T1', 'ser Todos ... $ 😀 gato mesa');
-  let d = await load(T1.id);
-  let res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  check(
-    res.ok && res.linked === 5,
-    'A5-01 first run links ser, Todos, 😀, gato, mesa',
-    JSON.stringify(res),
-  );
-  d = await load(T1.id);
-  check(
-    link(W(d, 'ser').morphemes[0])?.id === items.ser1,
-    'A5-02 homonym without precedent: smallest id (ser 1)',
-    JSON.stringify(link(W(d, 'ser').morphemes[0])),
-  );
-  check(
-    link(W(d, 'ser').morphemes[0])?.prov === 'machine' && !W(d, 'ser').vocabItem,
-    'A5-02 link is machine, on the morpheme only',
-  );
-  check(
-    link(W(d, 'Todos').morphemes[0])?.id === items.todos,
-    'A5-04 sentence-initial Todos links casefolded todos',
-  );
-  // An ignored token reads as text, not as a word (derive.js), so it is
-  // never a word to link: no link names a stored word or morpheme of "..."
-  // or "$".
-  {
-    const raw = await client.documents.get(T1.id, true);
-    const tl = raw.textLayers.find((l) => roleOf(l) === ROLES.BASELINE);
-    const body = [...tl.text.body];
-    const ignoredIds = new Set(
-      tl.tokenLayers
-        .filter((l) => l.id === L.WORD || l.id === L.MORPHEME)
-        .flatMap((l) => l.tokens)
-        .filter((t) => ['...', '$'].includes(body.slice(t.begin, t.end).join('')))
-        .map((t) => t.id),
-    );
-    const linked = tl.tokenLayers
-      .flatMap((l) => l.vocabs || [])
-      .flatMap((v) => v.vocabLinks || [])
-      .filter((k) => k.tokens.some((id) => ignoredIds.has(id)));
-    check(
-      ignoredIds.size === 4 && linked.length === 0,
-      'A5-08 ignored tokens never proposed',
-      JSON.stringify({ tokens: ignoredIds.size, linked }),
-    );
-  }
-  check(
-    link(W(d, '😀').morphemes[0])?.id === items.emoji,
-    'A5-08 emoji is proposed when an entry exists',
-  );
-  const gatoLinkId = link(W(d, 'gato').morphemes[0])?.linkId;
-  const before = JSON.stringify(words(d).map((t) => [t.morphemes[0].vocabItem?.linkId]));
-  res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  d = await load(T1.id);
-  check(
-    res.linked === 0 &&
-      before === JSON.stringify(words(d).map((t) => [t.morphemes[0].vocabItem?.linkId])),
-    'A5-07 rerun: nothing to do, link ids unchanged',
-    JSON.stringify(res),
-  );
-
-  // A5-03 precedent beats the homonym rule: P1 links ser -> ser 2 twice (human).
-  const P1 = await mkdoc('P1', 'ser ser ser ser ser');
-  let p = await load(P1.id);
-  const pSer = words(p).map((t) => t.morphemes[0].id);
-  await client.vocabLinks.create(items.ser2, [pSer[0]]);
-  await client.vocabLinks.create(items.ser2, [pSer[1]]);
-  const T2 = await mkdoc('T2', 'ser gato Todos');
-  d = await load(T2.id);
-  // gato's morpheme is hand-linked to `mesa`: a human link the rule must not touch.
-  await client.vocabLinks.create(items.mesa, [W(d, 'gato').morphemes[0].id]);
-  d = await load(T2.id);
-  res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  d = await load(T2.id);
-  check(
-    link(W(d, 'ser').morphemes[0])?.id === items.ser2,
-    'A5-03 precedent (ser 2) wins over the smallest-id rule',
-  );
-  const serLinkOld = link(W(d, 'ser').morphemes[0])?.linkId;
-  check(
-    link(W(d, 'gato').morphemes[0])?.id === items.mesa &&
-      link(W(d, 'gato').morphemes[0])?.prov === 'human',
-    'A5-05 human link left alone',
-  );
-
-  // A5-05 precedent flips: three ser -> ser 1 links now outvote the two ser 2 ones.
-  await client.vocabLinks.create(items.ser1, [pSer[2]]);
-  await client.vocabLinks.create(items.ser1, [pSer[3]]);
-  await client.vocabLinks.create(items.ser1, [pSer[4]]);
-  // Confirm T2's Todos link: verified links are protected too.
-  d = await load(T2.id);
-  await d.confirmVocabLink(W(d, 'Todos').morphemes[0].id);
-  d = await load(T2.id);
-  const todosLink = link(W(d, 'Todos').morphemes[0]);
-  res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  d = await load(T2.id);
-  const serNow = link(W(d, 'ser').morphemes[0]);
-  check(
-    res.linked === 1 &&
-      serNow?.id === items.ser1 &&
-      serNow.linkId !== serLinkOld &&
-      serNow.prov === 'machine',
-    'A5-05 machine link replaced by the new precedent (new link, still machine)',
-    JSON.stringify({ res, serNow }),
-  );
-  check(
-    link(W(d, 'Todos').morphemes[0])?.linkId === todosLink.linkId &&
-      link(W(d, 'Todos').morphemes[0])?.prov === 'verified',
-    'A5-05 verified link untouched',
-  );
-  check(link(W(d, 'gato').morphemes[0])?.id === items.mesa, 'A5-05 human link still untouched');
-  res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  check(res.linked === 0, 'A5-05 unchanged proposals write nothing', JSON.stringify(res));
-
-  // A5-06 the linked entry no longer has the word's form (renamed): the
-  // unverified machine link is open again (R29, e34e3b8ae), and the
-  // precedent T2's human link set (gato -> mesa) replaces it.
-  await client.vocabItems.update(items.gato, 'perro');
-  d = await load(T1.id);
-  res = await runBuiltinAnalysis(d, { link: true, copy: false });
-  d = await load(T1.id);
-  const gatoNow = link(W(d, 'gato').morphemes[0]);
-  check(
-    res.linked === 1 &&
-      gatoNow?.id === items.mesa &&
-      gatoNow.linkId !== gatoLinkId &&
-      gatoNow.prov === 'machine',
-    'A5-06 a machine link whose entry lost the form is replaced by precedent',
-    JSON.stringify({ res, gatoNow }),
-  );
-
   // ================= A6: analysis copy =================
   section('A6 analysis copy');
   const S = await mkdoc('S', 'casa perro perro luna sol');
   let s = await load(S.id);
+  let d;
+  let res;
   const casa = W(s, 'casa');
   await client.tokens.patchMetadata(casa.morphemes[0].id, metadataOps({ form: 'cas' }));
   const casaA = await addMorph(S, casa, 2, { form: 'a', morphType: 'suffix' });
@@ -280,7 +150,7 @@ try {
   await client.spans.create(posLayer.id, [W(d, 'sol').id], 'N'); // already has a value: never a target
   d = await load(T3.id);
   const copyAll = { segmentation: true, links: true, fields: true };
-  res = await runBuiltinAnalysis(d, { link: false, copy: true, copyContents: copyAll });
+  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
   d = await load(T3.id);
   check(res.ok && res.copied === 2, 'A6-01 two casa words copied', JSON.stringify(res));
   const c0 = W(d, 'casa', 0);
@@ -371,7 +241,7 @@ try {
   );
   // A6-08 rerun: no targets left.
   const snap = JSON.stringify(words(d).map(shape));
-  res = await runBuiltinAnalysis(d, { link: false, copy: true, copyContents: copyAll });
+  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
   d = await load(T3.id);
   check(
     res.copied === 0 && snap === JSON.stringify(words(d).map(shape)),
@@ -382,7 +252,7 @@ try {
   s = await load(S.id);
   await s.confirmWordAnalysis(W(s, 'luna').id);
   d = await load(T3.id);
-  res = await runBuiltinAnalysis(d, { link: false, copy: true, copyContents: copyAll });
+  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
   d = await load(T3.id);
   check(
     res.copied === 1 &&
@@ -396,8 +266,6 @@ try {
   const T4 = await mkdoc('T4', 'casa');
   d = await load(T4.id);
   res = await runBuiltinAnalysis(d, {
-    link: false,
-    copy: true,
     copyContents: { segmentation: true, links: false, fields: false },
   });
   d = await load(T4.id);

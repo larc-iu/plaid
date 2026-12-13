@@ -49,8 +49,6 @@ const line = (m) => console.log('  ' + m);
 // 1. Stop after the first source document is read.
 let stop = false;
 const res = await runBuiltinAnalysis(doc, {
-  copy: true,
-  link: false,
   copyContents: copyAll,
   onProgress: (p) => line(`${p.percent == null ? '--' : Math.round(p.percent) + '%'} ${p.message}`),
   shouldStop: () => stop || (reads >= 1 && (stop = true)),

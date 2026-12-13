@@ -1,17 +1,16 @@
-// Live e2e for the two link-MANY paths, on a throwaway project of its own:
-// `linkVocabMany` (the editor's "link every ‹roa› in this text") and
-// `bulkLinkVocab`'s REPLACEMENT half (auto-link pointing machine links at a new
-// precedent). Neither had any coverage against a real core.
+// Live e2e for `linkVocabMany` (the editor's "link every ‹roa› in this
+// text"), on a throwaway project of its own. It had no coverage against a
+// real core.
 //
 //   cd plaid-igt && node --import ./e2e/live/aliases.mjs e2e/live/link-many.mjs
 //
-// Both write through the bulk endpoints now, which changed how the new link ids
+// It writes through the bulk endpoints now, which changed how the new link ids
 // come back: one `{ids: [...]}` in the order sent, rather than one result per
 // op. Read that wrong and the optimistic state draws every link with an
 // `undefined` id — the document looks right, and the next write to one of those
 // links goes nowhere. So the load-bearing check here is that the ids the editor
 // drew are the ids the server actually made.
-import PlaidClient, { ROLES, cpLength, stampInferred } from '@larc-iu/plaid-client';
+import PlaidClient, { ROLES, cpLength } from '@larc-iu/plaid-client';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
 import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
 import { readToken } from '../fixtures.js';
@@ -122,35 +121,6 @@ try {
     'and goes by the entry type, with none stored on the morpheme',
   );
 
-  // ---- bulkLinkVocab: the REPLACEMENT path (bulk delete + bulk create) ----
-  // Make the existing links machine-made so auto-link is allowed to replace them.
-  doc = await IgtDocument.load(client, { projectId: PID, documentId: d.id });
-  const linkIds = doc.sentences
-    .flatMap((s) => s.tokens)
-    .flatMap((t) => t.morphemes)
-    .map((m) => m.vocabItem.linkId);
-  for (const id of linkIds) await client.vocabLinks.setMetadata(id, stampInferred('test'));
-  doc = await IgtDocument.load(client, { projectId: PID, documentId: d.id });
-  const n = await doc.bulkLinkVocab(
-    morphIds.map((id) => ({ tokenId: id, vocabItemId: b })),
-    'test:replace',
-  );
-  check(n === 3, 'bulkLinkVocab replaced every machine link', String(n));
-  const after = await IgtDocument.load(client, { projectId: PID, documentId: d.id });
-  const ms = after.sentences.flatMap((s) => s.tokens).flatMap((t) => t.morphemes);
-  check(
-    ms.every((m) => m.vocabItem?.id === b),
-    'each token now points at the new entry',
-    JSON.stringify(ms.map((m) => m.vocabItem?.id)),
-  );
-  check(
-    ms.every((m) => m.vocabItem?.linkId && !linkIds.includes(m.vocabItem.linkId)),
-    'on NEW links, with the stale ones deleted',
-  );
-  check(
-    ms.every((m) => m.morphType === 'root' && m.metadata?.morphType == null),
-    'each goes by the entry type, with none stored on the morpheme',
-  );
   const all = (await client.vocabLayers.get(VID, true)).items;
   check(all.length === 2, 'no entries were created or lost', String(all.length));
 } finally {
