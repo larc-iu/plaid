@@ -296,7 +296,7 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   const block = gloss(page);
   await expect(block.locator('[data-state]')).toHaveText('Ready');
   await expect(block.getByTestId('model-in-use')).toHaveText(
-    'In use: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
+    'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
   );
   await expect(block.getByTestId('next-training')).toHaveText(
     '84 more checked sentences until the next training.',

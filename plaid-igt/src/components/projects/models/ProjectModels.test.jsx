@@ -200,7 +200,7 @@ describe('a unit block', () => {
     expect(b.querySelector('h3').textContent).toBe('Gloss');
     expect(b.querySelector('[data-state]').textContent).toBe('Ready');
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'In use: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
+      'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '84 more checked sentences until the next training.',
@@ -255,7 +255,7 @@ describe('a unit block', () => {
       'The latest training failed. This model is still in use.',
     );
     const x = await mount(project(status({ g1: unit({ state: 'training' }) })));
-    expect(block(x.container).querySelector('[data-state]').textContent).toBe('Training');
+    expect(block(x.container).querySelector('[data-state]').textContent).toBe('Training now');
     expect(block(x.container).querySelector('[data-testid="next-training"]')).toBe(null);
   });
 
@@ -430,8 +430,15 @@ describe('the trainings table', () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     const rows = all(block(v.container), 'tbody tr');
     expect(rows.map((r) => texts(r, 'td'))).toEqual([
-      [dateTime('2026-12-13T03:12:09Z'), '403', '21', '81%', 'In use', 'More checked sentences'],
-      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Replaced', 'New held-out sentences'],
+      [
+        dateTime('2026-12-13T03:12:09Z'),
+        '403',
+        '21',
+        '81%',
+        'Success · Current model',
+        'More checked sentences',
+      ],
+      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'New held-out sentences'],
       [dateTime('2026-11-29T03:00:00Z'), '', '', '', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
@@ -498,7 +505,7 @@ describe("a training's page", () => {
       `Training of ${dateTime('2026-12-13T03:12:09Z')}`,
     );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
-      'In use · More checked sentences',
+      'Success · Current model · More checked sentences',
       'Trained on 403 sentences, scored on 21 held-out sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');

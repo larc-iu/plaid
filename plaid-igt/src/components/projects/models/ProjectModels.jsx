@@ -21,7 +21,7 @@ import {
   trainingEnabled,
   trainingSwitchValue,
 } from '@/domain/trainedModels';
-import { TASK_LABELS, notRunningLine } from './labels.js';
+import { TASK_INTROS, TASK_LABELS, notRunningLine } from './labels.js';
 import { useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
@@ -145,7 +145,6 @@ export const ProjectModels = ({
   const header = (
     <SectionHeader
       title={t('Models')}
-      description={t("Trained on this project's checked analyses. Used only in this project.")}
       actions={
         <TrainingSwitch
           project={project}
@@ -212,6 +211,11 @@ export const ProjectModels = ({
             />
           ) : (
             <div className="flex flex-col gap-3">
+              {TASK_INTROS[view] && (
+                <p className="text-sm text-muted-foreground" data-testid="task-intro">
+                  {t(TASK_INTROS[view])}
+                </p>
+              )}
               {(tasks.find((g) => g.task === view)?.units || []).map((unit) => (
                 <UnitBlock
                   key={unit.unitId}

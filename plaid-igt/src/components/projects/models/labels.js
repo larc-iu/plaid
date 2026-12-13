@@ -1,4 +1,4 @@
-import { t, tc, msg } from '@ui/lib/i18n.js';
+import { t, msg } from '@ui/lib/i18n.js';
 
 // The words the Models page puts on its codes, in one place so the unit block,
 // the trainings table and a training's page say the same thing.
@@ -8,10 +8,22 @@ export const TASK_LABELS = {
   gloss: msg('Morphological analysis'),
 };
 
+/** What a task's models do and what each is trained for, above its cards. */
+export const TASK_INTROS = {
+  gloss: msg(
+    'A model segments each word into morphemes and glosses them. One model is trained for each gloss field.',
+  ),
+};
+
+/** What a task's unit is, above its name on the card. */
+export const UNIT_LABELS = {
+  gloss: msg('Gloss field'),
+};
+
 /** A unit's state, in a word or two. */
 export const STATE_LABELS = {
   'not-enough-data': msg('Not enough data'),
-  training: msg('Training'),
+  training: msg('Training now'),
   ready: msg('Ready'),
   failed: msg('Last training failed'),
   off: msg('Off'),
@@ -19,8 +31,8 @@ export const STATE_LABELS = {
 
 /** What became of a training. */
 const RESULT_LABELS = {
-  promoted: msg('Replaced'),
-  'kept-incumbent': msg('Not kept'),
+  promoted: msg('Success'),
+  'kept-incumbent': msg('No improvement'),
   failed: msg('Failed'),
 };
 
@@ -35,9 +47,11 @@ export const TRIGGER_LABELS = {
 
 /** A history entry's result, or '' for an outcome the app does not know. */
 export const resultLabel = (entry) => {
-  // "In use" of a model, which French says as the unit block's line does.
-  if (entry.inUse) return tc('model', 'In use');
-  return RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';
+  // Success when it beat the model then in use, and the project's current
+  // model is marked beside its result, whichever training made it.
+  const result = RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';
+  if (!entry.inUse) return result;
+  return result ? `${result} · ${t('Current model')}` : t('Current model');
 };
 
 /** A history entry's reason, or ''. */

@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
+import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
 import { modelScore, nextTraining } from '@/domain/trainedModels';
-import { STATE_LABELS, notRunningLine } from './labels.js';
+import { STATE_LABELS, UNIT_LABELS, notRunningLine } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
 // The reasons that say the latest training failed while a model is in use.
@@ -48,11 +49,11 @@ export const UnitBlock = ({
   const inUse =
     model && Number.isInteger(model.trainSentences)
       ? date
-        ? t('In use: trained {date} on {n, plural, one {# sentence} other {# sentences}}.', {
+        ? t('Current model: trained {date} on {n, plural, one {# sentence} other {# sentences}}.', {
             date,
             n: model.trainSentences,
           })
-        : t('In use: trained on {n, plural, one {# sentence} other {# sentences}}.', {
+        : t('Current model: trained on {n, plural, one {# sentence} other {# sentences}}.', {
             n: model.trainSentences,
           })
       : null;
@@ -88,13 +89,18 @@ export const UnitBlock = ({
   return (
     <section className="rounded-md border bg-card px-4 py-3 text-sm" data-unit-id={unit.unitId}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h3 className={TYPE.card} dir="auto">
-          {name}
-        </h3>
+        <div className="min-w-0">
+          {UNIT_LABELS[unit.task] && (
+            <div className="text-xs text-muted-foreground">{t(UNIT_LABELS[unit.task])}</div>
+          )}
+          <h3 className={TYPE.card} dir="auto">
+            {name}
+          </h3>
+        </div>
         {state && (
-          <span className="text-muted-foreground" data-state={state}>
+          <Badge variant="outline" className="font-normal" data-state={state}>
             {t(STATE_LABELS[state])}
-          </span>
+          </Badge>
         )}
       </div>
       <div className="mt-1 flex flex-col gap-1">
