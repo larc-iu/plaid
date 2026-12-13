@@ -56,6 +56,11 @@ def test_a_history_entry_of_a_kept_run_a_failed_one_and_the_one_in_use():
     entry = history_entry(failed, 'r3', 'r1', False)
     assert entry['outcome'] == 'failed' and 'wordAccuracy' not in entry and entry['report'] is False
     assert entry['inUse'] is True and entry['trigger'] is None
+    # A report a failed run left behind is not offered.
+    assert history_entry(failed, None, None, True)['report'] is False
+    # An incumbent that trained on part of the held-out set was not compared.
+    unfair = {**kept, 'decision': 'promoted', 'incumbent_scores': None}
+    assert 'incumbent' not in history_entry(unfair, 'r2', 'r1', True)
 
 
 def test_publish_writes_only_a_change():

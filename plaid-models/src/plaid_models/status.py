@@ -130,11 +130,13 @@ def history_entry(run: dict, active_id: Optional[str], previous_id: Optional[str
            'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')}
     if outcome != 'failed':
         out.update(_scores(run.get('scores')))
-        if run.get('incumbent_run_id'):
+        # Only when it was scored on this run's held-out set: not when it
+        # trained on part of it, or could not be scored.
+        if run.get('incumbent_run_id') and run.get('incumbent_scores'):
             out['incumbent'] = {'runId': run['incumbent_run_id'], **_scores(run.get('incumbent_scores'))}
     out['inUse'] = run['id'] == active_id
     out['previous'] = run['id'] == previous_id
-    out['report'] = has_report
+    out['report'] = has_report and outcome != 'failed'
     return out
 
 
