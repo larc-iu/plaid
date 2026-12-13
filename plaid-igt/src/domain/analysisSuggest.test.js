@@ -9,6 +9,7 @@ import {
   analysisLayerIds,
 } from './analysisSuggest.js';
 import { resolveAnalysisForForm } from './analysisMemory.js';
+import { narrowToLayers } from '../../../plaid-convert/src/igt/view/reads.js';
 
 vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -109,6 +110,44 @@ describe('the analysis suggestion sources', () => {
       ]),
     );
     expect(layersAsked).toEqual([ids, ids]);
+  });
+
+  it('suggests from a read of only the rule’s layers what a whole read suggests', async () => {
+    // kai typed, glossed on its morpheme and tagged on the word, in a
+    // document with a translation the narrowed read drops.
+    const source = () => {
+      const raw = glossed('d-a');
+      const layers = raw.textLayers[0].tokenLayers;
+      layers.find((l) => l.id === 'morphL').tokens[0].metadata = { morphType: 'root' };
+      layers
+        .find((l) => l.id === 'wordL')
+        .spanLayers[0].spans.push({
+          id: 'pos-1',
+          tokens: ['w-1'],
+          value: 'V',
+          metadata: {},
+        });
+      layers
+        .find((l) => l.id === 'sentL')
+        .spanLayers[0].spans.push({
+          id: 'tr-1',
+          tokens: ['s-1'],
+          value: 'go home',
+          metadata: {},
+        });
+      return raw;
+    };
+    const suggested = async (narrow) => {
+      const { doc } = open({ index: [['d-a', 'kai', 1]], docs: { 'd-a': source() } });
+      doc.client.documents.get = async (_id, _body, _asOf, layers) =>
+        narrow ? narrowToLayers(source(), layers) : source();
+      await openAnalysisSources(doc);
+      return resolveAnalysisForForm('kai', analysisTable(doc));
+    };
+    const whole = await suggested(false);
+    expect(whole.word.fields).toEqual({ POS: 'V' });
+    expect(whole.morphemes[0]).toMatchObject({ morphType: 'root', fields: { Gloss: 'go' } });
+    expect(await suggested(true)).toEqual(whole);
   });
 
   it('reads at most the cap of documents', async () => {
