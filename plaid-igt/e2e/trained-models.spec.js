@@ -292,6 +292,7 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await expect(
     page.getByRole('tablist', { name: 'Models' }).getByRole('tab', { name: 'Documents' }),
   ).toBeVisible();
+  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
 
   const block = gloss(page);
   await expect(block.locator('[data-state]')).toHaveText('Ready');
@@ -327,7 +328,7 @@ test('a member sees the held-out mark in the Documents list', async ({ page }) =
 test('a member opens a training and reads its report', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await asReader(page);
-  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
   await gloss(page).locator('tbody tr').first().getByRole('link').first().click();
   await expect(page).toHaveURL(/training=20261213T031209Z-aaaa1111/);
   await expect(page.getByRole('heading', { name: 'Training of Dec 13, 2026' })).toBeVisible();
@@ -365,13 +366,13 @@ test('a member opens a training and reads its report', async ({ page, context })
   expect(lines[2]).toBe('Pear story\t1\tgeliyor\tgel-iyor\tcome-PROG\tgel-di\tcome-PST\twrong');
 
   await page.getByRole('link', { name: 'Morphological analysis' }).click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=models$`));
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=models&models=gloss$`));
   await expect(gloss(page)).toBeVisible();
 });
 
 test('a maintainer asks for a training and puts a kept model in use', async ({ page }) => {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
   const block = gloss(page);
   const train = block.getByRole('button', { name: 'Train now' });
   await expect(train).toBeEnabled();
@@ -480,7 +481,7 @@ test('without the control service the page says so and still shows the status', 
   control.stop();
   await expect.poll(() => online(CONTROL.serviceId), { timeout: 15000 }).toBe(false);
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
   const block = gloss(page);
   await expect(block.getByTestId('server-down')).toHaveText('The model server is not running.');
   await expect(block.getByRole('button', { name: 'Train now' })).toBeDisabled();

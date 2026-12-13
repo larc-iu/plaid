@@ -57,7 +57,7 @@ export const ProjectModels = ({
   const status = readTrainedModelsStatus(project?.config);
   const [params] = useSearchParams();
   const runId = params.get('training');
-  const views = useMemo(() => [...tasks.map((g) => g.task), 'documents', 'general'], [tasks]);
+  const views = useMemo(() => ['general', 'documents', ...tasks.map((g) => g.task)], [tasks]);
   const [view, setView, viewHref] = useTabParam(views, views[0], {
     param: 'models',
     clears: ['training'],
@@ -173,17 +173,17 @@ export const ProjectModels = ({
       <Tabs value={view} onValueChange={setView}>
         <div className="mb-4 border-b">
           <TabsList className="border-b-0" aria-label={t('Models')}>
+            <TabsTrigger value="general" to={viewHref(at, 'general')}>
+              {t('General')}
+            </TabsTrigger>
+            <TabsTrigger value="documents" to={viewHref(at, 'documents')}>
+              {t('Documents')}
+            </TabsTrigger>
             {tasks.map((g) => (
               <TabsTrigger key={g.task} value={g.task} to={viewHref(at, g.task)}>
                 {t(TASK_LABELS[g.task])}
               </TabsTrigger>
             ))}
-            <TabsTrigger value="documents" to={viewHref(at, 'documents')}>
-              {t('Documents')}
-            </TabsTrigger>
-            <TabsTrigger value="general" to={viewHref(at, 'general')}>
-              {t('General')}
-            </TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value={view} className="mt-0" data-view={view}>

@@ -1755,7 +1755,7 @@ Where the project sets no default for analysis under **Settings → Services**, 
 === The Models tab
 
 The project's **Models** tab, under **More**, is open to every member.
-It has a tab for each task a model is trained for, today **Morphological analysis**, and a **Documents** tab.
+It opens on **General**, then has a **Documents** tab and a tab for each task a model is trained for, today **Morphological analysis**.
 On **Morphological analysis** each gloss field has a block with its model's state: ready, waiting for enough checked sentences, training, or off.
 The block says when the model in use was trained and on how many sentences, and how many words of the held-out sentences it analyzes correctly.
 It also says how many more checked sentences the next training waits for.

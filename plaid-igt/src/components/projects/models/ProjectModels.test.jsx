@@ -140,7 +140,10 @@ const fakeClient = ({ live = true, answer = () => ({}) } = {}) => ({
   projects: { setConfig: vi.fn(async () => {}) },
 });
 
-const mount = (p, { path = '/projects/p1?tab=models', canManage = true, client, update } = {}) =>
+const mount = (
+  p,
+  { path = '/projects/p1?tab=models&models=gloss', canManage = true, client, update } = {},
+) =>
   renderComponent(
     <ConfirmProvider>
       <MemoryRouter initialEntries={[path]}>
@@ -179,9 +182,9 @@ describe('the task tabs', () => {
     expect(
       all(v.container, '[role="tab"]').map((t) => [t.textContent, t.getAttribute('href')]),
     ).toEqual([
-      ['Morphological analysis', '/projects/p1?tab=models'],
+      ['General', '/projects/p1?tab=models'],
       ['Documents', '/projects/p1?tab=models&models=documents'],
-      ['General', '/projects/p1?tab=models&models=general'],
+      ['Morphological analysis', '/projects/p1?tab=models&models=gloss'],
     ]);
   });
 
@@ -455,7 +458,7 @@ describe('the trainings table', () => {
       [dateTime('2026-11-29T03:00:00Z'), '', '', '', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
-      '/projects/p1?tab=models&training=r2',
+      '/projects/p1?tab=models&models=gloss&training=r2',
     );
     expect(all(rows[1], 'a')).toHaveLength(6);
     // The date of a row that opens is drawn as a link, like a document name.
@@ -538,9 +541,9 @@ describe("a training's page", () => {
     expect(
       all(scores, 'tbody tr td:nth-child(2)').every((td) => td.className.includes('text-right')),
     ).toBe(true);
-    expect(v.container.querySelector('a[href="/projects/p1?tab=models"]').textContent).toContain(
-      'Morphological analysis',
-    );
+    expect(
+      v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
+    ).toContain('Morphological analysis');
     expect(
       all(v.container, '[data-testid="mix-ups"] tbody tr').map((r) => [
         ...texts(r, 'td > span'),
@@ -759,7 +762,7 @@ describe("a training's page", () => {
     await settle(v);
     expect(
       block(v.container).querySelector('[data-testid="model-in-use"] a').getAttribute('href'),
-    ).toBe('/projects/p1?tab=models&training=r0');
+    ).toBe('/projects/p1?tab=models&models=gloss&training=r0');
 
     const w = await mount(p, { path: '/projects/p1?tab=models&training=r0', client });
     await settle(w);
@@ -769,7 +772,9 @@ describe("a training's page", () => {
     expect(
       texts(w.container.querySelector('[data-testid="scores"] tbody tr'), 'td').slice(0, 2),
     ).toEqual(['Whole words right', '78 of 96 (81%)']);
-    expect(w.container.querySelector('a[href="/projects/p1?tab=models"]')).not.toBe(null);
+    expect(w.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]')).not.toBe(
+      null,
+    );
   });
 
   it('says the server is not running instead of a report', async () => {

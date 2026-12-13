@@ -38,7 +38,9 @@ const TRIGGERS = ['no-model', 'grew', 'held-out-changed', 'plugin-changed', 'ask
 const SIDES = ['train', 'held-out'];
 
 /**
- * The tasks the page knows, in the order of their tabs. A unit whose task is
+ * The tasks the page knows, in the order of their tabs, which is the order
+ * of analysis: speech-to-text, then translation, then word analysis. A new
+ * task takes its place in that order. A unit whose task is
  * not here is skipped, so a newer trainer never breaks an older app.
  */
 const TASKS = ['gloss'];
