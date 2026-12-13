@@ -653,6 +653,7 @@ export const speechTsv = (segments, documentName) => {
 // Past this many cells the character table is not drawn: the texts are shown
 // plain. A segment is at most 30 seconds, so a real one never comes near it.
 const DIFF_CELLS = 250000;
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
  * Where a model's text differs from the checked text, by character (code
@@ -660,7 +661,8 @@ const DIFF_CELLS = 250000;
  * that join back to its text. A run of `reference` is changed where the model
  * left out or replaced those characters, a run of `prediction` where it added
  * or replaced them. One edit distance alignment (the one the error rate
- * counts), ties broken by a fixed order: keep, replace, leave out, add. Null
+ * counts), ties broken by a fixed order: keep, replace, leave out, add, then
+ * widened to whole graphemes (a letter and its combining marks). Null
  * when the texts are too long to compare.
  */
 export const characterDiff = (reference, prediction) => {
@@ -698,12 +700,19 @@ export const characterDiff = (reference, prediction) => {
       pred.push([b[--j], true]);
     }
   }
+  // Runs by whole grapheme: a letter with a changed combining mark is marked
+  // whole, so no mark is drawn apart from the letter it sits on.
   const runs = (chars) => {
+    const flags = chars.reverse().map(([, changed]) => changed);
     const out = [];
-    for (const [c, changed] of chars.reverse()) {
+    let k = 0;
+    for (const { segment } of GRAPHEMES.segment(chars.map(([c]) => c).join(''))) {
+      const size = Array.from(segment).length;
+      const changed = flags.slice(k, k + size).some(Boolean);
+      k += size;
       const last = out[out.length - 1];
-      if (last && last.changed === changed) last.text += c;
-      else out.push({ text: c, changed });
+      if (last && last.changed === changed) last.text += segment;
+      else out.push({ text: segment, changed });
     }
     return out;
   };

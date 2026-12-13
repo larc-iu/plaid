@@ -668,6 +668,20 @@ describe('speech-to-text', () => {
     expect(characterDiff('x'.repeat(600), 'y'.repeat(600))).toBe(null);
   });
 
+  it('marks a letter whole where only its combining mark differs', () => {
+    // मैं against में: the vowel sign differs, the nasal sign does not.
+    const d = characterDiff('\u092E\u0948\u0902', '\u092E\u0947\u0902');
+    expect(d.reference).toEqual([{ text: '\u092E\u0948\u0902', changed: true }]);
+    expect(d.prediction).toEqual([{ text: '\u092E\u0947\u0902', changed: true }]);
+    const e = characterDiff('ab\u0301c', 'abc');
+    expect(e.reference).toEqual([
+      { text: 'a', changed: false },
+      { text: 'b\u0301', changed: true },
+      { text: 'c', changed: false },
+    ]);
+    expect(e.prediction).toEqual([{ text: 'abc', changed: false }]);
+  });
+
   it('reads a report page and copies it as tab-separated text', () => {
     const rows = speechSegments({
       segments: [
