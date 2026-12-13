@@ -22,7 +22,6 @@ import {
 import { notRunningLine, resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
 import { RecipeSection } from './RecipeSection.jsx';
-import { packLines } from './packLines.js';
 
 const PAGE_SIZE = 50;
 // The largest page the service gives, for the copy, which reads them all.
@@ -139,7 +138,6 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
   const [loading, setLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const asked = useRef(0);
-  const [listRef, width] = useWidth();
 
   const load = useCallback(
     async (offset, keep) => {
@@ -334,7 +332,7 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
             ))}
           </ol>
         ) : (
-          <ol ref={listRef} className="flex flex-col gap-3" data-testid="report-sentences">
+          <ol className="flex flex-col gap-3" data-testid="report-sentences">
             {sentences.map((s, i) => (
               <ReportSentence
                 key={`${s.sentenceId ?? ''}:${i}`}
@@ -342,7 +340,6 @@ const Report = ({ runId, request, projectId, names, entry, translation: known })
                 sentence={s}
                 projectId={projectId}
                 docName={docName(s.documentId)}
-                width={width}
               />
             ))}
           </ol>
@@ -374,7 +371,7 @@ const ReportScore = ({ head }) => <ScoresTable entry={head} />;
 const TranslationSentence = ({ n, sentence, projectId, docName }) => {
   const columns = alignedGlosses(sentence.source, sentence.glosses);
   const rows = [
-    [t('Sentence'), columns ? <GlossedWords columns={columns} /> : sentence.source, 'source'],
+    ...(columns ? [] : [[t('Sentence'), sentence.source, 'source']]),
     [t('Correct'), sentence.reference, 'reference'],
   ];
   return (
@@ -401,7 +398,8 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
           </span>
         )}
       </div>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
+      <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-0.5">
+        {columns && <GlossedWords columns={columns} />}
         {rows.map(([label, value, part]) => (
           <div key={part} className="contents" data-part={part}>
             <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
@@ -424,15 +422,27 @@ const TranslationSentence = ({ n, sentence, projectId, docName }) => {
 };
 
 const ROW = 'block h-5 whitespace-nowrap leading-5';
+// A sentence's word columns wrap as the Analyze tab's do: the labels are the
+// first column of one wrapping row, so they show once, beside the first line,
+// and the row's start padding, which the labels take back, indents every
+// line after it. Logical sides, so a right-to-left sentence indents on the
+// right.
+const COLUMNS = 'flex flex-wrap ps-3.5';
+const LABELS = '-ms-3.5 shrink-0 text-xs text-muted-foreground';
 
 // A sentence's words, each over its gloss, in the gloss report's columns,
-// wrapping in the sentence's own direction.
+// wrapping in the sentence's own direction. It spans the sentence's whole
+// list, its label column as wide as the list's.
 const GlossedWords = ({ columns }) => (
   <div
-    className="flex flex-wrap gap-x-4 gap-y-1"
+    className={cn(COLUMNS, 'col-span-2 gap-x-3 gap-y-2 font-text')}
     dir={detectDirection(columns.map((c) => c.word).join(' '))}
+    data-part="source"
     data-testid="glossed-words"
   >
+    <div className={cn(LABELS, 'w-20')}>
+      <span className={ROW}>{t('Sentence')}</span>
+    </div>
     {columns.map((c, i) => (
       <div key={i}>
         <span className={ROW} dir="auto">
@@ -446,23 +456,11 @@ const GlossedWords = ({ columns }) => (
   </div>
 );
 
-// The width of the list, read again as it changes, for packing a sentence's
-// words into lines. Null where the browser cannot say (one line then).
-const useWidth = () => {
-  const [width, setWidth] = useState(null);
-  const ref = useCallback((el) => {
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
-    ro.observe(el);
-  }, []);
-  return [ref, width];
-};
-
 // One held-out sentence: its place in the list, its document (a link to the
-// sentence there), and its words in columns, the checked analysis over the
-// model's, in lines that each start with the labels. A wrong word's model
-// lines are red, the one mark on the grid.
-const ReportSentence = ({ n, sentence, projectId, docName, width }) => {
+// sentence there), and its words in columns, the correct analysis over the
+// model's, labelled once (COLUMNS). A wrong word's model lines are red, the
+// one mark on the grid.
+const ReportSentence = ({ n, sentence, projectId, docName }) => {
   const dir = detectDirection(sentence.words.map((w) => w.form).join(' '));
   return (
     <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
@@ -478,42 +476,38 @@ const ReportSentence = ({ n, sentence, projectId, docName, width }) => {
           </Link>
         )}
       </div>
-      <div className="flex flex-col gap-2" dir={dir}>
-        {packLines(sentence.words, width).map((line, l) => (
-          <div key={l} className="flex flex-wrap gap-x-4 gap-y-2" data-line>
-            <div className="text-xs text-muted-foreground" aria-hidden>
-              <span className={ROW} />
-              <span className={ROW}>{t('Correct')}</span>
-              <span className={ROW} />
-              <span className={ROW}>{t('Model')}</span>
-              <span className={ROW} />
+      <div className={cn(COLUMNS, 'gap-x-4 gap-y-3')} dir={dir} data-line>
+        <div className={LABELS} aria-hidden>
+          <span className={ROW} />
+          <span className={ROW}>{t('Correct')}</span>
+          <span className={ROW} />
+          <span className={ROW}>{t('Model')}</span>
+          <span className={ROW} />
+        </div>
+        {sentence.words.map((w, i) => {
+          const wrong = !w.correct;
+          const model = wrong ? 'text-destructive' : 'text-muted-foreground';
+          return (
+            <div key={i} className="font-text" data-wrong={wrong ? '' : undefined}>
+              <span className={cn(ROW, 'font-semibold')} dir="auto">
+                {w.form}
+                {wrong && <span className="sr-only"> {t('wrong')}</span>}
+              </span>
+              <span className={ROW}>
+                <Analysis a={w.expected} part="morphemes" />
+              </span>
+              <span className={cn(ROW, 'text-muted-foreground')}>
+                <Analysis a={w.expected} part="glosses" />
+              </span>
+              <span className={cn(ROW, model)}>
+                <Analysis a={w.predicted} part="morphemes" wrong={wrong} />
+              </span>
+              <span className={cn(ROW, model)}>
+                <Analysis a={w.predicted} part="glosses" wrong={wrong} />
+              </span>
             </div>
-            {line.map((w, i) => {
-              const wrong = !w.correct;
-              const model = wrong ? 'text-destructive' : 'text-muted-foreground';
-              return (
-                <div key={i} className="font-text" data-wrong={wrong ? '' : undefined}>
-                  <span className={cn(ROW, 'font-semibold')} dir="auto">
-                    {w.form}
-                    {wrong && <span className="sr-only"> {t('wrong')}</span>}
-                  </span>
-                  <span className={ROW}>
-                    <Analysis a={w.expected} part="morphemes" />
-                  </span>
-                  <span className={cn(ROW, 'text-muted-foreground')}>
-                    <Analysis a={w.expected} part="glosses" />
-                  </span>
-                  <span className={cn(ROW, model)}>
-                    <Analysis a={w.predicted} part="morphemes" wrong={wrong} />
-                  </span>
-                  <span className={cn(ROW, model)}>
-                    <Analysis a={w.predicted} part="glosses" wrong={wrong} />
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        ))}
+          );
+        })}
       </div>
     </li>
   );

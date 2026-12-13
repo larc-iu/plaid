@@ -896,7 +896,7 @@ describe("a training's page", () => {
     );
   });
 
-  it('marks a wrong word red, its No analysis too, and repeats the labels on every line', async () => {
+  it('marks a wrong word red, its No analysis too, and labels the rows once, as Analyze does', async () => {
     const words = Array.from({ length: 30 }, (_, i) => ({
       form: `word${i}`,
       expected: { morphemes: `root${i}-suffix`, glosses: `gloss${i}-PL` },
@@ -905,29 +905,19 @@ describe("a training's page", () => {
     }));
     const sentences = [{ documentId: 'd2', sentenceId: 's0', wrongWords: 1, words }];
     const client = fakeClient({ answer: reportAnswer(sentences) });
-    // A list 600 pixels wide, so thirty words take several lines.
-    const RO = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      constructor(cb) {
-        this.cb = cb;
-      }
-      observe() {
-        this.cb([{ contentRect: { width: 600 } }]);
-      }
-      disconnect() {}
-    };
-    try {
-      const v = await mount(project(status({ g1: unit() })), { path: at, client });
-      await settle(v);
-      const sentence = v.container.querySelector('[data-sentence="1"]');
-      const lineEls = all(sentence, '[data-line]');
-      expect(lineEls.length).toBeGreaterThan(1);
-      for (const l of lineEls) expect(l.textContent).toMatch(/^Correct.*Model/);
-      const none = byText(sentence.querySelector('[data-wrong]'), 'span', 'No analysis');
-      expect(none.className).toContain('text-destructive');
-    } finally {
-      globalThis.ResizeObserver = RO;
-    }
+    const v = await mount(project(status({ g1: unit() })), { path: at, client });
+    await settle(v);
+    const sentence = v.container.querySelector('[data-sentence="1"]');
+    // One wrapping row, its labels its first column, and its start padding
+    // the indent of every line after the first.
+    const row = sentence.querySelector('[data-line]');
+    expect(all(sentence, '[data-line]')).toHaveLength(1);
+    expect(row.className).toContain('ps-3.5');
+    expect(row.firstElementChild.className).toContain('-ms-3.5');
+    expect(row.firstElementChild.textContent).toBe('CorrectModel');
+    expect(row.children).toHaveLength(31);
+    const none = byText(sentence.querySelector('[data-wrong]'), 'span', 'No analysis');
+    expect(none.className).toContain('text-destructive');
   });
 
   it('says a refusal during Copy in a plain toast', async () => {
@@ -1453,13 +1443,14 @@ describe("a translation training's page", () => {
     );
     expect(first.querySelector('[data-testid="sentence-chrf"]').textContent).toBe('chrF 63.3');
     expect(all(first, '[data-part]').map((p) => texts(p, 'dt'))).toEqual([
-      ['Sentence'],
+      [],
       ['Correct'],
       ['Model'],
     ]);
-    // Each word over its gloss.
+    // Each word over its gloss, after the label column.
     const columns = all(first, '[data-testid="glossed-words"] > div');
     expect(columns.map((c) => texts(c, 'span'))).toEqual([
+      ['Sentence'],
       ['ev', 'house'],
       ['0', '0'],
     ]);
@@ -1491,7 +1482,9 @@ describe("a translation training's page", () => {
       all(
         v.container.querySelector(`[data-sentence="${n}"]`),
         '[data-testid="glossed-words"] > div',
-      ).map((c) => texts(c, 'span'));
+      )
+        .slice(1)
+        .map((c) => texts(c, 'span'));
     expect(cols(1)).toEqual([
       ['kedi', 'cat'],
       ['geliyor', 'come-PROG'],
