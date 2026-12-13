@@ -1631,7 +1631,16 @@ export const useMediaOperations = () => {
       const run = detection.current;
       if (!run) return;
       run.left = true;
-      if (run.holder) notifyInfo(DETECT_STOPPED_ON_LEAVE(), t('Speech detection'));
+      // As Transcribe's first step, the whole run ends with it, which is
+      // what is said: a Transcribe on its own goes on when the tab is left.
+      if (run.holder && run.step) {
+        notifyInfo(
+          t(
+            'Stopped when the Media tab was left, before transcribing. The transcript is unchanged.',
+          ),
+          t('Transcribe'),
+        );
+      } else if (run.holder) notifyInfo(DETECT_STOPPED_ON_LEAVE(), t('Speech detection'));
       run.holder?.end();
       // Taken by the service, the run is stopped through useVadProposals,
       // which stops with the tab. Not yet taken, it is asked here.
@@ -1644,7 +1653,7 @@ export const useMediaOperations = () => {
       const service = detectSpot.service;
       const runs = channels?.length ? channels : [null];
       const launch = launchOf();
-      const run = { holder: null, left: false, service: !!service, ended: false };
+      const run = { holder: null, left: false, service: !!service, ended: false, step: !!holder };
       // On the banner once started, with Stop, a step per channel. As a
       // step of Transcribe, on that run's banner, whose steps are its own.
       const show = (onCancel, message) => {

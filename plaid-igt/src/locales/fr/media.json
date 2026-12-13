@@ -289,6 +289,7 @@
   "Loading the speech model…": "Chargement du modèle de parole…",
   "Speech detection failed": "Échec de la détection de la parole",
   "Stopped when the Media tab was left. The proposals on the document are unchanged.": "Arrêtée quand l’onglet Média a été quitté. Les propositions du document sont inchangées.",
+  "Stopped when the Media tab was left, before transcribing. The transcript is unchanged.": "Arrêté quand l’onglet Média a été quitté, avant la transcription. La transcription est inchangée.",
   "Stopped because the recording changed. The proposals on the document are unchanged.": "Arrêtée parce que l’enregistrement a changé. Les propositions du document sont inchangées.",
   "Stopped because other proposals are shown now, from a History version or a change made elsewhere.": "Arrêtée parce que d’autres propositions sont affichées, celles d’une version de l’historique ou d’une modification faite ailleurs.",
   "{from} to {to} (selected). Enter to save, Esc to clear.": "De {from} à {to} (sélection). Entrée pour enregistrer, Échap pour effacer.",

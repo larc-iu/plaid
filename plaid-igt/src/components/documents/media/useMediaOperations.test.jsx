@@ -2819,6 +2819,39 @@ describe('useMediaOperations: a speech detection run', () => {
     await h.unmount();
   });
 
+  // The worker goes with the tab, and the run with it: said as the run's.
+  it("as Transcribe's first step, leaving the tab ends the run and says nothing was transcribed", async () => {
+    const client = fakeClient({
+      documents: { mediaLink },
+      messages: {
+        discoverServices: vi.fn(async () => [
+          {
+            serviceId: 'asr-r',
+            serviceName: 'Regional',
+            online: true,
+            extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
+          },
+        ]),
+        requestService: vi.fn(async () => ({ segmentsAdded: 0 })),
+      },
+    });
+    const h = await mountLoaded({ client });
+    await h.step(async () => {
+      h.api.handleTranscribe({ detectFirst: true });
+      await settle();
+    });
+    expect(h.locks.state.held).not.toBeNull();
+    await h.unmount();
+    await settle();
+    await settle();
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+    expect(h.locks.state.held).toBeNull();
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'Stopped when the Media tab was left, before transcribing. The transcript is unchanged.',
+      'Transcribe',
+    );
+  });
+
   it('says when the model has loaded, and a model that does not load ends in an error toast', async () => {
     const h = await mountLoaded();
     await h.step(async () => {
