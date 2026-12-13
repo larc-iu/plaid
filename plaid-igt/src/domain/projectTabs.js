@@ -22,6 +22,11 @@ const CONTENT_TABS = [
   'models',
 ];
 
+// The query keys the Models tab keeps beside `tab`: its own tab (`models`) and
+// a training's page (`training`). Dropped when the project page moves to
+// another tab.
+export const MODELS_PARAMS = ['models', 'training'];
+
 const MAINTAINER_TABS = new Set(['bulk', 'validate', 'activity']);
 
 /**

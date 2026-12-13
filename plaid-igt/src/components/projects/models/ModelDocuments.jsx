@@ -1,0 +1,228 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { DataTable } from '@ui/components/shared/data-table.jsx';
+import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
+import { compareNames, textIncludes } from '@ui/domain/collation.js';
+import { notifyError } from '@ui/lib/notify.js';
+import { humanizeError } from '@ui/lib/errors.js';
+import { t, tc } from '@ui/lib/i18n.js';
+import { IGT_NAMESPACE } from '@/domain/igtConfig';
+import {
+  TRAINED_MODELS_SPLIT_KEY,
+  documentRows,
+  overridesValue,
+  readChannelDocuments,
+  readSplitOverrides,
+} from '@/domain/trainedModels';
+import { notRunningLine } from './labels.js';
+
+const sideLabel = (side) =>
+  side === 'train'
+    ? tc('side', 'Training')
+    : side === 'held-out'
+      ? t('Held out')
+      : side === 'sentence'
+        ? t('Split by sentence')
+        : t('Decided at the next training');
+
+// The three positions of a document's setting. Automatic is no entry.
+const AUTO = 'auto';
+
+/**
+ * Every document of the project and which side of the split it is on: what
+ * the last training placed it on, whether that was automatic or set by hand,
+ * and its checked sentences per unit. A maintainer sets each document to
+ * Automatic, Training or Held out, which writes the project's whole
+ * `trainedModelsSplit` key, optimistically, one write at a time.
+ *
+ * The sides and counts come from the control service as of its last pass.
+ * Without it the sides come from the status, which names only the held-out
+ * documents, and there are no counts.
+ */
+export const ModelDocuments = ({
+  project,
+  projectId,
+  client,
+  documents,
+  status,
+  units,
+  canManage,
+  server,
+  onProjectUpdate,
+}) => {
+  const [channel, setChannel] = useState(null);
+  const checkedAt = status?.checkedAt ?? null;
+  const { live, request } = server;
+
+  // Read again whenever the status changes, which a pass that placed
+  // documents does.
+  useEffect(() => {
+    if (live !== true) {
+      setChannel(null);
+      return undefined;
+    }
+    let alive = true;
+    request({ action: 'documents' }).then(
+      (answer) => alive && setChannel(readChannelDocuments(answer)),
+      () => alive && setChannel(null),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [live, request, checkedAt]);
+
+  // A maintainer's changes not yet read back, by document: `{side, mark}`.
+  const [pending, setPending] = useState(() => new Map());
+  const pendingRef = useRef(pending);
+  const marks = useRef(0);
+  const tail = useRef(Promise.resolve());
+  // The config the next write builds on: the read after the previous write,
+  // or a newer project handed down since. A render with the same project
+  // object leaves it alone, so a write never builds on a read older than the
+  // last one it saw.
+  const configRef = useRef(project?.config);
+  const seen = useRef(project);
+  if (seen.current !== project) {
+    seen.current = project;
+    configRef.current = project?.config;
+  }
+
+  const stored = readSplitOverrides(project?.config);
+  const shown = new Map(stored);
+  for (const [id, { side }] of pending) {
+    if (side === AUTO) shown.delete(id);
+    else shown.set(id, side);
+  }
+
+  const setSide = (id, side) => {
+    const mark = ++marks.current;
+    pendingRef.current = new Map(pendingRef.current).set(id, { side, mark });
+    setPending(pendingRef.current);
+    tail.current = tail.current.then(async () => {
+      // A later click on the same document writes it, with everything else
+      // still waiting.
+      if (pendingRef.current.get(id)?.mark !== mark) return;
+      const sent = new Map(pendingRef.current);
+      try {
+        await client.projects.setConfig(
+          projectId,
+          IGT_NAMESPACE,
+          TRAINED_MODELS_SPLIT_KEY,
+          overridesValue(
+            readSplitOverrides(configRef.current),
+            [...sent].map(([doc, e]) => [doc, e.side]),
+          ),
+        );
+        const fresh = await onProjectUpdate?.();
+        if (fresh?.config) configRef.current = fresh.config;
+      } catch (err) {
+        console.error('Failed to set the split:', err);
+        notifyError(humanizeError(err, t('Failed to save the split.')));
+      }
+      const left = new Map(pendingRef.current);
+      for (const [doc, e] of sent) if (left.get(doc)?.mark === e.mark) left.delete(doc);
+      pendingRef.current = left;
+      setPending(left);
+    });
+  };
+
+  const rows = documentRows(documents, status, shown, channel);
+  const counted = channel !== null;
+
+  const columns = [
+    {
+      key: 'name',
+      label: t('Name'),
+      sort: (r) => r.name,
+      compare: compareNames,
+      render: (r) => (
+        <Link
+          to={`/projects/${projectId}/documents/${r.id}`}
+          className="font-text underline-offset-2 hover:underline"
+        >
+          {r.name}
+        </Link>
+      ),
+    },
+    {
+      key: 'side',
+      label: t('Side'),
+      sort: (r) => sideLabel(r.side),
+      render: (r) => (
+        <>
+          <span className={r.side ? undefined : 'text-muted-foreground'}>{sideLabel(r.side)}</span>
+          {r.waiting && (
+            <span className="block text-xs text-muted-foreground" data-waiting>
+              {t('Changes at the next training')}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'set',
+      label: t('Set'),
+      sort: (r) => r.override ?? '',
+      render: (r) =>
+        canManage ? (
+          <SegmentedControl
+            label={t('Side of {name}', { name: r.name })}
+            value={r.override ?? AUTO}
+            onChange={(v) => v !== (r.override ?? AUTO) && setSide(r.id, v)}
+            options={[
+              { value: AUTO, label: t('Automatic') },
+              { value: 'train', label: tc('side', 'Training') },
+              { value: 'held-out', label: t('Held out') },
+            ]}
+          />
+        ) : r.override ? (
+          t('By hand')
+        ) : (
+          t('Automatic')
+        ),
+    },
+    // One count per unit: two gloss fields count their sentences apart, and a
+    // sum would count a sentence twice.
+    ...(counted
+      ? units.map((u) => ({
+          key: `count:${u.unitId}`,
+          label:
+            units.length > 1
+              ? t('Checked sentences ({name})', { name: u.name ?? '' })
+              : t('Checked sentences'),
+          sort: (r) => r.counts.get(u.unitId) ?? 0,
+          align: 'right',
+          className: 'tabular-nums',
+          render: (r) => (r.counts.get(u.unitId) ?? 0).toLocaleString(),
+        }))
+      : []),
+  ];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        {t(
+          'Models learn from training documents and are scored on held-out documents. The same documents are held out for every task.',
+        )}
+      </p>
+      {live === false && (
+        <p className="text-sm text-muted-foreground" data-testid="server-down">
+          {notRunningLine()}
+        </p>
+      )}
+      <DataTable
+        id="model-documents"
+        scope={projectId}
+        rows={rows}
+        rowKey={(r) => r.id}
+        columns={columns}
+        countLabel={(v) => t('{total} {n, plural, one {document} other {documents}}', v)}
+        empty={t('No documents yet.')}
+        search={{
+          placeholder: t('Search documents…'),
+          match: (r, q) => textIncludes(r.name, q),
+        }}
+      />
+    </div>
+  );
+};

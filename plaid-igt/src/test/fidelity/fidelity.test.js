@@ -530,6 +530,9 @@ const CONFIG_KEYS = {
   'projects igt.trainedModels': notData(
     'the switch a model trainer outside the app reads, a server matter',
   ),
+  'projects igt.trainedModelsSplit': notData(
+    'which documents a model trainer outside the app holds out, a server matter',
+  ),
   'projects plaid.review': covers('project.reviewedMembers'),
   'projects plaid.research': covers('project.researchOptIn'),
   'projects plaid.tartan': covers('project.plaidSettings'),
@@ -596,6 +599,7 @@ const IDENTIFIERS = {
   SENTENCE_LINKS_KEY: 'sentenceLinks',
   LINK_LABELS_KEY: 'labels',
   TRAINED_MODELS_KEY: 'trainedModels',
+  TRAINED_MODELS_SPLIT_KEY: 'trainedModelsSplit',
 };
 
 // Call sites that write back whatever an archive holds, key by key, rather

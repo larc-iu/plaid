@@ -22,7 +22,7 @@ import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
-import { contentTabsFor, isMaintainerTab, TAB_ALIASES } from '@/domain/projectTabs';
+import { contentTabsFor, isMaintainerTab, MODELS_PARAMS, TAB_ALIASES } from '@/domain/projectTabs';
 import { hasTrainedModels, heldOutDocumentIds } from '@/domain/trainedModels';
 import { HeldOutMark } from './models/HeldOutMark.jsx';
 import { notifyNotAMaintainer } from '@ui/hooks/useManagedProject.js';
@@ -126,6 +126,7 @@ const useProjectTab = (projectId, project) => {
   const [contentTab, , tabHref] = useTabParam(contentTabs, 'documents', {
     aliases: TAB_ALIASES,
     ready: !!project,
+    clears: MODELS_PARAMS,
   });
   const active = onExport
     ? 'export'

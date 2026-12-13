@@ -1,21 +1,27 @@
 // Trained models: what a program outside the app tells a project about the
-// models it trains on the project's own analyses, and the project's switch for
-// it. Both live in project config, which every member reads.
+// models it trains on the project's own analyses, the project's switch for it,
+// and a maintainer's overrides of which documents are held out. All three live
+// in project config, which every member reads. The contract is
+// docs/round-2026-12-13/MODELS2-CONTRACT.md.
 //
-//   config.igt.trainedModelsStatus  written by the trainer:
-//     {version: 1, checkedAt, fields: {<gloss field span layer id>: {
-//        state: 'not-enough-data' | 'training' | 'ready' | 'failed' | 'off',
-//        reason?: a code, eligibleSentences?, minimumSentences?,
-//        model?: {trainedAt, trainSentences, heldOutSentences, wordAccuracy,
-//        heldOutWords, heldOutCorrectWords, split: 'document' | 'sentence',
-//        heldOutDocuments?: [document id], ...}}}}
+//   config.igt.trainedModelsStatus  written by the trainer, version 2:
+//     {version: 2, checkedAt, serviceId,
+//      split?: {unit: 'document' | 'sentence', heldOutDocuments: [document id]},
+//      units: {<unit id>: {task, layerId?, state, reason?, eligibleSentences?,
+//        minimumSentences, nextTrainingSentences, model?, history: [...]}}}
 //   config.igt.trainedModels        the switch: {enabled: true} is on,
 //                                    anything else is off.
+//   config.igt.trainedModelsSplit   {<document id>: 'train' | 'held-out'}, a
+//                                    document not in it is automatic.
 //
 // The status key is absent on a server where nothing trains, and then nothing
 // of this shows. Nothing here knows which program trains or which service
-// serves a model: a model is offered as an ordinary service, which says for
-// itself that it wants to be chosen (`extras.preferWhenNoDefault`).
+// serves a model: the status names the project's control service itself
+// (`serviceId`), and a model is offered as an ordinary service.
+//
+// Every reader here takes what it is given as untrusted: the status is written
+// outside the app, so a list that is not a list, a missing key or a code the
+// app does not know reads as nothing, never as a crash.
 //
 // Pure.
 
@@ -23,16 +29,30 @@ import { IGT_NAMESPACE } from './igtConfig.js';
 import { existingFields } from './fieldInventory.js';
 
 export const TRAINED_MODELS_KEY = 'trainedModels';
+export const TRAINED_MODELS_SPLIT_KEY = 'trainedModelsSplit';
 const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
+const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
+export const TRIGGERS = ['no-model', 'grew', 'held-out-changed', 'plugin-changed', 'asked'];
+const SIDES = ['train', 'held-out'];
+
+/**
+ * The tasks the page knows, in the order of their tabs. A unit whose task is
+ * not here is skipped, so a newer trainer never breaks an older app.
+ */
+export const TASKS = ['gloss'];
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const list = (v) => (Array.isArray(v) ? v : []);
+const str = (v) => (typeof v === 'string' && v ? v : null);
+// A count the status gives: a whole number not below zero, else null.
+const count = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
 
-/** The trainer's status object, or null when the project has none. */
+/** The trainer's status object, version 2, or null when the project has none. */
 export const readTrainedModelsStatus = (config) => {
   const status = config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_STATUS_KEY];
-  return isObject(status) && isObject(status.fields) ? status : null;
+  return isObject(status) && status.version === 2 && isObject(status.units) ? status : null;
 };
 
 /** Whether the project has anything for the Models page to show. */
@@ -45,59 +65,353 @@ export const trainingEnabled = (config) =>
 /** The stored value for the switch. */
 export const trainingSwitchValue = (on) => ({ enabled: !!on });
 
-/** The model a field's status names, or null. */
-const modelOf = (entry) => (isObject(entry?.model) ? entry.model : null);
-
-// A count the status gives: a whole number not below zero, else null.
-const count = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
+/** The project's control service id, as the status names it, or null. */
+export const controlServiceId = (status) => str(status?.serviceId);
 
 /**
- * One row per field the status names that the project still has, in the
- * project's field order: `{fieldId, fieldName, state, reason, eligibleSentences,
- * minimumSentences, model}`. A state the app does not know reads as null, and
- * so does a count that is not a whole number.
+ * The project's split as of its last pass: `{unit, heldOut}`, `heldOut` a Set
+ * of document ids. `unit` is null before any pass.
  */
-export const trainedModelRows = (project) => {
+export const readSplit = (status) => {
+  const split = isObject(status?.split) ? status.split : {};
+  return {
+    unit: ['document', 'sentence'].includes(split.unit) ? split.unit : null,
+    heldOut: new Set(list(split.heldOutDocuments).filter((id) => typeof id === 'string')),
+  };
+};
+
+/** The ids of the documents held out whole, for the mark in the document list. */
+export const heldOutDocumentIds = (project) => {
   const status = readTrainedModelsStatus(project?.config);
-  if (!status) return [];
-  const fields = Object.values(existingFields(project)).flat();
-  return fields
-    .filter((f) => isObject(status.fields[f.id]))
-    .map((f) => {
-      const entry = status.fields[f.id];
-      return {
-        fieldId: f.id,
-        fieldName: f.name,
-        state: MODEL_STATES.includes(entry.state) ? entry.state : null,
-        reason: typeof entry.reason === 'string' ? entry.reason : null,
-        eligibleSentences: count(entry.eligibleSentences),
-        minimumSentences: count(entry.minimumSentences) || null,
-        model: modelOf(entry),
-      };
-    });
+  return status ? readSplit(status).heldOut : new Set();
 };
 
 /**
- * The ids of every document some model is scored on and does not learn from,
- * as a Set: the same fields the Models tab shows, those the project still has.
+ * A score as counts, `{right, words, share}`, from any object carrying
+ * `heldOutCorrectWords` of `heldOutWords` (a model, a history entry, an
+ * incumbent, a report). Null when the counts are missing or do not add up, so
+ * nothing is shown rather than nonsense.
  */
-export const heldOutDocumentIds = (project) => {
-  const out = new Set();
-  for (const { model } of trainedModelRows(project)) {
-    if (model?.split !== 'document' || !Array.isArray(model.heldOutDocuments)) continue;
-    for (const id of model.heldOutDocuments) if (typeof id === 'string') out.add(id);
-  }
+export const modelScore = (entry) => {
+  const right = count(entry?.heldOutCorrectWords);
+  const words = count(entry?.heldOutWords);
+  if (right === null || !words || right > words) return null;
+  return { right, words, share: right / words };
+};
+
+/** One history entry, read: every field checked, unknown codes as null. */
+const historyEntry = (e) => ({
+  runId: str(e.runId),
+  startedAt: str(e.startedAt),
+  finishedAt: str(e.finishedAt),
+  trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
+  outcome: OUTCOMES.includes(e.outcome) ? e.outcome : null,
+  eligibleSentences: count(e.eligibleSentences),
+  split: ['document', 'sentence'].includes(e.split) ? e.split : null,
+  trainSentences: count(e.trainSentences),
+  heldOutSentences: count(e.heldOutSentences),
+  score: modelScore(e),
+  incumbent: isObject(e.incumbent) ? { score: modelScore(e.incumbent), raw: e.incumbent } : null,
+  inUse: e.inUse === true,
+  previous: e.previous === true,
+  report: e.report === true && !!str(e.runId),
+  raw: e,
+});
+
+/** A unit's history, newest first as the trainer gives it, read. */
+export const historyRows = (unit) =>
+  list(unit?.history)
+    .filter(isObject)
+    .map(historyEntry)
+    .filter((e) => e.runId);
+
+/**
+ * The units the page shows, grouped by task in the page's task order:
+ * `[{task, units: [row]}]`, a task only when some unit has it. A gloss unit is
+ * shown only for a field the project still has, named by that field, in the
+ * project's field order. A row is `{unitId, task, name, state, reason,
+ * eligibleSentences, minimumSentences, nextTrainingSentences, model, history}`.
+ */
+export const modelTasks = (project) => {
+  const status = readTrainedModelsStatus(project?.config);
+  if (!status) return [];
+  const fields = Object.values(existingFields(project)).flat();
+  const order = new Map(fields.map((f, i) => [f.id, i]));
+  const names = new Map(fields.map((f) => [f.id, f.name]));
+  const rows = Object.entries(status.units)
+    .filter(([, u]) => isObject(u) && TASKS.includes(u.task))
+    .filter(([, u]) => u.task !== 'gloss' || names.has(u.layerId))
+    .map(([unitId, u]) => ({
+      unitId,
+      task: u.task,
+      name: names.get(u.layerId) ?? null,
+      state: MODEL_STATES.includes(u.state) ? u.state : null,
+      reason: typeof u.reason === 'string' ? u.reason : null,
+      eligibleSentences: count(u.eligibleSentences),
+      minimumSentences: count(u.minimumSentences) || null,
+      nextTrainingSentences: count(u.nextTrainingSentences),
+      model: isObject(u.model) ? u.model : null,
+      history: historyRows(u),
+      layerId: str(u.layerId),
+    }))
+    .sort((a, b) => (order.get(a.layerId) ?? 0) - (order.get(b.layerId) ?? 0));
+  return TASKS.map((task) => ({ task, units: rows.filter((r) => r.task === task) })).filter(
+    (g) => g.units.length,
+  );
+};
+
+/** Whether any unit the page shows is training now. */
+export const anyTraining = (tasks) =>
+  tasks.some((g) => g.units.some((u) => u.state === 'training'));
+
+/**
+ * What a unit's next training waits for: `{kind: 'minimum', n, min}` while it
+ * has fewer checked sentences than a training needs, `{kind: 'more', n}` with
+ * the number still to come (0 when enough have), or null when the status does
+ * not say.
+ */
+export const nextTraining = (unit) => {
+  const n = unit?.eligibleSentences;
+  if (n === null || n === undefined) return null;
+  const min = unit.minimumSentences;
+  if (min && n < min) return { kind: 'minimum', n, min };
+  const next = unit.nextTrainingSentences;
+  if (next === null || next === undefined) return null;
+  return { kind: 'more', n: Math.max(0, next - n) };
+};
+
+/** The history entry Go back would put in use, or null. */
+export const previousEntry = (unit) => unit?.history?.find((e) => e.previous) ?? null;
+
+/** A history entry by run id across every unit shown: `{unit, entry}` or null. */
+export const findTraining = (tasks, runId) => {
+  for (const g of tasks)
+    for (const unit of g.units) {
+      const entry = unit.history.find((e) => e.runId === runId);
+      if (entry) return { unit, entry };
+    }
+  return null;
+};
+
+// ---------------------------------------------------------------------------
+// The split's overrides (config.igt.trainedModelsSplit).
+
+/** A maintainer's overrides as a Map of document id to side. Anything else is dropped. */
+export const readSplitOverrides = (config) => {
+  const raw = config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_SPLIT_KEY];
+  const out = new Map();
+  if (!isObject(raw)) return out;
+  for (const [id, side] of Object.entries(raw)) if (SIDES.includes(side)) out.set(id, side);
   return out;
 };
 
 /**
- * A model's score as counts, `{right, words, share}`, from the words of the
- * held-out sentences it analyzed correctly. Null when the status carries no
- * such counts or they do not add up, so nothing is shown rather than nonsense.
+ * The whole key's value with some documents set: `'train'` or `'held-out'`
+ * puts one there, anything else (automatic) removes its entry. `changes` is
+ * an iterable of `[document id, side]`.
  */
-export const modelScore = (model) => {
-  const right = count(model?.heldOutCorrectWords);
-  const words = count(model?.heldOutWords);
-  if (right === null || !words || right > words) return null;
-  return { right, words, share: right / words };
+export const overridesValue = (overrides, changes) => {
+  const next = new Map(overrides);
+  for (const [id, side] of changes) {
+    if (SIDES.includes(side)) next.set(id, side);
+    else next.delete(id);
+  }
+  return Object.fromEntries([...next].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 };
+
+/**
+ * The control channel's `documents` answer, read: `{unit, updatedAt, byId}`,
+ * `byId` a Map of document id to `{side, override, counts}`, `counts` a Map
+ * of unit id to checked sentences. Null for an answer that is not an object.
+ */
+export const readChannelDocuments = (answer) => {
+  if (!isObject(answer)) return null;
+  const byId = new Map();
+  for (const d of list(answer.documents)) {
+    if (!isObject(d) || !str(d.documentId)) continue;
+    const counts = new Map();
+    for (const c of list(d.eligibleSentences))
+      if (isObject(c) && str(c.unitId) && count(c.count) !== null) counts.set(c.unitId, c.count);
+    byId.set(d.documentId, {
+      side: ['train', 'held-out', 'sentence'].includes(d.side) ? d.side : null,
+      override: SIDES.includes(d.override) ? d.override : null,
+      counts,
+    });
+  }
+  return {
+    unit: ['document', 'sentence'].includes(answer.unit) ? answer.unit : null,
+    updatedAt: str(answer.updatedAt),
+    byId,
+  };
+};
+
+/**
+ * One row per project document for the Documents tab: `{id, name, side,
+ * override, waiting, counts}`.
+ *
+ * - `side`: `'train'`, `'held-out'`, `'sentence'`, or null for a document the
+ *   last pass did not place ("decided at the next training"). From the
+ *   channel when it answered, else from the status's split, which names only
+ *   the held-out documents.
+ * - `override`: the maintainer's setting in config, or null for automatic.
+ * - `waiting`: the setting differs from what the last pass applied. Known only
+ *   from the channel.
+ * - `counts`: checked sentences per unit id, or null without the channel.
+ */
+export const documentRows = (documents, status, overrides, channel) => {
+  const split = readSplit(status);
+  return list(documents)
+    .filter((d) => isObject(d) && str(d.id))
+    .map((d) => {
+      const override = overrides.get(d.id) ?? null;
+      if (channel) {
+        const known = channel.byId.get(d.id);
+        return {
+          id: d.id,
+          name: typeof d.name === 'string' ? d.name : '',
+          side: known?.side ?? null,
+          override,
+          waiting: (known?.override ?? null) !== override,
+          counts: known?.counts ?? new Map(),
+        };
+      }
+      return {
+        id: d.id,
+        name: typeof d.name === 'string' ? d.name : '',
+        side: split.heldOut.has(d.id) ? 'held-out' : null,
+        override,
+        waiting: false,
+        counts: null,
+      };
+    });
+};
+
+// ---------------------------------------------------------------------------
+// A training's held-out report (the channel's `report` answer).
+
+const analysis = (a) =>
+  isObject(a) ? { morphemes: String(a.morphemes ?? ''), glosses: String(a.glosses ?? '') } : null;
+
+/** A report page's sentences, read: words with their analyses, nothing malformed. */
+export const reportSentences = (page) =>
+  list(page?.sentences)
+    .filter(isObject)
+    .map((s) => ({
+      documentId: str(s.documentId),
+      sentenceId: str(s.sentenceId),
+      words: list(s.words)
+        .filter(isObject)
+        .map((w) => ({
+          form: String(w.form ?? ''),
+          expected: analysis(w.expected),
+          predicted: analysis(w.predicted),
+          correct: w.correct === true,
+        })),
+    }));
+
+/** A report page's mix-ups, read. */
+export const reportMixUps = (page) =>
+  list(page?.mixUps)
+    .filter((m) => isObject(m) && count(m.count) !== null)
+    .map((m) => ({
+      expected: analysis(m.expected),
+      predicted: analysis(m.predicted),
+      count: m.count,
+    }));
+
+// One TSV cell: a tab or line break inside a value would start a new column or
+// line, so it becomes a space.
+const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+
+/**
+ * The tab-separated copy of a report's sentences, one line per word after a
+ * header row: document name, sentence number (its place in the list, from 1),
+ * form, checked morphemes, checked glosses, the model's morphemes, the
+ * model's glosses, and `wrong` or nothing. The header stays English in every
+ * interface language, as every file the app writes does.
+ */
+export const REPORT_TSV_HEADER = [
+  'document',
+  'sentence',
+  'form',
+  'checked morphemes',
+  'checked glosses',
+  'model morphemes',
+  'model glosses',
+  'wrong',
+];
+
+export const reportTsv = (sentences, documentName) => {
+  const lines = [REPORT_TSV_HEADER.join('\t')];
+  sentences.forEach((s, i) => {
+    for (const w of s.words)
+      lines.push(
+        [
+          documentName(s.documentId),
+          i + 1,
+          w.form,
+          w.expected?.morphemes,
+          w.expected?.glosses,
+          w.predicted?.morphemes,
+          w.predicted?.glosses,
+          w.correct ? '' : 'wrong',
+        ]
+          .map(cell)
+          .join('\t'),
+      );
+  });
+  return `${lines.join('\n')}\n`;
+};
+
+/** Whether the project's control service is running, from a discovery list. */
+export const serviceLive = (services, serviceId) =>
+  !!serviceId && list(services).some((s) => s?.serviceId === serviceId && s.online !== false);
+
+// ---------------------------------------------------------------------------
+// Further scores, beside the whole-word count.
+
+/**
+ * The further scores the page knows, in the order shown, by key: a `rate` (0
+ * or more, may pass 1), a `share` (0 to 1), or a `count` out of the entry's
+ * own `of` key. Shown only where the key holds such a value: a run scored
+ * before the trainer gave them lacks them all, and shows none.
+ */
+export const METRICS = [
+  { key: 'segmentationCorrectWords', kind: 'count', of: 'heldOutWords' },
+  { key: 'glossCorrectAmongSegmentedWords', kind: 'count', of: 'segmentationCorrectWords' },
+  { key: 'glossMer', kind: 'rate' },
+  { key: 'segmentationF1', kind: 'share' },
+];
+
+const metricValue = (kind, v) => {
+  if (kind === 'count') return count(v);
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
+  return kind === 'share' && v > 1 ? null : v;
+};
+
+// One score of one entry: `{value, of}`, or null when absent or malformed.
+const metricOf = (m, entry) => {
+  if (!isObject(entry)) return null;
+  const value = metricValue(m.kind, entry[m.key]);
+  if (value === null) return null;
+  if (m.kind !== 'count') return { value, of: null };
+  const of = count(entry[m.of]);
+  return of !== null && value <= of ? { value, of } : null;
+};
+
+/**
+ * The further scores an entry carries (a history entry, a model block or a
+ * report page): `[{key, kind, value, of, incumbent}]`, in the page's order,
+ * each only when present and well formed. `of` is a count's whole. `incumbent`
+ * is the same score of the model then in use, `{value, of}`, or null.
+ */
+export const scoreMetrics = (entry, incumbent) =>
+  METRICS.map((m) => ({ m, own: metricOf(m, entry) }))
+    .filter(({ own }) => own)
+    .map(({ m, own }) => ({
+      key: m.key,
+      kind: m.kind,
+      value: own.value,
+      of: own.of,
+      incumbent: metricOf(m, incumbent),
+    }));

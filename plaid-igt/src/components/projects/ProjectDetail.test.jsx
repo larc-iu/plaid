@@ -392,7 +392,7 @@ describe('trained models on the project page', () => {
       </Routes>
     </MemoryRouter>
   );
-  // The gloss field the status names, `g`, unless `field` names another.
+  // The project's gloss field, `g` unless `field` names another.
   const withStatus = (acl = {}, field = 'g') => ({
     ...PROJECTS.A,
     ...acl,
@@ -412,13 +412,10 @@ describe('trained models on the project page', () => {
       igt: {
         initialized: true,
         trainedModelsStatus: {
-          version: 1,
-          fields: {
-            g: {
-              state: 'ready',
-              model: { split: 'document', heldOutDocuments: ['A-doc'] },
-            },
-          },
+          version: 2,
+          serviceId: 'trained-models',
+          split: { unit: 'document', heldOutDocuments: ['A-doc'] },
+          units: { g: { task: 'gloss', layerId: 'g', state: 'ready', history: [] } },
         },
       },
     },
@@ -493,13 +490,19 @@ describe('trained models on the project page', () => {
     await view.unmount();
   });
 
-  it('marks nothing for a field the project no longer has', async () => {
+  it('offers no Models and marks nothing for a status of version 1', async () => {
     const d = deferred();
     auth.client = d.client;
     const view = await renderComponent(at('/projects/A'));
-    await view.step(async () => d.settleWith('A', withStatus({}, 'other')));
+    const old = withStatus();
+    old.config.igt.trainedModelsStatus = {
+      version: 1,
+      fields: { g: { state: 'ready', model: { split: 'document', heldOutDocuments: ['A-doc'] } } },
+    };
+    await view.step(async () => d.settleWith('A', old));
     await view.step(async () => {});
     expect(view.container.querySelector('[data-held-out]')).toBe(null);
+    expect((await menu(view)).map(([name]) => name)).not.toContain('Models');
     await view.unmount();
   });
 });

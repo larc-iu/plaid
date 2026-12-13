@@ -1,0 +1,357 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
+import { TYPE } from '@ui/lib/typeScale.js';
+import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
+import { notifyError, notifySuccess } from '@ui/lib/notify.js';
+import { detectDirection } from '@ui/domain/textDirection.js';
+import { cn } from '@ui/lib/utils.js';
+import { t, tc } from '@ui/lib/i18n.js';
+import { APP_ROUTES } from '@/appRoutes';
+import { reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
+import { notRunningLine, resultLabel, triggerLabel } from './labels.js';
+import { ScoresList } from './ScoresList.jsx';
+
+export const PAGE_SIZE = 50;
+// The largest page the service gives, for the copy, which reads them all.
+const COPY_PAGE = 200;
+
+/**
+ * One training's page: what it trained on and its score, the comparison with
+ * the model then in use, then its held-out report from the control service:
+ * the most frequent mix-ups, and the held-out sentences it got wrong (or all
+ * of them), fifty at a time, with a Copy of every one as tab-separated text.
+ *
+ * `found` is `{unit, entry}` from the status, or null for a run the status no
+ * longer lists (the report may still answer). `server` is `{live, request}`.
+ */
+export const TrainingPage = ({
+  runId,
+  found,
+  server,
+  projectId,
+  documents,
+  backHref,
+  backLabel,
+}) => {
+  const entry = found?.entry ?? null;
+  const date = fullDate(entry?.finishedAt ?? entry?.startedAt);
+  const names = new Map((documents || []).map((d) => [d.id, d.name]));
+
+  return (
+    <div>
+      <Link
+        to={backHref}
+        className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" /> {backLabel}
+      </Link>
+      <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
+      {entry && <TrainingFacts entry={entry} />}
+      {server.live === false ? (
+        <p className="mt-6 text-sm text-muted-foreground" data-testid="server-down">
+          {notRunningLine()}
+        </p>
+      ) : server.live === true ? (
+        <Report
+          key={runId}
+          runId={runId}
+          request={server.request}
+          projectId={projectId}
+          names={names}
+          entry={entry}
+        />
+      ) : null}
+    </div>
+  );
+};
+
+const TrainingFacts = ({ entry }) => {
+  const when = entry.finishedAt ?? entry.startedAt;
+  const result = resultLabel(entry);
+  const why = triggerLabel(entry);
+  const inc = entry.incumbent?.score;
+  return (
+    <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-facts">
+      <p className="text-muted-foreground">
+        <span title={fullTimestamp(when)}>{[result, why].filter(Boolean).join(' · ')}</span>
+      </p>
+      {entry.trainSentences !== null && entry.heldOutSentences !== null && (
+        <p>
+          {t(
+            'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# held-out sentence} other {# held-out sentences}}.',
+            { n: entry.trainSentences, held: entry.heldOutSentences },
+          )}
+        </p>
+      )}
+      {entry.score && (
+        <p>
+          {t(
+            'It analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+            entry.score,
+          )}
+        </p>
+      )}
+      {inc && (
+        <p>
+          {t(
+            'On the same sentences, the model then in use analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+            inc,
+          )}
+        </p>
+      )}
+      <ScoresList entry={entry.raw} incumbent={entry.incumbent?.raw} />
+    </div>
+  );
+};
+
+// What the model proposed, or a gray "No analysis" where it proposed nothing.
+const Analysis = ({ a, part }) =>
+  a ? (
+    <span dir="auto">{a[part]}</span>
+  ) : part === 'morphemes' ? (
+    <span className="italic text-muted-foreground">{t('No analysis')}</span>
+  ) : null;
+
+const Report = ({ runId, request, projectId, names, entry }) => {
+  const [wrongOnly, setWrongOnly] = useState(true);
+  // `{head, sentences, nextOffset}`: `head` is the counts and mix-ups every
+  // page carries, from the latest page read.
+  const [state, setState] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const asked = useRef(0);
+
+  const load = useCallback(
+    async (offset, keep) => {
+      const mine = ++asked.current;
+      setLoading(true);
+      try {
+        const page = await request({
+          action: 'report',
+          runId,
+          offset,
+          limit: PAGE_SIZE,
+          wrongOnly,
+        });
+        if (mine !== asked.current) return;
+        setFailed(null);
+        setState((prev) => ({
+          head: page,
+          sentences: [...(keep ? prev?.sentences || [] : []), ...reportSentences(page)],
+          nextOffset: Number.isInteger(page?.nextOffset) ? page.nextOffset : null,
+        }));
+      } catch (err) {
+        if (mine !== asked.current) return;
+        setFailed(
+          err?.notLive ? notRunningLine() : err?.message || t('Failed to read the report.'),
+        );
+      } finally {
+        if (mine === asked.current) setLoading(false);
+      }
+    },
+    [request, runId, wrongOnly],
+  );
+
+  useEffect(() => {
+    setState(null);
+    load(0, false);
+  }, [load]);
+
+  const docName = (id) => names.get(id) ?? '';
+
+  // Every page of the list shown, then the clipboard.
+  const copy = async () => {
+    setCopying(true);
+    try {
+      const all = [];
+      let offset = 0;
+      while (offset !== null) {
+        const page = await request({
+          action: 'report',
+          runId,
+          offset,
+          limit: COPY_PAGE,
+          wrongOnly,
+        });
+        all.push(...reportSentences(page));
+        offset =
+          Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
+      }
+      await navigator.clipboard.writeText(reportTsv(all, docName));
+      const words = all.reduce((n, s) => n + s.words.length, 0);
+      notifySuccess(t('Copied {n, plural, one {# word} other {# words}}.', { n: words }));
+    } catch (err) {
+      notifyError(err?.notLive ? notRunningLine() : err, t('Failed to copy'));
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  if (failed && !state) {
+    return (
+      <p className="mt-6 text-sm text-muted-foreground" data-testid="report-refused">
+        {failed}
+      </p>
+    );
+  }
+  if (!state) return null;
+  const { head, sentences, nextOffset } = state;
+  const mixUps = reportMixUps(head);
+  const held = Number.isInteger(head?.heldOutSentences) ? head.heldOutSentences : null;
+  const wrong = Number.isInteger(head?.wrongSentences) ? head.wrongSentences : null;
+
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {!entry && <ScoresList entry={head} />}
+      {mixUps.length > 0 && (
+        <section>
+          <h4 className="mb-2 text-sm font-semibold">{t('Most frequent mix-ups')}</h4>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm" data-testid="mix-ups">
+              <thead>
+                <tr className="border-b text-left text-xs text-muted-foreground">
+                  <th className="px-3 py-2 font-medium">{t('Checked')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Model')}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('Words')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mixUps.map((m, i) => (
+                  <tr key={i} className="border-b last:border-b-0">
+                    <td className="px-3 py-1.5 font-text">
+                      <span className="block">
+                        <Analysis a={m.expected} part="morphemes" />
+                      </span>
+                      <span className="block text-muted-foreground">
+                        <Analysis a={m.expected} part="glosses" />
+                      </span>
+                    </td>
+                    <td className="px-3 py-1.5 font-text">
+                      <span className="block">
+                        <Analysis a={m.predicted} part="morphemes" />
+                      </span>
+                      <span className="block text-muted-foreground">
+                        <Analysis a={m.predicted} part="glosses" />
+                      </span>
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      <section>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h4 className="text-sm font-semibold">{t('Held-out sentences')}</h4>
+          <SegmentedControl
+            label={t('Held-out sentences')}
+            value={wrongOnly ? 'wrong' : 'all'}
+            onChange={(v) => setWrongOnly(v === 'wrong')}
+            options={[
+              { value: 'wrong', label: t('With a wrong word'), count: wrong ?? undefined },
+              { value: 'all', label: tc('sentences', 'All'), count: held ?? undefined },
+            ]}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            disabled={copying || !sentences.length}
+            onClick={copy}
+          >
+            {t('Copy')}
+          </Button>
+        </div>
+        {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
+        {sentences.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {wrongOnly ? t('No sentence has a wrong word.') : t('No held-out sentences.')}
+          </p>
+        ) : (
+          <ol className="flex flex-col gap-3" data-testid="report-sentences">
+            {sentences.map((s, i) => (
+              <ReportSentence
+                key={`${s.sentenceId ?? ''}:${i}`}
+                n={i + 1}
+                sentence={s}
+                projectId={projectId}
+                docName={docName(s.documentId)}
+              />
+            ))}
+          </ol>
+        )}
+        {nextOffset !== null && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-3"
+            disabled={loading}
+            onClick={() => load(nextOffset, true)}
+          >
+            {t('Show more')}
+          </Button>
+        )}
+      </section>
+    </div>
+  );
+};
+
+const ROW = 'block h-5 whitespace-nowrap leading-5';
+
+// One held-out sentence: its place in the list, its document (a link to the
+// sentence there), and its words in columns, the checked analysis over the
+// model's. A wrong word's model lines are red, the one mark on the grid.
+const ReportSentence = ({ n, sentence, projectId, docName }) => {
+  const dir = detectDirection(sentence.words.map((w) => w.form).join(' '));
+  return (
+    <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
+      <div className="mb-1 flex items-baseline gap-2 text-xs">
+        <span className="tabular-nums text-muted-foreground">{n}</span>
+        {sentence.documentId && (
+          <Link
+            to={APP_ROUTES.sentence(projectId, sentence.documentId, sentence.sentenceId)}
+            className="underline underline-offset-2"
+            dir="auto"
+          >
+            {docName || t('Document')}
+          </Link>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-2" dir={dir}>
+        <div className="text-xs text-muted-foreground" aria-hidden>
+          <span className={ROW} />
+          <span className={ROW}>{t('Checked')}</span>
+          <span className={ROW} />
+          <span className={ROW}>{t('Model')}</span>
+          <span className={ROW} />
+        </div>
+        {sentence.words.map((w, i) => (
+          <div key={i} className="font-text" data-wrong={w.correct ? undefined : ''}>
+            <span className={cn(ROW, 'font-semibold')} dir="auto">
+              {w.form}
+              {!w.correct && <span className="sr-only"> {t('wrong')}</span>}
+            </span>
+            <span className={ROW}>
+              <Analysis a={w.expected} part="morphemes" />
+            </span>
+            <span className={cn(ROW, 'text-muted-foreground')}>
+              <Analysis a={w.expected} part="glosses" />
+            </span>
+            <span className={cn(ROW, w.correct ? 'text-muted-foreground' : 'text-destructive')}>
+              <Analysis a={w.predicted} part="morphemes" />
+            </span>
+            <span className={cn(ROW, w.correct ? 'text-muted-foreground' : 'text-destructive')}>
+              <Analysis a={w.predicted} part="glosses" />
+            </span>
+          </div>
+        ))}
+      </div>
+    </li>
+  );
+};
