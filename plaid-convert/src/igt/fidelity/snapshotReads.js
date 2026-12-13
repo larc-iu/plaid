@@ -434,18 +434,18 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const marker = (...parts) => `«${JSON.stringify(parts)}»`;
 
 /**
- * `value` with every UUID `named` knows, in any string at any depth, replaced,
- * keys included: igt's trained-models settings key a field by its layer id
- * and a document by its id.
+ * `value` with every UUID `named` knows, in any string at any depth, replaced.
+ * With `keys`, in keys too: igt's trained-models settings key a field by its
+ * layer id and a document by its id, in project config only.
  */
-function markIn(value, named) {
+function markIn(value, named, keys = false) {
   if (typeof value === 'string') {
     return value.replace(UUID, (id) => named.get(id.toLowerCase()) ?? id);
   }
-  if (Array.isArray(value)) return value.map((v) => markIn(v, named));
+  if (Array.isArray(value)) return value.map((v) => markIn(v, named, keys));
   if (value && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [markIn(k, named), markIn(v, named)]),
+      Object.entries(value).map(([k, v]) => [keys ? markIn(k, named) : k, markIn(v, named, keys)]),
     );
   }
   return value;
@@ -454,7 +454,7 @@ function markIn(value, named) {
 /** Every metadata map and config in a snapshot, with its ids marked. */
 function markReferences(snap, named) {
   if (!named.size) return;
-  snap.config = markIn(snap.config, named);
+  snap.config = markIn(snap.config, named, true);
   for (const l of snap.layers) l.config = markIn(l.config, named);
   for (const v of snap.vocabularies) {
     v.config = markIn(v.config, named);
