@@ -324,16 +324,37 @@ def test_the_trainer_writes_the_status_key_and_nothing_else(tmp_path):
     assert client.project['config']['igt']['trainedModels'] == {'enabled': False}
 
 
-def test_one_pass_at_a_time_per_home(tmp_path):
+def test_one_pass_at_a_time_per_home(tmp_path, monkeypatch):
     import fcntl
+    from plaid_models import trainer as trainer_module
     home = Home(tmp_path)
+    slept = []
+    monkeypatch.setattr(trainer_module.time, 'sleep', slept.append)
     with open(home.path / 'train.lock', 'w') as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(SystemExit, match='Another training pass'):
+        with pytest.raises(SystemExit, match='still was after 12 hours'):
             trainer(F.FakeClient(F.project(), docs(12)), home).run()
+    assert sum(slept) == trainer_module.LOCK_WAIT_S
     (home.path / 'work' / 'killed-run').mkdir(parents=True)
     trainer(F.FakeClient(F.project(), docs(12)), home).run()
     assert not (home.path / 'work' / 'killed-run').exists()
+
+
+def test_a_pass_waits_for_the_lock_rather_than_skipping_every_project(tmp_path, monkeypatch):
+    import fcntl
+    from plaid_models import trainer as trainer_module
+    home = Home(tmp_path)
+    held = open(home.path / 'train.lock', 'w')
+    fcntl.flock(held, fcntl.LOCK_EX)
+    logs = []
+
+    def sleep(s):  # the other pass ends while this one waits
+        held.close()
+    monkeypatch.setattr(trainer_module.time, 'sleep', sleep)
+    client = F.FakeClient(F.project(), docs(12))
+    Trainer(client, home, Plugins(), 'lookup', log=logs.append).run()
+    assert any('waiting for it' in m for m in logs)
+    assert home.records.active(F.PID, F.GLOSS)
 
 
 def test_a_field_the_plugin_cannot_train_ends_with_nothing_to_score(tmp_path):

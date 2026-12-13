@@ -13,6 +13,7 @@ import fcntl
 import hashlib
 import json
 import shutil
+import time
 import traceback
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
@@ -30,6 +31,11 @@ from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, sp
 from .status import HISTORY_LIMIT, compared_on, project_status, publish
 
 # Field states
+#: How long a pass waits for another to end before it gives up, and how
+#: often it looks. Below a day, so that waiting nightlies never pile up.
+LOCK_WAIT_S = 12 * 3600
+LOCK_POLL_S = 30
+
 NOT_ENOUGH_DATA = 'not-enough-data'
 TRAINING = 'training'
 READY = 'ready'
@@ -57,11 +63,13 @@ def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
     return hashlib.sha256(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: Dict[str, int]) -> str:
+def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: Dict[str, int],
+                split_unit: str, held_out_ids: Iterable[str]) -> str:
     """What a failed run is not tried again on: the field, the plug-in and its
-    version (a fixed plug-in tries again), and the documents' versions."""
-    return hashlib.sha256(json.dumps([field_id, plugin_name, plugin_version,
-                                      sorted(versions.items())]).encode()).hexdigest()
+    version (a fixed plug-in tries again), the documents' versions, and the
+    split (a changed held-out set tries again)."""
+    return hashlib.sha256(json.dumps([field_id, plugin_name, plugin_version, sorted(versions.items()),
+                                      split_unit, sorted(held_out_ids)]).encode()).hexdigest()
 
 
 def trained_on(sp: Split, examples_by_document: Dict[str, List[dict]]) -> dict:
@@ -133,11 +141,23 @@ class Trainer:
     def run(self, project_ids: Optional[List[str]] = None) -> None:
         # One pass at a time per home: two would train the same field at
         # once, and one's retention would delete the other's candidate.
+        # A pass that finds the lock held waits up to LOCK_WAIT_S for it, so
+        # that a Train now running when the nightly starts delays the nightly
+        # rather than skipping every project.
         with open(self.home.path / 'train.lock', 'w') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise SystemExit(f'Another training pass is running on {self.home.path}.') from None
+            waited = 0.0
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if waited >= LOCK_WAIT_S:
+                        raise SystemExit(f'Another training pass is running on {self.home.path}, '
+                                         f'and still was after {LOCK_WAIT_S // 3600} hours.') from None
+                    if not waited:
+                        self.log(f'Another training pass is running on {self.home.path}: waiting for it.')
+                    time.sleep(LOCK_POLL_S)
+                    waited += LOCK_POLL_S
             self._check_server()
             preflight = getattr(self.plugin, 'preflight', None)
             if preflight:
@@ -350,7 +370,7 @@ class Trainer:
         eligible = len(examples)
         active, active_run = self._active(pid, f.id)
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
-        digest = data_digest(f.id, self.plugin.name, self.plugin.version, used)
+        digest = data_digest(f.id, self.plugin.name, self.plugin.version, used, sp.unit, sp.held_out_ids)
         last = self.records.last_run(pid, f.id)
         failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
                          else None)

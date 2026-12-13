@@ -63,7 +63,9 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
     from plaid_models.trainer import data_digest
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
-    digest = data_digest(F.GLOSS, 'lookup', LookupPlugin.version, {f'd{i}': 1 for i in range(12)})
+    from plaid_models.split import project_split
+    unit, held = project_split([f'd{i}' for i in range(12)], {})
+    digest = data_digest(F.GLOSS, 'lookup', LookupPlugin.version, {f'd{i}': 1 for i in range(12)}, unit, held)
     run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
                                   plugin_version=LookupPlugin.version, status=TRAINING, eligible=24,
                                   digest=digest)
@@ -230,3 +232,20 @@ def test_a_home_folder_serves_the_server_its_first_pass_named(tmp_path):
     other.base_url = 'http://localhost:8085'
     with pytest.raises(SystemExit, match='holds the models of http://prod:8080'):
         Trainer(other, home, Plugins(), 'lookup', log=lambda m: None).run()
+
+
+def test_a_failed_run_is_tried_again_when_the_held_out_set_changes(tmp_path):
+    """The failed digest covers the split, so an override that moves a
+    document tries the field again on unchanged documents."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    exits_trainer(client, home, Exits()).run()
+    t = exits_trainer(client, home, Exits())
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
+    from plaid_models.split import project_split
+    _, held = project_split([f'd{i}' for i in range(12)], {})
+    client.project['config']['igt']['trainedModelsSplit'] = {held[0]: 'train'}
+    t = exits_trainer(client, home, Exits())
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
