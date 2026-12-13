@@ -34,6 +34,12 @@ import { ModelDocuments } from './ModelDocuments.jsx';
 export const POLL_MS = 10000;
 const WATCH_MS = 10 * 60 * 1000;
 
+// An entry of the page's side list: the shared tab trigger, drawn as a row
+// with a filled ground when chosen instead of an underline, so the list does
+// not read as a second copy of the project's tab bar above it.
+const SIDE_ENTRY =
+  'justify-start whitespace-normal rounded-md border-b-0 py-1.5 text-start data-[state=active]:bg-muted';
+
 /**
  * The project's Models tab, for every member: the switch for training (a
  * maintainer's to flip, the rest read it), then one tab per task the trainer
@@ -170,23 +176,39 @@ export const ProjectModels = ({
   return (
     <div className={FORM_PAGE_WIDTH}>
       {header}
-      <Tabs value={view} onValueChange={setView}>
-        <div className="mb-4 border-b">
-          <TabsList className="border-b-0" aria-label={t('Models')}>
-            <TabsTrigger value="general" to={viewHref(at, 'general')}>
-              {t('General')}
+      <Tabs
+        value={view}
+        onValueChange={setView}
+        orientation="vertical"
+        className="flex flex-col items-start gap-6 sm:flex-row"
+      >
+        <TabsList
+          className="w-48 flex-col items-stretch gap-0.5 overflow-visible border-b-0"
+          aria-label={t('Models')}
+        >
+          <TabsTrigger value="general" to={viewHref(at, 'general')} className={SIDE_ENTRY}>
+            {t('General')}
+          </TabsTrigger>
+          <TabsTrigger value="documents" to={viewHref(at, 'documents')} className={SIDE_ENTRY}>
+            {t('Documents')}
+          </TabsTrigger>
+          {tasks.length > 0 && (
+            <div role="presentation" className="px-3 pb-1 pt-4 text-xs text-muted-foreground">
+              {t('Models')}
+            </div>
+          )}
+          {tasks.map((g) => (
+            <TabsTrigger
+              key={g.task}
+              value={g.task}
+              to={viewHref(at, g.task)}
+              className={SIDE_ENTRY}
+            >
+              {t(TASK_LABELS[g.task])}
             </TabsTrigger>
-            <TabsTrigger value="documents" to={viewHref(at, 'documents')}>
-              {t('Documents')}
-            </TabsTrigger>
-            {tasks.map((g) => (
-              <TabsTrigger key={g.task} value={g.task} to={viewHref(at, g.task)}>
-                {t(TASK_LABELS[g.task])}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-        <TabsContent value={view} className="mt-0" data-view={view}>
+          ))}
+        </TabsList>
+        <TabsContent value={view} className="mt-0 min-w-0 flex-1 self-stretch" data-view={view}>
           {view === 'general' ? (
             <TrainingSwitch
               project={project}
