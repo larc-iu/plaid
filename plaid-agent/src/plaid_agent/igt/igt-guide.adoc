@@ -1761,7 +1761,7 @@ The block says when the model in use was trained and on how many sentences, and 
 It also says how many more checked sentences the next training waits for.
 
 When a training fails, or does not beat the model in use, the model in use stays.
-Under the block, **Trainings** lists the field's last ten trainings with their date, size, score, result and the reason each one ran.
+Under the block, **Trainings** lists the field's last trainings, ten by default, with their date, size, score, result and the reason each one ran.
 A result is **In use**, **Replaced** (it was in use once), **Not kept** (it lost to the model then in use) or **Failed**.
 The reason **New held-out sentences** marks a training scored on a different set of sentences from the ones before it, so its score does not compare directly with earlier rows.
 
@@ -1780,8 +1780,8 @@ Each sentence shows the checked analysis over the model's, with the model's wron
 === Held-out documents
 
 Each model is scored on documents it does not learn from, its **held-out** documents.
-About one document in ten is held out, and they are marked **Held out** in the document list.
-A project with fewer than ten documents of checked sentences holds out single sentences from across the project instead.
+By default about one document in ten is held out, and they are marked **Held out** in the document list.
+A project with fewer documents of checked sentences than the server's minimum, ten by default, holds out single sentences from across the project instead.
 One split serves every task.
 
 The **Documents** tab lists every document with its side, whether it was placed automatically or by hand, and its checked sentences.
