@@ -1018,12 +1018,13 @@ The suggestion is always the whole analysis: the morphemes, the lexicon links, a
 Several morphemes are written joined in the word's one column, such as `dog-s` over `DOG-PL`, with their links joined the same way.
 A word with a suggested analysis shows no other guess and no suggested link.
 
-There are four ways to accept:
+There are three ways to accept:
 
 * **Enter** in one of the word's gray cells, or on its gray link, writes the whole analysis, as a guess you took, and moves to the next word.
 * **Ctrl/Cmd+Enter** on the word does the same.
-* Typing into a gray cell writes only what you type, and the rest of the suggestion goes.
 * **Accept suggestions**, beside **Auto-analyze** on the toolbar, writes every suggested analysis in the document, then every suggested link left. What it writes shows in violet until a person accepts it, as any machine work does (see <<_provenance>>).
+
+Typing into a gray cell writes only what you type, and the rest of the suggestion goes.
 
 == Linking to the lexicon
 

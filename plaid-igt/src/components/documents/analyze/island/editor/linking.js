@@ -8,10 +8,10 @@ import { filterAnalysis } from '@/domain/analysisMemory.js';
 // other unlinked form like it, and the hand-off to Auto-analyze.
 export const linking = {
   // The toolbar button opens the React AutoAnalyzeDialog (rendered by the
-  // AnalyzeIsland shell): copy previous analyses → an `analyze` service
-  // proposes segmentation + glosses → link to the lexicon (built-in rule or a
-  // link-vocab service) — the same service-selection idiom as the
-  // Media/Tokenize tabs. The island only asks for it to open (the
+  // AnalyzeIsland shell): translate, then an `analyze` service proposes
+  // segmentation and glosses, then a link-vocab service links (the built-in
+  // rules are gray suggestions in the grid), the same service-selection
+  // idiom as the Media/Tokenize tabs. The island only asks for it to open (the
   // `onOpenAutoAnalyze` its mount handed it); results land via the shared doc's
   // reload.
   _openAutoAnalyze() {
