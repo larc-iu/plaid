@@ -10,14 +10,15 @@ import pkg from '../../package.json';
 // A built-in rule's version names the code that decides what it writes. That
 // is not only the rule's own file: which entry precedent linking picks is
 // decided by precedent.js (the tally, pickMajority, not following unverified
-// machine choices), what a run does by autoPass.js, and which links it may
-// replace by the mutation that writes them. A version that hashed one file
-// stayed the same across a change to any of the others.
+// machine choices), which counts the analysis rule reads by analysisSuggest.js,
+// and what a write holds by the mutations that write it (Accept suggestions
+// writes both rules' answers in analysisCopy.js). A version that hashed one
+// file stayed the same across a change to any of the others.
 
 // Every file of igt and plaid-ui the entries import, followed through
-// relative, `@/` and `@ui/` imports. autoPass.js runs both rules, so its own
-// text counts for each but its imports are not followed (they would make each
-// rule's version the other's too).
+// relative, `@/` and `@ui/` imports. A rule's leaves count by their own text,
+// their imports not followed: analysisSuggest.js reads whole documents, and
+// following it would make every change to the document model a new version.
 const resolveImport = (from, spec) => {
   let base;
   if (spec.startsWith('.')) base = join(dirname(from), spec);
@@ -53,9 +54,10 @@ const D = 'plaid-igt/src/domain/';
 // machine-unverified and so may be replaced.
 const PROVENANCE = 'plaid-convert/src/client/provenance.js';
 const ENTRIES = {
-  [BUILTIN_LINK_PRECEDENT]: ['autoLink.js', 'mutations/vocab.js'],
-  [BUILTIN_ANALYSIS_COPY]: ['analysisMemory.js', 'mutations/analysisCopy.js'],
+  [BUILTIN_LINK_PRECEDENT]: ['autoLink.js', 'mutations/vocab.js', 'mutations/analysisCopy.js'],
+  [BUILTIN_ANALYSIS_COPY]: ['analysisMemory.js', 'mutations/analysisCopy.js', 'analysisSuggest.js'],
 };
+const LEAVES = [`${D}analysisSuggest.js`];
 
 describe('a built-in rule version', () => {
   it('is kept for exactly the rules that stamp', () => {
@@ -64,17 +66,18 @@ describe('a built-in rule version', () => {
 
   for (const [name, entries] of Object.entries(ENTRIES)) {
     it(`${name} names every file its writes depend on, in path order`, () => {
-      const autoPass = `${D}autoPass.js`;
       // The provenance helpers, which the closure reaches itself, named once.
       const expected = [
         ...new Set([
-          ...importClosure([autoPass, ...entries.map((e) => D + e)], [autoPass]),
+          ...importClosure(
+            entries.map((e) => D + e),
+            LEAVES,
+          ),
           PROVENANCE,
         ]),
       ].sort();
       expect(BUILTIN_SOURCES[name]).toEqual(expected);
       expect(BUILTIN_SOURCES[name]).toContain(`${D}precedent.js`);
-      expect(BUILTIN_SOURCES[name]).toContain(autoPass);
     });
 
     it(`${name} hashes those files as the documented git show recipe does`, async () => {

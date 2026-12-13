@@ -43,9 +43,9 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-const runBuiltinAnalysis = vi.fn();
-vi.mock('@/domain/autoPass', () => ({
-  runBuiltinAnalysis: (...args) => runBuiltinAnalysis(...args),
+const suggestedWordIds = vi.fn();
+vi.mock('@/domain/analysisSuggest', () => ({
+  suggestedWordIds: (...args) => suggestedWordIds(...args),
 }));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
@@ -89,7 +89,7 @@ const Page = () => {
 const steps = (on) => {
   localStorage.setItem(
     'plaid_igt_auto_analyze_steps',
-    JSON.stringify({ translate: false, copy: false, analyze: false, link: false, ...on }),
+    JSON.stringify({ translate: false, analyze: false, link: false, ...on }),
   );
 };
 
@@ -97,27 +97,25 @@ beforeEach(() => {
   localStorage.clear();
   __resetUnloadingForTests();
   requestService.mockReset();
-  runBuiltinAnalysis.mockReset();
+  suggestedWordIds.mockReset();
   vi.clearAllMocks();
+  suggestedWordIds.mockResolvedValue([]);
   doc.reload.mockClear();
 });
 
 describe('Auto-analyze when its document is left', () => {
-  it('stops a built-in step at its next checkpoint, and starts no later step', async () => {
-    steps({ copy: true, analyze: true });
+  it('starts no model request when left while the suggestions are read, and names the step', async () => {
+    steps({ analyze: true });
     const gate = deferred();
-    runBuiltinAnalysis.mockImplementation(async (_doc, { shouldStop }) => {
-      await gate.promise;
-      return shouldStop() ? { ok: true, stopped: true } : { ok: true, copied: 0 };
-    });
+    suggestedWordIds.mockImplementation(() => gate.promise);
     requestService.mockResolvedValue({});
     const view = await renderComponent(<Page />);
     await view.step(() => view.container.querySelector('[data-run]').click());
-    expect(runBuiltinAnalysis).toHaveBeenCalledTimes(1);
+    expect(suggestedWordIds).toHaveBeenCalledTimes(1);
 
     await view.unmount();
     await tick();
-    gate.resolve();
+    gate.resolve([]);
     await tick();
     await tick();
     expect(requestService).not.toHaveBeenCalled();
@@ -129,41 +127,18 @@ describe('Auto-analyze when its document is left', () => {
       expect(feedback[say]).not.toHaveBeenCalled();
     }
     const record = readRunRecord('d1');
-    expect(record).toMatchObject({
-      label: 'Auto-analyze',
-      stepsAfter: ['Segment and gloss'],
-    });
+    expect(record).toMatchObject({ label: 'Auto-analyze', stepsAfter: ['Segment and gloss'] });
     expect(record.requestId ?? null).toBe(null);
   });
 
-  it('keeps a record of the steps after a built-in step while it runs, for a reload', async () => {
-    steps({ copy: true, analyze: true });
-    const gate = deferred();
-    runBuiltinAnalysis.mockImplementation(async () => {
-      await gate.promise;
-      return { ok: true, copied: 0 };
-    });
-    requestService.mockResolvedValue({});
-    const view = await renderComponent(<Page />);
-    await view.step(() => view.container.querySelector('[data-run]').click());
-    expect(readRunRecord('d1')).toMatchObject({
-      stepsAfter: ['Segment and gloss'],
-    });
-    gate.resolve();
-    await view.step(tick);
-    expect(readRunRecord('d1')).toBe(null);
-    await view.unmount();
-  });
-
   it('names the steps after a service step when it is left while the results load', async () => {
-    steps({ translate: true, copy: true, analyze: true });
+    steps({ translate: true, analyze: true });
     const loaded = deferred();
     doc.reload.mockImplementationOnce(() => loaded.promise);
     requestService.mockImplementation(async (_p, _d, _s, _args, { onRequestId }) => {
       onRequestId('req-1');
       return { sentencesWritten: 1 };
     });
-    runBuiltinAnalysis.mockResolvedValue({ ok: true, copied: 0 });
     const view = await renderComponent(<Page />);
     await view.step(() => view.container.querySelector('[data-run]').click());
     await view.step(tick);
@@ -174,13 +149,11 @@ describe('Auto-analyze when its document is left', () => {
     loaded.resolve();
     await tick();
     await tick();
-    expect(runBuiltinAnalysis).not.toHaveBeenCalled();
+    expect(requestService).toHaveBeenCalledTimes(1);
     // The step's own end was said while the person was there. What is left
     // to say is what did not run.
     const record = readRunRecord('d1');
-    expect(record).toMatchObject({
-      stepsAfter: ['Copy unambiguous analyses', 'Segment and gloss'],
-    });
+    expect(record).toMatchObject({ stepsAfter: ['Segment and gloss'] });
     expect(record.requestId ?? null).toBe(null);
     const feedback = await import('@/utils/feedback');
     for (const say of ['notifySuccess', 'notifyError', 'notifyInfo', 'notifyWarning']) {
@@ -189,13 +162,12 @@ describe('Auto-analyze when its document is left', () => {
   });
 
   it('leaves a service step to finish, keeps its record and starts no later step', async () => {
-    steps({ translate: true, copy: true, link: false });
+    steps({ translate: true, analyze: true, link: false });
     const answer = deferred();
     requestService.mockImplementation((_p, _d, _s, _args, { onRequestId }) => {
       onRequestId('req-1');
       return answer.promise;
     });
-    runBuiltinAnalysis.mockResolvedValue({ ok: true, copied: 0 });
     const view = await renderComponent(<Page />);
     await view.step(() => view.container.querySelector('[data-run]').click());
     expect(requestService).toHaveBeenCalledTimes(1);
@@ -206,13 +178,13 @@ describe('Auto-analyze when its document is left', () => {
     await tick();
     await tick();
     // Not cancelled, not read again here, and nothing after it.
-    expect(runBuiltinAnalysis).not.toHaveBeenCalled();
+    expect(requestService).toHaveBeenCalledTimes(1);
     expect(doc.reload).not.toHaveBeenCalled();
     // The page that comes back rejoins it, and names what did not run.
     expect(readRunRecord('d1')).toMatchObject({
       requestId: 'req-1',
       label: 'Auto-analyze',
-      stepsAfter: ['Copy unambiguous analyses'],
+      stepsAfter: ['Segment and gloss'],
     });
   });
 
@@ -223,7 +195,7 @@ describe('Auto-analyze when its document is left', () => {
     ['answers', (answer) => answer.resolve({ sentencesWritten: 3 })],
     ['fails', (answer) => answer.reject(Object.assign(new Error('broke'), { reported: true }))],
   ])('says nothing on the page that left when a service step %s', async (_, settle) => {
-    steps({ translate: true, copy: true });
+    steps({ translate: true, analyze: true });
     let answer;
     let options;
     requestService.mockImplementation((_p, _d, _s, _args, opts) => {
@@ -251,22 +223,20 @@ describe('Auto-analyze when its document is left', () => {
     expect(readRunRecord('d1')).toMatchObject({
       requestId: 'req-1',
       step: 'Translate',
-      stepsAfter: ['Copy unambiguous analyses'],
+      stepsAfter: ['Segment and gloss'],
     });
   });
 
   it('goes on through every step while its page stays, whatever tab is shown', async () => {
-    steps({ translate: true, copy: true });
+    steps({ translate: true, analyze: true });
     requestService.mockImplementation(async (_p, _d, _s, _args, { onRequestId }) => {
       onRequestId('req-1');
       return {};
     });
-    runBuiltinAnalysis.mockResolvedValue({ ok: true, copied: 0 });
     const view = await renderComponent(<Page />);
     await view.step(() => view.container.querySelector('[data-run]').click());
     await view.step(tick);
-    expect(requestService).toHaveBeenCalledTimes(1);
-    expect(runBuiltinAnalysis).toHaveBeenCalledTimes(1);
+    expect(requestService).toHaveBeenCalledTimes(2);
     expect(readRunRecord('d1')).toBe(null);
     await view.unmount();
   });

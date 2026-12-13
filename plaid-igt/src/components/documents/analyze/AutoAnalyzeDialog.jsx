@@ -14,8 +14,8 @@ import { Label } from '@ui/components/ui/label.jsx';
 import { Switch } from '@ui/components/ui/switch.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover.jsx';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
-import { runBuiltinAnalysis } from '@/domain/autoPass';
-import { morphemesEnabled, resolveAutoAnalysis } from '@/domain/igtConfig';
+import { suggestedWordIds } from '@/domain/analysisSuggest';
+import { morphemesEnabled } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
@@ -28,29 +28,29 @@ const STEPS_STORAGE_KEY = 'plaid_igt_auto_analyze_steps';
 // A whole-document model pass can take a few minutes on a large document.
 const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 
-// Auto-analyze: one dialog, four ordered steps, each toggleable, one Run.
-// The dialog lists them in the order they run:
+// Auto-analyze: one dialog, up to three ordered steps, each toggleable, one
+// Run. The dialog lists them in the order they run:
 //   1. translate — a service advertising the `translate` task fills the
 //      sentence-scope translation field, first because the analyzers take
 //      the free translation as input;
-//   2. copy previous analyses (built-in analysis memory) — words that already
-//      have an uncontested project-wide analysis get it copied, so the model
-//      only sees what precedent can't answer;
-//   3. propose segmentation + glosses — a service advertising the `analyze`
-//      task (e.g. PolyGloss), over the whole document;
-//   4. link to the lexicon — a `link-vocab` service, last so it can resolve
+//   2. propose segmentation + glosses — a service advertising the `analyze`
+//      task (e.g. PolyGloss), over the whole document, leaving alone the
+//      words the grid shows a suggested analysis on, so the model only sees
+//      what the project's previous analyses cannot answer;
+//   3. link to the lexicon — a `link-vocab` service, last so it can resolve
 //      the model's stems. The line is there only while such a service is
-//      online: the built-in rule is no step, the Analyze grid suggests its
-//      links in gray (autoLink.js).
-// Every step writes provenance-stamped material that renders violet until a
-// person confirms it.
+//      online.
+// The built-in rules are no steps: the Analyze grid suggests their analyses
+// and links in gray (analysisSuggestions.js, suggestions.js). Every step
+// writes provenance-stamped material that renders violet until a person
+// confirms it. Every model reads only what is stored.
 //
-// This is the one composite in the app: four runs under one Run button. It
+// This is the one composite in the app: several runs under one Run button. It
 // wears the same shell as the single-spot dialogs (ServiceRunDialog), and each
 // step's method is drawn by the parts of the ServiceMethodRow the others use:
 // the method on the step's line, its options in a collapsed Options. The dialog closes
 // when the run starts, and the banner over the document shows it with its
-// steps, because a four-step run that reports one percentage cannot say which
+// steps, because a run of several steps that reports one percentage cannot say which
 // minute of the wait you are in.
 // Opened by the island's toolbar button, through AnalyzeIsland's onOpenAutoAnalyze.
 const readSteps = () => {
@@ -70,11 +70,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // checkpoints. Cleared when a run starts.
   const stopRef = useRef(false);
 
-  const autoCfg = resolveAutoAnalysis(project?.config);
   // With morphemes off (Settings, Annotation, Enable morphemes), nothing here
-  // writes a morpheme: the built-in steps are told so, the step whose task is
-  // to segment is not offered, and a linking service is not named the
-  // morpheme layer.
+  // writes a morpheme: the step whose task is to segment is not offered, and
+  // a linking service is not named the morpheme layer.
   const morphemes = morphemesEnabled(doc?.layerInfo?.morphemeTokenLayer);
   const hasVocabs = Object.keys(doc?.vocabularies || {}).length > 0;
 
@@ -108,19 +106,17 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     storageId: 'link_vocab',
   });
 
-  // One Stop for the whole run, the banner's, whichever kind of step is in
-  // flight. The copy step is built-in and has no request to cancel,
-  // so a Stop wired only to the service was a dead button for the slowest part
-  // of the run. The banner says "Stopping…" at once (useWriteLock).
+  // One Stop for the whole run, the banner's: it cancels the request in
+  // flight and keeps the steps after it from starting. The banner says
+  // "Stopping…" at once (useWriteLock).
   const stopRun = useCallback(async () => {
     stopRef.current = true;
     await cancelRequest();
   }, [cancelRequest]);
 
-  // Step toggles: remembered per user; the copy step's default comes from the
-  // project's built-in-analysis settings, the model step defaults on whenever
-  // a service is online, and so does linking.
-  const [steps, setSteps] = useState({ translate: true, copy: true, analyze: true, link: true });
+  // Step toggles: remembered per user, each on by default whenever its
+  // service is online.
+  const [steps, setSteps] = useState({ translate: true, analyze: true, link: true });
   // The step whose options are open, one at a time, none when the dialog
   // opens.
   const [openOptions, setOpenOptions] = useState(null);
@@ -130,7 +126,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     const saved = readSteps();
     setSteps({
       translate: saved.translate ?? true,
-      copy: saved.copy ?? autoCfg.copyAnalyses,
       analyze: saved.analyze ?? true,
       link: saved.link ?? true,
     });
@@ -152,13 +147,12 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // Only a service links here, and its line is drawn only while one is online.
   const linkOffered = !!linkSpot.service;
   const linkOn = linkOffered && steps.link && hasVocabs;
-  const nothingToRun = !translateOn && !steps.copy && !analyzeOn && !linkOn;
+  const nothingToRun = !translateOn && !analyzeOn && !linkOn;
 
   // Each step's one name, a verb: its line in the dialog, the banner's list
   // and the messages that name a step that did not run.
   const stepName = {
     translate: t('Translate'),
-    copy: t('Copy unambiguous analyses'),
     analyze: t('Segment and gloss'),
     link: morphemes ? t('Link to lexicon entries') : t('Link words to lexicon entries'),
   };
@@ -167,7 +161,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // ticks through, so what is promised and what is reported cannot drift.
   const plan = [
     translateOn && { key: 'translate', label: stepName.translate },
-    steps.copy && { key: 'copy', label: stepName.copy },
     analyzeOn && { key: 'analyze', label: stepName.analyze },
     linkOn && { key: 'link', label: stepName.link },
   ].filter(Boolean);
@@ -196,19 +189,18 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // later step starts. Nothing is said on the page the person went to.
     let left = false;
     const halted = () => stopRef.current || left;
-    // The plan index of the step in flight, and whether it is a service step
-    // whose request is out.
+    // The plan index of the step in flight, and whether its request is out.
     let current = 0;
     let serviceOut = false;
-    // What the page that comes back says when there is nothing to rejoin (a
-    // built-in step, or between steps): the steps from plan index `from` on
-    // did not run (REV-RUN-3). None left, no record.
+    // What the page that comes back says when there is nothing to rejoin
+    // (between steps): the steps from plan index `from` on did not run
+    // (REV-RUN-3). None left, no record.
     const notRunFrom = (from) => {
       const stepsAfter = plan.slice(from).map((p) => p.label);
       if (!stepsAfter.length) return clearRunRecord(doc.id);
       writeRunRecord(doc.id, { projectId: project.id, label: runLabel, stepsAfter });
     };
-    // Held for the whole run: four steps of writes with a reload after each.
+    // Held for the whole run: each step's writes with a reload after each.
     // The banner over the document shows the run: its steps, the one it is
     // on and what the worker says.
     const lock = acquireWriteLock(runLabel, {
@@ -228,13 +220,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       current = plan.findIndex((p) => p.key === key);
       lock.step(current);
     };
-    // A built-in step dies with its page, so a reload while it runs finds
-    // this record and says which steps did not run. Cleared once it is done.
-    const builtinStep = (key) => {
-      at(key);
-      notRunFrom(current + 1);
-    };
-    // What a step reports, built-in or service.
+    // What a step reports.
     const onProgress = lock.onProgress;
     // Only the step in flight can be rejoined: the ordering happens here, in
     // the browser, so the record names the steps after it for the resume to
@@ -288,9 +274,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // to stop, so the steps after it must not quietly go ahead. The request
     // hook has already said so, hence no toast of our own.
     const stopped = (result) => result?.stopped === true;
-    // A stop noticed anywhere else has nobody else to report it: a built-in
-    // step's checkpoint, or between steps while a reload was in flight. A
-    // run stopped by leaving is said by the page that comes back.
+    // A stop noticed anywhere else has nobody else to report it: between
+    // steps while a reload was in flight. A run stopped by leaving is said by
+    // the page that comes back.
     const halt = () => {
       if (left) return;
       notifyInfo(t('Stopped partway. What ran before the stop is in the document.'), runLabel);
@@ -336,47 +322,17 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(translateParts(result));
       }
       if (halted()) return halt();
-      // 2. copy previous analyses (built-in). The words it writes are the
-      // model step's to leave alone, Overwrite or not: the model only sees what
-      // precedent cannot answer.
-      let copiedWordIds = [];
-      if (steps.copy) {
-        builtinStep('copy');
-        const {
-          copied,
-          copiedWordIds: ids,
-          ok,
-          stopped: wasStopped,
-        } = await runBuiltinAnalysis(doc, {
-          copyContents: {
-            segmentation: autoCfg.copySegmentation,
-            links: autoCfg.copyLinks,
-            fields: autoCfg.copyFields,
-          },
-          // Reading precedent means fetching other documents one at a time —
-          // the slowest built-in step, and the one that used to look stalled.
-          onProgress,
-          shouldStop: halted,
-          // Hidden morphemes take nothing from a built-in step.
-          morphemes,
-        });
-        if (!ok) return; // the domain layer toasted the failure
-        if (wasStopped) return halt();
-        if (!left) clearRunRecord(doc.id);
-        copiedWordIds = ids || [];
-        if (copied) {
-          parts.push(
-            t('copied previous analyses onto {n, plural, one {# word} other {# words}}', {
-              n: copied,
-            }),
-          );
-          wrote = true;
-        }
-      }
-      if (halted()) return halt();
-      // 3. propose segmentation + glosses (service)
+      // 2. propose segmentation + glosses (service). The words the grid shows
+      // a suggested analysis on are the model's to leave alone, Overwrite or
+      // not, worked out from the document as the translate step left it.
       if (analyzeOn) {
         at('analyze');
+        const skipWordIds = await suggestedWordIds(doc, { morphemes });
+        if (halted()) {
+          // Left meanwhile: this step did not run either.
+          if (left) notRunFrom(current);
+          return halt();
+        }
         const service = analyzeSpot.service;
         const result = await ask(
           project.id,
@@ -386,7 +342,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           {
             ...analyzeSpot.params.coerced(),
             ...identifiers,
-            ...(copiedWordIds.length ? { skipWordIds: copiedWordIds } : {}),
+            ...(skipWordIds.length ? { skipWordIds } : {}),
           },
           {
             successTitle: t('Analysis complete'),
@@ -408,7 +364,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(analyzeParts(result));
       }
       if (halted()) return halt();
-      // 4. link to the lexicon (service)
+      // 3. link to the lexicon (service)
       if (linkOn) {
         at('link');
         const service = linkSpot.service;
@@ -491,19 +447,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       replace: t('Replace translations a person wrote or verified'),
       replaces: t('Replaces translations a person wrote or verified.'),
     },
-    {
-      stepKey: 'copy',
-      label: stepName.copy,
-      on: steps.copy,
-      method: t('From this project'),
-      help: morphemes
-        ? t(
-            'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
-          )
-        : t(
-            'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
-          ),
-    },
     morphemes && {
       stepKey: 'analyze',
       label: stepName.analyze,
@@ -512,7 +455,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       spot: analyzeSpot,
       unavailable: serviceHint(analyzeSpot, t('No analysis service is online.')),
       help: t(
-        'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+        'A model analyzes every sentence. Words a person analyzed, and words showing a suggested analysis, are left alone. Earlier machine proposals are refreshed.',
       ),
       replace: t('Replace analyses a person made, verified or copied'),
       replaces: t('Replaces analyses a person made, verified or copied.'),
@@ -591,8 +534,7 @@ const optionsFact = (line) => {
 const hasReplace = (spot) =>
   !!spot?.params?.schema?.some((p) => p.key === 'overwrite' && p.type === 'boolean');
 
-// One step on one line: its checkbox and name, its method (a picker, or the
-// one method stated), its Options when the method has any, and a help popover
+// One step on one line: its checkbox and name, its method picker, its Options when the method has any, and a help popover
 // with what the step does and what its method is. A step that cannot run says
 // why in its method's place. Its options open under its method, inside its
 // own group, so they end before the next step.
@@ -604,7 +546,6 @@ const StepLine = (line) => {
     disabled = false,
     onToggle,
     spot = null,
-    method = null,
     unavailable = null,
     help,
     replace,
@@ -618,7 +559,7 @@ const StepLine = (line) => {
   const withOptions = hasOptions(line);
   const shown = optionsOpen && withOptions;
   const fact = shown ? null : optionsFact(line);
-  let methodShown = method && <p className="text-sm">{method}</p>;
+  let methodShown = null;
   if (unavailable) methodShown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
   else if (spot)
     methodShown = (

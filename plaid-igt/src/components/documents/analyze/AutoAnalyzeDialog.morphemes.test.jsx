@@ -4,9 +4,9 @@ import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { AutoAnalyzeDialog } from './AutoAnalyzeDialog.jsx';
 
 // REV-MORPH MUST-2: with morphemes off (Settings, Annotation, Enable
-// morphemes), Auto-analyze writes no morpheme. The built-in copy is told so,
-// the segmenting step is not offered, a linking service gets no morpheme
-// layer, and the notice speaks of words only.
+// morphemes), Auto-analyze writes no morpheme. The segmenting step is not
+// offered, a linking service gets no morpheme layer, and the notice speaks of
+// words only.
 
 const requestService = vi.fn();
 vi.mock('@ui/hooks/useServiceRequest.js', () => ({
@@ -42,8 +42,10 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-const runBuiltinAnalysis = vi.fn();
-vi.mock('@/domain/autoPass', () => ({ runBuiltinAnalysis: (...a) => runBuiltinAnalysis(...a) }));
+const suggestedWordIds = vi.fn(async () => []);
+vi.mock('@/domain/analysisSuggest', () => ({
+  suggestedWordIds: (...a) => suggestedWordIds(...a),
+}));
 const notifySuccess = vi.fn();
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
@@ -114,12 +116,12 @@ beforeEach(() => {
   spots = {};
   requestService.mockReset();
   requestService.mockResolvedValue({});
-  runBuiltinAnalysis.mockReset();
+  suggestedWordIds.mockClear();
   notifySuccess.mockReset();
   try {
     localStorage.setItem(
       'plaid_igt_auto_analyze_steps',
-      JSON.stringify({ translate: true, copy: true, analyze: true, link: true }),
+      JSON.stringify({ translate: true, analyze: true, link: true }),
     );
   } catch {
     /* ignore */
@@ -127,19 +129,13 @@ beforeEach(() => {
 });
 
 describe('Auto-analyze with morphemes off', () => {
-  it('tells the built-in copy, and has no linking line with no linking service', async () => {
+  it('has no segmenting line, and no linking line with no linking service', async () => {
     spots = { analyze: service('seg') };
-    runBuiltinAnalysis.mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] });
     const { view, lockSteps } = await mount({ hidden: true });
-    expect(stepTitles(view)).toEqual(['Translate', 'Copy unambiguous analyses']);
-    const copyHelp = await helpOf(view, 'Copy unambiguous analyses');
-    expect(copyHelp).toContain('get it copied: links and field values.');
-    expect(copyHelp).not.toContain('segmentation');
+    expect(stepTitles(view)).toEqual(['Translate']);
     expect(view.container.textContent).not.toContain('segmentation');
     await run(view);
-    expect(lockSteps).toEqual(['Copy unambiguous analyses']);
-    expect(runBuiltinAnalysis).toHaveBeenCalledTimes(1);
-    expect(runBuiltinAnalysis.mock.calls[0][1]).toMatchObject({ morphemes: false });
+    expect(lockSteps).toEqual([]);
     // The segmenting service is never asked.
     expect(requestService).not.toHaveBeenCalled();
     await view.unmount();
@@ -152,17 +148,12 @@ describe('Auto-analyze with morphemes off', () => {
       analyze: service('seg'),
       'link-vocab': service('linker'),
     };
-    runBuiltinAnalysis.mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] });
     const { view, lockSteps } = await mount({ hidden: true });
     expect(await helpOf(view, 'Link words to lexicon entries')).toContain(
       'Links words to lexicon entries.',
     );
     await run(view);
-    expect(lockSteps).toEqual([
-      'Translate',
-      'Copy unambiguous analyses',
-      'Link words to lexicon entries',
-    ]);
+    expect(lockSteps).toEqual(['Translate', 'Link words to lexicon entries']);
     expect(requestService.mock.calls.map((c) => c[2])).toEqual(['translator', 'linker']);
     expect(requestService.mock.calls[0][3]).toMatchObject({ morphemeTokenLayerId: 'ml' });
     const args = requestService.mock.calls[1][3];
@@ -173,33 +164,21 @@ describe('Auto-analyze with morphemes off', () => {
 });
 
 describe('Auto-analyze with morphemes on', () => {
-  it('tells the built-in copy, and has no linking line with no linking service', async () => {
-    runBuiltinAnalysis.mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] });
-    const { view, lockSteps } = await mount({ hidden: false });
-    expect(stepTitles(view)).toEqual([
-      'Translate',
-      'Copy unambiguous analyses',
-      'Segment and gloss',
-    ]);
-    expect(await helpOf(view, 'Copy unambiguous analyses')).toContain(
-      'get it copied: segmentation, links, and field values.',
+  it('has a segmenting line, and no linking line with no linking service', async () => {
+    const { view } = await mount({ hidden: false });
+    expect(stepTitles(view)).toEqual(['Translate', 'Segment and gloss']);
+    expect(await helpOf(view, 'Segment and gloss')).toContain(
+      'words showing a suggested analysis, are left alone.',
     );
-    await run(view);
-    expect(lockSteps).toEqual(['Copy unambiguous analyses']);
-    expect(runBuiltinAnalysis.mock.calls[0][1]).toMatchObject({ morphemes: true });
     await view.unmount();
   });
 
   it('asks the segmenting service, and sends both services the morpheme layer', async () => {
     spots = { analyze: service('seg'), 'link-vocab': service('linker') };
-    runBuiltinAnalysis.mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] });
     const { view, lockSteps } = await mount({ hidden: false });
     await run(view);
-    expect(lockSteps).toEqual([
-      'Copy unambiguous analyses',
-      'Segment and gloss',
-      'Link to lexicon entries',
-    ]);
+    expect(lockSteps).toEqual(['Segment and gloss', 'Link to lexicon entries']);
+    expect(suggestedWordIds).toHaveBeenCalledWith(expect.anything(), { morphemes: true });
     expect(requestService.mock.calls.map((c) => c[2])).toEqual(['seg', 'linker']);
     for (const c of requestService.mock.calls) {
       expect(c[3]).toMatchObject({ morphemeTokenLayerId: 'ml' });

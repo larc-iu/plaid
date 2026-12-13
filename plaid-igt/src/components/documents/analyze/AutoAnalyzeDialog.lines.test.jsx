@@ -28,8 +28,10 @@ let resets = {};
 let dirty = {};
 // Whether a linking service is online. With none, linking is no step.
 let linker = false;
+// Whether a translation service is online.
+let translator = true;
 const spotFor = (task, { overwrite = false } = {}) => {
-  if (task === 'link-vocab' && !linker) {
+  if ((task === 'link-vocab' && !linker) || (task === 'translate' && !translator)) {
     return {
       options: [],
       selection: null,
@@ -115,6 +117,7 @@ beforeEach(() => {
   resets = {};
   dirty = {};
   linker = false;
+  translator = true;
   localStorage.clear();
 });
 
@@ -126,14 +129,25 @@ describe('the Auto-analyze lines', () => {
     );
     // No linking service online: linking is no step (the grid suggests
     // links in gray).
-    expect(names).toEqual(['Translate', 'Copy unambiguous analyses', 'Segment and gloss']);
+    expect(names).toEqual(['Translate', 'Segment and gloss']);
     expect(dialog().textContent).toContain('6 sentences');
-    expect(button('Run 3 steps')).toBeTruthy();
+    expect(button('Run 2 steps')).toBeTruthy();
     await view.step(() => box('Translate').click());
-    await view.step(() => box('Segment and gloss').click());
     expect(button('Run 1 step')).toBeTruthy();
-    await view.step(() => box('Copy unambiguous analyses').click());
+    await view.step(() => box('Segment and gloss').click());
     expect(button('Run').disabled).toBe(true);
+    await view.unmount();
+  });
+
+  it('reads right with one step available', async () => {
+    translator = false;
+    const view = await mount();
+    expect(dialog().textContent).toContain('Auto-analyze');
+    expect(box('Translate').disabled).toBe(true);
+    expect(box('Translate').checked).toBe(false);
+    expect(line('Translate').textContent).toContain('No translation service is online.');
+    expect(box('Segment and gloss').checked).toBe(true);
+    expect(button('Run 1 step')).toBeTruthy();
     await view.unmount();
   });
 
@@ -143,13 +157,8 @@ describe('the Auto-analyze lines', () => {
     const names = [...dialog().querySelectorAll('label[for^="auto-analyze-step-"] span')].map(
       (e) => e.textContent,
     );
-    expect(names).toEqual([
-      'Translate',
-      'Copy unambiguous analyses',
-      'Segment and gloss',
-      'Link to lexicon entries',
-    ]);
-    expect(button('Run 4 steps')).toBeTruthy();
+    expect(names).toEqual(['Translate', 'Segment and gloss', 'Link to lexicon entries']);
+    expect(button('Run 3 steps')).toBeTruthy();
     expect(line('Link to lexicon entries').textContent).not.toContain('Built-in');
     await view.unmount();
   });
@@ -183,11 +192,11 @@ describe('the Auto-analyze lines', () => {
     await view.step(() => optionsOf('Translate').click());
     schemas = { translate: [VARIETY] };
     // Any render reads the spot again, as choosing a method does.
-    await view.step(() => box('Copy unambiguous analyses').click());
+    await view.step(() => box('Segment and gloss').click());
     expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBeTruthy();
     expect(dialog().textContent).not.toContain('Replace translations');
     schemas = { translate: [] };
-    await view.step(() => box('Copy unambiguous analyses').click());
+    await view.step(() => box('Segment and gloss').click());
     expect(optionsOf('Translate')).toBeFalsy();
     expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBe(null);
     await view.unmount();
@@ -222,7 +231,7 @@ describe('the Auto-analyze lines', () => {
     expect(line('Translate').textContent).toContain('Choose a variety.');
     // The error, not the replace switch, is what the line says.
     expect(line('Translate').textContent).not.toContain('Replaces translations');
-    expect(button('Run 3 steps').disabled).toBe(true);
+    expect(button('Run 2 steps').disabled).toBe(true);
     await view.step(() => optionsOf('Translate').click());
     expect(line('Translate').querySelector('p.text-destructive.font-medium')).toBe(null);
     await view.unmount();

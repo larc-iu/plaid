@@ -6,10 +6,10 @@
 // `model` is `builtin:<name>`, the name the operation's ref uses too. `version`
 // is `<package version>+<8 hex>`: this app's package version, then the start
 // of a SHA-256 over every file whose change changes what the rule writes, as
-// builtinSources.json lists them. Those are the rule's own file, autoPass.js
-// (which runs it), the mutation that writes its output, every file of igt and
-// plaid-ui they import (precedent.js among them), and the client's provenance
-// helpers. What is hashed is one `sha256sum` line per file (`<sha256>  <path>`,
+// builtinSources.json lists them. Those are the rule's own file, the
+// mutations that write its output, for the analysis rule analysisSuggest.js
+// (which counts it reads), every file of igt and plaid-ui the first two import
+// (precedent.js among them), and the client's provenance helpers. What is hashed is one `sha256sum` line per file (`<sha256>  <path>`,
 // in path order), so the manual's `git show` recipe over those paths gives the
 // same 8 hex digits. The files are read as the bundle holds them (`?raw`),
 // with the line endings the repository stores, and hashed once per page.

@@ -26,7 +26,6 @@
   "Changed by someone else during the entry": "Modifié par quelqu’un d’autre pendant l’entrée",
   "Changes of type {type} are not undone.": "Les modifications de type {type} ne sont pas annulées.",
   "Comments are not undone.": "Les commentaires ne sont pas annulés.",
-  "Copying onto {n, plural, one {# word} other {# words}}…": "Copie sur {n, plural, one {# mot} other {# mots}}…",
   "Could not split the morpheme.": "Le morphème n’a pas pu être coupé.",
   "Could not split the text into words.": "Le texte n’a pas pu être découpé en mots.",
   "Create the entry as typed": "Créer l’entrée telle que saisie",
@@ -53,7 +52,6 @@
   "Failed to clear alignments": "Échec de l’effacement des alignements",
   "Failed to clear sentences": "Échec de l’effacement des phrases",
   "Failed to clear tokens": "Échec de l’effacement des tokens",
-  "Failed to copy previous analyses": "Échec de la copie des analyses précédentes",
   "Failed to create alignment": "Échec de la création de l’alignement",
   "Failed to create and link multi-word expression \"{entry}\"": "Échec de la création et de la liaison de l’expression polylexicale « {entry} »",
   "Failed to create and link the entry \"{entry}\"": "Échec de la création et de la liaison de l’entrée « {entry} »",
@@ -112,7 +110,6 @@
   "Linked entries may show old values until the page is reloaded.": "Les entrées liées peuvent afficher d’anciennes valeurs jusqu’au rechargement de la page.",
   "List the other values seen for this form": "Lister les autres valeurs vues pour cette forme",
   "Literal translation": "Traduction littérale",
-  "Looking for previous analyses…": "Recherche d’analyses précédentes…",
   "Merge the segment with the next one": "Fusionner le segment avec le suivant",
   "Morph Type": "Type de morphe",
   "Morpheme not found": "Morphème introuvable",
@@ -154,8 +151,6 @@
   "Previous segment": "Segment précédent",
   "Previous word with something to review": "Mot précédent avec quelque chose à relire",
   "Project settings are not undone.": "Les paramètres du projet ne sont pas annulés.",
-  "Read {done} of {n, plural, one {# document} other {# documents}}…": "{done} lus sur {n, plural, one {# document} other {# documents}}…",
-  "Reading {n, plural, one {# document} other {# documents}}…": "Lecture de {n, plural, one {# document} other {# documents}}…",
   "Reads the texts and the lexicon. Cannot comment.": "Lit les textes et le lexique. Ne peut pas commenter.",
   "Recordings are not undone.": "Les enregistrements ne sont pas annulés.",
   "Replaced elsewhere. Segment merge not saved.": "Remplacé ailleurs. Fusion de segments non enregistrée.",
@@ -294,5 +289,6 @@
   "Split the selected segment or proposal at playback": "Couper le segment ou la proposition sélectionnés à la lecture",
   "Merge the selected segment or proposal with the next": "Fusionner le segment ou la proposition sélectionnés avec le suivant",
   "Merge the selected segment or proposal with the previous": "Fusionner le segment ou la proposition sélectionnés avec le précédent",
-  "Failed to link to the lexicon": "Échec de la liaison au lexique"
+  "Failed to link to the lexicon": "Échec de la liaison au lexique",
+  "Failed to accept suggestions": "Échec de l’acceptation des suggestions"
 }

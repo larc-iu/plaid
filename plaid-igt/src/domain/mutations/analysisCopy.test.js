@@ -1,6 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from '../test-helpers.js';
 
+// What "Accept suggestions" writes for analyses alone (acceptSuggestions), as
+// Auto-analyze's copy step wrote them. The count of words written, or false.
+const applyAnalyses = async (doc, analyses, source, { detail } = {}) => {
+  const res = await doc.acceptSuggestions({
+    analyses,
+    analysisRule: { source, detail, ref: 'builtin:analysis-copy' },
+    linkRule: { source: 'rule:link', ref: 'builtin:precedent' },
+  });
+  return res && res.analyses;
+};
+
 // A document where "kat" (w-2) is analyzed as ka-t / cat-PL with a link on
 // the first morpheme, and "the" (w-1) is an untouched default word.
 const analyzedRaw = () => {
@@ -201,10 +212,11 @@ describe('bulkReplaceAnalyses', () => {
     expect(confirmed).toEqual(expect.arrayContaining(['g-2', 'p-2']));
   });
 
-  it('bulkApplyAnalyses still stamps copies as inferred', async () => {
+  it('Accept suggestions still stamps copies as inferred', async () => {
     const client = clientFor({ reloadDoc: strippedRaw() });
     const doc = docFor(strippedRaw(), client);
-    const n = await doc.bulkApplyAnalyses(
+    const n = await applyAnalyses(
+      doc,
       [{ wordTokenId: 'w-2', analysis: targetAnalysis }],
       'rule:test',
     );
@@ -216,7 +228,7 @@ describe('bulkReplaceAnalyses', () => {
     });
     expect(client.calls[0]).toEqual({
       kind: 'beginOperation',
-      args: ['Copy previous analyses'],
+      args: ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
     });
   });
 });
@@ -229,15 +241,16 @@ describe('a copy by a built-in rule', () => {
     const client = clientFor({ reloadDoc: strippedRaw() });
     const doc = docFor(strippedRaw(), client);
     const detail = { model: 'builtin:analysis-copy', version: '0.0.0+0123abcd' };
-    const n = await doc.bulkApplyAnalyses(
+    const n = await applyAnalyses(
+      doc,
       [{ wordTokenId: 'w-2', analysis: targetAnalysis }],
       'rule:test',
-      { detail, kind: 'service-run', ref: 'builtin:analysis-copy' },
+      { detail },
     );
     expect(n).toBe(1);
     expect(client.calls[0]).toEqual({
       kind: 'beginOperation',
-      args: ['Copy previous analyses', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
+      args: ['Accept suggestions', { kind: 'service-run', ref: 'builtin:analysis-copy' }],
     });
     const spans = client.calls
       .filter((c) => c.kind === 'spans.bulkCreate')
@@ -262,11 +275,11 @@ describe('analysis prediction extras', () => {
     ],
   };
 
-  it('bulkApplyAnalyses stamps provDetail.value on spans and provDetail.form on morphemes', async () => {
+  it('Accept suggestions stamps provDetail.value on spans and provDetail.form on morphemes', async () => {
     const client = clientFor({ reloadDoc: strippedRaw() });
     const doc = docFor(strippedRaw(), client);
     expect(
-      await doc.bulkApplyAnalyses([{ wordTokenId: 'w-2', analysis: twoMorphs }], 'rule:test'),
+      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: twoMorphs }], 'rule:test'),
     ).toBe(1);
     const spans = client.calls
       .filter((c) => c.kind === 'spans.bulkCreate')
@@ -343,7 +356,7 @@ describe('a copy onto a word with no stored morpheme', () => {
       morphemes: [{ form: 'kat', morphType: null, vocabItemId: null, fields: {} }],
     };
     expect(
-      await doc.bulkApplyAnalyses([{ wordTokenId: 'w-2', analysis: wordOnly }], 'rule:test'),
+      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: wordOnly }], 'rule:test'),
     ).toBe(1);
     expect(morphemeCreates(client)).toEqual([]);
     expect(client.calls.find((c) => c.kind === 'tokens.bulkUpdate')).toBeUndefined();
@@ -357,7 +370,7 @@ describe('a copy onto a word with no stored morpheme', () => {
     const client = clientFor({ reloadDoc: bareRaw() });
     const doc = docFor(bareRaw(), client);
     expect(
-      await doc.bulkApplyAnalyses([{ wordTokenId: 'w-2', analysis: targetAnalysis }], 'rule:test'),
+      await applyAnalyses(doc, [{ wordTokenId: 'w-2', analysis: targetAnalysis }], 'rule:test'),
     ).toBe(1);
     const created = morphemeCreates(client);
     expect(created).toHaveLength(1);

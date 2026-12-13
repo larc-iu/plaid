@@ -1,19 +1,16 @@
 // Mutation mixin: whole-word analysis copies (see domain/analysisMemory.js).
 // Applies [{ wordTokenId, analysis }] proposals: the word's single default
 // morpheme becomes the analysis's first slot, further slots are created, and
-// vocab links + annotation spans are written for every slot — all stamped
-// { prov: 'inferred', provSource } so they render as unverified.
+// vocab links + annotation spans are written for every slot, all with the
+// stamp the caller gives: unconfirmed machine work for "Accept suggestions"
+// (acceptSuggestions), an adopted guess for one word's accept
+// (adoptWordAnalysis).
 //
 // One batch per chunk of words: the morphemes a copy makes, the patches, and
 // the links and fields, the links and fields naming a morpheme made in the
 // same batch by the batch's reference to its id. A chunk lands whole or not
 // at all, so a refusal never leaves a word with its segmentation and without
-// its glosses.
-//
-// Ends with one _reload() instead of optimistic patches: a copy touches up to
-// four entity families per word, and the auto-pass that drives this runs
-// outside any focused-cell interaction, so a full resync is the simple,
-// correct move (same as the service-backed auto-link path).
+// its glosses. What is written shows at once (_showAnalysesApply).
 
 import {
   applyMetadataOps,
@@ -166,25 +163,6 @@ const queueStrip = (b, strips) => {
 };
 
 export const analysisCopyMutations = {
-  // Returns the number of words a copy was applied to (false on failure).
-  // `detail` is the producer's own provDetail (a built-in rule's model and
-  // version), kept beside what each piece predicted. `kind` and `ref` are the
-  // write's operation (a built-in rule's is a service run naming it).
-  async bulkApplyAnalyses(proposals, provSource, { detail, kind, ref } = {}) {
-    const todo = this._planAnalysisApply(proposals);
-    if (todo === false) return false;
-    if (!todo.length) return 0;
-    const label = msg('Failed to copy previous analyses');
-    if (!this._canWrite(label)) return false;
-    const plan = this._planAnalysesApply(todo, stampInferred(provSource, { detail }));
-    this._showAnalysesApply(plan);
-    const ok = await this._queueWrite(label, () => this._sendAnalysesApply(plan), undefined, {
-      kind,
-      ref,
-    });
-    return ok ? todo.length : false;
-  },
-
   // A person accepts the analysis the grid suggests for one word (Enter in
   // one of its gray cells, or the word's Ctrl/Cmd+Enter): written whole, with
   // the stamp an adopted guess gets (`stamp`, the writer's adoptStamp), in

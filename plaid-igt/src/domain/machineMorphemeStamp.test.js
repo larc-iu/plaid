@@ -1,6 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from './test-helpers.js';
 
+// What "Accept suggestions" writes for analyses alone (acceptSuggestions), as
+// Auto-analyze's copy step wrote them. The count of words written, or false.
+const applyAnalyses = async (doc, analyses, source, { detail } = {}) => {
+  const res = await doc.acceptSuggestions({
+    analyses,
+    analysisRule: { source, detail, ref: 'builtin:analysis-copy' },
+    linkRule: { source: 'rule:link', ref: 'builtin:precedent' },
+  });
+  return res && res.analyses;
+};
+
 // The morpheme a write makes for an unanalyzed word carries that write's
 // stamp. Auto-analyze's link and copy steps are machine writes, so the
 // morphemes they make are machine-made, never the requester's own work
@@ -57,7 +68,8 @@ describe('a morpheme made for a machine write', () => {
   it('the analysis copy makes it machine-made, for a contributor', async () => {
     const client = makeFakeClient();
     const doc = docAs(ANN, client);
-    const n = await doc.bulkApplyAnalyses(
+    const n = await applyAnalyses(
+      doc,
       [
         {
           wordTokenId: 'w-1',

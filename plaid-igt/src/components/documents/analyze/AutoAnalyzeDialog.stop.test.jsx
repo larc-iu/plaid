@@ -42,9 +42,6 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-vi.mock('@/domain/autoPass', () => ({
-  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0 })),
-}));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
   notifySuccess: vi.fn(),
@@ -79,7 +76,7 @@ beforeEach(() => {
   try {
     localStorage.setItem(
       'plaid_igt_auto_analyze_steps',
-      JSON.stringify({ translate: true, copy: false, analyze: false, link: false }),
+      JSON.stringify({ translate: true, analyze: false, link: false }),
     );
   } catch {
     /* ignore */

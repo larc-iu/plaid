@@ -140,7 +140,7 @@ const RESHAPE = {
 const MACHINE = {
   'plaid-convert/src/igt/import/flex/config.js': 1, // a FLEx analysis nobody approved, under FLEx's name
   'plaid-convert/src/igt/import/flex/plan.js': 2, // the import's own link from a FLEx sense, confirmed when FLEx approved it
-  'plaid-igt/src/domain/mutations/analysisCopy.js': 1, // auto-analysis: the analysis copied from a precedent
+  'plaid-igt/src/domain/mutations/analysisCopy.js': 2, // Accept suggestions: the analysis suggestions, and the link suggestions in the same operation
   'plaid-igt/src/domain/mutations/vocab.js': 1, // Accept suggestions: the link suggestions it writes
   'plaid-ud/src/domain/newUdWord.js': 1, // the lemma rule: a new word's lemma read off its form
 };

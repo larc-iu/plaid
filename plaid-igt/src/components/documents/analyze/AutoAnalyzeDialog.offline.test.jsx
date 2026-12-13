@@ -43,9 +43,6 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-vi.mock('@/domain/autoPass', () => ({
-  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0 })),
-}));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
   notifySuccess: vi.fn(),
@@ -78,7 +75,7 @@ beforeEach(() => {
   try {
     localStorage.setItem(
       'plaid_igt_auto_analyze_steps',
-      JSON.stringify({ translate: true, copy: true, analyze: true, link: true }),
+      JSON.stringify({ translate: true, analyze: true, link: true }),
     );
   } catch {
     /* ignore */
@@ -94,7 +91,6 @@ describe('an Auto-analyze step that cannot run', () => {
     expect(view.container.textContent).toContain('No translation service is online.');
     expect(box('Link to lexicon entries').checked).toBe(false);
     expect(view.container.textContent).toContain('This project has no lexicon.');
-    expect(box('Copy unambiguous analyses').checked).toBe(true);
     await view.unmount();
   });
 });

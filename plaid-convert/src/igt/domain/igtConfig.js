@@ -426,30 +426,3 @@ export const importRanWhole = (record) => record?.finished === true;
 
 /** A vocab layer's custom field schema: {field: {inline}}, or null. */
 export const readVocabFields = (config) => readIgt(config, 'fields') ?? null;
-
-// --- Built-in analysis defaults (run on demand: see domain/autoPass.js) -----
-
-/**
- * Project defaults for the on-demand built-in analysis helpers, run from the
- * Auto-analyze dialog (they no longer run automatically). Machine output is
- * stamped with provenance and rendered as unverified, so the safety story is
- * the visual distinction, and a reviewer's accept or own new value clears it.
- *   copyAnalyses     — pre-check the dialog's "copy previous analyses" opt-in
- *   copySegmentation — include the morpheme breakdown (forms + types) in copies
- *   copyLinks        — include vocab links in copies
- *   copyFields       — include annotation values (glosses etc.) in copies
- * (The auto-linker itself always runs when the built-in method is chosen; its
- * method/default lives in the Auto-link-vocabulary spot, not here.)
- */
-const AUTO_ANALYSIS_DEFAULTS = Object.freeze({
-  copyAnalyses: true,
-  copySegmentation: true,
-  copyLinks: true,
-  copyFields: true,
-});
-
-/** The project's autoAnalysis config merged over the defaults. */
-export const resolveAutoAnalysis = (config) => ({
-  ...AUTO_ANALYSIS_DEFAULTS,
-  ...(readIgt(config, 'autoAnalysis') || {}),
-});

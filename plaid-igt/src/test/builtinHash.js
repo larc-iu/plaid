@@ -19,5 +19,3 @@ export const BUILTIN_SOURCES = JSON.parse(readRepoFile('plaid-igt/src/domain/bui
 
 export const manifestHash = (paths, read = readRepoFile) =>
   sha256(paths.map((p) => `${sha256(read(p))}  ${p}\n`).join('')).slice(0, 8);
-
-export const builtinHash = (name) => manifestHash(BUILTIN_SOURCES[name]);

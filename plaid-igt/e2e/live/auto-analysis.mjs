@@ -1,14 +1,19 @@
-// Live e2e for TEST_PLAN A6 (analysis copy) auto rows. (A5, the built-in
-// auto-link, left Auto-analyze for the grid's link suggestions, 2026-12-13.)
-// Precedent is project-wide, so this builds its OWN throwaway project
-// (wizard setup helper + one lexicon), seeds precedent documents, and drives
-// runBuiltinAnalysis exactly as the Auto-analyze dialog does. Every assertion
-// reads a fresh IgtDocument from the server. Project + lexicon are deleted at
-// the end.
+// Live e2e for TEST_PLAN A6 (analysis suggestions) rows. (A5 and A6 left
+// Auto-analyze for the grid's gray suggestions, 2026-12-13.) Precedent is
+// project-wide, so this builds its OWN throwaway project (wizard setup helper
+// + one lexicon), seeds precedent documents, reads the suggestions' sources
+// as the grid does on open and writes them as the toolbar's "Accept
+// suggestions" does. Every assertion reads a fresh IgtDocument from the
+// server. Project + lexicon are deleted at the end.
 //   cd plaid-igt && node --import ./e2e/live/aliases.mjs e2e/live/auto-analysis.mjs
 import PlaidClient, { ROLES, stampInferred, cpLength, metadataOps } from '@larc-iu/plaid-client';
 import { IgtDocument } from '../../src/domain/IgtDocument.js';
-import { runBuiltinAnalysis } from '../../src/domain/autoPass.js';
+import { openAnalysisSources, analysisTable } from '../../src/domain/analysisSuggest.js';
+import {
+  ANALYSIS_COPY_SOURCE,
+  computeAnalysisCopyProposals,
+} from '../../src/domain/analysisMemory.js';
+import { readIgnoredTokens } from '../../src/domain/igtConfig.js';
 import { executeProjectSetup } from '../../src/components/projects/setup/executeSetup.js';
 import { readToken } from '../fixtures.js';
 
@@ -145,12 +150,33 @@ try {
   );
   await addMorph(S, luna, 2, { form: 'a', ...stampInferred('rule:analysis-precedent') });
 
+  // Every analysis suggestion of the document, written as Accept
+  // suggestions writes it.
+  const acceptAnalyses = async (doc) => {
+    await openAnalysisSources(doc);
+    const ignoredCfg = readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config);
+    const table = analysisTable(doc, ignoredCfg);
+    if (!table) return { ok: false, copied: 0 };
+    const analyses = computeAnalysisCopyProposals({ sentences: doc.sentences, ignoredCfg, table });
+    const rule = (name, source) => ({
+      source,
+      detail: { model: `builtin:${name}`, version: 'live' },
+      ref: `builtin:${name}`,
+    });
+    const r = await doc.acceptSuggestions({
+      analyses,
+      links: [],
+      analysisRule: rule('analysis-copy', ANALYSIS_COPY_SOURCE),
+      linkRule: rule('precedent', 'rule:precedent-or-unique'),
+    });
+    return { ok: r !== false, copied: r ? r.analyses : 0 };
+  };
+
   const T3 = await mkdoc('T3', 'casa casa perro luna sol');
   d = await load(T3.id);
   await client.spans.create(posLayer.id, [W(d, 'sol').id], 'N'); // already has a value: never a target
   d = await load(T3.id);
-  const copyAll = { segmentation: true, links: true, fields: true };
-  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
+  res = await acceptAnalyses(d);
   d = await load(T3.id);
   check(res.ok && res.copied === 2, 'A6-01 two casa words copied', JSON.stringify(res));
   const c0 = W(d, 'casa', 0);
@@ -241,18 +267,18 @@ try {
   );
   // A6-08 rerun: no targets left.
   const snap = JSON.stringify(words(d).map(shape));
-  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
+  res = await acceptAnalyses(d);
   d = await load(T3.id);
   check(
     res.copied === 0 && snap === JSON.stringify(words(d).map(shape)),
-    'A6-08 rerun copies nothing',
+    'A6-08 a second accept writes nothing',
     JSON.stringify(res),
   );
   // A6-03 (second half): once the machine analysis of luna is confirmed it counts as precedent.
   s = await load(S.id);
   await s.confirmWordAnalysis(W(s, 'luna').id);
   d = await load(T3.id);
-  res = await runBuiltinAnalysis(d, { copyContents: copyAll });
+  res = await acceptAnalyses(d);
   d = await load(T3.id);
   check(
     res.copied === 1 &&
@@ -261,23 +287,6 @@ try {
         .join('-') === 'lun-a',
     'A6-03 verified precedent now copies',
     JSON.stringify(res),
-  );
-  // A6-05 (data-level): copy contents toggles.
-  const T4 = await mkdoc('T4', 'casa');
-  d = await load(T4.id);
-  res = await runBuiltinAnalysis(d, {
-    copyContents: { segmentation: true, links: false, fields: false },
-  });
-  d = await load(T4.id);
-  const t4 = W(d, 'casa');
-  check(
-    res.copied === 1 &&
-      t4.morphemes.map((m) => m.metadata.form).join('-') === 'cas-a' &&
-      !t4.morphemes[0].vocabItem &&
-      !t4.morphemes[0].annotations.Gloss &&
-      !t4.annotations['Part of Speech'],
-    'A6-05 segmentation only: no links, no fields',
-    JSON.stringify(shape(t4)),
   );
 } finally {
   await client.projects.delete(PID).catch(() => {});

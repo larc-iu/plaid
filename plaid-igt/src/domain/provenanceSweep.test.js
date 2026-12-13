@@ -491,14 +491,22 @@ const TABLE = {
   takeRecordingRefusal: { exempt: 'a read: a refusal the recording check kept' },
 
   // analysisCopy.js
-  bulkApplyAnalyses: {
+  acceptSuggestions: {
     run: (d) =>
-      d.bulkApplyAnalyses(
-        [{ wordTokenId: 'w-5', form: 'ran', analysis: analysisOf(d, 'w-2') }],
-        SOURCE,
-      ),
+      d.acceptSuggestions({
+        analyses: [{ wordTokenId: 'w-5', form: 'ran', analysis: analysisOf(d, 'w-2') }],
+        analysisRule: { source: SOURCE, ref: 'builtin:analysis-copy' },
+        linkRule: { source: SOURCE, ref: 'builtin:precedent' },
+      }),
     contributor: MACH,
     verifier: MACH,
+  },
+  adoptWordAnalysis: {
+    run: (d) => d.adoptWordAnalysis('w-5', analysisOf(d, 'w-2'), d.adoptStamp(SOURCE)),
+    contributor: C,
+    verifier: CONFIRMED,
+    // A rule's answer a person took, wherever it is taken: the stamp says so.
+    person: { contributor: C, verifier: CONFIRMED },
   },
   applyAnalysisToWords: {
     run: (d) => d.applyAnalysisToWords(['w-5'], analysisOf(d, 'w-2')),
