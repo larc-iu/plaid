@@ -184,3 +184,57 @@
       (is (= [["abcde" 1 (assoc bare "children" [(child 3 5)])]
               ["cdefgh" 1 (assoc bare "children" [(child 1 3) (child 4 6)])]]
              (rows-of (ask admin-request outer {:values ["abcde" "cdefgh"] :child-layers [inner]})))))))
+
+(deftest a-span-over-two-tokens-is-on-each-and-a-link-over-two-on-neither
+  ;; As a document read shows them: a span on every token it covers, a link
+  ;; over several tokens on none of them. Metadata of any type is part of a
+  ;; profile, a nested map's keys in any order being one value.
+  (let [p (project! "Two")
+        item (str (id (h/create-vocab-item admin-request (:vocab p) "ab")))
+        [_ text [w1 w2]] (document! p "d1" "ab ab cd" [[0 2] [3 5] [6 8]])
+        m1 (morph! p text [0 2] 1 {"form" 1 "morphType" {"b" 1 "a" [1 2]} "prov" false})
+        m2 (morph! p text [3 5] 1 {"morphType" {"a" [1 2] "b" 1} "prov" false "form" 1})]
+    (fix/assert-status 201 (h/create-span admin-request (:wg p) [w1 w2] "two"))
+    (fix/assert-status 201 (h/create-span admin-request (:mg p) [m1 m2] "MM"))
+    (fix/assert-status 201 (h/create-vocab-link admin-request item [m1 m2]))
+    (fix/assert-status 201 (h/create-vocab-link admin-request item [w1 w2]))
+    (is (= [["ab" 2 {"metadata" {} "links" []
+                     "spans" [{"layer" (:wg p) "value" "two" "metadata" {}}]
+                     "children" [{"layer" (:morphs p) "begin" 0 "end" 2
+                                  "metadata" {"form" 1 "morphType" {"a" [1 2] "b" 1} "prov" false}
+                                  "spans" [{"layer" (:mg p) "value" "MM" "metadata" {}}]
+                                  "links" []}]}]
+            ["cd" 1 bare]]
+           (rows-of (ask admin-request (:words p) (body-of p ["ab" "cd"])))))))
+
+(deftest a-read-writes-nothing-and-gives-its-turn-back
+  (let [p (project! "Quiet")
+        [doc _ _] (document! p "d1" "a b" [[0 1] [2 3]])
+        version #(-> (api-call admin-request {:method :get :path (str "/api/v1/documents/" doc)}) :body :version)
+        writes #(psc/q db ["SELECT count(*) AS n FROM audit_writes"])
+        permits #(.availablePermits ^java.util.concurrent.Semaphore @#'exec/heavy-queries)
+        [v w n] [(version) (writes) (permits)]]
+    (fix/assert-status 200 (ask admin-request (:words p) (body-of p ["a" "b"])))
+    (fix/assert-status 400 (ask admin-request (:words p) {:values ["a"] :span-layers [(str (java.util.UUID/randomUUID))]}))
+    (binding [exec/*query-timeout-ms* 0]
+      (fix/assert-status 422 (ask admin-request (:words p) {:values ["a"]})))
+    (is (= [v w n] [(version) (writes) (permits)]))
+    (testing "no reading at a past time, as with a query"
+      (fix/assert-status 400 (api-call admin-request {:method :post :body {:values ["a"]}
+                                                      :path (str "/api/v1/token-layers/" (:words p) "/profiles?as-of=2020-01-01T00:00:00Z")})))
+    (testing "inside a batch, on its connection"
+      (let [resp (api-call admin-request {:method :post :path "/api/v1/batch"
+                                          :body [{:path (str "/api/v1/token-layers/" (:words p) "/profiles")
+                                                  :method "post" :body {:values ["b"]}}]})]
+        (fix/assert-status 200 resp)
+        (is (= [{:value "b" :count 1 :profile bare}] (-> resp :body first :body :profiles)))))))
+
+(deftest a-reader-of-two-projects-names-a-layer-of-the-other
+  (let [p (project! "Mine")
+        q (project! "Theirs")]
+    (document! p "d1" "a" [[0 1]])
+    (doseq [{:keys [pid]} [p q]] (h/add-project-reader admin-request pid "user1@example.com"))
+    (doseq [body [{:values ["a"] :span-layers [(:wg q)]}
+                  {:values ["a"] :child-layers [(:morphs q)]}
+                  {:values ["a"] :child-layers [(:morphs q)] :span-layers [(:mg q)]}]]
+      (fix/assert-status 400 (ask user1-request (:words p) body)))))
