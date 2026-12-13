@@ -641,6 +641,7 @@ export function useVadProposals({
       clear,
       dismiss,
       reshape,
+      flush,
     }),
     [
       proposals,
@@ -660,6 +661,7 @@ export function useVadProposals({
       clear,
       dismiss,
       reshape,
+      flush,
     ],
   );
 }

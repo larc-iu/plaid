@@ -1175,6 +1175,43 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // Kept after the usual delay, the proposals would be written while the
+  // service holds the document, and move its version under the service.
+  it('keeps what detection first proposed on the document before the service is asked', async () => {
+    const client = fakeClient({
+      documents: { mediaLink },
+      messages: {
+        discoverServices: vi.fn(async () => WITH_REGIONS),
+        requestService: vi.fn(async (...args) => {
+          args[6]?.onAccepted?.(`req-${args[1]}`);
+          return args[1] === 'det-1'
+            ? { segments: [{ timeBegin: 1, timeEnd: 3 }] }
+            : { segmentsAdded: 0 };
+        }),
+      },
+    });
+    const h = await mountMedia({ client });
+    await loadRecording(h, fakeMediaElement([]));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+      await settle();
+    });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleTranscribe({ detectFirst: true });
+      await settle();
+    });
+    const keep = h.doc.setMetadataKeys.mock.calls.findIndex((c) => c[0]?.speechDetection);
+    expect(keep).toBeGreaterThanOrEqual(0);
+    expect(h.doc.setMetadataKeys.mock.calls[keep][0].speechDetection.regions).toEqual([1, 3]);
+    const asked = client.messages.requestService.mock.calls.findIndex((c) => c[1] === 'asr-r');
+    expect(h.doc.setMetadataKeys.mock.invocationCallOrder[keep]).toBeLessThan(
+      client.messages.requestService.mock.invocationCallOrder[asked],
+    );
+    await h.unmount();
+  });
+
   it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
     const client = serving(WITH_REGIONS, [
       { timeBegin: 1, timeEnd: 3, channel: 0 },

@@ -1406,6 +1406,11 @@ export const useMediaOperations = () => {
             }
             filling = found;
             lock.step(firstChannelStep);
+            // Its proposals are kept on the document now, not after their
+            // usual delay: that write would land while the service holds
+            // the document, and move the version its writes are checked
+            // against. The wait for edits below waits for this one too.
+            vad.flush();
           }
           // Every write the ASR service makes is ONE logical operation in the
           // audit log: the open operation propagates to the service via the
