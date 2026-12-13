@@ -1761,15 +1761,18 @@ The block says when the model in use was trained and on how many sentences, and 
 It also says how many more checked sentences the next training waits for.
 
 When a training fails, or does not beat the model in use, the model in use stays.
-Under the block, **Trainings** lists the field's last trainings, ten by default, with their date, size, score, result and the reason each one ran.
+Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and the reason each one ran.
 A result is **In use**, **Replaced** (it was in use once), **Not kept** (it lost to the model then in use) or **Failed**.
 The reason **New held-out sentences** marks a training scored on a different set of sentences from the ones before it, so its score does not compare directly with earlier rows.
+A maintainer puts a kept model back in use with **Use this model** on its row, after a confirmation.
 
 === Training reports
 
-A training with a report opens its own page from its row.
-The page gives its sizes and score, and the score of the model then in use on the same sentences when the two were compared.
-Where the server gives them, **Scores** adds the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1, each with a one-line definition.
+A training opens its own page from its date in **Trainings**.
+The page gives its sizes, then **Scores**, a table of the words analyzed right and, where the server gives them, the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1.
+Each score has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
+**Recipe**, closed until you open it, lists everything the training was made with: its settings, the code and its versions, and the split.
+A training from before recipes were recorded says so.
 
 **Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
 Below it are the held-out sentences with a wrong word, fifty at a time, or all of them with **All**.
@@ -1798,8 +1801,7 @@ While training is off, the project's trained models are not offered.
 
 Trainings normally run at night.
 **Train now** starts one at once for every field with enough checked sentences, and the tab follows it.
-**Go back to previous model** puts the model in use before the current one back in use, after a confirmation.
-Both need the server's model service, and the tab says so when it is not running.
+**Train now** and **Use this model** need the server's model service, and the tab says so when it is not running.
 
 == Services of your own
 
