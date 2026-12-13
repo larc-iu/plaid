@@ -120,10 +120,10 @@ def channel_spec(run: dict, f: Field, plugin) -> ChannelSpec:
     """The channel a unit's model in use should have: a gloss field's
     analyzes, the translation field's translates, the time-alignment
     layer's transcribes inside the regions a request names."""
-    name = f'{plugin.display_name} ({f.name}, trained here)'
+    name = f'{plugin.display_name} ({f.name}, trained on this project)'
     regions = False
     if task_of(plugin) == SPEECH:
-        name = f'{plugin.display_name} (trained here)'
+        name = f'{plugin.display_name} (trained on this project)'
         description = 'Transcribes proposed segments, learned from this project'
         summary = speech_summary_for(plugin.display_name, run)
         extra = {PREFER_FLAG: True}

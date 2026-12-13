@@ -211,7 +211,7 @@ class _Analyzer(cwomp.CwompAnalyzer, BaseService):
     ChannelService does the same with the plug-in's ``handle``)."""
 
     def __init__(self, model):
-        BaseService.__init__(self, 'trained-g', 'CWoMP (Gloss, trained here)', 'A test channel')
+        BaseService.__init__(self, 'trained-g', 'CWoMP (Gloss, trained on this project)', 'A test channel')
         cwomp.CwompAnalyzer.__init__(self)
         self.service_id = 'trained-g'
         self.model = model

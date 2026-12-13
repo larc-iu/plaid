@@ -401,7 +401,7 @@ def test_the_channel_is_a_translate_service():
     assert spec.extras['prefer_when_no_default'] is True and 'request_fields' not in spec.extras
     assert 'chrF on 8 held-out sentences: 41.2' in spec.extras['summary']
     assert [p['key'] for p in spec.extras['parameters']] == ['overwrite']
-    assert spec.service_name == 'Translation memory (Translation, trained here)'
+    assert spec.service_name == 'Translation memory (Translation, trained on this project)'
 
 
 def test_a_request_writes_the_empty_replaces_a_machine_draft_and_skips_a_persons(tmp_path):

@@ -393,7 +393,7 @@ def test_the_channel_is_a_transcribe_service_that_takes_regions(tmp_path):
     assert spec.extras['prefer_when_no_default'] is True and 'request_fields' not in spec.extras
     assert 'Character error rate on 8 held-out segments: 12.5%' in spec.extras['summary']
     assert [p['key'] for p in spec.extras['parameters']] == ['overwrite']
-    assert spec.service_name == 'Length match (trained here)'
+    assert spec.service_name == 'Length match (trained on this project)'
 
 
 TEXT_LAYER_REQUEST = {'document_id': 'q1', 'project_id': F.PID, 'text_layer_id': F.TEXT_LAYER,
