@@ -870,14 +870,23 @@ describe("a training's page", () => {
     expect(
       v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
     ).toContain('Morphological analysis');
+    // Form, the two glosses and the count, the model's segmentation only
+    // where it differs.
+    expect(texts(v.container, '[data-testid="mix-ups"] th')).toEqual([
+      'Form',
+      'Correct gloss',
+      "Model's gloss",
+      'Count',
+    ]);
     expect(
-      all(v.container, '[data-testid="mix-ups"] tbody tr').map((r) => [
-        ...texts(r, 'td > span'),
-        r.lastChild.textContent,
-      ]),
+      all(v.container, '[data-testid="mix-ups"] tbody tr').map((r) =>
+        all(r, 'td').map((td) =>
+          all(td, ':scope > span').length > 1 ? texts(td, ':scope > span') : td.textContent,
+        ),
+      ),
     ).toEqual([
-      ['gel-iyor', 'come-PROG', 'gel-di', 'come-PST', '3'],
-      ['su', 'water', 'No analysis', '', '1'],
+      ['gel-iyor', 'come-PROG', ['come-PST', 'Segmented gel-di'], '3'],
+      ['su', 'water', ['', 'No analysis'], '1'],
     ]);
   });
 
@@ -1077,6 +1086,26 @@ describe("a training's page", () => {
     expect(marked[0].className).toContain('decoration-dotted');
   });
 
+  it('drops the filter and says so when every analysis matches', async () => {
+    const words = [
+      {
+        form: 'su',
+        expected: { morphemes: 'su', glosses: 'water' },
+        predicted: { morphemes: 'su', glosses: 'water' },
+        correct: true,
+      },
+    ];
+    const answer = reportAnswer([{ documentId: 'd2', sentenceId: 's0', wrongWords: 0, words }]);
+    const client = fakeClient({ answer });
+    const v = await mount(project(status({ g1: unit() })), { path: at, client });
+    await settle(v);
+    expect(byText(v.container, 'button', 'With a difference')).toBe(null);
+    expect(v.container.querySelector('[data-testid="all-match"]').textContent).toBe(
+      "In every test sentence, the model's analysis matches the correct one.",
+    );
+    expect(all(v.container, '[data-sentence]')).toHaveLength(1);
+  });
+
   it('says a refusal during Copy in a plain toast', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -1089,7 +1118,7 @@ describe("a training's page", () => {
     });
     const v = await mount(project(status({ g1: unit() })), { path: at, client });
     await settle(v);
-    await v.step(async () => button(v.container, 'Copy').click());
+    await v.step(async () => button(v.container, 'Copy sentences').click());
     await settle(v);
     expect(notifyInfo).toHaveBeenCalledWith('This training has no report.');
     expect(notifyError).not.toHaveBeenCalled();
@@ -1135,7 +1164,7 @@ describe("a training's page", () => {
     const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(420)) });
     const v = await mount(project(status({ g1: unit() })), { path: at, client });
     await settle(v);
-    await v.step(async () => button(v.container, 'Copy').click());
+    await v.step(async () => button(v.container, 'Copy sentences').click());
     await settle(v);
     const copyCalls = client.messages.requestService.mock.calls
       .map((c) => c[2])
@@ -1679,7 +1708,7 @@ describe("a translation training's page", () => {
     const client = fakeClient({ answer: trReportAnswer(TR_SENTENCES(250)) });
     const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
     await settle(v);
-    await v.step(async () => button(v.container, 'Copy').click());
+    await v.step(async () => button(v.container, 'Copy sentences').click());
     await settle(v);
     const lines = writeText.mock.calls[0][0].split('\n');
     expect(lines[0]).toBe(

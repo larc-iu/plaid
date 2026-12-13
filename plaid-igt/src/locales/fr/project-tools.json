@@ -381,7 +381,6 @@
   "Most frequent mix-ups": "Confusions les plus fréquentes",
   "No analysis": "Aucune analyse",
   "No test sentences.": "Aucune phrase de test.",
-  "No sentence has a wrong word.": "Aucune phrase n’a de mot erroné.",
   "No improvement": "Pas d’amélioration",
   "Success": "Réussi",
   "Result": "Résultat",
@@ -393,7 +392,6 @@
   "Training of {date}": "Entraînement du {date}",
   "Training started": "Entraînement lancé",
   "Trainings": "Entraînements",
-  "With a wrong word": "Avec un mot erroné",
   "wrong": "erroné",
   "{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.": "{n, plural, one {Encore # phrase vérifiée} other {Encore # phrases vérifiées}} avant le prochain entraînement.",
   "{share, number, percent}": "{share, number, percent}",
@@ -524,5 +522,13 @@
   "Make current": "Rendre actuel",
   "Current model changed": "Modèle actuel changé",
   "Make this the current model": "Faire de ce modèle le modèle actuel",
-  "No score": "Aucun score"
+  "No score": "Aucun score",
+  "With a difference": "Avec une différence",
+  "No sentence has a difference.": "Aucune phrase n’a de différence.",
+  "In every test sentence, the model's analysis matches the correct one.": "Dans chaque phrase de test, l’analyse du modèle correspond à l’analyse correcte.",
+  "Copy sentences": "Copier les phrases",
+  "Copy segments": "Copier les segments",
+  "Correct gloss": "Glose correcte",
+  "Model's gloss": "Glose du modèle",
+  "Segmented {morphemes}": "Segmenté {morphemes}"
 }

@@ -1852,21 +1852,22 @@ A training from before details were recorded says so.
 A failed training's page says it failed and produced no scores.
 Under that is its cause where the trainer recorded one, such as a model that proposed nothing, and the data it had to train and test on.
 
-**Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
-Below it are the test sentences with a wrong word, fifty at a time, or all of them with **All**.
+**Most frequent mix-ups** lists the words the model most often got wrong: the form as segmented, the correct gloss, the model's gloss and how often, with the model's segmentation only where it differs.
+Below it are the test sentences with a difference, fifty at a time, or all of them with **All**.
+When every analysis matches, the page says so and lists them all.
 Each sentence shows the correct analysis, marked **Correct**, over the model's, where a word is wrong the model's line that differs, segmentation or gloss, is red with a dotted underline, and its document name, with the sentence's number where the server gives it, opens the sentence there.
-**Copy** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
+**Copy sentences** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
 
 A translation training's page has no mix-ups and no filter, since a translation is not simply right or wrong.
 It lists every test sentence, fifty at a time: the sentence, the correct translation, the model's translation and the sentence's chrF.
 Each word of the sentence stands over its gloss where it has glosses for every word.
 Its document name and number open the sentence there.
-**Copy** puts them on the clipboard as tab-separated text, one line per sentence.
+**Copy sentences** puts them on the clipboard as tab-separated text, one line per sentence.
 
 A speech-to-text training's page lists every test segment, fifty at a time, with no filter.
 Each gives its document and times, which open the document's **Media** tab, then the correct transcription over the model's and the segment's CER.
 Characters the model left out are red on the correct line and characters it added are green on its own line, a replaced character both, each also underlined.
-**Copy** puts them on the clipboard as tab-separated text, one line per segment.
+**Copy segments** puts them on the clipboard as tab-separated text, one line per segment.
 
 [[_test_documents]]
 === Test documents

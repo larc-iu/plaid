@@ -537,7 +537,7 @@ test('a member opens a training and reads its report', async ({ page, context })
   await page.getByRole('button', { name: 'Show more' }).click();
   await expect(sentences).toHaveCount(60);
 
-  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.getByRole('button', { name: 'Copy sentences' }).click();
   await expect(page.getByText('Copied 120 words.')).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   const lines = copied.trimEnd().split('\n');
@@ -580,7 +580,7 @@ test('a member reads the translation section and a translation training', async 
   await expect(sentences).toHaveCount(6);
   await expect(sentences.first()).toContainText('he comes home');
   await expect(sentences.nth(1)).toContainText('No translation');
-  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.getByRole('button', { name: 'Copy sentences' }).click();
   await expect(page.getByText('Copied 6 sentences.')).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied.split('\n')[1]).toBe(
@@ -753,7 +753,7 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   await expect(segments.first().getByRole('link')).toHaveText('Frog story, 0:01.2\u20130:03.5');
   await expect(segments.first().locator('mark')).toHaveText(['s (left out)']);
   await expect(segments.nth(1)).toContainText('No transcription');
-  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.getByRole('button', { name: 'Copy segments' }).click();
   await expect(page.getByText('Copied 2 segments.')).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied.split('\n')[1]).toBe('Frog story\t1.20\t3.50\tuno dos tres\tuno do tres\t8.3');

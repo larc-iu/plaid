@@ -221,6 +221,36 @@ const Analysis = ({ a, part, wrong = false }) =>
     </span>
   ) : null;
 
+// One mix-up: the word as segmented correctly, the two glosses, and how
+// often. The model's segmentation shows under its gloss only where it differs
+// (or where it gave no analysis), so the row loses nothing.
+const MixUp = ({ m }) => {
+  const otherSplit = !m.predicted || m.predicted.morphemes !== m.expected?.morphemes;
+  return (
+    <tr className="border-b last:border-b-0">
+      <td className="px-3 py-1.5 font-text">
+        <Analysis a={m.expected} part="morphemes" />
+      </td>
+      <td className="px-3 py-1.5 font-text">
+        <Analysis a={m.expected} part="glosses" />
+      </td>
+      <td className="px-3 py-1.5 font-text">
+        <span className="block">
+          <Analysis a={m.predicted} part="glosses" />
+        </span>
+        {otherSplit && (
+          <span className="block text-muted-foreground" data-testid="mix-up-split">
+            {m.predicted
+              ? t('Segmented {morphemes}', { morphemes: m.predicted.morphemes })
+              : t('No analysis')}
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
+    </tr>
+  );
+};
+
 // The report's rows as they came: a speech-to-text page's segments, any
 // other's sentences.
 const pageRows = (page) =>
@@ -283,6 +313,13 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
   useEffect(() => {
     load(0, false);
   }, [load]);
+
+  // With no sentence that differs there is nothing to filter: the list is all
+  // of them, and the toggle goes.
+  const noneDiffer = state?.head?.wrongSentences === 0;
+  useEffect(() => {
+    if (noneDiffer && wrongOnly) setWrongOnly(false);
+  }, [noneDiffer, wrongOnly]);
 
   const docName = (id) => names.get(id) ?? '';
 
@@ -382,32 +419,15 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
             <table className="w-full text-sm" data-testid="mix-ups">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">{t('Correct')}</th>
-                  <th className="px-3 py-2 font-medium">{t('Model')}</th>
-                  <th className="px-3 py-2 text-right font-medium">{t('Words')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Form')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Correct gloss')}</th>
+                  <th className="px-3 py-2 font-medium">{t("Model's gloss")}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('Count')}</th>
                 </tr>
               </thead>
               <tbody>
                 {mixUps.map((m, i) => (
-                  <tr key={i} className="border-b last:border-b-0">
-                    <td className="px-3 py-1.5 font-text">
-                      <span className="block">
-                        <Analysis a={m.expected} part="morphemes" />
-                      </span>
-                      <span className="block text-muted-foreground">
-                        <Analysis a={m.expected} part="glosses" />
-                      </span>
-                    </td>
-                    <td className="px-3 py-1.5 font-text">
-                      <span className="block">
-                        <Analysis a={m.predicted} part="morphemes" />
-                      </span>
-                      <span className="block text-muted-foreground">
-                        <Analysis a={m.predicted} part="glosses" />
-                      </span>
-                    </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
-                  </tr>
+                  <MixUp key={i} m={m} />
                 ))}
               </tbody>
             </table>
@@ -417,13 +437,13 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
       <section>
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <h4 className="text-sm font-semibold">{t('Test sentences')}</h4>
-          {!translation && (
+          {!translation && wrong !== 0 && (
             <SegmentedControl
               label={t('Test sentences')}
               value={wrongOnly ? 'wrong' : 'all'}
               onChange={(v) => setWrongOnly(v === 'wrong')}
               options={[
-                { value: 'wrong', label: t('With a wrong word'), count: wrong ?? undefined },
+                { value: 'wrong', label: t('With a difference'), count: wrong ?? undefined },
                 { value: 'all', label: tc('sentences', 'All'), count: held ?? undefined },
               ]}
             />
@@ -435,14 +455,19 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
             disabled={copying || !sentences.length}
             onClick={copy}
           >
-            {t('Copy')}
+            {t('Copy sentences')}
           </Button>
         </div>
+        {!translation && wrong === 0 && (
+          <p className="mb-2 text-sm text-muted-foreground" data-testid="all-match">
+            {t("In every test sentence, the model's analysis matches the correct one.")}
+          </p>
+        )}
         {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
         {sentences.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {wrongOnly && !translation
-              ? t('No sentence has a wrong word.')
+              ? t('No sentence has a difference.')
               : t('No test sentences.')}
           </p>
         ) : translation ? (
@@ -514,7 +539,7 @@ const SpeechReport = ({
           disabled={copying || !segments.length}
           onClick={onCopy}
         >
-          {t('Copy')}
+          {t('Copy segments')}
         </Button>
       </div>
       {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
