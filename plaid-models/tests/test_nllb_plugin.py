@@ -341,10 +341,29 @@ def test_serving_refuses_another_base_model_before_attaching(tmp_path, monkeypat
                                      encoding='utf-8')
     one = p.load_for_serving(art, '20261213T031209Z-1a2b')
     two = p.load_for_serving(art, '20261214T000000Z-ffff')
-    assert one.shares is two.shares and one.name == 'run_20261213T031209Z_1a2b'
+    assert one.shares is two.shares and one.name.startswith('run_20261213T031209Z_1a2b')
     assert [c[0] for c in b.calls] == ['open_base', 'from_pretrained', 'load_adapter']
     seen = []
     monkeypatch.setattr(NllbPlugin, '_translate',
                         staticmethod(lambda m, tok, sources, target, device: seen.append(m['base']) or ['x']))
     assert p.predict(two, [(['ev'], None)]) == ['x'] and seen == ['base1']
     assert b.calls[-1] == ('set_adapter', two.name)
+
+
+def test_a_model_loaded_again_before_its_dropped_copy_closes_keeps_its_adapter(tmp_path, monkeypatch):
+    """The cache closes a dropped model after it lets go of its lock, so a
+    request may load the same run again first: the late close must not take
+    the new copy's adapter, or its base, away."""
+    p = NllbPlugin(home=tmp_path)
+    base_model(p.base_folder)
+    art = tmp_path / 'model'
+    art.mkdir()
+    (art / nllb.MANIFEST).write_text(json.dumps({'base_model': nllb.BASE_MODEL, 'target': 'eng_Latn',
+                                                 'base_digest': nllb.base_digest(p.base_folder)}), encoding='utf-8')
+    monkeypatch.setattr(nllb, 'PeftBackend', lambda plugin: FakeBackend())
+    monkeypatch.setattr(NllbPlugin, '_translate', staticmethod(lambda m, tok, sources, target, device: ['x']))
+    old = p.load_for_serving(art, 'r1')
+    new = p.load_for_serving(art, 'r1')
+    old.close()
+    assert p.predict(new, [(['ev'], None)]) == ['x']
+    assert p._adapters.model is not None

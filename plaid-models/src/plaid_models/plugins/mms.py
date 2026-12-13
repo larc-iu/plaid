@@ -48,6 +48,7 @@ them.
 
 import gc
 import hashlib
+import itertools
 import importlib.util
 import json
 import random
@@ -293,6 +294,10 @@ class SpeechHost:
                 self.backend.activate(self.model, self.adapters[name])
                 self.active = name
             return fn(self.model, self.extractor)
+
+
+#: Numbers each serving load's adapter name.
+_LOADS = itertools.count(1)
 
 
 def adapter_name(key: str) -> str:
@@ -642,7 +647,10 @@ class MmsPlugin:
         manifest, vocab = self._model_files(artifact)
         if self._host is None:
             self._host = SpeechHost(TorchBackend(self))
-        name = adapter_name(key)
+        # A name of its own per load: the cache closes a dropped copy after
+        # it lets go of its lock, and that late close must not detach a copy
+        # of the same run a request loaded meanwhile.
+        name = adapter_name(f'{key}-{next(_LOADS)}')
         self._host.attach(name, Path(artifact))
         return MmsAdapter(self._host, name, vocab, manifest, self._device_name())
 

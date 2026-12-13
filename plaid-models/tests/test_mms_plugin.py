@@ -477,13 +477,33 @@ def test_a_served_model_predicts_through_the_host(tmp_path, monkeypatch):
     monkeypatch.setattr(mms, 'TorchBackend', lambda plugin: b)
     one = p.load_for_serving(art, '20261213T031209Z-1a2b')
     two = p.load_for_serving(art, '20261214T000000Z-ffff')
-    assert one.shares is two.shares and one.name == 'run_20261213T031209Z_1a2b' and one.cache_weight == 0
+    assert one.shares is two.shares and one.name.startswith('run_20261213T031209Z_1a2b') and one.cache_weight == 0
     assert one.vocab == mms.build_vocab(['ab'])
     seen = []
     monkeypatch.setattr(MmsPlugin, '_transcribe', staticmethod(
         lambda m, ex, arrays, vocab, device, size: seen.append((m['weights'], len(arrays), size)) or ['ab']))
     assert p.predict(two, [sp.Clip(0.0, 1.0, [0.0] * 4)]) == ['ab']
     assert seen == [(f'weights of {art}', 1, 4)]
+
+
+def test_a_model_loaded_again_before_its_dropped_copy_closes_keeps_its_adapter(tmp_path, monkeypatch):
+    """The cache closes a dropped model after it lets go of its lock, so a
+    request may load the same run again first: the late close must not take
+    the new copy's adapter, or the base, away."""
+    p = MmsPlugin(home=tmp_path)
+    base_model(p.base_folder)
+    tool = tmp_path / 'ffmpeg'
+    tool.write_text('#!/bin/sh\n', encoding='utf-8')
+    tool.chmod(0o755)
+    settings.use(settings.Settings(ffmpeg=str(tool)))
+    art = model_folder(tmp_path, p.base_folder)
+    monkeypatch.setattr(mms, 'TorchBackend', lambda plugin: FakeBackend())
+    monkeypatch.setattr(MmsPlugin, '_transcribe', staticmethod(lambda m, ex, arrays, vocab, device, size: ['ab']))
+    old = p.load_for_serving(art, 'r1')
+    new = p.load_for_serving(art, 'r1')
+    old.close()
+    assert p.predict(new, [sp.Clip(0.0, 1.0, [0.0] * 4)]) == ['ab']
+    assert p._host.model is not None
 
 
 # --- recipe, settings, about, imports ----------------------------------------------------------

@@ -37,6 +37,7 @@ number is in ``[nllb]`` of the settings file.
 
 import gc
 import hashlib
+import itertools
 import importlib.util
 import json
 import random
@@ -312,6 +313,10 @@ class PeftBackend:
         model.delete_adapter(name)
 
 
+#: Numbers each serving load's adapter name.
+_LOADS = itertools.count(1)
+
+
 def adapter_name(key: str) -> str:
     """An adapter's name from a run id: letters, digits and underscores only."""
     return 'run_' + re.sub(r'\W', '_', str(key))
@@ -572,7 +577,10 @@ class NllbPlugin:
         manifest = self._manifest(artifact)
         if self._adapters is None:
             self._adapters = AdapterHost(PeftBackend(self))
-        name = adapter_name(key)
+        # A name of its own per load: the cache closes a dropped copy after
+        # it lets go of its lock, and that late close must not detach a copy
+        # of the same run a request loaded meanwhile.
+        name = adapter_name(f'{key}-{next(_LOADS)}')
         self._adapters.attach(name, Path(artifact))
         return NllbAdapter(self._adapters, name, manifest, self._device_name())
 
