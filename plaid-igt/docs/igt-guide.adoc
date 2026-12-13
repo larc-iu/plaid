@@ -1824,6 +1824,10 @@ A translation field whose language is not set, or is one the model cannot transl
 The speech-to-text tab has one block, **Transcription**, for the project's segments.
 Its counts, its trainings and its report count segments where the other blocks count sentences.
 
+The score in the block is the model's on the current test sentences, which may have changed since it trained.
+The score in **Trainings** is each training's own, as scored when it trained.
+A training's page compares it with the model then in use on the same test sentences.
+
 When a training fails, or does not beat the model in use, the model in use stays.
 Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and what started each one (**Started by**).
 A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept) or **Failed**.

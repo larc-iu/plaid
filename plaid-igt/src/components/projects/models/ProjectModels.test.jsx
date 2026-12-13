@@ -306,7 +306,7 @@ describe('a unit block', () => {
     // A model ready says so in its Current model line, with no badge.
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 403 sentences. On 21 test sentences it analyzes 78 of 96 words correctly (81%).',
+      'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%).',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '84 more checked sentences until the next training.',
@@ -817,6 +817,9 @@ describe("a training's page", () => {
       'Success · Current model · More checked sentences',
       'Trained on 403 sentences, scored on 21 test sentences.',
     ]);
+    expect(v.container.querySelector('[data-testid="same-test"]').textContent).toBe(
+      'Both models were scored on the same test sentences.',
+    );
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(texts(scores, 'thead th')).toEqual([
       'Metric',
@@ -1334,7 +1337,7 @@ describe('the translation section', () => {
     expect(b.firstChild.textContent).toContain('Translation field');
     expect(b.querySelector('h3').textContent).toBe('Free translation');
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 test sentences.',
+      'Current model: trained Dec 13, 2026 on 58 sentences. On the current 6 test sentences: chrF 41.4 and BLEU 17.0.',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '13 more checked sentences until the next training.',
@@ -1348,7 +1351,7 @@ describe('the translation section', () => {
       'Date',
       'Sentences',
       'Test',
-      'chrF',
+      'chrF at training',
       'Result',
       'Started by',
     ]);
@@ -1751,7 +1754,7 @@ describe('the speech-to-text section', () => {
     );
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
-      / on 371 segments\. On 41 test segments: character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%\. Lower is better\.$/,
+      / on 371 segments\. On the current 41 test segments: character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%\. Lower is better\.$/,
     );
     expect(b.querySelector('[data-testid="model-in-use"] a').textContent).toMatch(
       /^Current model: trained .* on 371 segments\.$/,
@@ -1763,7 +1766,7 @@ describe('the speech-to-text section', () => {
       'The switch takes effect at the next training.',
     );
     const table = b.querySelector('table');
-    expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Test', 'CER']);
+    expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Test', 'CER at training']);
     expect(texts(table, 'tbody tr td').slice(1, 6)).toEqual([
       '371',
       '41',

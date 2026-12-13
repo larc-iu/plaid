@@ -133,7 +133,7 @@ const TrainingFacts = ({ entry, task }) => {
         )
       )}
       {entry.outcome !== 'failed' && (
-        <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} />
+        <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} task={task} />
       )}
     </div>
   );

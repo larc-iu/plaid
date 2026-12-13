@@ -1,5 +1,5 @@
 import { t } from '@ui/lib/i18n.js';
-import { entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
+import { SPEECH_TASK, entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
 import { METRIC_LABELS, scoreDefinition, scoreName, scoreValue } from './labels.js';
 
 // A score as shown: a count out of its whole with its share, a rate or share
@@ -49,7 +49,7 @@ const glossRows = (entry, incumbent) =>
  * (a translation's) shows each in its order, a key the app does not know by
  * the key. Nothing at all when it carries none.
  */
-export const ScoresTable = ({ entry, incumbent }) => {
+export const ScoresTable = ({ entry, incumbent, task }) => {
   const listed = listedRows(entry, incumbent);
   const rows = listed.length ? listed : glossRows(entry, incumbent);
   if (!rows.length) return null;
@@ -57,6 +57,13 @@ export const ScoresTable = ({ entry, incumbent }) => {
   return (
     <section className="mt-4">
       <h4 className="mb-2 text-sm font-semibold">{t('Scores')}</h4>
+      {compared && (
+        <p className="mb-2 text-sm text-muted-foreground" data-testid="same-test">
+          {task === SPEECH_TASK
+            ? t('Both models were scored on the same test segments.')
+            : t('Both models were scored on the same test sentences.')}
+        </p>
+      )}
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full text-sm" data-testid="scores">
           <thead>

@@ -99,20 +99,26 @@ export const UnitBlock = ({
     !scores.length || held <= 0
       ? null
       : speech
-        ? t('On {held, plural, one {# test segment} other {# test segments}}: {scores}.', {
-            scores: scoresList(scores, { spelled: true }),
-            held,
-          })
-        : t('{scores} on {held, plural, one {# test sentence} other {# test sentences}}.', {
-            scores: scoresList(scores),
-            held,
-          });
+        ? t(
+            'On the current {held, plural, one {# test segment} other {# test segments}}: {scores}.',
+            {
+              scores: scoresList(scores, { spelled: true }),
+              held,
+            },
+          )
+        : t(
+            'On the current {held, plural, one {# test sentence} other {# test sentences}}: {scores}.',
+            {
+              scores: scoresList(scores),
+              held,
+            },
+          );
   const direction = directionLine(unit.mainScoreBetter);
   const scoreLine = unit.mainScore
     ? listedLine && (direction ? `${listedLine} ${direction}` : listedLine)
     : score && held > 0
       ? t(
-          'On {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+          'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
           {
             held: model.heldOutSentences,
             right: score.right,

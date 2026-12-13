@@ -63,7 +63,9 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
     unit.mainScore
       ? {
           key: 'score',
-          label: scoreName(unit.mainScore),
+          // As scored when it trained: the card's line is on the test
+          // sentences of now, which may since have changed.
+          label: t('{score} at training', { score: scoreName(unit.mainScore) }),
           sort: (e) => scoreOf(e.raw, unit.mainScore)?.value,
           align: 'right',
           className: 'p-0 tabular-nums',
@@ -74,7 +76,7 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
         }
       : {
           key: 'score',
-          label: t('Score'),
+          label: t('Score at training'),
           sort: (e) => e.score?.share,
           align: 'right',
           className: 'p-0 tabular-nums',
