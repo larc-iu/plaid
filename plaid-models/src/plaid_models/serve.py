@@ -473,10 +473,20 @@ class Host:
         project = self.sync_client.projects.get(project_id)
         shape = igt_shape(project)
         if shape is not None:
+            self.reload_settings()
             publish(self.sync_client, project, project_status(self.home, project_id,
                                                               [f.id for f in shape.gloss_fields]),
                     checked_at=now_iso())
         return {'unitId': unit_id, 'runId': now}
+
+    def reload_settings(self) -> None:
+        """Read settings.toml again before publishing, so that a long-running
+        serve never publishes values the file no longer holds. A file now
+        refused keeps the settings in force, and the log says why."""
+        try:
+            settings.use(settings.load_home(self.home.path))
+        except SystemExit as e:
+            self.log(f'Settings not read again, the ones in force are kept: {e}')
 
     def _on_status(self, event, project_id, detail=None) -> None:
         if event in ('disconnected', 'stopped', 'waiting'):

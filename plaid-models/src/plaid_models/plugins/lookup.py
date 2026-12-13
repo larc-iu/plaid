@@ -47,8 +47,11 @@ def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
         sp = gloss_of(w, m, gloss_layer_id)
         if sp is None or prov_state(sp.get('metadata')) not in (HUMAN, VERIFIED):
             return None
+        gloss = (sp.get('value') or '').strip()
+        if not gloss:  # an empty gloss is no analysis, as CWoMP's trusted_analysis says
+            return None
         segments.append(meta.get('form') or w['surface'])
-        glosses.append(sp['value'].strip())
+        glosses.append(gloss)
         types.append(morph_type(w, m, entry_types))
     if not segments:
         return None

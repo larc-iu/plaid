@@ -97,7 +97,8 @@ class ModelPlugin(Protocol):
         """The model's scores on held-out ``examples``: at least
         ``word_accuracy`` (0 to 1, the share of words whose whole analysis
         is right), ``words``, the count it is over, and ``correct``, how
-        many of them are right. It may add ``sentences``, the held-out
+        many of them are right, and ``predicted_words``, how many it
+        proposed any analysis for (``metrics.analysis_scores`` gives it). It may add ``sentences``, the held-out
         report's rows (see ``plaid_models.reports``): the trainer takes them
         out of the scores and keeps them as the run's report."""
 

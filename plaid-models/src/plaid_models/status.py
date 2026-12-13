@@ -138,6 +138,11 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
     # A kept model other than the one in use, which a maintainer may put in use.
     out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
     out['report'] = has_report and outcome != 'failed'
+    if outcome == 'failed':
+        # Why, as a code: its model predicted nothing, the pass was stopped, or an error.
+        reason = run.get('reason') or ''
+        out['failure'] = ('predicts-nothing' if reason == 'predicts-nothing'
+                          else 'interrupted' if reason.startswith('interrupted') else 'error')
     out['recipe'] = has_recipe
     return out
 

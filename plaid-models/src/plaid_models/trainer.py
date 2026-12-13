@@ -47,6 +47,13 @@ OFF = 'off'
 LAST_RUN_FAILED = 'last-run-failed'
 TRAINING_FAILED = 'training-failed'
 INTERRUPTED = 'interrupted: the pass was stopped before this run ended'
+#: A run whose model proposed no analysis for any held-out word: broken, not
+#: a low score, so it fails, a first model included.
+PREDICTS_NOTHING = 'predicts-nothing'
+
+
+class PredictsNothing(Exception):
+    pass
 
 
 def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
@@ -212,13 +219,15 @@ class Trainer:
         by_field, _ = self._examples(project, shape, contexts, entry_types)
         for f in shape.gloss_fields:
             by_doc = by_field[f.id]
-            for run in kept[f.id]:
-                recorded = run.get('split') or {}
+
+            def held_out(recorded):
                 held = set(recorded.get('held_out_ids') or [])
                 if recorded.get('unit') == DOCUMENT:
-                    examples = [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
-                else:
-                    examples = [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
+                    return [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
+                return [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
+            for run in kept[f.id]:
+                recorded = run.get('split') or {}
+                examples = held_out(recorded)
                 if not examples:
                     self.log(f'  {f.name} ({f.id}), run {run["id"]}: its held-out sentences are gone. Kept as it was.')
                     continue
@@ -228,9 +237,23 @@ class Trainer:
                     document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                     write_report(self.home.report_path(project_id, f.id, run['id']),
                                  build_report(run['id'], rows, document_of))
-                self.records.update_run(run['id'], scores=scores)
+                # Its held-out count as scored now, so that its entry agrees with its report.
+                self.records.update_run(run['id'], scores=scores, split={**recorded, 'held_out': len(examples)})
                 self.log(f'  {f.name} ({f.id}), run {run["id"]}: held-out word accuracy {_pct(scores)} '
                          f'on {len(examples)} sentences.')
+            # The model block shows the model in use over the held-out set of
+            # the later candidate that lost to it (status.shown_run): score it
+            # again there too, as that candidate's incumbent scores.
+            a = self.records.active(project_id, f.id)
+            last = self.records.last_run(project_id, f.id, status='trained')
+            if (a and last and last.get('decision') == planner.KEEP and last.get('incumbent_run_id') == a.run_id
+                    and last.get('incumbent_scores') and last['id'] != a.run_id):
+                inc = self.records.run(a.run_id)
+                examples = held_out(last.get('split') or {})
+                if examples and inc and inc.get('plugin') == self.plugin.name and not inc.get('artifact_deleted'):
+                    scores = dict(self.plugin.score(Path(inc['artifact_path']), examples, self.log))
+                    scores.pop('sentences', None)
+                    self.records.update_run(last['id'], incumbent_scores=scores)
         self._publish(project, shape)
 
     def _check_server(self) -> None:
@@ -493,15 +516,20 @@ class Trainer:
         work = self.home.work_dir(run_id)
         final = self.home.model_dir(pid, f.id, run_id)
         try:
-            self.records.set_recipe(run_id, training_recipe(
-                plugin=plugin, trigger=trigger, digest=digest, split=sp, eligible=eligible,
-                overrides=overrides or {}, train_examples=sp.train))
+            try:
+                self.records.set_recipe(run_id, training_recipe(
+                    plugin=plugin, trigger=trigger, digest=digest, split=sp, eligible=eligible,
+                    overrides=overrides or {}, train_examples=sp.train))
+            except Exception:  # noqa: BLE001 - a recipe is a record, never a reason to fail
+                self.log(f'  No recipe recorded for run {run_id}:\n{traceback.format_exc()}')
             self.log(f'  Training {plugin.name} on {len(sp.train)} sentences (run {run_id})...')
             made = plugin.train(list(sp.train), work, ctx, self.log)
             final.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(made), str(final))
             self.records.update_run(run_id, artifact_path=str(final))
             scores = dict(plugin.score(final, list(sp.held_out), self.log))
+            if scores.get('words') and scores.get('predicted_words') == 0:
+                raise PredictsNothing(f'The model proposed no analysis for any of {scores["words"]} held-out words.')
             rows = scores.pop('sentences', None)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
@@ -522,11 +550,13 @@ class Trainer:
         except (Exception, SystemExit) as e:  # noqa: BLE001 - recorded, and the model in use stays
             # SystemExit too: CWoMP's training steps say a failed script so.
             self.log(f'  Training failed:\n{traceback.format_exc()}')
-            self.records.update_run(run_id, status='failed', finished_at=now_iso(), reason=_short(e))
+            nothing = isinstance(e, PredictsNothing)
+            self.records.update_run(run_id, status='failed', finished_at=now_iso(),
+                                    reason=PREDICTS_NOTHING if nothing else _short(e))
             if self.records.active(pid, f.id):
                 self.records.set_state(pid, f.id, READY, LAST_RUN_FAILED, eligible)
             else:
-                self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
+                self.records.set_state(pid, f.id, FAILED, PREDICTS_NOTHING if nothing else TRAINING_FAILED, eligible)
         finally:
             shutil.rmtree(work, ignore_errors=True)
             self._retain(pid, f.id)
