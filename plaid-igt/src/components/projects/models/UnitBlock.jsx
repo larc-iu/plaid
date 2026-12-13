@@ -258,13 +258,10 @@ export const UnitBlock = ({
             {state === 'training' && server.live === false && (
               <p data-testid="training-unknown">
                 {dateTime(checkedAt)
-                  ? t(
-                      'As of {time}, the status says a training is under way.',
-                      { time: dateTime(checkedAt) },
-                    )
-                  : t(
-                      'The status says a training is under way.',
-                    )}
+                  ? t('As of {time}, the status says a training is under way.', {
+                      time: dateTime(checkedAt),
+                    })
+                  : t('The status says a training is under way.')}
               </p>
             )}
             {(inUse || scoreLine) && (
