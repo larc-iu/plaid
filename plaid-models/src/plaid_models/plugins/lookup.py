@@ -79,6 +79,9 @@ class LookupPlugin:
     examples_version = '1'
     training_version = '1'
     display_name = 'Lookup'
+    about = {'name': 'Lookup',
+             'description': 'Gives each word the analysis it most often had in the training sentences. '
+                            'It learns nothing else, and is here for testing.'}
     tasks = [TASKS.ANALYZE]
 
     @classmethod

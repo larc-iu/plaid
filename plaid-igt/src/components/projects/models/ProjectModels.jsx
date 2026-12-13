@@ -6,6 +6,7 @@ import { Switch } from '@ui/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
+import { TYPE } from '@ui/lib/typeScale.js';
 import { dateTime } from '@ui/lib/formatTime.js';
 import { notifyError, notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { humanizeError } from '@ui/lib/errors.js';
@@ -18,6 +19,7 @@ import {
   findTraining,
   modelTasks,
   readTrainedModelsStatus,
+  taskModels,
   trainingEnabled,
   trainingSwitchValue,
 } from '@/domain/trainedModels';
@@ -236,6 +238,9 @@ export const ProjectModels = ({
                   {t(TASK_INTROS[view])}
                 </p>
               )}
+              {taskModels(tasks.find((g) => g.task === view)?.units || []).map((m) => (
+                <ModelAbout key={m.name} model={m} />
+              ))}
               {(tasks.find((g) => g.task === view)?.units || []).map((unit) => (
                 <UnitBlock
                   key={unit.unitId}
@@ -257,6 +262,39 @@ export const ProjectModels = ({
     </div>
   );
 };
+
+// What the service says of the model a task's fields are trained with: its
+// name, what it does, and the work to cite. The words are the service's.
+const ModelAbout = ({ model }) => (
+  <section className="rounded-md border bg-card px-4 py-3 text-sm" data-testid="model-about">
+    <div className="text-xs text-muted-foreground">{t('Model')}</div>
+    <h3 className={TYPE.card} dir="auto">
+      {model.name}
+    </h3>
+    {model.description && (
+      <p className="mt-1" dir="auto">
+        {model.description}
+      </p>
+    )}
+    {model.citation && (
+      <p className="mt-1 text-muted-foreground" dir="auto">
+        {model.citation}{' '}
+        {model.url && (
+          <a href={model.url} target="_blank" rel="noreferrer" className="underline">
+            {t('Paper')}
+          </a>
+        )}
+      </p>
+    )}
+    {!model.citation && model.url && (
+      <p className="mt-1">
+        <a href={model.url} target="_blank" rel="noreferrer" className="underline">
+          {model.url}
+        </a>
+      </p>
+    )}
+  </section>
+);
 
 const TrainingSwitch = ({ project, projectId, client, canManage, onProjectUpdate }) => {
   const stored = trainingEnabled(project?.config);

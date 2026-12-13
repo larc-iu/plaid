@@ -44,7 +44,8 @@ from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
 from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
-from .status import CONTROL_SERVICE_ID, extra_scores, project_status, publish, shown_run
+from .status import (CONTROL_SERVICE_ID, extra_scores, project_status, publish, published_about,
+                     shown_run)
 from .records import now_iso
 
 
@@ -475,7 +476,8 @@ class Host:
         if shape is not None:
             self.reload_settings()
             publish(self.sync_client, project, project_status(self.home, project_id,
-                                                              [f.id for f in shape.gloss_fields]),
+                                                              [f.id for f in shape.gloss_fields],
+                                                              published_about(project)),
                     checked_at=now_iso())
         return {'unitId': unit_id, 'runId': now}
 

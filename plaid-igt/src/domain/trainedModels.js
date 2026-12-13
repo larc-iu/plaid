@@ -129,6 +129,30 @@ export const historyRows = (unit) =>
     .filter((e) => e.runId);
 
 /**
+ * What the service says of a unit's model: `{name, description, citation,
+ * url}`, each a string or null, or null without a name. The words are the
+ * service's own, shown as they come. `url` is kept only when it is a web
+ * address, since the page makes a link of it.
+ */
+const aboutModel = (a) => {
+  if (!isObject(a) || !str(a.name)) return null;
+  const url = str(a.url);
+  return {
+    name: a.name,
+    description: str(a.description),
+    citation: str(a.citation),
+    url: url && /^https?:\/\//.test(url) ? url : null,
+  };
+};
+
+/** The distinct models the units of one task use, in the units' order. */
+export const taskModels = (units) => {
+  const seen = new Map();
+  for (const u of units) if (u.about && !seen.has(u.about.name)) seen.set(u.about.name, u.about);
+  return [...seen.values()];
+};
+
+/**
  * The units the page shows, grouped by task in the page's task order:
  * `[{task, units: [row]}]`, a task only when some unit has it. A gloss unit is
  * shown only for a field the project still has, named by that field, in the
@@ -156,6 +180,7 @@ export const modelTasks = (project) => {
       model: isObject(u.model) ? u.model : null,
       history: historyRows(u),
       layerId: str(u.layerId),
+      about: aboutModel(u.about),
     }))
     .sort((a, b) => (order.get(a.layerId) ?? 0) - (order.get(b.layerId) ?? 0));
   return TASKS.map((task) => ({ task, units: rows.filter((r) => r.task === task) })).filter(

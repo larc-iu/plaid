@@ -398,6 +398,40 @@ describe('a unit block', () => {
   });
 });
 
+describe('the model block', () => {
+  const about = {
+    name: 'CWoMP',
+    description: 'Learns a lexicon of morphemes.',
+    citation: 'Alper et al. 2026. CWoMP. EMNLP 2026.',
+    url: 'https://arxiv.org/abs/2603.18184',
+  };
+
+  it('says once what the service says of the model, with a link to the paper', async () => {
+    const v = await mount(
+      project(status({ g1: { ...unit(), about }, g2: { ...unit({ layerId: 'g2' }), about } })),
+    );
+    const blocks = all(v.container, '[data-testid="model-about"]');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].textContent).toBe(
+      'ModelCWoMPLearns a lexicon of morphemes.Alper et al. 2026. CWoMP. EMNLP 2026. Paper',
+    );
+    const link = blocks[0].querySelector('a');
+    expect([link.getAttribute('href'), link.getAttribute('rel')]).toEqual([
+      about.url,
+      'noreferrer',
+    ]);
+  });
+
+  it('shows none when the service says nothing, and makes no link of an address that is not the web', async () => {
+    const none = await mount(project(status({ g1: unit() })));
+    expect(none.container.querySelector('[data-testid="model-about"]')).toBe(null);
+    const v = await mount(
+      project(status({ g1: { ...unit(), about: { ...about, url: 'javascript:alert(1)' } } })),
+    );
+    expect(v.container.querySelector('[data-testid="model-about"] a')).toBe(null);
+  });
+});
+
 describe('the switch', () => {
   it('shows the flip at once and stores it', async () => {
     let answer;

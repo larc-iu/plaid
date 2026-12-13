@@ -77,6 +77,11 @@ class ModelPlugin(Protocol):
     display_name: str
     #: The tasks its channels declare (``plaid_client.TASKS``).
     tasks: List[str]
+    #: What the Models page says of the model, in the status of every unit:
+    #: ``{name, description, citation, url}``, each a string, all but
+    #: ``name`` optional. ``citation`` is the work to cite, in full, and
+    #: ``url`` where to read it.
+    about: dict
 
     def parameters(self) -> List[dict]:
         """The request parameters its channels declare (``plaid_client.Param``),

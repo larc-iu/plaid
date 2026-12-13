@@ -175,7 +175,7 @@ def main(argv=None) -> None:
         from .project import igt_shape
         from .records import now_iso
         from .serve import ALREADY_RUNNING, check_use, pass_running
-        from .status import project_status, publish
+        from .status import project_status, publish, published_about
         try:
             check_use(home.records, args.project, args.field, args.run)
             if pass_running(home):
@@ -187,7 +187,8 @@ def main(argv=None) -> None:
         project = client.projects.get(args.project)
         shape = igt_shape(project)
         if shape is not None:
-            publish(client, project, project_status(home, args.project, [f.id for f in shape.gloss_fields]),
+            publish(client, project, project_status(home, args.project, [f.id for f in shape.gloss_fields],
+                                                    published_about(project)),
                     checked_at=now_iso())
         print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
     elif args.command == 'status' and args.run:

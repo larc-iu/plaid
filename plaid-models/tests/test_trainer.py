@@ -196,7 +196,9 @@ def test_too_few_sentences_is_not_enough_data_once(tmp_path):
     trainer(client, home).run()
     runs = home.records.runs(F.PID, F.GLOSS)
     assert [r['status'] for r in runs] == ['not-enough-data']
-    assert status_of(client)['units'][F.GLOSS] == {
+    unit = status_of(client)['units'][F.GLOSS]
+    assert unit.pop('about')['name'] == 'Lookup'
+    assert unit == {
         'task': 'gloss', 'layerId': F.GLOSS, 'state': 'not-enough-data', 'reason': 'too-few-sentences',
         'eligibleSentences': 4, 'minimumSentences': 10, 'nextTrainingSentences': 10, 'history': []}
 
@@ -289,6 +291,7 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     # The status says a code, never the exception's text.
     entry = status_of(client)['units'][F.GLOSS]
     [failed] = entry.pop('history')
+    assert entry.pop('about')['name'] == 'Lookup'
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
                      'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
     assert failed['outcome'] == 'failed' and failed['report'] is False and 'wordAccuracy' not in failed

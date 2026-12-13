@@ -106,3 +106,16 @@ def test_checked_at_goes_in_with_a_write_and_alone_writes_nothing():
 
 def test_the_service_id_names_the_field():
     assert service_id_for('0193-abc') == 'trained-0193-abc'
+
+
+def test_every_unit_carries_the_plug_ins_word_on_its_model_and_a_later_status_keeps_it():
+    from plaid_models.plugins.cwomp import CwompPlugin
+    from plaid_models.status import published_about
+    about = CwompPlugin.about
+    assert about['name'] == 'CWoMP' and 'EMNLP 2026' in about['citation'] and about['url'].startswith('https://')
+    status = build_status(['f1', 'f2'], {}, {}, about={**about, 'extra': 'dropped', 'url': ''})
+    want = {k: about[k] for k in ('name', 'description', 'citation')}
+    assert status['units']['f1']['about'] == want and status['units']['f2']['about'] == want
+    assert 'about' not in build_status(['f1'], {}, {})['units']['f1']
+    project = {'config': {'igt': {'trainedModelsStatus': status}}}
+    assert published_about(project) == want and published_about({'config': {}}) is None

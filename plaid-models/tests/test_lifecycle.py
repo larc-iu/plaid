@@ -80,6 +80,7 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
     entry = status_of(client)['units'][F.GLOSS]
     assert [h['outcome'] for h in entry.pop('history')] == ['failed']
+    assert entry.pop('about')['name'] == 'Lookup'
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
                      'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
     # Changed data, or --retry-failed, tries it again.

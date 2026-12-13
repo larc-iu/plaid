@@ -359,6 +359,7 @@
   "Not enough data": "Données insuffisantes",
   "Training": "Entraînement",
   "Training now": "Entraînement en cours",
+  "Paper": "Article",
   "A model segments each word into morphemes and glosses them. One model is trained for each gloss field.": "Un modèle segmente chaque mot en morphèmes et les glose. Un modèle est entraîné pour chaque champ de glose.",
   "Gloss field": "Champ de glose",
   "Ready": "Prêt",

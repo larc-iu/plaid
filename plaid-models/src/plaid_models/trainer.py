@@ -608,7 +608,7 @@ class Trainer:
         if self.dry_run:
             return
         fids = [f.id for f in shape.gloss_fields]
-        status = project_status(self.home, project['id'], fids)
+        status = project_status(self.home, project['id'], fids, getattr(self.plugin, 'about', None))
         if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(fids)} field(s).')
 

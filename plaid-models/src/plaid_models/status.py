@@ -150,12 +150,13 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
 def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dict[str, Optional[dict]],
                  *, next_at: Optional[Dict[str, int]] = None, histories: Optional[Dict[str, list]] = None,
                  split: Optional[dict] = None, tasks: Optional[Dict[str, str]] = None,
-                 layers: Optional[Dict[str, str]] = None) -> dict:
+                 layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
     each unit's history, ``split`` the project's ``{unit, held_out_documents}``.
-    A unit's task defaults to gloss and its layer to its own id."""
+    A unit's task defaults to gloss and its layer to its own id. ``about``
+    is the plug-in's word on its model, the same in every unit."""
     out_units = {}
     for uid in units:
         st = states.get(uid) or {}
@@ -172,6 +173,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         if run:
             entry['model'] = model_status(run)
         entry['history'] = list((histories or {}).get(uid) or [])
+        if about:
+            entry['about'] = {k: about[k] for k in ('name', 'description', 'citation', 'url') if about.get(k)}
         out_units[uid] = entry
     status = {'version': STATUS_VERSION, 'serviceId': CONTROL_SERVICE_ID}
     if split:
@@ -195,7 +198,7 @@ def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) 
     return shown + older
 
 
-def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
+def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None) -> dict:
     """The status of a project's gloss fields from the records and the
     reports in ``home``."""
     records = home.records
@@ -216,11 +219,21 @@ def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
                           for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
-                        split=split)
+                        split=split, about=about)
 
 
 def published_status(project: dict) -> Optional[dict]:
     return read_igt(project.get('config'), STATUS_KEY)
+
+
+def published_about(project: dict) -> Optional[dict]:
+    """The plug-in's word on its model as the project's status has it. Only a
+    training pass knows the plug-in, so a status written between passes (a
+    model put in use) carries forward what the last pass wrote."""
+    for unit in ((published_status(project) or {}).get('units') or {}).values():
+        if isinstance(unit, dict) and unit.get('about'):
+            return unit['about']
+    return None
 
 
 def publish(client, project: dict, status: dict, checked_at: Optional[str] = None) -> bool:
