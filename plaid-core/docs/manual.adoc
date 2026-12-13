@@ -2799,6 +2799,15 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 ----
 
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
+
+`serve` loads a model at its first request, and the request shows "Loading the model…" while it does.
+A model nobody used for 15 minutes (`idle_minutes`) is dropped at the next sync, and a base model shared by several projects' models goes with the last of them, so an idle server holds no GPU memory.
+By default at most two models stay loaded at once (`--max-loaded`), and loading a third drops the one used least recently.
+With `gpu_memory_mb` set, the models stay under that many MB of GPU memory instead, each measured as it loads, and a shared base model counts once.
+A model in use is never dropped, and a model larger than the cap still loads, alone, with a line in the log.
+
+The cap does not count the memory a model works in while it runs, so set it some way below the card's real limit.
+Each sync where something changed logs one line, such as `Models loaded: 2, 3120 MB held, cap 8000 MB.`, and each drop logs its reason: room, idle, or unserved for a model no longer offered.
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
 A field switched off keeps its models and history in the home folder, and its model is no longer offered.
 Besides the model in use, each field keeps the model most recently in use before it (see `other_models_kept` in <<Trained model settings>>).
@@ -2993,6 +3002,8 @@ held_out_share = 0.1       # share of documents, or sentences, held out, above 0
 minimum_documents = 10     # fewer documents with checked sentences split by sentence, at least 2
 report_mix_ups = 20        # mix-ups a held-out report lists, at least 0
 lock_wait_hours = 12       # how long a pass waits for another, at least 0
+idle_minutes = 15          # serve drops a model unused this long, 0 never, at least 0
+gpu_memory_mb = 0          # serve's cap on its models' GPU memory in MB, 0 none (then --max-loaded counts), at least 0
 
 [cwomp]
 calibration_share = 0.1          # share of the train side set aside to pick and calibrate the model, above 0 and below 1
@@ -3040,6 +3051,7 @@ A kept model always has its entry in the history, even beyond `history_length`.
 * `report_mix_ups` applies to the reports of later trainings.
 * `speech_longest_segment_seconds` changes which segments are examples, and may so change the counts and the held-out set.
 * `ffmpeg` applies at the next start of `train` and `serve`.
+* `idle_minutes` and `gpu_memory_mb` apply at the next start of `serve`, and `--idle-minutes` and `--gpu-memory-mb` override them for one run.
 * The `[cwomp]`, `[nllb]` and `[mms]` keys apply to later trainings.
 `--cwomp-epochs` on the command line overrides every CWoMP epoch key.
 `num_beams` also applies to translations `serve` makes.
