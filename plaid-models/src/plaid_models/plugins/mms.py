@@ -2,11 +2,9 @@
 model with a CTC output layer) adapted to one project's transcriptions, for
 its time-alignment layer.
 
-The base model is never vendored or downloaded by plaid-models. The
-operator downloads it once into ``<home>/base-models/mms-1b-all`` (the
-manual says how), without MMS's per-language adapter files, which no
-training reads. Its weights are licensed CC-BY-NC 4.0, which the operator
-accepts by downloading them. Training and serving need torch, transformers,
+The base model is not vendored. The first training downloads it once into
+``<home>/base-models/mms-1b-all``, without MMS's per-language adapter files,
+which no training reads. Its weights are licensed CC-BY-NC 4.0. Training and serving need torch, transformers,
 safetensors and numpy, imported only when a model trains, scores or loads.
 
 Adapters. MMS carries its own adapter mechanism: a small attention adapter
@@ -66,11 +64,16 @@ from ..metrics import speech_scores
 from ..recipe import library_version
 from ..split import calibration_split
 from ..tasks import SPEECH
+from . import base_model
 from . import speech as sp
 from .cwomp import code_digest, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/mms-1b-all'
+LICENCE = 'CC-BY-NC 4.0, for non-commercial use'
+#: What is fetched of it: not its per-language adapters, which no training reads.
+DOWNLOAD_FILES = ('config.json', 'model.safetensors', 'preprocessor_config.json', 'tokenizer_config.json',
+                  'vocab.json')
 #: Where the operator puts the base model, under the home folder.
 BASE_FOLDER = Path('base-models') / 'mms-1b-all'
 #: What the base folder must hold for a training or a load.
@@ -432,10 +435,11 @@ class MmsPlugin:
         problem = sp.ffmpeg_problem(settings.current().ffmpeg)
         if problem:
             raise SystemExit(problem)
+        if missing_base_files(self.base_folder):
+            base_model.download(BASE_MODEL, self.base_folder, LICENCE, DOWNLOAD_FILES)
         missing = missing_base_files(self.base_folder)
         if missing:
-            raise SystemExit(f'MMS\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}). '
-                             f'Download {BASE_MODEL} there, as the manual\'s Trained models section says.')
+            raise SystemExit(f'MMS\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}).')
 
     def can_train(self, examples) -> bool:
         """At least two segments: one to train on and one to calibrate on."""

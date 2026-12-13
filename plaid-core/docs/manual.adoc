@@ -2868,17 +2868,11 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
     --home ~/plaid-models --cwomp-device cuda:0 --translation-plugin nllb
 ----
 
-The base model is not part of Plaid, and plaid-models never downloads it.
-Download it once into the home folder, at `base-models/nllb-200-distilled-600M`, with the `huggingface-cli` that Transformers brings:
-
-[source,console]
-----
-$ huggingface-cli download facebook/nllb-200-distilled-600M \
-    --local-dir ~/plaid-models/base-models/nllb-200-distilled-600M
-----
+The base model is not part of Plaid.
+The first training downloads it once from Hugging Face into the home folder, at `base-models/nllb-200-distilled-600M`, so the machine needs to reach it then.
+A machine that cannot may have the folder copied in by hand.
 
 IMPORTANT: NLLB's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
-By downloading them, the operator accepts that licence for the server.
 
 A translation field trains only once a person has picked its language in the IGT app (the field's Language column under Settings, Annotation), since NLLB must be told the language it translates into.
 A language NLLB does not have shows as not supported, and the field does not train.
@@ -2920,17 +2914,11 @@ MMS needs PyTorch and Transformers, the `mms` extra of plaid-models, and the `ff
 The `ffmpeg` key of the settings file may name it by its absolute path instead.
 MMS trains on the GPU it sees, or on the one `--mms-device` names.
 
-The base model is not part of Plaid, and plaid-models never downloads it.
-Download it once into the home folder, at `base-models/mms-1b-all`, without its per-language adapter files, which no training reads:
-
-[source,console]
-----
-$ huggingface-cli download facebook/mms-1b-all config.json model.safetensors preprocessor_config.json \
-    tokenizer_config.json vocab.json --local-dir ~/plaid-models/base-models/mms-1b-all
-----
+The base model is not part of Plaid.
+The first training downloads it once from Hugging Face into the home folder, at `base-models/mms-1b-all`, without its per-language adapter files, which no training reads.
+A machine that cannot reach Hugging Face may have the folder copied in by hand.
 
 IMPORTANT: MMS's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
-By downloading them, the operator accepts that licence for the server.
 
 MMS has small adapter layers of its own, one in each layer of the model, and an output layer of characters.
 A training leaves the base model as it is and trains fresh adapter layers and an output layer for the characters of the project's checked segments, so no language needs to be named.

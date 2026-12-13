@@ -104,15 +104,34 @@ def base_model(folder: Path, codes=(nllb.SOURCE_LANGUAGE, 'eng_Latn')):
     (folder / 'model.safetensors').write_bytes(b'')
 
 
-def test_preflight_names_the_missing_download(tmp_path):
+def test_preflight_downloads_a_missing_base_model_once(tmp_path, monkeypatch):
+    from plaid_models.plugins import base_model as fetch
+    calls = []
+    monkeypatch.setattr(fetch, 'download', lambda *a: calls.append(a))
     p = NllbPlugin(home=tmp_path)
+    # A download that brought nothing: the check still names what is missing.
     with pytest.raises(SystemExit) as e:
         p.preflight()
+    assert calls == [(nllb.BASE_MODEL, p.base_folder, nllb.LICENCE)]
     assert 'base-models/nllb-200-distilled-600M' in str(e.value) and 'tokenizer.json' in str(e.value)
     assert 'model.safetensors or pytorch_model.bin' in str(e.value)
     base_model(p.base_folder)
     p.preflight()
+    assert len(calls) == 1, 'a base model that is there is never fetched again'
     assert len(nllb.base_digest(p.base_folder)) == 16
+
+
+def test_a_failed_download_says_what_to_do(tmp_path, monkeypatch, capsys):
+    import sys
+    import types
+    from plaid_models.plugins import base_model as fetch
+
+    def refuse(**kw):
+        raise OSError('no route')
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(snapshot_download=refuse))
+    with pytest.raises(SystemExit, match='Could not download the base model some/model .*no route.*by hand'):
+        fetch.download('some/model', tmp_path / 'm', 'CC-BY-NC 4.0', ('a.json',))
+    assert 'licensed CC-BY-NC 4.0' in capsys.readouterr().out
 
 
 def test_preflight_refuses_another_tokenizer(tmp_path):

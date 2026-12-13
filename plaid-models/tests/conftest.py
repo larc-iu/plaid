@@ -37,3 +37,15 @@ def no_gpu(monkeypatch):
     # Set, then unset: monkeypatch then removes what a test's pin sets.
     monkeypatch.setenv('CUDA_DEVICE_ORDER', '')
     monkeypatch.delenv('CUDA_DEVICE_ORDER')
+
+
+@pytest.fixture(autouse=True)
+def no_base_model_download(monkeypatch):
+    """No test fetches a base model: a plug-in that finds its base missing
+    asks Hugging Face for it, which here refuses."""
+    import sys
+    import types
+
+    def refuse(**kw):
+        raise RuntimeError('a test tried to download a base model')
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(snapshot_download=refuse))

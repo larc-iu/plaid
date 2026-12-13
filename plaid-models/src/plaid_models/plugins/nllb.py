@@ -1,11 +1,10 @@
 """The NLLB plug-in: NLLB-200 distilled 600M fine-tuned on one project's
 translations, for its translation field.
 
-The base model is never vendored or downloaded by plaid-models. The
-operator downloads it once into ``<home>/base-models/nllb-200-distilled-600M``
-(the manual says how), and every training starts from that folder, read with
-``local_files_only``. Its weights are licensed CC-BY-NC 4.0, which the
-operator accepts by downloading them. Training and serving need torch and
+The base model is not vendored. The first training downloads it once into
+``<home>/base-models/nllb-200-distilled-600M``, and every training starts
+from that folder, read with ``local_files_only``. Its weights are licensed
+CC-BY-NC 4.0. Training and serving need torch and
 transformers, imported only when a model trains, scores or loads. The fast
 tokenizer is read from ``tokenizer.json``, so sentencepiece is not needed.
 
@@ -54,11 +53,13 @@ from ..metrics import corpus_chrf
 from ..recipe import library_version
 from ..split import calibration_split
 from ..tasks import TRANSLATION
+from . import base_model
 from . import translation as tr
 from .cwomp import code_digest, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/nllb-200-distilled-600M'
+LICENCE = 'CC-BY-NC 4.0, for non-commercial use'
 #: Where the operator puts the base model, under the home folder.
 BASE_FOLDER = Path('base-models') / 'nllb-200-distilled-600M'
 #: What the base folder must hold. The weights may be either file.
@@ -385,10 +386,11 @@ class NllbPlugin:
                              'Run plaid-models with a Python that has them, such as the one CWoMP runs under.')
 
     def preflight(self) -> None:
+        if missing_base_files(self.base_folder):
+            base_model.download(BASE_MODEL, self.base_folder, LICENCE)
         missing = missing_base_files(self.base_folder)
         if missing:
-            raise SystemExit(f'NLLB\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}). '
-                             f'Download {BASE_MODEL} there, as the manual\'s Trained models section says.')
+            raise SystemExit(f'NLLB\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}).')
         if SOURCE_LANGUAGE not in tokenizer_codes(self.base_folder):
             raise SystemExit(f'{self.base_folder}/tokenizer.json has no language code {SOURCE_LANGUAGE}: '
                              f'it is not {BASE_MODEL}\'s tokenizer.')

@@ -139,8 +139,12 @@ def test_preflight_wants_ffmpeg_then_the_base_model(tmp_path, monkeypatch):
     tool.write_text('#!/bin/sh\n', encoding='utf-8')
     tool.chmod(0o755)
     settings.use(settings.Settings(ffmpeg=str(tool)))
+    from plaid_models.plugins import base_model as fetch
+    calls = []
+    monkeypatch.setattr(fetch, 'download', lambda *a: calls.append(a))
     with pytest.raises(SystemExit) as e:
         p.preflight()
+    assert calls == [(mms.BASE_MODEL, p.base_folder, mms.LICENCE, mms.DOWNLOAD_FILES)]
     assert 'base-models/mms-1b-all' in str(e.value) and 'config.json, preprocessor_config.json' in str(e.value)
     base_model(p.base_folder)
     p.preflight()
