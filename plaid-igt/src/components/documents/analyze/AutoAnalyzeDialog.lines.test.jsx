@@ -23,6 +23,9 @@ let values = {};
 let errors = {};
 // A method's declared options by task, to stand for a change of method.
 let schemas = {};
+// Reset, per task, and whether each form differs from its defaults.
+let resets = {};
+let dirty = {};
 const spotFor = (task, { overwrite = false } = {}) => {
   if (task === 'link-vocab') {
     return {
@@ -50,7 +53,10 @@ const spotFor = (task, { overwrite = false } = {}) => {
       schema: schemas[task] ?? [OVERWRITE, VARIETY],
       values: { overwrite: values[task] ?? overwrite, variety: '' },
       errors: errors[task] ?? {},
-      isDirty: false,
+      isDirty: !!dirty[task],
+      reset: () => {
+        resets[task] = (resets[task] ?? 0) + 1;
+      },
       setParam: (k, v) => {
         if (k === 'overwrite') values[task] = v;
       },
@@ -104,6 +110,8 @@ beforeEach(() => {
   values = {};
   errors = {};
   schemas = {};
+  resets = {};
+  dirty = {};
   localStorage.clear();
 });
 
@@ -205,6 +213,24 @@ describe('the Auto-analyze lines', () => {
     expect(button('Run 4 steps').disabled).toBe(true);
     await view.step(() => optionsOf('Translations').click());
     expect(line('Translations').querySelector('p.text-destructive.font-medium')).toBe(null);
+    await view.unmount();
+  });
+
+  it("resets only the open step's options", async () => {
+    dirty = { translate: true, analyze: true };
+    const view = await mount();
+    await view.step(() => optionsOf('Morphemes and glosses').click());
+    const reset = [...line('Morphemes and glosses').querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Reset options',
+    );
+    // One Reset on screen, the open step's.
+    expect(
+      [...dialog().querySelectorAll('button')].filter(
+        (b) => b.textContent.trim() === 'Reset options',
+      ),
+    ).toHaveLength(1);
+    await view.step(() => reset.click());
+    expect(resets).toEqual({ analyze: 1 });
     await view.unmount();
   });
 });
