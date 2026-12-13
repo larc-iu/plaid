@@ -14,14 +14,16 @@
 
 // prettier-ignore
 const TAGS = [
-  'af', 'am', 'ar', 'as', 'ay', 'az', 'be', 'bg', 'bn', 'bo', 'bs', 'ca', 'cs', 'cy', 'da',
-  'de', 'el', 'en', 'eo', 'es', 'et', 'eu', 'fa', 'fi', 'fj', 'fo', 'fr', 'ga', 'gd', 'gl',
-  'gn', 'gu', 'ha', 'he', 'hi', 'hr', 'ht', 'hu', 'hy', 'id', 'ig', 'is', 'it', 'ja', 'jv',
-  'ka', 'kk', 'km', 'kn', 'ko', 'ky', 'lb', 'ln', 'lo', 'lt', 'lv', 'mg', 'mi', 'mk', 'ml',
-  'mn', 'mr', 'ms', 'mt', 'my', 'nb', 'ne', 'nl', 'nn', 'no', 'ny', 'oc', 'pa', 'pl', 'ps',
-  'pt', 'qu', 'ro', 'ru', 'rw', 'sd', 'si', 'sk', 'sl', 'sm', 'sn', 'so', 'sq', 'sr', 'st',
-  'sv', 'sw', 'ta', 'te', 'tg', 'th', 'tk', 'tl', 'tr', 'tt', 'ug', 'uk', 'ur', 'uz', 'vi',
-  'wo', 'xh', 'yo', 'zh', 'zu', 'fil', 'mni', 'tpi', 'zh-Hant',
+  'af', 'am', 'ar', 'as', 'ay', 'az', 'be', 'bg', 'bn', 'bo', 'bs', 'ca',
+  'ceb', 'ckb', 'cs', 'cy', 'da', 'de', 'el', 'en', 'eo', 'es', 'et', 'eu',
+  'fa', 'fi', 'fil', 'fj', 'fo', 'fr', 'ga', 'gd', 'gl', 'gn', 'gu', 'ha',
+  'he', 'hi', 'hr', 'ht', 'hu', 'hy', 'id', 'ig', 'is', 'it', 'ja', 'jv', 'ka',
+  'kk', 'km', 'kn', 'ko', 'ku', 'ky', 'lb', 'ln', 'lo', 'lt', 'lv', 'mg', 'mi',
+  'mk', 'ml', 'mn', 'mni', 'mr', 'ms', 'mt', 'my', 'nb', 'ne', 'nl', 'nn',
+  'no', 'ny', 'oc', 'om', 'or', 'pa', 'pl', 'ps', 'pt', 'qu', 'ro', 'ru', 'rw',
+  'sa', 'sd', 'si', 'sk', 'sl', 'sm', 'sn', 'so', 'sq', 'sr', 'st', 'sv', 'sw',
+  'ta', 'te', 'tg', 'th', 'ti', 'tk', 'tl', 'tpi', 'tr', 'tt', 'ug', 'uk',
+  'ur', 'uz', 'vi', 'wo', 'xh', 'yo', 'yue', 'zh', 'zu', 'zh-Hant',
 ]; // i18n-ignore: language tags
 
 // A language's name in the interface language, from the browser's own list

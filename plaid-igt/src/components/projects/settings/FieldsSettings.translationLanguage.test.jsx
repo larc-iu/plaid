@@ -135,7 +135,7 @@ describe("Settings > Fields > a translation field's language", () => {
     const options = [...picker.options].slice(1).map((o) => [o.value, o.textContent]);
     expect(options).toContainEqual(['en', 'English (en)']);
     expect(options).toContainEqual(['zh-Hant', 'Traditional Chinese (zh-Hant)']);
-    expect(options.length).toBe(114);
+    expect(options.length).toBe(122);
     const names = options.map(([, text]) => text.replace(/ \([^)]*\)$/, ''));
     expect(names).toEqual([...names].sort(new Intl.Collator('en').compare));
     await view.unmount();
