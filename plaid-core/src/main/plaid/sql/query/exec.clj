@@ -348,6 +348,10 @@
   the batch's earlier operations wrote, as any read in a batch does."
   ([db f] (run-bounded db f (deadline-from-now)))
   ([db f deadline]
+   ;; No time left on arrival is the time limit's error at once: a quick
+   ;; statement would otherwise race the watchdog and sometimes answer.
+   (when (zero? (ms-left deadline))
+     (throw (time-limit-error)))
    (if (instance? java.sql.Connection db)
      (run-on-connection db f deadline)
      (with-open [conn (connection-by db deadline)]
